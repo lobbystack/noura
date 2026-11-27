@@ -85,7 +85,7 @@ export const siteConfig: SiteConfig = {
 		paymentProcessorTermsUrl: 'https://polar.sh/legal/checkout-buyer-terms',
 		paymentProcessorPrivacyUrl: 'https://polar.sh/legal/privacy-policy',
 		emailProvider: 'Resend',
-		syncHost: 'our server hosting provider',
+		syncHost: 'OVHcloud',
 		effectiveDate: '2026-11-27',
 	},
 	optionalCookies: [],

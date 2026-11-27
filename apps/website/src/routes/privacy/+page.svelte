@@ -202,11 +202,28 @@
 		about you.
 	</p>
 	<p>
-		If the GDPR applies to you, we rely on three legal bases: performing our
-		contract with you when you use sync or buy a plan, our legitimate interest
-		in running and securing our services and answering your messages, and our
-		legal obligations.
+		We collect this information from you when you visit the site, sign in, use
+		sync, buy a plan, or write to us, and from {processor} when you pay. We use it
+		only for these purposes, and we'd ask for your consent before using it for anything
+		else.
 	</p>
+
+	<h3 id="legal-bases">Legal bases under the GDPR</h3>
+	<p>If the GDPR applies to you, we rely on:</p>
+	<ul>
+		<li>
+			<strong>our contract with you</strong> to run your sync account, sync your workspaces,
+			apply your plan, and send account notices
+		</li>
+		<li>
+			<strong>our legitimate interest</strong> in keeping the website and sync secure,
+			preventing abuse, and answering your messages
+		</li>
+		<li>
+			<strong>legal obligations</strong>, such as keeping tax and accounting
+			records
+		</li>
+	</ul>
 
 	<h2 id="share">Who we share it with</h2>
 	<p>We share personal information only with:</p>
@@ -220,8 +237,7 @@
 					send.
 				</li>
 				<li>
-					We run the sync servers with {legal.syncHost}, which stores the sync
-					data above.
+					{legal.syncHost} hosts the sync servers, which store the sync data above.
 				</li>
 				<li>
 					{legal.emailProvider} delivers our sign-in links and account emails, so
@@ -248,10 +264,54 @@
 
 	<h2 id="location">Where we store it</h2>
 	<p>
-		Our servers and service providers may process information outside your
-		province or country, including in the United States. When they do, we use
-		contracts and safeguards that protect your information as this policy
-		describes.
+		We're based in Québec, but most of the providers above store or handle
+		information outside Québec, so your information may leave Québec and Canada:
+	</p>
+	<table>
+		<thead>
+			<tr><th>Provider</th><th>What it handles</th><th>Where</th></tr>
+		</thead>
+		<tbody>
+			<tr>
+				<td>{legal.websiteHost}</td>
+				<td>Website and traffic to the sync server</td>
+				<td>United States company, with servers worldwide</td>
+			</tr>
+			<tr>
+				<td>{legal.syncHost}</td>
+				<td>Sync servers and their data</td>
+				<td>French company, in its data centres</td>
+			</tr>
+			<tr>
+				<td>{legal.emailProvider}</td>
+				<td>Sign-in and account emails</td>
+				<td>United States</td>
+			</tr>
+			<tr>
+				<td>{processor}</td>
+				<td>Payments, tax, and invoices for sync plans</td>
+				<td>United States</td>
+			</tr>
+			<tr>
+				<td>GitHub</td>
+				<td>Downloads and updates</td>
+				<td>United States</td>
+			</tr>
+		</tbody>
+	</table>
+	<p>
+		Each provider handles your information under a written agreement, its data
+		processing terms, that limits it to providing its service to us, requires
+		security measures, and requires it to tell us about breaches. {processor} also
+		follows its own
+		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a> as the seller of
+		your plan.
+	</p>
+	<p>
+		For people in the EU and UK, we rely on adequacy decisions where they exist,
+		such as for Canada and for US companies certified under the EU-US Data
+		Privacy Framework, and otherwise on the European Commission's standard
+		contractual clauses in the providers' data processing terms.
 	</p>
 
 	<h2 id="retention">How long we keep it</h2>
@@ -274,6 +334,33 @@
 			as tax and accounting law requires
 		</li>
 		<li>Emails you send us: as long as we need them to answer you</li>
+	</ul>
+
+	<p>
+		When we no longer need information for these purposes, we delete it or
+		anonymize it.
+	</p>
+
+	<h2 id="governance">How we manage personal information</h2>
+	<ul>
+		<li>
+			{legal.privacyOfficer}, is responsible for protecting personal information
+			at {legal.entity} and approves how we handle it.
+		</li>
+		<li>
+			Only the people who run the service can reach the systems that hold
+			personal information, and only when their work needs it.
+		</li>
+		<li>
+			We keep and delete information on the schedule above, and we keep a
+			register of any security incident.
+		</li>
+		<li>
+			To complain about how we handle your information, email
+			<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>. The
+			person responsible reviews it and answers within 30 days. If you're not
+			satisfied, you can go to a regulator, as the next section explains.
+		</li>
 	</ul>
 
 	<h2 id="security">How we protect it</h2>
@@ -300,6 +387,10 @@
 		<li>correct information that's wrong</li>
 		<li>delete your information or close your sync account</li>
 		<li>give you your information in a structured, portable format</li>
+		<li>
+			stop spreading information about you, or de-index a link to it, where the
+			law allows
+		</li>
 		<li>
 			stop a particular use, or withdraw consent you gave. In the EU and UK, you
 			can also object to processing based on our legitimate interest and ask us
