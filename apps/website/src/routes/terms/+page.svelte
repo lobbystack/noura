@@ -21,8 +21,8 @@
 	<h2 id="agreement">1. Agreement</h2>
 	<p>
 		These terms form an agreement between you and {legal.entity} ("noura", "we", "us"),
-		based in {legal.address}. They cover the noura.app website, the noura desktop
-		app you download from us, and noura sync, the hosted sync service at
+		based in {legal.address}. They cover the noura.app website, the noura
+		desktop app you download from us, and noura sync, the hosted sync service at
 		sync.noura.app. By using any of them, you accept these terms. If you don't
 		accept them, don't use them.
 	</p>
@@ -111,14 +111,14 @@
 	<p>
 		{processor} processes our orders as merchant of record. That means {processor}
 		sells you the subscription, takes your payment, charges any sales tax or VAT,
-		and sends your invoices and receipts. We provide the sync service itself and
-		remain responsible for it.
+		and sends your invoices and receipts. We provide the sync service itself and remain
+		responsible for it.
 	</p>
 	<p>
 		When you buy a plan, {processor}'s
 		<a href={legal.paymentProcessorTermsUrl}>buyer terms</a> also apply to the purchase.
-		If they conflict with these terms about the sync service, these terms apply.
-		Nothing in either limits your rights under consumer protection law.
+		If they conflict with these terms about the sync service, these terms apply. Nothing
+		in either limits your rights under consumer protection law.
 	</p>
 
 	<h2 id="cancellation">9. Cancellation</h2>
@@ -208,7 +208,9 @@
 		the people you invite. When you use the website or sync, don't:
 	</p>
 	<ul>
-		<li>break the law, or store or share content that infringes anyone's rights</li>
+		<li>
+			break the law, or store or share content that infringes anyone's rights
+		</li>
 		<li>
 			spread malware, or use sync as public file hosting or a content delivery
 			network
@@ -240,10 +242,10 @@
 	<p>
 		We may suspend or close a sync account that breaks these terms, that we
 		reasonably believe is involved in fraud or abuse, or when the law requires
-		it. We'll tell you why and give you a chance to fix the problem first, unless
-		the breach is serious, the law prevents it, or waiting would harm others.
-		Closing an account ends sync for it and deletes its data on our servers. It
-		doesn't touch the files on your devices.
+		it. We'll tell you why and give you a chance to fix the problem first,
+		unless the breach is serious, the law prevents it, or waiting would harm
+		others. Closing an account ends sync for it and deletes its data on our
+		servers. It doesn't touch the files on your devices.
 	</p>
 
 	<h2 id="availability">15. Service availability</h2>

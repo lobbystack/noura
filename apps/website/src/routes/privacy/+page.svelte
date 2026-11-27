@@ -37,9 +37,9 @@
 		<li>noura sync, the hosted sync service at sync.noura.app</li>
 	</ul>
 	<p>
-		The app works without an account. Sync is optional and needs a free
-		account. If you run your own sync server, we receive none of its data, and
-		this policy doesn't cover it.
+		The app works without an account. Sync is optional and needs a free account.
+		If you run your own sync server, we receive none of its data, and this
+		policy doesn't cover it.
 	</p>
 
 	<h2 id="collect">What we collect</h2>
@@ -171,8 +171,8 @@
 	<h3 id="payments">When you buy a sync plan</h3>
 	<p>
 		{processor} sells our sync plans as merchant of record. When you buy one, {processor}
-		collects your name, email address, billing address, payment details, and any
-		tax ID you give, and handles them under its own
+		collects your name, email address, billing address, payment details, and any tax
+		ID you give, and handles them under its own
 		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a>. {processor} tells
 		us your email address, the plan you bought, your customer and subscription IDs,
 		and whether your subscription is active. We never receive your full card number.
@@ -242,8 +242,8 @@
 		</li>
 	</ul>
 	<p>
-		Members of a workspace you share can see that you belong to it and your
-		role there. We never sell or rent personal information.
+		Members of a workspace you share can see that you belong to it and your role
+		there. We never sell or rent personal information.
 	</p>
 
 	<h2 id="location">Where we store it</h2>
@@ -260,18 +260,18 @@
 		<li>Sync server logs: up to 14 days</li>
 		<li>Sign-in links and codes: up to 10 minutes</li>
 		<li>
-			Your sync account, devices, and encrypted workspace data: until you
-			delete them or close your account. Copies can remain in our backups until
-			those backups expire.
+			Your sync account, devices, and encrypted workspace data: until you delete
+			them or close your account. Copies can remain in our backups until those
+			backups expire.
 		</li>
 		<li>
 			Inactive Free accounts: if a Free account doesn't use sync for 12 months,
-			we delete its synced data from our servers. We email you before we do,
-			and signing in again keeps it. The files on your devices aren't affected.
+			we delete its synced data from our servers. We email you before we do, and
+			signing in again keeps it. The files on your devices aren't affected.
 		</li>
 		<li>
-			Plan and billing records: while you have an account, and afterward as
-			long as tax and accounting law requires
+			Plan and billing records: while you have an account, and afterward as long
+			as tax and accounting law requires
 		</li>
 		<li>Emails you send us: as long as we need them to answer you</li>
 	</ul>

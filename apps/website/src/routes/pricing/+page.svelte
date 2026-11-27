@@ -216,9 +216,7 @@
 							{#if plan.price[period] === 0}
 								with a free account
 							{:else if period === 'year'}
-								per month, billed yearly at {formatPrice(
-									plan.price.year * 12,
-								)}
+								per month, billed yearly at {formatPrice(plan.price.year * 12)}
 							{:else}
 								per month, billed monthly
 							{/if}
