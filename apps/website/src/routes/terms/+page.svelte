@@ -5,29 +5,37 @@
 
 	const legal = siteConfig.legal;
 	const processor = legal.paymentProcessor;
+	const email = legal.contactEmail;
 </script>
 
 <LegalPage
 	title="Terms and conditions"
-	description="The rules for using the noura website, the desktop app, and noura sync, including subscriptions and refunds."
+	description="The rules for using the noura website, the desktop app, and noura sync, including subscriptions, cancellation and refunds."
 	path="terms/"
 >
 	<p class="note">
 		The noura app is free, open source, and in early alpha. Keep backups of your
 		files. Sync is optional. Paid sync plans renew until you cancel, and you can
-		get a refund within 14 days of any charge.
+		get a full refund within 14 days of any charge.
 	</p>
 
 	<h2 id="agreement">1. Agreement</h2>
 	<p>
-		These terms form an agreement between you and {legal.entity} ("noura", "we", "us"),
-		based in {legal.address}. They cover the noura.app website, the noura
-		desktop app you download from us, and noura sync, the hosted sync service at
-		sync.noura.app. By using any of them, you accept these terms. If you don't
-		accept them, don't use them.
+		These terms form an agreement between you and {legal.entity} ("noura", "we", "us").
+		They cover the noura.app website, the noura desktop app you download from us,
+		and noura sync, the hosted sync service at sync.noura.app. By using any of them,
+		you accept these terms. If you don't accept them, don't use them.
 	</p>
 
-	<h2 id="license">2. The software license</h2>
+	<h2 id="merchant">2. Who we are</h2>
+	<p>
+		{legal.entity}, {legal.address}.
+		{#if legal.phone}Phone {legal.phone}.{/if}
+		Email <a href={`mailto:${email}`}>{email}</a> for support, billing, refunds, complaints,
+		and anything else about these terms.
+	</p>
+
+	<h2 id="license">3. The software license</h2>
 	<p>
 		The noura source code, including the sync server, is available under the
 		<a href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>MIT license</a>. That
@@ -36,14 +44,14 @@
 		the builds we publish, and for the sync service we run.
 	</p>
 
-	<h2 id="alpha">3. Alpha software</h2>
+	<h2 id="alpha">4. Alpha software</h2>
 	<p>
 		We're still building noura. Features may change, break, or disappear, and
 		bugs may affect your files. Keep your own backups. The app stores your
 		workspace as ordinary files, so any backup tool you already use will work.
 	</p>
 
-	<h2 id="updates">4. Updates</h2>
+	<h2 id="updates">5. Updates</h2>
 	<p>
 		The desktop app checks for new versions and downloads them in the
 		background. It installs an update only after you choose to restart. We sign
@@ -52,7 +60,7 @@
 		the website.
 	</p>
 
-	<h2 id="content">5. Your content</h2>
+	<h2 id="content">6. Your content</h2>
 	<p>
 		You own everything you create in noura. We claim no rights to it. When you
 		turn on sync, your devices encrypt your workspace before they upload it, and
@@ -61,7 +69,7 @@
 		for what you choose to send to AI providers or other tools.
 	</p>
 
-	<h2 id="accounts">6. Your sync account</h2>
+	<h2 id="accounts">7. Your sync account</h2>
 	<p>
 		The app needs no account. Sync needs one. You sign in with an email address,
 		plus a passkey or email sign-in links. An account is for one person. Keep
@@ -74,32 +82,35 @@
 		Your files stay on any computer that still has them.
 	</p>
 
-	<h2 id="subscriptions">7. Sync plans and subscriptions</h2>
+	<h2 id="subscriptions">8. Sync plans and subscriptions</h2>
 	<p>
-		Sync has a Free plan and paid plans. The <a href={resolve('/pricing/')}
+		Sync keeps your workspaces on your devices through our servers, encrypted
+		end to end, and lets you share a workspace with the people you invite. It
+		has a Free plan and paid plans. The <a href={resolve('/pricing/')}
 			>pricing page</a
-		> lists each plan's price, billing periods, and limits. Prices are in US dollars,
-		per person.
+		> lists each plan's price, billing periods, and limits on workspaces, storage,
+		file size, and members.
 	</p>
 	<ul>
 		<li>
-			<strong>Billing periods.</strong> You pay for a paid plan monthly or yearly.
-			We charge you when the subscription starts, then at the start of each new period.
+			<strong>Prices and tax.</strong> Prices are in US dollars, per person. Sales
+			tax or VAT is added at checkout where it applies, and checkout shows the total
+			before you pay. There are no other fees.
 		</li>
 		<li>
-			<strong>Automatic renewal.</strong> Your subscription renews for the same period
-			at the then-current price until you cancel. By subscribing, you authorize a
-			charge for each renewal.
+			<strong>Billing periods.</strong> You pay for a paid plan monthly or yearly,
+			in advance. We charge you when the subscription starts, and sync starts right
+			away. After that, we charge at the start of each new period.
 		</li>
 		<li>
-			<strong>Taxes.</strong> Sales tax or VAT is added at checkout where it applies,
-			based on where you live.
+			<strong>Automatic renewal.</strong> A monthly plan renews every month, and a
+			yearly plan every year, at the price in effect, until you cancel. By subscribing,
+			you authorize a charge for each renewal.
 		</li>
 		<li>
-			<strong>Price changes.</strong> If we change the price of your plan, we'll email
-			you at least 30 days before the new price applies. The change takes effect at
-			your next renewal after that notice. If you don't want the new price, cancel
-			before then.
+			<strong>Renewal reminders.</strong> Before a yearly plan renews, we email you
+			twice: between 90 and 60 days before, and again between 45 and 15 days before.
+			Each reminder gives the renewal date, the amount, and how to cancel.
 		</li>
 		<li>
 			<strong>Changing plans.</strong> You can upgrade or move to another billing
@@ -107,7 +118,7 @@
 		</li>
 	</ul>
 
-	<h2 id="seller">8. Who sells your subscription</h2>
+	<h2 id="seller">9. Who sells your subscription</h2>
 	<p>
 		{processor} processes our orders as merchant of record. That means {processor}
 		sells you the subscription, takes your payment, charges any sales tax or VAT,
@@ -116,44 +127,86 @@
 	</p>
 	<p>
 		When you buy a plan, {processor}'s
-		<a href={legal.paymentProcessorTermsUrl}>buyer terms</a> also apply to the purchase.
-		If they conflict with these terms about the sync service, these terms apply. Nothing
-		in either limits your rights under consumer protection law.
+		<a href={legal.paymentProcessorTermsUrl}>buyer terms</a> also apply to the
+		purchase. If they conflict with these terms about the sync service, these
+		terms apply. Nothing in either one limits the rights consumer protection law
+		gives you. In particular, if you're a consumer in Québec, no clause in these
+		terms or in {processor}'s buyer terms can require you to go to arbitration,
+		stop you from going to court, or stop you from bringing or joining a class
+		action.
 	</p>
 
-	<h2 id="cancellation">9. Cancellation</h2>
+	<h2 id="changes">10. Changes to prices and these terms</h2>
+	<p>We can change only the following parts of a paid plan:</p>
+	<ul>
+		<li>its price</li>
+		<li>its limits on workspaces, storage, file size, and members</li>
+		<li>the features of the sync service</li>
+		<li>the other clauses of these terms</li>
+	</ul>
 	<p>
-		You can cancel a paid plan at any time from your account at sync.noura.app,
-		or by emailing <a href={`mailto:${legal.contactEmail}`}
-			>{legal.contactEmail}</a
-		>. You keep the plan until the end of the period you paid for. Your account
-		then moves to the Free plan, and we don't charge you again.
+		If a change raises what you pay or reduces what we provide, we email you at
+		least 30 days before it takes effect, and we remind you again in the last 30
+		days. The notice sets out the new clause, or the old and new versions side
+		by side, the date it takes effect, and your right to refuse it. A new price
+		applies only from your first renewal after that date.
+	</p>
+	<p>
+		You can refuse the change by cancelling your plan, up to 30 days after it
+		takes effect, without any cost or penalty. We then refund the part of the
+		period you paid for and didn't use. Other changes we post on this page, with
+		a new effective date.
 	</p>
 
-	<h2 id="refunds">10. Refunds</h2>
+	<h2 id="cancellation">11. Cancellation</h2>
+	<p>
+		You can cancel a paid plan at any time with the cancel button in your
+		account at sync.noura.app, or by emailing <a href={`mailto:${email}`}
+			>{email}</a
+		>. We confirm each cancellation by email.
+	</p>
+	<p>
+		Unless you live in Québec, the plan stays active until the end of the period
+		you paid for. Your account then moves to the Free plan, and we don't charge
+		you again.
+	</p>
+	<p>
+		If you live in Québec, your cancellation takes effect on the day you send
+		it, or on a later date you choose. We refund the part of the period you paid
+		for and didn't use, with no cancellation fee, and your account moves to the
+		Free plan.
+	</p>
+
+	<h2 id="refunds">12. Refunds</h2>
 	<p>
 		You can get a full refund of any charge, the first one or a renewal, if you
-		ask within 14 days of that charge. Email <a
-			href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a
+		ask within 14 days of that charge. Email <a href={`mailto:${email}`}
+			>{email}</a
 		> from the address on your account. You don't need to give a reason.
 	</p>
 	<ul>
 		<li>
-			We issue refunds through {processor}, to the payment method you used,
-			including the tax you paid on that charge. Your bank may take a few days
-			to show it.
+			We send each refund within 15 days of your request, through {processor},
+			to the payment method you used, including the tax you paid on that charge.
+			Your bank may take a few more days to show it.
 		</li>
 		<li>
 			When we refund a charge, the paid period it covered ends and your account
 			moves to the Free plan.
 		</li>
 		<li>
-			After 14 days, we don't refund the rest of a period, but you can cancel so
-			the plan doesn't renew.
+			After 14 days, you can still cancel so the plan doesn't renew. If you live
+			in Québec, cancelling also refunds the unused part of the period, as
+			section 11 explains.
 		</li>
 		<li>
 			If we end your paid plan for a reason that isn't your breach of these
-			terms, we refund the unused part of the period you paid for.
+			terms, or you refuse a change under section 10, we refund the unused part
+			of the period you paid for.
+		</li>
+		<li>
+			If you dispute a charge with your bank, the dispute decides that charge
+			instead.
 		</li>
 	</ul>
 	<p>
@@ -161,13 +214,23 @@
 		service we fail to provide.
 	</p>
 
-	<h2 id="withdrawal">11. Right of withdrawal in the EU and UK</h2>
+	<h2 id="withdrawal">13. Right of withdrawal in the EU and UK</h2>
 	<p>
-		If you're a consumer in the European Union or the United Kingdom, you have
-		the right to withdraw from a subscription within 14 days of buying it,
-		without giving a reason. To withdraw, email
-		<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a> with a clear
-		statement that you're withdrawing.
+		If you're a consumer in the European Union or the United Kingdom, you can
+		withdraw from a paid plan within 14 days of the day you buy it, without
+		giving a reason.
+	</p>
+	<p>
+		To withdraw, use the <strong>Withdraw from contract here</strong> button in
+		your account at sync.noura.app, or send us a clear statement by email to
+		<a href={`mailto:${email}`}>{email}</a>, or by mail to {legal.entity}, {legal.address}.
+		You can use the model form below, but you don't have to. You meet the
+		deadline if you send your statement before the 14 days end.
+	</p>
+	<p>
+		If you withdraw, we refund everything you paid for the plan, including tax,
+		within 14 days of receiving your statement, to the payment method you used.
+		We charge no fee. Your account then moves to the Free plan.
 	</p>
 	<p>
 		Sync starts as soon as you pay. Before you pay, checkout asks you to
@@ -179,11 +242,30 @@
 		full refund.”
 	</blockquote>
 	<p>
-		Because our refund policy returns the full amount within 14 days, you pay
-		nothing for the days you used when you withdraw.
+		Because we refund the full amount, you pay nothing for the days you used
+		before you withdraw.
 	</p>
+	<div class="form-box">
+		<p><strong>Model withdrawal form</strong></p>
+		<p>
+			(Complete and return this form only if you wish to withdraw from the
+			contract.)
+		</p>
+		<p>
+			To {legal.entity}, {legal.address}, {email}:
+		</p>
+		<p>
+			I/We hereby give notice that I/We withdraw from my/our contract for the
+			provision of the following service: noura sync, plan ______.
+		</p>
+		<p>Ordered on ______</p>
+		<p>Name of consumer(s) ______</p>
+		<p>Address of consumer(s) ______</p>
+		<p>Signature of consumer(s) (only if this form is sent on paper) ______</p>
+		<p>Date ______</p>
+	</div>
 
-	<h2 id="limits">12. Storage and limits</h2>
+	<h2 id="limits">14. Storage and limits</h2>
 	<p>
 		Each plan has limits on synced workspaces, storage, file size, and members,
 		as the pricing page shows. Storage counts only against the owner of a
@@ -197,12 +279,12 @@
 		your computer, and you can keep working in them.
 	</p>
 	<p>
-		If a Free account stays inactive for 12 months, we may delete its synced
-		copy on our servers. We'll email you before we do, and signing in again
-		keeps it. The files on your devices aren't affected.
+		If a Free account doesn't use sync for 12 months, we may delete its synced
+		copy on our servers. We'll email you at least 60 days before we do, and
+		signing in again keeps it. The files on your devices aren't affected.
 	</p>
 
-	<h2 id="acceptable-use">13. Fair use and acceptable use</h2>
+	<h2 id="acceptable-use">15. Fair use and acceptable use</h2>
 	<p>
 		Sync is for keeping your workspaces on your devices and sharing them with
 		the people you invite. When you use the website or sync, don't:
@@ -234,43 +316,54 @@
 		servers can see, such as request volume and sizes.
 	</p>
 
-	<h2 id="termination">14. Suspension and closing an account</h2>
+	<h2 id="termination">16. Suspension and closing an account</h2>
 	<p>
 		You can stop using noura at any time, and you can ask us to delete your sync
 		account. Your files stay on your devices and remain yours.
 	</p>
 	<p>
-		We may suspend or close a sync account that breaks these terms, that we
-		reasonably believe is involved in fraud or abuse, or when the law requires
-		it. We'll tell you why and give you a chance to fix the problem first,
-		unless the breach is serious, the law prevents it, or waiting would harm
-		others. Closing an account ends sync for it and deletes its data on our
-		servers. It doesn't touch the files on your devices.
-	</p>
-
-	<h2 id="availability">15. Service availability</h2>
-	<p>
-		We work to keep sync running, but we don't promise it will always be
-		available or free of errors. We may take it offline for maintenance, and we
-		may change its features. The app keeps working offline while sync is down.
+		If you seriously or repeatedly break section 15, we may suspend or close
+		your sync account. We'll first tell you what the breach is and give you a
+		reasonable time to fix it, unless the law prevents that or waiting would put
+		other people or our systems at risk. If you disagree, email us, and a person
+		reviews the decision. Closing an account ends sync for it and deletes its
+		data on our servers. It doesn't touch the files on your devices.
 	</p>
 	<p>
-		If we stop offering hosted sync, we'll email you at least 30 days before,
-		and refund the unused part of any period you paid for. Because the sync
-		server is open source, you can also <a href={siteConfig.selfHostingUrl}
-			>run your own</a
-		>.
+		If you haven't broken these terms and we decide to close your account or end
+		your paid plan, we email you at least 60 days before and refund the unused
+		part of any period you paid for.
 	</p>
 
-	<h2 id="third-parties">16. Third-party services</h2>
+	<h2 id="availability">17. Service availability</h2>
+	<p>
+		We work to keep sync running, and we may take it offline briefly for
+		maintenance. The app keeps working offline while sync is down. If we stop
+		offering hosted sync, we'll email you at least 60 days before, and refund
+		the unused part of any period you paid for. Because the sync server is open
+		source, you can also <a href={siteConfig.selfHostingUrl}>run your own</a>.
+	</p>
+
+	<h2 id="third-parties">18. Third-party services</h2>
 	<p>
 		noura can connect to services we don't control, such as the AI providers you
 		choose, AI assistants you connect through MCP, and GitHub, which hosts our
 		downloads. {processor} handles payments for sync plans. Their own terms and privacy
-		policies apply, and we aren't responsible for them.
+		policies apply to what they do.
 	</p>
 
-	<h2 id="warranty">17. No warranty</h2>
+	<h2 id="your-rights">19. Rights the law gives you</h2>
+	<p>
+		The laws of the place where you live may give you rights that a contract
+		can't take away, such as a legal warranty that the service matches its
+		description. Nothing in these terms limits those rights. Sections 20 and 21
+		apply only to the extent those laws allow.
+	</p>
+
+	<h2 id="warranty">20. No warranty</h2>
+	<p class="qc-notice">
+		If you are a consumer in Québec, this section doesn't apply to you.
+	</p>
 	<p>
 		To the extent the law allows, we provide noura "as is" and "as available",
 		without warranties of any kind, including fitness for a particular purpose
@@ -278,7 +371,10 @@
 		always available.
 	</p>
 
-	<h2 id="liability">18. Limit of liability</h2>
+	<h2 id="liability">21. Limit of liability</h2>
+	<p class="qc-notice">
+		If you are a consumer in Québec, this section doesn't apply to you.
+	</p>
 	<p>
 		To the extent the law allows, noura is not liable for indirect, incidental,
 		special, or consequential damages, or for lost data or profits. Our total
@@ -286,32 +382,19 @@
 		to the greater of the amount you paid us in the 12 months before the claim
 		or CAD $50.
 	</p>
-	<p>
-		Nothing in these terms limits rights you have under consumer protection laws
-		that can't be waived by contract, including Québec's Consumer Protection
-		Act.
-	</p>
 
-	<h2 id="law">19. Governing law</h2>
+	<h2 id="law">22. Governing law and disputes</h2>
 	<p>
 		The laws of {legal.governingLaw} govern these terms. If you're a consumer, you
-		keep the protection of the mandatory laws of the place where you live, and you
-		may bring a claim in your local courts.
+		also keep the protection of the mandatory laws of the place where you live, and
+		you may bring a claim in your local courts.
 	</p>
 
-	<h2 id="changes">20. Changes to these terms</h2>
+	<h2 id="contact">23. Contact</h2>
 	<p>
-		We'll post changes on this page and update the effective date. If a change
-		affects a paid plan you have, we'll email you at least 30 days before it
-		takes effect, and you can cancel before then. If you keep using noura after
-		a change takes effect, the new terms apply.
-	</p>
-
-	<h2 id="contact">21. Contact</h2>
-	<p>
-		{legal.entity}, {legal.address}. For support, billing, refunds, and
-		questions about these terms, email
-		<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>.
+		{legal.entity}, {legal.address}.
+		{#if legal.phone}Phone {legal.phone}.{/if}
+		Email <a href={`mailto:${email}`}>{email}</a>.
 	</p>
 </LegalPage>
 
@@ -326,5 +409,22 @@
 		border-radius: 0 12px 12px 0;
 		background: var(--mist);
 		color: #3c3b41;
+	}
+	.form-box {
+		margin: 0 0 16px;
+		padding: 18px 20px 4px;
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		font-size: 15px;
+	}
+	.form-box p {
+		margin: 0 0 12px;
+	}
+	.qc-notice {
+		padding: 10px 14px;
+		border-radius: 10px;
+		background: #fff4e5;
+		color: #5c3b00;
+		font-weight: 650;
 	}
 </style>

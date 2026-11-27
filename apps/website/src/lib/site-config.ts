@@ -10,10 +10,21 @@ export interface SiteConfig {
 	/** Legal details shown in the policies. */
 	legal: {
 		entity: string;
+		/**
+		 * The place of business. Québec's Consumer Protection Act (s. 54.4) and the
+		 * EU Consumer Rights Directive (art. 6) ask for the full street address.
+		 */
 		address: string;
+		/**
+		 * A phone number for customers. Both laws above require one before a
+		 * paid plan is sold. The pages show it once it's set.
+		 */
+		phone?: string;
 		contactEmail: string;
 		privacyOfficer: string;
+		privacyOfficerFr: string;
 		governingLaw: string;
+		governingLawFr: string;
 		websiteHost: string;
 		/**
 		 * Merchant of record for sync plans: it sells the subscription, takes the
@@ -66,14 +77,16 @@ export const siteConfig: SiteConfig = {
 		address: 'Saint-Nicolas, Québec, Canada',
 		contactEmail: 'hello@noura.app',
 		privacyOfficer: 'Raphaël Morency, President',
+		privacyOfficerFr: 'Raphaël Morency, président',
 		governingLaw: 'the Province of Québec, Canada',
+		governingLawFr: 'la province de Québec (Canada)',
 		websiteHost: 'Cloudflare',
 		paymentProcessor: 'Polar',
 		paymentProcessorTermsUrl: 'https://polar.sh/legal/checkout-buyer-terms',
 		paymentProcessorPrivacyUrl: 'https://polar.sh/legal/privacy-policy',
 		emailProvider: 'Resend',
 		syncHost: 'our server hosting provider',
-		effectiveDate: '2026-11-26',
+		effectiveDate: '2026-11-27',
 	},
 	optionalCookies: [],
 	downloads: [
