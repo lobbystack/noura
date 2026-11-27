@@ -3,6 +3,7 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import ProductShowcase from '$lib/components/ProductShowcase.svelte';
 	import ShaderBackground from '$lib/components/ShaderBackground.svelte';
+	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { detectPlatform, siteConfig, type Platform } from '$lib/site-config';
 
@@ -74,7 +75,10 @@
 			'Works offline',
 			'Read and edit everything without an internet connection.',
 		],
-		['No account', 'Install the app and start writing. No sign-up, no email.'],
+		[
+			'No account needed',
+			'Install the app and start writing. You sign up only if you want sync.',
+		],
 		[
 			'Open source',
 			'Read the code, change it, and run your own build. MIT licensed.',
@@ -89,14 +93,17 @@
 		],
 	] as const;
 
-	const faqs = [
+	const faqs: ReadonlyArray<
+		| readonly [string, string]
+		| readonly [string, string, { href: string; label: string }]
+	> = [
 		[
 			'What is noura?',
 			'noura is a desktop app for notes, tasks, projects, and your calendar, with AI chat built in. It saves everything as Markdown files in a folder you choose.',
 		],
 		[
 			'Is noura free?',
-			'Yes. The app is free, and the source code is open under the MIT license.',
+			'Yes. The app is free, and the source code is open under the MIT license. Sync is optional, with a free plan and paid plans.',
 		],
 		[
 			'Where does my data live?',
@@ -116,13 +123,18 @@
 		],
 		[
 			'Do I need an account?',
-			'No. noura works offline, and there’s nothing to sign up for.',
+			'Not for the app. noura works offline with nothing to sign up for. Sync needs a free account.',
+		],
+		[
+			'Can I sync my workspace between devices?',
+			'Yes. Turn on end-to-end encrypted sync to keep a workspace on all your devices and share it with others. The Free plan syncs one workspace with 100 MB, and paid plans add more. You can also host the sync server yourself.',
+			{ href: resolve('/pricing/'), label: 'See sync plans' },
 		],
 		[
 			'Which platforms does noura support?',
 			'noura runs on macOS, Windows, and Linux. Download the installer for your computer from this page.',
 		],
-	] as const;
+	];
 
 	const sourceCommands = `git clone ${siteConfig.githubUrl}.git
 cd noura && rustup target add wasm32-wasip2
@@ -315,8 +327,8 @@ cargo run -p desktop`;
 			<p class="kicker">Privacy</p>
 			<h2 id="trust-heading">Yours by default.</h2>
 			<p>
-				noura runs on your computer and saves your work as ordinary files. You
-				don't need an account, and anyone can read the code.
+				noura runs on your computer and saves your work as ordinary files. The
+				app needs no account, and anyone can read the code.
 			</p>
 		</div>
 		<div class="proof-grid">
@@ -344,7 +356,12 @@ cargo run -p desktop`;
 			{#each faqs as faq, index (faq[0])}
 				<details open={index === 0}>
 					<summary>{faq[0]}<span aria-hidden="true">+</span></summary>
-					<p>{faq[1]}</p>
+					<p>
+						{faq[1]}
+						{#if faq[2]}
+							<a href={faq[2].href}>{faq[2].label}</a>
+						{/if}
+					</p>
 				</details>
 			{/each}
 		</div>
@@ -360,6 +377,10 @@ cargo run -p desktop`;
 				<p>
 					noura is free and open source. Install it once, and it updates itself
 					when a new version ships.
+				</p>
+				<p class="sync-note">
+					Want your workspace on every device?
+					<a href={resolve('/pricing/')}>Add end-to-end encrypted sync</a>.
 				</p>
 				<p class="alpha-note">Early alpha. Keep backups of important files.</p>
 			</div>
@@ -928,6 +949,10 @@ cargo run -p desktop`;
 	details[open] summary span {
 		transform: rotate(45deg);
 	}
+	details p a {
+		color: #4f4cc4;
+		font-weight: 650;
+	}
 	details p {
 		max-width: 660px;
 		margin: -4px 38px 24px 0;
@@ -966,6 +991,14 @@ cargo run -p desktop`;
 		color: #aaa7af;
 		font-size: 18px;
 		line-height: 1.6;
+	}
+	.download-intro > p.sync-note {
+		margin-top: 12px;
+		font-size: 16px;
+	}
+	.download-intro > p.sync-note a {
+		color: #c4c2ff;
+		font-weight: 650;
 	}
 	.download-intro > p.alpha-note {
 		display: inline-block;
