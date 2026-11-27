@@ -2,9 +2,10 @@
  * Sync plan facts shared by every language of the pricing page. Copy lives in
  * `pricing-copy.ts`; change a price or a limit here and every page follows.
  */
+import type { Locale } from '$lib/i18n';
 import { siteConfig } from '$lib/site-config';
 
-export type Locale = 'en' | 'fr';
+export type { Locale };
 export type Period = 'year' | 'month';
 export type PlanKey = 'free' | 'standard' | 'plus';
 

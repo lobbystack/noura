@@ -1,45 +1,135 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { siteConfig } from '$lib/site-config';
 	import { openCookieSettings } from '$lib/cookie-consent.svelte';
+	import { alternates, langTag, localeFromPath } from '$lib/i18n';
 
 	const legal = siteConfig.legal;
+
+	const words = {
+		en: {
+			tagline: 'The open workspace for humans and AI.',
+			product: 'Product',
+			download: 'Download',
+			pricing: 'Pricing',
+			releases: 'Releases',
+			security: 'Security',
+			support: 'Support',
+			issue: 'Report an issue',
+			selfHosting: 'Self-hosting',
+			legal: 'Legal',
+			terms: 'Terms and conditions',
+			refunds: 'Refund policy',
+			privacy: 'Privacy policy',
+			cookies: 'Cookie policy',
+			cookieSettings: 'Cookie settings',
+			license: 'MIT license',
+			language: 'Language',
+			free: 'The noura app is free and open source.',
+		},
+		fr: {
+			tagline: 'L’espace de travail ouvert pour les humains et l’IA.',
+			product: 'Produit',
+			download: 'Télécharger',
+			pricing: 'Tarifs',
+			releases: 'Versions',
+			security: 'Sécurité',
+			support: 'Soutien',
+			issue: 'Signaler un problème',
+			selfHosting: 'Auto-hébergement',
+			legal: 'Juridique',
+			terms: 'Conditions d’utilisation',
+			refunds: 'Politique de remboursement',
+			privacy: 'Politique de confidentialité',
+			cookies: 'Politique relative aux témoins',
+			cookieSettings: 'Paramètres des témoins',
+			license: 'Licence MIT',
+			language: 'Langue',
+			free: 'L’application noura est gratuite et libre.',
+		},
+	};
+
+	const locale = $derived(localeFromPath(page.url.pathname));
+	const t = $derived(words[locale]);
+	const versions = $derived(alternates(page.url.pathname));
+	const links = $derived(
+		locale === 'fr'
+			? {
+					pricing: resolve('/fr/pricing/'),
+					terms: resolve('/terms/'),
+					refunds: resolve('/terms/#refunds'),
+					privacy: resolve('/privacy/'),
+					cookies: resolve('/cookies/'),
+				}
+			: {
+					pricing: resolve('/pricing/'),
+					terms: resolve('/terms/'),
+					refunds: resolve('/terms/#refunds'),
+					privacy: resolve('/privacy/'),
+					cookies: resolve('/cookies/'),
+				},
+	);
+	/** The other language of this page, or the French pricing page. */
+	const otherLanguage = $derived(
+		locale === 'fr'
+			? {
+					href: versions?.en ?? resolve('/'),
+					label: 'English',
+					lang: langTag.en,
+				}
+			: {
+					href: versions?.fr ?? resolve('/fr/pricing/'),
+					label: 'Français',
+					lang: langTag.fr,
+				},
+	);
 </script>
 
 <footer>
 	<div class="footer-brand">
 		<span class="wordmark">noura</span>
-		<p>The open workspace for humans and AI.</p>
+		<p>{t.tagline}</p>
 	</div>
 	<div class="footer-links">
-		<nav aria-label="Product">
-			<p>Product</p>
-			<a href={resolve('/#download')}>Download</a>
-			<a href={resolve('/pricing/')}>Pricing</a>
+		<nav aria-label={t.product}>
+			<p>{t.product}</p>
+			<a href={resolve('/#download')}>{t.download}</a>
+			<a href={links.pricing}>{t.pricing}</a>
 			<a href={siteConfig.githubUrl}>GitHub</a>
-			<a href={siteConfig.releasesUrl}>Releases</a>
-			<a href={`${siteConfig.githubUrl}/blob/main/SECURITY.md`}>Security</a>
+			<a href={siteConfig.releasesUrl}>{t.releases}</a>
+			<a href={`${siteConfig.githubUrl}/blob/main/SECURITY.md`}>{t.security}</a>
 		</nav>
-		<nav aria-label="Support">
-			<p>Support</p>
+		<nav aria-label={t.support}>
+			<p>{t.support}</p>
 			<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>
-			<a href={`${siteConfig.githubUrl}/issues`}>Report an issue</a>
-			<a href={siteConfig.selfHostingUrl}>Self-hosting</a>
+			{#if legal.phone}<a href={`tel:${legal.phone}`}>{legal.phone}</a>{/if}
+			<a href={`${siteConfig.githubUrl}/issues`}>{t.issue}</a>
+			<a href={siteConfig.selfHostingUrl}>{t.selfHosting}</a>
 		</nav>
-		<nav aria-label="Legal">
-			<p>Legal</p>
-			<a href={resolve('/terms/')}>Terms and conditions</a>
-			<a href={resolve('/terms/#refunds')}>Refund policy</a>
-			<a href={resolve('/privacy/')}>Privacy policy</a>
-			<a href={resolve('/cookies/')}>Cookie policy</a>
-			<button type="button" onclick={openCookieSettings}>Cookie settings</button
+		<nav aria-label={t.legal}>
+			<p>{t.legal}</p>
+			<a href={links.terms}>{t.terms}</a>
+			<a href={links.refunds}>{t.refunds}</a>
+			<a href={links.privacy}>{t.privacy}</a>
+			<a href={links.cookies}>{t.cookies}</a>
+			<button type="button" onclick={openCookieSettings}
+				>{t.cookieSettings}</button
 			>
-			<a href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>MIT license</a>
+			<a href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>{t.license}</a>
+		</nav>
+		<nav aria-label={t.language}>
+			<p>{t.language}</p>
+			<a
+				href={otherLanguage.href}
+				hreflang={otherLanguage.lang}
+				lang={otherLanguage.lang}>{otherLanguage.label}</a
+			>
 		</nav>
 	</div>
 	<p class="copyright">
 		© {new Date().getFullYear()}
-		{legal.entity}, {legal.address}. The noura app is free and open source.
+		{legal.entity}, {legal.address}. {t.free}
 	</p>
 </footer>
 
@@ -67,7 +157,8 @@
 	}
 	.footer-links {
 		display: flex;
-		gap: 72px;
+		flex-wrap: wrap;
+		gap: 40px 64px;
 	}
 	nav {
 		display: flex;

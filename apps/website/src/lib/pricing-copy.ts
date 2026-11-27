@@ -251,6 +251,206 @@ const en: PricingCopy = {
 	],
 };
 
-export const pricingCopy = { en } satisfies Partial<
-	Record<Locale, PricingCopy>
->;
+const fr: PricingCopy = {
+	title: 'Tarifs · noura',
+	description:
+		'L’application noura est gratuite. La synchronisation est facultative et chiffrée de bout en bout : Gratuit avec 100 Mo, Standard dès 4 $ US par mois et Plus dès 8 $ US par mois.',
+	kicker: 'Tarifs',
+	heading: [
+		'L’application est gratuite.',
+		'La synchronisation est facultative.',
+	],
+	intro:
+		'Utilisez noura hors ligne, sans compte et sans frais. Ajoutez la synchronisation chiffrée de bout en bout pour retrouver vos espaces de travail sur tous vos appareils et les partager.',
+	periodLegend: 'Période de facturation',
+	periods: { year: 'Annuel', month: 'Mensuel' },
+	save: 'Économisez 20 %',
+	plans: {
+		free: {
+			name: 'Gratuit',
+			summary: 'Synchronisez un espace de travail sur tous vos appareils.',
+		},
+		standard: {
+			name: 'Standard',
+			summary:
+				'Plus de stockage pour un espace de travail et une équipe plus nombreuse.',
+		},
+		plus: {
+			name: 'Plus',
+			summary:
+				'Plusieurs espaces de travail, de gros fichiers et de la place pour grandir.',
+		},
+	},
+	freePrice: 'avec un compte gratuit',
+	perMonth: (period, yearlyTotal) =>
+		period === 'year'
+			? `par mois, facturé ${yearlyTotal} par année`
+			: 'par mois, facturé mensuellement',
+	getPlan: (name) => `Choisir ${name}`,
+	freeButton: 'Télécharger et activer la synchronisation',
+	freeNote: 'Aucune information de paiement requise.',
+	renewal: (period, amount) =>
+		period === 'year'
+			? `Se renouvelle chaque année à ${amount} plus taxes, jusqu’à ce que vous résiliiez.`
+			: `Se renouvelle chaque mois à ${amount} plus taxes, jusqu’à ce que vous résiliiez.`,
+	limits: (plan, size) => [
+		plan.workspaces === 1
+			? '1 espace de travail synchronisé'
+			: `${plan.workspaces} espaces de travail synchronisés`,
+		plan.storageUpgradeMb
+			? `${size(plan.storageMb)} de stockage, ou ${size(plan.storageUpgradeMb)}`
+			: `${size(plan.storageMb)} de stockage`,
+		`Fichiers jusqu’à ${size(plan.fileMb)}`,
+		`Jusqu’à ${plan.members} membres par espace de travail`,
+	],
+	addon: (period, monthly, yearlyTotal) =>
+		period === 'year'
+			? `Plus avec 100 Go : ${monthly} par mois, facturé ${yearlyTotal} par année.`
+			: `Plus avec 100 Go : ${monthly} par mois, facturé mensuellement.`,
+	addonLink: 'Choisir 100 Go',
+	includedHeading: 'Inclus dans tous les forfaits',
+	included: [
+		'Chiffrement de bout en bout',
+		'Appareils illimités',
+		'Historique des versions, compris dans votre stockage',
+		'Accès sans frais aux espaces de travail des autres',
+	],
+	finePrint: [
+		'Prix en dollars américains, par personne. Les taxes de vente ou la TVA applicables s’ajoutent au moment du paiement. Consultez les ',
+		'conditions d’abonnement',
+		' et la ',
+		'politique de remboursement',
+		'.',
+	],
+	compareHeading: 'Comparer les forfaits',
+	compareRows: {
+		billedYearly: 'Facturation annuelle',
+		billedMonthly: 'Facturation mensuelle',
+		perYear: (amount) => `${amount} par année`,
+		perMonth: (amount) => `${amount} par mois`,
+		workspaces: 'Espaces de travail synchronisés à vous',
+		storage: 'Stockage',
+		storageOr: (small, large) => `${small} ou ${large}`,
+		largestFile: 'Taille maximale d’un fichier',
+		members: 'Membres par espace de travail',
+		devices: 'Appareils',
+		unlimited: 'Illimités',
+		encryption: 'Chiffrement de bout en bout',
+		includedValue: 'Inclus',
+	},
+	compareNote: (period, amount) =>
+		period === 'year'
+			? `Plus avec 100 Go coûte ${amount} par année. Seuls les espaces de travail dont vous êtes propriétaire comptent dans votre stockage.`
+			: `Plus avec 100 Go coûte ${amount} par mois. Seuls les espaces de travail dont vous êtes propriétaire comptent dans votre stockage.`,
+	saleHeading: 'Avant d’acheter',
+	saleIntro: 'Les principales conditions d’un forfait payant, au même endroit.',
+	saleSeller: 'Commerçant',
+	sale: [
+		{
+			term: 'Service',
+			detail:
+				'Synchronisation chiffrée de bout en bout de vos espaces de travail noura par nos serveurs, selon les limites du forfait choisi. Elle commence dès le paiement.',
+		},
+		{
+			term: 'Prix',
+			detail:
+				'En dollars américains, par personne, comme indiqué plus haut. Les taxes de vente ou la TVA s’ajoutent s’il y a lieu, et le total s’affiche avant le paiement. Aucuns autres frais.',
+		},
+		{
+			term: 'Facturation et renouvellement',
+			detail:
+				'Payable d’avance, chaque mois ou chaque année. Votre forfait se renouvelle pour la même période jusqu’à ce que vous le résiliiez. Avant chaque renouvellement annuel, nous vous envoyons un rappel par courriel.',
+		},
+		{
+			term: 'Résiliation',
+			detail:
+				'Résiliez en tout temps avec le bouton de votre compte ou par courriel. Si vous habitez au Québec, la résiliation prend effet le jour où vous l’envoyez, et nous remboursons la partie non utilisée. Ailleurs, votre forfait reste actif jusqu’à la fin de la période payée, puis passe au forfait Gratuit.',
+		},
+		{
+			term: 'Remboursements',
+			detail:
+				'Remboursement complet de tout paiement si vous le demandez dans les 14 jours. Dans l’Union européenne et au Royaume-Uni, vous pouvez aussi vous rétracter dans les 14 jours suivant l’achat.',
+		},
+		{
+			term: 'Paiement',
+			detail:
+				'Notre partenaire de paiement perçoit le paiement et les taxes, et vous envoie votre reçu.',
+		},
+	],
+	saleLink: 'Lire les conditions complètes',
+	startKicker: 'Activer la synchronisation',
+	startHeading: 'Trois étapes dans l’application.',
+	steps: [
+		{
+			title: 'Installer noura',
+			body: 'Téléchargez l’application et ouvrez un dossier d’espace de travail.',
+		},
+		{
+			title: 'Vous connecter',
+			body: 'L’application est en anglais pour l’instant. Dans Settings > Account, choisissez « Sign in with your browser ». Un nouveau compte commence avec le forfait Gratuit.',
+		},
+		{
+			title: 'Activer la synchronisation',
+			body: 'Dans Settings > Sync and devices, choisissez « Turn on sync ».',
+		},
+	],
+	faqKicker: 'FAQ',
+	faqHeading: 'Questions sur la synchronisation.',
+	faqMore: 'Une autre question? Écrivez à',
+	faqs: [
+		{
+			question: 'Ai-je besoin d’un compte?',
+			answer:
+				'Pas pour l’application. noura fonctionne hors ligne, sans compte. La synchronisation exige un compte gratuit : une adresse courriel, avec une clé d’accès ou des liens de connexion envoyés par courriel.',
+		},
+		{
+			question: 'Qu’est-ce qui compte dans mon stockage?',
+			answer:
+				'Les fichiers chiffrés des espaces de travail dont vous êtes propriétaire, historique des versions compris. Un espace de travail que vous rejoignez compte dans le stockage de son propriétaire, pas dans le vôtre.',
+		},
+		{
+			question: 'Puis-je partager un espace de travail?',
+			answer:
+				'Oui. Invitez des personnes depuis l’application. Rejoindre l’espace de travail de quelqu’un d’autre est gratuit avec tous les forfaits et n’utilise pas votre stockage. Un espace Gratuit accueille jusqu’à 4 membres, et un espace Standard ou Plus, jusqu’à 20.',
+		},
+		{
+			question: 'Que se passe-t-il si je dépasse ma limite?',
+			answer:
+				'La synchronisation met les nouvelles modifications en attente jusqu’à ce que vous libériez de l’espace ou changiez de forfait. Vos fichiers restent sur votre ordinateur, et vous pouvez continuer à y travailler.',
+		},
+		{
+			question: 'Comment résilier, et puis-je être remboursé?',
+			answer:
+				'Résiliez en tout temps depuis votre compte sur sync.noura.app. Si vous habitez au Québec, la résiliation prend effet le jour même et nous remboursons la partie non utilisée. Ailleurs, votre forfait reste actif jusqu’à la fin de la période payée, puis passe au forfait Gratuit. Si vous le demandez dans les 14 jours suivant un paiement, nous le remboursons en entier.',
+			link: {
+				label: 'Politique de remboursement',
+				target: { route: 'refunds' },
+			},
+		},
+		{
+			question: 'Les prix incluent-ils les taxes?',
+			answer:
+				'Les prix sont en dollars américains, par personne. Les taxes de vente ou la TVA applicables s’ajoutent au moment du paiement.',
+		},
+		{
+			question: 'Puis-je héberger la synchronisation moi-même?',
+			answer:
+				'Oui. Le serveur de synchronisation est libre, sous licence MIT, comme l’application. Installez-le sur votre propre machine; ces forfaits ne s’appliquent alors pas.',
+			link: {
+				label: 'Guide d’auto-hébergement (en anglais)',
+				target: { href: 'selfHosting' },
+			},
+		},
+		{
+			question: 'Pouvez-vous lire mon espace de travail?',
+			answer:
+				'Non. Vos appareils chiffrent chaque fichier avant qu’il ne les quitte, et seuls vos appareils et ceux de vos membres en détiennent les clés. Le serveur conserve des données chiffrées et ce qu’il lui faut pour les synchroniser, comme leur taille et la liste des membres d’un espace de travail.',
+			link: {
+				label: 'Politique de confidentialité',
+				target: { route: 'privacy' },
+			},
+		},
+	],
+};
+
+export const pricingCopy = { en, fr } satisfies Record<Locale, PricingCopy>;

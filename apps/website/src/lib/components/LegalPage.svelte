@@ -1,19 +1,39 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { siteConfig } from '$lib/site-config';
+	import type { Locale } from '$lib/i18n';
 
 	let {
 		title,
 		description,
 		path,
+		locale = 'en',
 		children,
-	}: { title: string; description: string; path: string; children: Snippet } =
-		$props();
+	}: {
+		title: string;
+		description: string;
+		path: string;
+		locale?: Locale;
+		children: Snippet;
+	} = $props();
+
+	const words = {
+		en: { kicker: 'Legal', effective: 'Effective', dateLocale: 'en-US' },
+		fr: {
+			kicker: 'Juridique',
+			effective: 'En vigueur le',
+			dateLocale: 'fr-CA',
+		},
+	};
+	const t = $derived(words[locale]);
 
 	const effectiveDate = siteConfig.legal.effectiveDate;
-	const effectiveLabel = new Date(
-		`${effectiveDate}T00:00:00Z`,
-	).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+	const effectiveLabel = $derived(
+		new Date(`${effectiveDate}T00:00:00Z`).toLocaleDateString(t.dateLocale, {
+			dateStyle: 'long',
+			timeZone: 'UTC',
+		}),
+	);
 </script>
 
 <svelte:head>
@@ -24,10 +44,10 @@
 
 <main id="main" class="legal">
 	<header>
-		<p class="kicker">Legal</p>
+		<p class="kicker">{t.kicker}</p>
 		<h1>{title}</h1>
 		<p class="updated">
-			Effective <time datetime={effectiveDate}>{effectiveLabel}</time>
+			{t.effective} <time datetime={effectiveDate}>{effectiveLabel}</time>
 		</p>
 	</header>
 	<article>

@@ -483,7 +483,8 @@
 		min-height: 46px;
 		align-items: center;
 		justify-content: center;
-		padding: 0 22px;
+		padding: 10px 22px;
+		line-height: 1.3;
 		border-radius: 999px;
 		background: var(--ink);
 		color: white;
