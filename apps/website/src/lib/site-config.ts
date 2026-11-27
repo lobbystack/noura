@@ -4,6 +4,9 @@ export interface SiteConfig {
 	marketingUrl: string;
 	githubUrl: string;
 	releasesUrl: string;
+	/** The hosted sync service, with a trailing slash. */
+	syncUrl: string;
+	selfHostingUrl: string;
 	/** Legal details shown in the policies. */
 	legal: {
 		entity: string;
@@ -12,6 +15,17 @@ export interface SiteConfig {
 		privacyOfficer: string;
 		governingLaw: string;
 		websiteHost: string;
+		/**
+		 * Merchant of record for sync plans: it sells the subscription, takes the
+		 * payment, charges tax and issues invoices. Named only in the policies.
+		 */
+		paymentProcessor: string;
+		paymentProcessorTermsUrl: string;
+		paymentProcessorPrivacyUrl: string;
+		/** Sends sign-in and account email for the hosted sync service. */
+		emailProvider: string;
+		/** Runs the servers behind the hosted sync service. */
+		syncHost: string;
 		/** ISO date (YYYY-MM-DD) the current policies took effect. Update it when they change. */
 		effectiveDate: string;
 	};
@@ -45,6 +59,8 @@ export const siteConfig: SiteConfig = {
 	marketingUrl: 'https://noura.app/',
 	githubUrl,
 	releasesUrl: `${githubUrl}/releases`,
+	syncUrl: 'https://sync.noura.app/',
+	selfHostingUrl: `${githubUrl}/blob/main/docs/self-hosting.md`,
 	legal: {
 		entity: 'Lobbystack Inc.',
 		address: 'Saint-Nicolas, Québec, Canada',
@@ -52,7 +68,12 @@ export const siteConfig: SiteConfig = {
 		privacyOfficer: 'Raphaël Morency, President',
 		governingLaw: 'the Province of Québec, Canada',
 		websiteHost: 'Cloudflare',
-		effectiveDate: '2026-11-16',
+		paymentProcessor: 'Polar',
+		paymentProcessorTermsUrl: 'https://polar.sh/legal/checkout-buyer-terms',
+		paymentProcessorPrivacyUrl: 'https://polar.sh/legal/privacy-policy',
+		emailProvider: 'Resend',
+		syncHost: 'our server hosting provider',
+		effectiveDate: '2026-11-26',
 	},
 	optionalCookies: [],
 	downloads: [

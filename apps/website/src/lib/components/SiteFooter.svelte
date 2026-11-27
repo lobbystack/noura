@@ -2,6 +2,8 @@
 	import { resolve } from '$app/paths';
 	import { siteConfig } from '$lib/site-config';
 	import { openCookieSettings } from '$lib/cookie-consent.svelte';
+
+	const legal = siteConfig.legal;
 </script>
 
 <footer>
@@ -13,14 +15,22 @@
 		<nav aria-label="Product">
 			<p>Product</p>
 			<a href={resolve('/#download')}>Download</a>
+			<a href={resolve('/pricing/')}>Pricing</a>
 			<a href={siteConfig.githubUrl}>GitHub</a>
 			<a href={siteConfig.releasesUrl}>Releases</a>
 			<a href={`${siteConfig.githubUrl}/blob/main/SECURITY.md`}>Security</a>
 		</nav>
+		<nav aria-label="Support">
+			<p>Support</p>
+			<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>
+			<a href={`${siteConfig.githubUrl}/issues`}>Report an issue</a>
+			<a href={siteConfig.selfHostingUrl}>Self-hosting</a>
+		</nav>
 		<nav aria-label="Legal">
 			<p>Legal</p>
-			<a href={resolve('/privacy/')}>Privacy policy</a>
 			<a href={resolve('/terms/')}>Terms and conditions</a>
+			<a href={resolve('/terms/#refunds')}>Refund policy</a>
+			<a href={resolve('/privacy/')}>Privacy policy</a>
 			<a href={resolve('/cookies/')}>Cookie policy</a>
 			<button type="button" onclick={openCookieSettings}>Cookie settings</button
 			>
@@ -28,7 +38,8 @@
 		</nav>
 	</div>
 	<p class="copyright">
-		© {new Date().getFullYear()} noura. Free and open source.
+		© {new Date().getFullYear()}
+		{legal.entity}, {legal.address}. The noura app is free and open source.
 	</p>
 </footer>
 
@@ -104,7 +115,8 @@
 			padding: 32px 24px;
 		}
 		.footer-links {
-			gap: 48px;
+			flex-wrap: wrap;
+			gap: 40px 48px;
 		}
 	}
 </style>

@@ -10,6 +10,7 @@
 	<div class="header-inner">
 		<a class="brand" href={resolve('/')} aria-label="noura home">noura</a>
 		<nav aria-label="Primary navigation">
+			<a class="nav-link" href={resolve('/pricing/')}>Pricing</a>
 			<a
 				class="nav-icon"
 				href={siteConfig.githubUrl}
@@ -66,6 +67,24 @@
 		align-items: center;
 		gap: 12px;
 	}
+	.nav-link {
+		display: inline-flex;
+		min-height: 40px;
+		align-items: center;
+		padding: 0 14px;
+		border-radius: 999px;
+		color: #3c3b41;
+		text-decoration: none;
+		font-size: 14px;
+		font-weight: 700;
+		transition:
+			color 180ms ease,
+			background 180ms ease;
+	}
+	.nav-link:hover {
+		background: rgba(15, 15, 16, 0.06);
+		color: var(--ink);
+	}
 	.nav-icon {
 		display: grid;
 		width: 40px;
@@ -105,6 +124,13 @@
 	@media (max-width: 600px) {
 		.header-inner {
 			height: 64px;
+		}
+		nav {
+			gap: 4px;
+		}
+		.nav-link {
+			padding: 0 10px;
+			font-size: 13px;
 		}
 		.download {
 			min-height: 38px;
