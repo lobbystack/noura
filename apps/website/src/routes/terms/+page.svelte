@@ -180,10 +180,11 @@
 		you again.
 	</p>
 	<p>
-		If you live in Québec, your cancellation takes effect on the day you send
-		it, or on a later date you choose. We refund the part of the period you paid
-		for and didn't use, with no cancellation fee. Your subscription ends that
-		day, and your account moves to the Free plan.
+		If you live in Québec, the cancel page gives you two choices: end the plan
+		today, or at the end of the period you paid for. If you end it today, we
+		refund the part of the period you didn't use, with no cancellation fee. Your
+		subscription ends that day, and your account moves to the Free plan. If you
+		cancel by email, tell us which you want.
 	</p>
 
 	<h2 id="refunds">12. Refunds</h2>
@@ -215,8 +216,8 @@
 		</li>
 		<li>
 			After 14 days, you can still cancel so the plan doesn't renew. If you live
-			in Québec, cancelling also refunds the unused part of the period, as
-			section 11 explains.
+			in Québec, you can instead end it today and get the unused part refunded,
+			as section 11 explains.
 		</li>
 		<li>
 			If we end your paid plan for a reason that isn't your breach of these

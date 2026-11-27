@@ -171,7 +171,7 @@ const en: PricingCopy = {
 		{
 			term: 'Cancellation',
 			detail:
-				'Cancel at any time with the button in your account or by email. Your plan runs to the end of the period you paid for, then moves to Free. If you live in Québec, it ends on the day you cancel, and we refund the unused part.',
+				'Cancel at any time with the button in your account or by email. Your plan runs to the end of the period you paid for, then moves to Free. If you live in Québec, you can instead end it the day you cancel, with a refund of the unused part.',
 		},
 		{
 			term: 'Refunds',
@@ -228,7 +228,7 @@ const en: PricingCopy = {
 		{
 			question: 'How do I cancel, and can I get a refund?',
 			answer:
-				'Cancel any time from your account at sync.noura.app. Your plan runs to the end of the period you paid for, then moves to Free. If you live in Québec, it ends on the day you cancel, and we refund the unused part. If you ask within 14 days of a charge, we refund it in full, and your account moves to Free.',
+				'Cancel any time from your account at sync.noura.app. Your plan runs to the end of the period you paid for, then moves to Free. If you live in Québec, you can instead end it the day you cancel, with a refund of the unused part. If you ask within 14 days of a charge, we refund it in full, and your account moves to Free.',
 			link: { label: 'Refund policy', target: { route: 'refunds' } },
 		},
 		{
@@ -364,7 +364,7 @@ const fr: PricingCopy = {
 		{
 			term: 'Résiliation',
 			detail:
-				'Résiliez en tout temps avec le bouton de votre compte ou par courriel. Si vous habitez au Québec, la résiliation prend effet le jour où vous l’envoyez, et nous remboursons la partie non utilisée. Ailleurs, votre forfait reste actif jusqu’à la fin de la période payée, puis passe au forfait Gratuit.',
+				'Résiliez en tout temps avec le bouton de votre compte ou par courriel. Votre forfait reste actif jusqu’à la fin de la période payée, puis passe au forfait Gratuit. Si vous habitez au Québec, vous pouvez plutôt y mettre fin le jour même, avec le remboursement de la partie non utilisée.',
 		},
 		{
 			term: 'Remboursements',
@@ -421,7 +421,7 @@ const fr: PricingCopy = {
 		{
 			question: 'Comment résilier, et puis-je être remboursé?',
 			answer:
-				'Résiliez en tout temps depuis votre compte sur sync.noura.app. Si vous habitez au Québec, la résiliation prend effet le jour même et nous remboursons la partie non utilisée. Ailleurs, votre forfait reste actif jusqu’à la fin de la période payée, puis passe au forfait Gratuit. Si vous le demandez dans les 14 jours suivant un paiement, nous le remboursons en entier, et votre compte passe au forfait Gratuit.',
+				'Résiliez en tout temps depuis votre compte sur sync.noura.app. Votre forfait reste actif jusqu’à la fin de la période payée, puis passe au forfait Gratuit. Si vous habitez au Québec, vous pouvez plutôt y mettre fin le jour même, avec le remboursement de la partie non utilisée. Si vous le demandez dans les 14 jours suivant un paiement, nous le remboursons en entier, et votre compte passe au forfait Gratuit.',
 			link: {
 				label: 'Politique de remboursement',
 				target: { route: 'refunds' },

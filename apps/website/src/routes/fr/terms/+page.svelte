@@ -207,11 +207,12 @@
 		par courriel.
 	</p>
 	<p>
-		Si vous habitez au Québec, la résiliation prend effet le jour où vous
-		l’envoyez, ou à une date ultérieure de votre choix. Nous vous remboursons la
-		partie de la période payée que vous n’avez pas utilisée, sans indemnité de
+		Si vous habitez au Québec, la page de résiliation vous offre deux
+		choix&nbsp;: mettre fin au forfait aujourd’hui, ou à la fin de la période
+		payée. Si vous y mettez fin aujourd’hui, nous vous remboursons la partie de
+		la période payée que vous n’avez pas utilisée, sans indemnité de
 		résiliation. Votre abonnement prend fin ce jour-là, et votre compte passe au
-		forfait Gratuit.
+		forfait Gratuit. Si vous résiliez par courriel, indiquez-nous votre choix.
 	</p>
 	<p>
 		Si vous habitez ailleurs, le forfait reste actif jusqu’à la fin de la
@@ -254,8 +255,8 @@
 		</li>
 		<li>
 			Après 14&nbsp;jours, vous pouvez toujours résilier pour que le forfait ne
-			se renouvelle pas. Si vous habitez au Québec, la résiliation vous donne
-			aussi droit au remboursement de la partie non utilisée de la période,
+			se renouvelle pas. Si vous habitez au Québec, vous pouvez plutôt y mettre
+			fin le jour même et obtenir le remboursement de la partie non utilisée,
 			comme l’explique l’article&nbsp;11.
 		</li>
 		<li>
