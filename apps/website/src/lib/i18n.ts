@@ -9,7 +9,7 @@ export type Locale = 'en' | 'fr';
 export const langTag: Record<Locale, string> = { en: 'en', fr: 'fr-CA' };
 
 /** English paths that have a French version under `/fr`. */
-const translated = ['/pricing/'];
+const translated = ['/pricing/', '/terms/'];
 
 export const localeFromPath = (path: string): Locale =>
 	path === '/fr' || path.startsWith('/fr/') ? 'fr' : 'en';

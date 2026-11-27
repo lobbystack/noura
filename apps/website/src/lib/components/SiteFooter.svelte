@@ -39,7 +39,7 @@
 			issue: 'Signaler un problème',
 			selfHosting: 'Auto-hébergement',
 			legal: 'Juridique',
-			terms: 'Conditions d’utilisation',
+			terms: 'Conditions générales',
 			refunds: 'Politique de remboursement',
 			privacy: 'Politique de confidentialité',
 			cookies: 'Politique relative aux témoins',
@@ -57,8 +57,8 @@
 		locale === 'fr'
 			? {
 					pricing: resolve('/fr/pricing/'),
-					terms: resolve('/terms/'),
-					refunds: resolve('/terms/#refunds'),
+					terms: resolve('/fr/terms/'),
+					refunds: resolve('/fr/terms/#refunds'),
 					privacy: resolve('/privacy/'),
 					cookies: resolve('/cookies/'),
 				}

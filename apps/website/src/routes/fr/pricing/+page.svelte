@@ -10,8 +10,8 @@
 	copy={pricingCopy.fr}
 	canonical={`${siteConfig.marketingUrl}fr/pricing/`}
 	links={{
-		terms: resolve('/terms/#subscriptions'),
-		refunds: resolve('/terms/#refunds'),
+		terms: resolve('/fr/terms/#subscriptions'),
+		refunds: resolve('/fr/terms/#refunds'),
 		privacy: resolve('/privacy/'),
 		download: resolve('/#download'),
 	}}

@@ -26,6 +26,13 @@
 		and noura sync, the hosted sync service at sync.noura.app. By using any of them,
 		you accept these terms. If you don't accept them, don't use them.
 	</p>
+	<p>
+		These terms exist in English and in <a href={resolve('/fr/terms/')}
+			>French</a
+		>. If you live in Québec, we give you the French version first, and the
+		English version binds you only if you choose it. If the two versions differ,
+		the one more favourable to you applies.
+	</p>
 
 	<h2 id="merchant">2. Who we are</h2>
 	<p>
