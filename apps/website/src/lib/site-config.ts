@@ -37,6 +37,13 @@ export interface SiteConfig {
 		emailProvider: string;
 		/** Runs the servers behind the hosted sync service. */
 		syncHost: string;
+		/** The company that contracts with us for those servers. */
+		syncHostEntity: string;
+		/** Where the sync server and its data sit, in English and French. */
+		syncRegion: string;
+		syncRegionFr: string;
+		syncHostDpaUrl: string;
+		syncHostPrivacyUrl: string;
 		/** ISO date (YYYY-MM-DD) the current policies took effect. Update it when they change. */
 		effectiveDate: string;
 	};
@@ -85,7 +92,12 @@ export const siteConfig: SiteConfig = {
 		paymentProcessorTermsUrl: 'https://polar.sh/legal/checkout-buyer-terms',
 		paymentProcessorPrivacyUrl: 'https://polar.sh/legal/privacy-policy',
 		emailProvider: 'Resend',
-		syncHost: 'OVHcloud',
+		syncHost: 'OVHcloud US',
+		syncHostEntity: 'OVH US LLC',
+		syncRegion: 'Vint Hill, Virginia',
+		syncRegionFr: 'Vint Hill, en Virginie',
+		syncHostDpaUrl: 'https://us.ovhcloud.com/legal/data-processing-agreement/',
+		syncHostPrivacyUrl: 'https://us.ovhcloud.com/legal/privacy-policy/',
 		effectiveDate: '2026-11-27',
 	},
 	optionalCookies: [],

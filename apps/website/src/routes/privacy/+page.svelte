@@ -158,6 +158,12 @@
 		</tbody>
 	</table>
 	<p>
+		{legal.syncHost} ({legal.syncHostEntity}) runs the sync server in its data
+		centre in
+		{legal.syncRegion}, so everything in this table is stored in the United
+		States.
+	</p>
+	<p>
 		The server also keeps some data for a short time: sign-in links and codes
 		for up to 10 minutes, request counters for abuse prevention, which hold a
 		device ID, an account ID, or a keyed hash of your IP address, for about a
@@ -240,7 +246,9 @@
 					send.
 				</li>
 				<li>
-					{legal.syncHost} hosts the sync servers, which store the sync data above.
+					{legal.syncHost} ({legal.syncHostEntity}) runs the sync servers in {legal.syncRegion},
+					in the United States, where your account data and encrypted workspace
+					data are stored.
 				</li>
 				<li>
 					{legal.emailProvider} delivers our sign-in links and account emails, so
@@ -281,8 +289,10 @@
 			</tr>
 			<tr>
 				<td>{legal.syncHost}</td>
-				<td>Sync servers and their data</td>
-				<td>French company, in its data centres</td>
+				<td
+					>Sync servers, with your account data and encrypted workspace data</td
+				>
+				<td>United States ({legal.syncRegion})</td>
 			</tr>
 			<tr>
 				<td>{legal.emailProvider}</td>
@@ -312,8 +322,10 @@
 		which isn't our processor. It receives your IP address directly when you download
 		noura or an update, and handles it under its own privacy statement. {processor}
 		also follows its own
-		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a> as the seller of
-		your plan.
+		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a> as the seller
+		of your plan. You can read {legal.syncHost}'s
+		<a href={legal.syncHostDpaUrl}>data processing agreement</a> and
+		<a href={legal.syncHostPrivacyUrl}>privacy policy</a>.
 	</p>
 	<p>
 		For people in the EU and UK, we rely on adequacy decisions where they exist,

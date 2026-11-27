@@ -176,6 +176,11 @@
 		</tbody>
 	</table>
 	<p>
+		{legal.syncHost} ({legal.syncHostEntity}) exploite le serveur de
+		synchronisation dans son centre de données de {legal.syncRegionFr}. Tout ce
+		que présente ce tableau est donc conservé aux États-Unis.
+	</p>
+	<p>
 		Le serveur conserve aussi certaines données brièvement&nbsp;: les liens et
 		codes de connexion pendant au plus 10&nbsp;minutes, les compteurs de
 		requêtes servant à prévenir les abus, qui contiennent un identifiant
@@ -272,8 +277,10 @@
 					Il voit votre adresse IP et les requêtes chiffrées de vos appareils.
 				</li>
 				<li>
-					{legal.syncHost} héberge les serveurs de synchronisation, qui conservent
-					les données décrites plus haut.
+					{legal.syncHost} ({legal.syncHostEntity}) exploite les serveurs de
+					synchronisation à {legal.syncRegionFr}, aux États-Unis, où sont
+					conservées les données de votre compte et les données chiffrées de vos
+					espaces de travail.
 				</li>
 				<li>
 					{legal.emailProvider} achemine nos liens de connexion et nos courriels liés
@@ -321,8 +328,11 @@
 			</tr>
 			<tr>
 				<td>{legal.syncHost}</td>
-				<td>Les serveurs de synchronisation et leurs données</td>
-				<td>Entreprise française, dans ses centres de données</td>
+				<td>
+					Les serveurs de synchronisation, avec les données de votre compte et
+					les données chiffrées de vos espaces de travail
+				</td>
+				<td>États-Unis ({legal.syncRegionFr})</td>
 			</tr>
 			<tr>
 				<td>{legal.emailProvider}</td>
@@ -353,7 +363,12 @@
 		IP directement quand vous téléchargez noura ou une mise à jour, et la traite selon
 		sa propre déclaration de confidentialité. {processor} suit aussi sa propre
 		<a href={legal.paymentProcessorPrivacyUrl}>politique de confidentialité</a>
-		à titre de vendeur de votre forfait.
+		à titre de vendeur de votre forfait. Vous pouvez lire l’<a
+			href={legal.syncHostDpaUrl}>entente de traitement des données</a
+		>
+		et la <a href={legal.syncHostPrivacyUrl}>politique de confidentialité</a>
+		d’{legal.syncHost}
+		(en anglais).
 	</p>
 	<p>
 		Pour les personnes dans l’Union européenne et au Royaume-Uni, nous nous
