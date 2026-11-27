@@ -328,10 +328,25 @@
 		utiliser la synchronisation sur autant d’appareils que vous le souhaitez.
 	</p>
 	<p>
-		Si vous dépassez une limite, y compris après être passé à un forfait plus
-		petit, la synchronisation met les nouvelles modifications en attente jusqu’à
-		ce que vous libériez de l’espace ou changiez de forfait. Vos fichiers
-		restent sur votre ordinateur, et vous pouvez continuer à y travailler.
+		Si vous utilisez plus de stockage que votre forfait n’en comprend, y compris
+		après être passé à un forfait plus petit, la synchronisation met les
+		nouvelles modifications en attente jusqu’à ce que vous libériez de l’espace
+		ou changiez de forfait. Vos fichiers restent sur votre ordinateur, et vous
+		pouvez continuer à y travailler.
+	</p>
+	<p id="over-plan">
+		Si votre forfait change et que vous possédez plus d’espaces de travail
+		synchronisés qu’il n’en permet, par exemple quand un forfait payant prend
+		fin et que votre compte passe au forfait Gratuit, vous choisissez lesquels
+		restent actifs. Sans choix de votre part, ce sont les plus anciens. Les
+		autres passent en lecture seule sur nos serveurs, et personne ne peut plus y
+		synchroniser de nouvelles modifications. Nous écrivons au propriétaire et à
+		tous les membres dès le début, puis 60 et 85&nbsp;jours plus tard. Le 90<sup
+			>e</sup
+		>&nbsp;jour, nous fermons ces espaces de travail sur nos serveurs. Les
+		membres gardent leurs dossiers locaux, et chacun peut réactiver la
+		synchronisation de son dossier. Pour garder ces espaces de travail, passez à
+		un forfait supérieur avant le 90<sup>e</sup>&nbsp;jour.
 	</p>
 	<p>
 		Si un compte Gratuit n’utilise pas la synchronisation pendant 12&nbsp;mois,

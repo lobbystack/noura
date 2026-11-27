@@ -283,9 +283,19 @@
 		any number of devices.
 	</p>
 	<p>
-		If you go over a limit, including after you move to a smaller plan, sync
-		pauses new changes until you free up space or upgrade. Your files stay on
-		your computer, and you can keep working in them.
+		If you use more storage than your plan includes, including after you move to
+		a smaller plan, sync pauses new changes until you free up space or upgrade.
+		Your files stay on your computer, and you can keep working in them.
+	</p>
+	<p id="over-plan">
+		If your plan changes and you own more synced workspaces than it allows, for
+		example when a paid plan ends and your account moves to Free, you choose
+		which workspaces stay active. If you don't choose, your oldest ones stay
+		active. The others become read-only on our servers, and no one can sync new
+		changes to them. We email the owner and every member when this starts, and
+		again 60 and 85 days later. On day 90, we close those workspaces on our
+		servers. Members keep their local folders, and any of them can turn sync on
+		again for their folder. To keep the workspaces, upgrade before day 90.
 	</p>
 	<p>
 		If a Free account doesn't use sync for 12 months, we may delete its synced

@@ -223,7 +223,7 @@ const en: PricingCopy = {
 		{
 			question: 'What happens if I go over my limit?',
 			answer:
-				'Sync pauses new changes until you free up space or upgrade. Your files stay on your computer, and you can keep working in them.',
+				'If you use more storage than your plan includes, sync pauses new changes until you free up space or upgrade. Your files stay on your computer, and you can keep working in them. If you own more workspaces than a smaller plan allows, the extra ones become read-only and close after 90 days unless you upgrade. Members keep their local folders.',
 		},
 		{
 			question: 'How do I cancel, and can I get a refund?',
@@ -416,7 +416,7 @@ const fr: PricingCopy = {
 		{
 			question: 'Que se passe-t-il si je dépasse ma limite?',
 			answer:
-				'La synchronisation met les nouvelles modifications en attente jusqu’à ce que vous libériez de l’espace ou changiez de forfait. Vos fichiers restent sur votre ordinateur, et vous pouvez continuer à y travailler.',
+				'Si vous utilisez plus de stockage que votre forfait n’en comprend, la synchronisation met les nouvelles modifications en attente jusqu’à ce que vous libériez de l’espace ou changiez de forfait. Vos fichiers restent sur votre ordinateur, et vous pouvez continuer à y travailler. Si vous possédez plus d’espaces de travail qu’un forfait plus petit n’en permet, les espaces en trop passent en lecture seule et sont fermés après 90\u00a0jours, à moins que vous changiez de forfait. Les membres gardent leurs dossiers locaux.',
 		},
 		{
 			question: 'Comment résilier, et puis-je être remboursé?',
