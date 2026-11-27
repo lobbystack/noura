@@ -193,27 +193,36 @@
 	</p>
 	<p>
 		Quand nous annonçons une modification de prix, toute personne abonnée à ce
-		forfait peut le résilier avec effet le jour même, de l’annonce jusqu’à
-		30&nbsp;jours après l’entrée en vigueur de la modification. Il en va de même
-		pour toute autre modification qui réduit ce que nous fournissons. Vous ne
-		payez aucuns frais ni pénalité, et nous vous remboursons la partie de la
-		période payée que vous n’avez pas utilisée. Les autres modifications sont
-		publiées sur cette page, avec une nouvelle date d’entrée en vigueur.
+		forfait peut y mettre fin le jour même avec le bouton <strong
+			>Mettre fin aujourd’hui</strong
+		> de la page de résiliation de son compte, de l’annonce jusqu’à 30&nbsp;jours
+		après l’entrée en vigueur de la modification. Nous remboursons la partie de la
+		période payée qui n’a pas été utilisée, sans frais ni pénalité.
+	</p>
+	<p>
+		Pour toute autre modification qui réduit ce que nous fournissons, vous avez
+		le même droit pendant la même période, par courriel&nbsp;: écrivez à
+		<a href={`mailto:${email}`}>{email}</a>, et nous mettons fin à votre forfait
+		le jour même et vous remboursons la partie non utilisée, sans frais ni
+		pénalité. Les autres modifications sont publiées sur cette page, avec une
+		nouvelle date d’entrée en vigueur.
 	</p>
 
 	<h2 id="cancellation">11. Résiliation</h2>
 	<p>
-		Vous pouvez résilier un forfait payant en tout temps avec le bouton de
-		résiliation de votre compte sur sync.noura.app, ou en écrivant à
+		Vous pouvez résilier un forfait payant en tout temps avec le bouton
+		<strong>Résilier le forfait</strong> de votre compte sur sync.noura.app, ou
+		en écrivant à
 		<a href={`mailto:${email}`}>{email}</a>. Nous confirmons chaque résiliation
 		par courriel.
 	</p>
 	<p>
 		Si vous habitez au Québec, la page de résiliation vous offre deux
-		choix&nbsp;: mettre fin au forfait aujourd’hui, ou à la fin de la période
-		payée. Si vous y mettez fin aujourd’hui, nous vous remboursons la partie de
-		la période payée que vous n’avez pas utilisée, sans indemnité de
-		résiliation. Votre abonnement prend fin ce jour-là, et votre compte passe au
+		choix&nbsp;: <strong>Mettre fin aujourd’hui</strong>, ou
+		<strong>Mettre fin le</strong>
+		dernier jour de la période payée. Si vous y mettez fin aujourd’hui, nous vous
+		remboursons la partie de la période payée que vous n’avez pas utilisée, sans indemnité
+		de résiliation. Votre abonnement prend fin ce jour-là, et votre compte passe au
 		forfait Gratuit. Si vous résiliez par courriel, indiquez-nous votre choix.
 	</p>
 	<p>
@@ -227,17 +236,17 @@
 		Vous pouvez obtenir le remboursement complet de tout paiement, le premier ou
 		un renouvellement, dans les 14&nbsp;jours suivant ce paiement. Utilisez le
 		bouton
-		<strong>Refund last payment</strong> («&nbsp;rembourser le dernier
-		paiement&nbsp;») de votre compte sur sync.noura.app, ou écrivez à
+		<strong>Rembourser le dernier paiement</strong> de votre compte sur
+		sync.noura.app, ou écrivez à
 		<a href={`mailto:${email}`}>{email}</a> depuis l’adresse de votre compte. Vous
 		n’avez pas à donner de motif.
 	</p>
 	<p>
 		Si vous êtes un consommateur dans l’Union européenne ou au Royaume-Uni et
 		que vous avez acheté votre forfait il y a moins de 14&nbsp;jours, votre
-		compte affiche plutôt le bouton <strong>Withdraw from contract here</strong> («&nbsp;se
-		rétracter du contrat ici&nbsp;»). Il donne le même remboursement complet, comme
-		l’explique l’article&nbsp;13.
+		compte affiche plutôt le bouton <strong>Se rétracter du contrat ici</strong
+		>. Il donne le même remboursement complet, comme l’explique
+		l’article&nbsp;13.
 	</p>
 	<ul>
 		<li>
@@ -289,8 +298,10 @@
 		Pour vous rétracter, utilisez le bouton <strong
 			>Se rétracter du contrat ici</strong
 		>
-		de votre compte sur sync.noura.app, ou envoyez-nous une déclaration claire par
-		courriel à <a href={`mailto:${email}`}>{email}</a>, ou par la poste à
+		de votre compte sur sync.noura.app, puis
+		<strong>Confirmer la rétractation</strong>, ou envoyez-nous une déclaration
+		claire par courriel à <a href={`mailto:${email}`}>{email}</a>, ou par la
+		poste à
 		{legal.entity}, {legal.address}. Vous pouvez utiliser le modèle de
 		formulaire ci-dessous, sans y être obligé. Le délai est respecté si vous
 		envoyez votre déclaration avant la fin des 14&nbsp;jours.

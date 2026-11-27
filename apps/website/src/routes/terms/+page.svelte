@@ -161,20 +161,25 @@
 		applies only from your first renewal after that date.
 	</p>
 	<p>
-		When we announce a price change, anyone subscribed to that plan can cancel
-		it with effect that day, from the announcement until 30 days after the
-		change takes effect. The same applies to any other change that reduces what
-		we provide. You pay no cost or penalty, and we refund the part of the period
-		you paid for and didn't use. We post other changes on this page, with a new
-		effective date.
+		When we announce a price change, anyone subscribed to that plan can end it
+		that day with the <strong>End today</strong> button on the cancel page in their
+		account, from the announcement until 30 days after the change takes effect. We
+		refund the part of the period you paid for and didn't use, with no cost or penalty.
+	</p>
+	<p>
+		For any other change that reduces what we provide, you have the same right
+		for the same period, by email: write to <a href={`mailto:${email}`}
+			>{email}</a
+		>, and we end your plan that day and refund the unused part, with no cost or
+		penalty. We post other changes on this page, with a new effective date.
 	</p>
 
 	<h2 id="cancellation">11. Cancellation</h2>
 	<p>
-		You can cancel a paid plan at any time with the cancel button in your
-		account at sync.noura.app, or by emailing <a href={`mailto:${email}`}
-			>{email}</a
-		>. We confirm each cancellation by email.
+		You can cancel a paid plan at any time with the <strong>Cancel plan</strong>
+		button in your account at sync.noura.app, or by emailing
+		<a href={`mailto:${email}`}>{email}</a>. We confirm each cancellation by
+		email.
 	</p>
 	<p>
 		Unless you live in Québec, the plan stays active until the end of the period
@@ -182,11 +187,11 @@
 		you again.
 	</p>
 	<p>
-		If you live in Québec, the cancel page gives you two choices: end the plan
-		today, or at the end of the period you paid for. If you end it today, we
-		refund the part of the period you didn't use, with no cancellation fee. Your
-		subscription ends that day, and your account moves to the Free plan. If you
-		cancel by email, tell us which you want.
+		If you live in Québec, the cancel page gives you two choices:
+		<strong>End today</strong>, or <strong>End on</strong> the last day of the period
+		you paid for. If you end it today, we refund the part of the period you didn't
+		use, with no cancellation fee. Your subscription ends that day, and your account
+		moves to the Free plan. If you cancel by email, tell us which you want.
 	</p>
 
 	<h2 id="refunds">12. Refunds</h2>
@@ -244,7 +249,8 @@
 	</p>
 	<p>
 		To withdraw, use the <strong>Withdraw from contract here</strong> button in
-		your account at sync.noura.app, or send us a clear statement by email to
+		your account at sync.noura.app, then <strong>Confirm withdrawal</strong>, or
+		send us a clear statement by email to
 		<a href={`mailto:${email}`}>{email}</a>, or by mail to {legal.entity}, {legal.address}.
 		You can use the model form below, but you don't have to. You meet the
 		deadline if you send your statement before the 14 days end.
