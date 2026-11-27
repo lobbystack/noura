@@ -303,9 +303,9 @@
 		again for their folder. To keep the workspaces, upgrade before day 90.
 	</p>
 	<p>
-		If a Free account doesn't use sync for 12 months, we may delete its synced
-		copy on our servers. We'll email you at least 60 days before we do, and
-		signing in again keeps it. The files on your devices aren't affected.
+		If a Free account doesn't use sync for 12 months, we delete its synced data
+		from our servers. We email you at least 60 days before, and signing in
+		before then cancels the deletion. The files on your devices aren't affected.
 	</p>
 
 	<h2 id="acceptable-use">15. Fair use and acceptable use</h2>

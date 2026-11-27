@@ -357,9 +357,9 @@
 	</p>
 	<p>
 		Si un compte Gratuit n’utilise pas la synchronisation pendant 12&nbsp;mois,
-		nous pouvons supprimer sa copie synchronisée sur nos serveurs. Nous vous
-		écrivons au moins 60&nbsp;jours avant, et il suffit de vous reconnecter pour
-		la garder. Les fichiers sur vos appareils ne sont pas touchés.
+		nous supprimons ses données synchronisées de nos serveurs. Nous vous
+		écrivons au moins 60&nbsp;jours avant, et vous reconnecter avant cette date
+		annule la suppression. Les fichiers sur vos appareils ne sont pas touchés.
 	</p>
 
 	<h2 id="acceptable-use">15. Utilisation équitable et acceptable</h2>

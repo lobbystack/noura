@@ -371,8 +371,8 @@
 			Comptes Gratuits inactifs&nbsp;: si un compte Gratuit n’utilise pas la
 			synchronisation pendant 12&nbsp;mois, nous supprimons ses données
 			synchronisées de nos serveurs. Nous vous écrivons au moins 60&nbsp;jours
-			avant, et il suffit de vous reconnecter pour les garder. Les fichiers sur
-			vos appareils ne sont pas touchés.
+			avant, et vous reconnecter avant cette date annule la suppression. Les
+			fichiers sur vos appareils ne sont pas touchés.
 		</li>
 		<li>
 			Registres de forfait et de facturation&nbsp;: tant que vous avez un
