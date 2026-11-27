@@ -12,7 +12,7 @@
 	links={{
 		terms: resolve('/fr/terms/#subscriptions'),
 		refunds: resolve('/fr/terms/#refunds'),
-		privacy: resolve('/privacy/'),
+		privacy: resolve('/fr/privacy/'),
 		download: resolve('/#download'),
 	}}
 />

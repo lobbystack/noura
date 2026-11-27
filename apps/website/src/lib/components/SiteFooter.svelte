@@ -59,8 +59,8 @@
 					pricing: resolve('/fr/pricing/'),
 					terms: resolve('/fr/terms/'),
 					refunds: resolve('/fr/terms/#refunds'),
-					privacy: resolve('/privacy/'),
-					cookies: resolve('/cookies/'),
+					privacy: resolve('/fr/privacy/'),
+					cookies: resolve('/fr/cookies/'),
 				}
 			: {
 					pricing: resolve('/pricing/'),

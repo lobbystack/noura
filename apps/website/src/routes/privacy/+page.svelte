@@ -326,8 +326,9 @@
 		</li>
 		<li>
 			Inactive Free accounts: if a Free account doesn't use sync for 12 months,
-			we delete its synced data from our servers. We email you before we do, and
-			signing in again keeps it. The files on your devices aren't affected.
+			we delete its synced data from our servers. We email you at least 60 days
+			before we do, and signing in again keeps it. The files on your devices
+			aren't affected.
 		</li>
 		<li>
 			Plan and billing records: while you have an account, and afterward as long

@@ -43,7 +43,9 @@
 	};
 	const locale = $derived(localeFromPath(page.url.pathname));
 	const t = $derived(words[locale]);
-	const policyHref = resolve('/cookies/');
+	const policyHref = $derived(
+		locale === 'fr' ? resolve('/fr/cookies/') : resolve('/cookies/'),
+	);
 
 	const visible = $derived(
 		consent.loaded && (consent.value === null || consent.settingsOpen),
