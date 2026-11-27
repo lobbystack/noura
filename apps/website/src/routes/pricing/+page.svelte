@@ -73,6 +73,15 @@
 		},
 	];
 
+	/** Plus with 100 GB of storage instead of 10 GB. */
+	const plus100: {
+		price: Record<Period, number>;
+		planId: Record<Period, string>;
+	} = {
+		price: { year: 16, month: 20 },
+		planId: { year: 'plus_100gb_year', month: 'plus_100gb_month' },
+	};
+
 	const included = [
 		'End-to-end encryption',
 		'Unlimited devices',
@@ -241,8 +250,11 @@
 
 					{#if plan.id === 'plus'}
 						<p class="addon">
-							Plus with 100 GB: $16 per month, billed yearly at $192.
-							<a href={upgradeUrl('plus_100gb_year')}>Get 100 GB</a>
+							Plus with 100 GB: {formatPrice(plus100.price[period])} per month,
+							{period === 'year'
+								? `billed yearly at ${formatPrice(plus100.price.year * 12)}`
+								: 'billed monthly'}.
+							<a href={upgradeUrl(plus100.planId[period])}>Get 100 GB</a>
 						</p>
 					{/if}
 				</article>
@@ -292,8 +304,10 @@
 			</table>
 		</div>
 		<p class="table-note">
-			Plus with 100 GB costs $192 a year. Storage counts only for the workspaces
-			you own.
+			Plus with 100 GB costs {period === 'year'
+				? `${formatPrice(plus100.price.year * 12)} a year`
+				: `${formatPrice(plus100.price.month)} a month`}. Storage counts only
+			for the workspaces you own.
 		</p>
 	</section>
 
