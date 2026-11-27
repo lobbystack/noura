@@ -112,7 +112,9 @@
 		<li>
 			<strong>Automatic renewal.</strong> A monthly plan renews every month, and a
 			yearly plan every year, at the price in effect, until you cancel. By subscribing,
-			you authorize a charge for each renewal.
+			you authorize a charge for each renewal. If you live in Québec, a yearly plan
+			continues after its first year with no fixed end date: we still bill it a year
+			in advance, and you can cancel it at any time for a refund of the unused part.
 		</li>
 		<li>
 			<strong>Renewal reminders.</strong> Before a yearly plan renews, we email you

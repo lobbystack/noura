@@ -126,7 +126,10 @@
 			<strong>Renouvellement automatique.</strong> Un forfait mensuel se renouvelle
 			chaque mois, et un forfait annuel chaque année, au prix en vigueur, jusqu’à
 			ce que vous le résiliiez. En vous abonnant, vous autorisez le paiement de chaque
-			renouvellement.
+			renouvellement. Si vous habitez au Québec, un forfait annuel se poursuit après
+			sa première année pour une durée indéterminée&nbsp;: nous le facturons toujours
+			un an d’avance, et vous pouvez le résilier en tout temps et obtenir le remboursement
+			de la partie non utilisée.
 		</li>
 		<li>
 			<strong>Rappels de renouvellement.</strong> Avant le renouvellement d’un
