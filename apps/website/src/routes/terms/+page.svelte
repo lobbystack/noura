@@ -182,8 +182,8 @@
 	<p>
 		If you live in Québec, your cancellation takes effect on the day you send
 		it, or on a later date you choose. We refund the part of the period you paid
-		for and didn't use, with no cancellation fee, and your account moves to the
-		Free plan.
+		for and didn't use, with no cancellation fee. Your subscription ends that
+		day, and your account moves to the Free plan.
 	</p>
 
 	<h2 id="refunds">12. Refunds</h2>
@@ -200,8 +200,12 @@
 			Your bank may take a few more days to show it.
 		</li>
 		<li>
-			When we refund a charge, the paid period it covered ends and your account
-			moves to the Free plan.
+			Every refund we issue ends your subscription, whether it follows a request
+			under this section, a Québec cancellation (section 11), or an EU or UK
+			withdrawal (section 13). The paid period stops, we don't charge you again,
+			and your account moves to the Free plan. If you then own more synced
+			workspaces than Free allows, section 14 explains what happens to the
+			others.
 		</li>
 		<li>
 			After 14 days, you can still cancel so the plan doesn't renew. If you live
@@ -239,7 +243,8 @@
 	<p>
 		If you withdraw, we refund everything you paid for the plan, including tax,
 		within 14 days of receiving your statement, to the payment method you used.
-		We charge no fee. Your account then moves to the Free plan.
+		We charge no fee. Your subscription ends, and your account moves to the Free
+		plan.
 	</p>
 	<p>
 		Sync starts as soon as you pay. Before you pay, checkout asks you to

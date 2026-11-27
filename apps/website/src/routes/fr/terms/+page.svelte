@@ -210,7 +210,8 @@
 		Si vous habitez au Québec, la résiliation prend effet le jour où vous
 		l’envoyez, ou à une date ultérieure de votre choix. Nous vous remboursons la
 		partie de la période payée que vous n’avez pas utilisée, sans indemnité de
-		résiliation, et votre compte passe au forfait Gratuit.
+		résiliation. Votre abonnement prend fin ce jour-là, et votre compte passe au
+		forfait Gratuit.
 	</p>
 	<p>
 		Si vous habitez ailleurs, le forfait reste actif jusqu’à la fin de la
@@ -233,8 +234,13 @@
 			financière peut prendre quelques jours de plus pour l’afficher.
 		</li>
 		<li>
-			Quand nous remboursons un paiement, la période payée qu’il couvrait prend
-			fin et votre compte passe au forfait Gratuit.
+			Tout remboursement que nous effectuons met fin à votre abonnement, qu’il
+			fasse suite à une demande selon le présent article, à une résiliation au
+			Québec (article&nbsp;11) ou à une rétractation dans l’Union européenne ou
+			au Royaume-Uni (article&nbsp;13). La période payée s’arrête, nous ne vous
+			facturons plus, et votre compte passe au forfait Gratuit. Si vous possédez
+			alors plus d’espaces de travail synchronisés que le forfait Gratuit n’en
+			permet, l’article&nbsp;14 explique ce qu’il advient des autres.
 		</li>
 		<li>
 			Après 14&nbsp;jours, vous pouvez toujours résilier pour que le forfait ne
@@ -280,7 +286,8 @@
 		Si vous vous rétractez, nous vous remboursons tout ce que vous avez payé
 		pour le forfait, taxes comprises, dans les 14&nbsp;jours suivant la
 		réception de votre déclaration, sur le moyen de paiement utilisé. Aucuns
-		frais ne vous sont facturés. Votre compte passe ensuite au forfait Gratuit.
+		frais ne vous sont facturés. Votre abonnement prend fin, et votre compte
+		passe au forfait Gratuit.
 	</p>
 	<p>
 		La synchronisation commence dès le paiement. Avant de payer, on vous demande
