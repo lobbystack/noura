@@ -63,17 +63,20 @@
 
 	<h3>Quand vous téléchargez ou mettez à jour l’application</h3>
 	<p>
-		GitHub héberge nos programmes d’installation et nos fichiers de mise à jour.
-		Quand vous téléchargez noura, ou quand l’application vérifie s’il existe une
-		mise à jour, GitHub reçoit votre adresse IP et des détails de base sur la
-		requête. L’application vérifie peu après son démarrage, puis toutes les
-		6&nbsp;heures. Cette vérification n’envoie aucune donnée d’espace de travail
-		ni d’utilisation. Le paquet Linux <code>.deb</code> ne vérifie pas les mises
-		à jour. GitHub traite ces renseignements selon sa
+		GitHub héberge notre code source, nos versions publiées et nos fichiers de
+		mise à jour. Quand vous téléchargez noura, ou quand l’application vérifie
+		s’il existe une mise à jour, GitHub reçoit votre adresse IP et des détails
+		de base sur la requête. L’application vérifie peu après son démarrage, puis
+		toutes les 6&nbsp;heures. Cette vérification n’envoie aucune donnée d’espace
+		de travail ni d’utilisation. Le paquet Linux <code>.deb</code> ne vérifie
+		pas les mises à jour. GitHub traite ces renseignements selon sa
 		<a
 			href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
 			>déclaration de confidentialité</a
-		> (en anglais).
+		>
+		(en anglais). Nous ne transmettons à GitHub aucun renseignement personnel sur
+		nos utilisateurs. Si vous ouvrez un signalement (<em>issue</em>) sur GitHub,
+		il est public et régi par les conditions de GitHub.
 	</p>
 
 	<h3>Quand vous utilisez l’application de bureau</h3>
@@ -276,7 +279,6 @@
 					{legal.emailProvider} achemine nos liens de connexion et nos courriels liés
 					au compte. Il reçoit donc votre adresse courriel et ces messages.
 				</li>
-				<li>GitHub héberge les téléchargements et les mises à jour.</li>
 				<li>
 					Notre fournisseur de courriel achemine les messages que vous nous
 					envoyez.
@@ -334,16 +336,22 @@
 			</tr>
 			<tr>
 				<td>GitHub</td>
-				<td>Les téléchargements et les mises à jour</td>
+				<td>
+					Le code, les versions publiées et les mises à jour. Il reçoit votre
+					adresse IP directement de votre appareil.
+				</td>
 				<td>États-Unis</td>
 			</tr>
 		</tbody>
 	</table>
 	<p>
-		Chaque fournisseur traite vos renseignements selon une entente écrite, ses
-		conditions de traitement des données, qui le limite à nous fournir son
-		service, exige des mesures de sécurité et l’oblige à nous signaler tout
-		incident. {processor} suit aussi sa propre
+		{legal.websiteHost}, {legal.syncHost}, {legal.emailProvider} et {processor} traitent
+		chacun vos renseignements selon une entente écrite, leurs conditions de traitement
+		des données, qui les limite à nous fournir leur service, exige des mesures de
+		sécurité et les oblige à nous signaler tout incident. Nous n’avons pas d’entente
+		de ce type avec GitHub, qui n’agit pas pour notre compte. Il reçoit votre adresse
+		IP directement quand vous téléchargez noura ou une mise à jour, et la traite selon
+		sa propre déclaration de confidentialité. {processor} suit aussi sa propre
 		<a href={legal.paymentProcessorPrivacyUrl}>politique de confidentialité</a>
 		à titre de vendeur de votre forfait.
 	</p>

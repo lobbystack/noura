@@ -59,15 +59,18 @@
 
 	<h3>When you download or update the app</h3>
 	<p>
-		GitHub hosts our installers and update files. When you download noura, or
-		when the app checks for an update, GitHub receives your IP address and basic
-		request details. The app checks shortly after it starts and every 6 hours.
-		The check sends no workspace or usage data. The Linux <code>.deb</code>
+		GitHub hosts our source code, releases, and update files. When you download
+		noura, or when the app checks for an update, GitHub receives your IP address
+		and basic request details. The app checks shortly after it starts and every
+		6 hours. The check sends no workspace or usage data. The Linux <code
+			>.deb</code
+		>
 		package doesn't check for updates. GitHub handles this information under the
 		<a
 			href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
 			>GitHub Privacy Statement</a
-		>.
+		>. We send GitHub no personal information about our users. If you open an
+		issue on GitHub, it's public, and GitHub's own terms govern it.
 	</p>
 
 	<h3>When you use the desktop app</h3>
@@ -243,7 +246,6 @@
 					{legal.emailProvider} delivers our sign-in links and account emails, so
 					it receives your email address and those messages.
 				</li>
-				<li>GitHub hosts downloads and updates.</li>
 				<li>Our email provider delivers the messages you send us.</li>
 			</ul>
 		</li>
@@ -294,16 +296,22 @@
 			</tr>
 			<tr>
 				<td>GitHub</td>
-				<td>Downloads and updates</td>
+				<td>
+					Code, releases, and update downloads. It gets your IP address straight
+					from your device.
+				</td>
 				<td>United States</td>
 			</tr>
 		</tbody>
 	</table>
 	<p>
-		Each provider handles your information under a written agreement, its data
-		processing terms, that limits it to providing its service to us, requires
-		security measures, and requires it to tell us about breaches. {processor} also
-		follows its own
+		{legal.websiteHost}, {legal.syncHost}, {legal.emailProvider}, and {processor}
+		each handle your information under a written agreement, their data processing
+		terms, that limits them to providing their service to us, requires security measures,
+		and requires them to tell us about breaches. We have no such agreement with GitHub,
+		which isn't our processor. It receives your IP address directly when you download
+		noura or an update, and handles it under its own privacy statement. {processor}
+		also follows its own
 		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a> as the seller of
 		your plan.
 	</p>
