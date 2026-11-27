@@ -222,9 +222,19 @@
 	<h2 id="refunds">12. Remboursements</h2>
 	<p>
 		Vous pouvez obtenir le remboursement complet de tout paiement, le premier ou
-		un renouvellement, si vous le demandez dans les 14&nbsp;jours suivant ce
-		paiement. Écrivez à <a href={`mailto:${email}`}>{email}</a> depuis l’adresse de
-		votre compte. Vous n’avez pas à donner de motif.
+		un renouvellement, dans les 14&nbsp;jours suivant ce paiement. Utilisez le
+		bouton
+		<strong>Refund last payment</strong> («&nbsp;rembourser le dernier
+		paiement&nbsp;») de votre compte sur sync.noura.app, ou écrivez à
+		<a href={`mailto:${email}`}>{email}</a> depuis l’adresse de votre compte. Vous
+		n’avez pas à donner de motif.
+	</p>
+	<p>
+		Si vous êtes un consommateur dans l’Union européenne ou au Royaume-Uni et
+		que vous avez acheté votre forfait il y a moins de 14&nbsp;jours, votre
+		compte affiche plutôt le bouton <strong>Withdraw from contract here</strong> («&nbsp;se
+		rétracter du contrat ici&nbsp;»). Il donne le même remboursement complet, comme
+		l’explique l’article&nbsp;13.
 	</p>
 	<ul>
 		<li>

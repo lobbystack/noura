@@ -188,10 +188,16 @@
 
 	<h2 id="refunds">12. Refunds</h2>
 	<p>
-		You can get a full refund of any charge, the first one or a renewal, if you
-		ask within 14 days of that charge. Email <a href={`mailto:${email}`}
-			>{email}</a
-		> from the address on your account. You don't need to give a reason.
+		You can get a full refund of any charge, the first one or a renewal, within
+		14 days of that charge. Use the <strong>Refund last payment</strong> button
+		in your account at sync.noura.app, or email
+		<a href={`mailto:${email}`}>{email}</a> from the address on your account. You
+		don't need to give a reason.
+	</p>
+	<p>
+		If you're a consumer in the EU or UK and you bought your plan less than 14
+		days ago, your account shows <strong>Withdraw from contract here</strong> instead.
+		It gives the same full refund, as section 13 explains.
 	</p>
 	<ul>
 		<li>
