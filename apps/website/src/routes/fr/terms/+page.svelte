@@ -192,11 +192,13 @@
 		premier renouvellement après cette date.
 	</p>
 	<p>
-		Vous pouvez refuser la modification en résiliant votre forfait, sans frais
-		ni pénalité, au plus tard 30&nbsp;jours après son entrée en vigueur. Nous
-		vous remboursons alors la partie de la période payée que vous n’avez pas
-		utilisée. Les autres modifications sont publiées sur cette page, avec une
-		nouvelle date d’entrée en vigueur.
+		Quand nous annonçons une modification de prix, toute personne abonnée à ce
+		forfait peut le résilier avec effet le jour même, de l’annonce jusqu’à
+		30&nbsp;jours après l’entrée en vigueur de la modification. Il en va de même
+		pour toute autre modification qui réduit ce que nous fournissons. Vous ne
+		payez aucuns frais ni pénalité, et nous vous remboursons la partie de la
+		période payée que vous n’avez pas utilisée. Les autres modifications sont
+		publiées sur cette page, avec une nouvelle date d’entrée en vigueur.
 	</p>
 
 	<h2 id="cancellation">11. Résiliation</h2>

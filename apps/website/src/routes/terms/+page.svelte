@@ -161,10 +161,12 @@
 		applies only from your first renewal after that date.
 	</p>
 	<p>
-		You can refuse the change by cancelling your plan, up to 30 days after it
-		takes effect, without any cost or penalty. We then refund the part of the
-		period you paid for and didn't use. Other changes we post on this page, with
-		a new effective date.
+		When we announce a price change, anyone subscribed to that plan can cancel
+		it with effect that day, from the announcement until 30 days after the
+		change takes effect. The same applies to any other change that reduces what
+		we provide. You pay no cost or penalty, and we refund the part of the period
+		you paid for and didn't use. We post other changes on this page, with a new
+		effective date.
 	</p>
 
 	<h2 id="cancellation">11. Cancellation</h2>
