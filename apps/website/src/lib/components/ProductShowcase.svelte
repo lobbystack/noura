@@ -43,7 +43,7 @@
 			label: 'AI',
 			icon: 'sparkle',
 			src: asset('/screens/ai.webp'),
-			alt: 'An AI chat in noura answering what’s left before the website relaunch, then asking “Allow this tool call?” before it creates a task',
+			alt: 'An AI chat in noura answering what’s left before the website relaunch, listing four tasks, then creating a task for the /shop redirects and analytics',
 			caption:
 				'Chat with your own AI provider. noura asks before each tool the AI runs.',
 		},

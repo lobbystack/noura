@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `ai-approval` | 1564 × 942 | A question about the workspace, the answer, and Noura asking before the AI creates a task |
 | `ai-dialog` | 1044 × 694 | Noura's prompt before the AI creates a task, alone with its shadow on a transparent background |
+| `ai-chat` | 1558 × 588 | A question about a note, the answer, and the task the AI created once you allowed it |
 | `plugins` | 1416 × 1048 | Settings > Plugins, with Dictation and Transcription turned off |
 | `plugins-compact` | 680 × 904 | The same plugins in a narrow window, each switch close to its name, for phones |
 | `task-rows` | 878 × 450 | The Studio admin project's tasks: three upcoming and one done |

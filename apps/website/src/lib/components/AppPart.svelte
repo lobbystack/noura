@@ -21,11 +21,10 @@
 	 * `scripts/website-screens.sh`. See `static/parts/README.md`.
 	 */
 	export const parts = {
-		'ai-dialog': {
-			width: 1044,
-			height: 694,
-			framed: false,
-			alt: 'noura asking “Allow this tool call?” before the AI creates a task, with the task’s title, due date and project, and Deny and Allow once buttons',
+		'ai-chat': {
+			width: 1558,
+			height: 588,
+			alt: 'An AI chat in noura: asked to turn the open questions in Website relaunch into tasks, the AI lists them, creates the tasks, and says Done',
 		},
 		plugins: {
 			width: 1416,
