@@ -775,6 +775,44 @@ fn a_note_read_half_written_follows_its_id_when_it_moves() {
 }
 
 #[test]
+fn a_note_whose_id_another_file_shares_stays_on_its_path_while_read_half_written() {
+    let (_app_data, folder, mut app) = opened(&["A.md"]);
+    let note = managed_note("note_01k00000000000000000000036");
+    write(folder.path(), "Plan.md", &note);
+    write(folder.path(), "Plan copy.md", &note);
+    app.rescan();
+    app.open_file("Plan.md", OpenAs::Kept);
+
+    // Another app rewrites the note in place, and Noura reads it empty
+    // while the copy still holds the ID.
+    write(folder.path(), "Plan.md", b"");
+    app.rescan();
+    assert_eq!(paths(&app), ["Plan.md"]);
+
+    write(folder.path(), "Plan.md", &note);
+    app.rescan();
+    assert_eq!(paths(&app), ["Plan.md"]);
+}
+
+#[test]
+fn a_note_copied_after_it_opened_stays_on_its_path_while_read_half_written() {
+    let (_app_data, folder, mut app) = opened(&["A.md"]);
+    let note = managed_note("note_01k00000000000000000000037");
+    write(folder.path(), "Plan.md", &note);
+    app.rescan();
+    app.open_file("Plan.md", OpenAs::Kept);
+
+    // Another app copies the note, then rewrites the original in place,
+    // and Noura reads it empty.
+    write(folder.path(), "Plan copy.md", &note);
+    app.rescan();
+    write(folder.path(), "Plan.md", b"");
+    app.rescan();
+
+    assert_eq!(paths(&app), ["Plan.md"]);
+}
+
+#[test]
 fn two_tabs_that_end_up_on_one_file_become_one() {
     let (_app_data, folder, mut app) = opened(&["A.md", "C.md"]);
     write(

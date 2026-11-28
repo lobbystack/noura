@@ -40,7 +40,7 @@ impl App {
                 let object_id = self
                     .tree
                     .as_ref()
-                    .and_then(|tree| tree.object_id(relative_path))
+                    .and_then(|tree| tree.followed_id(relative_path))
                     .map(str::to_owned);
                 let content = TabContent::File { file, object_id };
                 self.tabs.open(content, how);
@@ -276,7 +276,7 @@ impl App {
             return None;
         }
         let file = workspace.open_file(&path).ok()?;
-        let object_id = tree.object_id(&path).map(str::to_owned);
+        let object_id = tree.followed_id(&path).map(str::to_owned);
         Some(TabContent::File { file, object_id })
     }
 
@@ -576,7 +576,9 @@ impl App {
     /// A tab keeps its stable ID while the file at its path holds none, as
     /// while another app rewrites the file in place and the watcher reads
     /// it half written. The tab then follows a move that lands before the
-    /// ID is back, whether or not this window saw the file without it.
+    /// ID is back, whether or not this window saw the file without it. A
+    /// tab whose file shares its ID with another file holds no ID, and
+    /// stays at its path.
     pub(super) fn follow_files(&mut self) {
         let unsaved_tabs = self.unsaved_note_tabs();
         let Some(tree) = &self.tree else {
@@ -595,8 +597,13 @@ impl App {
                     .contains(&shown)
                     .then(|| (shown.to_owned(), id.map(str::to_owned)));
             };
-            let id = tree.object_id(&path).or(id).map(str::to_owned);
-            Some((path, id))
+            // A file read without its ID keeps the tab's, and one whose ID
+            // another file shares leaves the tab none.
+            let id = match tree.object_id(&path) {
+                Some(_) => tree.followed_id(&path),
+                None => id,
+            };
+            Some((path, id.map(str::to_owned)))
         });
         self.tabs_followed(followed);
     }
