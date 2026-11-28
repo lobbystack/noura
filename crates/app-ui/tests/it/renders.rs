@@ -1580,6 +1580,24 @@ fn ask(harness: &mut Ui, question: &str) {
     });
 }
 
+/// Allow the call the tool prompt asks about, and wait until the tool ran
+/// and the answer that follows it finished.
+fn allow_once(harness: &mut Ui) {
+    harness
+        .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+        .get_by_role_and_label(Role::Button, "Allow once")
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .is_none()
+            && harness
+                .query_all(egui_kittest::kittest::By::new().role(Role::Label))
+                .any(|node| node.accesskit_node().value().as_deref() == Some("Done."))
+    });
+    settle(harness);
+}
+
 /// Noura's prompt before a tool call.
 const TOOL_PROMPT: &str = "Allow this tool call?";
 
@@ -1589,7 +1607,7 @@ const MESSAGE: &str = "Message Noura";
 /// The screenshots on noura.app, in light, in a macOS window with the
 /// buttons AppKit adds: `files`, the relaunch note beside the tree,
 /// `tasks`, `calendar`'s month, and `ai`, an answer about the workspace
-/// with Noura asking before the tool call that follows it.
+/// and the task it created once you allowed the call.
 /// `scripts/website-screens.sh` turns them into the site's images.
 #[test]
 #[ignore = "draws the website's screenshots, which needs a GPU"]
@@ -1620,6 +1638,7 @@ fn website_screens() {
     save_mac(&mut harness, "calendar");
 
     ask(&mut harness, QUESTION);
+    allow_once(&mut harness);
     save_mac(&mut harness, "ai");
 }
 
@@ -1876,8 +1895,8 @@ const MOVED: &str = "If you move this workspace or Noura, copy the configuration
 /// The pieces of the interface the website shows in its feature cards,
 /// each cropped from the window with some of the app's background around
 /// it, in light and dark: `file-tree`, `task-rows`, `ai-approval`,
-/// `ai-dialog`, `plugins`, `plugins-compact`, `mcp`, `calendar-day` and
-/// `palette`.
+/// `ai-dialog`, `ai-chat`, `plugins`, `plugins-compact`, `mcp`,
+/// `calendar-day` and `palette`.
 /// `scripts/website-screens.sh` turns them into the site's images.
 #[test]
 #[ignore = "draws the website's screenshots, which needs a GPU"]
@@ -1948,30 +1967,6 @@ fn website_parts() {
             theme,
             in_column(rows, list.x_range().expand(7.5)),
         );
-
-        ask(&mut harness, PART_QUESTION);
-        let message = harness
-            .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
-            .rect();
-        // The thread between the Orb's name and the message box, with the
-        // 24 points the prompt's frame keeps around its text.
-        let thread = egui::Rect::from_x_y_ranges(
-            message.left() - 40.0..=harness.ctx.viewport_rect().right(),
-            100.0..=message.top() - 20.0,
-        );
-        let conversation = around_all_in(&harness, thread).expand(24.0 + PART_MARGIN);
-        save_component(&mut harness, "ai-approval", theme, conversation);
-        // The prompt alone, in a taller window that leaves blank space
-        // around it.
-        harness.set_size(egui::vec2(SIZE[0], 1400.0));
-        settle(&mut harness);
-        leave(&mut harness);
-        let dialog = cut_out_dialog(&mut harness, theme, &mut shadow);
-        write_png(&dialog, &format!("ai-dialog-{}", theme_name(theme)));
-        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
-        settle(&mut harness);
-        harness.get_by_role_and_label(Role::Button, "Deny").click();
-        settle(&mut harness);
 
         harness
             .get_by_role_and_label(Role::Button, "Settings")
@@ -2063,5 +2058,45 @@ fn website_parts() {
                     + 12.0,
         );
         save_component(&mut harness, "calendar-day", theme, day);
+
+        // The AI last, as the task it creates is due on that Monday.
+        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+        settle(&mut harness);
+        ask(&mut harness, PART_QUESTION);
+        let message = harness
+            .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
+            .rect();
+        // The thread between the Orb's name and the message box, with the
+        // 24 points the prompt's frame keeps around its text.
+        let thread = egui::Rect::from_x_y_ranges(
+            message.left() - 40.0..=harness.ctx.viewport_rect().right(),
+            100.0..=message.top() - 20.0,
+        );
+        let conversation = around_all_in(&harness, thread).expand(24.0 + PART_MARGIN);
+        save_component(&mut harness, "ai-approval", theme, conversation);
+        // The prompt alone, in a taller window that leaves blank space
+        // around it.
+        harness.set_size(egui::vec2(SIZE[0], 1400.0));
+        settle(&mut harness);
+        leave(&mut harness);
+        let dialog = cut_out_dialog(&mut harness, theme, &mut shadow);
+        write_png(&dialog, &format!("ai-dialog-{}", theme_name(theme)));
+        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+        settle(&mut harness);
+        // The conversation once the call ran: the question, the answer,
+        // and the row for the task it created.
+        allow_once(&mut harness);
+        let message = harness
+            .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
+            .rect();
+        let thread = egui::Rect::from_x_y_ranges(
+            message.left() - 40.0..=harness.ctx.viewport_rect().right(),
+            100.0..=message.top() - 20.0,
+        );
+        // The question's bubble reaches past its text, as the prompt's
+        // frame does.
+        let chat = around_all_in(&harness, thread)
+            .expand2(egui::vec2(24.0, 12.0) + egui::Vec2::splat(PART_MARGIN));
+        save_component(&mut harness, "ai-chat", theme, chat);
     }
 }

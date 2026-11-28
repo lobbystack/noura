@@ -73,6 +73,7 @@ shows() {
   case "$1" in
     ai-approval) echo "A question about the workspace, the answer, and Noura asking before the AI creates a task" ;;
     ai-dialog) echo "Noura's prompt before the AI creates a task, alone with its shadow on a transparent background" ;;
+    ai-chat) echo "A question about a note, the answer, and the task the AI created once you allowed it" ;;
     plugins) echo "Settings > Plugins, with Dictation and Transcription turned off" ;;
     plugins-compact) echo "The same plugins in a narrow window, each switch close to its name, for phones" ;;
     task-rows) echo "The Studio admin project's tasks: three upcoming and one done" ;;
@@ -92,7 +93,7 @@ mkdir -p "$parts"
   echo
   echo "| Part | Pixels | Shows |"
   echo "| --- | --- | --- |"
-  for part in ai-approval ai-dialog plugins plugins-compact task-rows file-tree mcp palette calendar-day; do
+  for part in ai-approval ai-dialog ai-chat plugins plugins-compact task-rows file-tree mcp palette calendar-day; do
     for theme in light dark; do
       webp "$renders/$part-$theme.png" "$parts/$part-$theme.webp"
     done
