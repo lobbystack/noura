@@ -63,7 +63,7 @@ cargo nextest run -p app-core -E 'test(sync_restore::)'
 cargo nextest run --profile ci --workspace
 ```
 
-The `ci` profile retries the tests listed there once, keeps going after a failure, and starts the slowest tests first.
+The `ci` profile keeps going after a failure and starts the slowest tests first. It retries no test, so a test that fails now and then fails CI until someone fixes its cause.
 
 ## Know where CI runs your tests
 

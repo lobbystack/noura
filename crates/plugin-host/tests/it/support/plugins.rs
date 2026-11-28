@@ -9,6 +9,7 @@
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use plugin_host::{
@@ -154,13 +155,14 @@ pub fn texts(nodes: &[Node]) -> Vec<String> {
         .collect()
 }
 
-/// A workspace that answers from fixed lists and counts the calls that
-/// reach it.
+/// A workspace that answers from fixed lists, after `delay` as a slow disk
+/// would, and counts the calls that reach it.
 #[derive(Default)]
 pub struct FakeWorkspace {
     pub listing: Vec<Listed>,
     pub files: Vec<FileRead>,
     pub objects: Vec<ObjectRead>,
+    pub delay: Duration,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -178,6 +180,7 @@ impl WorkspaceReads for FakeWorkspace {
 
     fn read_file(&self, path: &WorkspacePath) -> Result<FileRead, ServiceError> {
         self.calls.lock().unwrap().push(format!("read-file {path}"));
+        std::thread::sleep(self.delay);
         self.files
             .iter()
             .find(|file| &file.path == path)
@@ -236,12 +239,14 @@ impl WorkspaceReads for FakeWorkspace {
     }
 }
 
-/// An object service that keeps objects in memory, answers every write
-/// with `refuse` when it is set, and counts the calls that reach it.
+/// An object service that keeps objects in memory, answers each call after
+/// `delay` as a slow disk would, answers every write with `refuse` when it
+/// is set, and counts the calls that reach it.
 #[derive(Default)]
 pub struct FakeObjects {
     pub objects: Mutex<Vec<ObjectRecord>>,
     pub refuse: Option<ServiceError>,
+    pub delay: Duration,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -252,6 +257,7 @@ impl FakeObjects {
 
     fn call(&self, call: String) -> Result<(), ServiceError> {
         self.calls.lock().unwrap().push(call);
+        std::thread::sleep(self.delay);
         self.refuse.clone().map_or(Ok(()), Err)
     }
 

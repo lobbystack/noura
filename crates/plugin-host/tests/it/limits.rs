@@ -3,8 +3,9 @@
 //! error to its caller while other plugins keep answering. Its next call
 //! runs in a new store, and a plugin that keeps failing stops for the
 //! session until you start it again. Reading a plugin's health never waits
-//! for its call, and a call that waits too long in all fails naming the
-//! limit it passed.
+//! for its call. Time spent waiting on the network or the disk doesn't
+//! count toward the deadline, and a call that waits too long in all fails
+//! naming the limit it passed.
 
 use crate::support;
 use std::{
@@ -17,8 +18,11 @@ use local_core::{
     HostRequests, TransportRequest, TransportResponse, WebAccessFuture, WebAccessLimits,
     WebTransport,
 };
-use plugin_host::{FAILURE_WINDOW, Limits, MAX_FAILURES, PluginError, RunningPlugin, Services};
-use support::plugins;
+use plugin_host::{
+    Event, FAILURE_WINDOW, FileRead, Limits, MAX_FAILURES, ObjectTypes, PluginError, RunningPlugin,
+    Services, WorkspacePath,
+};
+use support::plugins::{self, FakeObjects, FakeWorkspace};
 
 const DEADLINE: Duration = Duration::from_millis(500);
 
@@ -250,6 +254,78 @@ fn time_spent_waiting_for_the_network_doesnt_count_toward_the_deadline() {
         plugins::texts(&nodes),
         ["status 200 url https://api.example.com/slow body late"]
     );
+}
+
+#[test]
+fn time_spent_reading_and_writing_workspace_files_doesnt_count_toward_the_deadline() {
+    let (Some(probe), Some(recipes)) = (
+        plugins::built("probe_plugin"),
+        plugins::built("recipes_plugin"),
+    ) else {
+        return;
+    };
+    // Each read and write takes three deadlines, as on a busy disk.
+    let slow_disk = DEADLINE * 3;
+    let workspace = Arc::new(FakeWorkspace {
+        files: vec![FileRead {
+            path: WorkspacePath::new("Plan.md").unwrap(),
+            bytes: b"Grow tomatoes".to_vec(),
+            revision: "rev-plan".into(),
+        }],
+        delay: slow_disk,
+        ..FakeWorkspace::default()
+    });
+    let (reader, _reader_folders) = plugins::start(
+        "probe",
+        &probe,
+        &["name = \"views\"", "name = \"workspace-read\""],
+        Services {
+            workspace: Some(workspace),
+            ..Services::default()
+        },
+        limits(),
+    );
+    let types = ObjectTypes::new();
+    let objects = Arc::new(FakeObjects {
+        delay: slow_disk,
+        ..FakeObjects::default()
+    });
+    let (writer, _writer_folders) = plugins::start(
+        "recipes",
+        &recipes,
+        &["name = \"object-types\"", "name = \"views\""],
+        Services {
+            objects: Some(objects.clone()),
+            types,
+            ..Services::default()
+        },
+        limits(),
+    );
+    writer.register_object_types().unwrap();
+
+    let read = reader
+        .render("read-file:Plan.md")
+        .expect("the read outlives the deadline while the disk works");
+    writer
+        .handle_event(
+            "recipes",
+            &Event::Pressed("create|recipe|Soup|-|{}|Simmer.".into()),
+        )
+        .expect("the write outlives the deadline while the disk works");
+
+    assert_eq!(
+        plugins::texts(&read),
+        ["file Plan.md revision rev-plan text Grow tomatoes"]
+    );
+    assert_eq!(objects.calls(), ["create recipe Soup"]);
+    let page = plugins::texts(&writer.render("recipes").unwrap());
+    assert!(
+        page.iter()
+            .any(|line| line.contains("recipe_01jbcdefghjkmnpqrstvwxyz0a")),
+        "{page:?}"
+    );
+    assert_eq!(reader.health().recent_failures, 0);
+    assert_eq!(writer.health().recent_failures, 0);
 }
 
 #[test]
