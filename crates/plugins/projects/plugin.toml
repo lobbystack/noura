@@ -23,6 +23,8 @@ name = "views"
 name = "commands"
 targets = ["tasks"]
 
-# List, create and update projects for AI assistants through MCP.
+# List, create and update projects for AI assistants, through MCP and
+# in Noura's chats. List only reads, so a chat runs it without asking.
 [[capabilities]]
 name = "tools"
+read-only = ["list"]

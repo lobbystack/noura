@@ -1,6 +1,6 @@
 //! Workspace tools: the tools that plugins on in the workspace register,
-//! as the model sees them, the question Noura asks before each call runs,
-//! and what a call's result says.
+//! as the model sees them, the question Noura asks before a call that may
+//! change the workspace runs, and what a call's result says.
 
 use plugin_host::AiToolDefinition;
 
@@ -28,8 +28,9 @@ pub(crate) trait ToolBox: Send + Sync {
     fn call(&self, plugin: &str, name: &str, arguments: &str) -> Result<String, AppError>;
 }
 
-/// The question Noura asks before a tool call that the model asked for
-/// runs: may the tool of this plugin run with this input?
+/// The question Noura asks before a call to a tool that may change the
+/// workspace runs, while Ask before the AI changes your workspace is on:
+/// may the tool of this plugin run with this input?
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiToolPrompt {
     /// The run that asked, and the model's ID for the call.
@@ -181,6 +182,7 @@ mod tests {
             name: name.to_owned(),
             description: "Does it.".to_owned(),
             input_schema: "{}".to_owned(),
+            read_only: false,
         }
     }
 

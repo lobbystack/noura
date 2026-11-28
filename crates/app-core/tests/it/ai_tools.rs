@@ -3,9 +3,11 @@
 //! the chat, and the plugin's results go back to the model in the same
 //! run, written to the chat before the next request leaves. The AI page
 //! offers the tools that plugins on in the workspace register, such as
-//! the Tasks plugin's, and each call waits for Noura's prompt: it runs
-//! only once you allow it, and a denial, Stop or another workspace keeps
-//! it from running.
+//! the Tasks plugin's. A call to a tool that may change the workspace
+//! waits for Noura's prompt: it runs only once you allow it, and a denial,
+//! Stop or another workspace keeps it from running. A tool its manifest
+//! lists as read-only never asks, and with Ask before the AI changes your
+//! workspace off no call asks.
 
 use crate::support;
 use std::{sync::Arc, time::Duration};
@@ -283,9 +285,8 @@ fn a_call_to_a_workspace_tool_the_run_didn_t_offer_fails_without_a_prompt() {
     assert!(!fixture.exists("Tasks/Water the tomatoes.md"));
 }
 
-/// The Tasks plugin and the AI plugin on, with the provider Local allowed
-/// for the workspace. The app comes first, so it closes before its
-/// folders go.
+/// The Tasks plugin and the AI plugin on, with the provider Local set up.
+/// The app comes first, so it closes before its folders go.
 struct Tooled {
     app: App,
     provider: Arc<FakeProvider>,
@@ -312,6 +313,13 @@ impl Tooled {
             _plugins: (tasks, chat),
             fixture,
         })
+    }
+
+    /// [`Tooled::new`] with Ask before the AI changes your workspace off.
+    fn without_asking() -> Option<Self> {
+        let mut tooled = Self::new()?;
+        tooled.app.set_ai_asks_before_changes(false).unwrap();
+        Some(tooled)
     }
 
     /// Send `text` from the AI page and wait for request `index` to leave.
@@ -381,6 +389,90 @@ impl Tooled {
         });
         read(&root).unwrap()
     }
+}
+
+#[test]
+fn with_asking_off_the_model_creates_and_completes_a_real_task_without_a_prompt() {
+    let Some(mut tooled) = Tooled::without_asking() else {
+        return;
+    };
+    tooled.send("Add a task to water the tomatoes, then check it off", 0);
+    tooled.create(0, "call_1");
+    let created = tooled.result("call_1");
+    assert_eq!(
+        tooled.app.ai_tool_prompt(),
+        None,
+        "Noura asks about nothing"
+    );
+    let task = created["id"].as_str().unwrap().to_owned();
+    let revision = created["revision"].as_str().unwrap().to_owned();
+    assert!(tooled.task_file().contains("status: todo"));
+
+    tooled.wait_for_request(1);
+    tooled.call(
+        1,
+        "call_2",
+        "tasks__complete",
+        serde_json::json!({ "id": task, "expected_revision": revision }),
+    );
+    let completed = tooled.result("call_2");
+    assert_eq!(completed["properties"]["status"], "done", "{completed}");
+    assert_eq!(tooled.app.ai_tool_prompt(), None);
+    tooled.wait_for_request(2);
+    tooled.provider.say(2, "Done.");
+    tooled.provider.finish(2);
+    // The chat still shows each call the AI made.
+    ai::wait_until(&mut tooled.app, "the answer ends", |app| {
+        ai::lines(app).contains(&"md: Done.".to_owned()) && ai::buttons(app).is_empty()
+    });
+    assert_eq!(
+        ai::activities(&tooled.app),
+        [
+            ("create from Tasks".to_owned(), ActivityState::Done),
+            ("complete from Tasks".to_owned(), ActivityState::Done),
+        ]
+    );
+}
+
+#[test]
+fn by_default_a_read_only_tool_runs_without_a_prompt_and_a_write_asks() {
+    let Some(mut tooled) = Tooled::new() else {
+        return;
+    };
+    assert!(tooled.app.ai_asks_before_changes(), "on by default");
+    tooled.send("What's on my list?", 0);
+    tooled.call(0, "call_1", "tasks__list", serde_json::json!({}));
+    let listed = tooled.result("call_1");
+    assert!(listed["tasks"].is_array(), "{listed}");
+    assert_eq!(
+        tooled.app.ai_tool_prompt(),
+        None,
+        "Noura asks about nothing"
+    );
+    tooled.wait_for_request(1);
+
+    // A tool that changes the workspace still asks.
+    tooled.create(1, "call_2");
+    let prompt = ai::tool_prompt(&mut tooled.app);
+    assert_eq!(prompt.tool, "create");
+    assert!(!tooled.has_task());
+}
+
+#[test]
+fn turning_asking_off_runs_the_call_the_prompt_waits_on() {
+    let Some(mut tooled) = Tooled::new() else {
+        return;
+    };
+    tooled.send("Add a task to water the tomatoes", 0);
+    tooled.create(0, "call_1");
+    ai::tool_prompt(&mut tooled.app);
+    assert!(!tooled.has_task());
+
+    tooled.app.set_ai_asks_before_changes(false).unwrap();
+    let created = tooled.result("call_1");
+    assert!(created["id"].as_str().unwrap().starts_with("task_"));
+    assert!(tooled.has_task());
+    assert_eq!(tooled.app.ai_tool_prompt(), None);
 }
 
 #[test]

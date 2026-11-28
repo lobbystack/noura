@@ -421,8 +421,9 @@ interface ai {
     cancelled,
     // The provider or Noura failed. `failure` says why.
     failed,
-    // Noura is asking you whether to run one of the run's tool calls,
-    // after `run-tools`.
+    // Noura holds the run's tool calls after `run-tools`: it runs them,
+    // and asks you first about each one that may change the workspace
+    // while you have Noura ask.
     waiting-for-approval,
     // A plugin the run relied on was turned off: the plugin that sent it,
     // or one whose tools it offered. Its failure's code is
@@ -548,10 +549,12 @@ interface ai {
   //
   // Run the tool calls of a completed run that name workspace tools, one
   // at a time, then stream the model's next answer into the same run.
-  // For each call Noura asks you, in a prompt of its own that names the
-  // tool, its plugin and its input, and runs the call in that plugin only
-  // if you allow that one call. Meanwhile the run is
-  // `waiting-for-approval`. Each call's result goes to the chat after the
+  // Meanwhile the run is `waiting-for-approval`. A call to a tool that
+  // its plugin's manifest lists under `read-only` runs right away. For any
+  // other call, Noura asks you first, in a prompt of its own that names
+  // the tool, its plugin and its input, and runs the call only if you
+  // allow that one call, unless you turned off Ask before the AI changes
+  // your workspace in the AI plugin's settings. Each call's result goes to the chat after the
   // call: the tool's answer, `{"denied":true}` when you deny the call or
   // close the prompt, or an `error` object. Stop, or opening another
   // workspace, denies the calls still waiting and ends the run. The next
@@ -1964,8 +1967,10 @@ interface settings {
   handle-settings-event: func(event: event);
 }
 
-// Tools that AI assistants call through MCP. Noura calls these only when the
-// manifest declares the `tools` capability.
+// Tools that AI assistants call through MCP and in Noura's chats. Noura
+// calls these only when the manifest declares the `tools` capability. The
+// capability's `read-only` list names the tools that only read the
+// workspace; a chat asks you before it calls any other.
 interface tools {
   record tool {
     // Lowercase letters, digits, hyphens and underscores, starting with a

@@ -56,6 +56,7 @@ pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,
     MODIFIERS, NAMED_KEYS, Platform, PluginManifest, ShortcutDeclaration, keys_from_label,
     keys_label, keys_label_on, read_manifest, valid_command_id, valid_keys, valid_plugin_id,
+    valid_tool_name,
 };
 pub use memory::{process_memory, release_free_memory};
 pub use object_types::{KERNEL_TYPES, ObjectTypes, PLUGIN_TYPES, SERVICE_WRITTEN_TYPES, TypeError};

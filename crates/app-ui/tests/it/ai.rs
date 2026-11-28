@@ -565,10 +565,11 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
 
 const TASKS_MANIFEST: &str = include_str!("../../../plugins/tasks/plugin.toml");
 
-/// A provider whose first answer asks to create a task with `arguments`,
-/// and whose later answers say Done.
+/// A provider whose first answer asks to call the Tasks tool `tool` with
+/// `arguments`, and whose later answers say Done.
 struct CallsTool {
     requests: AtomicUsize,
+    tool: &'static str,
     arguments: serde_json::Value,
 }
 
@@ -579,6 +580,7 @@ impl AiStreamer for CallsTool {
     ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
         let first = self.requests.fetch_add(1, Ordering::SeqCst) == 0;
         let arguments = self.arguments.clone();
+        let name = self.tool.to_owned();
         Box::pin(async move {
             let events = if first {
                 vec![Ok(AiProviderStreamEvent::Completed {
@@ -586,7 +588,7 @@ impl AiStreamer for CallsTool {
                     stop_reason: None,
                     tool_calls: vec![AiToolCall {
                         call_id: "call_1".into(),
-                        name: "tasks__create".into(),
+                        name,
                         arguments,
                     }],
                 })]
@@ -614,8 +616,8 @@ struct Tooled {
 }
 
 /// A workspace with the Tasks and AI plugins on and the provider Local
-/// allowed, opened on the AI page, with the message sent that makes the
-/// model ask to create the task Water the tomatoes.
+/// set up, opened on the AI page, with the message sent that makes the
+/// model ask to create the task Water the tomatoes, once Noura asks.
 fn asking_for_a_tool() -> Option<Tooled> {
     asking_with(serde_json::json!({ "title": "Water the tomatoes" }))
 }
@@ -623,6 +625,20 @@ fn asking_for_a_tool() -> Option<Tooled> {
 /// As [`asking_for_a_tool`], with the model asking to create a task with
 /// `arguments`.
 fn asking_with(arguments: serde_json::Value) -> Option<Tooled> {
+    let mut tooled = calling("tasks__create", arguments, true)?;
+    wait_until(&mut tooled.harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .is_some()
+    });
+    Some(tooled)
+}
+
+/// A workspace with the Tasks and AI plugins on, the provider Local set
+/// up, and Ask before the AI changes your workspace as `ask` says, opened
+/// on the AI page, with the message sent that makes the model call the
+/// Tasks tool `tool` with `arguments`.
+fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Option<Tooled> {
     let component = plugins::built("ai_plugin")?;
     let tasks = plugins::built("tasks_plugin")?;
     let app_data = tempfile::tempdir().unwrap();
@@ -640,12 +656,12 @@ fn asking_with(arguments: serde_json::Value) -> Option<Tooled> {
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     let provider = Arc::new(CallsTool {
         requests: AtomicUsize::new(0),
+        tool,
         arguments,
     });
-    harness
-        .state_mut()
-        .app_mut()
-        .set_ai_client(provider.clone());
+    let app = harness.state_mut().app_mut();
+    app.set_ai_client(provider.clone());
+    app.set_ai_asks_before_changes(ask).unwrap();
     settle(&mut harness);
     open_page(&mut harness, "AI");
     wait_until(&mut harness, |harness| {
@@ -654,11 +670,6 @@ fn asking_with(arguments: serde_json::Value) -> Option<Tooled> {
             .is_some()
     });
     send(&mut harness, "Add a task to water the tomatoes");
-    wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
-            .is_some()
-    });
     Some(Tooled {
         harness,
         provider,
@@ -729,6 +740,91 @@ fn noura_s_tool_prompt_names_the_tool_its_plugin_and_input_and_escape_denies() {
     );
     assert_eq!(tooled.provider.requests.load(Ordering::SeqCst), 2);
 }
+
+/// Wait until the chat shows the model's last answer, Done., with the
+/// tool call `row` as a completed activity row, and Noura never asked.
+fn ran_without_a_prompt(harness: &mut Ui, row: &str) {
+    wait_until(harness, |harness| {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+                .is_none(),
+            "Noura asks about nothing"
+        );
+        all_labels(harness).contains(&"Done.".to_owned())
+    });
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Button, row)
+            .accesskit_node()
+            .description()
+            .as_deref(),
+        Some("Done")
+    );
+}
+
+#[test]
+fn by_default_a_read_only_tool_runs_without_a_prompt() {
+    let Some(mut tooled) = calling("tasks__list", serde_json::json!({}), true) else {
+        return;
+    };
+    assert!(tooled.harness.state().app().ai_asks_before_changes());
+    ran_without_a_prompt(&mut tooled.harness, "list from Tasks");
+    assert_eq!(tooled.provider.requests.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn with_asking_off_a_write_tool_runs_without_a_prompt_and_shows_what_it_did() {
+    let arguments = serde_json::json!({ "title": "Water the tomatoes" });
+    let Some(mut tooled) = calling("tasks__create", arguments, false) else {
+        return;
+    };
+    ran_without_a_prompt(&mut tooled.harness, "create from Tasks");
+    assert!(
+        tooled
+            .workspace
+            .join("Tasks/Water the tomatoes.md")
+            .exists()
+    );
+}
+
+/// The AI plugin's page in Settings has the switch, on until you turn it
+/// off, and the choice reaches the app.
+#[test]
+fn the_ai_plugin_s_page_has_the_asking_switch_on_by_default() {
+    let Some(component) = plugins::built("ai_plugin") else {
+        return;
+    };
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
+    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    let system = FakeSystem::new(Platform::current());
+    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
+    settle(&mut harness);
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at("ai-providers");
+    run(&mut harness);
+    let toggled = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::Switch, ASK_BEFORE_CHANGES)
+            .accesskit_node()
+            .toggled()
+    };
+    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::True));
+    harness
+        .get_by_role_and_label(Role::Switch, ASK_BEFORE_CHANGES)
+        .click_accesskit();
+    run(&mut harness);
+    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::False));
+    assert!(!harness.state().app().ai_asks_before_changes());
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+}
+
+const ASK_BEFORE_CHANGES: &str = "Ask before the AI changes your workspace";
 
 #[test]
 fn tab_and_enter_allow_the_call_once() {

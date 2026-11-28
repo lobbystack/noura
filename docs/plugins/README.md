@@ -88,7 +88,7 @@ Each `[[capabilities]]` table asks for one capability:
 | `commands`, optionally with `targets` | Offer commands to the palette and other plugins, and run the commands its targets name | [`commands`](interfaces/commands.md), [`command-calls`](interfaces/command-calls.md) |
 | `inbox-sections` | Add sections to the Inbox | [`inbox`](interfaces/inbox.md) |
 | `settings` | Add a page to Settings | [`settings`](interfaces/settings.md) |
-| `tools` | Offer tools to AI assistants | [`tools`](interfaces/tools.md) |
+| `tools`, optionally with `read-only` | Offer tools to AI assistants, and name the ones that only read the workspace | [`tools`](interfaces/tools.md) |
 | `ai` | Chat with the AI providers you set up, keep the chats in the workspace, complete one-off prompts, and reach the workspace's Orbs | [`ai`](interfaces/ai.md) |
 | `speech` | Record the microphone and the system audio, and turn speech into text on this device | [`speech`](interfaces/speech.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `global-shortcuts` with `shortcuts` | Answer the keyboard shortcuts it lists in any app | [`global-shortcuts`](interfaces/global-shortcuts.md), [`kernel-events`](interfaces/kernel-events.md) |

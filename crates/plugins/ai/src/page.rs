@@ -249,9 +249,10 @@ fn offered_tools() -> Vec<ToolDefinition> {
 
 /// Settle each plain chat run's tool calls once the model asked for them.
 /// The plugin answers a turn of web calls itself, through the host AI
-/// interface. Noura gets any other turn: it asks you about each call in
-/// turn and runs the ones you allow. Then the model answers again in the
-/// same run. Noura runs an Orb's calls itself.
+/// interface. Noura gets any other turn: it runs each call in turn, after
+/// asking you about each one that may change the workspace while you have
+/// it ask. Then the model answers again in the same run. Noura runs an
+/// Orb's calls itself.
 fn hand_over_tool_calls(state: &mut State) {
     let mut problem = None;
     let ids: Vec<String> = state

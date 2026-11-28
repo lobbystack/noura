@@ -27,6 +27,7 @@ name = "inbox-sections"
 name = "commands"
 
 # List, create, update and complete tasks for AI assistants, through MCP
-# and in Noura's chats.
+# and in Noura's chats. List only reads, so a chat runs it without asking.
 [[capabilities]]
 name = "tools"
+read-only = ["list"]
