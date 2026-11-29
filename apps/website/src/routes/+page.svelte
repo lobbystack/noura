@@ -53,16 +53,16 @@
 
 	const aiPoints = [
 		{
-			title: 'Your provider',
-			body: 'Connect the AI service you already use. noura keeps your API key in your system keychain.',
+			title: 'Works on your tasks',
+			body: 'The AI lists, creates, updates and completes tasks, and sets up projects. Each change lands in your files, like one you made yourself.',
 		},
 		{
-			title: 'Your permission',
-			body: 'The AI sees workspace content only after you allow it for that provider.',
+			title: 'Runs on the model you choose',
+			body: 'Bring a key from OpenAI, Anthropic, Google, Groq, DeepSeek, OpenRouter and more, run a local model through Ollama, or use your ChatGPT plan with Continue with ChatGPT. Keys stay in your system keychain.',
 		},
 		{
-			title: 'Your approval',
-			body: 'noura asks before each tool the AI runs, whether it reads a note or creates a task.',
+			title: 'Orbs that work on their own',
+			body: 'Write an Orb’s instructions in a file, and it runs on a schedule or when a meeting ends. Its file lists what it may do, such as read your notes, keep a memory or update tasks.',
 		},
 	] as const;
 
@@ -288,11 +288,12 @@ cargo run -p desktop`;
 
 	<section class="ai" id="ai" aria-labelledby="ai-heading">
 		<div class="ai-copy">
-			<p class="kicker">AI with permission</p>
-			<h2 id="ai-heading">AI that asks before it acts.</h2>
+			<p class="kicker">AI in your workspace</p>
+			<h2 id="ai-heading">Talk through a plan. The AI files the tasks.</h2>
 			<p class="ai-lede">
-				Ask questions about your notes, turn plans into tasks, and summarize
-				projects. You decide what the AI sees and what it can change.
+				Ask what’s due this week or what a project still needs. noura’s AI
+				answers from your tasks and projects, then creates and updates them,
+				with the model you pick.
 			</p>
 			<ul class="ai-points">
 				{#each aiPoints as point, index (point.title)}
@@ -305,13 +306,19 @@ cargo run -p desktop`;
 					</li>
 				{/each}
 			</ul>
+			<p class="ai-asks">
+				In a chat, noura asks before the AI changes your workspace. Turn that
+				off on the AI plugin’s page in Settings &gt; Plugins.
+			</p>
 			<p class="mcp-note">
 				<Icon name="sparkle" size={16} />
 				<span>
-					Already use an AI assistant? Connect it through the
-					<a href="https://modelcontextprotocol.io/">Model Context Protocol</a>
-					and let it read and update your notes and tasks. noura doesn't ask before
-					each of its actions, so connect only assistants you trust.
+					Already use Claude Desktop, Cursor or another AI tool? Connect it
+					through the <a href="https://modelcontextprotocol.io/"
+						>Model Context Protocol</a
+					>
+					to search, read and edit your notes, tasks and projects. noura doesn’t ask
+					before its changes, so connect only tools you trust.
 				</span>
 			</p>
 		</div>
@@ -843,10 +850,16 @@ cargo run -p desktop`;
 		font-size: 15px;
 		line-height: 1.55;
 	}
+	.ai-asks {
+		margin: 20px 0 0;
+		color: #6f6d76;
+		font-size: 14.5px;
+		line-height: 1.55;
+	}
 	.mcp-note {
 		display: flex;
 		gap: 12px;
-		margin: 28px 0 0;
+		margin: 20px 0 0;
 		padding: 16px 18px;
 		border-radius: 14px;
 		background: var(--mist);
