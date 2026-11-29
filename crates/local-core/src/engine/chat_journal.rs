@@ -266,7 +266,7 @@ impl WorkspaceEngine {
                     &chat_parsed,
                 )
             });
-        let (chat_index_status, mut warnings) = self.chat_index_outcome(chat_result);
+        let (chat_index_status, mut warnings) = self.index_outcome(chat_result);
         let message_parsed = ParsedMarkdown::Managed(message.workspace_object());
         let message_destination = resolve_for_write(&self.root, &message.relative_path, operation)?;
         let message_result = self
@@ -281,7 +281,7 @@ impl WorkspaceEngine {
                     &message_parsed,
                 )
             });
-        let (message_index_status, message_warnings) = self.chat_index_outcome(message_result);
+        let (message_index_status, message_warnings) = self.index_outcome(message_result);
         warnings.extend(message_warnings);
         Ok((chat_index_status, message_index_status, warnings))
     }

@@ -571,10 +571,17 @@ impl WorkspaceEngine {
         );
     }
 
+    /// How the index took a change whose file is committed. The files are
+    /// canonical, so an index that couldn't record the change doesn't fail
+    /// it. The index is stale then, and the next read walks the workspace
+    /// again, so it finds the files the index missed once the index takes
+    /// writes. The watcher's report of the file can't be the one to mark
+    /// it: the report reads as this engine's own write and marks nothing.
     fn index_outcome(&self, result: Result<()>) -> (IndexStatus, Vec<CoreWarning>) {
         match result {
             Ok(()) => (IndexStatus::Updated, Vec::new()),
             Err(_) => {
+                self.dirty.store(true, Ordering::SeqCst);
                 self.emit(
                     "workspace:index-stale",
                     EventSource::Application,
