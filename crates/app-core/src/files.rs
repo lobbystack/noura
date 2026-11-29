@@ -401,6 +401,24 @@ impl FileTree {
         self.file(relative_path)?.object_id.as_deref()
     }
 
+    /// The stable ID a tab showing `relative_path` follows: the ID of the
+    /// managed object there, unless another file holds it too. Two files
+    /// with one ID can't tell a tab which of them it showed, so it follows
+    /// its path. Otherwise a moment when another app rewrites its file,
+    /// and Noura reads it without the ID, would move the tab to the other
+    /// file, and your typing would go there.
+    pub(crate) fn followed_id(&self, relative_path: &str) -> Option<&str> {
+        let object_id = self.object_id(relative_path)?;
+        let holders = self
+            .nodes
+            .iter()
+            .filter(|node| {
+                node.kind == EntryKind::File && node.object_id.as_deref() == Some(object_id)
+            })
+            .count();
+        (holders == 1).then_some(object_id)
+    }
+
     /// Where the file a tab showed at `relative_path` is now, given the
     /// stable ID `object_id` it held then, or `None` when it's gone.
     ///

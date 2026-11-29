@@ -507,18 +507,19 @@ mod tests {
         }
     }
 
-    struct SlowProvider;
+    struct SilentProvider;
 
-    impl WebAccessProvider for SlowProvider {
+    impl WebAccessProvider for SilentProvider {
         fn search(&self, _request: WebSearchRequest) -> WebAccessFuture<'_, WebSearchResponse> {
             Box::pin(async { unreachable!("search is not called by this test") })
         }
 
+        /// Never answers, so only the timeout ends the call. An answer that
+        /// came after the timeout could still win: a thread that wakes
+        /// once both have passed, as on Windows' coarse timer, polls the
+        /// call before its timeout.
         fn fetch(&self, _request: WebFetchRequest) -> WebAccessFuture<'_, WebFetchResponse> {
-            Box::pin(async {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-                Ok(fetch_response("ok", 2))
-            })
+            Box::pin(std::future::pending())
         }
     }
 
@@ -727,7 +728,7 @@ mod tests {
         };
         let mut service = WebAccessService::new(limits).unwrap();
         service
-            .configure(consented_config(), Arc::new(SlowProvider))
+            .configure(consented_config(), Arc::new(SilentProvider))
             .unwrap();
         let error = service
             .fetch(WebFetchInput {

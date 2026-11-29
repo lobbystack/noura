@@ -105,9 +105,20 @@ impl Workspace {
 
 #[cfg(feature = "test-hooks")]
 impl Workspace {
-    /// Test hook: make the native watcher fail from now on.
+    /// Test hook: make the native watcher fail from now on. While the watch
+    /// thread still polls the watcher, this returns once it has applied
+    /// every event the watcher heard before. A late event of the platform's
+    /// would otherwise start a walk that finds what the test changes next,
+    /// as if the failed watcher had reported it.
     pub fn force_watch_fault(&self, fault: crate::WatchFault) {
         self.engine.force_watch_fault(fault);
+        if fault != crate::WatchFault::Unavailable
+            && !self
+                .engine
+                .wait_for_watch_poll(std::time::Duration::from_secs(30))
+        {
+            tracing::warn!("the watch thread didn't poll the watcher after a forced fault");
+        }
     }
 
     /// Test hook: deliver one native watcher event that names these

@@ -232,7 +232,7 @@ impl HostState {
     }
 
     /// The workspace service, when the plugin holds `workspace-read`.
-    fn workspace(&self) -> Result<&dyn WorkspaceReads, types::Error> {
+    fn workspace(&self) -> Result<Arc<dyn WorkspaceReads>, types::Error> {
         if !self.holds("workspace-read") {
             return Err(types::Error::CapabilityNotDeclared(
                 "workspace-read".to_owned(),
@@ -240,8 +240,19 @@ impl HostState {
         }
         self.services
             .workspace
-            .as_deref()
+            .clone()
             .ok_or_else(|| types::Error::Failed("No workspace is open.".to_owned()))
+    }
+
+    /// Run `read` on the workspace service. Reading files and the index
+    /// waits on the disk, which the call's deadline doesn't count.
+    fn with_workspace<R>(
+        &mut self,
+        read: impl FnOnce(&dyn WorkspaceReads) -> Result<R, ServiceError>,
+    ) -> Result<R, types::Error> {
+        let workspace = self.workspace()?;
+        self.waiting(|_| read(workspace.as_ref()))
+            .map_err(wit_error)
     }
 
     /// Run `wait`, which waits for something outside the plugin, without
@@ -257,15 +268,27 @@ impl HostState {
     /// registered `object_type`. A type the plugin doesn't hold, a note
     /// for one, gets the capability error: the capability covers the
     /// plugin's own types only.
-    fn objects(&self, object_type: &str) -> Result<&dyn WorkspaceObjects, types::Error> {
+    fn objects(&self, object_type: &str) -> Result<Arc<dyn WorkspaceObjects>, types::Error> {
         let refused = || types::Error::CapabilityNotDeclared(OBJECT_TYPES.to_owned());
         if !self.holds(OBJECT_TYPES) || !self.services.types.held_by(object_type, self.instance) {
             return Err(refused());
         }
         self.services
             .objects
-            .as_deref()
+            .clone()
             .ok_or_else(|| types::Error::Failed("No workspace is open.".to_owned()))
+    }
+
+    /// Run `call` on the object service `service`. Writing an object's file
+    /// waits on the disk, which the call's deadline doesn't count, so a
+    /// write that lands on a slow disk doesn't fail the plugin after its
+    /// file changed.
+    fn with_objects<R>(
+        &mut self,
+        service: Arc<dyn WorkspaceObjects>,
+        call: impl FnOnce(&dyn WorkspaceObjects) -> Result<R, ServiceError>,
+    ) -> Result<R, types::Error> {
+        self.waiting(|_| call(service.as_ref())).map_err(wit_error)
     }
 
     /// The navigation service, when the plugin holds `views`.
@@ -325,7 +348,7 @@ impl HostState {
 
     /// The object service for the object with the stable ID `id`, whose
     /// type is its prefix.
-    fn objects_for(&self, id: &str) -> Result<&dyn WorkspaceObjects, types::Error> {
+    fn objects_for(&self, id: &str) -> Result<Arc<dyn WorkspaceObjects>, types::Error> {
         let object_type = type_of_id(id).unwrap_or_default();
         self.objects(object_type)
     }
@@ -334,7 +357,10 @@ impl HostState {
     /// Files of a type a host service writes, such as a chat, change only
     /// through that service, so the write is refused before it reaches
     /// any file.
-    fn objects_to_write(&self, object_type: &str) -> Result<&dyn WorkspaceObjects, types::Error> {
+    fn objects_to_write(
+        &self,
+        object_type: &str,
+    ) -> Result<Arc<dyn WorkspaceObjects>, types::Error> {
         let service = self.objects(object_type)?;
         if SERVICE_WRITTEN_TYPES.contains(&object_type) {
             return Err(types::Error::Failed(
@@ -347,7 +373,7 @@ impl HostState {
     }
 
     /// [`Self::objects_to_write`] for the object with the stable ID `id`.
-    fn objects_to_write_for(&self, id: &str) -> Result<&dyn WorkspaceObjects, types::Error> {
+    fn objects_to_write_for(&self, id: &str) -> Result<Arc<dyn WorkspaceObjects>, types::Error> {
         let object_type = type_of_id(id).unwrap_or_default();
         self.objects_to_write(object_type)
     }
@@ -361,7 +387,7 @@ impl workspace::Host for HostState {
     fn list_entries(
         &mut self,
     ) -> Result<Vec<Result<workspace::Entry, types::Error>>, types::Error> {
-        let listed = self.workspace()?.list_entries().map_err(wit_error)?;
+        let listed = self.with_workspace(|workspace| workspace.list_entries())?;
         Ok(listed
             .into_iter()
             .map(|listed| match listed {
@@ -381,9 +407,9 @@ impl workspace::Host for HostState {
     }
 
     fn read_file(&mut self, path: String) -> Result<workspace::File, types::Error> {
-        let workspace = self.workspace()?;
+        self.workspace()?;
         let path = WorkspacePath::new(&path).map_err(wit_error)?;
-        let file = workspace.read_file(&path).map_err(wit_error)?;
+        let file = self.with_workspace(|workspace| workspace.read_file(&path))?;
         Ok(workspace::File {
             path: file.path.as_str().to_owned(),
             bytes: file.bytes,
@@ -392,19 +418,19 @@ impl workspace::Host for HostState {
     }
 
     fn read_object(&mut self, id: String) -> Result<workspace::Object, types::Error> {
-        let object = self.workspace()?.read_object(&id).map_err(wit_error)?;
+        let object = self.with_workspace(|workspace| workspace.read_object(&id))?;
         Ok(object_of(object))
     }
 
     fn read_object_at(&mut self, path: String) -> Result<workspace::Object, types::Error> {
-        let workspace = self.workspace()?;
+        self.workspace()?;
         let path = WorkspacePath::new(&path).map_err(wit_error)?;
-        let object = workspace.read_object_at(&path).map_err(wit_error)?;
+        let object = self.with_workspace(|workspace| workspace.read_object_at(&path))?;
         Ok(object_of(object))
     }
 
     fn link_to(&mut self, id: String) -> Result<String, types::Error> {
-        self.workspace()?.link_to(&id).map_err(wit_error)
+        self.with_workspace(|workspace| workspace.link_to(&id))
     }
 
     fn resolve_link(
@@ -412,14 +438,13 @@ impl workspace::Host for HostState {
         link: String,
         from: Option<String>,
     ) -> Result<Option<workspace::Object>, types::Error> {
-        let workspace = self.workspace()?;
+        self.workspace()?;
         let from = from
             .map(|path| WorkspacePath::new(&path))
             .transpose()
             .map_err(wit_error)?;
-        let object = workspace
-            .resolve_link(&link, from.as_ref())
-            .map_err(wit_error)?;
+        let object =
+            self.with_workspace(|workspace| workspace.resolve_link(&link, from.as_ref()))?;
         Ok(object.map(object_of))
     }
 }
@@ -964,21 +989,19 @@ impl objects::Host for HostState {
             body: object.body,
             properties: json_object(&object.properties)?,
         };
-        service.create(new).map(wit_object).map_err(wit_error)
+        self.with_objects(service, |service| service.create(new))
+            .map(wit_object)
     }
 
     fn get(&mut self, id: String) -> Result<objects::Object, types::Error> {
-        self.objects_for(&id)?
-            .get(&id)
+        let service = self.objects_for(&id)?;
+        self.with_objects(service, |service| service.get(&id))
             .map(wit_object)
-            .map_err(wit_error)
     }
 
     fn list(&mut self, object_type: String) -> Result<Vec<objects::Object>, types::Error> {
-        let listed = self
-            .objects(&object_type)?
-            .list(&object_type)
-            .map_err(wit_error)?;
+        let service = self.objects(&object_type)?;
+        let listed = self.with_objects(service, |service| service.list(&object_type))?;
         Ok(listed.into_iter().map(wit_object).collect())
     }
 
@@ -994,10 +1017,10 @@ impl objects::Host for HostState {
             properties: json_object(&changes.properties)?,
             remove: changes.remove,
         };
-        service
-            .update(&id, &expected_revision, changes)
-            .map(wit_object)
-            .map_err(wit_error)
+        self.with_objects(service, |service| {
+            service.update(&id, &expected_revision, changes)
+        })
+        .map(wit_object)
     }
 
     fn move_to(
@@ -1008,16 +1031,15 @@ impl objects::Host for HostState {
     ) -> Result<objects::Object, types::Error> {
         let service = self.objects_to_write_for(&id)?;
         let path = WorkspacePath::new(&path).map_err(wit_error)?;
-        service
-            .move_to(&id, &expected_revision, &path)
-            .map(wit_object)
-            .map_err(wit_error)
+        self.with_objects(service, |service| {
+            service.move_to(&id, &expected_revision, &path)
+        })
+        .map(wit_object)
     }
 
     fn delete(&mut self, id: String, expected_revision: String) -> Result<(), types::Error> {
-        self.objects_to_write_for(&id)?
-            .delete(&id, &expected_revision)
-            .map_err(wit_error)
+        let service = self.objects_to_write_for(&id)?;
+        self.with_objects(service, |service| service.delete(&id, &expected_revision))
     }
 
     fn move_folder(
@@ -1029,14 +1051,14 @@ impl objects::Host for HostState {
         let service = self.objects_to_write_for(&id)?;
         let folder = WorkspacePath::new(&folder).map_err(wit_error)?;
         // The folder's objects must be ones the plugin may write itself.
+        let (types, instance) = (self.services.types.clone(), self.instance);
         let may_write = |object_type: &str| {
-            self.services.types.held_by(object_type, self.instance)
-                && !SERVICE_WRITTEN_TYPES.contains(&object_type)
+            types.held_by(object_type, instance) && !SERVICE_WRITTEN_TYPES.contains(&object_type)
         };
-        service
-            .move_folder(&id, &expected_revision, &folder, &may_write)
-            .map(wit_object)
-            .map_err(wit_error)
+        self.with_objects(service, |service| {
+            service.move_folder(&id, &expected_revision, &folder, &may_write)
+        })
+        .map(wit_object)
     }
 }
 

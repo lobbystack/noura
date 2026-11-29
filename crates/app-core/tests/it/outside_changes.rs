@@ -480,6 +480,23 @@ fn the_periodic_rescan_finds_a_change_the_watcher_missed() {
     assert!(written.elapsed() < periodic + PATIENCE);
 }
 
+/// The platform can report a change a moment late, after a test silenced
+/// the watcher. Silencing it applies that report first, so its walk can't
+/// find what the test changes next.
+#[test]
+fn a_report_the_watcher_heard_before_it_went_silent_finds_nothing_after() {
+    let mut live = Live::open_with(&[("A.md", "# A\n")], NO_RESCANS);
+    write(&live.folder, "Late.md", "# Late\n");
+    live.workspace().inject_watch_event(&["Late.md"]);
+    live.workspace().force_watch_fault(WatchFault::Silent);
+
+    write(&live.folder, "Missed.md", "# Missed\n");
+    std::thread::sleep(Duration::from_millis(300));
+    live.app.poll();
+
+    assert_eq!(rows(&live.app), ["A.md", "Late.md"]);
+}
+
 #[test]
 fn another_app_undoing_a_rename_noura_just_made_reaches_the_tree() {
     let mut live = Live::open_with(

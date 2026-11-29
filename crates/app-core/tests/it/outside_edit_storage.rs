@@ -279,6 +279,36 @@ fn notes_that_share_an_id_each_merge_and_resolve_in_their_own_file() {
     assert_eq!(object_id(&fixture.read("Two.md")), format!("note_{A}"));
 }
 
+#[test]
+fn typing_stays_in_its_note_when_noura_reads_it_half_written_beside_a_note_with_its_id() {
+    let fixture = Fixture::new(&[
+        ("One.md", &note(A, "one\ntwo\nthree\n")),
+        ("Two.md", &note(A, "one\ntwo\nthree\n")),
+    ]);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "One.md");
+    let at = type_into(&mut app, tab, |text| text.replacen("one", "one, mine", 1));
+    // Another app rewrites One.md, and Noura reads it empty, while Two.md
+    // holds the ID.
+    support::write(&fixture.root, "One.md", b"");
+    app.rescan();
+    support::write(
+        &fixture.root,
+        "One.md",
+        &note(A, "one, theirs\ntwo\nthree\n"),
+    );
+
+    save(&mut app, at);
+
+    assert_eq!(
+        app.active_tab().unwrap().file().unwrap().relative_path,
+        "One.md"
+    );
+    assert!(app.note(tab).unwrap().conflict().is_some());
+    assert_eq!(fixture.read("One.md"), note(A, "one, theirs\ntwo\nthree\n"));
+    assert_eq!(fixture.read("Two.md"), note(A, "one\ntwo\nthree\n"));
+}
+
 /// Where each synced folder sits in `synced`, compared after resolving
 /// links, as macOS puts temporary folders behind one.
 fn synced_at(synced: &[PathBuf], folder: &std::path::Path) -> Option<usize> {

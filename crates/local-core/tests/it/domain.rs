@@ -845,6 +845,51 @@ fn a_chat_message_the_index_missed_shows_on_the_next_read_once_the_index_takes_w
 }
 
 #[test]
+fn an_object_the_index_missed_shows_on_the_next_read_once_the_index_takes_writes() {
+    let (workspace, _app_data, engine) = engine();
+    // No watcher report marks the index stale: only the failed write can.
+    engine.force_watch_fault(WatchFault::Silent);
+    let index = rusqlite::Connection::open(engine.index_path()).unwrap();
+    index
+        .execute_batch(
+            "CREATE TRIGGER refuse_insert BEFORE INSERT ON files \
+               BEGIN SELECT RAISE(ABORT, 'the index refuses writes'); END;
+             CREATE TRIGGER refuse_update BEFORE UPDATE ON files \
+               BEGIN SELECT RAISE(ABORT, 'the index refuses writes'); END;",
+        )
+        .unwrap();
+
+    let created = engine
+        .create_object(CreateObjectInput {
+            object_type: "task".into(),
+            title: "Weed".into(),
+            body: String::new(),
+            relative_path: None,
+            properties: BTreeMap::new(),
+        })
+        .unwrap();
+    assert!(matches!(created.index_status, IndexStatus::RepairPending));
+    assert!(
+        workspace
+            .path()
+            .join(&created.value.relative_path)
+            .is_file()
+    );
+
+    index
+        .execute_batch("DROP TRIGGER refuse_insert; DROP TRIGGER refuse_update;")
+        .unwrap();
+    let listed = engine.list_objects("task").unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|object| object.id.as_str())
+            .collect::<Vec<_>>(),
+        [created.value.id.as_str()]
+    );
+}
+
+#[test]
 fn chat_reads_sort_rfc3339_offsets_by_instant() {
     let (workspace, _app_data, engine) = engine();
     let earlier_chat = engine
