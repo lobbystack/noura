@@ -10,14 +10,12 @@ export interface SiteConfig {
 	/** Legal details shown in the policies. */
 	legal: {
 		entity: string;
+		/** Where the business is, for the site-wide footer. */
+		region: string;
 		/**
-		 * The place of business. Québec's Consumer Protection Act (s. 54.4) and the
-		 * EU Consumer Rights Directive (art. 6) ask for the full street address.
-		 */
-		address: string;
-		/**
-		 * A phone number for customers. Both laws above require one before a
-		 * paid plan is sold. The pages show it once it's set.
+		 * A phone number for customers. Québec's Consumer Protection Act
+		 * (s. 54.4) and the EU Consumer Rights Directive (art. 6) require one
+		 * before a paid plan is sold. The pages show it once it's set.
 		 */
 		phone?: string;
 		contactEmail: string;
@@ -81,7 +79,7 @@ export const siteConfig: SiteConfig = {
 	selfHostingUrl: `${githubUrl}/blob/main/docs/self-hosting.md`,
 	legal: {
 		entity: 'Lobbystack Inc.',
-		address: 'Saint-Nicolas, Québec, Canada',
+		region: 'Québec, Canada',
 		contactEmail: 'hello@noura.app',
 		privacyOfficer: 'Raphaël Morency, President',
 		privacyOfficerFr: 'Raphaël Morency, président',

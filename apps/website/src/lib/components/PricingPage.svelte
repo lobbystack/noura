@@ -11,6 +11,7 @@
 		type Period,
 	} from '$lib/plans';
 	import type { LinkTarget, PricingCopy } from '$lib/pricing-copy';
+	import { address, addressFr } from '$lib/legal-address';
 	import { siteConfig } from '$lib/site-config';
 
 	let {
@@ -237,7 +238,7 @@
 				<div>
 					<dt>{copy.saleSeller}</dt>
 					<dd>
-						{legal.entity}, {legal.address}.
+						{legal.entity}, {locale === 'fr' ? addressFr : address}.
 						{#if legal.phone}{legal.phone} ·{/if}
 						<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>
 					</dd>

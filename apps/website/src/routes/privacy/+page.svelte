@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import LegalPage from '$lib/components/LegalPage.svelte';
+	import { address } from '$lib/legal-address';
 	import { siteConfig } from '$lib/site-config';
 
 	const legal = siteConfig.legal;
@@ -22,12 +23,14 @@
 	<h2 id="who-we-are">Who we are</h2>
 	<p>
 		{legal.entity} ("noura", "we", "us") publishes the noura website and the noura
-		desktop app, and runs noura sync. We're based in {legal.address}.
+		desktop app, and runs noura sync. We're based in Québec, Canada.
 	</p>
 	<p>
 		{legal.privacyOfficer}, is responsible for protecting personal information
 		and answers requests at
-		<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>.
+		<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>, or by
+		mail at
+		{legal.entity}, {address}.
 	</p>
 
 	<h2 id="scope">What this policy covers</h2>
@@ -450,7 +453,7 @@
 
 	<h2 id="contact">Contact</h2>
 	<p>
-		{legal.entity}, {legal.address}. Email
+		{legal.entity}, {address}. Email
 		<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>.
 	</p>
 </LegalPage>

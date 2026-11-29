@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import LegalPage from '$lib/components/LegalPage.svelte';
+	import { addressFr } from '$lib/legal-address';
 	import { siteConfig } from '$lib/site-config';
 
 	const legal = siteConfig.legal;
@@ -25,12 +26,14 @@
 	<h2 id="who-we-are">Qui nous sommes</h2>
 	<p>
 		{legal.entity} (« noura », « nous ») publie le site et l’application de bureau
-		noura, et exploite la synchronisation noura. Notre entreprise est située à {legal.address}.
+		noura, et exploite la synchronisation noura. Notre entreprise est située au Québec
+		(Canada).
 	</p>
 	<p>
 		{legal.privacyOfficerFr}, est responsable de la protection des
 		renseignements personnels et répond aux demandes à
-		<a href={`mailto:${email}`}>{email}</a>.
+		<a href={`mailto:${email}`}>{email}</a>, ou par la poste à {legal.entity},
+		{addressFr}.
 	</p>
 
 	<h2 id="scope">Ce que couvre cette politique</h2>
@@ -518,7 +521,7 @@
 
 	<h2 id="contact">Nous joindre</h2>
 	<p>
-		{legal.entity}, {legal.address}. Courriel&nbsp;:
+		{legal.entity}, {addressFr}. Courriel&nbsp;:
 		<a href={`mailto:${email}`}>{email}</a>.
 	</p>
 </LegalPage>

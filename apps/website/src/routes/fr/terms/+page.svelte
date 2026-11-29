@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import LegalPage from '$lib/components/LegalPage.svelte';
+	import { addressFr } from '$lib/legal-address';
 	import { siteConfig } from '$lib/site-config';
 
 	const legal = siteConfig.legal;
@@ -39,7 +40,7 @@
 
 	<h2 id="merchant">2. Qui nous sommes</h2>
 	<p>
-		{legal.entity}, {legal.address}.
+		{legal.entity}, {addressFr}.
 		{#if legal.phone}Téléphone&nbsp;: {legal.phone}.{/if}
 		Écrivez à <a href={`mailto:${email}`}>{email}</a> pour le soutien, la facturation,
 		les remboursements, les plaintes et toute autre question sur ces conditions.
@@ -302,9 +303,9 @@
 		<strong>Confirmer la rétractation</strong>, ou envoyez-nous une déclaration
 		claire par courriel à <a href={`mailto:${email}`}>{email}</a>, ou par la
 		poste à
-		{legal.entity}, {legal.address}. Vous pouvez utiliser le modèle de
-		formulaire ci-dessous, sans y être obligé. Le délai est respecté si vous
-		envoyez votre déclaration avant la fin des 14&nbsp;jours.
+		{legal.entity}, {addressFr}. Vous pouvez utiliser le modèle de formulaire
+		ci-dessous, sans y être obligé. Le délai est respecté si vous envoyez votre
+		déclaration avant la fin des 14&nbsp;jours.
 	</p>
 	<p>
 		Si vous vous rétractez, nous vous remboursons tout ce que vous avez payé
@@ -333,7 +334,7 @@
 			(Veuillez compléter et renvoyer le présent formulaire uniquement si vous
 			souhaitez vous rétracter du contrat.)
 		</p>
-		<p>À l’attention de {legal.entity}, {legal.address}, {email}&nbsp;:</p>
+		<p>À l’attention de {legal.entity}, {addressFr}, {email}&nbsp;:</p>
 		<p>
 			Je/Nous vous notifie/notifions par la présente ma/notre rétractation du
 			contrat pour la prestation de services ci-dessous&nbsp;: noura sync,
@@ -515,7 +516,7 @@
 
 	<h2 id="contact">23. Nous joindre</h2>
 	<p>
-		{legal.entity}, {legal.address}.
+		{legal.entity}, {addressFr}.
 		{#if legal.phone}Téléphone&nbsp;: {legal.phone}.{/if}
 		Courriel&nbsp;: <a href={`mailto:${email}`}>{email}</a>.
 	</p>

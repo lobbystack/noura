@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import LegalPage from '$lib/components/LegalPage.svelte';
+	import { address } from '$lib/legal-address';
 	import { siteConfig } from '$lib/site-config';
 
 	const legal = siteConfig.legal;
@@ -36,7 +37,7 @@
 
 	<h2 id="merchant">2. Who we are</h2>
 	<p>
-		{legal.entity}, {legal.address}.
+		{legal.entity}, {address}.
 		{#if legal.phone}Phone {legal.phone}.{/if}
 		Email <a href={`mailto:${email}`}>{email}</a> for support, billing, refunds, complaints,
 		and anything else about these terms.
@@ -251,7 +252,7 @@
 		To withdraw, use the <strong>Withdraw from contract here</strong> button in
 		your account at sync.noura.app, then <strong>Confirm withdrawal</strong>, or
 		send us a clear statement by email to
-		<a href={`mailto:${email}`}>{email}</a>, or by mail to {legal.entity}, {legal.address}.
+		<a href={`mailto:${email}`}>{email}</a>, or by mail to {legal.entity}, {address}.
 		You can use the model form below, but you don't have to. You meet the
 		deadline if you send your statement before the 14 days end.
 	</p>
@@ -281,7 +282,7 @@
 			contract.)
 		</p>
 		<p>
-			To {legal.entity}, {legal.address}, {email}:
+			To {legal.entity}, {address}, {email}:
 		</p>
 		<p>
 			I/We hereby give notice that I/We withdraw from my/our contract for the
@@ -431,7 +432,7 @@
 
 	<h2 id="contact">23. Contact</h2>
 	<p>
-		{legal.entity}, {legal.address}.
+		{legal.entity}, {address}.
 		{#if legal.phone}Phone {legal.phone}.{/if}
 		Email <a href={`mailto:${email}`}>{email}</a>.
 	</p>

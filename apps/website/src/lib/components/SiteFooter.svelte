@@ -129,7 +129,7 @@
 	</div>
 	<p class="copyright">
 		© {new Date().getFullYear()}
-		{legal.entity}, {legal.address}. {t.free}
+		{legal.entity}, {legal.region}. {t.free}
 	</p>
 </footer>
 
