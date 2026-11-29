@@ -115,6 +115,8 @@ pub struct WorkspaceEngine {
     failed_chat_recoveries: Mutex<HashMap<String, FailedChatRecovery>>,
     #[cfg(any(test, feature = "test-hooks"))]
     chat_recovery_probe: ChatRecoveryProbe,
+    #[cfg(any(test, feature = "test-hooks"))]
+    watch_polls: reconcile::WatchPolls,
     /// File changes announced so far, by who made them. Unlike the event
     /// channel these never drop a change, however many arrive at once.
     own_changes: AtomicU64,
@@ -315,6 +317,8 @@ impl WorkspaceEngine {
             failed_chat_recoveries: Mutex::new(HashMap::new()),
             #[cfg(any(test, feature = "test-hooks"))]
             chat_recovery_probe: ChatRecoveryProbe::default(),
+            #[cfg(any(test, feature = "test-hooks"))]
+            watch_polls: reconcile::WatchPolls::default(),
             own_changes: AtomicU64::new(0),
             outside_changes: AtomicU64::new(0),
             chat_mutation_fault: Mutex::new(None),

@@ -7,6 +7,45 @@ use super::*;
 /// `objects:changed` event, so bulk edits cannot flood the event channel.
 pub(super) const OBJECT_EVENT_BATCH_LIMIT: usize = 32;
 
+/// Counts the polls of the native watcher, so a test can wait for one
+/// that starts after it changed the watcher.
+#[cfg(any(test, feature = "test-hooks"))]
+#[derive(Default)]
+pub(super) struct WatchPolls {
+    started: AtomicU64,
+    /// The highest number of a poll that finished. Polls are numbered from
+    /// 1 as they start.
+    finished: Arc<AtomicU64>,
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl WatchPolls {
+    /// Number a poll that starts now. It counts as finished when the
+    /// returned guard drops, whether or not it succeeded.
+    fn start(&self) -> impl Drop {
+        struct Finish(Arc<AtomicU64>, u64);
+        impl Drop for Finish {
+            fn drop(&mut self) {
+                self.0.fetch_max(self.1, Ordering::SeqCst);
+            }
+        }
+        let number = self.started.fetch_add(1, Ordering::SeqCst) + 1;
+        Finish(self.finished.clone(), number)
+    }
+
+    fn wait_for_next(&self, timeout: std::time::Duration) -> bool {
+        let before = self.started.load(Ordering::SeqCst);
+        let deadline = std::time::Instant::now() + timeout;
+        while self.finished.load(Ordering::SeqCst) <= before {
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        true
+    }
+}
+
 impl WorkspaceEngine {
     pub fn rebuild_index(&self) -> Result<()> {
         // A write that lands mid-rebuild would update the index this
@@ -288,6 +327,21 @@ impl WorkspaceEngine {
     /// [`Self::poll_external_changes`], also saying whether the watcher
     /// lost events and a full rescan ran instead.
     pub fn poll_watcher(&self, wait: std::time::Duration) -> Result<WatchPoll> {
+        #[cfg(any(test, feature = "test-hooks"))]
+        let _poll = self.watch_polls.start();
+        self.drain_and_apply_watcher(wait)
+    }
+
+    /// Test hook: wait until a poll of the native watcher that starts
+    /// after this call finishes, so everything the watcher queued before
+    /// the call is applied. Returns false when none finishes within
+    /// `timeout`, as when nothing polls the watcher.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn wait_for_watch_poll(&self, timeout: std::time::Duration) -> bool {
+        self.watch_polls.wait_for_next(timeout)
+    }
+
+    fn drain_and_apply_watcher(&self, wait: std::time::Duration) -> Result<WatchPoll> {
         let paths = self.watcher.drain_coalesced(wait)?;
         // Our writes finish before these reports are checked against the
         // journal, so a write caught between its journal entry and its
