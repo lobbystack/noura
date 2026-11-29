@@ -161,6 +161,10 @@ const CALLS: Record<string, () => unknown> = {
 	'ai-resume-new-chat': () => resume(createChat().id, 'missing', []),
 	'ai-run-tools-missing': () => runTools('run_missing'),
 	'ai-workspace-tools': () => workspaceTools().map((tool) => tool.name),
+	'ai-note-tools': () =>
+		workspaceTools()
+			.filter((tool) => tool.name.startsWith('noura__'))
+			.map((tool) => ({ ...tool, inputSchema: JSON.parse(tool.inputSchema) })),
 	'ai-web-ready': () => webReady(),
 	'ai-web-search': () => webSearch('tomatoes', 3),
 	'ai-web-fetch': () => webFetch('https://garden.example.com/'),

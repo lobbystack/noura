@@ -199,5 +199,5 @@ export const view: ViewExports = {
 - A failed run's `failure` holds a stable `code`, such as `provider_request_failed`, and a message. It never holds the provider's own answer, its headers or a key.
 - A chat is a folder of Markdown files in the workspace: `chat.md` and one file per message. A plugin with `workspace-read` reads them like other files, but only `ai` changes them.
 - The mock host asks no provider. Pass `providers` to `createMockHost` to list some. A run there streams until the plugin stops it, and `complete` fails with `no_provider`.
-- In the mock host, your plugin is the only one on, so `workspaceTools` returns your plugin's own tools. No run there completes, so `runTools` and `resume` have nothing to do.
+- In the mock host, your plugin is the only one on, so `workspaceTools` returns your plugin's own tools, then Noura's note tools. No run there completes, so `runTools` and `resume` have nothing to do.
 - The mock host has no Brave Search key. Its `webReady` returns `false`, and `webSearch` and `webFetch` fail with `web_search_key_missing`, as Noura's do before you add a key.
