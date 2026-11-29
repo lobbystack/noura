@@ -317,7 +317,7 @@ cargo run -p desktop`;
 		</div>
 		<div class="ai-visual">
 			<div class="ai-part">
-				<AppPart name="ai-dialog" theme="light" />
+				<AppPart name="ai-chat" theme="light" fluid />
 			</div>
 		</div>
 	</section>
@@ -772,17 +772,16 @@ cargo run -p desktop`;
 	}
 	.ai {
 		display: grid;
-		grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-		gap: 72px;
+		grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+		gap: 64px;
 	}
-	/* The approval prompt floats in the middle, or runs off the right edge when it doesn't fit. */
+	/* The chat sits in the middle and shrinks with the column. */
 	.ai-visual {
 		display: flex;
 		align-self: center;
 		align-items: center;
-		justify-content: safe center;
-		overflow: hidden;
-		padding: 88px 48px 96px;
+		justify-content: center;
+		padding: 88px 24px 96px;
 		border-radius: 32px;
 		background:
 			radial-gradient(
@@ -793,7 +792,9 @@ cargo run -p desktop`;
 			linear-gradient(180deg, #f4f2ff, #e2e0ff);
 	}
 	.ai-part {
-		flex: none;
+		display: flex;
+		justify-content: center;
+		width: 100%;
 	}
 	.ai h2,
 	.trust-intro h2,
@@ -1201,7 +1202,6 @@ cargo run -p desktop`;
 	}
 	@media (max-width: 720px) {
 		.ai-visual {
-			--part-scale: 0.8;
 			padding: 64px 24px 72px;
 		}
 	}
@@ -1283,9 +1283,7 @@ cargo run -p desktop`;
 			margin-top: 64px;
 		}
 		.ai-visual {
-			/* The dialog's transparent shadow margin can sit in the padding. */
-			--part-scale: 0.64;
-			padding: 40px 8px 48px;
+			padding: 40px 12px 48px;
 			border-radius: 24px;
 		}
 		.ai,
