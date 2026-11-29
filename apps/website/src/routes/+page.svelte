@@ -53,16 +53,12 @@
 
 	const aiPoints = [
 		{
-			title: 'Works on your tasks',
-			body: 'The AI lists, creates, updates and completes tasks, and sets up projects. Each change lands in your files, like one you made yourself.',
+			title: 'Ten providers, or your ChatGPT plan',
+			body: 'Paste a key from OpenAI, Anthropic, Google, Groq, DeepSeek, xAI or four others, or run a local model through Ollama. Already pay for ChatGPT? Choose Continue with ChatGPT. noura keeps keys in your computer’s credential store.',
 		},
 		{
-			title: 'Runs on the model you choose',
-			body: 'Bring a key from OpenAI, Anthropic, Google, Groq, DeepSeek, OpenRouter and more, run a local model through Ollama, or use your ChatGPT plan with Continue with ChatGPT. Keys stay in your system keychain.',
-		},
-		{
-			title: 'Orbs that work on their own',
-			body: 'Write an Orb’s instructions in a file, and it runs on a schedule or when a meeting ends. Its file lists what it may do, such as read your notes, keep a memory or update tasks.',
+			title: 'Orbs run while you’re away',
+			body: 'An Orb is an agent you describe in a file. It starts on a schedule, such as weekdays at 8:30, or when a meeting ends. Its file lists the tools it may use without asking, like reading notes or updating tasks.',
 		},
 	] as const;
 
@@ -77,7 +73,7 @@
 		],
 		[
 			'No account needed',
-			'Install the app and start writing. You sign up only if you want sync.',
+			'Install the app and start writing. Sync is the one part that needs an account.',
 		],
 		[
 			'Open source',
@@ -103,7 +99,7 @@
 		],
 		[
 			'Is noura free?',
-			'Yes. The app is free, and the source code is open under the MIT license. Sync is optional, with a free plan and paid plans.',
+			'Yes. The app is free, and the source code is open under the MIT license. Sync has a free plan and two paid ones.',
 		],
 		[
 			'Where does my data live?',
@@ -119,15 +115,15 @@
 		],
 		[
 			'Can AI read my workspace?',
-			'In a chat, the AI reads your tasks and projects through their plugins and sends what it reads to the provider you chose. It asks before each change, unless you turn that off on the AI plugin’s page in Settings > Plugins. Orbs and the AI tools you connect through MCP don’t ask: an Orb does what its file allows, and an MCP tool can search, read and edit your notes, tasks and projects. Connect only tools you trust.',
+			'In a chat, the AI reads your tasks and projects and sends what it reads to the provider you chose. You approve each change first, unless you turn that off on the AI plugin’s page in Settings > Plugins. An Orb uses the tools its file lists without a prompt. AI tools you connect through MCP get no prompt when they read or edit your notes and tasks, so connect ones you trust.',
 		],
 		[
 			'Do I need an account?',
-			'Not for the app. noura works offline with nothing to sign up for. Sync needs a free account.',
+			'Not for the app, which works offline. Sync needs a free account.',
 		],
 		[
 			'Can I sync my workspace between devices?',
-			'Yes. Turn on end-to-end encrypted sync to keep a workspace on all your devices and share it with others. The Free plan syncs one workspace with 100 MB, and paid plans add more. You can also host the sync server yourself.',
+			'Yes. Turn on end-to-end encrypted sync to keep a workspace on all your devices and share it with others. The Free plan syncs one workspace with 100 MB. Standard adds storage and members, and Plus adds workspaces and larger files. You can also host the sync server yourself.',
 			{ href: resolve('/pricing/'), label: 'See sync plans' },
 		],
 		[
@@ -289,11 +285,11 @@ cargo run -p desktop`;
 	<section class="ai" id="ai" aria-labelledby="ai-heading">
 		<div class="ai-copy">
 			<p class="kicker">AI in your workspace</p>
-			<h2 id="ai-heading">Talk through a plan. The AI files the tasks.</h2>
+			<h2 id="ai-heading">The AI writes your tasks into your folder.</h2>
 			<p class="ai-lede">
-				Ask what’s due this week or what a project still needs. noura’s AI
-				answers from your tasks and projects, then creates and updates them,
-				with the model you pick.
+				Ask what’s due this week or what a project still needs, and the AI
+				answers from your tasks and projects. Tell it to add a task or push back
+				a due date, and it writes the file.
 			</p>
 			<ul class="ai-points">
 				{#each aiPoints as point, index (point.title)}
@@ -307,18 +303,16 @@ cargo run -p desktop`;
 				{/each}
 			</ul>
 			<p class="ai-asks">
-				In a chat, noura asks before the AI changes your workspace. Turn that
-				off on the AI plugin’s page in Settings &gt; Plugins.
+				In a chat, you approve each change before the AI makes it. You can turn
+				that off on the AI plugin’s page in Settings &gt; Plugins.
 			</p>
 			<p class="mcp-note">
 				<Icon name="sparkle" size={16} />
 				<span>
-					Already use Claude Desktop, Cursor or another AI tool? Connect it
-					through the <a href="https://modelcontextprotocol.io/"
-						>Model Context Protocol</a
-					>
-					to search, read and edit your notes, tasks and projects. noura doesn’t ask
-					before its changes, so connect only tools you trust.
+					Connect Claude Desktop or Cursor through the
+					<a href="https://modelcontextprotocol.io/">Model Context Protocol</a>,
+					and it can read and edit your notes, tasks and projects. noura shows
+					no approval prompt for these tools, so connect ones you trust.
 				</span>
 			</p>
 		</div>
@@ -386,7 +380,7 @@ cargo run -p desktop`;
 					when a new version ships.
 				</p>
 				<p class="sync-note">
-					Want your workspace on every device?
+					Want your workspace on your other computers?
 					<a href={resolve('/pricing/')}>Add end-to-end encrypted sync</a>.
 				</p>
 				<p class="alpha-note">Early alpha. Keep backups of important files.</p>

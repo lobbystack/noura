@@ -158,7 +158,7 @@
 				<td>
 					Les identifiants des espaces de travail, leur propriétaire, leurs
 					membres et leurs rôles, l’appareil à l’origine de chaque modification
-					et leur ordre, le moment du téléversement de chaque pièce jointe,
+					et leur ordre, le moment où vous avez téléversé chaque pièce jointe,
 					ainsi que les invitations et les liens de partage en cours
 				</td>
 			</tr>
@@ -200,7 +200,7 @@
 	<p>
 		Nous vous envoyons par courriel des liens de connexion et des avis sur votre
 		compte, par exemple quand un espace de travail atteint sa limite de stockage
-		ou quand un compte inactif est sur le point d’être vidé.
+		ou quand nous sommes sur le point de vider un compte inactif.
 	</p>
 
 	<h3 id="payments">Quand vous achetez un forfait de synchronisation</h3>
@@ -212,7 +212,7 @@
 		<a href={legal.paymentProcessorPrivacyUrl}>politique de confidentialité</a>
 		(en anglais). {processor} nous transmet votre adresse courriel, le forfait acheté,
 		vos identifiants de client et d’abonnement et l’état de votre abonnement. Nous
-		ne recevons jamais votre numéro de carte complet.
+		ne recevons pas votre numéro de carte complet.
 	</p>
 
 	<h3>Quand vous nous écrivez</h3>
@@ -246,9 +246,9 @@
 	<p>
 		Nous recueillons ces renseignements auprès de vous quand vous visitez le
 		site, vous connectez, utilisez la synchronisation, achetez un forfait ou
-		nous écrivez, et auprès de {processor} quand vous payez. Nous ne les utilisons
-		qu’à ces fins, et nous vous demanderions votre consentement avant de les utiliser
-		à une autre fin.
+		nous écrivez, et auprès de {processor} quand vous payez. Nous les utilisons à
+		ces fins, et nous vous demanderions votre consentement avant de les utiliser à
+		une autre fin.
 	</p>
 
 	<h3 id="legal-bases">Fondements juridiques selon le RGPD</h3>
@@ -285,9 +285,9 @@
 				</li>
 				<li>
 					{legal.syncHost} ({legal.syncHostEntity}) exploite les serveurs de
-					synchronisation à {legal.syncRegionFr}, aux États-Unis, où sont
-					conservées les données de votre compte et les données chiffrées de vos
-					espaces de travail.
+					synchronisation à {legal.syncRegionFr}, aux États-Unis, qui conservent
+					les données de votre compte et les données chiffrées de vos espaces de
+					travail.
 				</li>
 				<li>
 					{legal.emailProvider} achemine nos liens de connexion et nos courriels liés
@@ -355,7 +355,7 @@
 				<td>GitHub</td>
 				<td>
 					Le code, les versions publiées et les mises à jour. Il reçoit votre
-					adresse IP directement de votre appareil.
+					adresse IP de votre appareil.
 				</td>
 				<td>États-Unis</td>
 			</tr>
@@ -367,8 +367,8 @@
 		des données, qui les limite à nous fournir leur service, exige des mesures de
 		sécurité et les oblige à nous signaler tout incident. Nous n’avons pas d’entente
 		de ce type avec GitHub, qui n’agit pas pour notre compte. Il reçoit votre adresse
-		IP directement quand vous téléchargez noura ou une mise à jour, et la traite selon
-		sa propre déclaration de confidentialité. {processor} suit aussi sa propre
+		IP de votre appareil quand vous téléchargez noura ou une mise à jour, et la traite
+		selon sa propre déclaration de confidentialité. {processor} suit aussi sa propre
 		<a href={legal.paymentProcessorPrivacyUrl}>politique de confidentialité</a>
 		à titre de vendeur de votre forfait. Vous pouvez lire l’<a
 			href={legal.syncHostDpaUrl}>entente de traitement des données</a
@@ -426,8 +426,8 @@
 			traiter.
 		</li>
 		<li>
-			Seules les personnes qui exploitent le service ont accès aux systèmes qui
-			contiennent des renseignements personnels, et seulement quand leur travail
+			Nous donnons aux personnes qui exploitent le service l’accès aux systèmes
+			qui contiennent des renseignements personnels, pour le travail qui
 			l’exige.
 		</li>
 		<li>

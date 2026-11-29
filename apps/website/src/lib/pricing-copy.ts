@@ -73,7 +73,7 @@ const en: PricingCopy = {
 	kicker: 'Pricing',
 	heading: ['The app is free.', 'Sync is optional.'],
 	intro:
-		'Use noura offline with no account, at no cost. Add end-to-end encrypted sync to keep your workspaces on every device and share them with others.',
+		'The app runs offline and costs nothing. Add end-to-end encrypted sync to keep your workspaces on all your computers and share them with the people you invite.',
 	periodLegend: 'Billing period',
 	periods: { year: 'Yearly', month: 'Monthly' },
 	save: 'Save 20%',
@@ -81,11 +81,11 @@ const en: PricingCopy = {
 		free: { name: 'Free', summary: 'Sync one workspace on all your devices.' },
 		standard: {
 			name: 'Standard',
-			summary: 'More room for one workspace and a bigger team.',
+			summary: 'For one workspace that has outgrown 100 MB.',
 		},
 		plus: {
 			name: 'Plus',
-			summary: 'Several workspaces, large files, and room to grow.',
+			summary: 'For several workspaces, or files up to 200 MB.',
 		},
 	},
 	freePrice: 'with a free account',
@@ -123,7 +123,7 @@ const en: PricingCopy = {
 		'Joining other people’s workspaces, free',
 	],
 	finePrint: [
-		'Prices in US dollars, per person. Sales tax or VAT is added at checkout where it applies. Read the ',
+		'Prices in US dollars, per person. Our payment partner adds sales tax or VAT at checkout where it applies. Read the ',
 		'subscription terms',
 		' and the ',
 		'refund policy',
@@ -147,10 +147,10 @@ const en: PricingCopy = {
 	},
 	compareNote: (period, amount) =>
 		period === 'year'
-			? `Plus with 100 GB costs ${amount} a year. Storage counts only for the workspaces you own.`
-			: `Plus with 100 GB costs ${amount} a month. Storage counts only for the workspaces you own.`,
+			? `Plus with 100 GB costs ${amount} a year. Your storage counts the workspaces you own.`
+			: `Plus with 100 GB costs ${amount} a month. Your storage counts the workspaces you own.`,
 	saleHeading: 'Before you buy',
-	saleIntro: 'The main terms of a paid plan, in one place.',
+	saleIntro: 'You agree to these terms when you pay for a plan.',
 	saleSeller: 'Seller',
 	sale: [
 		{
@@ -161,12 +161,12 @@ const en: PricingCopy = {
 		{
 			term: 'Price',
 			detail:
-				'In US dollars, per person, as listed above. Sales tax or VAT is added where it applies, and checkout shows the total before you pay. There are no other fees.',
+				'In US dollars, per person, as listed above. Our payment partner adds sales tax or VAT where it applies, and checkout shows the total before you pay. There are no other fees.',
 		},
 		{
 			term: 'Billing and renewal',
 			detail:
-				'Charged in advance, every month or every year. Your plan renews for the same period until you cancel. Before each yearly renewal, we email you a reminder.',
+				'You pay in advance for a month or a year. Your plan renews for the same period until you cancel. Before each yearly renewal, we email you a reminder.',
 		},
 		{
 			term: 'Cancellation',
@@ -176,7 +176,7 @@ const en: PricingCopy = {
 		{
 			term: 'Refunds',
 			detail:
-				'A full refund of any charge if you ask within 14 days. Consumers in the EU and UK can also withdraw within 14 days of buying. Any refund ends the subscription and moves your account to Free.',
+				'You get a full refund of any charge if you ask within 14 days. Consumers in the EU and UK have 14 days from buying to withdraw. Any refund ends the subscription and moves your account to Free.',
 		},
 		{
 			term: 'Payment',
@@ -218,7 +218,7 @@ const en: PricingCopy = {
 		{
 			question: 'Can I share a workspace?',
 			answer:
-				'Yes. Invite people from the app. Joining someone else’s workspace is free on every plan and uses none of your storage. A Free workspace holds up to 4 members, and a Standard or Plus workspace up to 20.',
+				'Yes. Invite people from the app. Joining someone else’s workspace is free on all three plans and uses none of your storage. A Free workspace holds up to 4 members, and a Standard or Plus workspace up to 20.',
 		},
 		{
 			question: 'What happens if I go over my limit?',
@@ -234,7 +234,7 @@ const en: PricingCopy = {
 		{
 			question: 'Do prices include tax?',
 			answer:
-				'Prices are in US dollars, per person. Sales tax or VAT is added at checkout where it applies.',
+				'No. Prices are in US dollars, per person, and our payment partner adds sales tax or VAT at checkout where it applies.',
 		},
 		{
 			question: 'Can I host sync myself?',
@@ -245,7 +245,7 @@ const en: PricingCopy = {
 		{
 			question: 'Can you read my workspace?',
 			answer:
-				'No. Your devices encrypt each file before it leaves them, and only your devices and your members’ devices hold the keys. The server stores encrypted data and the details it needs to sync it, such as sizes and who belongs to a workspace.',
+				'No. Your devices encrypt each file before it leaves them, and the keys stay on your devices and your members’ devices. The server stores encrypted data and the details it needs to sync it, such as sizes and who belongs to a workspace.',
 			link: { label: 'Privacy policy', target: { route: 'privacy' } },
 		},
 	],
@@ -261,7 +261,7 @@ const fr: PricingCopy = {
 		'La synchronisation est facultative.',
 	],
 	intro:
-		'Utilisez noura hors ligne, sans compte et sans frais. Ajoutez la synchronisation chiffrée de bout en bout pour retrouver vos espaces de travail sur tous vos appareils et les partager.',
+		'L’application fonctionne hors ligne et ne coûte rien. Ajoutez la synchronisation chiffrée de bout en bout pour retrouver vos espaces de travail sur tous vos ordinateurs et les partager avec les personnes que vous invitez.',
 	periodLegend: 'Période de facturation',
 	periods: { year: 'Annuel', month: 'Mensuel' },
 	save: 'Économisez 20 %',
@@ -272,13 +272,12 @@ const fr: PricingCopy = {
 		},
 		standard: {
 			name: 'Standard',
-			summary:
-				'Plus de stockage pour un espace de travail et une équipe plus nombreuse.',
+			summary: 'Pour un espace de travail qui dépasse 100\u00a0Mo.',
 		},
 		plus: {
 			name: 'Plus',
 			summary:
-				'Plusieurs espaces de travail, de gros fichiers et de la place pour grandir.',
+				'Pour plusieurs espaces de travail, ou des fichiers jusqu’à 200\u00a0Mo.',
 		},
 	},
 	freePrice: 'avec un compte gratuit',
@@ -316,7 +315,7 @@ const fr: PricingCopy = {
 		'Accès sans frais aux espaces de travail des autres',
 	],
 	finePrint: [
-		'Prix en dollars américains, par personne. Les taxes de vente ou la TVA applicables s’ajoutent au moment du paiement. Consultez les ',
+		'Prix en dollars américains, par personne. Notre partenaire de paiement ajoute les taxes de vente ou la TVA applicables au moment du paiement. Consultez les ',
 		'conditions d’abonnement',
 		' et la ',
 		'politique de remboursement',
@@ -340,10 +339,10 @@ const fr: PricingCopy = {
 	},
 	compareNote: (period, amount) =>
 		period === 'year'
-			? `Plus avec 100 Go coûte ${amount} par année. Seuls les espaces de travail dont vous êtes propriétaire comptent dans votre stockage.`
-			: `Plus avec 100 Go coûte ${amount} par mois. Seuls les espaces de travail dont vous êtes propriétaire comptent dans votre stockage.`,
+			? `Plus avec 100 Go coûte ${amount} par année. Votre stockage compte les espaces de travail dont vous êtes propriétaire.`
+			: `Plus avec 100 Go coûte ${amount} par mois. Votre stockage compte les espaces de travail dont vous êtes propriétaire.`,
 	saleHeading: 'Avant d’acheter',
-	saleIntro: 'Les principales conditions d’un forfait payant, au même endroit.',
+	saleIntro: 'Vous acceptez ces conditions quand vous payez un forfait.',
 	saleSeller: 'Commerçant',
 	sale: [
 		{
@@ -354,12 +353,12 @@ const fr: PricingCopy = {
 		{
 			term: 'Prix',
 			detail:
-				'En dollars américains, par personne, comme indiqué plus haut. Les taxes de vente ou la TVA s’ajoutent s’il y a lieu, et le total s’affiche avant le paiement. Aucuns autres frais.',
+				'En dollars américains, par personne, comme indiqué plus haut. Notre partenaire de paiement ajoute les taxes de vente ou la TVA s’il y a lieu, et le total s’affiche avant que vous payiez. Aucuns autres frais ne s’appliquent.',
 		},
 		{
 			term: 'Facturation et renouvellement',
 			detail:
-				'Payable d’avance, chaque mois ou chaque année. Votre forfait se renouvelle pour la même période jusqu’à ce que vous le résiliiez. Avant chaque renouvellement annuel, nous vous envoyons un rappel par courriel.',
+				'Vous payez d’avance, pour un mois ou pour une année. Votre forfait se renouvelle pour la même période jusqu’à ce que vous le résiliiez. Avant chaque renouvellement annuel, nous vous envoyons un rappel par courriel.',
 		},
 		{
 			term: 'Résiliation',
@@ -369,7 +368,7 @@ const fr: PricingCopy = {
 		{
 			term: 'Remboursements',
 			detail:
-				'Remboursement complet de tout paiement si vous le demandez dans les 14 jours. Dans l’Union européenne et au Royaume-Uni, vous pouvez aussi vous rétracter dans les 14 jours suivant l’achat. Tout remboursement met fin à l’abonnement et fait passer votre compte au forfait Gratuit.',
+				'Vous obtenez le remboursement complet de tout paiement si vous le demandez dans les 14 jours. Dans l’Union européenne et au Royaume-Uni, vous avez 14\u00a0jours après l’achat pour vous rétracter. Tout remboursement met fin à l’abonnement et fait passer votre compte au forfait Gratuit.',
 		},
 		{
 			term: 'Paiement',
@@ -411,7 +410,7 @@ const fr: PricingCopy = {
 		{
 			question: 'Puis-je partager un espace de travail?',
 			answer:
-				'Oui. Invitez des personnes depuis l’application. Rejoindre l’espace de travail de quelqu’un d’autre est gratuit avec tous les forfaits et n’utilise pas votre stockage. Un espace Gratuit accueille jusqu’à 4 membres, et un espace Standard ou Plus, jusqu’à 20.',
+				'Oui. Invitez des personnes depuis l’application. Rejoindre l’espace de travail de quelqu’un d’autre est gratuit avec les trois forfaits et n’utilise pas votre stockage. Un espace Gratuit accueille jusqu’à 4 membres, et un espace Standard ou Plus, jusqu’à 20.',
 		},
 		{
 			question: 'Que se passe-t-il si je dépasse ma limite?',
@@ -430,7 +429,7 @@ const fr: PricingCopy = {
 		{
 			question: 'Les prix incluent-ils les taxes?',
 			answer:
-				'Les prix sont en dollars américains, par personne. Les taxes de vente ou la TVA applicables s’ajoutent au moment du paiement.',
+				'Non. Les prix sont en dollars américains, par personne, et notre partenaire de paiement ajoute les taxes de vente ou la TVA applicables au moment du paiement.',
 		},
 		{
 			question: 'Puis-je héberger la synchronisation moi-même?',
@@ -444,7 +443,7 @@ const fr: PricingCopy = {
 		{
 			question: 'Pouvez-vous lire mon espace de travail?',
 			answer:
-				'Non. Vos appareils chiffrent chaque fichier avant qu’il ne les quitte, et seuls vos appareils et ceux de vos membres en détiennent les clés. Le serveur conserve des données chiffrées et ce qu’il lui faut pour les synchroniser, comme leur taille et la liste des membres d’un espace de travail.',
+				'Non. Vos appareils chiffrent chaque fichier avant qu’il ne les quitte, et les clés restent sur vos appareils et ceux de vos membres. Le serveur conserve des données chiffrées et ce qu’il lui faut pour les synchroniser, comme leur taille et la liste des membres d’un espace de travail.',
 			link: {
 				label: 'Politique de confidentialité',
 				target: { route: 'privacy' },

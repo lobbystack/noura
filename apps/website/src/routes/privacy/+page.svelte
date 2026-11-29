@@ -141,8 +141,8 @@
 				<td>Sync records</td>
 				<td>
 					Workspace IDs, who owns each workspace, its members and their roles,
-					which device made each change and in what order, when each attachment
-					was uploaded, and open invitations and share links
+					which device made each change and in what order, when you uploaded
+					each attachment, and open invitations and share links
 				</td>
 			</tr>
 			<tr>
@@ -180,8 +180,8 @@
 	</p>
 	<p>
 		We email you sign-in links and notices about your account, such as a
-		workspace reaching its storage limit or an inactive account about to be
-		cleared.
+		workspace reaching its storage limit or an inactive account we're about to
+		clear.
 	</p>
 
 	<h3 id="payments">When you buy a sync plan</h3>
@@ -191,7 +191,7 @@
 		ID you give, and handles them under its own
 		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a>. {processor} tells
 		us your email address, the plan you bought, your customer and subscription IDs,
-		and whether your subscription is active. We never receive your full card number.
+		and whether your subscription is active. We don't receive your full card number.
 	</p>
 
 	<h3>When you email us</h3>
@@ -220,8 +220,7 @@
 	<p>
 		We collect this information from you when you visit the site, sign in, use
 		sync, buy a plan, or write to us, and from {processor} when you pay. We use it
-		only for these purposes, and we'd ask for your consent before using it for anything
-		else.
+		for these purposes, and we'd ask for your consent before using it for any other.
 	</p>
 
 	<h3 id="legal-bases">Legal bases under the GDPR</h3>
@@ -254,8 +253,8 @@
 				</li>
 				<li>
 					{legal.syncHost} ({legal.syncHostEntity}) runs the sync servers in {legal.syncRegion},
-					in the United States, where your account data and encrypted workspace
-					data are stored.
+					in the United States, which store your account data and encrypted
+					workspace data.
 				</li>
 				<li>
 					{legal.emailProvider} delivers our sign-in links and account emails, so
@@ -314,8 +313,8 @@
 			<tr>
 				<td>GitHub</td>
 				<td>
-					Code, releases, and update downloads. It gets your IP address straight
-					from your device.
+					Code, releases, and update downloads. It gets your IP address from
+					your device.
 				</td>
 				<td>United States</td>
 			</tr>
@@ -326,7 +325,7 @@
 		each handle your information under a written agreement, their data processing
 		terms, that limits them to providing their service to us, requires security measures,
 		and requires them to tell us about breaches. We have no such agreement with GitHub,
-		which isn't our processor. It receives your IP address directly when you download
+		which isn't our processor. It gets your IP address from your device when you download
 		noura or an update, and handles it under its own privacy statement. {processor}
 		also follows its own
 		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a> as the seller
@@ -376,8 +375,8 @@
 			at {legal.entity} and approves how we handle it.
 		</li>
 		<li>
-			Only the people who run the service can reach the systems that hold
-			personal information, and only when their work needs it.
+			We give the people who run the service access to the systems that hold
+			personal information, for the work that needs it.
 		</li>
 		<li>
 			We keep and delete information on the schedule above, and we keep a

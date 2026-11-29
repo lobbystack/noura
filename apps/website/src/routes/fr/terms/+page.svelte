@@ -33,8 +33,8 @@
 	</p>
 	<p>
 		Ces conditions existent en français et en anglais. Si vous habitez au
-		Québec, la version française vous est remise en premier, et la version
-		anglaise ne vous lie que si vous la choisissez expressément. En cas d’écart
+		Québec, nous vous remettons la version française en premier, et vous
+		choisissez expressément si la version anglaise vous lie. En cas d’écart
 		entre les deux versions, celle qui vous est la plus favorable s’applique.
 	</p>
 
@@ -79,11 +79,11 @@
 	<p>
 		Tout ce que vous créez dans noura vous appartient. Nous ne revendiquons
 		aucun droit sur ce contenu. Quand vous activez la synchronisation, vos
-		appareils chiffrent votre espace de travail avant de le téléverser, et nous
-		ne conservons que cette copie chiffrée, que nous ne pouvons pas lire. Vous
-		êtes responsable du contenu de votre espace de travail, des personnes que
-		vous y invitez et de ce que vous choisissez d’envoyer à des fournisseurs
-		d’IA ou à d’autres outils.
+		appareils chiffrent votre espace de travail avant de le téléverser, et la
+		seule copie que nous conservons est cette copie chiffrée, que nous ne
+		pouvons pas lire. Vous êtes responsable du contenu de votre espace de
+		travail, des personnes que vous y invitez et de ce que vous choisissez
+		d’envoyer à des fournisseurs d’IA ou à d’autres outils.
 	</p>
 
 	<h2 id="accounts">7. Votre compte de synchronisation</h2>
@@ -170,10 +170,7 @@
 	</p>
 
 	<h2 id="changes">10. Modifications des prix et des conditions</h2>
-	<p>
-		Nous pouvons modifier seulement les éléments suivants d’un forfait
-		payant&nbsp;:
-	</p>
+	<p>Nous pouvons modifier quatre éléments d’un forfait payant&nbsp;:</p>
 	<ul>
 		<li>son prix;</li>
 		<li>
@@ -189,8 +186,8 @@
 		30&nbsp;jours avant son entrée en vigueur, puis un rappel au cours des
 		30&nbsp;derniers jours. L’avis présente la nouvelle clause, ou la clause
 		modifiée à côté de l’ancienne, la date d’entrée en vigueur et votre droit de
-		refuser la modification. Un nouveau prix ne s’applique qu’à partir de votre
-		premier renouvellement après cette date.
+		refuser la modification. Un nouveau prix commence à votre premier
+		renouvellement après cette date.
 	</p>
 	<p>
 		Quand nous annonçons une modification de prix, toute personne abonnée à ce
@@ -354,10 +351,11 @@
 	<p>
 		Chaque forfait limite le nombre d’espaces de travail synchronisés, le
 		stockage, la taille des fichiers et le nombre de membres, comme l’indique la
-		page des tarifs. Le stockage est compté au propriétaire de l’espace de
-		travail, historique des versions compris. Rejoindre l’espace de travail de
-		quelqu’un d’autre est gratuit et n’utilise pas votre stockage. Vous pouvez
-		utiliser la synchronisation sur autant d’appareils que vous le souhaitez.
+		page des tarifs. Le stockage d’un espace de travail compte pour son
+		propriétaire, historique des versions compris. Rejoindre l’espace de travail
+		de quelqu’un d’autre est gratuit et n’utilise pas votre stockage. Vous
+		pouvez utiliser la synchronisation sur autant d’appareils que vous le
+		souhaitez.
 	</p>
 	<p>
 		Si vous utilisez plus de stockage que votre forfait n’en comprend, y compris
@@ -434,14 +432,14 @@
 		appareils et vous appartiennent.
 	</p>
 	<p>
-		Si vous manquez gravement ou de façon répétée à l’article&nbsp;15, nous
-		pouvons suspendre ou fermer votre compte de synchronisation. Nous vous
-		indiquons d’abord le manquement et vous laissons un délai raisonnable pour y
-		remédier, sauf si la loi l’interdit ou si l’attente mettait d’autres
-		personnes ou nos systèmes en danger. Si vous n’êtes pas d’accord,
-		écrivez-nous&nbsp;: une personne réexamine la décision. La fermeture d’un
-		compte met fin à sa synchronisation et supprime ses données sur nos
-		serveurs. Elle ne touche pas les fichiers sur vos appareils.
+		Si vous commettez un manquement grave à l’article&nbsp;15, ou y manquez plus
+		d’une fois, nous pouvons suspendre ou fermer votre compte de
+		synchronisation. Nous vous indiquons d’abord le manquement et vous laissons
+		un délai raisonnable pour y remédier, sauf si la loi l’interdit ou si
+		l’attente mettait d’autres personnes ou nos systèmes en danger. Si vous
+		n’êtes pas d’accord, écrivez-nous&nbsp;: une personne réexamine la décision.
+		La fermeture d’un compte met fin à sa synchronisation et supprime ses
+		données sur nos serveurs. Elle ne touche pas les fichiers sur vos appareils.
 	</p>
 	<p>
 		Si vous n’avez pas manqué à ces conditions et que nous décidons de fermer
@@ -453,13 +451,12 @@
 	<h2 id="availability">17. Disponibilité du service</h2>
 	<p>
 		Nous travaillons à garder la synchronisation en service, et nous pouvons
-		l’interrompre brièvement pour de l’entretien. L’application continue de
-		fonctionner hors ligne pendant une interruption. Si nous cessons d’offrir la
-		synchronisation hébergée, nous vous écrivons au moins 60&nbsp;jours avant et
-		vous remboursons la partie non utilisée de toute période payée. Comme le
-		serveur de synchronisation est libre, vous pouvez aussi <a
-			href={siteConfig.selfHostingUrl}>héberger le vôtre</a
-		> (guide en anglais).
+		l’interrompre pendant de courtes périodes d’entretien. L’application
+		continue de fonctionner hors ligne pendant une interruption. Si nous cessons
+		d’offrir la synchronisation hébergée, nous vous écrivons au moins
+		60&nbsp;jours avant et vous remboursons la partie non utilisée de toute
+		période payée. Comme le serveur de synchronisation est libre, vous pouvez
+		aussi <a href={siteConfig.selfHostingUrl}>héberger le vôtre</a> (guide en anglais).
 	</p>
 
 	<h2 id="third-parties">18. Services de tiers</h2>
@@ -476,8 +473,8 @@
 		Les lois de l’endroit où vous habitez peuvent vous accorder des droits
 		auxquels aucun contrat ne peut déroger, comme la garantie légale que le
 		service est conforme à sa description. Rien dans ces conditions ne restreint
-		ces droits. Les articles&nbsp;20 et 21 ne s’appliquent que dans la mesure où
-		ces lois le permettent.
+		ces droits. Les articles&nbsp;20 et 21 s’appliquent dans la mesure où ces
+		lois le permettent.
 	</p>
 
 	<h2 id="warranty">20. Absence de garantie</h2>

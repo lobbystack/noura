@@ -30,8 +30,8 @@
 	<p>
 		These terms exist in English and in <a href={resolve('/fr/terms/')}
 			>French</a
-		>. If you live in Québec, we give you the French version first, and the
-		English version binds you only if you choose it. If the two versions differ,
+		>. If you live in Québec, we give you the French version first, and you
+		choose whether the English version binds you. If the two versions differ,
 		the one more favourable to you applies.
 	</p>
 
@@ -72,9 +72,9 @@
 	<p>
 		You own everything you create in noura. We claim no rights to it. When you
 		turn on sync, your devices encrypt your workspace before they upload it, and
-		we store only that encrypted copy, which we can't read. You're responsible
-		for the content you keep in your workspace, for who you invite to it, and
-		for what you choose to send to AI providers or other tools.
+		the only copy we store is that encrypted one, which we can't read. You're
+		responsible for the content you keep in your workspace, for who you invite
+		to it, and for what you choose to send to AI providers or other tools.
 	</p>
 
 	<h2 id="accounts">7. Your sync account</h2>
@@ -101,9 +101,9 @@
 	</p>
 	<ul>
 		<li>
-			<strong>Prices and tax.</strong> Prices are in US dollars, per person. Sales
-			tax or VAT is added at checkout where it applies, and checkout shows the total
-			before you pay. There are no other fees.
+			<strong>Prices and tax.</strong> Prices are in US dollars, per person. Our merchant
+			of record adds sales tax or VAT at checkout where it applies, and checkout shows
+			the total before you pay. There are no other fees.
 		</li>
 		<li>
 			<strong>Billing periods.</strong> You pay for a paid plan monthly or yearly,
@@ -147,7 +147,7 @@
 	</p>
 
 	<h2 id="changes">10. Changes to prices and these terms</h2>
-	<p>We can change only the following parts of a paid plan:</p>
+	<p>We can change four parts of a paid plan:</p>
 	<ul>
 		<li>its price</li>
 		<li>its limits on workspaces, storage, file size, and members</li>
@@ -159,7 +159,7 @@
 		least 30 days before it takes effect, and we remind you again in the last 30
 		days. The notice sets out the new clause, or the old and new versions side
 		by side, the date it takes effect, and your right to refuse it. A new price
-		applies only from your first renewal after that date.
+		starts with your first renewal after that date.
 	</p>
 	<p>
 		When we announce a price change, anyone subscribed to that plan can end it
@@ -298,10 +298,10 @@
 	<h2 id="limits">14. Storage and limits</h2>
 	<p>
 		Each plan has limits on synced workspaces, storage, file size, and members,
-		as the pricing page shows. Storage counts only against the owner of a
-		workspace, and it includes that workspace's version history. Joining someone
-		else's workspace is free and uses none of your storage. You can use sync on
-		any number of devices.
+		as the pricing page shows. Storage counts against the workspace's owner, and
+		it includes that workspace's version history. Joining someone else's
+		workspace is free and uses none of your storage. You can use sync on any
+		number of devices.
 	</p>
 	<p>
 		If you use more storage than your plan includes, including after you move to
@@ -362,12 +362,13 @@
 		account. Your files stay on your devices and remain yours.
 	</p>
 	<p>
-		If you seriously or repeatedly break section 15, we may suspend or close
-		your sync account. We'll first tell you what the breach is and give you a
-		reasonable time to fix it, unless the law prevents that or waiting would put
-		other people or our systems at risk. If you disagree, email us, and a person
-		reviews the decision. Closing an account ends sync for it and deletes its
-		data on our servers. It doesn't touch the files on your devices.
+		If you commit a serious breach of section 15, or break it more than once, we
+		may suspend or close your sync account. We'll first tell you what the breach
+		is and give you a reasonable time to fix it, unless the law prevents that or
+		waiting would put other people or our systems at risk. If you disagree,
+		email us, and a person reviews the decision. Closing an account ends sync
+		for it and deletes its data on our servers. It doesn't touch the files on
+		your devices.
 	</p>
 	<p>
 		If you haven't broken these terms and we decide to close your account or end
@@ -377,11 +378,13 @@
 
 	<h2 id="availability">17. Service availability</h2>
 	<p>
-		We work to keep sync running, and we may take it offline briefly for
-		maintenance. The app keeps working offline while sync is down. If we stop
-		offering hosted sync, we'll email you at least 60 days before, and refund
-		the unused part of any period you paid for. Because the sync server is open
-		source, you can also <a href={siteConfig.selfHostingUrl}>run your own</a>.
+		We work to keep sync running, and we may take it offline for short
+		maintenance windows. The app keeps working offline while sync is down. If we
+		stop offering hosted sync, we'll email you at least 60 days before, and
+		refund the unused part of any period you paid for. Because the sync server
+		is open source, you can also <a href={siteConfig.selfHostingUrl}
+			>run your own</a
+		>.
 	</p>
 
 	<h2 id="third-parties">18. Third-party services</h2>
@@ -397,7 +400,7 @@
 		The laws of the place where you live may give you rights that a contract
 		can't take away, such as a legal warranty that the service matches its
 		description. Nothing in these terms limits those rights. Sections 20 and 21
-		apply only to the extent those laws allow.
+		apply as far as those laws allow.
 	</p>
 
 	<h2 id="warranty">20. No warranty</h2>
