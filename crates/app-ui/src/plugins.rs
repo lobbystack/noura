@@ -258,10 +258,13 @@ fn details_page(
     ui.add_space(24.0);
     // Each plugin that asks the AI providers holds their settings, so they
     // stay in reach while the AI plugin is off. The AI plugin's page adds
-    // the Brave Search key its chats search the web with.
+    // whether its chats ask before changing the workspace, and the Brave
+    // Search key they search the web with.
     if row.id == app_core::AI_PLUGIN || row.uses_ai() {
         crate::ai::settings(ui, app, ai.ai);
         if row.id == app_core::AI_PLUGIN {
+            ui.add_space(24.0);
+            crate::ai::asking(ui, app, ai.ai);
             ui.add_space(24.0);
             crate::web_search::settings(ui, app, ai.web);
         }

@@ -4,14 +4,44 @@ export interface SiteConfig {
 	marketingUrl: string;
 	githubUrl: string;
 	releasesUrl: string;
+	/** The hosted sync service, with a trailing slash. */
+	syncUrl: string;
+	selfHostingUrl: string;
 	/** Legal details shown in the policies. */
 	legal: {
 		entity: string;
-		address: string;
+		/** Where the business is, for the site-wide footer. */
+		region: string;
+		/**
+		 * A phone number for customers. Québec's Consumer Protection Act
+		 * (s. 54.4) and the EU Consumer Rights Directive (art. 6) require one
+		 * before a paid plan is sold. The pages show it once it's set.
+		 */
+		phone?: string;
 		contactEmail: string;
 		privacyOfficer: string;
+		privacyOfficerFr: string;
 		governingLaw: string;
+		governingLawFr: string;
 		websiteHost: string;
+		/**
+		 * Merchant of record for sync plans: it sells the subscription, takes the
+		 * payment, charges tax and issues invoices. Named only in the policies.
+		 */
+		paymentProcessor: string;
+		paymentProcessorTermsUrl: string;
+		paymentProcessorPrivacyUrl: string;
+		/** Sends sign-in and account email for the hosted sync service. */
+		emailProvider: string;
+		/** Runs the servers behind the hosted sync service. */
+		syncHost: string;
+		/** The company that contracts with us for those servers. */
+		syncHostEntity: string;
+		/** Where the sync server and its data sit, in English and French. */
+		syncRegion: string;
+		syncRegionFr: string;
+		syncHostDpaUrl: string;
+		syncHostPrivacyUrl: string;
 		/** ISO date (YYYY-MM-DD) the current policies took effect. Update it when they change. */
 		effectiveDate: string;
 	};
@@ -45,14 +75,28 @@ export const siteConfig: SiteConfig = {
 	marketingUrl: 'https://noura.app/',
 	githubUrl,
 	releasesUrl: `${githubUrl}/releases`,
+	syncUrl: 'https://sync.noura.app/',
+	selfHostingUrl: `${githubUrl}/blob/main/docs/self-hosting.md`,
 	legal: {
 		entity: 'Lobbystack Inc.',
-		address: 'Saint-Nicolas, Québec, Canada',
+		region: 'Québec, Canada',
 		contactEmail: 'hello@noura.app',
 		privacyOfficer: 'Raphaël Morency, President',
+		privacyOfficerFr: 'Raphaël Morency, président',
 		governingLaw: 'the Province of Québec, Canada',
+		governingLawFr: 'la province de Québec (Canada)',
 		websiteHost: 'Cloudflare',
-		effectiveDate: '2026-11-16',
+		paymentProcessor: 'Polar',
+		paymentProcessorTermsUrl: 'https://polar.sh/legal/checkout-buyer-terms',
+		paymentProcessorPrivacyUrl: 'https://polar.sh/legal/privacy-policy',
+		emailProvider: 'Resend',
+		syncHost: 'OVHcloud US',
+		syncHostEntity: 'OVH US LLC',
+		syncRegion: 'Vint Hill, Virginia',
+		syncRegionFr: 'Vint Hill, en Virginie',
+		syncHostDpaUrl: 'https://us.ovhcloud.com/legal/data-processing-agreement/',
+		syncHostPrivacyUrl: 'https://us.ovhcloud.com/legal/privacy-policy/',
+		effectiveDate: '2026-11-27',
 	},
 	optionalCookies: [],
 	downloads: [

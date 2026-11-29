@@ -38,7 +38,9 @@ fn a_manifest_declares_its_identity_entry_capabilities_and_platforms() {
             },
             Capability::InboxSections,
             Capability::Settings,
-            Capability::Tools,
+            Capability::Tools {
+                read_only: Vec::new()
+            },
         ]
     );
 }
@@ -194,6 +196,40 @@ fn events_declare_an_id_and_a_title_each() {
         (
             "name = \"views\"\nevents = [{ id = \"ping\", title = \"Ping\" }]\n",
             "The views capability doesn't take events.",
+        ),
+    ] {
+        let (code, refused) =
+            read_with("pinger", &format!("[[capabilities]]\n{capabilities}")).unwrap_err();
+        assert_eq!(code, InstallErrorCode::InvalidManifest, "{capabilities}");
+        assert!(refused.contains(message), "{refused}");
+    }
+}
+
+#[test]
+fn tools_may_name_the_ones_that_only_read() {
+    let manifest = read_with(
+        "pinger",
+        "[[capabilities]]\nname = \"tools\"\nread-only = [\"search\", \"list\", \"list\"]\n",
+    )
+    .unwrap();
+    assert_eq!(
+        manifest.capabilities,
+        [Capability::Tools {
+            read_only: vec!["list".to_owned(), "search".to_owned()]
+        }]
+    );
+    assert_eq!(
+        Capability::read_only_tools(&manifest.capabilities),
+        ["list", "search"]
+    );
+    for (capabilities, message) in [
+        (
+            "name = \"tools\"\nread-only = [\"List\"]\n",
+            "must start with a lowercase letter",
+        ),
+        (
+            "name = \"views\"\nread-only = [\"list\"]\n",
+            "The views capability doesn't take read-only.",
         ),
     ] {
         let (code, refused) =

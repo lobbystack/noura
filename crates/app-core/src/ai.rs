@@ -20,8 +20,12 @@
 //! window gets a summary of its earlier messages first.
 //!
 //! The model may ask to call the tools that plugins on in the workspace
-//! register. Each call waits for the prompt Noura draws, and runs in its
-//! plugin only once you allow that one call.
+//! register. A call to a tool its plugin's manifest lists as read-only
+//! runs in its plugin as the model asks. A call to any other tool, which
+//! may change the workspace, waits for the prompt Noura draws and runs
+//! only once you allow that one call, unless you turned off Ask before
+//! the AI changes your workspace, in [`asking`]. The plugin capability
+//! checks apply to every call either way.
 //!
 //! The service also holds web search: the Brave Search key and the
 //! searches and page reads plugins ask for, in [`web`], and Orbs, the
@@ -36,6 +40,7 @@
     reason = "the run steps pass local-core's structured CoreError along, as local-core does"
 )]
 
+mod asking;
 pub(crate) mod chatgpt;
 mod complete;
 mod history;
@@ -165,6 +170,8 @@ struct Target {
     plugin: String,
     plugin_name: String,
     tool: String,
+    /// Its plugin's manifest says it only reads the workspace.
+    read_only: bool,
 }
 
 /// A tool call of a run that `run-tools` handed to Noura.
@@ -177,7 +184,8 @@ struct PendingCall {
     /// and a plugin on in the workspace still offered it when the call was
     /// handed over.
     target: Option<Target>,
-    /// Your answer to the prompt about it, once you gave one.
+    /// Your answer to the prompt about it, once you gave one, or the
+    /// answer a call that runs without asking starts with.
     answer: Option<bool>,
 }
 
@@ -362,6 +370,8 @@ pub(crate) struct Ai {
     orb_checking: Mutex<()>,
     /// What the default Orb asks with, as this device keeps it.
     default_orb: Mutex<orbs::settings::Settings>,
+    /// Whether a chat asks before the AI changes your workspace.
+    asking: Mutex<asking::Asking>,
     /// Continue with ChatGPT's sign-in under way, and what it left to say.
     chatgpt: Mutex<chatgpt::Flow>,
 }
@@ -437,6 +447,7 @@ impl Ai {
             orb_threads: Mutex::new(HashMap::new()),
             orb_checking: Mutex::new(()),
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
+            asking: Mutex::new(asking::Asking::load(app_data)),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
         })
     }
@@ -669,6 +680,29 @@ impl Ai {
     /// Forget a provider's key.
     pub(crate) fn remove_key(&self, id: &str) -> Result<(), AppError> {
         self.store()?.clear_credential(id).map_err(settings_error)?;
+        self.changed();
+        Ok(())
+    }
+
+    /// Whether a chat asks before each call to a tool that may change the
+    /// workspace. On by default.
+    pub(crate) fn asks_before_changes(&self) -> bool {
+        lock(&self.asking).ask_before_changes()
+    }
+
+    /// Ask before each call to a tool that may change the workspace, or
+    /// don't. Turned off, the calls the prompt waits on run.
+    pub(crate) fn set_asks_before_changes(&self, on: bool) -> Result<(), AppError> {
+        lock(&self.asking)
+            .set_ask_before_changes(on)
+            .map_err(|error| {
+                tracing::warn!(%error, "the AI chat setting wasn't saved");
+                AppError::new(
+                    "ai_settings_unsaved",
+                    "Noura couldn't save this setting. Try again.",
+                )
+            })?;
+        self.answered.notify_all();
         self.changed();
         Ok(())
     }
@@ -1540,8 +1574,8 @@ impl Ai {
     }
 
     /// Hand the model's tool calls of the completed run `id` to Noura: each
-    /// waits for the prompt in turn, and the provider answers again once
-    /// each has its result.
+    /// runs in turn, after the prompt when it asks, and the provider
+    /// answers again once each has its result.
     fn run_tools(self: &Arc<Self>, id: &str) -> Result<AiRun, ServiceError> {
         let engine = self.engine()?;
         let toolbox = self.toolbox();
@@ -1598,8 +1632,9 @@ impl Ai {
         }
     }
 
-    /// Settle each tool call of the run `id` in turn: wait for your answer,
-    /// run the call in its plugin when you allow it, and write its result.
+    /// Settle each tool call of the run `id` in turn: wait for your answer
+    /// when the call asks, run it in its plugin unless you denied it, and
+    /// write its result.
     /// Then ask the provider again, unless the run stopped or a plugin it
     /// relied on went.
     fn round(self: &Arc<Self>, id: &str, engine: &Arc<WorkspaceEngine>) {
@@ -1667,12 +1702,14 @@ impl Ai {
         self.changed();
     }
 
-    /// What to do with the tool call at `index` of the run `id`: wait for
-    /// your answer to the prompt, unless the run stopped, a plugin it
-    /// relied on went, or the workspace closed.
+    /// What to do with the tool call at `index` of the run `id`: run it,
+    /// or, when it may change the workspace and you asked to be asked,
+    /// wait for your answer to the prompt. A run that stopped, a plugin it
+    /// relied on that went, or a workspace that closed runs nothing.
     fn decide(&self, id: &str, index: usize, pending: &PendingCall) -> Decision {
         let mut announced = false;
         loop {
+            let asks = self.asks_before_changes();
             let mut state = lock(&self.state);
             let Some(run) = state.runs.get_mut(id) else {
                 return Decision::Deny;
@@ -1691,6 +1728,15 @@ impl Ai {
                 Some(false) => return Decision::Deny,
                 None => {}
             }
+            if !asks || target.read_only {
+                if announced {
+                    // The prompt no longer asks about it.
+                    run.asking = None;
+                    drop(state);
+                    self.changed();
+                }
+                return Decision::Run(target.clone());
+            }
             if !announced {
                 run.asking = Some(index);
                 drop(state);
@@ -1707,8 +1753,8 @@ impl Ai {
         }
     }
 
-    /// Run `call` of the run `run` in the plugin `target` names, which you
-    /// allowed, or which an Orb lists. A plugin that stopped offering the
+    /// Run `call` of the run `run` in the plugin `target` names: one that
+    /// ran without asking, that you allowed, or that an Orb lists. A plugin that stopped offering the
     /// tool meanwhile runs nothing. Noura's own tools run in the service.
     fn run_call(&self, run: &str, target: &Target, call: &AiToolCall) -> Settled {
         if target.plugin == plugin_host::KERNEL_PLUGIN_ID {
@@ -1932,6 +1978,7 @@ fn pending_calls(
                     plugin: plugin.to_owned(),
                     plugin_name: "Noura".to_owned(),
                     tool: name.to_owned(),
+                    read_only: false,
                 })
             });
             let target = kernel.or_else(|| {
@@ -1944,6 +1991,7 @@ fn pending_calls(
                             .cloned()
                             .unwrap_or_else(|| tool.plugin_id.clone()),
                         tool: tool.name.clone(),
+                        read_only: tool.read_only,
                     })
             });
             PendingCall {

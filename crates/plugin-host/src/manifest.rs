@@ -79,8 +79,15 @@ pub enum Capability {
     InboxSections,
     /// Add a page to Settings.
     Settings,
-    /// Offer tools that AI assistants call through MCP.
-    Tools,
+    /// Offer tools that AI assistants call through MCP and in Noura's
+    /// chats. `read_only` names the tools that only read the workspace,
+    /// which never ask before they run in a chat. A tool it doesn't name
+    /// counts as one that changes the workspace. It grants nothing, so a
+    /// change to it waits for no approval.
+    Tools {
+        #[serde(default, rename = "read-only", skip_serializing_if = "Vec::is_empty")]
+        read_only: Vec<String>,
+    },
     /// Send chats and prompts to the AI providers you set up, and keep the
     /// chats in the workspace.
     Ai,
@@ -196,7 +203,7 @@ impl Capability {
             Self::Commands { .. } => "commands",
             Self::InboxSections => "inbox-sections",
             Self::Settings => "settings",
-            Self::Tools => "tools",
+            Self::Tools { .. } => "tools",
             Self::Ai => "ai",
             Self::Speech => "speech",
             Self::GlobalShortcuts { .. } => "global-shortcuts",
@@ -252,7 +259,7 @@ impl Capability {
             }
             Self::InboxSections => whole("Add sections to the Inbox."),
             Self::Settings => whole("Add a page to Settings."),
-            Self::Tools => whole("Offer tools that AI assistants can use."),
+            Self::Tools { .. } => whole("Offer tools that AI assistants can use."),
             Self::Ai => whole(
                 "Send your messages, chats and this workspace's content to the AI providers you \
                  set up, and keep the chats in your workspace. Once you add a Brave Search key, \
@@ -304,6 +311,17 @@ impl Capability {
             .iter()
             .flat_map(|capability| match capability {
                 Self::GlobalShortcuts { shortcuts } => shortcuts.clone(),
+                _ => Vec::new(),
+            })
+            .collect()
+    }
+
+    /// The tools that `capabilities` says only read the workspace.
+    pub fn read_only_tools(capabilities: &[Self]) -> Vec<String> {
+        capabilities
+            .iter()
+            .flat_map(|capability| match capability {
+                Self::Tools { read_only } => read_only.clone(),
                 _ => Vec::new(),
             })
             .collect()
@@ -560,6 +578,8 @@ struct RawCapability {
     targets: Option<Spanned<Vec<Spanned<String>>>>,
     shortcuts: Option<Spanned<Vec<Spanned<ShortcutDeclaration>>>>,
     events: Option<Spanned<Vec<Spanned<EventDeclaration>>>>,
+    #[serde(rename = "read-only")]
+    read_only: Option<Spanned<Vec<Spanned<String>>>>,
 }
 
 impl RawManifest {
@@ -754,6 +774,34 @@ impl RawCapability {
         Ok(shortcuts)
     }
 
+    /// The tools a `tools` capability says only read the workspace: none
+    /// when it lists none, each a valid tool name, sorted and without
+    /// repeats.
+    fn read_only(&self, text: &str) -> Result<Vec<String>, InstallError> {
+        let Some(listed) = &self.read_only else {
+            return Ok(Vec::new());
+        };
+        let mut names = Vec::new();
+        for name in listed.get_ref() {
+            if !valid_tool_name(name.get_ref()) {
+                return Err(located(
+                    InstallErrorCode::InvalidManifest,
+                    text,
+                    Some(name.span()),
+                    format!(
+                        "The tool name \u{201c}{}\u{201d} must start with a lowercase letter and \
+                         hold only lowercase letters, digits, hyphens and underscores.",
+                        name.get_ref()
+                    ),
+                ));
+            }
+            names.push(name.get_ref().clone());
+        }
+        names.sort();
+        names.dedup();
+        Ok(names)
+    }
+
     /// The events an `events` capability declares: at least one, each with
     /// a valid ID and a title, and no ID twice.
     fn events(&self, text: &str) -> Result<Vec<EventDeclaration>, InstallError> {
@@ -840,6 +888,11 @@ impl RawCapability {
         {
             return Err(misplaced("events", events.span()));
         }
+        if name != "tools"
+            && let Some(read_only) = &self.read_only
+        {
+            return Err(misplaced("read-only", read_only.span()));
+        }
         match name {
             "workspace-read" => Ok(Capability::WorkspaceRead),
             "views" => Ok(Capability::Views),
@@ -861,7 +914,9 @@ impl RawCapability {
             }),
             "inbox-sections" => Ok(Capability::InboxSections),
             "settings" => Ok(Capability::Settings),
-            "tools" => Ok(Capability::Tools),
+            "tools" => Ok(Capability::Tools {
+                read_only: self.read_only(text)?,
+            }),
             "ai" => Ok(Capability::Ai),
             "speech" => Ok(Capability::Speech),
             "paste" => Ok(Capability::Paste),
@@ -963,6 +1018,15 @@ pub fn valid_plugin_id(id: &str) -> bool {
     id.len() <= MAX_ID_LENGTH
         && chars.next().is_some_and(|first| first.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// A tool name as the `tools` interface takes it: up to 64 lowercase
+/// letters, digits, hyphens and underscores, starting with a letter.
+pub fn valid_tool_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    name.len() <= 64
+        && chars.next().is_some_and(|first| first.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
 /// A host name such as `api.example.com`: lowercase letters, digits,

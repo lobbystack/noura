@@ -1,15 +1,21 @@
 # Offer tools to AI assistants
 
-The `tools` interface is what a plugin offers the AI assistants that reach Noura through MCP. Export it from `src/plugin.ts` as `tools`, typed `ToolsExports`. Noura calls it only when the manifest declares the `tools` capability.
+The `tools` interface is what a plugin offers the AI assistants that reach Noura through MCP and the model in Noura's chats. Export it from `src/plugin.ts` as `tools`, typed `ToolsExports`. Noura calls it only when the manifest declares the `tools` capability.
 
 ## Functions
 
 - `tools()`: the tools the plugin offers. Each has a name of lowercase letters, digits, hyphens and underscores, unique within the plugin, a description for the assistant, and a JSON Schema, as JSON text, that the arguments must match.
 - `callTool(name, args)`: run a tool with arguments, as JSON text. Noura checks them against the tool's schema before the plugin sees them. Return the answer, or throw a string that says why the tool failed. Both go back to the assistant.
 
+## Read-only tools
+
+List the tools that only read the workspace under `read-only` in the `tools` capability. In a chat, Noura asks you before each call to a tool that may change the workspace, and runs a read-only tool without asking. Noura treats a tool the list leaves out as one that changes the workspace. You can turn the question off in the AI plugin's settings with Ask before the AI changes your workspace.
+
+`read-only` grants nothing: Noura still checks each call the tool makes against the capabilities you approved, and an update that changes the list doesn't wait for your approval.
+
 ## Example
 
-This plugin offers a tool that counts the files in a folder of the workspace. Its manifest declares `tools`, and `workspace-read` to list the files:
+This plugin offers a tool that counts the files in a folder of the workspace. Its manifest declares `tools`, with `count_files` under `read-only`, and `workspace-read` to list the files:
 
 ```toml
 id = "example-tools"
@@ -21,6 +27,7 @@ platforms = ["desktop"]
 
 [[capabilities]]
 name = "tools"
+read-only = ["count_files"]
 
 [[capabilities]]
 name = "workspace-read"

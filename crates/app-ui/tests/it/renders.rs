@@ -1322,8 +1322,7 @@ fn a_pdf_tab_keeps_its_page_size_across_interface_zooms_and_pinches() {
 const QUESTION: &str = "What's left before the website relaunch?";
 
 /// The answer to [`QUESTION`], from the relaunch note and the studio's
-/// tasks. Noura's prompt covers all but its first lines, so the lines
-/// under it are short enough to hide behind it whole.
+/// tasks.
 const ANSWER: &str = "Going by **Website relaunch** and your tasks, four things \
 stand between you and launch:\n\n\
 1. **Send the sitemap to the studio**, four days late\n\
@@ -1332,19 +1331,25 @@ stand between you and launch:\n\n\
 4. **Audit the journal links**, by December 2\n\n\
 I'll add a task to settle the `/shop` redirects and analytics.";
 
+/// What the AI says once it created the task [`ANSWER`] promises.
+const ADDED: &str = "Added **Settle the shop redirects and analytics**, due tomorrow.";
+
 /// A provider that answers with `text` a few words at a time, then asks
-/// to create a task with `task` as its input. Later answers say Done.
+/// to create a task with `task` as its input. Its next answer is
+/// `follow_up`, and later ones say Done.
 struct Answers {
     text: &'static str,
     task: serde_json::Value,
+    follow_up: &'static str,
     requests: std::sync::atomic::AtomicUsize,
 }
 
 impl Answers {
-    fn new(text: &'static str, task: serde_json::Value) -> Self {
+    fn new(text: &'static str, task: serde_json::Value, follow_up: &'static str) -> Self {
         Self {
             text,
             task,
+            follow_up,
             requests: std::sync::atomic::AtomicUsize::new(0),
         }
     }
@@ -1356,12 +1361,16 @@ impl AiStreamer for Answers {
         _request: ResolvedAiStreamRequest,
     ) -> Pin<Box<dyn Future<Output = app_core::ai_client::Result<AiProviderEventStream>> + Send + '_>>
     {
-        let first = self
+        let index = self
             .requests
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            == 0;
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let first = index == 0;
         Box::pin(async move {
-            let text = if first { self.text } else { "Done." };
+            let text = match index {
+                0 => self.text,
+                1 => self.follow_up,
+                _ => "Done.",
+            };
             let mut events: Vec<_> = text
                 .split_inclusive(' ')
                 .map(|words| AiProviderStreamEvent::TextDelta(words.to_owned()))
@@ -1558,9 +1567,10 @@ fn search_for(harness: &mut Ui, query: &str) {
 }
 
 /// Send `question` from the AI page's message box with the pointer, as a
-/// key would show the focus ring on the tool prompt's Deny, and wait for
-/// the prompt.
-fn ask(harness: &mut Ui, question: &str) {
+/// key would show the focus ring on the tool prompt's Deny, allow the
+/// task the AI asks to create, and wait until the chat shows the created
+/// task's row and the answer that names it, which says `due`.
+fn ask(harness: &mut Ui, question: &str, due: &str) {
     open_rail_page(harness, "AI", Role::Form, MESSAGE);
     let field = || (Role::MultilineTextInput, MESSAGE);
     harness.get_by_role_and_label(field().0, field().1).focus();
@@ -1578,7 +1588,29 @@ fn ask(harness: &mut Ui, question: &str) {
             .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
             .is_some()
     });
+    harness
+        .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+        .get_by_role_and_label(Role::Button, "Allow once")
+        .click();
+    wait_until(harness, |harness| {
+        let done = harness
+            .query_by_role_and_label(Role::Button, CREATED)
+            .is_some_and(|row| row.accesskit_node().description().as_deref() == Some("Done"));
+        let answered = harness
+            .query_all(egui_kittest::kittest::By::new().role(Role::Label))
+            .any(|label| {
+                label
+                    .accesskit_node()
+                    .value()
+                    .is_some_and(|text| text.contains(due))
+            });
+        done && answered
+    });
+    settle(harness);
 }
+
+/// The chat's row for the call that created the task.
+const CREATED: &str = "create from Tasks";
 
 /// Noura's prompt before a tool call.
 const TOOL_PROMPT: &str = "Allow this tool call?";
@@ -1588,8 +1620,8 @@ const MESSAGE: &str = "Message Noura";
 
 /// The screenshots on noura.app, in light, in a macOS window with the
 /// buttons AppKit adds: `files`, the relaunch note beside the tree,
-/// `tasks`, `calendar`'s month, and `ai`, an answer about the workspace
-/// with Noura asking before the tool call that follows it.
+/// `tasks`, `calendar`'s month, and `ai`, an answer about the workspace,
+/// the task the AI created after it, and the answer that names the task.
 /// `scripts/website-screens.sh` turns them into the site's images.
 #[test]
 #[ignore = "draws the website's screenshots, which needs a GPU"]
@@ -1600,9 +1632,10 @@ fn website_screens() {
         Answers::new(
             ANSWER,
             serde_json::json!({
-                "title": "Settle the /shop redirects and analytics",
+                "title": "Settle the shop redirects and analytics",
                 "properties": { "priority": "high", "due": "2026-11-23" },
             }),
+            ADDED,
         ),
         &studio.path().join("Studio"),
     );
@@ -1619,7 +1652,7 @@ fn website_screens() {
     open_rail_page(&mut harness, "Calendar", Role::Grid, "Calendar");
     save_mac(&mut harness, "calendar");
 
-    ask(&mut harness, QUESTION);
+    ask(&mut harness, QUESTION, "due tomorrow");
     save_mac(&mut harness, "ai");
 }
 
@@ -1630,7 +1663,11 @@ const PART_QUESTION: &str = "Turn the open questions in Website relaunch into ta
 const PART_ANSWER: &str = "**Website relaunch** leaves two questions open:\n\n\
 - Do we keep the `/shop` redirects?\n\
 - Which analytics, if any\n\n\
-I'll add a task for each, due at Monday's design review.";
+**Pick an analytics tool** covers the second, so I'll add one for the \
+redirects, due at Monday's design review.";
+
+/// What the AI says once it created the task [`PART_ANSWER`] promises.
+const PART_ADDED: &str = "Added **Decide on the shop redirects** to Spring launch, due Monday.";
 
 /// The app's own background around a part of the window, in points.
 const PART_MARGIN: f32 = 14.0;
@@ -1683,149 +1720,6 @@ fn in_column(rect: egui::Rect, column: egui::Rangef) -> egui::Rect {
     egui::Rect::from_x_y_ranges(column, rect.y_range().expand(PART_MARGIN))
 }
 
-/// How `common::dialog_frame` draws the tool prompt, in points: the
-/// width the prompt sets, the margin around it, the fill's corner radius,
-/// and the stroke drawn outside the fill.
-const PROMPT_WIDTH: f32 = 440.0;
-const PROMPT_MARGIN: f32 = 24.0;
-const PROMPT_RADIUS: f32 = 24.0;
-const PROMPT_STROKE: f32 = 1.0;
-
-/// How far the cut-out reaches past the prompt's stroke for its shadow,
-/// which falls 20 points down and blurs over 25: left and right, top,
-/// and bottom, in points.
-const PROMPT_SHADOW: [f32; 3] = [16.0, 8.0, 40.0];
-
-/// How far `point` lies outside the rounded rectangle `rect` whose
-/// corners curve with `radius`, negative inside.
-fn outside(point: egui::Pos2, rect: egui::Rect, radius: f32) -> f32 {
-    let q = (point - rect.center()).abs() - (rect.size() / 2.0 - egui::Vec2::splat(radius));
-    q.max(egui::Vec2::ZERO).length() + q.x.max(q.y).min(0.0) - radius
-}
-
-/// The tool prompt the window shows, with its shadow, on a transparent
-/// background. The window's dimmed background around the prompt must be
-/// a single color.
-///
-/// Inside its fill the prompt keeps the window's pixels. Its rounded
-/// edge and stroke are drawn again from `common::dialog_frame`, so no
-/// backdrop shows through them. The shadow is black, so in light, where
-/// the backdrop is bright, how much it darkens the backdrop gives its
-/// alpha; dark draws the same shadow, which `shadow` carries over from
-/// light.
-fn cut_out_dialog(
-    harness: &mut Ui,
-    theme: Theme,
-    shadow: &mut Option<Vec<f32>>,
-) -> image::RgbaImage {
-    let image = harness.render().expect("the window renders");
-    let scale = harness.ctx.pixels_per_point();
-    let content = harness
-        .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
-        .query_all(egui_kittest::kittest::By::new())
-        .filter_map(|node| node.accesskit_node().bounding_box())
-        .map(|bounds| {
-            egui::Rect::from_min_max(
-                egui::pos2(bounds.x0 as f32, bounds.y0 as f32) / scale,
-                egui::pos2(bounds.x1 as f32, bounds.y1 as f32) / scale,
-            )
-        })
-        .fold(egui::Rect::NOTHING, egui::Rect::union);
-    let fill = egui::Rect::from_min_max(
-        content.min - egui::Vec2::splat(PROMPT_MARGIN),
-        egui::pos2(
-            content.left() + PROMPT_WIDTH + PROMPT_MARGIN,
-            content.bottom() + PROMPT_MARGIN,
-        ),
-    );
-    let outer = fill.expand(PROMPT_STROKE);
-    let [side, top, bottom] = PROMPT_SHADOW;
-    let cut = egui::Rect::from_min_max(
-        outer.min - egui::vec2(side, top),
-        outer.max + egui::vec2(side, bottom),
-    );
-    let (fill, outer, cut) = (fill * scale, outer * scale, cut * scale);
-    let (radius, outer_radius) = (
-        PROMPT_RADIUS * scale,
-        (PROMPT_RADIUS + PROMPT_STROKE) * scale,
-    );
-    let (left, top) = (cut.left().round() as u32, cut.top().round() as u32);
-    let (width, height) = (cut.width().round() as u32, cut.height().round() as u32);
-    let covered = |x: u32, y: u32, rect: egui::Rect, radius: f32| {
-        let center = egui::pos2(x as f32 + 0.5, y as f32 + 0.5);
-        (0.5 - outside(center, rect, radius)).clamp(0.0, 1.0)
-    };
-
-    // The shadow's alpha where only the shadow covers the backdrop, then
-    // under the prompt's edge, from just outside its stroke.
-    let shadow = shadow.get_or_insert_with(|| {
-        let backdrop = f32::from(image.get_pixel(left, top)[0]);
-        let mut alpha: Vec<f32> = (0..height)
-            .flat_map(|y| (0..width).map(move |x| (x, y)))
-            .map(|(x, y)| {
-                let (x, y) = (left + x, top + y);
-                if covered(x, y, outer, outer_radius) > 0.0 {
-                    return f32::NAN;
-                }
-                (1.0 - f32::from(image.get_pixel(x, y)[0]) / backdrop).clamp(0.0, 1.0)
-            })
-            .collect();
-        let inner = outer.shrink(outer_radius);
-        for index in 0..alpha.len() {
-            if !alpha[index].is_nan() {
-                continue;
-            }
-            let at = egui::pos2(
-                (left + index as u32 % width) as f32 + 0.5,
-                (top + index as u32 / width) as f32 + 0.5,
-            );
-            let corner = inner.clamp(at);
-            let out = (at - corner).normalized();
-            let beyond = corner + out * (outer_radius + 3.0);
-            let (x, y) = (beyond.x as i64 - left as i64, beyond.y as i64 - top as i64);
-            alpha[index] = if out == egui::Vec2::ZERO
-                || !(0..width as i64).contains(&x)
-                || !(0..height as i64).contains(&y)
-            {
-                0.0
-            } else {
-                alpha[(y * width as i64 + x) as usize]
-            };
-        }
-        alpha
-    });
-
-    let palette = match theme {
-        Theme::Light => app_ui::theme::Palette::light(),
-        Theme::Dark => app_ui::theme::Palette::dark(),
-    };
-    let stroke = if theme == Theme::Dark { 0.1 } else { 0.05 };
-    let rgb = |color: egui::Color32| [color.r(), color.g(), color.b()].map(f32::from);
-    image::RgbaImage::from_fn(width, height, |x, y| {
-        let (at_x, at_y) = (left + x, top + y);
-        let body = covered(at_x, at_y, fill, radius);
-        let ring = covered(at_x, at_y, outer, outer_radius) - body;
-        let face = if body >= 1.0 {
-            let pixel = image.get_pixel(at_x, at_y);
-            [pixel[0], pixel[1], pixel[2]].map(f32::from)
-        } else {
-            rgb(palette.popover)
-        };
-        // The shadow, the stroke over it, then the fill over both.
-        let mut alpha = shadow[(y * width + x) as usize];
-        let mut color = [0.0; 3];
-        for (layer, cover) in [(rgb(palette.foreground), ring * stroke), (face, body)] {
-            let under = alpha * (1.0 - cover);
-            alpha = cover + under;
-            if alpha > 0.0 {
-                color = std::array::from_fn(|c| (layer[c] * cover + color[c] * under) / alpha);
-            }
-        }
-        let [r, g, b] = color.map(|c| c.round() as u8);
-        image::Rgba([r, g, b, (alpha * 255.0).round() as u8])
-    })
-}
-
 /// The studio's workspace at `/Users/Shared/Studio` on a Mac, so the MCP
 /// configuration in Settings names a folder as a person's would, or in a
 /// temporary folder elsewhere. It refuses a folder that's there already,
@@ -1875,15 +1769,12 @@ const MOVED: &str = "If you move this workspace or Noura, copy the configuration
 
 /// The pieces of the interface the website shows in its feature cards,
 /// each cropped from the window with some of the app's background around
-/// it, in light and dark: `file-tree`, `task-rows`, `ai-approval`,
-/// `ai-dialog`, `plugins`, `plugins-compact`, `mcp`, `calendar-day` and
-/// `palette`.
+/// it, in light and dark: `file-tree`, `task-rows`, `ai-chat`,
+/// `plugins`, `plugins-compact`, `mcp`, `calendar-day` and `palette`.
 /// `scripts/website-screens.sh` turns them into the site's images.
 #[test]
 #[ignore = "draws the website's screenshots, which needs a GPU"]
 fn website_parts() {
-    // The tool prompt's shadow, measured in light, where it shows.
-    let mut shadow = None;
     for theme in [Theme::Light, Theme::Dark] {
         let studio = SharedStudio::new();
         let (mut harness, _folders) = website_window(
@@ -1891,9 +1782,10 @@ fn website_parts() {
             Answers::new(
                 PART_ANSWER,
                 serde_json::json!({
-                    "title": "Decide on the /shop redirects",
+                    "title": "Decide on the shop redirects",
                     "properties": { "due": "2026-11-23", "project": "[[Spring launch]]" },
                 }),
+                PART_ADDED,
             ),
             studio.path(),
         );
@@ -1949,29 +1841,56 @@ fn website_parts() {
             in_column(rows, list.x_range().expand(7.5)),
         );
 
-        ask(&mut harness, PART_QUESTION);
+        // Monday in the Calendar, before the AI adds a task due that day.
+        open_rail_page(&mut harness, "Calendar", Role::Grid, "Calendar");
+        harness
+            .get_by_role_and_label(Role::RadioButton, "Day")
+            .click();
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Button, "Next day")
+            .click();
+        settle(&mut harness);
+        // A narrower window, so the day's column reads at a card's width:
+        // from its date to the 2 PM label, which sits on its hour's line,
+        // between the sidebar and the window's edge.
+        harness.set_size(egui::vec2(860.0, 780.0));
+        settle(&mut harness);
+        let day = egui::Rect::from_x_y_ranges(
+            harness
+                .get_by_role_and_label(Role::Splitter, "Resize panel")
+                .rect()
+                .right()..=harness.ctx.viewport_rect().right(),
+            harness
+                .get_by_role_and_label(Role::ColumnHeader, "Monday, November 23, 2026")
+                .rect()
+                .top()
+                ..=harness
+                    .get_by_role_and_label(Role::RowHeader, "2 PM")
+                    .rect()
+                    .top()
+                    + 12.0,
+        );
+        save_component(&mut harness, "calendar-day", theme, day);
+        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
+        settle(&mut harness);
+
+        ask(&mut harness, PART_QUESTION, "due Monday");
         let message = harness
             .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
             .rect();
-        // The thread between the Orb's name and the message box, with the
-        // 24 points the prompt's frame keeps around its text.
+        // The thread between the Orb's name and the message box.
         let thread = egui::Rect::from_x_y_ranges(
             message.left() - 40.0..=harness.ctx.viewport_rect().right(),
             100.0..=message.top() - 20.0,
         );
-        let conversation = around_all_in(&harness, thread).expand(24.0 + PART_MARGIN);
-        save_component(&mut harness, "ai-approval", theme, conversation);
-        // The prompt alone, in a taller window that leaves blank space
-        // around it.
-        harness.set_size(egui::vec2(SIZE[0], 1400.0));
-        settle(&mut harness);
-        leave(&mut harness);
-        let dialog = cut_out_dialog(&mut harness, theme, &mut shadow);
-        write_png(&dialog, &format!("ai-dialog-{}", theme_name(theme)));
-        harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
-        settle(&mut harness);
-        harness.get_by_role_and_label(Role::Button, "Deny").click();
-        settle(&mut harness);
+        // Your message's bubble reaches 16 points past its text on each
+        // side, and 10 above and below.
+        let bubble = text_rect(&harness, PART_QUESTION).expand2(egui::vec2(16.0, 10.0));
+        let conversation = around_all_in(&harness, thread)
+            .union(bubble)
+            .expand(PART_MARGIN);
+        save_component(&mut harness, "ai-chat", theme, conversation);
 
         harness
             .get_by_role_and_label(Role::Button, "Settings")
@@ -2032,36 +1951,5 @@ fn website_parts() {
         harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
         settle(&mut harness);
         press(&mut harness, Modifiers::NONE, Key::Escape);
-
-        open_rail_page(&mut harness, "Calendar", Role::Grid, "Calendar");
-        harness
-            .get_by_role_and_label(Role::RadioButton, "Day")
-            .click();
-        settle(&mut harness);
-        harness
-            .get_by_role_and_label(Role::Button, "Next day")
-            .click();
-        settle(&mut harness);
-        // A narrower window, so the day's column reads at a card's width:
-        // from its date to the 2 PM label, which sits on its hour's line,
-        // between the sidebar and the window's edge.
-        harness.set_size(egui::vec2(860.0, 780.0));
-        settle(&mut harness);
-        let day = egui::Rect::from_x_y_ranges(
-            harness
-                .get_by_role_and_label(Role::Splitter, "Resize panel")
-                .rect()
-                .right()..=harness.ctx.viewport_rect().right(),
-            harness
-                .get_by_role_and_label(Role::ColumnHeader, "Monday, November 23, 2026")
-                .rect()
-                .top()
-                ..=harness
-                    .get_by_role_and_label(Role::RowHeader, "2 PM")
-                    .rect()
-                    .top()
-                    + 12.0,
-        );
-        save_component(&mut harness, "calendar-day", theme, day);
     }
 }

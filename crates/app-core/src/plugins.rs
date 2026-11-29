@@ -348,6 +348,9 @@ pub struct PluginTool {
     pub description: String,
     /// The JSON Schema, as JSON text, that the tool's arguments match.
     pub input_schema: String,
+    /// Its plugin's manifest says it only reads the workspace, so a chat
+    /// never asks before it runs. Any other tool may change the workspace.
+    pub read_only: bool,
 }
 
 /// What a plugin view shows: the view, or why it can't be drawn.
@@ -2233,6 +2236,7 @@ impl Plugins {
                         name: tool.name.clone(),
                         description: tool.description.clone(),
                         input_schema: tool.input_schema.clone(),
+                        read_only: tool.read_only,
                     })
             })
             .collect()

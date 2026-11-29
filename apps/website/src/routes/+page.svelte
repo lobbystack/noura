@@ -3,6 +3,7 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import ProductShowcase from '$lib/components/ProductShowcase.svelte';
 	import ShaderBackground from '$lib/components/ShaderBackground.svelte';
+	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { detectPlatform, siteConfig, type Platform } from '$lib/site-config';
 
@@ -52,16 +53,12 @@
 
 	const aiPoints = [
 		{
-			title: 'Your provider',
-			body: 'Connect the AI service you already use. noura keeps your API key in your system keychain.',
+			title: 'Ten providers, or your ChatGPT plan',
+			body: 'Paste a key from OpenAI, Anthropic, Google, Groq, DeepSeek, xAI or four others, or run a local model through Ollama. Already pay for ChatGPT? Choose Continue with ChatGPT. noura keeps keys in your computer’s credential store.',
 		},
 		{
-			title: 'Your permission',
-			body: 'The AI sees workspace content only after you allow it for that provider.',
-		},
-		{
-			title: 'Your approval',
-			body: 'noura asks before each tool the AI runs, whether it reads a note or creates a task.',
+			title: 'Orbs run while you’re away',
+			body: 'An Orb is an agent you describe in a file. It starts on a schedule, such as weekdays at 8:30, or when a meeting ends. Its file lists the tools it may use without asking, like reading notes or updating tasks.',
 		},
 	] as const;
 
@@ -74,7 +71,10 @@
 			'Works offline',
 			'Read and edit everything without an internet connection.',
 		],
-		['No account', 'Install the app and start writing. No sign-up, no email.'],
+		[
+			'No account needed',
+			'Install the app and start writing. Sync is the one part that needs an account.',
+		],
 		[
 			'Open source',
 			'Read the code, change it, and run your own build. MIT licensed.',
@@ -89,14 +89,17 @@
 		],
 	] as const;
 
-	const faqs = [
+	const faqs: ReadonlyArray<
+		| readonly [string, string]
+		| readonly [string, string, { href: string; label: string }]
+	> = [
 		[
 			'What is noura?',
 			'noura is a desktop app for notes, tasks, projects, and your calendar, with AI chat built in. It saves everything as Markdown files in a folder you choose.',
 		],
 		[
 			'Is noura free?',
-			'Yes. The app is free, and the source code is open under the MIT license.',
+			'Yes. The app is free, and the source code is open under the MIT license. Sync has a free plan and two paid ones.',
 		],
 		[
 			'Where does my data live?',
@@ -112,17 +115,22 @@
 		],
 		[
 			'Can AI read my workspace?',
-			'The AI chat in noura sees workspace content only after you allow it for your provider, and it asks before each tool the AI runs. AI assistants you connect through MCP work differently: noura doesn’t ask before they read or change your workspace, so connect only assistants you trust.',
+			'In a chat, the AI reads your tasks and projects and sends what it reads to the provider you chose. You approve each change first, unless you turn that off on the AI plugin’s page in Settings > Plugins. An Orb uses the tools its file lists without a prompt. AI tools you connect through MCP get no prompt when they read or edit your notes and tasks, so connect ones you trust.',
 		],
 		[
 			'Do I need an account?',
-			'No. noura works offline, and there’s nothing to sign up for.',
+			'Not for the app, which works offline. Sync needs a free account.',
+		],
+		[
+			'Can I sync my workspace between devices?',
+			'Yes. Turn on end-to-end encrypted sync to keep a workspace on all your devices and share it with others. The Free plan syncs one workspace with 100 MB. Standard adds storage and members, and Plus adds workspaces and larger files. You can also host the sync server yourself.',
+			{ href: resolve('/pricing/'), label: 'See sync plans' },
 		],
 		[
 			'Which platforms does noura support?',
 			'noura runs on macOS, Windows, and Linux. Download the installer for your computer from this page.',
 		],
-	] as const;
+	];
 
 	const sourceCommands = `git clone ${siteConfig.githubUrl}.git
 cd noura && rustup target add wasm32-wasip2
@@ -276,11 +284,12 @@ cargo run -p desktop`;
 
 	<section class="ai" id="ai" aria-labelledby="ai-heading">
 		<div class="ai-copy">
-			<p class="kicker">AI with permission</p>
-			<h2 id="ai-heading">AI that asks before it acts.</h2>
+			<p class="kicker">AI in your workspace</p>
+			<h2 id="ai-heading">The AI writes your tasks into your folder.</h2>
 			<p class="ai-lede">
-				Ask questions about your notes, turn plans into tasks, and summarize
-				projects. You decide what the AI sees and what it can change.
+				Ask what’s due this week or what a project still needs, and the AI
+				answers from your tasks and projects. Tell it to add a task or push back
+				a due date, and it writes the file.
 			</p>
 			<ul class="ai-points">
 				{#each aiPoints as point, index (point.title)}
@@ -293,19 +302,23 @@ cargo run -p desktop`;
 					</li>
 				{/each}
 			</ul>
+			<p class="ai-asks">
+				In a chat, you approve each change before the AI makes it. You can turn
+				that off on the AI plugin’s page in Settings &gt; Plugins.
+			</p>
 			<p class="mcp-note">
 				<Icon name="sparkle" size={16} />
 				<span>
-					Already use an AI assistant? Connect it through the
-					<a href="https://modelcontextprotocol.io/">Model Context Protocol</a>
-					and let it read and update your notes and tasks. noura doesn't ask before
-					each of its actions, so connect only assistants you trust.
+					Connect Claude Desktop or Cursor through the
+					<a href="https://modelcontextprotocol.io/">Model Context Protocol</a>,
+					and it can read and edit your notes, tasks and projects. noura shows
+					no approval prompt for these tools, so connect ones you trust.
 				</span>
 			</p>
 		</div>
 		<div class="ai-visual">
 			<div class="ai-part">
-				<AppPart name="ai-dialog" theme="light" />
+				<AppPart name="ai-chat" theme="light" fluid />
 			</div>
 		</div>
 	</section>
@@ -315,8 +328,8 @@ cargo run -p desktop`;
 			<p class="kicker">Privacy</p>
 			<h2 id="trust-heading">Yours by default.</h2>
 			<p>
-				noura runs on your computer and saves your work as ordinary files. You
-				don't need an account, and anyone can read the code.
+				noura runs on your computer and saves your work as ordinary files. The
+				app needs no account, and anyone can read the code.
 			</p>
 		</div>
 		<div class="proof-grid">
@@ -344,7 +357,12 @@ cargo run -p desktop`;
 			{#each faqs as faq, index (faq[0])}
 				<details open={index === 0}>
 					<summary>{faq[0]}<span aria-hidden="true">+</span></summary>
-					<p>{faq[1]}</p>
+					<p>
+						{faq[1]}
+						{#if faq[2]}
+							<a href={faq[2].href}>{faq[2].label}</a>
+						{/if}
+					</p>
 				</details>
 			{/each}
 		</div>
@@ -360,6 +378,10 @@ cargo run -p desktop`;
 				<p>
 					noura is free and open source. Install it once, and it updates itself
 					when a new version ships.
+				</p>
+				<p class="sync-note">
+					Want your workspace on your other computers?
+					<a href={resolve('/pricing/')}>Add end-to-end encrypted sync</a>.
 				</p>
 				<p class="alpha-note">Early alpha. Keep backups of important files.</p>
 			</div>
@@ -751,17 +773,16 @@ cargo run -p desktop`;
 	}
 	.ai {
 		display: grid;
-		grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-		gap: 72px;
+		grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+		gap: 64px;
 	}
-	/* The approval prompt floats in the middle, or runs off the right edge when it doesn't fit. */
+	/* The chat sits in the middle and shrinks with the column. */
 	.ai-visual {
 		display: flex;
 		align-self: center;
 		align-items: center;
-		justify-content: safe center;
-		overflow: hidden;
-		padding: 88px 48px 96px;
+		justify-content: center;
+		padding: 88px 24px 96px;
 		border-radius: 32px;
 		background:
 			radial-gradient(
@@ -772,7 +793,9 @@ cargo run -p desktop`;
 			linear-gradient(180deg, #f4f2ff, #e2e0ff);
 	}
 	.ai-part {
-		flex: none;
+		display: flex;
+		justify-content: center;
+		width: 100%;
 	}
 	.ai h2,
 	.trust-intro h2,
@@ -821,10 +844,16 @@ cargo run -p desktop`;
 		font-size: 15px;
 		line-height: 1.55;
 	}
+	.ai-asks {
+		margin: 20px 0 0;
+		color: #6f6d76;
+		font-size: 14.5px;
+		line-height: 1.55;
+	}
 	.mcp-note {
 		display: flex;
 		gap: 12px;
-		margin: 28px 0 0;
+		margin: 20px 0 0;
 		padding: 16px 18px;
 		border-radius: 14px;
 		background: var(--mist);
@@ -928,6 +957,10 @@ cargo run -p desktop`;
 	details[open] summary span {
 		transform: rotate(45deg);
 	}
+	details p a {
+		color: #4f4cc4;
+		font-weight: 650;
+	}
 	details p {
 		max-width: 660px;
 		margin: -4px 38px 24px 0;
@@ -966,6 +999,14 @@ cargo run -p desktop`;
 		color: #aaa7af;
 		font-size: 18px;
 		line-height: 1.6;
+	}
+	.download-intro > p.sync-note {
+		margin-top: 12px;
+		font-size: 16px;
+	}
+	.download-intro > p.sync-note a {
+		color: #c4c2ff;
+		font-weight: 650;
 	}
 	.download-intro > p.alpha-note {
 		display: inline-block;
@@ -1168,7 +1209,6 @@ cargo run -p desktop`;
 	}
 	@media (max-width: 720px) {
 		.ai-visual {
-			--part-scale: 0.8;
 			padding: 64px 24px 72px;
 		}
 	}
@@ -1250,9 +1290,7 @@ cargo run -p desktop`;
 			margin-top: 64px;
 		}
 		.ai-visual {
-			/* The dialog's transparent shadow margin can sit in the padding. */
-			--part-scale: 0.64;
-			padding: 40px 8px 48px;
+			padding: 40px 12px 48px;
 			border-radius: 24px;
 		}
 		.ai,

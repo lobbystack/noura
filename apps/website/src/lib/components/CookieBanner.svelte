@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
+	import { localeFromPath } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
 	import {
 		acceptAll,
@@ -14,6 +16,36 @@
 	const hasOptional = optional.length > 0;
 
 	onMount(loadConsent);
+
+	const words = {
+		en: {
+			title: 'Cookies on noura.app',
+			optionalIntro:
+				'We use essential storage to run this site. With your permission, we’d also use the cookies listed below. You can change your mind at any time from the footer.',
+			none: 'This site doesn’t use tracking or advertising cookies. It only saves this choice in your browser.',
+			policy: 'Cookie policy',
+			reject: 'Reject optional',
+			save: 'Save choices',
+			accept: 'Accept all',
+			ok: 'OK',
+		},
+		fr: {
+			title: 'Témoins sur noura.app',
+			optionalIntro:
+				'Nous utilisons le stockage essentiel au fonctionnement du site. Avec votre permission, nous utiliserions aussi les témoins ci-dessous. Vous pouvez changer d’avis en tout temps depuis le pied de page.',
+			none: 'Ce site n’utilise aucun témoin de suivi ni publicitaire. Il enregistre seulement ce choix dans votre navigateur.',
+			policy: 'Politique relative aux témoins',
+			reject: 'Refuser les optionnels',
+			save: 'Enregistrer mes choix',
+			accept: 'Tout accepter',
+			ok: 'OK',
+		},
+	};
+	const locale = $derived(localeFromPath(page.url.pathname));
+	const t = $derived(words[locale]);
+	const policyHref = $derived(
+		locale === 'fr' ? resolve('/fr/cookies/') : resolve('/cookies/'),
+	);
 
 	const visible = $derived(
 		consent.loaded && (consent.value === null || consent.settingsOpen),
@@ -33,13 +65,9 @@
 
 {#if visible}
 	<section class="banner" aria-labelledby="cookie-title" aria-live="polite">
-		<h2 id="cookie-title">Cookies on noura.app</h2>
+		<h2 id="cookie-title">{t.title}</h2>
 		{#if hasOptional}
-			<p>
-				We use essential storage to run this site. With your permission, we'd
-				also use the cookies listed below. You can change your mind at any time
-				from the footer.
-			</p>
+			<p>{t.optionalIntro}</p>
 			{#if consent.settingsOpen}
 				<ul>
 					{#each optional as category (category.id)}
@@ -56,26 +84,23 @@
 				</ul>
 			{/if}
 		{:else}
-			<p>
-				This site doesn't use tracking or advertising cookies. It only saves
-				this choice in your browser.
-			</p>
+			<p>{t.none}</p>
 		{/if}
 		<div class="actions">
-			<a href={resolve('/cookies/')}>Cookie policy</a>
+			<a href={policyHref}>{t.policy}</a>
 			{#if hasOptional}
 				<button type="button" class="secondary" onclick={rejectOptional}>
-					Reject optional
+					{t.reject}
 				</button>
 				{#if consent.settingsOpen}
 					<button type="button" onclick={() => saveConsent(choices)}>
-						Save choices
+						{t.save}
 					</button>
 				{:else}
-					<button type="button" onclick={acceptAll}>Accept all</button>
+					<button type="button" onclick={acceptAll}>{t.accept}</button>
 				{/if}
 			{:else}
-				<button type="button" onclick={() => saveConsent({})}>OK</button>
+				<button type="button" onclick={() => saveConsent({})}>{t.ok}</button>
 			{/if}
 		</div>
 	</section>

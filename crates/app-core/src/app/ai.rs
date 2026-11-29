@@ -157,6 +157,21 @@ impl App {
         removed
     }
 
+    /// Whether a chat asks before each call to a tool that may change the
+    /// workspace. On by default. A tool its plugin's manifest lists as
+    /// read-only never asks, and with this off no call asks.
+    pub fn ai_asks_before_changes(&self) -> bool {
+        self.session.ai.asks_before_changes()
+    }
+
+    /// Ask before each call to a tool that may change the workspace, or
+    /// don't. This device keeps the choice in its app data.
+    pub fn set_ai_asks_before_changes(&mut self, on: bool) -> Result<(), AppError> {
+        let saved = self.session.ai.set_asks_before_changes(on);
+        self.ai_changed();
+        saved
+    }
+
     /// The tool call waiting for your answer, if one is: the model asked to
     /// run a plugin's tool with this input.
     pub fn ai_tool_prompt(&self) -> Option<AiToolPrompt> {

@@ -1,23 +1,69 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import Icon from './Icon.svelte';
+	import { alternates, langTag, localeFromPath } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
+
+	const words = {
+		en: {
+			skip: 'Skip to content',
+			home: 'noura home',
+			nav: 'Primary navigation',
+			pricing: 'Pricing',
+			github: 'noura on GitHub',
+			download: 'Download',
+		},
+		fr: {
+			skip: 'Aller au contenu',
+			home: 'Accueil de noura',
+			nav: 'Navigation principale',
+			pricing: 'Tarifs',
+			github: 'noura sur GitHub',
+			download: 'Télécharger',
+		},
+	};
+
+	const locale = $derived(localeFromPath(page.url.pathname));
+	const t = $derived(words[locale]);
+	const versions = $derived(alternates(page.url.pathname));
+	const pricing = $derived(
+		locale === 'fr' ? resolve('/fr/pricing/') : resolve('/pricing/'),
+	);
 </script>
 
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="skip-link" href="#main">{t.skip}</a>
 
 <header class="site-header">
 	<div class="header-inner">
-		<a class="brand" href={resolve('/')} aria-label="noura home">noura</a>
-		<nav aria-label="Primary navigation">
-			<a
-				class="nav-icon"
-				href={siteConfig.githubUrl}
-				aria-label="noura on GitHub"
-			>
+		<a class="brand" href={resolve('/')} aria-label={t.home}>noura</a>
+		<nav aria-label={t.nav}>
+			{#if versions}
+				{#if locale === 'fr'}
+					<a
+						class="nav-link lang-link"
+						href={versions.en}
+						hreflang={langTag.en}
+						lang={langTag.en}
+						aria-label="English"
+						><span class="wide">English</span><span class="narrow">EN</span></a
+					>
+				{:else}
+					<a
+						class="nav-link lang-link"
+						href={versions.fr}
+						hreflang={langTag.fr}
+						lang={langTag.fr}
+						aria-label="Français"
+						><span class="wide">Français</span><span class="narrow">FR</span></a
+					>
+				{/if}
+			{/if}
+			<a class="nav-link" href={pricing}>{t.pricing}</a>
+			<a class="nav-icon" href={siteConfig.githubUrl} aria-label={t.github}>
 				<Icon name="github" size={22} />
 			</a>
-			<a class="download" href={resolve('/#download')}>Download</a>
+			<a class="download" href={resolve('/#download')}>{t.download}</a>
 		</nav>
 	</div>
 </header>
@@ -66,6 +112,27 @@
 		align-items: center;
 		gap: 12px;
 	}
+	.nav-link {
+		display: inline-flex;
+		min-height: 40px;
+		align-items: center;
+		padding: 0 14px;
+		border-radius: 999px;
+		color: #3c3b41;
+		text-decoration: none;
+		font-size: 14px;
+		font-weight: 700;
+		transition:
+			color 180ms ease,
+			background 180ms ease;
+	}
+	.nav-link:hover {
+		background: rgba(15, 15, 16, 0.06);
+		color: var(--ink);
+	}
+	.narrow {
+		display: none;
+	}
 	.nav-icon {
 		display: grid;
 		width: 40px;
@@ -105,6 +172,19 @@
 	@media (max-width: 600px) {
 		.header-inner {
 			height: 64px;
+		}
+		nav {
+			gap: 4px;
+		}
+		.nav-link {
+			padding: 0 10px;
+			font-size: 13px;
+		}
+		.lang-link .wide {
+			display: none;
+		}
+		.lang-link .narrow {
+			display: inline;
 		}
 		.download {
 			min-height: 38px;

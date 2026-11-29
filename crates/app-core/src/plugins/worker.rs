@@ -81,6 +81,9 @@ pub(super) struct ToolEntry {
     pub(super) description: String,
     pub(super) input_schema: String,
     pub(super) validator: Arc<jsonschema::Validator>,
+    /// The manifest lists it under the `tools` capability's `read-only`:
+    /// it only reads the workspace.
+    pub(super) read_only: bool,
 }
 
 /// What a plugin registered under its registration capabilities.
@@ -388,6 +391,7 @@ fn register(plugin: &RunningPlugin) -> Registrations {
             None
         }
     };
+    let read_only = plugin_host::Capability::read_only_tools(&plugin.manifest().capabilities);
     let mut tools: Vec<ToolEntry> = listed(plugin.tools())
         .into_iter()
         .filter_map(|tool| {
@@ -398,6 +402,7 @@ fn register(plugin: &RunningPlugin) -> Registrations {
             let schema: serde_json::Value = serde_json::from_str(&tool.input_schema).ok()?;
             match jsonschema::validator_for(&schema) {
                 Ok(validator) => Some(ToolEntry {
+                    read_only: read_only.contains(&tool.name),
                     name: tool.name,
                     description: tool.description,
                     input_schema: tool.input_schema,
@@ -543,8 +548,5 @@ fn valid_title(title: &str) -> bool {
 /// A tool name: a lowercase letter, then lowercase letters, digits,
 /// hyphens or underscores, up to 64 characters.
 fn valid_tool_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    name.len() <= 64
-        && chars.next().is_some_and(|first| first.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    plugin_host::valid_tool_name(name)
 }

@@ -151,7 +151,9 @@ fn the_manifest_declares_the_task_type_with_todays_v1_fields() {
             Capability::Commands {
                 targets: Vec::new()
             },
-            Capability::Tools,
+            Capability::Tools {
+                read_only: vec!["list".to_owned()]
+            },
         ]
     );
     let Some(workspace) = Workspace::new("[\"hello\"]") else {

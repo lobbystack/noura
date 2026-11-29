@@ -1,7 +1,8 @@
 //! What the kernel draws for AI: the AI section of Settings, where you
 //! connect a provider by pasting its key, which goes to the credential
-//! store, and the prompt that asks before a tool call the model wants
-//! runs. Plugins draw neither, so no plugin can allow its own tool calls
+//! store, the switch that says whether Noura asks before the AI changes
+//! your workspace, and the prompt that asks before such a tool call runs.
+//! Plugins draw none of them, so no plugin can allow its own tool calls
 //! or read a key.
 
 use app_core::{AiProviderInput, AiProviderRow, App, ChatGptStatus};
@@ -25,6 +26,8 @@ pub(crate) struct AiSettingsView {
     custom: CustomForm,
     /// Why the last change to a provider didn't go in.
     problem: Option<String>,
+    /// Why the last flip of the asking switch didn't go in.
+    asking_problem: Option<String>,
 }
 
 /// The row for providers that need an address: Ollama and servers that
@@ -586,6 +589,37 @@ pub(crate) fn alert(ui: &mut Ui, message: &str) {
     });
 }
 
+/// The label of the switch that says whether a chat asks before each call
+/// to a tool that may change the workspace.
+pub(crate) const ASK_BEFORE_CHANGES: &str = "Ask before the AI changes your workspace";
+
+/// The AI plugin's switch for whether a chat asks before each call to a
+/// tool that may change the workspace. Read-only tools never ask.
+pub(crate) fn asking(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
+    let mut on = app.ai_asks_before_changes();
+    let mut flipped = false;
+    ui.horizontal_top(|ui| {
+        let width = ui.available_width() - 32.0 - 16.0;
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            crate::common::field_label(ui, ASK_BEFORE_CHANGES);
+            if let Some(problem) = &view.asking_problem {
+                alert(ui, problem);
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            flipped = crate::common::switch(ui, &mut on, ASK_BEFORE_CHANGES, true).changed();
+        });
+    });
+    if flipped {
+        view.asking_problem = app
+            .set_ai_asks_before_changes(on)
+            .err()
+            .map(|error| error.message);
+    }
+}
+
 /// What the tool prompt remembers between frames.
 #[derive(Default)]
 pub(crate) struct ToolPromptView {
@@ -596,7 +630,8 @@ pub(crate) struct ToolPromptView {
 /// The tallest the tool prompt draws a call's input before it scrolls.
 const TOOL_INPUT_HEIGHT: f32 = 240.0;
 
-/// The prompt that asks whether a tool call the model wants may run. It
+/// The prompt that asks whether a tool call the model wants may run, for
+/// a tool that may change the workspace while the asking switch is on. It
 /// names the tool, its plugin and its input, starts on Deny, and Escape
 /// or a click outside it counts as Deny.
 pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView) {

@@ -291,7 +291,10 @@ fn plugin_tools_list_while_the_plugin_is_on_and_arguments_that_fail_the_schema_n
         name,
         description,
         input_schema,
+        read_only,
     } = &tools[0];
+    // The probe's manifest names no tool under read-only.
+    assert!(!read_only);
     assert_eq!(
         (plugin_id.as_str(), name.as_str(), description.as_str()),
         ("probe", "echo", "Repeats the text it gets.")

@@ -67,7 +67,9 @@ fn a_plugin_may_use_only_what_it_declares_and_you_approved() {
     ];
     let approved = [
         Capability::Views,
-        Capability::Tools,
+        Capability::Tools {
+            read_only: Vec::new(),
+        },
         network(&["tiles.example.com", "other.example.com"]),
         commands(&["tasks"]),
     ];
@@ -142,7 +144,9 @@ fn each_host_and_target_is_its_own_grant_with_a_plain_description() {
         commands(&["tasks", "projects/create"]),
         Capability::InboxSections,
         Capability::Settings,
-        Capability::Tools,
+        Capability::Tools {
+            read_only: Vec::new(),
+        },
     ]
     .iter()
     .flat_map(Capability::grants)
