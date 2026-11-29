@@ -119,7 +119,7 @@
 		],
 		[
 			'Can AI read my workspace?',
-			'The AI chat in noura sees workspace content only after you allow it for your provider, and it asks before each tool the AI runs. AI assistants you connect through MCP work differently: noura doesn’t ask before they read or change your workspace, so connect only assistants you trust.',
+			'In a chat, the AI reads your tasks and projects through their plugins and sends what it reads to the provider you chose. It asks before each change, unless you turn that off on the AI plugin’s page in Settings > Plugins. Orbs and the AI tools you connect through MCP don’t ask: an Orb does what its file allows, and an MCP tool can search, read and edit your notes, tasks and projects. Connect only tools you trust.',
 		],
 		[
 			'Do I need an account?',

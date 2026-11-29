@@ -80,20 +80,24 @@
 	</p>
 	<ul>
 		<li>
-			<strong>AI chat.</strong> AI stays off until you connect an AI provider you
-			choose. When you chat, noura sends your messages from your device to that provider.
-			It sends workspace content only after you allow it for that provider, and it
-			asks before each tool the assistant wants to run. The provider's own privacy
-			policy applies. We don't receive any of it.
+			<strong>AI chat.</strong> AI stays off until you connect an AI provider
+			you choose, with your own key or your ChatGPT plan. When you chat, noura
+			sends your messages, your workspace's <code>AGENTS.md</code>, and what the
+			AI reads with its tools, such as your tasks, from your device to that
+			provider. Orbs you set up send the same kinds of content when they run. In
+			a chat, noura asks before the AI changes your workspace, unless you turn
+			that off. The provider's own privacy policy applies. We don't receive any
+			of it.
 		</li>
 		<li>
-			<strong>API keys.</strong> noura stores provider keys in your operating system's
-			credential store. They never reach us.
+			<strong>API keys.</strong> noura stores provider keys and your ChatGPT sign-in
+			in your operating system's credential store. They never reach us. If you continue
+			with ChatGPT, OpenAI handles that sign-in.
 		</li>
 		<li>
 			<strong>External AI tools.</strong> If you connect an AI assistant to noura
 			through the Model Context Protocol (MCP), that assistant can read and change
-			your workspace on your device. noura doesn't ask before each of its actions.
+			your workspace on your device. noura doesn't ask before any of its actions.
 			The assistant's own privacy policy covers what it sends to its provider.
 		</li>
 	</ul>

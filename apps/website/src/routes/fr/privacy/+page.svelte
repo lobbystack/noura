@@ -88,25 +88,29 @@
 	</p>
 	<ul>
 		<li>
-			<strong>Clavardage avec l’IA.</strong> L’IA reste désactivée jusqu’à ce que
-			vous connectiez le fournisseur d’IA de votre choix. Quand vous clavardez, noura
-			envoie vos messages de votre appareil à ce fournisseur. Il n’envoie le contenu
-			de votre espace de travail qu’après que vous l’avez permis pour ce fournisseur,
-			et il vous demande votre accord avant chaque outil que l’assistant veut utiliser.
-			La politique de confidentialité du fournisseur s’applique. Nous ne recevons
-			rien de tout cela.
+			<strong>Clavardage avec l’IA.</strong> L’IA reste désactivée jusqu’à ce
+			que vous connectiez le fournisseur d’IA de votre choix, avec votre propre
+			clé ou votre forfait ChatGPT. Quand vous clavardez, noura envoie à ce
+			fournisseur, de votre appareil, vos messages, le fichier
+			<code>AGENTS.md</code> de votre espace de travail et ce que l’IA lit avec ses
+			outils, comme vos tâches. Les Orbs que vous configurez envoient le même genre
+			de contenu quand ils s’exécutent. Dans une conversation, noura vous demande
+			votre accord avant que l’IA modifie votre espace de travail, à moins que vous
+			ne désactiviez cette option. La politique de confidentialité du fournisseur
+			s’applique. Nous ne recevons rien de tout cela.
 		</li>
 		<li>
-			<strong>Clés d’API.</strong> noura conserve les clés des fournisseurs dans le
-			gestionnaire d’identifiants de votre système d’exploitation. Elles ne nous parviennent
-			jamais.
+			<strong>Clés d’API.</strong> noura conserve les clés des fournisseurs et votre
+			connexion ChatGPT dans le gestionnaire d’identifiants de votre système d’exploitation.
+			Elles ne nous parviennent jamais. Si vous continuez avec ChatGPT, c’est OpenAI
+			qui gère cette connexion.
 		</li>
 		<li>
 			<strong>Outils d’IA externes.</strong> Si vous connectez un assistant d’IA à
 			noura par le Model Context Protocol (MCP), cet assistant peut lire et modifier
-			votre espace de travail sur votre appareil. noura ne vous demande pas votre
-			accord avant chacune de ses actions. La politique de confidentialité de l’assistant
-			couvre ce qu’il envoie à son fournisseur.
+			votre espace de travail sur votre appareil. noura ne vous demande votre accord
+			pour aucune de ses actions. La politique de confidentialité de l’assistant couvre
+			ce qu’il envoie à son fournisseur.
 		</li>
 	</ul>
 
