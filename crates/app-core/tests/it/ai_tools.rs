@@ -782,7 +782,10 @@ fn turning_off_a_plugin_while_its_call_waits_interrupts_the_call_and_never_runs_
     ai::wait_until(&mut app, "the request leaves", |_| {
         provider.requests().len() == 1
     });
-    assert_eq!(provider.requests()[0].tools, ["echoer__echo"]);
+    assert_eq!(
+        provider.requests()[0].tools,
+        ai::chat_tools(&["echoer__echo"])
+    );
     provider.call_tools(
         0,
         vec![AiToolCall {

@@ -26,6 +26,9 @@
 //! only once you allow that one call, unless you turned off Ask before
 //! the AI changes your workspace, in [`asking`]. The plugin capability
 //! checks apply to every call either way.
+//! Every chat also offers Noura's own note tools, in [`notes`], which
+//! search, list and read the workspace's notes. They only read, so their
+//! calls run without asking, as a read-only plugin tool's do.
 //!
 //! The service also holds web search: the Brave Search key and the
 //! searches and page reads plugins ask for, in [`web`], and Orbs, the
@@ -45,6 +48,7 @@ pub(crate) mod chatgpt;
 mod complete;
 mod history;
 pub(crate) mod models;
+mod notes;
 pub(crate) mod orbs;
 mod tools;
 mod web;
@@ -170,7 +174,8 @@ struct Target {
     plugin: String,
     plugin_name: String,
     tool: String,
-    /// Its plugin's manifest says it only reads the workspace.
+    /// Its plugin's manifest says it only reads the workspace, or it is
+    /// one of Noura's note tools.
     read_only: bool,
 }
 
@@ -1946,15 +1951,17 @@ impl Ai {
             .map_err(|error| chat_write_error(error, id))
     }
 
-    /// The tools of the plugins running in the open workspace, as the model
-    /// sees them.
+    /// The tools of the plugins running in the open workspace, then
+    /// Noura's note tools, as the model sees them.
     fn workspace_tools(&self) -> Result<Vec<AiToolDefinition>, ServiceError> {
         self.engine()?;
         let offered = self
             .toolbox()
             .map(|toolbox| toolbox.tools())
             .unwrap_or_default();
-        Ok(tools::definitions(&offered))
+        let mut tools = tools::definitions(&offered);
+        tools.extend(notes::definitions());
+        Ok(tools)
     }
 }
 
@@ -1971,16 +1978,19 @@ fn pending_calls(
         .iter()
         .map(|call| {
             let offered_tool = run.tools.iter().find(|tool| tool.name == call.name);
-            // Noura's own tools, which only an Orb's run offers.
-            let kernel = offered_tool.filter(|_| run.orb.is_some()).and_then(|tool| {
-                let (plugin, name) = tools::split(&tool.name)?;
-                (plugin == plugin_host::KERNEL_PLUGIN_ID).then(|| Target {
-                    plugin: plugin.to_owned(),
-                    plugin_name: "Noura".to_owned(),
-                    tool: name.to_owned(),
-                    read_only: false,
-                })
-            });
+            // Noura's own tools: an Orb's run offers those its file lists,
+            // and a chat's offers the note tools.
+            let kernel = offered_tool
+                .filter(|tool| run.orb.is_some() || notes::names_note_tool(&tool.name))
+                .and_then(|tool| {
+                    let (plugin, name) = tools::split(&tool.name)?;
+                    (plugin == plugin_host::KERNEL_PLUGIN_ID).then(|| Target {
+                        plugin: plugin.to_owned(),
+                        plugin_name: "Noura".to_owned(),
+                        tool: name.to_owned(),
+                        read_only: notes::is_note_tool(name),
+                    })
+                });
             let target = kernel.or_else(|| {
                 offered_tool
                     .and_then(|_| tools::find(&call.name, offered))

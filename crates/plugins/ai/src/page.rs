@@ -239,8 +239,8 @@ fn busy(run: &Run) -> bool {
 }
 
 /// The tools a plain chat's message offers the model: those of the
-/// plugins on in the workspace, then web search and page reads while they
-/// work.
+/// plugins on in the workspace and Noura's note tools, then web search
+/// and page reads while they work.
 fn offered_tools() -> Vec<ToolDefinition> {
     let mut tools = ai::workspace_tools().unwrap_or_default();
     tools.extend(web::tools());
@@ -443,8 +443,15 @@ fn is_web_call(message: &Message) -> bool {
 }
 
 /// What a tool's name reads as: `create from Tasks` for the Tasks
-/// plugin's `create` command, or the name itself for another tool.
+/// plugin's `create` command, what one of Noura's note tools did, or the
+/// name itself for another tool.
 fn tool_title(name: &str) -> String {
+    match name {
+        "noura__search_notes" => return "Searched notes".to_owned(),
+        "noura__list_notes" => return "Listed notes".to_owned(),
+        "noura__read" => return "Read a note".to_owned(),
+        _ => {}
+    }
     match name.split_once("__") {
         Some((plugin, command)) if !plugin.is_empty() && !command.is_empty() => {
             let mut letters = plugin.chars();
