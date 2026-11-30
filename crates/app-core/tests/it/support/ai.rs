@@ -23,6 +23,18 @@ use super::plugins::{self, PluginFolder};
 /// The AI page.
 pub const PAGE: &str = "plugin:ai:ai";
 
+/// Noura's note tools, which every chat offers after the plugins' tools.
+pub const NOTE_TOOLS: [&str; 3] = ["noura__search_notes", "noura__list_notes", "noura__read"];
+
+/// `plugin_tools`, then the note tools, as a plain chat offers them.
+pub fn chat_tools(plugin_tools: &[&str]) -> Vec<String> {
+    plugin_tools
+        .iter()
+        .chain(NOTE_TOOLS.iter())
+        .map(|tool| (*tool).to_owned())
+        .collect()
+}
+
 /// The AI plugin's manifest, as its crate ships it.
 pub const MANIFEST: &str = include_str!("../../../../plugins/ai/plugin.toml");
 

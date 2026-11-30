@@ -189,6 +189,70 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
     assert!(!refused.to_string().contains("safe"), "{refused}");
 }
 
+/// An Orb that lists the note tools searches and lists only inside its
+/// reads, as its reads limit what it may open.
+#[test]
+fn an_orb_s_note_search_stays_inside_its_reads() {
+    let mut files = orbs::meetings(&["noura__*"], &[], "2026-11-01T10:00:00Z");
+    files[0].1 = String::from_utf8(files[0].1.clone())
+        .unwrap()
+        .replace("memory:", "reads:\n- '[[Garden]]'\nmemory:")
+        .into_bytes();
+    files.push((
+        "Projects/Garden/Garden.md".to_owned(),
+        b"---\nid: project_01jd8x3k9q2m7v4c6b1n0p5r8g\ntype: project\nstatus: active\n---\nGrow.\n"
+            .to_vec(),
+    ));
+    files.push((
+        "Projects/Garden/Beds.md".to_owned(),
+        b"Compost the tomato beds.\n".to_vec(),
+    ));
+    files.push((
+        "Notes/Secret.md".to_owned(),
+        b"Compost hides the safe's key.\n".to_vec(),
+    ));
+    let fixture = fixture_with(&files);
+    let provider = Scripted::new(|request| {
+        let results = request
+            .messages
+            .iter()
+            .filter(|message| message.starts_with("tool: result"))
+            .count();
+        match results {
+            0 => Reply::Call(
+                "noura__search_notes".to_owned(),
+                serde_json::json!({ "query": "compost" }),
+            ),
+            1 => Reply::Call(
+                "noura__list_notes".to_owned(),
+                serde_json::json!({ "folder": "Notes" }),
+            ),
+            _ => Reply::Text("Found it.".to_owned()),
+        }
+    });
+    let mut app = app_with(&fixture, provider.clone());
+
+    app.send_to_orb(MEETINGS, "Where do I mention compost?")
+        .unwrap();
+    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+    assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded, "{runs:?}");
+    let offered = provider.requests()[0].tools.clone();
+    for tool in ai::NOTE_TOOLS {
+        assert!(offered.contains(&tool.to_owned()), "{tool}: {offered:?}");
+    }
+    let found = support::ai::tool_result(&mut app, &fixture.root, "call_1");
+    let paths: Vec<&str> = found["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["Projects/Garden/Beds.md"], "{found}");
+    let listed = support::ai::tool_result(&mut app, &fixture.root, "call_2");
+    assert_eq!(listed["entries"], serde_json::json!([]), "{listed}");
+}
+
 #[test]
 fn the_default_orb_comes_first_and_holds_plain_chats() {
     let fixture = fixture_with(&orbs::meetings(&[], &[], "2026-11-01T10:00:00Z"));

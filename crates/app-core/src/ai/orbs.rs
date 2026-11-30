@@ -40,7 +40,7 @@ use workspace_format::{
     orb::{self, Effort, Orb, OrbProblem, OrbRun, RunStatus, StartedBy, ToolPattern},
 };
 
-use super::{Ai, Ask, Run, lock, service_error, tools};
+use super::{Ai, Ask, Run, lock, notes, service_error, tools};
 use crate::PluginTool;
 
 /// The plugin whose views draw Orbs, which draw again as a run a trigger
@@ -60,7 +60,7 @@ const MAX_MEMORY_CHARS: usize = 20_000;
 
 /// The most characters of an object's body that `noura__read` or an
 /// event's message gives the model.
-const MAX_READ_CHARS: usize = 40_000;
+pub(super) const MAX_READ_CHARS: usize = 40_000;
 
 /// The error code of a run that Noura's quit stopped and didn't take up.
 pub(super) const INTERRUPTED: &str = "orb_interrupted";
@@ -250,7 +250,7 @@ fn memory_path(engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
 }
 
 /// The first `limit` characters of `text`, with a note when it was cut.
-fn cut(text: &str, limit: usize) -> String {
+pub(super) fn cut(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
         return text.to_owned();
     }
@@ -284,36 +284,25 @@ fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool {
 }
 
 /// Noura's own tools, as the model sees them, which an Orb lists as
-/// `noura__<tool>`.
+/// `noura__<tool>`: the note tools, which every chat offers too, then
+/// the memory and web tools.
 fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
     let tool = |name: &str, description: &str, schema: Value| AiToolDefinition {
         name: format!("{KERNEL_PLUGIN_ID}__{name}"),
         description: description.to_owned(),
         input_schema: schema.to_string(),
     };
-    let mut tools = vec![
-        tool(
-            "read",
-            "Read a note or object in the workspace by its title or link, such as [[Weekly \
-             sync]]. Returns its title, path, properties and body.",
-            json!({
-                "type": "object",
-                "properties": { "link": { "type": "string", "minLength": 1 } },
-                "required": ["link"],
-                "additionalProperties": false
-            }),
-        ),
-        tool(
-            "remember",
-            "Add one line to your memory file, for a fact worth keeping across runs.",
-            json!({
-                "type": "object",
-                "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 2000 } },
-                "required": ["text"],
-                "additionalProperties": false
-            }),
-        ),
-    ];
+    let mut tools = notes::definitions();
+    tools.push(tool(
+        "remember",
+        "Add one line to your memory file, for a fact worth keeping across runs.",
+        json!({
+            "type": "object",
+            "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 2000 } },
+            "required": ["text"],
+            "additionalProperties": false
+        }),
+    ));
     if web {
         tools.push(tool(
             "web_search",
@@ -912,55 +901,44 @@ impl Ai {
             code,
             message: message.to_owned(),
         };
-        let Ok(engine) = self.engine() else {
+        let Some(workspace) = self.workspace() else {
             return failed(tools::TOOL_FAILED, "No workspace is open.");
         };
+        let engine = workspace.shared_engine();
+        let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         let orb_id = lock(&self.state)
             .runs
             .get(run)
             .and_then(|known| known.orb.as_ref())
             .map(|job| job.orb_id.clone());
-        let Some(orb) = orb_id.and_then(|id| read(&engine, &id).ok()) else {
+        let Some(orb_id) = orb_id else {
+            // A plain chat's run offers only the note tools, over every
+            // file the file tree shows.
+            if !notes::is_note_tool(tool) {
+                return failed(
+                    tools::TOOL_NOT_FOUND,
+                    "This chat offers no tool by this name.",
+                );
+            }
+            let reader = notes::Reader {
+                from: None,
+                may_read: &|_| true,
+            };
+            return notes::call(&workspace, &reader, tool, &arguments);
+        };
+        let Ok(orb) = read(&engine, &orb_id) else {
             return failed(tools::TOOL_FAILED, "The Orb's file can't be read.");
         };
-        let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+        if notes::is_note_tool(tool) {
+            let reads = |path: &str| may_read(&engine, &orb, path);
+            let reader = notes::Reader {
+                from: Some(&orb.relative_path),
+                may_read: &reads,
+            };
+            return notes::call(&workspace, &reader, tool, &arguments);
+        }
         let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(str::trim);
         match tool {
-            "read" => {
-                let Some(link) = text("link").filter(|link| !link.is_empty()) else {
-                    return failed(tools::TOOL_FAILED, "Name what to read.");
-                };
-                let link = link.trim_start_matches("[[").trim_end_matches("]]");
-                let Ok(Some(path)) = engine.resolve_link(Some(&orb.relative_path), link) else {
-                    return failed(
-                        tools::TOOL_NOT_FOUND,
-                        "No file in the workspace has that title.",
-                    );
-                };
-                if !may_read(&engine, &orb, &path) {
-                    return failed(tools::TOOL_FAILED, "Your reads don't include that file.");
-                }
-                let Ok(read) = engine.read_raw_markdown(&path) else {
-                    return failed(tools::TOOL_FAILED, "Noura couldn't read that file.");
-                };
-                let answer = match workspace_format::parse_markdown(&path, read.body.as_bytes()) {
-                    ParsedMarkdown::Managed(object) => json!({
-                        "title": object.title,
-                        "path": path,
-                        "id": object.id,
-                        "type": object.object_type,
-                        "properties": object.properties,
-                        "body": cut(&object.body, MAX_READ_CHARS),
-                    }),
-                    ParsedMarkdown::Unmanaged { title, body, .. }
-                    | ParsedMarkdown::Malformed { title, body, .. } => json!({
-                        "title": title,
-                        "path": path,
-                        "body": cut(&body, MAX_READ_CHARS),
-                    }),
-                };
-                tools::Settled::Answered(answer.to_string())
-            }
             "remember" => {
                 let Some(line) = text("text").filter(|line| !line.is_empty()) else {
                     return failed(tools::TOOL_FAILED, "Say what to remember.");

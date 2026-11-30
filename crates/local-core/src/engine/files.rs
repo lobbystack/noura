@@ -98,6 +98,17 @@ impl WorkspaceEngine {
         Ok(())
     }
 
+    /// Whether the file tree and search show the file at `relative_path`:
+    /// it sits in no dot folder or folder Noura always leaves out, such as
+    /// `.noura`, and neither it nor a folder above it matches the
+    /// workspace's Ignored files list. Says nothing about whether the file
+    /// exists. A path that leaves the workspace fails.
+    pub fn is_visible_file(&self, relative_path: &str) -> Result<bool> {
+        let relative = crate::path::validate_relative(relative_path, "visibility_check")?;
+        let ignores = compile_workspace_ignores(&self.root, &self.current_ignore())?;
+        Ok(is_index_candidate(&relative) && is_visible_workspace_path(&relative, false, &ignores))
+    }
+
     pub fn list_folders(&self) -> Result<Vec<crate::FolderEntry>> {
         let scan = scan_workspace(&self.root, &self.current_ignore(), None, true)?;
         let mut folders = scan

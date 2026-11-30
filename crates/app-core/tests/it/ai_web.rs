@@ -179,7 +179,7 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
     chat.requests(1);
     assert_eq!(
         chat.provider.requests()[0].tools,
-        ["web_search", "web_fetch"]
+        [ai::NOTE_TOOLS.as_slice(), &["web_search", "web_fetch"]].concat()
     );
 
     chat.provider.say(0, "Let me look.");
@@ -205,7 +205,7 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
     );
     assert_eq!(
         chat.provider.requests()[1].tools,
-        ["web_search", "web_fetch"]
+        [ai::NOTE_TOOLS.as_slice(), &["web_search", "web_fetch"]].concat()
     );
 
     chat.call(
@@ -536,8 +536,8 @@ fn without_a_key_web_calls_fail_closed_and_reach_no_web_provider() {
 
         chat.send("Find a tomato guide");
         chat.requests(1);
-        // The model isn't offered the web tools...
-        assert!(chat.provider.requests()[0].tools.is_empty(), "{code}");
+        // The model is offered the note tools but not the web tools...
+        assert_eq!(chat.provider.requests()[0].tools, ai::NOTE_TOOLS, "{code}");
         // ...and when it asks for one anyway, the call fails closed.
         chat.call(0, "call_1", "web_search", search("tomato care"));
         assert_eq!(chat.result(1, "call_1")["error"]["code"], code);
@@ -602,7 +602,7 @@ fn removing_the_key_fails_the_next_web_call_and_the_chat_goes_on() {
         chat.result(2, "call_2")["error"]["code"],
         "web_search_key_missing"
     );
-    assert!(chat.provider.requests()[2].tools.is_empty());
+    assert_eq!(chat.provider.requests()[2].tools, ai::NOTE_TOOLS);
     assert_eq!(chat.web.calls(), [WebCall::Search("tomato care".into())]);
     chat.answer(2, "Water them weekly.");
     assert!(ai::lines(&chat.app).contains(&"md: Water them weekly.".to_owned()));
@@ -610,7 +610,7 @@ fn removing_the_key_fails_the_next_web_call_and_the_chat_goes_on() {
     // The next message goes out without the web tools.
     chat.send("Thanks");
     chat.requests(4);
-    assert!(chat.provider.requests()[3].tools.is_empty());
+    assert_eq!(chat.provider.requests()[3].tools, ai::NOTE_TOOLS);
     assert_eq!(chat.web.calls().len(), 1);
 }
 

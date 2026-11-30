@@ -1613,6 +1613,47 @@ fn workspace_entries_apply_manifest_ignores_and_reserved_paths() {
 }
 
 #[test]
+fn a_file_is_visible_unless_ignored_reserved_or_dotted() {
+    let workspace = tempdir().unwrap();
+    let app_data = tempdir().unwrap();
+    let engine = WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+    let revision = engine.read_manifest_revision().unwrap().1;
+    engine
+        .manifest_update(ManifestUpdateInput {
+            enabled_plugins: None,
+            ignore: Some(vec!["private/".into(), "*.secret.md".into()]),
+            expected_updated: None,
+            expected_revision: Some(revision),
+        })
+        .unwrap();
+
+    for visible in ["Notes/Plan.md", "Plan.md", "private-ish/Plan.md"] {
+        assert!(engine.is_visible_file(visible).unwrap(), "{visible}");
+    }
+    for hidden in [
+        "private/Plan.md",
+        "private/deep/Plan.md",
+        "Notes/keys.secret.md",
+        ".noura/workspace.yaml",
+        ".hidden/Plan.md",
+        "Notes/.Plan.md",
+        "node_modules/Plan.md",
+    ] {
+        // A reserved folder fails the path check itself.
+        assert!(
+            !matches!(engine.is_visible_file(hidden), Ok(true)),
+            "{hidden}"
+        );
+    }
+    for unsafe_path in ["../Plan.md", "/etc/Plan.md", "Notes/../../Plan.md", ""] {
+        assert!(
+            engine.is_visible_file(unsafe_path).is_err(),
+            "{unsafe_path}"
+        );
+    }
+}
+
+#[test]
 fn workspace_entries_hide_dot_prefixed_paths() {
     let (workspace, _app_data, engine) = engine();
     std::fs::write(workspace.path().join(".DS_Store"), "metadata").unwrap();

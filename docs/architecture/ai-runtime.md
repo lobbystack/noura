@@ -57,15 +57,25 @@ Plugins add tools, not instructions. A plugin with the `tools` capability offers
 
 ## Tool approval
 
-A plain chat belongs to the default Orb, and you approve each of its tool calls once, as it comes. The prompt shows the tool, its plugin, its description and its input, and it starts on Deny. Closing it, stopping the run or opening another workspace denies the calls still waiting, and a denied call returns `{"denied":true}` to the model.
+A plain chat belongs to the default Orb. A call to a read-only tool runs without asking: Noura's note tools, or a plugin tool its manifest lists under `read-only`. You approve each other call once, as it comes, unless you turned off Ask before the AI changes your workspace. The prompt shows the tool, its plugin, its description and its input, and it starts on Deny. Closing it, stopping the run or opening another workspace denies the calls still waiting, and a denied call returns `{"denied":true}` to the model.
 
 An Orb runs its tools without asking (ADR 0007). Its file lists the tools it may run, and the model sees no others. When the model asks for calls, the service runs each one, writes its result to the Orb's thread and asks the model again, up to 16 rounds, whether you wrote to the Orb or a trigger started the run. Creating the Orb and writing its tools and triggers is your authorization. Plugins can't write Orb files, so no model tool can widen it.
+
+## Note tools
+
+Every chat offers Noura's three note tools beside the plugins' tools, and an Orb gets the ones its file lists. `crates/app-core/src/ai/notes.rs` holds them:
+
+- `noura__search_notes` searches titles and text through the search index, the way Search does. It returns 10 hits by default and 20 at most, each with its title, path, type, folder and snippet, plus `more` when it left hits out.
+- `noura__list_notes` lists the folders and Markdown files directly inside one folder, up to 200 entries, plus `more`.
+- `noura__read` reads one Markdown file by its title, a link or its path. It returns the title, path, properties and body. A body longer than 40,000 characters ends with `[Noura cut the rest.]`, and `truncated` is true.
+
+`local-core` checks each path before Noura opens it. It refuses absolute paths, `..`, reserved folders and symlinks. The tools also leave out dot files, Noura's own folders and the files on the workspace's Ignored files list, and search and listings leave out chats, so a chat never finds its own messages. An Orb with `reads` sees only the files they allow. The tools write nothing, and a note's text reaches the model as a tool result, which Noura's instructions treat as data.
 
 ## Orbs
 
 An Orb is a named agent in the workspace: `Orbs/<name>/<name>.md`, its `Memory.md`, its `Heartbeat.md` checklist and a `Runs` folder of records, as [the workspace format](../workspace-format/v1.md#orbs) describes. Each Orb keeps one thread, a chat whose `orb_id` names it.
 
-- **Noura's tools**: `noura__read` reads a note or object that the Orb's `reads` allow, `noura__remember` adds a line to its memory file, and `noura__web_search` and `noura__web_fetch` reach the web through the limits below. An Orb gets each one only when its file lists it.
+- **Noura's tools**: the note tools search, list and read notes inside the Orb's `reads`, `noura__remember` adds a line to its memory file, and `noura__web_search` and `noura__web_fetch` reach the web through the limits below. An Orb gets each one only when its file lists it.
 - **Model and effort**: an Orb's file may name a model of its provider and how hard it reasons, `off` to `high`. `crates/app-core/src/ai/models.rs` lists the models the Model menu offers and maps each effort to the provider's parameter, such as Anthropic's `output_config.effort` with adaptive thinking or OpenAI's `reasoning_effort`, and sends none to a model that takes none. A model that reasons only when asked, such as Claude Opus 4.8, answers its tool calls without reasoning, so a run resumed after a quit never needs reasoning blocks it no longer has. The default Orb's provider, model and effort live in `ai/default-orb.json` in the app data, and its plain chats ask with them.
 - **Run records**: Noura writes a run's record before its first message and again when it ends, with its status, how many tool calls it made and a line for each. One run at a time works per Orb.
 - **Triggers**: a thread checks them every 30 seconds while a workspace is open, and at once when a plugin emits an event. A schedule catches up once on the last time it missed. An event starts each Orb once per object revision. A trigger key in each record keeps a firing from running twice, and triggers start at most 20 runs per Orb an hour.

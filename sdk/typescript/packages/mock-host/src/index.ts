@@ -202,6 +202,66 @@ function notFound(id: string): never {
  * letters, digits, hyphens and underscores, a name that repeats, or an
  * input schema that isn't a JSON Schema.
  */
+/**
+ * Noura's note tools, which `workspaceTools` offers after the plugins'
+ * tools, as `crates/app-core/src/ai/notes.rs` defines them.
+ */
+const NOTE_TOOLS: ToolDefinition[] = [
+	{
+		name: 'noura__search_notes',
+		description:
+			'Search the text and titles of the notes and other files in the workspace. ' +
+			'Every word must match, and a partial word matches the start of a word. ' +
+			"Returns each hit's title, path, type, folder and the text around the match, " +
+			'best match first.',
+		inputSchema: JSON.stringify({
+			type: 'object',
+			properties: {
+				query: { type: 'string', minLength: 1 },
+				folder: {
+					type: 'string',
+					description:
+						'Only files in this folder and its subfolders, such as Notes/Ideas.',
+				},
+				limit: { type: 'integer', minimum: 1, maximum: 20 },
+			},
+			required: ['query'],
+			additionalProperties: false,
+		}),
+	},
+	{
+		name: 'noura__list_notes',
+		description:
+			'List the folders and Markdown files directly inside a workspace folder, or at ' +
+			'the top of the workspace when no folder is given.',
+		inputSchema: JSON.stringify({
+			type: 'object',
+			properties: {
+				folder: {
+					type: 'string',
+					description: "A folder's path, such as Notes/Ideas.",
+				},
+			},
+			additionalProperties: false,
+		}),
+	},
+	{
+		name: 'noura__read',
+		description:
+			'Read a note or object in the workspace by its title or link, such as [[Weekly ' +
+			'sync]], or by its path from a search or a listing. Returns its title, path, ' +
+			'properties and Markdown body.',
+		inputSchema: JSON.stringify({
+			type: 'object',
+			properties: {
+				link: { type: 'string', minLength: 1 },
+				path: { type: 'string', minLength: 1 },
+			},
+			additionalProperties: false,
+		}),
+	},
+];
+
 function checkTools(tools: ToolDefinition[]): void {
 	const names = new Set<string>();
 	for (const tool of tools) {
@@ -718,7 +778,9 @@ export class MockHost {
 				},
 				workspaceTools: () => {
 					ai();
-					return this.modelTools.map((tool) => ({ ...tool }));
+					return [...this.modelTools, ...NOTE_TOOLS].map((tool) => ({
+						...tool,
+					}));
 				},
 				runTools: (id: string) => {
 					ai();

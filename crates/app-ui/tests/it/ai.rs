@@ -851,6 +851,143 @@ fn tab_and_enter_allow_the_call_once() {
     );
 }
 
+/// A model that answers from your notes: it searches them for
+/// `Thursday review`, reads the first hit by its path, and answers with
+/// the line of the note that says what was decided.
+#[derive(Default)]
+struct ReadsNotes {
+    requests: AtomicUsize,
+    /// Whether every request offered the note tools.
+    offered: AtomicBool,
+}
+
+impl AiStreamer for ReadsNotes {
+    fn stream(
+        &self,
+        request: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+        let first = self.requests.fetch_add(1, Ordering::SeqCst) == 0;
+        let offers = ["noura__search_notes", "noura__list_notes", "noura__read"]
+            .iter()
+            .all(|name| request.tools.iter().any(|tool| tool.name == *name));
+        if first {
+            self.offered.store(offers, Ordering::SeqCst);
+        } else if !offers {
+            self.offered.store(false, Ordering::SeqCst);
+        }
+        // The newest tool result, as JSON.
+        let result = request
+            .messages
+            .iter()
+            .flat_map(|message| &message.content)
+            .rev()
+            .find_map(|part| match part {
+                app_core::ai_client::AiContentPart::ToolResult { content, .. } => {
+                    serde_json::from_str::<serde_json::Value>(content).ok()
+                }
+                _ => None,
+            });
+        let call = |name: &str, arguments: serde_json::Value| AiProviderStreamEvent::Completed {
+            usage: None,
+            stop_reason: None,
+            tool_calls: vec![AiToolCall {
+                call_id: format!("call_{name}"),
+                name: name.into(),
+                arguments,
+            }],
+        };
+        let events = match result {
+            None => vec![Ok(call(
+                "noura__search_notes",
+                serde_json::json!({ "query": "Thursday review" }),
+            ))],
+            Some(found) if found.get("results").is_some() => vec![Ok(call(
+                "noura__read",
+                serde_json::json!({ "path": found["results"][0]["path"] }),
+            ))],
+            Some(read) => {
+                let decided = read["body"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .lines()
+                    .find(|line| line.contains("decided"))
+                    .unwrap_or("The note says nothing.")
+                    .to_owned();
+                vec![
+                    Ok(AiProviderStreamEvent::TextDelta(decided)),
+                    Ok(AiProviderStreamEvent::Completed {
+                        usage: None,
+                        stop_reason: None,
+                        tool_calls: Vec::new(),
+                    }),
+                ]
+            }
+        };
+        Box::pin(async move {
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+#[test]
+fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
+    let Some(component) = plugins::built("ai_plugin") else {
+        return;
+    };
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let workspace = parent.path().join("Garden");
+    create_workspace(app_data.path(), &workspace);
+    let note = "# Thursday review\n\nWe decided to ship the website relaunch on May 4.\n";
+    std::fs::create_dir_all(workspace.join("Meetings")).unwrap();
+    std::fs::write(workspace.join("Meetings/Thursday review.md"), note).unwrap();
+    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
+    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    set_up_provider(app_data.path());
+    let system = FakeSystem::new(Platform::current());
+    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
+    let provider = Arc::new(ReadsNotes::default());
+    harness
+        .state_mut()
+        .app_mut()
+        .set_ai_client(provider.clone());
+    settle(&mut harness);
+    open_page(&mut harness, "AI");
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, MESSAGE)
+            .is_some()
+    });
+
+    send(&mut harness, "What did we decide in Thursday's review?");
+    wait_until(&mut harness, |harness| {
+        all_labels(harness)
+            .contains(&"We decided to ship the website relaunch on May 4.".to_owned())
+    });
+    assert!(
+        harness
+            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .is_none()
+    );
+    assert_eq!(provider.requests.load(Ordering::SeqCst), 3);
+    assert!(provider.offered.load(Ordering::SeqCst));
+    // Each call shows as a quiet row that says it ran.
+    for title in ["Searched notes", "Read a note"] {
+        let row = harness.get_by_role_and_label(Role::Button, title);
+        assert_eq!(
+            row.accesskit_node().description().as_deref(),
+            Some("Done"),
+            "{title}"
+        );
+    }
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("Meetings/Thursday review.md")).unwrap(),
+        note
+    );
+}
+
 #[test]
 fn a_long_input_scrolls_and_keeps_deny_and_allow_once_in_view() {
     let body = "Water the tomatoes at dawn, before the sun reaches the bed. ".repeat(120);
