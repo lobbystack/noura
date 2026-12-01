@@ -45,16 +45,43 @@ pub(super) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar) {
         color: light,
     });
     let steps = 48;
+    // Raw meshes do not get egui's shape-edge feathering. On Windows, where
+    // the desktop renderer may run without multisampling, fade the outer
+    // pixel so these small circles do not have a jagged outline.
+    #[cfg(target_os = "windows")]
+    let feather = 1.0 / ui.ctx().pixels_per_point();
+    #[cfg(target_os = "windows")]
+    let inner_radius = (radius - feather * 0.5).max(0.0);
+    #[cfg(not(target_os = "windows"))]
+    let inner_radius = radius;
     for step in 0..=steps {
         let angle = step as f32 / steps as f32 * std::f32::consts::TAU;
         mesh.vertices.push(Vertex {
-            pos: center + radius * vec2(angle.cos(), angle.sin()),
+            pos: center + inner_radius * vec2(angle.cos(), angle.sin()),
             uv: Pos2::ZERO,
             color: base,
         });
     }
     for step in 0..steps {
         mesh.add_triangle(0, step + 1, step + 2);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let outer_start = mesh.vertices.len() as u32;
+        for step in 0..=steps {
+            let angle = step as f32 / steps as f32 * std::f32::consts::TAU;
+            mesh.vertices.push(Vertex {
+                pos: center + (radius + feather * 0.5) * vec2(angle.cos(), angle.sin()),
+                uv: Pos2::ZERO,
+                color: Color32::TRANSPARENT,
+            });
+        }
+        for step in 0..steps {
+            let inner = step + 1;
+            let outer = outer_start + step;
+            mesh.add_triangle(inner, outer, inner + 1);
+            mesh.add_triangle(inner + 1, outer, outer + 1);
+        }
     }
     painter.add(mesh);
     let Some(text) = avatar.text.as_deref() else {
@@ -70,6 +97,13 @@ pub(super) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar) {
         Color32::WHITE
     };
     let size = radius * if text.chars().count() > 2 { 0.7 } else { 1.0 };
+    // Give short initials a few more pixels at the small Windows avatar size.
+    #[cfg(target_os = "windows")]
+    let size = if radius == SMALL && text.chars().count() <= 2 {
+        size * 1.15
+    } else {
+        size
+    };
     let galley = painter.layout_no_wrap(text.to_owned(), font(ui.ctx(), size, Weight::Medium), ink);
     let at = Align2::CENTER_CENTER.anchor_size(center, galley.size());
     painter.galley(at.min, galley, ink);
