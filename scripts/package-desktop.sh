@@ -29,6 +29,29 @@ for argument in "$@"; do
   esac
 done
 
+# cargo-packager downloads the AppRun launcher into its cache with mode
+# 0764 and copies it into the AppImage, and appimagetool refuses an AppRun
+# that other users can't run. cargo-packager skips a tool its cache already
+# holds, so put the same file there first with mode 0755.
+prepare_apprun() {
+  local arch="$1" sum
+  case "$arch" in
+    x86_64) sum=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f ;;
+    aarch64) sum=072f17c0895a85c490282fe5395c5007e5fc75da727e553b3b8fb680feb11578 ;;
+    *) return 0 ;;
+  esac
+  local tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+  local apprun="$tools/AppRun-$arch"
+  mkdir -p "$tools"
+  if ! echo "$sum  $apprun" | sha256sum --check --status 2>/dev/null; then
+    curl -fsSL --retry 3 -o "$apprun.part" \
+      "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+    echo "$sum  $apprun.part" | sha256sum --check --quiet
+    mv "$apprun.part" "$apprun"
+  fi
+  chmod 0755 "$apprun"
+}
+
 host="$(rustc -vV | sed -n 's/^host: //p')"
 packager=(cargo packager)
 case "$host" in
@@ -42,7 +65,10 @@ case "$host" in
     packager=(env -u CI cargo packager)
     ;;
   *-windows-msvc) formats=wix ;;
-  *-linux-gnu) formats=deb,appimage ;;
+  *-linux-gnu)
+    formats=deb,appimage
+    prepare_apprun "${host%%-*}"
+    ;;
   *)
     echo "No packages for $host." >&2
     exit 1
