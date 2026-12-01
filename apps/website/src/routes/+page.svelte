@@ -115,7 +115,7 @@
 		],
 		[
 			'Can AI read my workspace?',
-			'In a chat, the AI reads your tasks and projects and sends what it reads to the provider you chose. You approve each change first, unless you turn that off on the AI plugin’s page in Settings > Plugins. An Orb uses the tools its file lists without a prompt. AI tools you connect through MCP get no prompt when they read or edit your notes and tasks, so connect ones you trust.',
+			'In a chat, the AI reads your notes, tasks, and projects without asking and sends what it reads to the provider you chose. You approve each change first, unless you turn that off on the AI plugin’s page in Settings > Plugins. An Orb uses the tools its file lists without a prompt. AI tools you connect through MCP get no prompt when they read or edit your notes and tasks, so connect ones you trust.',
 		],
 		[
 			'Do I need an account?',
@@ -287,9 +287,9 @@ cargo run -p desktop`;
 			<p class="kicker">AI in your workspace</p>
 			<h2 id="ai-heading">The AI writes your tasks into your folder.</h2>
 			<p class="ai-lede">
-				Ask what’s due this week or what a project still needs, and the AI
-				answers from your tasks and projects. Tell it to add a task or push back
-				a due date, and it writes the file.
+				Ask what’s due this week or what you decided in Thursday’s review, and
+				the AI answers from your notes, tasks, and projects. Tell it to add a task
+				or push back a due date, and it writes the file.
 			</p>
 			<ul class="ai-points">
 				{#each aiPoints as point, index (point.title)}
@@ -303,8 +303,9 @@ cargo run -p desktop`;
 				{/each}
 			</ul>
 			<p class="ai-asks">
-				In a chat, you approve each change before the AI makes it. You can turn
-				that off on the AI plugin’s page in Settings &gt; Plugins.
+				In a chat, the AI reads your workspace without asking, and you approve
+				each change before the AI makes it. You can turn approvals off on the AI
+				plugin’s page in Settings &gt; Plugins.
 			</p>
 			<p class="mcp-note">
 				<Icon name="sparkle" size={16} />
