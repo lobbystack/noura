@@ -46,11 +46,12 @@ declares, which Noura's Cargo.lock pins:
 BSD 3-Clause License text
 -------------------------
 
-curve25519-dalek 5.0.0, ed25519-dalek 3.0.0 and subtle 2.6.1 carry these
+curve25519-dalek 5.1.0, ed25519-dalek 3.0.0 and subtle 2.6.1 carry these
 notices and this license:
 
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
 Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.

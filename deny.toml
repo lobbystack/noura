@@ -45,6 +45,17 @@ ignore = [
   # and xet-client, all of which require it.
   "RUSTSEC-2026-0543",
   "RUSTSEC-2026-0542", # humantime, through object_store
+  # curve25519-dalek's AVX-512 backend, which no Noura build compiles. The
+  # workspace's 5.x copy is on 5.1.0, which fixes it.
+  # - 4.1.3 comes through ed25519-dalek 2.2 and x25519-dalek 2.0, which age
+  #   0.11 needs, and no 4.x release has the fix. 4.1.x builds the backend
+  #   only on a nightly rustc, and rust-toolchain.toml pins stable.
+  # - The collaboration sandbox's guest and fuzz lockfiles keep 5.0.0: moving
+  #   the guest's crates changes the module sync-v2-collaboration.json pins by
+  #   hash. 5.0.0 builds the backend only under a cfg or target feature that
+  #   no build sets, and the guest targets wasm32, which has no AVX-512.
+  # Drop this once nothing pulls 4.x and the guest moves to 5.1.
+  "RUSTSEC-2026-0620",
 ]
 
 [bans]
