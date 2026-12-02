@@ -83,8 +83,8 @@ pub use agent::AgentWorkspace;
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::skills::SkillRow;
 pub use ai::{
-    AI_KEY_PROVIDERS, AiProviderChoice, AiProviderInput, AiProviderRow, AiQuestion, AiToolPrompt,
-    DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WebSearchRow,
+    AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderRow, AiQuestion, AiToolPrompt,
+    DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WebSearchRow, ai_provider_catalog,
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
     run::budgets::AiWaitingRun,
 };

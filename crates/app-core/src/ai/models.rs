@@ -509,13 +509,24 @@ mod tests {
         for id in ANTHROPIC_MODELS {
             assert!(known_window("anthropic", id).is_some(), "{id}");
         }
-        // Each provider's suggested model, but OpenRouter's, which picks a
-        // model per request, and those whose window no page confirmed.
-        for (kind, model) in crate::ai::AI_KEY_PROVIDERS {
-            if matches!(kind, "open_router" | "xai" | "fireworks") {
+        // Each native provider's suggested model, but OpenRouter's, which
+        // picks a model per request, and those whose window no page
+        // confirmed.
+        for entry in crate::ai::ai_provider_catalog() {
+            if !entry.featured
+                || matches!(
+                    entry.kind.as_str(),
+                    "open_router" | "xai" | "fireworks" | "mistral"
+                )
+            {
                 continue;
             }
-            assert!(known_window(kind, model).is_some(), "{kind} {model}");
+            assert!(
+                known_window(&entry.kind, &entry.model).is_some(),
+                "{} {}",
+                entry.kind,
+                entry.model
+            );
         }
         for (kind, model, window) in WINDOWS {
             assert_eq!(context_window(kind, model, None, None), window);

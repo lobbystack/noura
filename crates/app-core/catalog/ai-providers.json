@@ -1,0 +1,2693 @@
+[
+  {
+    "id": "302ai",
+    "name": "302.AI",
+    "kind": "openai",
+    "endpoint": "https://api.302.ai/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "fiftyx",
+    "name": "50X",
+    "kind": "openai",
+    "endpoint": "https://api.ai.50x.energy/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "abacus",
+    "name": "Abacus",
+    "kind": "openai",
+    "endpoint": "https://routellm.abacus.ai/v1/",
+    "model": "gemini-3.7-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "abliteratedllm",
+    "name": "AbliteratedLLM",
+    "kind": "openai",
+    "endpoint": "https://api.abliteratedllm.dev/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "abliteration-ai",
+    "name": "abliteration.ai",
+    "kind": "openai",
+    "endpoint": "https://api.abliteration.ai/v1/",
+    "model": "abliterated-model-large-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "above",
+    "name": "above.dev",
+    "kind": "openai",
+    "endpoint": "https://api.above.dev/v1/",
+    "model": "mimo-v2.6-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "adaption",
+    "name": "Adaption",
+    "kind": "openai",
+    "endpoint": "https://api.prod.adaptionlabs.ai/api/v1/",
+    "model": "glm-5.3-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "adzuki",
+    "name": "Adzuki AI",
+    "kind": "openai",
+    "endpoint": "https://adzukiai.com/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "agentrouter",
+    "name": "AgentRouter",
+    "kind": "openai",
+    "endpoint": "https://agentrouter.org/v1/",
+    "model": "glm-5.3",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "agnes",
+    "name": "Agnes AI",
+    "kind": "openai",
+    "endpoint": "https://apihub.agnes-ai.com/v1/",
+    "model": "agnes-3.0-flash",
+    "contextWindow": 512000,
+    "featured": false
+  },
+  {
+    "id": "aipg",
+    "name": "AI Power Grid",
+    "kind": "openai",
+    "endpoint": "https://api.aipowergrid.io/v1/",
+    "model": "qwen38-flash-next-nvfp4",
+    "contextWindow": 40000,
+    "featured": false
+  },
+  {
+    "id": "aistupidlevel",
+    "name": "AI Stupid Level",
+    "kind": "openai",
+    "endpoint": "https://aistupidlevel.info/v1/",
+    "model": "auto-fastest-quality",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "aiand",
+    "name": "ai&",
+    "kind": "openai",
+    "endpoint": "https://api.aiand.com/v1/",
+    "model": "amazon-fmr/ergo",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "ai-router",
+    "name": "AI-ROUTER",
+    "kind": "openai",
+    "endpoint": "https://api.ai-router.dev/v1/",
+    "model": "gpt-5.6-luna",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "aimlapi",
+    "name": "AI/ML API",
+    "kind": "openai",
+    "endpoint": "https://api.aimlapi.com/v1/",
+    "model": "openai/gpt-6.1-terra",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "aigrow",
+    "name": "AIGROW",
+    "kind": "openai",
+    "endpoint": "https://aigrow.gg/v1/",
+    "model": "claude-fable-5.2",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "aihubmix",
+    "name": "AIHubMix",
+    "kind": "openai",
+    "endpoint": "https://aihubmix.com/v1/",
+    "model": "gemini-4-neon",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "ainetcafe",
+    "name": "ainetcafe",
+    "kind": "openai",
+    "endpoint": "https://microquickjs.com/v1/",
+    "model": "Kimi-K3",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "aixy",
+    "name": "Aixy",
+    "kind": "openai",
+    "endpoint": "https://api.aixy-gateway.com/v1/",
+    "model": "gemini/gemini-4-argon",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "aki-io",
+    "name": "AKI.IO",
+    "kind": "openai",
+    "endpoint": "https://aki.io/openai/v1/",
+    "model": "deepseek-v4.1-flash-1017-tl5",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "alibaba",
+    "name": "Alibaba",
+    "kind": "openai",
+    "endpoint": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/",
+    "model": "qwen4-max",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "alibaba-cn",
+    "name": "Alibaba (China)",
+    "kind": "openai",
+    "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/",
+    "model": "qwen4-max",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "alibaba-coding-plan",
+    "name": "Alibaba Coding Plan",
+    "kind": "openai",
+    "endpoint": "https://coding-intl.dashscope.aliyuncs.com/v1/",
+    "model": "qwen3.7-plus",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "alibaba-coding-plan-cn",
+    "name": "Alibaba Coding Plan (China)",
+    "kind": "openai",
+    "endpoint": "https://coding.dashscope.aliyuncs.com/v1/",
+    "model": "qwen3.7-plus",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "alibaba-token-plan",
+    "name": "Alibaba Token Plan",
+    "kind": "openai",
+    "endpoint": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/",
+    "model": "qwen4-max",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "alibaba-token-plan-cn",
+    "name": "Alibaba Token Plan (China)",
+    "kind": "openai",
+    "endpoint": "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1/",
+    "model": "qwen4-max",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "ambient",
+    "name": "Ambient",
+    "kind": "openai",
+    "endpoint": "https://api.ambient.xyz/v1/",
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "amd",
+    "name": "AMD",
+    "kind": "openai",
+    "endpoint": "https://developer.amd.com.cn/radeon/api/v1/",
+    "model": "DeepSeek-V4.1-Flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "amd-tokenlab",
+    "name": "AMD Token Lab",
+    "kind": "openai",
+    "endpoint": "https://api.tokenlab.amd.com/v1/",
+    "model": "DeepSeek-V4.1-Flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "anonrouter",
+    "name": "AnonRouter",
+    "kind": "openai",
+    "endpoint": "https://api.anonrouter.ai/v1/",
+    "model": "google/gemma-3-12b-it",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "anthropic",
+    "name": "Anthropic",
+    "kind": "anthropic",
+    "endpoint": null,
+    "model": "claude-sonnet-5-5",
+    "contextWindow": 1000000,
+    "featured": true
+  },
+  {
+    "id": "anyapi",
+    "name": "AnyAPI",
+    "kind": "openai",
+    "endpoint": "https://api.anyapi.ai/v1/",
+    "model": "deepseek/deepseek-v4-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "apiko",
+    "name": "APIKO",
+    "kind": "openai",
+    "endpoint": "https://api.apiko.app/v1/",
+    "model": "claude-sonnet-5-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "arcee",
+    "name": "Arcee",
+    "kind": "openai",
+    "endpoint": "https://api.arcee.ai/api/v1/",
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "augure",
+    "name": "Augure",
+    "kind": "openai",
+    "endpoint": "https://api.augureai.ca/v1/",
+    "model": "open-qwen-3.8-flash-next",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "auriko",
+    "name": "Auriko",
+    "kind": "openai",
+    "endpoint": "https://api.auriko.ai/v1/",
+    "model": "deepseek-v4-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "autarcho",
+    "name": "Autarcho",
+    "kind": "openai",
+    "endpoint": "https://api.autarcho.com/v1/",
+    "model": "llama-32-3b-uncensored",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "bailing",
+    "name": "Bailing",
+    "kind": "openai",
+    "endpoint": "https://api.ant-ling.com/v1/",
+    "model": "Ling-3.2-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "baseten",
+    "name": "Baseten",
+    "kind": "openai",
+    "endpoint": "https://inference.baseten.co/v1/",
+    "model": "zai-org/GLM-5.4",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "bee",
+    "name": "Bee by HEOSSI",
+    "kind": "openai",
+    "endpoint": "https://api.bee.heossi.com/bee/",
+    "model": "bee-brood",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "berget",
+    "name": "Berget.AI",
+    "kind": "openai",
+    "endpoint": "https://api.berget.ai/v1/",
+    "model": "moonshotai/Kimi-K3.1-Pro",
+    "contextWindow": 327680,
+    "featured": false
+  },
+  {
+    "id": "blueclaw",
+    "name": "Blue Claw",
+    "kind": "openai",
+    "endpoint": "https://openai.blueclaw.network/v1/",
+    "model": "Qwen3.8-27B",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "bothub",
+    "name": "Bothub",
+    "kind": "openai",
+    "endpoint": "https://openai.bothub.ru/v1/",
+    "model": "muse-spark-1.3-contributor",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "boundless",
+    "name": "Boundless",
+    "kind": "openai",
+    "endpoint": "https://api.inference.boundless.network/v1/",
+    "model": "claude-opus-5.5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "bumo",
+    "name": "Bumo Router",
+    "kind": "openai",
+    "endpoint": "https://router.bumo.ai/v1/",
+    "model": "claude-haiku-5-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "byteplus",
+    "name": "BytePlus ModelArk",
+    "kind": "openai",
+    "endpoint": "https://ark.ap-southeast.bytepluses.com/api/v3/",
+    "model": "deepseek-v4-1-flash-261017",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "cedarllm",
+    "name": "CedarLLM",
+    "kind": "openai",
+    "endpoint": "https://api.cedarllm.com/v1/",
+    "model": "qwen3.8-27b",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "cerebras",
+    "name": "Cerebras",
+    "kind": "openai",
+    "endpoint": "https://api.cerebras.ai/v1/",
+    "model": "qwen-3.8-27b",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "hyper",
+    "name": "Charm Hyper",
+    "kind": "openai",
+    "endpoint": "https://hyper.charm.land/v1/",
+    "model": "qwen4-max",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "cheapaimodel",
+    "name": "cheapaimodel",
+    "kind": "openai",
+    "endpoint": "https://api.cheapaimodel.ai/v1/",
+    "model": "grok-4.7",
+    "contextWindow": 500000,
+    "featured": false
+  },
+  {
+    "id": "cheapest-token",
+    "name": "CheapestToken",
+    "kind": "openai",
+    "endpoint": "https://api.cheapest-token.com/v1/",
+    "model": "gpt-6.1-terra",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "cheapllm",
+    "name": "cheapllm.shop",
+    "kind": "openai",
+    "endpoint": "https://cheapllm.shop/v1/",
+    "model": "deepseek-v4.1-flash-1017",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "chutes",
+    "name": "Chutes",
+    "kind": "openai",
+    "endpoint": "https://llm.chutes.ai/v1/",
+    "model": "Amazon-FMR/Ergo-TEE",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "claudinio",
+    "name": "Claudinio",
+    "kind": "openai",
+    "endpoint": "https://api.claudin.io/v1/",
+    "model": "deepseek-v4.1-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "cline-pass",
+    "name": "ClinePass",
+    "kind": "openai",
+    "endpoint": "https://api.cline.bot/api/v1/",
+    "model": "cline-pass/kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "cloudcode",
+    "name": "CloudCode.ONE",
+    "kind": "openai",
+    "endpoint": "https://api.cloudcode.one/v1/",
+    "model": "mistral-large-4",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "cloudferro-sherlock",
+    "name": "CloudFerro Sherlock",
+    "kind": "openai",
+    "endpoint": "https://api-sherlock.cloudferro.com/openai/v1/",
+    "model": "zai-org/GLM-5.3",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "cohere",
+    "name": "Cohere",
+    "kind": "cohere",
+    "endpoint": null,
+    "model": "command-a-03-2025",
+    "contextWindow": 256000,
+    "featured": true
+  },
+  {
+    "id": "commandcode",
+    "name": "CommandCode",
+    "kind": "openai",
+    "endpoint": "https://api.commandcode.ai/provider/v1/",
+    "model": "gpt-6.1-terra",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "concentrate",
+    "name": "Concentrate",
+    "kind": "openai_resp",
+    "endpoint": "https://api.concentrate.ai/v1/",
+    "model": "glm-5.4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "confidential-ai",
+    "name": "Confidential AI",
+    "kind": "openai",
+    "endpoint": "https://api.confidential.ai/v1/",
+    "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "coralbricks",
+    "name": "CoralBricks",
+    "kind": "openai",
+    "endpoint": "https://inference.coralbricks.ai/v1/",
+    "model": "deepseek-v4.1-flash-fast",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "wandb",
+    "name": "CoreWeave",
+    "kind": "openai",
+    "endpoint": "https://api.inference.wandb.ai/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "cortecs",
+    "name": "Cortecs",
+    "kind": "openai",
+    "endpoint": "https://api.cortecs.ai/v1/",
+    "model": "gemini-4-neon",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "crossmodel",
+    "name": "CrossModel",
+    "kind": "openai",
+    "endpoint": "https://api.crossmodel.ai/v1/",
+    "model": "gemini/gemini-4-neon",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "crusoe",
+    "name": "Crusoe",
+    "kind": "openai",
+    "endpoint": "https://api.inference.crusoecloud.com/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "drun",
+    "name": "D.Run (China)",
+    "kind": "openai",
+    "endpoint": "https://chat.d.run/v1/",
+    "model": "public/minimax-m25",
+    "contextWindow": 204800,
+    "featured": false
+  },
+  {
+    "id": "daoxe",
+    "name": "DaoXE",
+    "kind": "openai",
+    "endpoint": "https://daoxe.com/v1/",
+    "model": "grok-4.5",
+    "contextWindow": 500000,
+    "featured": false
+  },
+  {
+    "id": "deepinfra",
+    "name": "Deep Infra",
+    "kind": "openai",
+    "endpoint": "https://api.deepinfra.com/v1/openai/",
+    "model": "thinkingmachines/Inkling-2-Mini",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "kind": "deepseek",
+    "endpoint": null,
+    "model": "deepseek-flash",
+    "contextWindow": 1048576,
+    "featured": true
+  },
+  {
+    "id": "llmgateway",
+    "name": "DevPass (LLM Gateway)",
+    "kind": "openai",
+    "endpoint": "https://api.llmgateway.io/v1/",
+    "model": "ergo-1.0",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "digitalocean",
+    "name": "DigitalOcean",
+    "kind": "openai",
+    "endpoint": "https://inference.do-ai.run/v1/",
+    "model": "openai-gpt-6.2-astra",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "dinference",
+    "name": "DInference",
+    "kind": "openai",
+    "endpoint": "https://api.dinference.com/v1/",
+    "model": "glm-5",
+    "contextWindow": 200000,
+    "featured": false
+  },
+  {
+    "id": "dothoosh",
+    "name": "DotHoosh",
+    "kind": "openai",
+    "endpoint": "https://gateway.dothoosh.com/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "doubleword",
+    "name": "Doubleword",
+    "kind": "openai",
+    "endpoint": "https://api.doubleword.ai/v1/",
+    "model": "moonshotai/Kimi-K3.1-Pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "ebcloud",
+    "name": "EBCloud",
+    "kind": "openai",
+    "endpoint": "https://maas-api.ebcloud.com/v1/",
+    "model": "DeepSeek-V4-Flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "echo",
+    "name": "Echo",
+    "kind": "openai",
+    "endpoint": "https://echo.tracerml.ai/v1/",
+    "model": "echo",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "edenai",
+    "name": "Eden AI",
+    "kind": "openai",
+    "endpoint": "https://api.edenai.run/v3/",
+    "model": "gpt-6-astra-healthcare",
+    "contextWindow": 922000,
+    "featured": false
+  },
+  {
+    "id": "empiriolabs",
+    "name": "EmpirioLabs AI",
+    "kind": "openai",
+    "endpoint": "https://api.empiriolabs.ai/v1/",
+    "model": "step-5",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "engy",
+    "name": "engy",
+    "kind": "openai",
+    "endpoint": "https://api.engy.ai/v1/",
+    "model": "ergo-1.0",
+    "contextWindow": 1178624,
+    "featured": false
+  },
+  {
+    "id": "entrim",
+    "name": "Entrim",
+    "kind": "openai",
+    "endpoint": "https://api.entrim.ai/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "evroc",
+    "name": "evroc",
+    "kind": "openai",
+    "endpoint": "https://models.think.evroc.com/v1/",
+    "model": "Qwen/Qwen3.8-27B",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "ezkielyna",
+    "name": "Ezkielyna",
+    "kind": "openai",
+    "endpoint": "https://api.ezkielyna.store/v1/",
+    "model": "step-5-preview",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "fastrouter",
+    "name": "FastRouter",
+    "kind": "openai",
+    "endpoint": "https://go.fastrouter.ai/api/v1/",
+    "model": "anthropic/claude-sonnet-5.5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "fireworks-ai",
+    "name": "Fireworks AI",
+    "kind": "fireworks",
+    "endpoint": null,
+    "model": "accounts/fireworks/models/deepseek-v4p1-flash",
+    "contextWindow": 1048576,
+    "featured": true
+  },
+  {
+    "id": "fortytwo",
+    "name": "Fortytwo",
+    "kind": "openai",
+    "endpoint": "https://api.fortytwo.network/v1/",
+    "model": "nvidia/nemotron-3.5-super-vl",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "freemodel",
+    "name": "FreeModel",
+    "kind": "anthropic",
+    "endpoint": "https://cc.freemodel.dev/v1/",
+    "model": "claude-opus-4-8",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "frequency",
+    "name": "Frequency",
+    "kind": "openai",
+    "endpoint": "https://llm.scalefrequency.com/v2/",
+    "model": "google/gemma-4-26b-a4b-it",
+    "contextWindow": 32768,
+    "featured": false
+  },
+  {
+    "id": "friendli",
+    "name": "Friendli",
+    "kind": "openai",
+    "endpoint": "https://api.friendli.ai/serverless/v1/",
+    "model": "zai-org/GLM-5.4",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "frogbot",
+    "name": "FrogBot",
+    "kind": "openai",
+    "endpoint": "https://app.frogbot.ai/api/v1/",
+    "model": "deepseek-v4-1-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "gisoo",
+    "name": "Gisoo",
+    "kind": "openai",
+    "endpoint": "https://gisoo.pro/api/v1/",
+    "model": "gemini-4-argon",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "gmicloud",
+    "name": "GMI Cloud",
+    "kind": "openai",
+    "endpoint": "https://api.gmi-serving.com/v1/",
+    "model": "Qwen/Qwen3.8-Flash",
+    "contextWindow": 1048575,
+    "featured": false
+  },
+  {
+    "id": "google",
+    "name": "Google Gemini",
+    "kind": "gemini",
+    "endpoint": null,
+    "model": "gemini-4-hydrogen",
+    "contextWindow": 1048576,
+    "featured": true
+  },
+  {
+    "id": "graphn",
+    "name": "GraphN",
+    "kind": "openai",
+    "endpoint": "https://model.graphn.ai/v1/",
+    "model": "deepseek-v4.1-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "greenpt",
+    "name": "GreenPT",
+    "kind": "openai",
+    "endpoint": "https://api.greenpt.ai/v1/",
+    "model": "deepseek-v4.1-flash-1017",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "groq",
+    "name": "Groq",
+    "kind": "groq",
+    "endpoint": null,
+    "model": "openai/gpt-oss-120b",
+    "contextWindow": 131072,
+    "featured": true
+  },
+  {
+    "id": "helicone",
+    "name": "Helicone",
+    "kind": "openai",
+    "endpoint": "https://ai-gateway.helicone.ai/v1/",
+    "model": "deepseek-v3.2",
+    "contextWindow": 163840,
+    "featured": false
+  },
+  {
+    "id": "hetzner",
+    "name": "Hetzner",
+    "kind": "openai",
+    "endpoint": "https://inference.hetzner.com/v1/",
+    "model": "Aleph-Alpha/Kolibri-1",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "hopper",
+    "name": "Hopper",
+    "kind": "openai",
+    "endpoint": "https://api.withhopper.com/v1/",
+    "model": "deepseek-v4.1-flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "hostinger-router",
+    "name": "Hostinger Router",
+    "kind": "openai",
+    "endpoint": "https://router.hostinger.com/v1/",
+    "model": "deepseek-v4.1-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "hpc-ai",
+    "name": "HPC-AI",
+    "kind": "openai",
+    "endpoint": "https://api.hpc-ai.com/inference/v1/",
+    "model": "zai-org/glm-5.2",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "huawei-maas",
+    "name": "Huawei Cloud MAAS",
+    "kind": "openai",
+    "endpoint": "https://api.modelarts-maas.com/openai/v1/",
+    "model": "deepseek-v4.1-flash-1017",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "hubris",
+    "name": "Hubris",
+    "kind": "openai",
+    "endpoint": "https://api.hubris.pw/v1/",
+    "model": "anthropic/claude-fable-5.2",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "huggingface",
+    "name": "Hugging Face",
+    "kind": "openai",
+    "endpoint": "https://router.huggingface.co/v1/",
+    "model": "Amazon-FMR/Ergo",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "humain",
+    "name": "HUMAIN",
+    "kind": "openai",
+    "endpoint": "https://api.node.humainaic.com/v1/",
+    "model": "humain-m3-preview",
+    "contextWindow": 204800,
+    "featured": false
+  },
+  {
+    "id": "impossibl",
+    "name": "Impossibl",
+    "kind": "openai",
+    "endpoint": "https://api.impossibl.com/v1/",
+    "model": "google/gemini-3.5-flash-lite",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "inception",
+    "name": "Inception",
+    "kind": "openai",
+    "endpoint": "https://api.inceptionlabs.ai/v1/",
+    "model": "mercury-3",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "inceptron",
+    "name": "Inceptron",
+    "kind": "openai",
+    "endpoint": "https://api.inceptron.io/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "inco",
+    "name": "Inco",
+    "kind": "openai",
+    "endpoint": "https://api.inco.ai/v1/",
+    "model": "deepseek-v4.1-flash:fast",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "infer",
+    "name": "Infer by Flow7",
+    "kind": "openai_resp",
+    "endpoint": "https://infer.flow7.org/v1/",
+    "model": "infer/gpt-6.1-sol:low-cost",
+    "contextWindow": 271999,
+    "featured": false
+  },
+  {
+    "id": "inferall",
+    "name": "InferAll",
+    "kind": "openai",
+    "endpoint": "https://api.inferall.ai/v1/",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "inference",
+    "name": "Inference",
+    "kind": "openai",
+    "endpoint": "https://api.inference.net/v1/",
+    "model": "google/gemma-3",
+    "contextWindow": 125000,
+    "featured": false
+  },
+  {
+    "id": "inferenceapis",
+    "name": "Inference APIs",
+    "kind": "openai",
+    "endpoint": "https://api.inferenceapis.com/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "inference-coop",
+    "name": "Inference Cooperative",
+    "kind": "openai",
+    "endpoint": "https://gateway.inference.coop/v1/",
+    "model": "greenpt/deepseek-v4.1-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "inferris",
+    "name": "Inferris",
+    "kind": "openai",
+    "endpoint": "https://api.inferris.ai/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "infersia",
+    "name": "Infersia",
+    "kind": "openai",
+    "endpoint": "https://api.infersia.com/v1/",
+    "model": "minimax/minimax-m3.1-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "inferx",
+    "name": "InferX",
+    "kind": "openai",
+    "endpoint": "https://model.inferx.net/endpoints/v1/",
+    "model": "Agents-A1",
+    "contextWindow": 262000,
+    "featured": false
+  },
+  {
+    "id": "io-net",
+    "name": "IO.NET",
+    "kind": "openai",
+    "endpoint": "https://api.intelligence.io.solutions/api/v1/",
+    "model": "moonshotai/Kimi-K2-Thinking",
+    "contextWindow": 32768,
+    "featured": false
+  },
+  {
+    "id": "isoquant",
+    "name": "Isoquant",
+    "kind": "openai",
+    "endpoint": "https://api.isoquant.ai/v1/",
+    "model": "deepseek-v4.1-flash-1017-fast",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "iteracompute",
+    "name": "IteraCompute",
+    "kind": "openai",
+    "endpoint": "https://api.iteracompute.com/v1/",
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "jalapeno",
+    "name": "Jalapeno Cloud",
+    "kind": "openai",
+    "endpoint": "https://api.jalapeno-cloud.ai/v1/",
+    "model": "Kimi-K3",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "jiekou",
+    "name": "Jiekou.AI",
+    "kind": "openai",
+    "endpoint": "https://api.jiekou.ai/openai/",
+    "model": "claude-opus-4-6",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "joingonka",
+    "name": "JoinGonka",
+    "kind": "openai",
+    "endpoint": "https://gate.joingonka.ai/v1/",
+    "model": "zai-org/GLM-5.3-Flash",
+    "contextWindow": 390000,
+    "featured": false
+  },
+  {
+    "id": "jzstoken",
+    "name": "JZSTOKEN",
+    "kind": "openai",
+    "endpoint": "https://jzstoken.com/api/v1/",
+    "model": "gpt-6.1-terra",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "keln",
+    "name": "Keln",
+    "kind": "openai",
+    "endpoint": "https://api.keln.ai/v1/",
+    "model": "moonshotai/kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "kenari",
+    "name": "Kenari",
+    "kind": "openai",
+    "endpoint": "https://kenari.id/v1/",
+    "model": "glm-5-4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "kilo",
+    "name": "Kilo Gateway",
+    "kind": "openai",
+    "endpoint": "https://api.kilo.ai/api/gateway/",
+    "model": "subquadratic/subq-savant-1.4",
+    "contextWindow": 4194304,
+    "featured": false
+  },
+  {
+    "id": "kimchi",
+    "name": "Kimchi Inference",
+    "kind": "openai",
+    "endpoint": "https://llm.kimchi.dev/openai/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "kimi-code-plan-global",
+    "name": "Kimi For Coding (kimi.ai)",
+    "kind": "openai",
+    "endpoint": "https://api.kimi.ai/coding/v1/",
+    "model": "k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "kimi-code-plan-cn",
+    "name": "Kimi For Coding (kimi.com)",
+    "kind": "openai",
+    "endpoint": "https://api.kimi.com/coding/v1/",
+    "model": "k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "kitani",
+    "name": "Kitani",
+    "kind": "openai",
+    "endpoint": "https://api.kitani.ai/v1/",
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "klavo",
+    "name": "Klavo AI",
+    "kind": "openai",
+    "endpoint": "https://api.klavo.ru/v1/",
+    "model": "minimax/minimax-m3.1-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "klokintegration",
+    "name": "klokintegration.se",
+    "kind": "openai",
+    "endpoint": "https://api-gw.klok.ipaas.se/proxy/kloker-key/v1/",
+    "model": "Kloker",
+    "contextWindow": 200000,
+    "featured": false
+  },
+  {
+    "id": "korouter",
+    "name": "KoRouter",
+    "kind": "openai",
+    "endpoint": "https://korouter.ai/v1/",
+    "model": "gpt-6.1-sol",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "kosmik",
+    "name": "Kosmik Compute",
+    "kind": "openai",
+    "endpoint": "https://api.koscompute.com/v1/",
+    "model": "qwen/qwen3.8-27b",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "kuae-cloud-coding-plan",
+    "name": "KUAE Cloud Coding Plan",
+    "kind": "openai",
+    "endpoint": "https://coding-plan-endpoint.kuaecloud.net/v1/",
+    "model": "GLM-4.7",
+    "contextWindow": 202752,
+    "featured": false
+  },
+  {
+    "id": "kunavo",
+    "name": "Kunavo",
+    "kind": "openai",
+    "endpoint": "https://api.kunavo.com/v1/",
+    "model": "claude-fable-5-2",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "liquid",
+    "name": "Liquid Inference",
+    "kind": "openai",
+    "endpoint": "https://router.inference.ai.exchange/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "lithosai",
+    "name": "LithosAI",
+    "kind": "openai",
+    "endpoint": "https://api.lithosai.cloud/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "llmtr",
+    "name": "LLMTR",
+    "kind": "openai",
+    "endpoint": "https://llmtr.com/v1/",
+    "model": "muse-glimmer-30b-tr",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "logits",
+    "name": "Logits",
+    "kind": "openai",
+    "endpoint": "https://api.logits.com/v1/",
+    "model": "moonshotai/kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "longcat",
+    "name": "LongCat",
+    "kind": "openai",
+    "endpoint": "https://api.longcat.chat/openai/",
+    "model": "LongCat-2.5",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "lowrouter",
+    "name": "LowRouter",
+    "kind": "openai",
+    "endpoint": "https://api.lowrouter.ai/v1/",
+    "model": "auto/openai/gpt-6.1-terra",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "lucidquery",
+    "name": "LucidQuery",
+    "kind": "openai",
+    "endpoint": "https://api.lucidquery.com/v1/",
+    "model": "lucidquery-agi-01-frontier",
+    "contextWindow": 300000,
+    "featured": false
+  },
+  {
+    "id": "lyceum",
+    "name": "Lyceum",
+    "kind": "openai",
+    "endpoint": "https://api.lyceum.technology/openai/v1/",
+    "model": "moonshotai/kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "mallard",
+    "name": "Mallard AI",
+    "kind": "openai",
+    "endpoint": "https://api.mallardai.co.uk/v1/",
+    "model": "qwen/qwen3.6-35b-a3b",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "meganova",
+    "name": "Meganova",
+    "kind": "openai",
+    "endpoint": "https://api.meganova.ai/v1/",
+    "model": "Qwen/Qwen3.5-Plus",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "melious",
+    "name": "Melious",
+    "kind": "openai",
+    "endpoint": "https://api.melious.ai/v1/",
+    "model": "deepseek-v4.1-flash-1017",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "meragpt",
+    "name": "meraGPT",
+    "kind": "openai",
+    "endpoint": "https://meragpt.com/v1/",
+    "model": "restyler-1",
+    "contextWindow": 4096,
+    "featured": false
+  },
+  {
+    "id": "meta",
+    "name": "Meta",
+    "kind": "openai_resp",
+    "endpoint": "https://api.meta.ai/v1/",
+    "model": "muse-ember-1.0",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "minimax-cn",
+    "name": "MiniMax (minimax.cn)",
+    "kind": "anthropic",
+    "endpoint": "https://api.minimax.cn/anthropic/v1/",
+    "model": "MiniMax-M3.1-Flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "minimax",
+    "name": "MiniMax (minimax.io)",
+    "kind": "anthropic",
+    "endpoint": "https://api.minimax.io/anthropic/v1/",
+    "model": "MiniMax-M3.1-Flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "mistral",
+    "name": "Mistral",
+    "kind": "mistral",
+    "endpoint": null,
+    "model": "mistral-small-latest",
+    "contextWindow": 262144,
+    "featured": true
+  },
+  {
+    "id": "mixlayer",
+    "name": "Mixlayer",
+    "kind": "openai",
+    "endpoint": "https://models.mixlayer.ai/v1/",
+    "model": "qwen/qwen3.5-122b-a10b",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "moark",
+    "name": "Moark",
+    "kind": "openai",
+    "endpoint": "https://moark.com/v1/",
+    "model": "GLM-5.3",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "modal",
+    "name": "Modal",
+    "kind": "openai",
+    "endpoint": "https://inference.us-west.modal.direct/v1/",
+    "model": "moonshotai/Kimi-K3.1-Pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "model-oracle-ai",
+    "name": "Model Oracle AI",
+    "kind": "openai",
+    "endpoint": "https://api.modeloracle.com/api/v1/",
+    "model": "claude-sonnet-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "modelis",
+    "name": "Modelis",
+    "kind": "openai",
+    "endpoint": "https://modelishub.com/v1/",
+    "model": "claude-fable-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "modelscope",
+    "name": "ModelScope",
+    "kind": "openai",
+    "endpoint": "https://api-inference.modelscope.cn/v1/",
+    "model": "ZhipuAI/GLM-4.6",
+    "contextWindow": 202752,
+    "featured": false
+  },
+  {
+    "id": "modular",
+    "name": "Modular",
+    "kind": "openai",
+    "endpoint": "https://api.modular.com/v1/",
+    "model": "MiniMaxAI/MiniMax-M3.1-Flash",
+    "contextWindow": 1048553,
+    "featured": false
+  },
+  {
+    "id": "moneo",
+    "name": "Moneo",
+    "kind": "openai",
+    "endpoint": "https://api.moneo.one/v1/",
+    "model": "z-ai-glm-5-3-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "moonshotai",
+    "name": "Moonshot AI",
+    "kind": "openai",
+    "endpoint": "https://api.moonshot.ai/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "moonshotai-cn",
+    "name": "Moonshot AI (China)",
+    "kind": "openai",
+    "endpoint": "https://api.moonshot.cn/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "morph",
+    "name": "Morph",
+    "kind": "openai",
+    "endpoint": "https://api.morphllm.com/v1/",
+    "model": "morph-ergo",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "munito",
+    "name": "Munito AI",
+    "kind": "openai",
+    "endpoint": "https://api.munito.ai/inference/v1/",
+    "model": "deepseek-ai/deepseek-v4.1-flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "munito-eu",
+    "name": "Munito AI (EU)",
+    "kind": "openai",
+    "endpoint": "https://api.eu.munito.ai/inference/v1/",
+    "model": "aleph-alpha/kolibri-1",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "nan",
+    "name": "NaN",
+    "kind": "openai",
+    "endpoint": "https://api.nan.builders/v1/",
+    "model": "hy4",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "nano-gpt",
+    "name": "NanoGPT",
+    "kind": "openai",
+    "endpoint": "https://nano-gpt.com/api/v1/",
+    "model": "TEE/gemma4-31b-heretic",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "nearai",
+    "name": "NEAR AI Cloud",
+    "kind": "openai",
+    "endpoint": "https://cloud-api.near.ai/v1/",
+    "model": "openai/gpt-6.2-astra",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "nebius",
+    "name": "Nebius Token Factory",
+    "kind": "openai",
+    "endpoint": "https://api.tokenfactory.nebius.com/v1/",
+    "model": "zai-org/GLM-5.4",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "neosmith",
+    "name": "NeoSmith",
+    "kind": "openai_resp",
+    "endpoint": "https://router.neosmith.ai/v1/",
+    "model": "neosmith.intelligent-maestro",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "neuralwatt",
+    "name": "Neuralwatt",
+    "kind": "openai",
+    "endpoint": "https://api.neuralwatt.com/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048560,
+    "featured": false
+  },
+  {
+    "id": "nodecode",
+    "name": "Nodecode",
+    "kind": "openai",
+    "endpoint": "https://api.nodecode.ai/v1/",
+    "model": "nodecode-cyber-v1",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "nokeep",
+    "name": "nokeep",
+    "kind": "openai",
+    "endpoint": "https://nokeep.ai/v1/",
+    "model": "deepseek-v4.1-flash-1017-uncensored",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "nova",
+    "name": "Nova",
+    "kind": "openai",
+    "endpoint": "https://api.nova.amazon.com/v1/",
+    "model": "nova-2-pro-v1",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "novita-ai",
+    "name": "Novita AI",
+    "kind": "openai",
+    "endpoint": "https://api.novita.ai/openai/",
+    "model": "openai/gpt-6.2-astra",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "nvidia",
+    "name": "Nvidia",
+    "kind": "openai",
+    "endpoint": "https://integrate.api.nvidia.com/v1/",
+    "model": "moonshotai/kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "oathbreaker",
+    "name": "Oathbreaker AI",
+    "kind": "openai",
+    "endpoint": "https://oathbreaker.ai/v1/",
+    "model": "oathbreaker-kimi-k3.1-pro",
+    "contextWindow": 32768,
+    "featured": false
+  },
+  {
+    "id": "obscurify",
+    "name": "Obscurify.ai",
+    "kind": "openai",
+    "endpoint": "https://obscurify.ai/v1/",
+    "model": "minimax/minimax-m3.1-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "oci",
+    "name": "OCI Generative AI",
+    "kind": "openai",
+    "endpoint": "https://inference.generativeai.us-chicago-1.oci.oraclecloud.com/openai/v1/",
+    "model": "xai.grok-4.7",
+    "contextWindow": 500000,
+    "featured": false
+  },
+  {
+    "id": "ofox",
+    "name": "Ofox",
+    "kind": "openai",
+    "endpoint": "https://api.ofox.ai/v1/",
+    "model": "openai/gpt-6.2-astra",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "ollama-cloud",
+    "name": "Ollama Cloud",
+    "kind": "openai",
+    "endpoint": "https://ollama.com/v1/",
+    "model": "inkling-2-small",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "kind": "openai",
+    "endpoint": null,
+    "model": "gpt-6-luna",
+    "contextWindow": 1050000,
+    "featured": true
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "kind": "openai",
+    "endpoint": "https://opencode.ai/inference/openai/v1/",
+    "model": "seaglass-alpha-free",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "opencode-go",
+    "name": "OpenCode Go",
+    "kind": "openai",
+    "endpoint": "https://opencode.ai/inference/go/openai/v1/",
+    "model": "beam-contributor",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "openreason",
+    "name": "OpenReason",
+    "kind": "openai",
+    "endpoint": "https://api.openreason.app/v1/",
+    "model": "deepseek-ai/deepseek-v4-flash-0731",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "kind": "open_router",
+    "endpoint": null,
+    "model": "openrouter/auto",
+    "contextWindow": 2000000,
+    "featured": true
+  },
+  {
+    "id": "opper",
+    "name": "Opper",
+    "kind": "openai",
+    "endpoint": "https://api.opper.ai/v3/compat/",
+    "model": "gpt-6-luna",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "orcarouter",
+    "name": "OrcaRouter",
+    "kind": "openai",
+    "endpoint": "https://api.orcarouter.ai/v1/",
+    "model": "amazon/ergo-1.0",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "outerlabs",
+    "name": "Outer Labs",
+    "kind": "openai",
+    "endpoint": "https://api.outerlabs.ai/v1/",
+    "model": "claude-fable-5-2",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "ovhcloud",
+    "name": "OVHcloud AI Endpoints",
+    "kind": "openai",
+    "endpoint": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/",
+    "model": "qwen3-vl-30b-a3b",
+    "contextWindow": 32768,
+    "featured": false
+  },
+  {
+    "id": "paraloncloud",
+    "name": "ParalonCloud",
+    "kind": "openai",
+    "endpoint": "https://paraloncloud.com/v1/",
+    "model": "qwen3.8-27b",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "unbiased",
+    "name": "Pareto by Unbiased",
+    "kind": "openai",
+    "endpoint": "https://api.unbiased.ai/v1/",
+    "model": "pareto",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "pareto",
+    "name": "Pareto Inference",
+    "kind": "openai",
+    "endpoint": "https://api.paretoinference.com/v1/",
+    "model": "deepseek/deepseek-v4.1-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "pendra",
+    "name": "Pendra",
+    "kind": "openai",
+    "endpoint": "https://api.pendra.ai/api/v1/",
+    "model": "deepseek-v4-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "perplexity-agent",
+    "name": "Perplexity Agent",
+    "kind": "openai_resp",
+    "endpoint": "https://api.perplexity.ai/v1/",
+    "model": "google/gemini-4-neon",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "phala",
+    "name": "Phala",
+    "kind": "openai",
+    "endpoint": "https://inference.phala.com/v1/",
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "phase",
+    "name": "Phase Router",
+    "kind": "openai",
+    "endpoint": "https://router.phase.xyz/v1/",
+    "model": "gpt-oss-120b",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "pioneer",
+    "name": "Pioneer",
+    "kind": "openai",
+    "endpoint": "https://api.fastino.ai/v1/",
+    "model": "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "poe",
+    "name": "Poe",
+    "kind": "openai",
+    "endpoint": "https://api.poe.com/v1/",
+    "model": "google/gemini-3.8-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "poolside",
+    "name": "Poolside",
+    "kind": "openai",
+    "endpoint": "https://inference.poolside.ai/v1/",
+    "model": "poolside/laguna-s-2.1",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "powerspring",
+    "name": "Powerspring",
+    "kind": "openai",
+    "endpoint": "https://api.powerspring.eu/v1/",
+    "model": "deepseek-v4.1-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "primalabs",
+    "name": "PrimaLabs",
+    "kind": "openai",
+    "endpoint": "https://api.primalabs.ai/v1/",
+    "model": "primalabs-ai/Kimi-K3.1-Pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "prime",
+    "name": "Prime Inference",
+    "kind": "openai",
+    "endpoint": "https://api.pinference.ai/api/v1/",
+    "model": "z-ai/glm-5.4",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "proxystacks",
+    "name": "ProxyStacks Relay",
+    "kind": "openai",
+    "endpoint": "https://proxystacks.com/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "qihang-ai",
+    "name": "QiHang",
+    "kind": "openai",
+    "endpoint": "https://api.qhaigc.net/v1/",
+    "model": "gemini-3-flash-preview",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "qiniu-ai",
+    "name": "Qiniu",
+    "kind": "openai",
+    "endpoint": "https://api.qnaigc.com/v1/",
+    "model": "qwen3.5-397b-a17b",
+    "contextWindow": 256000,
+    "featured": false
+  },
+  {
+    "id": "rayline",
+    "name": "Rayline",
+    "kind": "anthropic",
+    "endpoint": "https://api.rayline.ai/v1/",
+    "model": "arc-sage-1.0",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "reflection",
+    "name": "Reflection",
+    "kind": "openai",
+    "endpoint": "https://api.reflection.ai/openai/v1/",
+    "model": "Beam-1.0-501B-A23B",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "refuseless",
+    "name": "Refuseless",
+    "kind": "openai",
+    "endpoint": "https://api.refuseless.com/v1/",
+    "model": "minimax-m3.1-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "regolo-ai",
+    "name": "Regolo AI",
+    "kind": "openai",
+    "endpoint": "https://api.regolo.ai/v1/",
+    "model": "qwen3.8-27b",
+    "contextWindow": 120000,
+    "featured": false
+  },
+  {
+    "id": "requesty",
+    "name": "Requesty",
+    "kind": "openai",
+    "endpoint": "https://router.requesty.ai/v1/",
+    "model": "gemini-4-neon",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "routing-run",
+    "name": "routing.run",
+    "kind": "openai",
+    "endpoint": "https://api.routing.run/v1/",
+    "model": "kimi-k2.7-code",
+    "contextWindow": 200000,
+    "featured": false
+  },
+  {
+    "id": "ruapi",
+    "name": "RuAPI",
+    "kind": "openai",
+    "endpoint": "https://www.ruapi.ai/v1/",
+    "model": "deepseek-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "runcrate",
+    "name": "Runcrate",
+    "kind": "openai",
+    "endpoint": "https://api.runcrate.ai/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "runinfra",
+    "name": "RunInfra",
+    "kind": "openai",
+    "endpoint": "https://api.runinfra.ai/v1/",
+    "model": "stepfun-ai/Step-5-Preview",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "sagg",
+    "name": "SAGG",
+    "kind": "openai",
+    "endpoint": "https://api.privatedeskai.com/v1/",
+    "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+    "contextWindow": 400000,
+    "featured": false
+  },
+  {
+    "id": "sakana",
+    "name": "Sakana AI",
+    "kind": "openai",
+    "endpoint": "https://api.sakana.ai/v1/",
+    "model": "sakana-namazu",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "sambanova",
+    "name": "SambaNova",
+    "kind": "openai",
+    "endpoint": "https://api.sambanova.ai/v1/",
+    "model": "MiniMax-M3.1-Flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "sandbase",
+    "name": "SandBase",
+    "kind": "openai",
+    "endpoint": "https://api.sandbase.ai/v1/",
+    "model": "z-ai/glm-5.3-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "sarvam",
+    "name": "Sarvam AI",
+    "kind": "openai",
+    "endpoint": "https://api.sarvam.ai/v2/",
+    "model": "deepseekv4.1-flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "scaleway",
+    "name": "Scaleway",
+    "kind": "openai",
+    "endpoint": "https://api.scaleway.ai/v1/",
+    "model": "deepseek-v4.1-flash-1017",
+    "contextWindow": 256000,
+    "featured": false
+  },
+  {
+    "id": "scnet-token-plan",
+    "name": "SCNet Token Plan",
+    "kind": "openai",
+    "endpoint": "https://api.scnet.cn/api/llm/v1/",
+    "model": "DeepSeek-V4.1-Flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "scx-ai",
+    "name": "SCX.ai",
+    "kind": "openai",
+    "endpoint": "https://api.scx.ai/v1/",
+    "model": "Kimi-K3.1-Pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "sensenova",
+    "name": "SenseNova (China)",
+    "kind": "openai",
+    "endpoint": "https://token.sensenova.cn/v1/",
+    "model": "deepseek-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "siliconflow",
+    "name": "SiliconFlow",
+    "kind": "openai",
+    "endpoint": "https://api.siliconflow.com/v1/",
+    "model": "zai-org/GLM-5.3-Flash",
+    "contextWindow": 1049000,
+    "featured": false
+  },
+  {
+    "id": "siliconflow-cn",
+    "name": "SiliconFlow (China)",
+    "kind": "openai",
+    "endpoint": "https://api.siliconflow.cn/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "sokkan",
+    "name": "SOKKAN Router",
+    "kind": "openai",
+    "endpoint": "https://router.sokkan.ch/v1/",
+    "model": "qwen/qwen3.8-27b",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "sparrowcodes",
+    "name": "SparrowCodes",
+    "kind": "openai",
+    "endpoint": "https://api.sparrowcodes.com/v1/",
+    "model": "sparrow/auto",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "stackit",
+    "name": "STACKIT",
+    "kind": "openai",
+    "endpoint": "https://api.openai-compat.model-serving.eu01.onstackit.cloud/v1/",
+    "model": "Qwen/Qwen3-VL-235B-A22B-Instruct-FP8",
+    "contextWindow": 218000,
+    "featured": false
+  },
+  {
+    "id": "standardcompute",
+    "name": "Standard Compute",
+    "kind": "openai",
+    "endpoint": "https://api.stdcmpt.com/v1/",
+    "model": "anthropic/claude-haiku-5.5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "steadyrouter",
+    "name": "SteadyRouter",
+    "kind": "openai",
+    "endpoint": "https://api.steadyrouter.com/v1/",
+    "model": "gemini-4-argon",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "stepfun",
+    "name": "StepFun (China)",
+    "kind": "openai",
+    "endpoint": "https://api.stepfun.com/v1/",
+    "model": "step-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "stepfun-ai",
+    "name": "StepFun (Global)",
+    "kind": "openai",
+    "endpoint": "https://api.stepfun.ai/v1/",
+    "model": "step-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "stepfun-step-plan",
+    "name": "StepFun Step Plan (China)",
+    "kind": "openai",
+    "endpoint": "https://api.stepfun.com/step_plan/v1/",
+    "model": "step-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "stepfun-ai-step-plan",
+    "name": "StepFun Step Plan (Global)",
+    "kind": "openai",
+    "endpoint": "https://api.stepfun.ai/step_plan/v1/",
+    "model": "step-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "stepping-stone",
+    "name": "stepping stone AG",
+    "kind": "openai",
+    "endpoint": "https://llm.stoney-cloud.com/v1/",
+    "model": "apertus-ai/Apertus-v1.5-8B",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "subconscious",
+    "name": "Subconscious",
+    "kind": "anthropic",
+    "endpoint": "https://api.subconscious.dev/v1/",
+    "model": "subconscious/deepseek-v4.1-flash-marathon",
+    "contextWindow": 5000000,
+    "featured": false
+  },
+  {
+    "id": "submodel",
+    "name": "submodel",
+    "kind": "openai",
+    "endpoint": "https://llm.submodel.ai/v1/",
+    "model": "deepseek-ai/DeepSeek-V3.1",
+    "contextWindow": 75000,
+    "featured": false
+  },
+  {
+    "id": "superbot-gg",
+    "name": "superbot",
+    "kind": "openai",
+    "endpoint": "https://api.superbot.gg/v1/",
+    "model": "superbot",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "synthetic",
+    "name": "Synthetic",
+    "kind": "openai",
+    "endpoint": "https://api.synthetic.new/openai/v1/",
+    "model": "hf:moonshotai/Kimi-K3.1-Pro",
+    "contextWindow": 524288,
+    "featured": false
+  },
+  {
+    "id": "synthorai",
+    "name": "Synthorai",
+    "kind": "openai",
+    "endpoint": "https://synthorai.io/v1/",
+    "model": "claude-haiku-5-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "teamorouter",
+    "name": "TeamoRouter",
+    "kind": "openai",
+    "endpoint": "https://api.teamorouter.com/v1/",
+    "model": "kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "teapot-router",
+    "name": "Teapot Router",
+    "kind": "openai",
+    "endpoint": "https://api.teapotrouter.com/v1/",
+    "model": "gpt-6.1-sol",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "tencent-coding-plan",
+    "name": "Tencent Coding Plan (China)",
+    "kind": "openai",
+    "endpoint": "https://api.lkeap.cloud.tencent.com/coding/v3/",
+    "model": "tc-code-latest",
+    "contextWindow": 131072,
+    "featured": false
+  },
+  {
+    "id": "tencent-token-plan",
+    "name": "Tencent Token Plan",
+    "kind": "openai",
+    "endpoint": "https://tokenhub.tencentmaas.com/plan/v3/",
+    "model": "glm-5.4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "tencent-token-plan-intl",
+    "name": "Tencent Token Plan (International)",
+    "kind": "openai",
+    "endpoint": "https://tokenhub-intl.tencentcloudmaas.com/plan/v3/",
+    "model": "glm-5.4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "tencent-tokenhub",
+    "name": "Tencent TokenHub",
+    "kind": "openai",
+    "endpoint": "https://tokenhub.tencentmaas.com/v1/",
+    "model": "hy4-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "tensorx",
+    "name": "TensorX",
+    "kind": "openai",
+    "endpoint": "https://api.tensorx.ai/v1/",
+    "model": "deepseek/deepseek-v4.1-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "tenstorrent",
+    "name": "Tenstorrent",
+    "kind": "openai",
+    "endpoint": "https://console.tenstorrent.com/v1/",
+    "model": "MiniMaxAI/MiniMax-M3.1-Flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "the-grid-ai",
+    "name": "The Grid AI",
+    "kind": "openai",
+    "endpoint": "https://api.thegrid.ai/v1/",
+    "model": "bytedance-pro-latest",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "therouter",
+    "name": "TheRouter",
+    "kind": "openai",
+    "endpoint": "https://api.therouter.ai/v1/",
+    "model": "openai/gpt-4o-mini",
+    "contextWindow": 128000,
+    "featured": false
+  },
+  {
+    "id": "thinkingmachines",
+    "name": "Thinking Machines",
+    "kind": "anthropic",
+    "endpoint": "https://tinker.thinkingmachines.dev/services/tinker-prod/anthropic/api/v1/",
+    "model": "thinkingmachines/Inkling-2-Mini",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "tinfoil",
+    "name": "Tinfoil",
+    "kind": "openai",
+    "endpoint": "https://inference.tinfoil.sh/v1/",
+    "model": "inkling-2-small",
+    "contextWindow": 524288,
+    "featured": false
+  },
+  {
+    "id": "toapis",
+    "name": "ToAPIs",
+    "kind": "openai",
+    "endpoint": "https://toapis.com/v1/",
+    "model": "gpt-5.6-luna",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "togetherai",
+    "name": "Together AI",
+    "kind": "together",
+    "endpoint": null,
+    "model": "openai/gpt-oss-120b",
+    "contextWindow": 131072,
+    "featured": true
+  },
+  {
+    "id": "tokenharbor",
+    "name": "Token Harbor",
+    "kind": "openai",
+    "endpoint": "https://tokenharbor.ai/v1/",
+    "model": "gemini-4-neon",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "tokengo",
+    "name": "TokenGo",
+    "kind": "openai",
+    "endpoint": "https://api.tokengo.com/v1/",
+    "model": "z-ai/glm-5.3-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "tokenify",
+    "name": "Tokenify",
+    "kind": "openai",
+    "endpoint": "https://api.tokenify.dev/v1/",
+    "model": "deepseek/deepseek-v4.1-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "tokenlab",
+    "name": "TokenLab",
+    "kind": "openai",
+    "endpoint": "https://api.tokenlab.sh/v1/",
+    "model": "grok-4.20-non-reasoning",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "tokenrouter",
+    "name": "TokenRouter",
+    "kind": "openai",
+    "endpoint": "https://api.tokenrouter.com/v1/",
+    "model": "z-ai/glm-5.3-free",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "tokenwatt",
+    "name": "TokenWatt",
+    "kind": "openai",
+    "endpoint": "https://api.tokenwatt.io/v1/",
+    "model": "qwen/qwen3.8-27b",
+    "contextWindow": 262144,
+    "featured": false
+  },
+  {
+    "id": "trustedrouter",
+    "name": "TrustedRouter",
+    "kind": "openai",
+    "endpoint": "https://api.trustedrouter.com/v1/",
+    "model": "trustedrouter/synth",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "trustedtokens",
+    "name": "TrustedTokens",
+    "kind": "openai",
+    "endpoint": "https://api.trustedtokens.eu/v1/",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "umans-ai",
+    "name": "Umans AI",
+    "kind": "openai",
+    "endpoint": "https://api.code.umans.ai/v1/",
+    "model": "umans-kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "uncensuredai",
+    "name": "UncensuredAI",
+    "kind": "openai",
+    "endpoint": "https://uncensuredai.com/v1/",
+    "model": "deepseek-v4.1-flash-abliterated",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "unorouter",
+    "name": "UnoRouter",
+    "kind": "openai",
+    "endpoint": "https://api.unorouter.com/v1/",
+    "model": "claude-sonnet-5",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "unrestricted",
+    "name": "Unrestricted",
+    "kind": "openai",
+    "endpoint": "https://api.unrestricted.sh/v1/",
+    "model": "deepseek-v4.1-flash-uncensored",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "uplinkswitch",
+    "name": "UplinkSwitch",
+    "kind": "openai",
+    "endpoint": "https://api.uplinkswitch.com/v1/",
+    "model": "gemini-4-argon",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "upstage",
+    "name": "Upstage",
+    "kind": "openai",
+    "endpoint": "https://api.upstage.ai/v1/solar/",
+    "model": "solar-mini4",
+    "contextWindow": 524288,
+    "featured": false
+  },
+  {
+    "id": "vancine",
+    "name": "Vancine",
+    "kind": "openai",
+    "endpoint": "https://vancine.com/v1/",
+    "model": "deepseek-v4.1-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "venice",
+    "name": "Venice AI",
+    "kind": "openai",
+    "endpoint": "https://api.venice.ai/api/v1/",
+    "model": "amazon-ergo-1-0",
+    "contextWindow": 1048568,
+    "featured": false
+  },
+  {
+    "id": "vercel",
+    "name": "Vercel AI Gateway",
+    "kind": "openai",
+    "endpoint": "https://ai-gateway.vercel.sh/v1/",
+    "model": "subquadratic/subq-savant-1.4",
+    "contextWindow": 4194304,
+    "featured": false
+  },
+  {
+    "id": "verda",
+    "name": "Verda",
+    "kind": "openai",
+    "endpoint": "https://inference.verda.com/v1/",
+    "model": "kimi-k3-1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "vispark",
+    "name": "Vispark",
+    "kind": "openai",
+    "endpoint": "https://api.lab.vispark.in/v1/",
+    "model": "vispark/vision-large",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "vivgrid",
+    "name": "Vivgrid",
+    "kind": "openai_resp",
+    "endpoint": "https://api.vivgrid.com/v1/",
+    "model": "glm-5.4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "volcengine",
+    "name": "Volcengine Ark",
+    "kind": "openai",
+    "endpoint": "https://ark.cn-beijing.volces.com/api/v3/",
+    "model": "kimi-k3-1-pro-261024",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "volcengine-coding-plan",
+    "name": "Volcengine Ark Coding Plan",
+    "kind": "openai",
+    "endpoint": "https://ark.cn-beijing.volces.com/api/coding/v3/",
+    "model": "glm-5.4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "vultr",
+    "name": "Vultr",
+    "kind": "openai",
+    "endpoint": "https://api.vultrinference.com/v1/",
+    "model": "mimo-v2.6-flash-rl",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "wafer.ai",
+    "name": "Wafer",
+    "kind": "openai",
+    "endpoint": "https://pass.wafer.ai/v1/",
+    "model": "Kimi-K3.1-Pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "wallaby",
+    "name": "Wallaby",
+    "kind": "openai",
+    "endpoint": "https://api.wallabytoken.com/v1/",
+    "model": "moonshotai/kimi-k3.1-pro",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "wally",
+    "name": "Wally",
+    "kind": "openai",
+    "endpoint": "https://inference.runanywhere.ai/v1/",
+    "model": "deepseek-v4.1-flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "watt",
+    "name": "Watt Cloud",
+    "kind": "openai",
+    "endpoint": "https://api.watt-cloud.com/v1/",
+    "model": "DeepSeek-V4.1-Flash-1017",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "xai",
+    "name": "xAI",
+    "kind": "xai",
+    "endpoint": null,
+    "model": "grok-4.3",
+    "contextWindow": 1000000,
+    "featured": true
+  },
+  {
+    "id": "xiaomi",
+    "name": "Xiaomi",
+    "kind": "openai",
+    "endpoint": "https://api.xiaomimimo.com/v1/",
+    "model": "mimo-v2.6-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "xiaomi-token-plan-cn",
+    "name": "Xiaomi Token Plan (China)",
+    "kind": "openai",
+    "endpoint": "https://token-plan-cn.xiaomimimo.com/v1/",
+    "model": "mimo-v2.6-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "xiaomi-token-plan-ams",
+    "name": "Xiaomi Token Plan (Europe)",
+    "kind": "openai",
+    "endpoint": "https://token-plan-ams.xiaomimimo.com/v1/",
+    "model": "mimo-v2.6-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "xiaomi-token-plan-sgp",
+    "name": "Xiaomi Token Plan (Singapore)",
+    "kind": "openai",
+    "endpoint": "https://token-plan-sgp.xiaomimimo.com/v1/",
+    "model": "mimo-v2.6-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "xpersona",
+    "name": "Xpersona",
+    "kind": "openai",
+    "endpoint": "https://www.xpersona.co/v1/",
+    "model": "gpt-5.6",
+    "contextWindow": 372000,
+    "featured": false
+  },
+  {
+    "id": "xxapi",
+    "name": "xxapi",
+    "kind": "openai",
+    "endpoint": "https://xxapi.ai/v1/",
+    "model": "gpt-6.1-sol",
+    "contextWindow": 1050000,
+    "featured": false
+  },
+  {
+    "id": "zai",
+    "name": "Z.AI",
+    "kind": "openai",
+    "endpoint": "https://api.z.ai/api/paas/v4/",
+    "model": "glm-5.4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "zai-coding-plan",
+    "name": "Z.AI Coding Plan",
+    "kind": "openai",
+    "endpoint": "https://api.z.ai/api/coding/paas/v4/",
+    "model": "glm-5.4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "zeldoc",
+    "name": "Zeldoc",
+    "kind": "openai",
+    "endpoint": "https://api.zeldoc.ai/v1/",
+    "model": "zdev",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "zenifra",
+    "name": "Zenifra",
+    "kind": "openai",
+    "endpoint": "https://ai.zenifra.com/v1/",
+    "model": "zenifra/qwen3.8-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "zenmux",
+    "name": "ZenMux",
+    "kind": "openai",
+    "endpoint": "https://zenmux.ai/api/v1/",
+    "model": "minimax/minimax-m3.1-flash",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "zerogpu",
+    "name": "ZeroGPU",
+    "kind": "openai",
+    "endpoint": "https://api.zerogpu.ai/v1/",
+    "model": "deepseek-v4.1-flash",
+    "contextWindow": 1048576,
+    "featured": false
+  },
+  {
+    "id": "zhipuai",
+    "name": "Zhipu AI",
+    "kind": "openai",
+    "endpoint": "https://open.bigmodel.cn/api/paas/v4/",
+    "model": "glm-5.4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "zhipuai-coding-plan",
+    "name": "Zhipu AI Coding Plan",
+    "kind": "openai",
+    "endpoint": "https://open.bigmodel.cn/api/coding/paas/v4/",
+    "model": "glm-5.4",
+    "contextWindow": 1000000,
+    "featured": false
+  },
+  {
+    "id": "zro",
+    "name": "Zro",
+    "kind": "openai",
+    "endpoint": "https://zro.moonmath.ai/v1/",
+    "model": "dolly2-security",
+    "contextWindow": 1048576,
+    "featured": false
+  }
+]

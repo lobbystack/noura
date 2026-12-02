@@ -39,7 +39,7 @@ use providers::*;
 use validation::*;
 
 pub use genai_streamer::GenAiStreamer;
-pub use providers::{AI_PROVIDER_KINDS, RETIRED_MODELS, replacement_model};
+pub use providers::{AI_PROVIDER_KINDS, RETIRED_MODELS, is_provider_kind, replacement_model};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

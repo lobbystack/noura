@@ -195,10 +195,18 @@ fn a_listed_provider_connects_with_only_its_key_and_gets_its_default_model() {
     let mut app = fixture.app_with(system.clone());
 
     let choices = app.ai_provider_choices();
-    let kinds: Vec<&str> = choices.iter().map(|choice| choice.kind).collect();
-    assert_eq!(kinds, app_core::AI_KEY_PROVIDERS.map(|(kind, _)| kind));
+    let ids: Vec<&str> = choices.iter().map(|choice| choice.id).collect();
+    let catalog: Vec<&str> = app_core::ai_provider_catalog()
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(ids, catalog);
     assert!(choices.iter().all(|choice| !choice.connected));
-    assert_eq!(choices[0].name, "OpenAI");
+    let openai = choices.iter().find(|choice| choice.id == "openai").unwrap();
+    assert_eq!(
+        (openai.name, openai.kind, openai.endpoint, openai.featured),
+        ("OpenAI", "openai", None, true)
+    );
 
     assert!(app.connect_ai_provider("anthropic", "  ").is_err());
     let id = app.connect_ai_provider("anthropic", KEY).unwrap();
@@ -217,7 +225,7 @@ fn a_listed_provider_connects_with_only_its_key_and_gets_its_default_model() {
     let anthropic = |app: &app_core::App| {
         app.ai_provider_choices()
             .into_iter()
-            .find(|choice| choice.kind == "anthropic")
+            .find(|choice| choice.id == "anthropic")
             .unwrap()
     };
     assert!(anthropic(&app).connected);
@@ -226,6 +234,8 @@ fn a_listed_provider_connects_with_only_its_key_and_gets_its_default_model() {
     // A new key replaces the old one and keeps the provider's settings.
     app.save_ai_provider(AiProviderInput {
         id: Some(id.clone()),
+        context_window: Some(64_000),
+        enabled: false,
         ..ai::provider("Mine", "anthropic", "claude-other", None)
     })
     .unwrap();
@@ -239,10 +249,108 @@ fn a_listed_provider_connects_with_only_its_key_and_gets_its_default_model() {
         (row.name.as_str(), row.model.as_str()),
         ("Mine", "claude-other")
     );
+    assert_eq!((row.enabled, row.context_window), (false, Some(64_000)));
     assert_eq!(system.credentials.secrets(), ["sk-second".to_owned()]);
 
     app.remove_ai_provider_key(&id).unwrap();
     assert!(!anthropic(&app).connected);
     assert!(system.credentials.secrets().is_empty());
     assert!(app.connect_ai_provider("ollama", KEY).is_err());
+    assert!(app.connect_ai_provider("not-in-the-catalog", KEY).is_err());
+}
+
+/// A provider models.dev lists at an OpenAI-compatible address, such as
+/// Neuralwatt, connects with only its key, and its requests go to that
+/// address. A custom server at another address stays under Local or
+/// custom.
+#[test]
+fn a_catalog_provider_at_its_own_address_connects_with_only_its_key() {
+    const NEURALWATT: &str = "https://api.neuralwatt.com/v1/";
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+
+    let custom = app
+        .save_ai_provider(AiProviderInput {
+            endpoint: Some("https://models.example.com/v1/".into()),
+            ..ai::provider("Office", "openai", "office-model", Some("sk-office"))
+        })
+        .unwrap();
+    let entry = app_core::ai_provider_catalog()
+        .iter()
+        .find(|entry| entry.id == "neuralwatt")
+        .unwrap();
+    let neuralwatt = |app: &app_core::App| {
+        app.ai_provider_choices()
+            .into_iter()
+            .find(|choice| choice.id == "neuralwatt")
+            .unwrap()
+    };
+    assert!(!neuralwatt(&app).connected && neuralwatt(&app).provider.is_none());
+    assert!(!neuralwatt(&app).featured);
+
+    let id = app.connect_ai_provider("neuralwatt", KEY).unwrap();
+    let row = app
+        .ai_providers()
+        .into_iter()
+        .find(|row| row.id == id)
+        .unwrap();
+    assert_eq!(
+        (
+            row.name.as_str(),
+            row.kind.as_str(),
+            row.endpoint.as_deref(),
+            row.model.as_str(),
+            row.context_window,
+        ),
+        (
+            "Neuralwatt",
+            "openai",
+            Some(NEURALWATT),
+            entry.model.as_str(),
+            entry.context_window,
+        )
+    );
+    assert!(row.enabled && row.has_key);
+    assert!(neuralwatt(&app).connected);
+    assert_eq!(neuralwatt(&app).provider.as_deref(), Some(id.as_str()));
+
+    // The custom server matches no catalog entry.
+    let choices = app.ai_provider_choices();
+    assert!(
+        choices
+            .iter()
+            .all(|choice| choice.provider.as_deref() != Some(custom.as_str())),
+        "{choices:?}"
+    );
+
+    // A new key keeps the address.
+    app.connect_ai_provider("neuralwatt", "sk-second").unwrap();
+    let row = app
+        .ai_providers()
+        .into_iter()
+        .find(|row| row.id == id)
+        .unwrap();
+    assert_eq!(row.endpoint.as_deref(), Some(NEURALWATT));
+
+    // Its requests go to that address.
+    let provider = FakeProvider::new();
+    let Some(_plugin) = ai::with_ai(&mut app, &provider) else {
+        return;
+    };
+    ai::send(&mut app, "Hello", &id);
+    ai::wait_until(&mut app, "the request leaves", |_| {
+        provider.requests().len() == 1
+    });
+    let request = &provider.requests()[0];
+    assert_eq!(
+        (request.kind.as_str(), request.endpoint.as_deref()),
+        ("openai", Some(NEURALWATT))
+    );
+    assert_eq!(request.key.as_deref(), Some("sk-second"));
+    provider.say(0, "Hi.");
+    provider.fail(0);
+    ai::wait_until(&mut app, "the answer ends", |app| {
+        ai::buttons(app).is_empty()
+    });
 }

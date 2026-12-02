@@ -5,7 +5,9 @@
 //! Plugins draw none of them, so no plugin can allow its own tool calls
 //! or read a key.
 
-use app_core::{AiProviderInput, AiProviderRow, App, ChatGptStatus, approvals::ApprovalScope};
+use app_core::{
+    AiProviderChoice, AiProviderInput, AiProviderRow, App, ChatGptStatus, approvals::ApprovalScope,
+};
 use egui::{Frame, Id, Margin, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 use zeroize::Zeroizing;
 
@@ -17,8 +19,8 @@ use crate::{
 /// What the AI section remembers between frames.
 #[derive(Default)]
 pub(crate) struct AiSettingsView {
-    /// The provider row you opened, by its kind, or [`CUSTOM`].
-    open: Option<String>,
+    /// The row you opened.
+    open: Option<OpenRow>,
     /// The key being pasted in the open row. It leaves memory when the
     /// row closes or the key saves.
     key: Zeroizing<String>,
@@ -28,11 +30,37 @@ pub(crate) struct AiSettingsView {
     problem: Option<String>,
     /// Why the last flip of the asking switch didn't go in.
     asking_problem: Option<String>,
+    /// What you typed in Search providers.
+    search: String,
 }
 
-/// The row for providers that need an address: Ollama and servers that
-/// speak OpenAI's interface.
-const CUSTOM: &str = "custom";
+/// A row of the Providers list you can open.
+#[derive(Clone, PartialEq, Eq)]
+enum OpenRow {
+    /// A catalog provider, by its catalog ID.
+    Provider(String),
+    /// Local or custom: providers that need an address, Ollama and
+    /// servers that speak OpenAI's interface.
+    Custom,
+}
+
+/// The providers the list shows for `query`: with none, the featured
+/// ones and any other you connected; otherwise each whose name or ID
+/// holds it, ignoring case.
+fn shown_choices<'a>(choices: &'a [AiProviderChoice], query: &str) -> Vec<&'a AiProviderChoice> {
+    let query = query.trim().to_lowercase();
+    choices
+        .iter()
+        .filter(|choice| {
+            if query.is_empty() {
+                choice.featured || choice.connected
+            } else {
+                choice.name.to_lowercase().contains(&query)
+                    || choice.id.to_lowercase().contains(&query)
+            }
+        })
+        .collect()
+}
 
 /// Local or custom's fields: only what such a provider needs.
 #[derive(Default)]
@@ -235,31 +263,44 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
     if let Some(problem) = &view.problem {
         alert(ui, problem);
     }
+    ui.add(
+        TextEdit::singleline(&mut view.search)
+            .hint_text("Search providers")
+            .desired_width(f32::INFINITY),
+    )
+    .accessible_name("Search providers");
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut toggled = None;
     let mut connect = None;
-    for (index, choice) in choices.iter().enumerate() {
+    let shown = shown_choices(&choices, &view.search);
+    if shown.is_empty() {
+        Frame::new()
+            .inner_margin(Margin::symmetric(8, 16))
+            .show(ui, |ui| crate::common::muted(ui, "No providers"));
+    }
+    for (index, choice) in shown.into_iter().enumerate() {
         if index > 0 {
             row_line(ui);
         }
-        let open = view.open.as_deref() == Some(choice.kind);
+        let row = OpenRow::Provider(choice.id.to_owned());
+        let open = view.open.as_ref() == Some(&row);
         let builder = UiBuilder::new()
             .accessibility_role(Role::Group)
             .accessibility_label(choice.name);
-        ui.push_id(("ai-provider", choice.kind), |ui| {
+        ui.push_id(("ai-provider", choice.id), |ui| {
             ui.bounded_scope(builder, |ui| {
                 // Only a connected provider says so. OpenAI says when your
                 // ChatGPT plan answers in place of a key.
-                let plan = choice.kind == "openai" && chatgpt.signed_in;
+                let plan = choice.id == "openai" && chatgpt.signed_in;
                 let status = if choice.connected {
                     Some("Connected")
                 } else {
                     plan.then_some("ChatGPT plan")
                 };
                 if provider_row(ui, choice.name, status, open) {
-                    toggled = Some(choice.kind.to_owned());
+                    toggled = Some(row);
                 }
-                if open && choice.kind == "openai" {
+                if open && choice.id == "openai" {
                     chatgpt_plan(ui, app, &chatgpt);
                 }
                 if open {
@@ -271,7 +312,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
                         choice.connected,
                         &mut remove,
                     ) {
-                        connect = Some(choice.kind);
+                        connect = Some(choice.id);
                     }
                     if remove && let Some(id) = &choice.provider {
                         change = Some(Change::RemoveKey(id.clone()));
@@ -292,7 +333,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
                 .any(|choice| choice.provider.as_deref() == Some(row.id.as_str()))
         })
         .collect();
-    let open = view.open.as_deref() == Some(CUSTOM);
+    let open = view.open == Some(OpenRow::Custom);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("Local or custom");
@@ -300,7 +341,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
         let count = (!custom_rows.is_empty()).then(|| format!("{} set up", custom_rows.len()));
         let status = count.as_deref();
         if provider_row(ui, "Local or custom", status, open) {
-            toggled = Some(CUSTOM.to_owned());
+            toggled = Some(OpenRow::Custom);
         }
         if open {
             for row in &custom_rows {
@@ -328,8 +369,8 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
             }
         }
     });
-    if let Some(kind) = connect {
-        match app.connect_ai_provider(kind, &view.key) {
+    if let Some(id) = connect {
+        match app.connect_ai_provider(id, &view.key) {
             Ok(_) => {
                 view.problem = None;
                 view.key = Zeroizing::new(String::new());
@@ -338,9 +379,9 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
             Err(error) => view.problem = Some(error.message),
         }
     }
-    if let Some(kind) = toggled {
+    if let Some(row) = toggled {
         view.key = Zeroizing::new(String::new());
-        view.open = (view.open.as_deref() != Some(kind.as_str())).then_some(kind);
+        view.open = (view.open.as_ref() != Some(&row)).then_some(row);
     }
 
     if let Some(change) = change {

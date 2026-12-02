@@ -4,7 +4,7 @@ use super::*;
 
 /// The provider kinds Noura offers, each with the name Settings shows, in
 /// the order it lists them. Each is one that `genai` connects to.
-pub const AI_PROVIDER_KINDS: [(&str, &str); 12] = [
+pub const AI_PROVIDER_KINDS: [(&str, &str); 13] = [
     ("openai", "OpenAI"),
     ("anthropic", "Anthropic"),
     ("gemini", "Google Gemini"),
@@ -15,6 +15,7 @@ pub const AI_PROVIDER_KINDS: [(&str, &str); 12] = [
     ("together", "Together AI"),
     ("fireworks", "Fireworks AI"),
     ("cohere", "Cohere"),
+    ("mistral", "Mistral"),
     ("open_router", "OpenRouter"),
     ("openai_resp", "OpenAI Responses"),
 ];
@@ -123,6 +124,13 @@ pub(super) fn retire_models(providers: &mut [AiProviderConfig], today: jiff::civ
     moved
 }
 
+/// Whether `kind` names a provider client `genai` can send requests
+/// through, such as `openai` or `anthropic`. A saved provider must have
+/// one, or be the ChatGPT sign-in.
+pub fn is_provider_kind(kind: &str) -> bool {
+    AdapterKind::from_lower_str(kind).is_some()
+}
+
 /// A model a request names in place of its provider's own: as a
 /// provider's model must be.
 pub(super) fn validate_model(model: &str, operation: &str) -> Result<()> {
@@ -150,9 +158,7 @@ pub(super) fn validate_provider(provider: &AiProviderConfig, operation: &str) ->
             operation,
         ));
     }
-    if provider.kind != chatgpt::CHATGPT_KIND
-        && AdapterKind::from_lower_str(&provider.kind).is_none()
-    {
+    if provider.kind != chatgpt::CHATGPT_KIND && !is_provider_kind(&provider.kind) {
         return Err(CoreError::validation(
             "provider_kind_invalid",
             "The AI provider kind is not supported",

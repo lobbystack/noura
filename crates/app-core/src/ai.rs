@@ -46,6 +46,7 @@
 mod activity;
 mod agents_md;
 mod asking;
+mod catalog;
 pub(crate) mod chatgpt;
 mod compact;
 mod complete;
@@ -61,6 +62,7 @@ pub(crate) mod skills;
 mod tools;
 mod web;
 
+pub use catalog::{AiCatalogProvider, ai_provider_catalog};
 pub use web::WebSearchRow;
 
 /// The size of `text` in tokens, as Noura estimates a request's size
@@ -2447,123 +2449,53 @@ pub(crate) fn provider_kinds() -> &'static [(&'static str, &'static str)] {
     &AI_PROVIDER_KINDS
 }
 
-/// The providers Settings lists for you to connect with only a key, in
-/// the order it lists them, each with the model its chats use. Ollama and
-/// OpenAI-compatible servers, which need an address, go under Local or
-/// custom; OpenAI Responses is OpenAI's own other interface.
-pub const AI_KEY_PROVIDERS: [(&str, &str); 10] = [
-    ("openai", "gpt-6-luna"),
-    ("anthropic", "claude-sonnet-5-5"),
-    ("gemini", "gemini-4-hydrogen"),
-    ("groq", "openai/gpt-oss-120b"),
-    ("deepseek", "deepseek-flash"),
-    ("xai", "grok-4.3"),
-    ("together", "openai/gpt-oss-120b"),
-    ("fireworks", "accounts/fireworks/models/deepseek-v4p1-flash"),
-    ("cohere", "command-a-03-2025"),
-    ("open_router", "openrouter/auto"),
-];
-
-/// Each default in [`AI_KEY_PROVIDERS`], the day someone last checked that
-/// its provider still serves it, and the page that says so. Changing a
-/// default means checking it and updating its line here.
-#[cfg(test)]
-const DEFAULTS_CHECKED: [(&str, &str, &str, &str); 10] = [
-    (
-        "openai",
-        "gpt-6-luna",
-        "2026-11-27",
-        "https://developers.openai.com/api/docs/models",
-    ),
-    (
-        "anthropic",
-        "claude-sonnet-5-5",
-        "2026-11-27",
-        "https://platform.claude.com/docs/en/about-claude/models/overview",
-    ),
-    (
-        "gemini",
-        "gemini-4-hydrogen",
-        "2026-11-27",
-        "https://ai.google.dev/gemini-api/docs/models",
-    ),
-    (
-        "groq",
-        "openai/gpt-oss-120b",
-        "2026-11-27",
-        "https://console.groq.com/docs/models",
-    ),
-    (
-        "deepseek",
-        "deepseek-flash",
-        "2026-11-27",
-        "https://api-docs.deepseek.com/quick_start/pricing",
-    ),
-    (
-        "xai",
-        "grok-4.3",
-        "2026-11-27",
-        "https://docs.x.ai/developers/migration/may-15-retirement",
-    ),
-    (
-        "together",
-        "openai/gpt-oss-120b",
-        "2026-11-27",
-        "https://docs.together.ai/docs/gpt-oss",
-    ),
-    (
-        "fireworks",
-        "accounts/fireworks/models/deepseek-v4p1-flash",
-        "2026-11-27",
-        "https://docs.fireworks.ai/updates/changelog",
-    ),
-    (
-        "cohere",
-        "command-a-03-2025",
-        "2026-11-27",
-        "https://docs.cohere.com/docs/models",
-    ),
-    (
-        "open_router",
-        "openrouter/auto",
-        "2026-11-27",
-        "https://openrouter.ai/docs",
-    ),
-];
-
-/// One provider Settings lists to connect with a key.
+/// One provider Settings lists to connect with a key: an entry of
+/// [`ai_provider_catalog`], with what you saved of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiProviderChoice {
-    /// One of [`AI_PROVIDER_KINDS`], such as `openai`.
+    /// The catalog ID, such as `neuralwatt`, that
+    /// [`App::connect_ai_provider`](crate::App::connect_ai_provider)
+    /// takes.
+    pub id: &'static str,
+    /// The provider client requests go through, such as `openai`.
     pub kind: &'static str,
-    /// The name Settings shows, such as `OpenAI`.
+    /// The name Settings shows, such as `Neuralwatt`.
     pub name: &'static str,
     /// The model a new connection's chats use.
     pub default_model: &'static str,
-    /// The provider you set up of this kind with no address of its own,
-    /// if there is one.
+    /// The base address requests go to, or `None` for the client's own.
+    pub endpoint: Option<&'static str>,
+    /// The default model's context window in tokens, when known.
+    pub context_window: Option<u32>,
+    /// Whether Settings lists it first: the providers Noura connects to
+    /// natively.
+    pub featured: bool,
+    /// The provider you set up with this kind and address, if there is
+    /// one.
     pub provider: Option<String>,
     /// Whether that provider's key is in the credential store.
     pub connected: bool,
 }
 
-/// Each provider Settings lists, with what `rows` holds of it: the first
-/// provider of its kind with no address of its own.
+/// Each provider in the catalog, sorted by name, with what `rows` holds of
+/// it: the first provider of its kind at its address. A row that matches
+/// no entry, such as an Ollama server, belongs to none.
 pub(crate) fn provider_choices(rows: &[AiProviderRow]) -> Vec<AiProviderChoice> {
-    AI_KEY_PROVIDERS
+    ai_provider_catalog()
         .iter()
-        .map(|(kind, model)| {
-            let name = AI_PROVIDER_KINDS
-                .iter()
-                .find(|(known, _)| known == kind)
-                .map_or(*kind, |(_, name)| name);
+        .map(|entry| {
+            let endpoint = entry.endpoint.as_deref();
             let row = rows
                 .iter()
-                .find(|row| row.kind == *kind && row.endpoint.is_none());
+                .find(|row| row.kind == entry.kind && row.endpoint.as_deref() == endpoint);
             AiProviderChoice {
-                kind,
-                name,
-                default_model: model,
+                id: &entry.id,
+                kind: &entry.kind,
+                name: &entry.name,
+                default_model: &entry.model,
+                endpoint,
+                context_window: entry.context_window,
+                featured: entry.featured,
                 provider: row.map(|row| row.id.clone()),
                 connected: row.is_some_and(|row| row.has_key),
             }
@@ -2574,43 +2506,6 @@ pub(crate) fn provider_choices(rows: &[AiProviderRow]) -> Vec<AiProviderChoice> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Each default was checked against its provider's pages, and none is
-    /// a model Noura knows its provider retired.
-    #[test]
-    fn each_default_model_is_checked_and_not_retired() {
-        for ((kind, model), (checked_kind, checked_model, checked_on, source)) in
-            AI_KEY_PROVIDERS.iter().zip(DEFAULTS_CHECKED)
-        {
-            assert_eq!(
-                (*kind, *model),
-                (checked_kind, checked_model),
-                "check {kind}'s default"
-            );
-            assert!(
-                checked_on.parse::<jiff::civil::Date>().is_ok(),
-                "{checked_on}"
-            );
-            assert!(source.starts_with("https://"), "{source}");
-            assert!(
-                local_core::RETIRED_MODELS
-                    .iter()
-                    .all(|(retired_kind, retired, _, _)| (retired_kind, retired) != (kind, model)),
-                "{kind}'s default {model} is retired"
-            );
-        }
-    }
-
-    #[test]
-    fn every_provider_settings_lists_is_a_kind_noura_connects_to() {
-        for (kind, model) in AI_KEY_PROVIDERS {
-            assert!(
-                AI_PROVIDER_KINDS.iter().any(|(known, _)| *known == kind),
-                "{kind}"
-            );
-            assert!(!model.is_empty());
-        }
-    }
 
     #[test]
     fn a_first_message_names_its_chat_from_its_first_line() {

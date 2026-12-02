@@ -23,21 +23,22 @@ impl App {
         crate::ai::provider_kinds()
     }
 
-    /// The providers you connect with only a key, each with whether it is
-    /// connected.
+    /// The providers you connect with only a key, from the models.dev
+    /// catalog, sorted by name, each with whether it is connected.
     pub fn ai_provider_choices(&self) -> Vec<AiProviderChoice> {
         provider_choices(&self.ai_providers())
     }
 
-    /// Connect the provider of `kind`, one of [`Self::ai_provider_choices`],
-    /// with `key`: the key goes to this computer's credential store, and a
-    /// provider you hadn't set up gets the kind's default model and turns
+    /// Connect the provider with catalog ID `id`, one of
+    /// [`Self::ai_provider_choices`], with `key`: the key goes to this
+    /// computer's credential store, and a provider you hadn't set up gets
+    /// the catalog's kind, address, model and context window, and turns
     /// on. A provider you had keeps its settings. Returns its ID.
-    pub fn connect_ai_provider(&mut self, kind: &str, key: &str) -> Result<String, AppError> {
+    pub fn connect_ai_provider(&mut self, id: &str, key: &str) -> Result<String, AppError> {
         let Some(choice) = self
             .ai_provider_choices()
             .into_iter()
-            .find(|choice| choice.kind == kind)
+            .find(|choice| choice.id == id)
         else {
             return Err(AppError::new(
                 "provider_kind_invalid",
@@ -61,20 +62,20 @@ impl App {
                 name: row.name.clone(),
                 kind: row.kind.clone(),
                 model: row.model.clone(),
-                endpoint: None,
+                endpoint: row.endpoint.clone(),
                 enabled: row.enabled,
                 key: Some(key.to_owned()),
                 context_window: row.context_window,
             },
             None => AiProviderInput {
-                id: Some(choice.kind.to_owned()),
+                id: None,
                 name: choice.name.to_owned(),
                 kind: choice.kind.to_owned(),
                 model: choice.default_model.to_owned(),
-                endpoint: None,
+                endpoint: choice.endpoint.map(str::to_owned),
                 enabled: true,
                 key: Some(key.to_owned()),
-                context_window: None,
+                context_window: choice.context_window,
             },
         };
         self.save_ai_provider(input)
