@@ -37,6 +37,8 @@ Every macOS package gets the hardened runtime and the entitlements in `apps/desk
 
 Plugins and the collaboration sandbox run code that Wasmtime compiles while Noura runs, and macOS kills the app the first time that code runs unless the signature carries `com.apple.security.cs.allow-unsigned-executable-memory`. `com.apple.security.cs.allow-jit` alone doesn't work, because Wasmtime doesn't map its code with `MAP_JIT`. The notary service accepts hardened runtime exceptions such as this one.
 
+Dictation and Transcription record the microphone, and Transcription records system audio through a Core Audio process tap. The hardened runtime blocks both unless the signature carries `com.apple.security.device.audio-input`, and macOS asks for access only when `apps/desktop/packaging/Info.plist` holds `NSMicrophoneUsageDescription` and `NSAudioCaptureUsageDescription`. Without them, macOS never asks and every recording is silence.
+
 ### Sign the Windows installer
 
 The updater key signs update bundles, not installers. Windows shows a SmartScreen warning for `Noura-Windows.msi` until you sign it with an Authenticode code signing certificate. cargo-packager's `windows` settings accept a certificate thumbprint or a signing command.
@@ -92,7 +94,7 @@ rustup target add wasm32-wasip2
 
 Then run `scripts/package-desktop.sh` from the repository root. It writes the license list, builds the app and the plugins that ship with it in release mode, and packages them for your operating system. The packages land in `target/release`. On macOS, `--universal` builds one app for Apple silicon and Intel instead, which needs the `aarch64-apple-darwin` and `x86_64-apple-darwin` Rust targets.
 
-To check the result, run `scripts/check-desktop-packages.sh`. It installs or mounts each package and launches the installed app with `--smoke`, which starts each plugin and the collaboration sandbox once, opens the first window, prints a short report, and quits. If the app lacks a plugin it should ship, or can’t compile or start one, `--smoke` names the plugin and exits with an error before it opens a window. On macOS the script first checks that the app's signature uses the hardened runtime and carries the entitlement above. On Linux, run it under `xvfb-run` when you have no display.
+To check the result, run `scripts/check-desktop-packages.sh`. It installs or mounts each package and launches the installed app with `--smoke`, which starts each plugin and the collaboration sandbox once, opens the first window, prints a short report, and quits. If the app lacks a plugin it should ship, or can’t compile or start one, `--smoke` names the plugin and exits with an error before it opens a window. On macOS the script first checks that the app's signature uses the hardened runtime and carries both entitlements above, and that its `Info.plist` holds both usage keys. On Linux, run it under `xvfb-run` when you have no display.
 
 Set `CARGO_PACKAGER_SIGN_PRIVATE_KEY` to a key file or key, and `CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD` to its password, to sign each package for the updater. cargo-packager then writes a `.sig` file beside each package.
 

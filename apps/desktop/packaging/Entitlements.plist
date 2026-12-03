@@ -11,5 +11,12 @@
 	     scripts/check-desktop-packages.sh fails a package that lacks it. -->
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
 	<true/>
+	<!-- The hardened runtime keeps the microphone and Core Audio input,
+	     the process tap for system audio included, from an app without
+	     this entitlement: macOS never asks, and every recording is
+	     silence. scripts/check-desktop-packages.sh fails a package that
+	     lacks it. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 </dict>
 </plist>

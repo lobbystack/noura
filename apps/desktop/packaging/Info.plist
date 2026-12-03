@@ -7,5 +7,14 @@
 	     versions use icon.icns. -->
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
+	<!-- macOS shows these when it asks for access. Without the first, it
+	     never asks for the microphone and hands Noura silence; without the
+	     second, the Core Audio process tap that records system audio for
+	     Transcription gets none. scripts/check-desktop-packages.sh fails a
+	     package that lacks either. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Noura turns what you say into text for Dictation and Transcription.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Noura transcribes the other side of a call for Transcription.</string>
 </dict>
 </plist>
