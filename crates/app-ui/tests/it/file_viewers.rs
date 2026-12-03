@@ -998,7 +998,16 @@ fn the_interface_zoom_leaves_a_pdf_pages_size_on_the_screen_alone() {
     let parent = tempfile::tempdir().unwrap();
     let (mut harness, tab, note) = pdf_and_note(app_data.path(), &parent.path().join("Garden"));
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
-    harness.run_steps(4);
+    // Until page 1's tiles at 100% draw, its tiles from Fit width stretch
+    // to its new size.
+    wait_until(&mut harness, "the page draws at 100%", |harness| {
+        let pdf = harness.state().app().pdf(tab).unwrap();
+        let mut tiles = pdf.tiles(1).peekable();
+        pdf.zoom() == PdfZoom::Scale(1.0)
+            && tiles.peek().is_some()
+            && tiles.all(|tile| tile.key.density() == pdf.density())
+    });
+    harness.run_steps(2);
     // The page's width on the screen, in pixels.
     let pixels = |harness: &Ui| {
         harness
