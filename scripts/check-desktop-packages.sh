@@ -5,7 +5,8 @@
 # sandbox, and whether it updates itself. --smoke itself fails when a
 # plugin is missing, or when a plugin or the sandbox doesn't start, which
 # runs the code Wasmtime compiles. On macOS the app must first be signed
-# with the hardened runtime and the entitlement that lets that code run.
+# with the hardened runtime and the entitlements that let that code run
+# and let it record, and its Info.plist must hold the recording usage keys.
 #
 # macOS mounts the .dmg and copies the app out, Windows installs the .msi,
 # and Linux installs the .deb and runs the AppImage. Linux needs a display:
@@ -147,11 +148,24 @@ case "$(uname -s)" in
       echo "::error::$(basename "$dmg") doesn't ship the layered app icon."
       exit 1
     fi
+    # Without these keys macOS never asks for the microphone or system
+    # audio, and every recording is silence.
+    for key in NSMicrophoneUsageDescription NSAudioCaptureUsageDescription; do
+      if [ -z "$(plutil -extract "$key" raw "$contents/Info.plist" 2> /dev/null)" ]; then
+        echo "::error::$(basename "$dmg") holds an app without $key, so it can't record."
+        exit 1
+      fi
+    done
     # macOS kills a hardened app the first time code Wasmtime compiled
-    # runs, unless the signature carries this entitlement. A copy signed
-    # without the hardened runtime would pass the smoke run and hide that,
-    # so each architecture needs both.
-    entitlement=com.apple.security.cs.allow-unsigned-executable-memory
+    # runs, unless the signature carries allow-unsigned-executable-memory,
+    # and gives it only silence from the microphone and system audio
+    # without audio-input. A copy signed without the hardened runtime
+    # would pass the smoke run and hide both, so each architecture needs
+    # the runtime and the entitlements.
+    entitlements=(
+      com.apple.security.cs.allow-unsigned-executable-memory
+      com.apple.security.device.audio-input
+    )
     for arch in $(lipo -archs "$contents/MacOS/noura"); do
       signature="$(codesign -dv --arch "$arch" "$work/Applications/Noura.app" 2>&1 || true)"
       if ! grep -q 'flags=0x[0-9a-f]*([^)]*runtime' <<<"$signature"; then
@@ -160,10 +174,12 @@ case "$(uname -s)" in
       fi
       codesign -d --arch "$arch" --entitlements - --xml "$work/Applications/Noura.app" \
         > "$work/entitlements-$arch.plist" 2> /dev/null || true
-      if [ "$(/usr/libexec/PlistBuddy -c "Print :$entitlement" "$work/entitlements-$arch.plist" 2> /dev/null)" != true ]; then
-        echo "::error::$(basename "$dmg") holds an app ($arch) without $entitlement, so its plugins can't run."
-        exit 1
-      fi
+      for entitlement in "${entitlements[@]}"; do
+        if [ "$(/usr/libexec/PlistBuddy -c "Print :$entitlement" "$work/entitlements-$arch.plist" 2> /dev/null)" != true ]; then
+          echo "::error::$(basename "$dmg") holds an app ($arch) without $entitlement."
+          exit 1
+        fi
+      done
     done
     check "$(basename "$dmg")" on "$work/Applications/Noura.app/Contents/MacOS/noura"
     ;;
