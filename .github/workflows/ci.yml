@@ -679,6 +679,7 @@ jobs:
         run: npm run licenses
       # Only what the published packages install: the test and license
       # tools are dev dependencies that never reach a plugin author's project.
+      # scripts/advisories.mjs lists the dated exceptions and their reasons.
       - name: Check the kit's npm advisories
         working-directory: sdk/typescript
         run: npm run advisories

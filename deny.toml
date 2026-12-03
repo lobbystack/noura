@@ -56,6 +56,14 @@ ignore = [
   #   no build sets, and the guest targets wasm32, which has no AVX-512.
   # Drop this once nothing pulls 4.x and the guest moves to 5.1.
   "RUSTSEC-2026-0620",
+  # pin-project-lite yanked every release before 0.2.19 because its macro
+  # accepted some invalid inputs that 0.2.19 rejects. The workspace and fuzz
+  # lockfiles are on 0.2.19. The guest's lockfile keeps 0.2.17, through yrs's
+  # async-lock and event-listener, because moving it changes the module
+  # sync-v2-collaboration.json pins by hash. The guest builds unchanged on
+  # 0.2.19, so none of its crates use an input the yank is about. Drop this
+  # the next time the guest's crates move.
+  { crate = "pin-project-lite@0.2.17", reason = "guest module is pinned by hash; its uses build on 0.2.19" },
 ]
 
 [bans]
