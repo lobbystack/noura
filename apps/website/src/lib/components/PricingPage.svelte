@@ -12,7 +12,9 @@
 	} from '$lib/plans';
 	import type { LinkTarget, PricingCopy } from '$lib/pricing-copy';
 	import { address, addressFr } from '$lib/legal-address';
+	import { langTag } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
+	import { faqPage, ids, jsonLd } from '$lib/structured-data';
 
 	let {
 		locale,
@@ -36,6 +38,24 @@
 			: target.href === 'selfHosting'
 				? siteConfig.selfHostingUrl
 				: `mailto:${legal.contactEmail}`;
+
+	const structuredData = $derived(
+		jsonLd({
+			'@context': 'https://schema.org',
+			'@graph': [
+				{
+					'@type': 'WebPage',
+					url: canonical,
+					name: copy.title,
+					description: copy.description,
+					inLanguage: langTag[locale],
+					isPartOf: { '@id': ids.website },
+					about: { '@id': ids.app },
+				},
+				faqPage(copy.faqs, langTag[locale]),
+			],
+		}),
+	);
 
 	let period = $state<Period>('year');
 	const periods: ReadonlyArray<Period> = ['year', 'month'];
@@ -100,6 +120,13 @@
 	<meta property="og:url" content={canonical} />
 	<meta property="og:image" content={`${siteConfig.marketingUrl}og.png`} />
 	<meta name="twitter:card" content="summary_large_image" />
+	<link
+		rel="alternate"
+		type="text/markdown"
+		hreflang="en"
+		href={`${siteConfig.marketingUrl}pricing.md`}
+	/>
+	{@html structuredData}
 </svelte:head>
 
 <main id="main">
