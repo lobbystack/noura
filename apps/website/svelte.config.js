@@ -4,7 +4,9 @@ import adapter from '@sveltejs/adapter-static';
 const config = {
 	compilerOptions: { runes: true },
 	kit: {
-		adapter: adapter({ precompress: true }),
+		// Cloudflare Pages serves 404.html with a 404 status for unknown paths.
+		// Without it, Pages serves the homepage with a 200 for every URL.
+		adapter: adapter({ precompress: true, fallback: '404.html' }),
 	},
 };
 

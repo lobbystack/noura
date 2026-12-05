@@ -6,8 +6,11 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { detectPlatform, siteConfig, type Platform } from '$lib/site-config';
+	import { faqPage, jsonLd, productGraph } from '$lib/structured-data';
 
-	const title = 'noura: the open workspace for humans and AI';
+	let { data } = $props();
+
+	const title = 'noura: open-source Markdown notes, tasks, and AI';
 	const description =
 		'Notes, tasks, projects, and AI in one free, open-source desktop app. noura saves your work as plain Markdown files in a folder you own.';
 	const ogImage = `${siteConfig.marketingUrl}og.png`;
@@ -54,7 +57,7 @@
 	const aiPoints = [
 		{
 			title: 'Ten providers, or your ChatGPT plan',
-			body: 'Paste a key from OpenAI, Anthropic, Google, Groq, DeepSeek, xAI or four others, or run a local model through Ollama. Already pay for ChatGPT? Choose Continue with ChatGPT. noura keeps keys in your computer’s credential store.',
+			body: 'Paste a key from OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Together AI, Fireworks AI, Cohere, or OpenRouter, or run a local model through Ollama. Already pay for ChatGPT? Choose Continue with ChatGPT. noura keeps keys in your computer’s credential store.',
 		},
 		{
 			title: 'Orbs run while you’re away',
@@ -132,6 +135,23 @@
 		],
 	];
 
+	const structuredData = $derived(
+		jsonLd({
+			'@context': 'https://schema.org',
+			'@graph': [
+				...productGraph({
+					description,
+					version: data.release?.version,
+					releaseNotes: data.release?.url,
+				}),
+				faqPage(
+					faqs.map(([question, answer]) => ({ question, answer })),
+					'en',
+				),
+			],
+		}),
+	);
+
 	const sourceCommands = `git clone ${siteConfig.githubUrl}.git
 cd noura && rustup target add wasm32-wasip2
 scripts/build-shipped-plugins.sh
@@ -181,6 +201,7 @@ cargo run -p desktop`;
 	<meta name="twitter:description" content={description} />
 	<meta name="twitter:image" content={ogImage} />
 	<meta name="twitter:image:alt" content={ogImageAlt} />
+	{@html structuredData}
 </svelte:head>
 
 <main id="main">
@@ -288,8 +309,8 @@ cargo run -p desktop`;
 			<h2 id="ai-heading">The AI writes your tasks into your folder.</h2>
 			<p class="ai-lede">
 				Ask what’s due this week or what you decided in Thursday’s review, and
-				the AI answers from your notes, tasks, and projects. Tell it to add a task
-				or push back a due date, and it writes the file.
+				the AI answers from your notes, tasks, and projects. Tell it to add a
+				task or push back a due date, and it writes the file.
 			</p>
 			<ul class="ai-points">
 				{#each aiPoints as point, index (point.title)}
@@ -384,6 +405,13 @@ cargo run -p desktop`;
 					Want your workspace on your other computers?
 					<a href={resolve('/pricing/')}>Add end-to-end encrypted sync</a>.
 				</p>
+				{#if data.release}
+					<p class="release-note">
+						Version {data.release.version}, released
+						<time datetime={data.release.date}>{data.release.longDate}</time>.
+						<a href={data.release.url}>Release notes</a>
+					</p>
+				{/if}
 				<p class="alpha-note">Early alpha. Keep backups of important files.</p>
 			</div>
 
@@ -1001,11 +1029,13 @@ cargo run -p desktop`;
 		font-size: 18px;
 		line-height: 1.6;
 	}
-	.download-intro > p.sync-note {
+	.download-intro > p.sync-note,
+	.download-intro > p.release-note {
 		margin-top: 12px;
 		font-size: 16px;
 	}
-	.download-intro > p.sync-note a {
+	.download-intro > p.sync-note a,
+	.download-intro > p.release-note a {
 		color: #c4c2ff;
 		font-weight: 650;
 	}
