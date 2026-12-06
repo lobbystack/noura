@@ -1,4 +1,5 @@
-import { alternates } from '$lib/i18n';
+import { langTag, translatedPaths } from '$lib/i18n';
+import { SITE_UPDATED_ISO } from '$lib/seo';
 import { latestRelease } from '$lib/server/release';
 import { siteConfig } from '$lib/site-config';
 import type { RequestHandler } from './$types';
@@ -6,45 +7,60 @@ import type { RequestHandler } from './$types';
 export const prerender = true;
 export const trailingSlash = 'never';
 
-/** A page's path, and the date its content last changed when the site knows it. */
-type Page = [string, string?];
+const abs = (path: string) => new URL(path, siteConfig.marketingUrl).href;
+const legalPaths = new Set(['/privacy/', '/terms/', '/cookies/']);
 
-async function pages(): Promise<ReadonlyArray<Page>> {
-	const release = await latestRelease();
-	const policies = siteConfig.legal.effectiveDate;
-	const english: ReadonlyArray<Page> = [
-		['/', release?.date],
-		['/pricing/', policies],
-		['/privacy/', policies],
-		['/terms/', policies],
-		['/cookies/', policies],
-	];
-	return english.flatMap(([path, date]) => {
-		const versions = alternates(path);
-		const found: Page[] = versions
-			? [
-					[versions.en, date],
-					[versions.fr, date],
-				]
-			: [[path, date]];
-		return found;
-	});
+function urlEntry(
+	loc: string,
+	lastmod: string,
+	enUrl: string,
+	frUrl: string,
+): string {
+	return [
+		'\t<url>',
+		`\t\t<loc>${loc}</loc>`,
+		`\t\t<lastmod>${lastmod}</lastmod>`,
+		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.en}" href="${enUrl}" />`,
+		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.fr}" href="${frUrl}" />`,
+		`\t\t<xhtml:link rel="alternate" hreflang="x-default" href="${enUrl}" />`,
+		'\t</url>',
+	].join('\n');
 }
 
 export const GET: RequestHandler = async () => {
-	const urls = (await pages()).map(([path, date]) => {
-		const loc = new URL(path, siteConfig.marketingUrl).href;
-		const lastmod = date ? `<lastmod>${date}</lastmod>` : '';
-		return `\t<url><loc>${loc}</loc>${lastmod}</url>`;
+	const release = await latestRelease();
+	const homeDate =
+		release && release.date > SITE_UPDATED_ISO
+			? release.date
+			: SITE_UPDATED_ISO;
+
+	const entries = translatedPaths.flatMap((enPath) => {
+		const enUrl = abs(enPath);
+		const frUrl = abs(`/fr${enPath}`);
+		const lastmod =
+			enPath === '/'
+				? homeDate
+				: legalPaths.has(enPath)
+					? siteConfig.legal.effectiveDate
+					: SITE_UPDATED_ISO;
+		return [
+			urlEntry(enUrl, lastmod, enUrl, frUrl),
+			urlEntry(frUrl, lastmod, enUrl, frUrl),
+		];
 	});
+
 	const xml = [
 		'<?xml version="1.0" encoding="UTF-8"?>',
-		'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-		...urls,
+		'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"',
+		'\txmlns:xhtml="http://www.w3.org/1999/xhtml">',
+		...entries,
 		'</urlset>',
 		'',
 	].join('\n');
+
 	return new Response(xml, {
-		headers: { 'content-type': 'application/xml; charset=utf-8' },
+		headers: {
+			'content-type': 'application/xml; charset=utf-8',
+		},
 	});
 };

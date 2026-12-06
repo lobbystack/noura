@@ -9,7 +9,8 @@
 
 <LegalPage
 	title="Cookie policy"
-	description="The cookies and browser storage noura.app uses, and how to control them."
+	seoTitle="Cookie Policy & Zero-Tracking Notice · Noura"
+	description="How noura.app uses essential browser storage, why we run zero advertising or analytics cookies, and how to review or reset your cookie preference."
 	path="cookies/"
 >
 	<p class="note">
@@ -51,7 +52,7 @@
 	<h2>Other sites</h2>
 	<p>
 		Links to GitHub and other sites take you to services with their own cookie
-		policies. GitHub may set cookies when you download noura or visit our
+		policies. GitHub may set cookies when you download Noura or visit our
 		repository.
 	</p>
 

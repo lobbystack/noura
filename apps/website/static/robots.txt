@@ -1,4 +1,36 @@
+# Default crawl policy for search engines and web crawlers
 User-agent: *
 Allow: /
 
+# AI search discovery & citation crawlers (explicitly allowed)
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+# User-triggered AI retrieval agents (explicitly allowed)
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: Claude-User
+Allow: /
+
+# AI foundation-model training crawlers (currently allowed for public docs & marketing pages)
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+# Machine-readable site guide for AI systems: https://noura.app/llms.txt
 Sitemap: https://noura.app/sitemap.xml

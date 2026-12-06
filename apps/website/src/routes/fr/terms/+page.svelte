@@ -12,11 +12,11 @@
 <LegalPage
 	locale="fr"
 	title="Conditions générales"
-	description="Les règles d’utilisation du site noura, de l’application de bureau et de la synchronisation noura, y compris les abonnements, la résiliation et les remboursements."
+	description="Les règles d’utilisation du site Noura, de l’application de bureau et de la synchronisation Noura, y compris les abonnements, la résiliation et les remboursements."
 	path="fr/terms/"
 >
 	<p class="note">
-		L’application noura est gratuite, libre et en version alpha. Gardez des
+		L’application Noura est gratuite, libre et en version alpha. Gardez des
 		copies de sauvegarde de vos fichiers. La synchronisation est facultative.
 		Les forfaits payants se renouvellent jusqu’à ce que vous les résiliiez, et
 		vous pouvez obtenir un remboursement complet dans les 14&nbsp;jours suivant
@@ -25,9 +25,9 @@
 
 	<h2 id="agreement">1. Entente</h2>
 	<p>
-		Les présentes conditions forment une entente entre vous et {legal.entity} (« noura
-		», « nous »). Elles couvrent le site noura.app, l’application de bureau noura
-		que vous téléchargez chez nous et la synchronisation noura, le service hébergé
+		Les présentes conditions forment une entente entre vous et {legal.entity} (« Noura
+		», « nous »). Elles couvrent le site noura.app, l’application de bureau Noura
+		que vous téléchargez chez nous et la synchronisation Noura, le service hébergé
 		à sync.noura.app. En utilisant l’un ou l’autre, vous acceptez ces conditions.
 		Si vous ne les acceptez pas, ne les utilisez pas.
 	</p>
@@ -48,7 +48,7 @@
 
 	<h2 id="license">3. La licence du logiciel</h2>
 	<p>
-		Le code source de noura, y compris le serveur de synchronisation, est offert
+		Le code source de Noura, y compris le serveur de synchronisation, est offert
 		sous la <a href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>licence MIT</a
 		>. Cette licence régit la façon dont vous pouvez utiliser, copier, modifier
 		et partager le code. Ces conditions ne restreignent pas les droits qu’elle
@@ -58,7 +58,7 @@
 
 	<h2 id="alpha">4. Logiciel en version alpha</h2>
 	<p>
-		noura est encore en développement. Des fonctions peuvent changer, se briser
+		Noura est encore en développement. Des fonctions peuvent changer, se briser
 		ou disparaître, et des bogues peuvent toucher vos fichiers. Faites vos
 		propres copies de sauvegarde. L’application enregistre votre espace de
 		travail sous forme de fichiers ordinaires, alors votre outil de sauvegarde
@@ -77,7 +77,7 @@
 
 	<h2 id="content">6. Votre contenu</h2>
 	<p>
-		Tout ce que vous créez dans noura vous appartient. Nous ne revendiquons
+		Tout ce que vous créez dans Noura vous appartient. Nous ne revendiquons
 		aucun droit sur ce contenu. Quand vous activez la synchronisation, vos
 		appareils chiffrent votre espace de travail avant de le téléverser, et la
 		seule copie que nous conservons est cette copie chiffrée, que nous ne
@@ -316,7 +316,7 @@
 		de confirmer&nbsp;:
 	</p>
 	<blockquote>
-		«&nbsp;Je demande à noura de commencer mon abonnement de synchronisation
+		«&nbsp;Je demande à Noura de commencer mon abonnement de synchronisation
 		immédiatement, pendant le délai de rétractation de 14&nbsp;jours. Je
 		comprends que si je me rétracte dans les 14&nbsp;jours, je serai remboursé
 		en entier.&nbsp;»
@@ -334,7 +334,7 @@
 		<p>À l’attention de {legal.entity}, {addressFr}, {email}&nbsp;:</p>
 		<p>
 			Je/Nous vous notifie/notifions par la présente ma/notre rétractation du
-			contrat pour la prestation de services ci-dessous&nbsp;: noura sync,
+			contrat pour la prestation de services ci-dessous&nbsp;: Noura sync,
 			forfait ______.
 		</p>
 		<p>Commandé le ______</p>
@@ -427,7 +427,7 @@
 
 	<h2 id="termination">16. Suspension et fermeture d’un compte</h2>
 	<p>
-		Vous pouvez cesser d’utiliser noura en tout temps et nous demander de
+		Vous pouvez cesser d’utiliser Noura en tout temps et nous demander de
 		supprimer votre compte de synchronisation. Vos fichiers restent sur vos
 		appareils et vous appartiennent.
 	</p>
@@ -461,7 +461,7 @@
 
 	<h2 id="third-parties">18. Services de tiers</h2>
 	<p>
-		noura peut se connecter à des services que nous ne contrôlons pas, comme les
+		Noura peut se connecter à des services que nous ne contrôlons pas, comme les
 		fournisseurs d’IA que vous choisissez, les assistants d’IA que vous
 		connectez par MCP et GitHub, qui héberge nos téléchargements. {processor} traite
 		les paiements des forfaits de synchronisation. Leurs propres conditions et politiques
@@ -483,10 +483,10 @@
 		vous.
 	</p>
 	<p>
-		Dans la mesure permise par la loi, nous fournissons noura «&nbsp;tel
+		Dans la mesure permise par la loi, nous fournissons Noura «&nbsp;tel
 		quel&nbsp;» et «&nbsp;selon la disponibilité&nbsp;», sans garantie d’aucune
 		sorte, notamment d’adaptation à un usage particulier ou d’absence de
-		contrefaçon. Nous ne promettons pas que noura sera exempt d’erreurs ou
+		contrefaçon. Nous ne promettons pas que Noura sera exempt d’erreurs ou
 		toujours disponible.
 	</p>
 
@@ -496,7 +496,7 @@
 		vous.
 	</p>
 	<p>
-		Dans la mesure permise par la loi, noura n’est pas responsable des dommages
+		Dans la mesure permise par la loi, Noura n’est pas responsable des dommages
 		indirects, accessoires, spéciaux ou consécutifs, ni de la perte de données
 		ou de profits. Notre responsabilité totale pour toute réclamation liée au
 		site, à l’application ou à la synchronisation est limitée au plus élevé des

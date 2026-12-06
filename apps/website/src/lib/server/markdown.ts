@@ -1,7 +1,7 @@
 /**
  * Plain-text versions of the site for AI assistants and agents: `/llms.txt`
- * and `/pricing.md`. They read the same facts as the pages, so a price or
- * limit changes everywhere at once.
+ * and `/pricing.md`. They read the same facts as the pages, so a price,
+ * product slug, or release date changes everywhere at once.
  */
 import {
 	charge,
@@ -12,8 +12,11 @@ import {
 	type Plan,
 } from '$lib/plans';
 import { pricingCopy } from '$lib/pricing-copy';
-import { siteConfig } from '$lib/site-config';
+import { productPages, productSlugs } from '$lib/product-pages';
+import { SITE_UPDATED_ISO } from '$lib/seo';
 import { longDate, type Release } from '$lib/server/release';
+import { siteConfig } from '$lib/site-config';
+import { solutionPages, solutionSlugs } from '$lib/solution-pages';
 
 const site = siteConfig.marketingUrl;
 const docs = `${siteConfig.githubUrl}/blob/main/docs`;
@@ -22,7 +25,7 @@ const usd = (amount: number) => formatUsd(amount, 'en');
 const size = (mb: number) => formatSize(mb, 'en');
 const link = (label: string, url: string) => `[${label}](${url})`;
 
-/** The ten providers that take a key, in the order Settings lists them. */
+/** The ten providers that take an API key, in the order Settings lists them. */
 const keyProviders = [
 	'OpenAI',
 	'Anthropic',
@@ -39,12 +42,12 @@ const keyProviders = [
 const price = (plan: Plan) =>
 	plan.monthly.month === 0
 		? `${usd(0)}`
-		: `${usd(plan.monthly.year)} a month billed yearly (${usd(charge(plan.monthly, 'year'))} a year), or ${usd(plan.monthly.month)} billed monthly`;
+		: `${usd(plan.monthly.year)}/mo billed yearly (${usd(charge(plan.monthly, 'year'))}/yr), or ${usd(plan.monthly.month)}/mo billed monthly`;
 
 function planSection(plan: Plan) {
 	const words = copy.plans[plan.key];
 	const storage = plan.storageUpgradeMb
-		? `${size(plan.storageMb)}, or ${size(plan.storageUpgradeMb)} for ${usd(plus100.monthly.year)} a month billed yearly (${usd(charge(plus100.monthly, 'year'))} a year) or ${usd(plus100.monthly.month)} billed monthly`
+		? `${size(plan.storageMb)}, or ${size(plan.storageUpgradeMb)} for ${usd(plus100.monthly.year)}/mo billed yearly (${usd(charge(plus100.monthly, 'year'))}/yr) or ${usd(plus100.monthly.month)}/mo billed monthly`
 		: size(plan.storageMb);
 	return [
 		`## ${words.name}`,
@@ -57,6 +60,7 @@ function planSection(plan: Plan) {
 		`- Largest file: ${size(plan.fileMb)}`,
 		`- Members per workspace: ${plan.members}`,
 		'- Devices: unlimited',
+		'- End-to-end encryption: included',
 	].join('\n');
 }
 
@@ -64,28 +68,46 @@ const saleTerm = (term: string) =>
 	copy.sale.find((entry) => entry.term === term)?.detail ?? '';
 
 export function pricingMarkdown() {
+	const [free, standard, plus] = plans;
 	return [
-		'# noura pricing',
+		'# Noura Pricing Specification',
 		'',
-		'The noura desktop app is free and open source under the MIT license. It works offline, with no account. The plans below are for optional end-to-end encrypted sync through the hosted sync server. You can also run the sync server yourself for free.',
+		`> Machine-readable pricing and plan specification for Noura (${site}pricing/).`,
 		'',
-		'Prices are in US dollars, per person. Sales tax or VAT comes on top where it applies.',
+		`- **Last updated:** ${SITE_UPDATED_ISO}`,
+		'- **Currency:** USD (all hosted sync prices listed in US dollars, before applicable taxes)',
+		`- **Seller:** ${siteConfig.legal.entity} (${siteConfig.legal.region}) · ${siteConfig.legal.contactEmail}`,
+		`- **Merchant of Record:** ${siteConfig.legal.paymentProcessor}`,
+		'- **Desktop App License:** MIT (free forever, no account required)',
+		'- **Sync Server License:** MIT (free to self-host on SQLite or PostgreSQL)',
+		'',
+		'## Summary Table (Optional Hosted End-to-End Encrypted Sync)',
+		'',
+		'| Plan | Yearly Billing | Monthly Billing | Workspaces | Storage | Largest File | Members | Devices | E2EE |',
+		'| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+		`| **${copy.plans.free.name}** | ${usd(0)}/yr (${usd(0)}/mo) | ${usd(0)}/mo | ${free.workspaces} | ${size(free.storageMb)} | ${size(free.fileMb)} | Up to ${free.members} | Unlimited | Included |`,
+		`| **${copy.plans.standard.name}** | ${usd(charge(standard.monthly, 'year'))}/yr (${usd(standard.monthly.year)}/mo) | ${usd(standard.monthly.month)}/mo | ${standard.workspaces} | ${size(standard.storageMb)} | ${size(standard.fileMb)} | Up to ${standard.members} | Unlimited | Included |`,
+		`| **${copy.plans.plus.name} (${size(plus.storageMb)})** | ${usd(charge(plus.monthly, 'year'))}/yr (${usd(plus.monthly.year)}/mo) | ${usd(plus.monthly.month)}/mo | ${plus.workspaces} | ${size(plus.storageMb)} | ${size(plus.fileMb)} | Up to ${plus.members} | Unlimited | Included |`,
+		`| **${copy.plans.plus.name} (${size(plus.storageUpgradeMb ?? plus.storageMb)})** | ${usd(charge(plus100.monthly, 'year'))}/yr (${usd(plus100.monthly.year)}/mo) | ${usd(plus100.monthly.month)}/mo | ${plus.workspaces} | ${size(plus.storageUpgradeMb ?? plus.storageMb)} | ${size(plus.fileMb)} | Up to ${plus.members} | Unlimited | Included |`,
 		'',
 		...plans.flatMap((plan) => [planSection(plan), '']),
 		`## ${copy.includedHeading}`,
 		'',
 		...copy.included.map((item) => `- ${item}`),
 		'',
-		'## Billing',
+		'## Billing & Refunds',
 		'',
 		`- Renewal: ${saleTerm('Billing and renewal')}`,
 		`- Cancellation: ${saleTerm('Cancellation')}`,
 		`- Refunds: ${saleTerm('Refunds')}`,
+		`- Hosted infrastructure: ${siteConfig.legal.syncHost} (${siteConfig.legal.syncRegion}), storing ciphertext only.`,
 		'',
 		'## Links',
 		'',
 		`- ${link('Pricing page', `${site}pricing/`)}`,
+		`- ${link('French pricing page', `${site}fr/pricing/`)}`,
 		`- ${link('Subscription terms', `${site}terms/#subscriptions`)}`,
+		`- ${link('Privacy policy', `${site}privacy/`)}`,
 		`- ${link('Self-hosting guide', siteConfig.selfHostingUrl)}`,
 		`- ${link('Download the app', `${site}#download`)}`,
 		'',
@@ -95,52 +117,67 @@ export function pricingMarkdown() {
 export function llmsText(release: Release | null) {
 	const [free, standard, plus] = plans;
 	const version = release
-		? `- Latest version: ${release.version}, released ${longDate(release.date)}. ${link('Release notes', release.url)}`
-		: `- Releases: ${link('GitHub releases', siteConfig.releasesUrl)}`;
+		? `- **Latest version:** ${release.version}, released ${longDate(release.date)}. ${link('Release notes', release.url)}`
+		: `- **Releases:** ${link('GitHub releases', siteConfig.releasesUrl)}`;
+
+	const productLinks = productSlugs.map((slug) => {
+		const page = productPages[slug].en;
+		return `- ${link(page.name, `${site}product/${slug}/`)}: ${page.shortSummary}`;
+	});
+
+	const solutionLinks = solutionSlugs.map((slug) => {
+		const page = solutionPages[slug].en;
+		return `- ${link(page.name, `${site}solutions/${slug}/`)}: ${page.shortSummary}`;
+	});
+
 	return [
-		'# noura',
+		'# Noura',
 		'',
-		'> noura is a free, open-source desktop app for Markdown notes, tasks, projects, a calendar, and AI chat. It saves your work as plain Markdown files in a folder you choose, works offline without an account, and runs on macOS, Windows, and Linux.',
+		'> The open workspace for humans and AI. A tiny Rust core for files and WYSIWYG Markdown notes; Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship as optional, replaceable WebAssembly plugins on top of ordinary files on your computer. Open source under the MIT license.',
 		'',
-		`noura is made by ${siteConfig.legal.entity} in ${siteConfig.legal.region}. The app is an early alpha.`,
+		`Made by ${siteConfig.legal.entity} in ${siteConfig.legal.region} (${siteConfig.legal.contactEmail}). Canonical site: ${site} · French site: ${site}fr/`,
 		'',
-		'## Key facts',
+		'## Core Facts',
 		'',
-		`- Price: the app is free. Optional end-to-end encrypted sync has a ${copy.plans.free.name} plan (${size(free.storageMb)}), ${copy.plans.standard.name} from ${usd(standard.monthly.year)} a month, and ${copy.plans.plus.name} from ${usd(plus.monthly.year)} a month.`,
-		`- License: MIT. Source code: ${siteConfig.githubUrl}`,
-		`- Platforms: ${siteConfig.downloads.map((download) => `${download.platform} (${download.detail})`).join(', ')}.`,
+		`- **Price:** The desktop app is free forever under the MIT license. Optional end-to-end encrypted sync has a ${copy.plans.free.name} plan (${size(free.storageMb)}, up to ${free.members} members), ${copy.plans.standard.name} from ${usd(standard.monthly.year)}/mo (${size(standard.storageMb)}, up to ${standard.members} members), and ${copy.plans.plus.name} from ${usd(plus.monthly.year)}/mo (${size(plus.storageMb)} or ${size(plus.storageUpgradeMb ?? plus.storageMb)}, ${plus.workspaces} workspaces). You can also self-host the MIT sync server on SQLite or PostgreSQL.`,
+		`- **License:** MIT. Source code: ${siteConfig.githubUrl}`,
+		`- **Platforms:** ${siteConfig.downloads.map((download) => `${download.platform} (${download.detail})`).join(', ')}.`,
 		version,
-		'- Files: each note, task, and project is a Markdown file with YAML frontmatter. Other apps can edit, move, or rename them, and noura picks up the change.',
-		'- Index: noura keeps a local SQLite search index. Delete it and noura rebuilds it from the files.',
-		'- Plugins: tasks, projects, calendar, and AI are plugins you turn on for each workspace. Plugins run as sandboxed WebAssembly components, and you can write your own in TypeScript or Rust.',
-		`- AI chat: use a key from ${keyProviders.slice(0, -1).join(', ')}, or ${keyProviders.at(-1)}. You can also run a local model through Ollama, or sign in with a ChatGPT plan. Keys stay in the operating system's credential store.`,
-		'- Orbs: agents you describe in a file. They run on a schedule or when an event happens, such as a meeting ending.',
-		'- MCP: noura includes a Model Context Protocol server, so MCP clients such as Claude Desktop and Cursor can read and edit notes, tasks, and projects.',
-		'- Sync: optional and end-to-end encrypted. The server stores ciphertext. You can host the sync server yourself.',
-		'- Privacy: the app sends no analytics or crash reports, and the website runs no analytics.',
+		'- **Files:** Every note, task, project brief, transcript, and calendar record lives as a plain Markdown or workspace file on disk. External editors, Git, and scripts can edit, move, or rename files freely.',
+		'- **Search index:** Local SQLite full-text index (`index.sqlite`) is strictly a disposable cache; delete it and Noura rebuilds the exact workspace state from disk.',
+		'- **Plugins:** Tasks, Projects, Calendar, AI, Dictation, and Transcription are optional, replaceable WebAssembly plugins running inside Wasmtime with user-approved per-plugin capabilities. Author custom plugins in Rust or TypeScript.',
+		`- **AI & MCP:** Connect API keys stored in the OS keychain (${keyProviders.join(', ')}, or any OpenAI-compatible server) or run local Ollama models offline. Includes a built-in Model Context Protocol server (\`noura-mcp\`) for Claude Desktop, Cursor, and custom agents.`,
 		'',
-		'## Pages',
+		'## Machine-Readable Knowledge & Pricing',
 		'',
-		`- ${link('Home', site)}: features, FAQ, and downloads`,
-		`- ${link('Pricing', `${site}pricing/`)}: sync plans`,
-		`- ${link('Pricing in Markdown', `${site}pricing.md`)}`,
-		`- ${link('Privacy policy', `${site}privacy/`)}`,
-		`- ${link('Terms', `${site}terms/`)}`,
+		`- ${link('Full Knowledge Digest (llms-full.txt)', `${site}llms-full.txt`)}: Complete single-file reference covering Noura’s mission, architecture, all 13 product capabilities, 9 solutions, pricing, privacy guarantees, and FAQs.`,
+		`- ${link('Structured Pricing Specification (pricing.md)', `${site}pricing.md`)}: Complete pricing, quotas, billing cycles, refund terms, and self-hosting details in Markdown.`,
 		'',
-		'## Docs',
+		'## Overview & Company',
 		'',
-		`- ${link('README', siteConfig.githubUrl)}: overview and building from source`,
-		`- ${link('Workspace format', `${docs}/workspace-format/v1.md`)}: how noura lays out files and frontmatter`,
-		`- ${link('Write a plugin in TypeScript', `${docs}/plugins/README.md`)}`,
-		`- ${link('Write a plugin in Rust', `${docs}/plugins/rust.md`)}`,
-		`- ${link('Run your own sync server', siteConfig.selfHostingUrl)}`,
+		`- ${link('Home', site)}: Overview of Noura’s local-first workspace, core editor, optional plugins, voice, AI, and downloads.`,
+		`- ${link('About Noura', `${site}about/`)}: Mission, vision, core principles, and tiny-core plus Wasm-plugin architecture.`,
+		`- ${link('Pricing', `${site}pricing/`)}: Free MIT desktop app, optional hosted E2EE sync plans, and self-hosting options.`,
 		'',
-		'## Optional',
+		'## Product',
 		'',
-		`- ${link('Local core architecture', `${docs}/architecture/local-core.md`)}`,
-		`- ${link('AI runtime architecture', `${docs}/architecture/ai-runtime.md`)}`,
-		`- ${link('Sync protocol', `${docs}/workspace-format/sync-v2.md`)}`,
-		`- ${link('Security policy', `${siteConfig.githubUrl}/blob/main/SECURITY.md`)}`,
+		`- ${link('Product Overview', `${site}product/`)}: Complete architecture overview comparing Rust core, 6 built-in Wasm plugins, and MCP.`,
+		...productLinks,
+		'',
+		'## Solutions',
+		'',
+		`- ${link('Solutions Overview', `${site}solutions/`)}: Per-folder workspace setups for students, small businesses, solo makers, developers, and privacy-focused workflows.`,
+		...solutionLinks,
+		'',
+		'## Optional (French, Legal & Docs)',
+		'',
+		`- ${link('Noura en français', `${site}fr/`)}: Complete Canadian French (\`fr-CA\`) version of all 30 pages.`,
+		`- ${link('Privacy Policy', `${site}privacy/`)}`,
+		`- ${link('Terms and Conditions', `${site}terms/`)}`,
+		`- ${link('Cookie Policy', `${site}cookies/`)}`,
+		`- ${link('Self-Hosting Guide (GitHub)', siteConfig.selfHostingUrl)}`,
+		`- ${link('Plugin Author Docs (GitHub)', `${docs}/plugins/README.md`)}`,
+		`- ${link('Workspace Format Spec (GitHub)', `${docs}/workspace-format/`)}`,
 		'',
 	].join('\n');
 }

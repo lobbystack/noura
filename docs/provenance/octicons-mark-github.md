@@ -20,7 +20,7 @@ None. The path string is copied as it is. The source SVG uses a 24-unit viewBox 
 
 ## Notices
 
-`THIRD_PARTY_NOTICES.md` carries the MIT notice. The mark is also a GitHub trademark: the site uses it only to link to noura's GitHub repository, as GitHub's logo guidelines allow.
+`THIRD_PARTY_NOTICES.md` carries the MIT notice. The mark is also a GitHub trademark: the site uses it only to link to Noura's GitHub repository, as GitHub's logo guidelines allow.
 
 ## Review
 

@@ -1,0 +1,109 @@
+# Noura — Complete Product, Architecture, Solutions, and Pricing Reference
+
+> Noura is "The open workspace for humans and AI." It is a local-first desktop workspace whose normal files remain useful without the application. A tiny Rust core handles files and WYSIWYG Markdown editing; Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship as optional, replaceable WebAssembly plugins on the exact same capability boundary as third-party plugins. Open source under the MIT license.
+
+- **Last updated:** 2026-12-06
+- **Website:** https://noura.app/ (English) · https://noura.app/fr/ (Canadian French `fr-CA`)
+- **Repository:** https://github.com/lobbystack/noura
+- **Releases:** https://github.com/lobbystack/noura/releases
+- **Company:** Lobbystack Inc. (Québec, Canada) · hello@noura.app
+
+---
+
+## 1. Mission, Vision, and Product DNA
+
+Modern productivity work is fragmented across separate closed apps for notes, tasks, projects, calendars, voice memos, meeting transcription, and AI assistants. Each tool locks data inside a proprietary database, charges separate subscriptions, and makes it difficult for both humans and AI agents to work across the full context of a project.
+
+Noura solves this with three foundational beliefs:
+
+1. **Simple by default, modular by folder:** Noura opens as calmly as a WYSIWYG Markdown notes app. When a folder needs more structure, you toggle on Tasks, Projects, Calendar, Dictation, Transcription, or AI for that specific workspace — without turning every folder into a cluttered enterprise tool.
+2. **A tiny Rust core; everything else is a plugin:** Only files, the Markdown editor, instant local search, and the on-device speech kernel live in the Rust core. Every workflow above that is a sandboxed WebAssembly (Wasm) plugin using the exact same public SDK and permission boundary available to third-party authors. Any built-in plugin can be turned off or replaced.
+3. **Ordinary files own the truth:** Every note, task, project brief, transcript, and calendar record lives as a normal Markdown or workspace file on your disk. The local SQLite database (`index.sqlite`) is strictly a disposable derived cache that can be deleted and rebuilt from disk at any time. External edits from VS Code, Vim, Git, scripts, or AI agents are first-class citizens.
+
+---
+
+## 2. Core Architecture & Capabilities
+
+### Layer Comparison
+
+| Layer | What Lives Here | Durable Format on Disk | Permission Boundary |
+| :--- | :--- | :--- | :--- |
+| **Rust Core (Always On)** | Files & folders, WYSIWYG Markdown editor, instant full-text search, filesystem watcher, OS keychain credentials, local speech-to-text kernel | Plain `.md` files with YAML frontmatter and ordinary files; disposable `index.sqlite` | Direct validated workspace access; rejects path traversal and symlink escapes |
+| **6 Built-in Wasm Plugins (Optional & Replaceable)** | `Tasks`, `Projects`, `Calendar`, `AI` (chat + Orbs), `Dictation`, `Transcription` | Canonical workspace Markdown and structured files written through core APIs | Runs inside Wasmtime sandbox; every host call requires user-approved capabilities |
+| **External AI Tools (MCP)** | Built-in `noura-mcp` server connecting Claude Desktop, Cursor, and custom AI agents | Same canonical workspace files via shared Rust services | Explicit local authorization; never reads raw OS credentials or bypasses validation |
+
+### Product Capabilities (All 13 Dedicated Pages)
+
+1. **Markdown Notes (`/product/notes/`):** Native Rust WYSIWYG Markdown editor with live inline formatting, reveal-on-cursor syntax, wikilinks, code blocks, and byte-for-byte preservation of unchanged notes through open, display, and close.
+2. **Local Files & Folders (`/product/files/`):** Point Noura at any ordinary folder. Stable object IDs survive file moves and renames. Atomic writes and content-revision checks prevent silent overwrites when another editor or Git modifies a file on disk.
+3. **Instant Search (`/product/search/`):** Local SQLite FTS-backed full-text search across file names, Markdown notes, tasks, transcripts, and metadata. Queries are safely escaped, and the index rebuilds automatically if deleted.
+4. **Tasks (`/product/tasks/`):** First-party Wasm plugin for checklists, due dates, statuses, and priorities stored directly as readable workspace files rather than hidden database tables.
+5. **Projects (`/product/projects/`):** First-party Wasm plugin for project briefs, Kanban boards, milestones, and linked deliverables grounded in workspace notes and tasks.
+6. **Calendar (`/product/calendar/`):** First-party Wasm plugin for schedules, deadlines, and time blocks connected to tasks and meeting notes inside your folder.
+7. **AI Chat (`/product/ai/`):** First-party Wasm plugin for workspace-grounded AI chat. Bring your own API keys (OpenAI, Anthropic, Google Gemini, OpenRouter, or any OpenAI-compatible server) stored securely in the OS credential store, or run completely offline with local Ollama models.
+8. **Orbs (`/product/orbs/`):** Reusable AI instructions and scheduled automations inside the AI plugin (for example, summarizing weekly notes, cleaning up meeting transcripts, or triaging inbox tasks) that read and write ordinary workspace files.
+9. **Voice Dictation (`/product/dictation/`):** Push-to-talk local speech-to-text powered by Noura's on-device speech kernel. Dictate into Noura notes or paste directly into other desktop apps without sending audio to cloud servers.
+10. **Meeting Transcription (`/product/transcription/`):** Captures microphone and system audio locally on your computer and writes searchable Markdown transcripts directly into your workspace folder.
+11. **WebAssembly Plugins (`/product/plugins/`):** First-party and third-party plugins compile to WebAssembly (WIT component model) and run inside Wasmtime. Author plugins in Rust (`plugin-sdk`) or TypeScript (`@noura` SDK + CLI + mock host). Plugins never receive raw secrets and store durable state in workspace files.
+12. **MCP Server (`/product/mcp/`):** Ships a Model Context Protocol server (`noura-mcp`) backed by the same Rust domain services as the desktop app so Claude Desktop, Cursor, and other MCP clients can search, read, and update your notes, tasks, and projects safely.
+13. **Encrypted Sync (`/product/sync/`):** Optional end-to-end encrypted multi-device and team synchronization with real-time collaborative text editing (via a Wasmtime collaboration sandbox) and encrypted attachments. Choose hosted sync on Noura or self-host the MIT sync server on SQLite or PostgreSQL.
+
+---
+
+## 3. Solutions & Workflows
+
+- **Students (`/solutions/students/`):** Keep every course, reading note, recorded lecture transcript, assignment deadline, and study guide in one clean local folder per semester. No recurring subscription required.
+- **Small Businesses (`/solutions/small-business/`):** Share project workspaces with up to 20 team members under a single owner plan (Standard $4/mo yearly or Plus $8/mo yearly), with zero-knowledge end-to-end encryption or a self-hosted MIT server.
+- **Solo Makers & Researchers (`/solutions/solo/`):** Replace separate notes, to-do, calendar, and voice memo apps with a single calm Markdown folder that works offline on flights and stays readable decades from now.
+- **Developers (`/solutions/developers/`):** Keep docs, ADRs, RFCs, and sprint tasks in Git-tracked Markdown folders, connect coding agents through `noura-mcp`, and build custom Wasm plugins in Rust or TypeScript.
+- **Course Notes (`/solutions/course-notes/`):** Pair Markdown notes, local lecture transcription, and Calendar deadlines so study material and due dates stay side by side.
+- **Team Projects (`/solutions/team-projects/`):** Run shared boards, project briefs, and synced tasks with encrypted multi-device updates and plain-file backups.
+- **Voice & Meeting Workflows (`/solutions/voice-workflows/`):** Transcribe calls locally from microphone and system audio, then run AI or Orbs to pull out decisions and follow-up tasks.
+- **Local AI Workflows (`/solutions/local-ai/`):** Pair local Ollama models or BYOK providers with Orbs and MCP so AI works directly on your real files without uploading your knowledge base to a vendor cloud.
+- **Privacy & File Ownership (`/solutions/privacy/`):** Compare local-only storage, hosted E2EE sync, and self-hosted MIT sync. Local features never depend on Noura's cloud, and hosted sync servers never hold decryption keys or plaintext.
+
+---
+
+## 4. Storage & Sync Mode Comparison
+
+| Mode | Account Required | Server Sees Plaintext | Cost & Storage | Works Offline | License |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Local-only (default)** | No | No server involved | $0; limited only by your disk | 100% offline | MIT |
+| **Hosted E2EE Sync** | Yes | Never (ciphertext only) | Free (100 MB), Standard ($4/mo yr, 1 GB), Plus ($8/mo yr, 10 GB), Plus 100 GB ($16/mo yr) | Full offline edits; syncs when online | MIT client + hosted service |
+| **Self-hosted Sync** | On your own server | Never (ciphertext only) | $0 software (your server cost) | Full offline edits; syncs to your server | MIT (SQLite or PostgreSQL) |
+
+---
+
+## 5. Pricing Summary (USD, Updated 2026-12-06)
+
+- **Desktop App:** Free forever under the MIT license (macOS, Windows, Linux).
+- **Hosted Sync — Free:** $0/mo · 1 synced workspace · 100 MB encrypted storage · 5 MB largest file · up to 4 members · unlimited devices · E2EE included.
+- **Hosted Sync — Standard:** $4/mo billed yearly ($48/yr) or $5/mo monthly · 1 synced workspace · 1 GB encrypted storage · 5 MB largest file · up to 20 members · unlimited devices · E2EE included.
+- **Hosted Sync — Plus (10 GB):** $8/mo billed yearly ($96/yr) or $10/mo monthly · 10 synced workspaces · 10 GB encrypted storage · 200 MB largest file · up to 20 members · unlimited devices · E2EE included.
+- **Hosted Sync — Plus (100 GB):** $16/mo billed yearly ($192/yr) or $20/mo monthly · 10 synced workspaces · 100 GB encrypted storage · 200 MB largest file · up to 20 members · unlimited devices · E2EE included.
+- **Self-Hosted Sync Server:** Free under the MIT license (SQLite or PostgreSQL).
+- **Billing & Refunds:** Merchant of record is Polar. 14-day full refund on initial subscription purchases, plus Québec statutory cancellation protections. Hosted sync infrastructure runs on OVHcloud US (Vint Hill, Virginia) storing ciphertext only.
+
+For the dedicated pricing table, see https://noura.app/pricing.md.
+
+---
+
+## 6. Frequently Asked Questions
+
+**Does Noura require an account or internet connection?**
+No. You can download Noura, point it at any folder on your computer, and use Markdown notes, search, Tasks, Projects, Calendar, local Dictation, local Meeting Transcription, Ollama AI, and the MCP server completely offline without an account.
+
+**Are my files locked into a proprietary format or database?**
+No. Every note and workspace record is stored as an ordinary Markdown or workspace file on disk. Noura's local `index.sqlite` is only a derived cache; you can delete it and Noura rebuilds the exact same workspace state from your files.
+
+**How does Noura keep synced workspaces private?**
+Sync is end-to-end encrypted before any bytes leave your device. Neither Noura nor its hosting provider (OVHcloud US) has your decryption keys or can read, search, or train on your plaintext files. You can also inspect the MIT source code or self-host the sync server yourself.
+
+**Why are Tasks, Projects, Calendar, Voice, and AI built as WebAssembly plugins?**
+Keeping the Rust core tiny ensures fast startup, rock-solid file safety, and long-term simplicity. Running workflows as sandboxed Wasm plugins lets you enable only what a folder needs, inspect or revoke permissions per plugin, and even swap out a built-in plugin for a community or custom one.
+
+**How does Noura work with external AI tools like Claude Desktop or Cursor?**
+Noura includes a built-in Model Context Protocol (MCP) server (`noura-mcp`) backed by the same Rust core services as the desktop app. External AI tools can read, search, and update workspace notes, tasks, and projects without bypassing file validation or touching OS keychain secrets.
+
+**Does Noura charge per team seat or add a markup on AI tokens?**
+No. Hosted sync plans are priced per account (up to 4 members on Free, up to 20 members on Standard and Plus), not per seat. AI features use your own API keys or local Ollama models with zero token markup from Noura.

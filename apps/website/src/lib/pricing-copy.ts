@@ -67,9 +67,9 @@ export interface PricingCopy {
 }
 
 const en: PricingCopy = {
-	title: 'Pricing · noura',
+	title: 'Free Desktop App & Encrypted Sync Pricing · Noura',
 	description:
-		'The noura app is free. Sync is optional and end-to-end encrypted: Free with 100 MB, Standard from $4 a month, and Plus from $8 a month, in US dollars.',
+		'The Noura app is free. Sync is optional and end-to-end encrypted: Free with 100 MB, Standard from $4 a month, and Plus from $8 a month, in US dollars.',
 	kicker: 'Pricing',
 	heading: ['The app is free.', 'Sync is optional.'],
 	intro:
@@ -156,7 +156,7 @@ const en: PricingCopy = {
 		{
 			term: 'Service',
 			detail:
-				'End-to-end encrypted sync of your noura workspaces through our servers, with the limits of the plan you choose. It starts as soon as you pay.',
+				'End-to-end encrypted sync of your Noura workspaces through our servers, with the limits of the plan you choose. It starts as soon as you pay.',
 		},
 		{
 			term: 'Price',
@@ -189,7 +189,7 @@ const en: PricingCopy = {
 	startHeading: 'Three steps in the app.',
 	steps: [
 		{
-			title: 'Install noura',
+			title: 'Install Noura',
 			body: 'Download the app and open a workspace folder.',
 		},
 		{
@@ -208,7 +208,7 @@ const en: PricingCopy = {
 		{
 			question: 'Do I need an account?',
 			answer:
-				'Not for the app. noura works offline with no account. Sync needs a free account: an email address, plus a passkey or email sign-in links.',
+				'Not for the app. Noura works offline with no account. Sync needs a free account: an email address, plus a passkey or email sign-in links.',
 		},
 		{
 			question: 'What counts toward my storage?',
@@ -252,9 +252,9 @@ const en: PricingCopy = {
 };
 
 const fr: PricingCopy = {
-	title: 'Tarifs · noura',
+	title: 'Tarifs : application gratuite et synchro chiffrée · Noura',
 	description:
-		'L’application noura est gratuite. La synchronisation est facultative et chiffrée de bout en bout : Gratuit avec 100 Mo, Standard dès 4 $ US par mois et Plus dès 8 $ US par mois.',
+		'Application Noura gratuite et libre. Synchronisation chiffrée facultative : Gratuit (100 Mo), Standard dès 4 $ US/mois et Plus dès 8 $ US/mois.',
 	kicker: 'Tarifs',
 	heading: [
 		'L’application est gratuite.',
@@ -348,7 +348,7 @@ const fr: PricingCopy = {
 		{
 			term: 'Service',
 			detail:
-				'Synchronisation chiffrée de bout en bout de vos espaces de travail noura par nos serveurs, selon les limites du forfait choisi. Elle commence dès le paiement.',
+				'Synchronisation chiffrée de bout en bout de vos espaces de travail Noura par nos serveurs, selon les limites du forfait choisi. Elle commence dès le paiement.',
 		},
 		{
 			term: 'Prix',
@@ -381,7 +381,7 @@ const fr: PricingCopy = {
 	startHeading: 'Trois étapes dans l’application.',
 	steps: [
 		{
-			title: 'Installer noura',
+			title: 'Installer Noura',
 			body: 'Téléchargez l’application et ouvrez un dossier d’espace de travail.',
 		},
 		{
@@ -400,7 +400,7 @@ const fr: PricingCopy = {
 		{
 			question: 'Ai-je besoin d’un compte?',
 			answer:
-				'Pas pour l’application. noura fonctionne hors ligne, sans compte. La synchronisation exige un compte gratuit : une adresse courriel, avec une clé d’accès ou des liens de connexion envoyés par courriel.',
+				'Pas pour l’application. Noura fonctionne hors ligne, sans compte. La synchronisation exige un compte gratuit : une adresse courriel, avec une clé d’accès ou des liens de connexion envoyés par courriel.',
 		},
 		{
 			question: 'Qu’est-ce qui compte dans mon stockage?',

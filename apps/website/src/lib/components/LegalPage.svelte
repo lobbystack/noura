@@ -1,16 +1,21 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { Separator } from '$lib/components/ui/separator';
+	import SeoHead from '$lib/components/SeoHead.svelte';
+	import { breadcrumbSchema } from '$lib/seo';
 	import { siteConfig } from '$lib/site-config';
 	import type { Locale } from '$lib/i18n';
 
 	let {
 		title,
+		seoTitle,
 		description,
 		path,
 		locale = 'en',
 		children,
 	}: {
 		title: string;
+		seoTitle?: string;
 		description: string;
 		path: string;
 		locale?: Locale;
@@ -34,116 +39,116 @@
 			timeZone: 'UTC',
 		}),
 	);
+	const canonical = $derived(`${siteConfig.marketingUrl}${path}`);
+	const homeUrl = $derived(
+		locale === 'fr' ? `${siteConfig.marketingUrl}fr/` : siteConfig.marketingUrl,
+	);
+	const schemas = $derived([
+		breadcrumbSchema([
+			{ name: 'Noura', url: homeUrl },
+			{ name: title, url: canonical },
+		]),
+	]);
 </script>
 
-<svelte:head>
-	<title>{title} · noura</title>
-	<meta name="description" content={description} />
-	<link rel="canonical" href={`${siteConfig.marketingUrl}${path}`} />
-</svelte:head>
+<SeoHead
+	title={seoTitle ?? `${title} · Noura`}
+	{description}
+	{canonical}
+	{locale}
+	{schemas}
+/>
 
-<main id="main" class="legal">
-	<header>
-		<p class="kicker">{t.kicker}</p>
-		<h1>{title}</h1>
-		<p class="updated">
+<main id="main" class="mx-auto max-w-[760px] px-6 py-20 md:py-24">
+	<header class="flex flex-col items-start gap-3">
+		<p class="m-0 text-sm font-bold text-brand">{t.kicker}</p>
+		<h1
+			class="m-0 text-[clamp(36px,5vw,54px)] leading-[1.06] font-[560] tracking-[-0.045em] text-foreground"
+		>
+			{title}
+		</h1>
+		<p class="m-0 text-sm text-muted-foreground">
 			{t.effective} <time datetime={effectiveDate}>{effectiveLabel}</time>
 		</p>
 	</header>
-	<article>
+
+	<Separator class="my-10" />
+
+	<article class="legal-prose">
 		{@render children()}
 	</article>
 </main>
 
 <style>
-	.legal {
-		max-width: 760px;
-		margin: 0 auto;
-		padding: 96px 32px 120px;
-	}
-	.kicker {
-		margin: 0 0 14px;
-		color: #6663d8;
-		font-size: 14px;
-		font-weight: 720;
-	}
-	h1 {
-		margin: 0;
-		font-size: clamp(38px, 5vw, 56px);
-		line-height: 1.05;
-		letter-spacing: -0.045em;
-		font-weight: 580;
-	}
-	.updated {
-		margin: 16px 0 0;
-		color: #86848c;
-		font-size: 14px;
-	}
-	article {
-		margin-top: 56px;
-		color: #3c3b41;
+	.legal-prose {
+		color: var(--foreground);
 		font-size: 16px;
-		line-height: 1.7;
+		line-height: 1.72;
 	}
-	article :global(h2) {
-		margin: 48px 0 12px;
-		color: var(--ink);
+	.legal-prose :global(h2) {
+		margin: 44px 0 12px;
+		color: var(--foreground);
 		font-size: 22px;
 		line-height: 1.3;
 		letter-spacing: -0.02em;
 		font-weight: 680;
 	}
-	article :global(h3) {
+	.legal-prose :global(h3) {
 		margin: 28px 0 8px;
-		color: var(--ink);
+		color: var(--foreground);
 		font-size: 17px;
 		font-weight: 680;
 	}
-	article :global(p),
-	article :global(ul) {
+	.legal-prose :global(p),
+	.legal-prose :global(ul) {
 		margin: 0 0 16px;
+		color: var(--muted-foreground);
 	}
-	article :global(ul) {
+	.legal-prose :global(strong) {
+		color: var(--foreground);
+	}
+	.legal-prose :global(ul) {
+		list-style: disc;
 		padding-left: 22px;
 	}
-	article :global(li + li) {
+	.legal-prose :global(li + li) {
 		margin-top: 6px;
 	}
-	article :global(a) {
-		color: #4f4cc4;
+	.legal-prose :global(a) {
+		color: var(--brand);
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
-	article :global(table) {
+	.legal-prose :global(table) {
 		width: 100%;
 		margin: 8px 0 20px;
 		border-collapse: collapse;
 		font-size: 15px;
 	}
-	article :global(th),
-	article :global(td) {
+	.legal-prose :global(th),
+	.legal-prose :global(td) {
 		padding: 10px 12px 10px 0;
-		border-bottom: 1px solid var(--line);
+		border-bottom: 1px solid var(--border);
 		text-align: left;
 		vertical-align: top;
 	}
-	article :global(th) {
-		color: var(--ink);
+	.legal-prose :global(th) {
+		color: var(--foreground);
 		font-weight: 680;
 	}
-	article :global(.note) {
+	.legal-prose :global(td) {
+		color: var(--muted-foreground);
+	}
+	.legal-prose :global(.note) {
 		padding: 14px 18px;
-		border-radius: 12px;
-		background: var(--mist);
-		color: #4b4a52;
+		border-radius: var(--radius-lg);
+		border: 1px solid var(--border);
+		background: var(--secondary);
+		color: var(--foreground);
 		font-size: 15px;
 	}
 	@media (max-width: 600px) {
-		.legal {
-			padding: 64px 20px 88px;
-		}
-		article {
-			margin-top: 40px;
-		}
-		article :global(table) {
+		.legal-prose :global(table) {
 			display: block;
 			overflow-x: auto;
 		}
