@@ -43,6 +43,19 @@ Dictation and Transcription record the microphone, and Transcription records sys
 
 The updater key signs update bundles, not installers. Windows shows a SmartScreen warning for `Noura-Windows.msi` until you sign it with an Authenticode code signing certificate. cargo-packager's `windows` settings accept a certificate thumbprint or a signing command.
 
+### Rebuild the website after each release
+
+noura.app shows the latest release's version and date, and it reads them from GitHub when it builds. The version bump merges into `main` before the release exists, so the site needs one more build once the release is public. To have the workflow start that build:
+
+1. In the Cloudflare dashboard, open the `noura-website` Pages project, then **Settings** > **Builds** > **Deploy hooks**, and add a hook for the `main` branch.
+2. Store its URL as a repository secret:
+
+   ```bash
+   gh secret set WEBSITE_DEPLOY_HOOK
+   ```
+
+Without the secret, the workflow skips the build, and the site shows the previous version until its next deploy.
+
 ## Publish a version
 
 1. Set the new version in `[workspace.package]` in `Cargo.toml`.
@@ -60,7 +73,7 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 - **verify**: fails unless the tag points to a commit on `main` and equals `v` plus the workspace version. It then looks for a CI run that passed on the commit's tree, with `.github/scripts/ci-evidence.sh`. The pull request's run counts when the squash merge reproduced the tree it tested, so a tag pushed right after the merge passes at once. Otherwise **verify** waits up to 60 minutes for CI on `main` and fails unless it passes.
 - **create-release**: creates a draft release for the tag.
 - **build**: waits for approval, then runs `scripts/package-desktop.sh` on each platform with the signing keys and uploads the packages, their updater signatures, and the license list to the draft.
-- **publish**: writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below, and publishes the release.
+- **publish**: writes the update feed `latest.json` with `scripts/write-update-feed.sh`, records build provenance for every file, adds the stable file names below, publishes the release, and starts a website build so noura.app shows the new version.
 
 | File                   | Platform                       |
 | ---------------------- | ------------------------------ |

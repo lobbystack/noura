@@ -330,3 +330,16 @@ jobs:
           set -euo pipefail
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber stable/*
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+      # noura.app shows the latest release's version and date, which it reads
+      # from GitHub when it builds. Rebuild it now that this release is public.
+      # WEBSITE_DEPLOY_HOOK holds the Cloudflare Pages deploy hook's URL.
+      - name: Rebuild the website
+        env:
+          WEBSITE_DEPLOY_HOOK: ${{ secrets.WEBSITE_DEPLOY_HOOK }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBSITE_DEPLOY_HOOK" ]; then
+            echo "::notice::WEBSITE_DEPLOY_HOOK isn't set, so noura.app shows the previous version until its next deploy."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST "$WEBSITE_DEPLOY_HOOK" > /dev/null

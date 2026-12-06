@@ -125,6 +125,14 @@
 	{schemas}
 />
 
+<svelte:head>
+	<link
+		rel="alternate"
+		type="text/markdown"
+		href={`${siteConfig.marketingUrl}pricing.md`}
+	/>
+</svelte:head>
+
 <main id="main">
 	<section
 		class="surface-lavender w-full px-5 pt-20 pb-16 md:px-10 md:pt-24 md:pb-20"

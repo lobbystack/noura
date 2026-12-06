@@ -18,7 +18,9 @@
 		faqPageSchema,
 		organizationSchema,
 		softwareApplicationSchema,
+		softwareSourceCodeSchema,
 		websiteSchema,
+		type ReleaseMeta,
 	} from '$lib/seo';
 	import { detectPlatform, siteConfig, type Platform } from '$lib/site-config';
 	import { cn } from '$lib/utils';
@@ -27,7 +29,15 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 
-	let { locale = 'en' }: { locale?: Locale } = $props();
+	type DisplayRelease = ReleaseMeta & { longDate: string };
+
+	let {
+		locale = 'en',
+		release = null,
+	}: {
+		locale?: Locale;
+		release?: DisplayRelease | null;
+	} = $props();
 
 	const copy = $derived(homeCopy[locale]);
 	const canonical = $derived(
@@ -50,7 +60,8 @@
 	const schemas = $derived([
 		organizationSchema(),
 		websiteSchema(locale),
-		softwareApplicationSchema(locale),
+		softwareApplicationSchema(locale, release),
+		softwareSourceCodeSchema(),
 		faqPageSchema(copy.faqs),
 	]);
 
@@ -467,6 +478,13 @@ cargo run -p desktop`;
 					<p class="mt-2 flex items-start gap-2 text-xs text-muted-foreground">
 						<CheckIcon class="mt-0.5 size-4 shrink-0 text-brand" />
 						<span>
+							{#if release}
+								<a
+									class="font-semibold text-brand underline underline-offset-4"
+									href={release.url}>v{release.version}</a
+								>
+								({release.longDate}) ·{' '}
+							{/if}
 							{copy.signedUpdates}
 							<a
 								class="font-semibold text-brand underline underline-offset-4"

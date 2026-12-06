@@ -1,5 +1,6 @@
 import { langTag, translatedPaths } from '$lib/i18n';
 import { SITE_UPDATED_ISO } from '$lib/seo';
+import { latestRelease } from '$lib/server/release';
 import { siteConfig } from '$lib/site-config';
 import type { RequestHandler } from './$types';
 
@@ -7,12 +8,18 @@ export const prerender = true;
 export const trailingSlash = 'never';
 
 const abs = (path: string) => new URL(path, siteConfig.marketingUrl).href;
+const legalPaths = new Set(['/privacy/', '/terms/', '/cookies/']);
 
-function urlEntry(loc: string, enUrl: string, frUrl: string): string {
+function urlEntry(
+	loc: string,
+	lastmod: string,
+	enUrl: string,
+	frUrl: string,
+): string {
 	return [
 		'\t<url>',
 		`\t\t<loc>${loc}</loc>`,
-		`\t\t<lastmod>${SITE_UPDATED_ISO}</lastmod>`,
+		`\t\t<lastmod>${lastmod}</lastmod>`,
 		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.en}" href="${enUrl}" />`,
 		`\t\t<xhtml:link rel="alternate" hreflang="${langTag.fr}" href="${frUrl}" />`,
 		`\t\t<xhtml:link rel="alternate" hreflang="x-default" href="${enUrl}" />`,
@@ -20,11 +27,26 @@ function urlEntry(loc: string, enUrl: string, frUrl: string): string {
 	].join('\n');
 }
 
-export const GET: RequestHandler = () => {
+export const GET: RequestHandler = async () => {
+	const release = await latestRelease();
+	const homeDate =
+		release && release.date > SITE_UPDATED_ISO
+			? release.date
+			: SITE_UPDATED_ISO;
+
 	const entries = translatedPaths.flatMap((enPath) => {
 		const enUrl = abs(enPath);
 		const frUrl = abs(`/fr${enPath}`);
-		return [urlEntry(enUrl, enUrl, frUrl), urlEntry(frUrl, enUrl, frUrl)];
+		const lastmod =
+			enPath === '/'
+				? homeDate
+				: legalPaths.has(enPath)
+					? siteConfig.legal.effectiveDate
+					: SITE_UPDATED_ISO;
+		return [
+			urlEntry(enUrl, lastmod, enUrl, frUrl),
+			urlEntry(frUrl, lastmod, enUrl, frUrl),
+		];
 	});
 
 	const xml = [

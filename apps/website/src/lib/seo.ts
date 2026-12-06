@@ -44,7 +44,29 @@ export function websiteSchema(locale: Locale): JsonLd {
 	};
 }
 
-export function softwareApplicationSchema(locale: Locale): JsonLd {
+export interface ReleaseMeta {
+	version: string;
+	date: string;
+	url: string;
+}
+
+export function softwareSourceCodeSchema(): JsonLd {
+	return {
+		'@context': 'https://schema.org',
+		'@type': 'SoftwareSourceCode',
+		'@id': `${siteConfig.marketingUrl}#source`,
+		name: 'Noura',
+		codeRepository: siteConfig.githubUrl,
+		programmingLanguage: 'Rust',
+		license: 'https://opensource.org/license/mit',
+		targetProduct: { '@id': `${siteConfig.marketingUrl}#app` },
+	};
+}
+
+export function softwareApplicationSchema(
+	locale: Locale,
+	release?: ReleaseMeta | null,
+): JsonLd {
 	const [freePlan, standardPlan, plusPlan] = plans;
 	return {
 		'@context': 'https://schema.org',
@@ -52,14 +74,24 @@ export function softwareApplicationSchema(locale: Locale): JsonLd {
 		'@id': `${siteConfig.marketingUrl}#app`,
 		name: 'Noura',
 		applicationCategory: 'ProductivityApplication',
+		applicationSubCategory: 'Note-taking and task management',
 		operatingSystem: 'macOS, Windows, Linux',
 		isAccessibleForFree: true,
-		license: `${siteConfig.githubUrl}/blob/main/LICENSE`,
+		license: 'https://opensource.org/license/mit',
 		url: siteConfig.marketingUrl,
-		downloadUrl: `${siteConfig.marketingUrl}#download`,
+		downloadUrl: siteConfig.releasesUrl,
+		image: `${siteConfig.marketingUrl}logo.png`,
 		screenshot: `${siteConfig.marketingUrl}og.png`,
-		dateModified: SITE_UPDATED_ISO,
+		...(release && {
+			softwareVersion: release.version,
+			releaseNotes: release.url,
+		}),
+		dateModified:
+			release && release.date > SITE_UPDATED_ISO
+				? release.date
+				: SITE_UPDATED_ISO,
 		inLanguage: locale === 'fr' ? 'fr-CA' : 'en',
+		sameAs: [siteConfig.githubUrl],
 		description:
 			locale === 'fr'
 				? 'Espace de travail libre et local pour notes Markdown, tâches, projets, calendrier, dictée vocale, transcription et IA, assemblé à partir d’extensions WebAssembly.'

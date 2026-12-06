@@ -108,10 +108,20 @@ for scale in 1 2; do
 		-compose CopyOpacity -composite -strip "PNG32:$icons_dir/$name"
 done
 
-# 5. Web assets: the glyph on transparency.
+# 5. Web assets. The favicon puts the glyph on a white rounded square so it
+#    stays visible on dark tab bars. The Apple touch icon fills a white
+#    square, because iOS rounds the corners itself and shows transparent
+#    pixels as black. The logo keeps its transparency.
 web="$root/apps/website/static"
-magick "$master" -resize 48x48 "$web/favicon.png"
-magick "$master" -resize 180x180 "$web/apple-touch-icon.png"
+magick "$work/glyph.png" -trim +repage -resize 770x770 "$work/glyph-tab.png"
+magick -size 1024x1024 xc:none -fill white \
+	-draw "roundrectangle 0,0,1023,1023,230,230" \
+	"$work/glyph-tab.png" -gravity center -composite \
+	-filter Lanczos -resize 48x48 -strip -depth 8 "$web/favicon.png"
+magick "$work/glyph.png" -trim +repage -resize 640x640 "$work/glyph-touch.png"
+magick -size 1024x1024 xc:white "$work/glyph-touch.png" -gravity center \
+	-composite -alpha off -filter Lanczos -resize 180x180 -strip -depth 8 \
+	"$web/apple-touch-icon.png"
 magick "$master" -resize 256x256 "$web/logo.png"
 
 echo "Assets regenerated from $source_png"

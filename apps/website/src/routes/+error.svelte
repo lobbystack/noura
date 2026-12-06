@@ -1,5 +1,6 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import NotFoundView from '$lib/components/NotFoundView.svelte';
 </script>
 
-<NotFoundView />
+<NotFoundView status={page.status} />

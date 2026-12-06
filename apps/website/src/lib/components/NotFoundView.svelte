@@ -3,12 +3,19 @@
 	import { Button } from '$lib/components/ui/button';
 	import { localeFromPath } from '$lib/i18n';
 
+	let { status = 404 }: { status?: number } = $props();
+
 	const locale = $derived(localeFromPath(page.url.pathname));
+	const isNotFound = $derived(status === 404);
 	const copy = $derived(
 		locale === 'fr'
 			? {
-					title: 'Page introuvable · Noura',
-					heading: 'Cette page est introuvable.',
+					title: isNotFound
+						? 'Page introuvable · Noura'
+						: 'Une erreur est survenue · Noura',
+					heading: isNotFound
+						? 'Cette page est introuvable.'
+						: 'Une erreur est survenue.',
 					body: 'Le lien a peut-être changé ou la page n’existe plus. Repartez de l’accueil ou explorez le produit.',
 					home: 'Accueil',
 					product: 'Produit',
@@ -22,8 +29,12 @@
 					},
 				}
 			: {
-					title: 'Page not found · Noura',
-					heading: 'That page could not be found.',
+					title: isNotFound
+						? 'Page not found · Noura'
+						: 'Something went wrong · Noura',
+					heading: isNotFound
+						? 'That page could not be found.'
+						: 'Something went wrong.',
 					body: 'The link may have moved or no longer exists. Head back to the home page or explore the product.',
 					home: 'Home',
 					product: 'Product',
@@ -50,7 +61,7 @@
 		aria-labelledby="not-found-heading"
 	>
 		<div class="mx-auto max-w-[680px] text-center">
-			<p class="m-0 mb-3 text-sm font-semibold text-brand">404</p>
+			<p class="m-0 mb-3 text-sm font-semibold text-brand">{status}</p>
 			<h1
 				id="not-found-heading"
 				class="m-0 mb-5 text-[clamp(36px,5vw,56px)] leading-[1.06] font-[560] tracking-[-0.045em] text-balance"
