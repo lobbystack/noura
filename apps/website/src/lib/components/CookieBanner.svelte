@@ -2,6 +2,8 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
+	import * as Card from '$lib/components/ui/card';
+	import { Button } from '$lib/components/ui/button';
 	import { localeFromPath } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
 	import {
@@ -21,24 +23,24 @@
 		en: {
 			title: 'Cookies on noura.app',
 			optionalIntro:
-				'We use essential storage to run this site. With your permission, we’d also use the cookies listed below. You can change your mind at any time from the footer.',
+				'We use essential storage to run this site. With your permission, we’d also use optional cookies. You can change your mind at any time.',
 			none: 'This site doesn’t use tracking or advertising cookies. It only saves this choice in your browser.',
-			policy: 'Cookie policy',
-			reject: 'Reject optional',
+			policy: 'Cookie Policy',
+			reject: 'Deny all',
 			save: 'Save choices',
 			accept: 'Accept all',
-			ok: 'OK',
+			ok: 'Got it',
 		},
 		fr: {
 			title: 'Témoins sur noura.app',
 			optionalIntro:
-				'Nous utilisons le stockage essentiel au fonctionnement du site. Avec votre permission, nous utiliserions aussi les témoins ci-dessous. Vous pouvez changer d’avis en tout temps depuis le pied de page.',
+				'Nous utilisons le stockage essentiel au fonctionnement du site et, avec votre permission, des témoins optionnels. Vous pouvez changer d’avis en tout temps.',
 			none: 'Ce site n’utilise aucun témoin de suivi ni publicitaire. Il enregistre seulement ce choix dans votre navigateur.',
 			policy: 'Politique relative aux témoins',
-			reject: 'Refuser les optionnels',
-			save: 'Enregistrer mes choix',
+			reject: 'Tout refuser',
+			save: 'Enregistrer',
 			accept: 'Tout accepter',
-			ok: 'OK',
+			ok: 'Compris',
 		},
 	};
 	const locale = $derived(localeFromPath(page.url.pathname));
@@ -51,8 +53,6 @@
 		consent.loaded && (consent.value === null || consent.settingsOpen),
 	);
 
-	// Start from the saved choice each time the settings open; edits stay local
-	// until the visitor saves.
 	const choices = $derived.by(() => {
 		const draft = $state(
 			Object.fromEntries(
@@ -64,18 +64,37 @@
 </script>
 
 {#if visible}
-	<section class="banner" aria-labelledby="cookie-title" aria-live="polite">
-		<h2 id="cookie-title">{t.title}</h2>
-		{#if hasOptional}
-			<p>{t.optionalIntro}</p>
-			{#if consent.settingsOpen}
-				<ul>
+	<aside
+		class="fixed right-4 bottom-4 z-50 w-[min(430px,calc(100vw-32px))] sm:right-6 sm:bottom-6"
+		aria-labelledby="cookie-title"
+		aria-live="polite"
+	>
+		<Card.Root
+			class="gap-5 rounded-3xl bg-background p-6 shadow-[0_12px_40px_rgba(15,15,16,0.10)] ring-1 ring-border/60"
+		>
+			<h2 id="cookie-title" class="sr-only">{t.title}</h2>
+
+			<p class="m-0 text-[15px] leading-[1.5] text-foreground">
+				{hasOptional ? t.optionalIntro : t.none}{' '}
+				<a
+					class="text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+					href={policyHref}>{t.policy}</a
+				>
+			</p>
+
+			{#if hasOptional && consent.settingsOpen}
+				<ul class="m-0 flex list-none flex-col gap-2.5 p-0">
 					{#each optional as category (category.id)}
 						<li>
-							<label>
-								<input type="checkbox" bind:checked={choices[category.id]} />
-								<span>
-									<strong>{category.label}</strong>
+							<label class="flex items-start gap-2.5 text-sm">
+								<input
+									type="checkbox"
+									class="mt-1 accent-brand"
+									bind:checked={choices[category.id]}
+								/>
+								<span class="text-muted-foreground">
+									<strong class="block text-foreground">{category.label}</strong
+									>
 									{category.purpose}
 								</span>
 							</label>
@@ -83,111 +102,40 @@
 					{/each}
 				</ul>
 			{/if}
-		{:else}
-			<p>{t.none}</p>
-		{/if}
-		<div class="actions">
-			<a href={policyHref}>{t.policy}</a>
-			{#if hasOptional}
-				<button type="button" class="secondary" onclick={rejectOptional}>
-					{t.reject}
-				</button>
-				{#if consent.settingsOpen}
-					<button type="button" onclick={() => saveConsent(choices)}>
-						{t.save}
-					</button>
-				{:else}
-					<button type="button" onclick={acceptAll}>{t.accept}</button>
-				{/if}
-			{:else}
-				<button type="button" onclick={() => saveConsent({})}>{t.ok}</button>
-			{/if}
-		</div>
-	</section>
-{/if}
 
-<style>
-	.banner {
-		position: fixed;
-		left: 24px;
-		bottom: 24px;
-		z-index: 60;
-		width: min(420px, calc(100vw - 32px));
-		padding: 22px 22px 18px;
-		border-radius: 20px;
-		background: #141416;
-		color: #ecebef;
-		box-shadow:
-			0 24px 60px rgba(0, 0, 0, 0.3),
-			inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-	}
-	h2 {
-		margin: 0 0 8px;
-		font-size: 16px;
-		font-weight: 700;
-		letter-spacing: -0.01em;
-	}
-	p {
-		margin: 0;
-		color: #b3b1b8;
-		font-size: 14px;
-		line-height: 1.55;
-	}
-	ul {
-		margin: 14px 0 0;
-		padding: 0;
-		list-style: none;
-	}
-	li + li {
-		margin-top: 10px;
-	}
-	label {
-		display: flex;
-		gap: 10px;
-		color: #c9c8ce;
-		font-size: 14px;
-		line-height: 1.45;
-	}
-	label strong {
-		display: block;
-		color: #ecebef;
-	}
-	input {
-		margin-top: 3px;
-		accent-color: var(--lavender);
-	}
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 10px;
-		margin-top: 18px;
-	}
-	.actions a {
-		margin-right: auto;
-		color: #c4c2ff;
-		font-size: 14px;
-	}
-	button {
-		min-height: 36px;
-		padding: 0 16px;
-		border: 0;
-		border-radius: 999px;
-		background: var(--lavender);
-		color: #111114;
-		font-size: 14px;
-		font-weight: 700;
-		cursor: pointer;
-	}
-	button.secondary {
-		background: rgba(255, 255, 255, 0.1);
-		color: #ecebef;
-	}
-	@media (max-width: 600px) {
-		.banner {
-			left: 16px;
-			bottom: 16px;
-		}
-	}
-</style>
+			<div class="flex flex-wrap items-center gap-2.5">
+				{#if hasOptional}
+					{#if consent.settingsOpen}
+						<Button
+							class="h-10 rounded-full px-5 text-sm font-semibold"
+							onclick={() => saveConsent(choices)}
+						>
+							{t.save}
+						</Button>
+					{:else}
+						<Button
+							class="h-10 rounded-full px-5 text-sm font-semibold"
+							onclick={acceptAll}
+						>
+							{t.accept}
+						</Button>
+					{/if}
+					<Button
+						variant="ghost"
+						class="h-10 rounded-full bg-muted px-5 text-sm font-semibold text-foreground hover:bg-muted/80"
+						onclick={rejectOptional}
+					>
+						{t.reject}
+					</Button>
+				{:else}
+					<Button
+						class="h-10 rounded-full px-5 text-sm font-semibold"
+						onclick={() => saveConsent({})}
+					>
+						{t.ok}
+					</Button>
+				{/if}
+			</div>
+		</Card.Root>
+	</aside>
+{/if}

@@ -24,12 +24,12 @@
 		'ai-chat': {
 			width: 1494,
 			height: 560,
-			alt: 'An AI chat in noura: a request to turn the open questions in the Website relaunch note into tasks, the answer, a finished “create from Tasks” step, and the reply “Added Decide on the shop redirects to Spring launch, due Monday”',
+			alt: 'An AI chat in Noura: a request to turn the open questions in the Website relaunch note into tasks, the answer, a finished “create from Tasks” step, and the reply “Added Decide on the shop redirects to Spring launch, due Monday”',
 		},
 		plugins: {
 			width: 1416,
 			height: 1048,
-			alt: 'Plugin settings in noura: AI, Calendar, Projects and Tasks turned on, Dictation and Transcription turned off',
+			alt: 'Plugin settings in Noura: AI, Calendar, Projects and Tasks turned on, Dictation and Transcription turned off',
 			compact: { file: 'plugins-compact', width: 680, height: 904 },
 		},
 		'task-rows': {
@@ -45,7 +45,7 @@
 		mcp: {
 			width: 1416,
 			height: 794,
-			alt: 'The MCP configuration in noura’s settings, with a Copy button and a warning to connect only assistants you trust',
+			alt: 'The MCP configuration in Noura’s settings, with a Copy button and a warning to connect only assistants you trust',
 		},
 		palette: {
 			width: 1208,
@@ -64,19 +64,39 @@
 
 <script lang="ts">
 	import { asset } from '$app/paths';
+	import { page } from '$app/state';
+	import { localeFromPath } from '$lib/i18n';
+
+	const frAlt: Record<PartName, string> = {
+		'ai-chat':
+			'Un clavardage IA dans Noura transformant des questions d’une note en tâches planifiées',
+		plugins:
+			'Paramètres des extensions dans Noura : IA, Calendrier, Projets et Tâches activés, Dictée et Transcription désactivés',
+		'task-rows':
+			'Trois tâches à venir avec leurs dates d’échéance et une tâche terminée',
+		'file-tree':
+			'La liste des dossiers et notes dans la barre latérale de Noura',
+		mcp: 'La configuration MCP dans les paramètres de Noura, avec un bouton Copier et un avertissement',
+		palette:
+			'La palette de recherche de Noura affichant les fichiers, tâches et notes correspondants',
+		'calendar-day':
+			'Vue journalière du calendrier Noura avec une tâche due ce jour-là et trois événements',
+	};
 
 	let {
 		name,
-		theme,
+		theme = 'light',
 		fluid = false,
 	}: {
 		name: PartName;
-		theme: 'light' | 'dark';
+		theme?: 'light';
 		/** Shrinks with its container instead of overflowing it. */
 		fluid?: boolean;
 	} = $props();
 
+	const locale = $derived(localeFromPath(page.url.pathname));
 	const part: Part = $derived(parts[name]);
+	const altText = $derived(locale === 'fr' ? frAlt[name] : part.alt);
 	const src = (file: string) => asset(`/parts/${file}-${theme}.webp`);
 </script>
 
@@ -101,7 +121,7 @@
 			},
 		]}
 		src={src(name)}
-		alt={part.alt}
+		alt={altText}
 		width={part.width / 2}
 		height={part.height / 2}
 		style:--wide-width={`${part.width / 2}px`}
@@ -130,11 +150,6 @@
 	}
 	.framed {
 		border-radius: 12px;
-	}
-	.framed.dark {
-		box-shadow:
-			0 0 0 1px rgba(255, 255, 255, 0.1),
-			0 24px 60px -16px rgba(0, 0, 0, 0.7);
 	}
 	.framed.light {
 		box-shadow:

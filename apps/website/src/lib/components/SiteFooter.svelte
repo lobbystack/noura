@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { Button } from '$lib/components/ui/button';
+	import { Separator } from '$lib/components/ui/separator';
 	import { siteConfig } from '$lib/site-config';
 	import { openCookieSettings } from '$lib/cookie-consent.svelte';
 	import { alternates, langTag, localeFromPath } from '$lib/i18n';
@@ -11,8 +13,11 @@
 		en: {
 			tagline: 'The open workspace for humans and AI.',
 			product: 'Product',
+			overview: 'Features',
+			solutions: 'Solutions',
 			download: 'Download',
 			pricing: 'Pricing',
+			about: 'About',
 			releases: 'Releases',
 			security: 'Security',
 			support: 'Support',
@@ -26,13 +31,16 @@
 			cookieSettings: 'Cookie settings',
 			license: 'MIT license',
 			language: 'Language',
-			free: 'The noura app is free and open source.',
+			free: 'The Noura app is free and open source.',
 		},
 		fr: {
 			tagline: 'L’espace de travail ouvert pour les humains et l’IA.',
 			product: 'Produit',
+			overview: 'Fonctionnalités',
+			solutions: 'Solutions',
 			download: 'Télécharger',
 			pricing: 'Tarifs',
+			about: 'À propos',
 			releases: 'Versions',
 			security: 'Sécurité',
 			support: 'Soutien',
@@ -46,7 +54,7 @@
 			cookieSettings: 'Paramètres des témoins',
 			license: 'Licence MIT',
 			language: 'Langue',
-			free: 'L’application noura est gratuite et libre.',
+			free: 'L’application Noura est gratuite et libre.',
 		},
 	};
 
@@ -56,21 +64,26 @@
 	const links = $derived(
 		locale === 'fr'
 			? {
+					product: resolve('/fr/product/'),
+					solutions: resolve('/fr/solutions/'),
 					pricing: resolve('/fr/pricing/'),
+					about: resolve('/fr/about/'),
 					terms: resolve('/fr/terms/'),
 					refunds: resolve('/fr/terms/#refunds'),
 					privacy: resolve('/fr/privacy/'),
 					cookies: resolve('/fr/cookies/'),
 				}
 			: {
+					product: resolve('/product/'),
+					solutions: resolve('/solutions/'),
 					pricing: resolve('/pricing/'),
+					about: resolve('/about/'),
 					terms: resolve('/terms/'),
 					refunds: resolve('/terms/#refunds'),
 					privacy: resolve('/privacy/'),
 					cookies: resolve('/cookies/'),
 				},
 	);
-	/** The other language of this page, or the French pricing page. */
 	const otherLanguage = $derived(
 		locale === 'fr'
 			? {
@@ -79,135 +92,151 @@
 					lang: langTag.en,
 				}
 			: {
-					href: versions?.fr ?? resolve('/fr/pricing/'),
+					href: versions?.fr ?? resolve('/fr/'),
 					label: 'Français',
 					lang: langTag.fr,
 				},
 	);
 </script>
 
-<footer>
-	<div class="footer-brand">
-		<span class="wordmark">noura</span>
-		<p>{t.tagline}</p>
-	</div>
-	<div class="footer-links">
-		<nav aria-label={t.product}>
-			<p>{t.product}</p>
-			<a href={resolve('/#download')}>{t.download}</a>
-			<a href={links.pricing}>{t.pricing}</a>
-			<a href={siteConfig.githubUrl}>GitHub</a>
-			<a href={siteConfig.releasesUrl}>{t.releases}</a>
-			<a href={`${siteConfig.githubUrl}/blob/main/SECURITY.md`}>{t.security}</a>
-		</nav>
-		<nav aria-label={t.support}>
-			<p>{t.support}</p>
-			<a href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a>
-			{#if legal.phone}<a href={`tel:${legal.phone}`}>{legal.phone}</a>{/if}
-			<a href={`${siteConfig.githubUrl}/issues`}>{t.issue}</a>
-			<a href={siteConfig.selfHostingUrl}>{t.selfHosting}</a>
-		</nav>
-		<nav aria-label={t.legal}>
-			<p>{t.legal}</p>
-			<a href={links.terms}>{t.terms}</a>
-			<a href={links.refunds}>{t.refunds}</a>
-			<a href={links.privacy}>{t.privacy}</a>
-			<a href={links.cookies}>{t.cookies}</a>
-			<button type="button" onclick={openCookieSettings}
-				>{t.cookieSettings}</button
-			>
-			<a href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>{t.license}</a>
-		</nav>
-		<nav aria-label={t.language}>
-			<p>{t.language}</p>
-			<a
-				href={otherLanguage.href}
-				hreflang={otherLanguage.lang}
-				lang={otherLanguage.lang}>{otherLanguage.label}</a
-			>
-		</nav>
-	</div>
-	<p class="copyright">
-		© {new Date().getFullYear()}
-		{legal.entity}, {legal.region}. {t.free}
-	</p>
-</footer>
+<footer class="w-full border-t border-border bg-card">
+	<div class="mx-auto max-w-[1040px] px-6 py-12 md:py-16">
+		<div class="grid gap-10 lg:grid-cols-[1fr_auto] lg:gap-x-16">
+			<div class="flex flex-col gap-3">
+				<span
+					class="inline-flex items-center gap-0 text-[22px] leading-none font-extrabold tracking-[-0.045em] text-foreground"
+				>
+					<img
+						src={asset('/logo.png')}
+						alt=""
+						width="44"
+						height="44"
+						class="-ml-1.5 size-11 shrink-0 translate-y-[0.5px]"
+						aria-hidden="true"
+					/>
+					<span>noura</span>
+				</span>
+				<p class="m-0 text-sm text-muted-foreground">{t.tagline}</p>
+			</div>
 
-<style>
-	footer {
-		margin: 0 24px 24px;
-		padding: 48px;
-		border-radius: 28px;
-		background: #f6f5f8;
-		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: 40px 70px;
-	}
-	.wordmark {
-		display: block;
-		font-size: 22px;
-		font-weight: 780;
-		line-height: 1;
-		letter-spacing: -0.045em;
-	}
-	.footer-brand p {
-		margin: 12px 0 0;
-		color: #6f6d76;
-		font-size: 14px;
-	}
-	.footer-links {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 40px 64px;
-	}
-	nav {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 12px;
-	}
-	nav p {
-		margin: 0 0 4px;
-		color: #86848c;
-		font-size: 13px;
-		font-weight: 650;
-	}
-	nav a,
-	nav button {
-		padding: 0;
-		border: 0;
-		background: none;
-		color: #3c3b41;
-		text-decoration: none;
-		font-size: 14px;
-		font-weight: 620;
-		cursor: pointer;
-	}
-	nav a:hover,
-	nav button:hover {
-		color: var(--ink);
-	}
-	.copyright {
-		grid-column: 1/-1;
-		margin: 0;
-		padding-top: 24px;
-		border-top: 1px solid #e0dfe4;
-		color: #86848c;
-		font-size: 13px;
-	}
-	@media (max-width: 900px) {
-		footer {
-			margin: 0 10px 10px;
-			grid-template-columns: 1fr;
-		}
-	}
-	@media (max-width: 600px) {
-		footer {
-			padding: 32px 24px;
-		}
-		.footer-links {
-			flex-wrap: wrap;
-			gap: 40px 48px;
-		}
-	}
-</style>
+			<div class="flex flex-wrap gap-x-12 gap-y-10 lg:gap-x-16">
+				<nav class="flex flex-col items-start gap-2.5" aria-label={t.product}>
+					<p class="m-0 mb-1 text-xs font-semibold text-muted-foreground">
+						{t.product}
+					</p>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.product}>{t.overview}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.solutions}>{t.solutions}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.pricing}>{t.pricing}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.about}>{t.about}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={locale === 'fr'
+							? resolve('/fr/#download')
+							: resolve('/#download')}>{t.download}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={siteConfig.githubUrl}>GitHub</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={siteConfig.releasesUrl}>{t.releases}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={`${siteConfig.githubUrl}/blob/main/SECURITY.md`}
+						>{t.security}</a
+					>
+				</nav>
+
+				<nav class="flex flex-col items-start gap-2.5" aria-label={t.support}>
+					<p class="m-0 mb-1 text-xs font-semibold text-muted-foreground">
+						{t.support}
+					</p>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={`mailto:${legal.contactEmail}`}>{legal.contactEmail}</a
+					>
+					{#if legal.phone}
+						<a
+							class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+							href={`tel:${legal.phone}`}>{legal.phone}</a
+						>
+					{/if}
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={`${siteConfig.githubUrl}/issues`}>{t.issue}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={siteConfig.selfHostingUrl}>{t.selfHosting}</a
+					>
+				</nav>
+
+				<nav class="flex flex-col items-start gap-2.5" aria-label={t.legal}>
+					<p class="m-0 mb-1 text-xs font-semibold text-muted-foreground">
+						{t.legal}
+					</p>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.terms}>{t.terms}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.refunds}>{t.refunds}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.privacy}>{t.privacy}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.cookies}>{t.cookies}</a
+					>
+					<Button
+						variant="link"
+						onclick={openCookieSettings}
+						class="h-auto p-0 text-sm font-semibold text-foreground/80 hover:text-foreground hover:no-underline"
+					>
+						{t.cookieSettings}
+					</Button>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>{t.license}</a
+					>
+				</nav>
+
+				<nav class="flex flex-col items-start gap-2.5" aria-label={t.language}>
+					<p class="m-0 mb-1 text-xs font-semibold text-muted-foreground">
+						{t.language}
+					</p>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={otherLanguage.href}
+						hreflang={otherLanguage.lang}
+						lang={otherLanguage.lang}>{otherLanguage.label}</a
+					>
+				</nav>
+			</div>
+		</div>
+
+		<Separator class="my-8" />
+
+		<p class="m-0 text-xs text-muted-foreground">
+			© {new Date().getFullYear()}
+			{legal.entity}, {legal.region}. {t.free}
+		</p>
+	</div>
+</footer>

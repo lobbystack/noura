@@ -1,48 +1,54 @@
-# noura
+# Noura
 
 The open workspace for humans and AI.
 
-noura is an open-source, local-first desktop workspace for notes, tasks, projects, and AI chat. Your work stays in ordinary files you can edit, back up, and use without noura.
+Noura is an open-source, local-first desktop workspace built on a tiny Rust core and WebAssembly plugins. Open a folder to write right away in a clean Markdown notes editor, then turn on Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI per workspace. Your work stays in ordinary files on your computer that you can read, back up, and use without Noura.
 
 [![Status: Local Alpha](https://img.shields.io/badge/status-Local%20Alpha-8b5cf6)](#try-noura) [![Continuous integration](https://github.com/lobbystack/noura/actions/workflows/ci.yml/badge.svg)](https://github.com/lobbystack/noura/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-![noura with a project note open in the editor, beside the folders of a design studio's workspace](apps/website/static/screens/files.webp)
+![Noura with a project note open in the editor, beside the folders of a design studio's workspace](apps/website/static/screens/files.webp)
 
-[Try noura](#try-noura) · [Documentation](#documentation) · [Contribute](#contributing)
+[Try Noura](#try-noura) · [Documentation](#documentation) · [Contribute](#contributing)
 
-## A workspace built from plugins
+## A tiny Rust core. Everything else is a plugin.
 
-Files and the Markdown editor are always on. Tasks, projects, calendar, and AI are first-party plugins. Each runs as a WebAssembly component with only the capabilities you approve, and you turn plugins on for each workspace in **Settings** > **Plugins**.
+Files, search, and the Markdown editor are always on. Tasks, Projects, Calendar, Dictation, Transcription, and AI ship as first-party WebAssembly plugins running inside Wasmtime on the exact same capability boundary as third-party plugins.
 
-Turning a plugin off leaves its files in place. You can also install plugins from a folder or from GitHub, or [write your own](docs/plugins/README.md) in TypeScript or Rust.
+Strong workflows work out of the box without setup, and nothing is forced on you. Turn plugins on or off for each folder in **Settings** > **Plugins**:
 
-## Work in one workspace
+- **Built-in features are replaceable**: switch a plugin off to hide its views while leaving its Markdown files intact, or swap it for another plugin
+- **You and your AI share the same tools**: enabling Tasks, Calendar, or Transcription for a folder gives both your sidebar and your AI those capabilities right away
+- **Open ecosystem**: install plugins from a local folder or GitHub, or [write your own](docs/plugins/README.md) in TypeScript or Rust with explicit user-approved capabilities
 
-Write project notes, track tasks, and give your AI assistant context from the same workspace:
+## One folder instead of scattered apps
 
-- **Notes**: write and edit Markdown, and open PDFs and images beside them
-- **Tasks and projects**: track priorities, due dates, and progress on project boards
-- **Calendar**: view scheduled work by month, week, or day
-- **Search**: find content across your workspace with full-text search
-- **AI chat**: connect your provider, allow it to read workspace content, and approve each tool call
-- **External AI tools**: read and update notes and tasks through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/docs/getting-started/intro). noura doesn't ask before each MCP action, so connect only tools you trust.
+Notes, tasks, project boards, calendars, voice dictation, and meeting transcripts usually end up split across separate apps and locked databases, leaving both you and your AI switching tabs. Noura brings them into one plain-file folder with shared context:
+
+- **Notes**: write and edit Markdown directly, and open PDFs and images beside your notes
+- **Tasks and projects**: track priorities, due dates, and progress on project boards linked back to your notes
+- **Calendar**: view events and due tasks by month, week, or day
+- **Dictation**: local on-device voice typing into Noura or other apps
+- **Meeting transcription**: capture and transcribe meetings and lectures into searchable Markdown notes
+- **AI chat and Orbs**: connect ten AI providers, local models through Ollama, or your ChatGPT plan. In chat, approve each edit before it touches a file, or define a scheduled or post-meeting Orb in a workspace file with the exact tools it may use
+- **External AI tools (MCP)**: connect tools like Claude Desktop or Cursor through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/docs/getting-started/intro). MCP actions run without per-call prompts, so connect only tools you trust
+- **Search**: jump to file names, notes, tasks, and transcripts across your workspace with full-text search
 
 ## Keep control of your work
 
-Use noura alongside your existing tools:
+Use Noura alongside the tools you already rely on:
 
-- **Open files**: notes, tasks, projects, and chat history stay Markdown files with structured metadata
-- **Local use**: read and edit your workspace offline, without an account or hosted service
-- **External editing**: edit, move, and rename files with other tools, and review conflicts when changes overlap
-- **AI permissions**: choose your provider, and allow it to read workspace content before the first request
-- **Credentials**: noura keeps provider keys in your operating system's credential store
-- **Sync**: turn on end-to-end encrypted sync for a workspace with a [sync server](docs/self-hosting.md), which stores ciphertext and the metadata it needs to route it
+- **Open files**: notes, tasks, projects, Orbs, and chat history stay Markdown files with structured metadata
+- **Offline by default**: read and edit your workspace without an account or internet connection
+- **External editing**: edit, move, and rename files with any other app, and review conflicts when changes overlap
+- **AI permissions**: choose your provider, allow workspace reads before the first request, and approve chat edits by default
+- **OS credentials**: Noura stores provider keys in your operating system's credential store
+- **Encrypted sync**: optional end-to-end encrypted sync encrypts files on your device before upload, or you can [self-host the MIT-licensed sync server](docs/self-hosting.md)
 
-## Try noura
+## Try Noura
 
-Download the installer for macOS, Windows, or Linux from [noura.app](https://noura.app/#download) or the [releases page](https://github.com/lobbystack/noura/releases). noura is an early alpha, so keep backups of important files.
+Download the installer for macOS, Windows, or Linux from [noura.app](https://noura.app/#download) or the [releases page](https://github.com/lobbystack/noura/releases). Noura is an early alpha, so keep backups of important files.
 
-### Run noura from source
+### Run Noura from source
 
 Install these tools first:
 
@@ -50,7 +56,7 @@ Install these tools first:
 - **[NASM](https://nasm.us) 2.14 or newer**, on an Intel or AMD computer only: the AVIF decoder assembles its x86 code with it. Run `brew install nasm`, `sudo apt-get install nasm`, or `choco install nasm`, and make sure it's on your `PATH`.
 - **Git Bash**, on Windows only: it runs the repository's scripts
 
-Clone the repository, install the pinned toolchain with its WebAssembly target, build the plugins that ship with noura, and start the app:
+Clone the repository, install the pinned toolchain with its WebAssembly target, build the plugins that ship with Noura, and start the app:
 
 ```sh
 git clone https://github.com/lobbystack/noura.git
@@ -61,11 +67,11 @@ scripts/build-shipped-plugins.sh
 cargo run -p desktop
 ```
 
-`scripts/build-shipped-plugins.sh` builds the Tasks, Projects, Calendar, and AI plugins into `apps/desktop/packaging/plugins`, and `cargo run` loads them from there.
+`scripts/build-shipped-plugins.sh` builds the Tasks, Projects, Calendar, Dictation, Transcription, and AI plugins into `apps/desktop/packaging/plugins`, and `cargo run` loads them from there.
 
 Create a workspace, add a note, and open the note's Markdown file in your editor.
 
-## Develop noura
+## Develop Noura
 
 Run the checks CI runs from the repository root:
 
@@ -87,15 +93,15 @@ bun run dev:website
 
 Then open `http://127.0.0.1:5174` in your browser.
 
-## How noura stores your workspace
+## How Noura stores your workspace
 
 Your workspace is a folder with a [manifest](docs/workspace-format/v1.md#manifest) at `.noura/workspace.yaml`. Notes, tasks, projects, and chats use Markdown with structured metadata in [frontmatter](docs/workspace-format/v1.md#managed-markdown). You can move or rename a file without changing its stable identifier.
 
-noura writes workspace files to disk before it reports a change as saved. You can delete its SQLite search index and metadata cache, and noura rebuilds them from those files. The desktop app and the MCP server use the same Rust services:
+Noura writes workspace files to disk before it reports a change as saved. You can delete its SQLite search index and metadata cache, and Noura rebuilds them from those files. The desktop app and the MCP server use the same Rust services:
 
 ```mermaid
 flowchart LR
-    desktop["noura desktop"] --> core["Local core"]
+    desktop["Noura desktop"] --> core["Local core"]
     tools["MCP tools"] --> core
     core <--> files["Workspace files"]
     core --> index["Rebuildable SQLite index"]
@@ -117,7 +123,8 @@ Start with the directory for the part you want to work on:
 | [`crates/local-core`](crates/local-core) | File operations, validation, indexing, watching, and credentials |
 | [`crates/workspace-format`](crates/workspace-format) | Parsing, validation, and canonical serialization of workspace files |
 | [`crates/plugin-host`](crates/plugin-host), [`crates/plugin-sdk`](crates/plugin-sdk) | The Wasmtime plugin host, and the WIT interfaces with the Rust author library |
-| [`crates/plugins`](crates/plugins) | First-party plugins: AI, calendar, projects, tasks, and a hello sample |
+| [`crates/plugins`](crates/plugins) | First-party plugins: AI, calendar, dictation, projects, tasks, transcription, and a hello sample |
+| [`crates/speech`](crates/speech) | Microphone and system audio capture, local speech-to-text, model downloads, and pasting into other apps |
 | [`crates/mcp-server`](crates/mcp-server) | MCP adapter over the shared services |
 | [`crates/collab-sandbox`](crates/collab-sandbox), [`crates/collab-sandbox-guest`](crates/collab-sandbox-guest) | The sandbox that checks and applies collaborative text edits |
 | [`crates/sync-protocol`](crates/sync-protocol), [`crates/sync-key-envelope`](crates/sync-key-envelope) | Sync wire types, signing, key envelopes, and device formats |
@@ -153,4 +160,4 @@ Use [GitHub issues](https://github.com/lobbystack/noura/issues) for questions, b
 
 ## License
 
-noura uses the [MIT license](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependency attributions.
+Noura uses the [MIT license](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for dependency attributions.

@@ -12,11 +12,11 @@
 <LegalPage
 	locale="fr"
 	title="Politique de confidentialité"
-	description="Les renseignements que noura recueille, pourquoi, et vos choix."
+	description="Comment Noura traite vos données dans l’application locale, sur noura.app et pour la synchronisation chiffrée facultative, ainsi que vos droits."
 	path="fr/privacy/"
 >
 	<p class="note">
-		noura fonctionne sur votre ordinateur, et vos notes, tâches et projets
+		Noura fonctionne sur votre ordinateur, et vos notes, tâches et projets
 		restent dans des fichiers sur votre appareil. Si vous activez la
 		synchronisation, nous conservons une copie chiffrée que nous ne pouvons pas
 		lire. L’application ne nous envoie aucune donnée d’analyse, et nous ne
@@ -25,8 +25,8 @@
 
 	<h2 id="who-we-are">Qui nous sommes</h2>
 	<p>
-		{legal.entity} (« noura », « nous ») publie le site et l’application de bureau
-		noura, et exploite la synchronisation noura. Notre entreprise est située au Québec
+		{legal.entity} (« Noura », « nous ») publie le site et l’application de bureau
+		Noura, et exploite la synchronisation Noura. Notre entreprise est située au Québec
 		(Canada).
 	</p>
 	<p>
@@ -39,8 +39,8 @@
 	<h2 id="scope">Ce que couvre cette politique</h2>
 	<ul>
 		<li>Le site noura.app</li>
-		<li>L’application de bureau noura pour macOS, Windows et Linux</li>
-		<li>La synchronisation noura, le service hébergé à sync.noura.app</li>
+		<li>L’application de bureau Noura pour macOS, Windows et Linux</li>
+		<li>La synchronisation Noura, le service hébergé à sync.noura.app</li>
 	</ul>
 	<p>
 		L’application fonctionne sans compte. La synchronisation est facultative et
@@ -67,7 +67,7 @@
 	<h3>Quand vous téléchargez ou mettez à jour l’application</h3>
 	<p>
 		GitHub héberge notre code source, nos versions publiées et nos fichiers de
-		mise à jour. Quand vous téléchargez noura, ou quand l’application vérifie
+		mise à jour. Quand vous téléchargez Noura, ou quand l’application vérifie
 		s’il existe une mise à jour, GitHub reçoit votre adresse IP et des détails
 		de base sur la requête. L’application vérifie peu après son démarrage, puis
 		toutes les 6&nbsp;heures. Cette vérification n’envoie aucune donnée d’espace
@@ -93,25 +93,25 @@
 		<li>
 			<strong>Clavardage avec l’IA.</strong> L’IA reste désactivée jusqu’à ce
 			que vous connectiez le fournisseur d’IA de votre choix, avec votre propre
-			clé ou votre forfait ChatGPT. Quand vous clavardez, noura envoie à ce
+			clé ou votre forfait ChatGPT. Quand vous clavardez, Noura envoie à ce
 			fournisseur, de votre appareil, vos messages, le fichier
 			<code>AGENTS.md</code> de votre espace de travail et ce que l’IA lit avec ses
 			outils, comme vos tâches. Les Orbs que vous configurez envoient le même genre
-			de contenu quand ils s’exécutent. Dans une conversation, noura vous demande
+			de contenu quand ils s’exécutent. Dans une conversation, Noura vous demande
 			votre accord avant que l’IA modifie votre espace de travail, à moins que vous
 			ne désactiviez cette option. La politique de confidentialité du fournisseur
 			s’applique. Nous ne recevons rien de tout cela.
 		</li>
 		<li>
-			<strong>Clés d’API.</strong> noura conserve les clés des fournisseurs et votre
+			<strong>Clés d’API.</strong> Noura conserve les clés des fournisseurs et votre
 			connexion ChatGPT dans le gestionnaire d’identifiants de votre système d’exploitation.
 			Elles ne nous parviennent jamais. Si vous continuez avec ChatGPT, c’est OpenAI
 			qui gère cette connexion.
 		</li>
 		<li>
 			<strong>Outils d’IA externes.</strong> Si vous connectez un assistant d’IA à
-			noura par le Model Context Protocol (MCP), cet assistant peut lire et modifier
-			votre espace de travail sur votre appareil. noura ne vous demande votre accord
+			Noura par le Model Context Protocol (MCP), cet assistant peut lire et modifier
+			votre espace de travail sur votre appareil. Noura ne vous demande votre accord
 			pour aucune de ses actions. La politique de confidentialité de l’assistant couvre
 			ce qu’il envoie à son fournisseur.
 		</li>
@@ -276,7 +276,7 @@
 	</p>
 	<ul>
 		<li>
-			les fournisseurs qui exploitent certaines parties de noura pour
+			les fournisseurs qui exploitent certaines parties de Noura pour
 			nous&nbsp;:
 			<ul>
 				<li>
@@ -306,7 +306,7 @@
 		</li>
 		<li>les autorités, quand la loi l’exige;</li>
 		<li>
-			un acquéreur ou un successeur, si noura est vendu ou fusionné, avec les
+			un acquéreur ou un successeur, si Noura est vendu ou fusionné, avec les
 			mêmes protections que celles décrites ici.
 		</li>
 	</ul>
@@ -367,7 +367,7 @@
 		des données, qui les limite à nous fournir leur service, exige des mesures de
 		sécurité et les oblige à nous signaler tout incident. Nous n’avons pas d’entente
 		de ce type avec GitHub, qui n’agit pas pour notre compte. Il reçoit votre adresse
-		IP de votre appareil quand vous téléchargez noura ou une mise à jour, et la traite
+		IP de votre appareil quand vous téléchargez Noura ou une mise à jour, et la traite
 		selon sa propre déclaration de confidentialité. {processor} suit aussi sa propre
 		<a href={legal.paymentProcessorPrivacyUrl}>politique de confidentialité</a>
 		à titre de vendeur de votre forfait. Vous pouvez lire l’<a
@@ -506,7 +506,7 @@
 
 	<h2 id="children">Enfants</h2>
 	<p>
-		noura ne s’adresse pas aux enfants de moins de 16&nbsp;ans, et nous ne
+		Noura ne s’adresse pas aux enfants de moins de 16&nbsp;ans, et nous ne
 		recueillons pas sciemment leurs renseignements personnels. Si vous croyez
 		qu’un enfant nous a fourni des renseignements, écrivez-nous et nous les
 		supprimerons.

@@ -11,20 +11,20 @@
 
 <LegalPage
 	title="Terms and conditions"
-	description="The rules for using the noura website, the desktop app, and noura sync, including subscriptions, cancellation and refunds."
+	description="The rules for using the Noura website, the desktop app, and Noura sync, including subscriptions, cancellation and refunds."
 	path="terms/"
 >
 	<p class="note">
-		The noura app is free, open source, and in early alpha. Keep backups of your
+		The Noura app is free, open source, and in early alpha. Keep backups of your
 		files. Sync is optional. Paid sync plans renew until you cancel, and you can
 		get a full refund within 14 days of any charge.
 	</p>
 
 	<h2 id="agreement">1. Agreement</h2>
 	<p>
-		These terms form an agreement between you and {legal.entity} ("noura", "we", "us").
-		They cover the noura.app website, the noura desktop app you download from us,
-		and noura sync, the hosted sync service at sync.noura.app. By using any of them,
+		These terms form an agreement between you and {legal.entity} ("Noura", "we", "us").
+		They cover the noura.app website, the Noura desktop app you download from us,
+		and Noura sync, the hosted sync service at sync.noura.app. By using any of them,
 		you accept these terms. If you don't accept them, don't use them.
 	</p>
 	<p>
@@ -45,7 +45,7 @@
 
 	<h2 id="license">3. The software license</h2>
 	<p>
-		The noura source code, including the sync server, is available under the
+		The Noura source code, including the sync server, is available under the
 		<a href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>MIT license</a>. That
 		license governs how you may use, copy, change, and share the code. These
 		terms don't limit your rights under it. They add rules for the website, for
@@ -54,7 +54,7 @@
 
 	<h2 id="alpha">4. Alpha software</h2>
 	<p>
-		We're still building noura. Features may change, break, or disappear, and
+		We're still building Noura. Features may change, break, or disappear, and
 		bugs may affect your files. Keep your own backups. The app stores your
 		workspace as ordinary files, so any backup tool you already use will work.
 	</p>
@@ -70,7 +70,7 @@
 
 	<h2 id="content">6. Your content</h2>
 	<p>
-		You own everything you create in noura. We claim no rights to it. When you
+		You own everything you create in Noura. We claim no rights to it. When you
 		turn on sync, your devices encrypt your workspace before they upload it, and
 		the only copy we store is that encrypted one, which we can't read. You're
 		responsible for the content you keep in your workspace, for who you invite
@@ -267,7 +267,7 @@
 		confirm:
 	</p>
 	<blockquote>
-		“I ask noura to start my sync subscription right away, during the 14-day
+		“I ask Noura to start my sync subscription right away, during the 14-day
 		withdrawal period. I understand that if I withdraw within 14 days, I get a
 		full refund.”
 	</blockquote>
@@ -286,7 +286,7 @@
 		</p>
 		<p>
 			I/We hereby give notice that I/We withdraw from my/our contract for the
-			provision of the following service: noura sync, plan ______.
+			provision of the following service: Noura sync, plan ______.
 		</p>
 		<p>Ordered on ______</p>
 		<p>Name of consumer(s) ______</p>
@@ -358,7 +358,7 @@
 
 	<h2 id="termination">16. Suspension and closing an account</h2>
 	<p>
-		You can stop using noura at any time, and you can ask us to delete your sync
+		You can stop using Noura at any time, and you can ask us to delete your sync
 		account. Your files stay on your devices and remain yours.
 	</p>
 	<p>
@@ -389,7 +389,7 @@
 
 	<h2 id="third-parties">18. Third-party services</h2>
 	<p>
-		noura can connect to services we don't control, such as the AI providers you
+		Noura can connect to services we don't control, such as the AI providers you
 		choose, AI assistants you connect through MCP, and GitHub, which hosts our
 		downloads. {processor} handles payments for sync plans. Their own terms and privacy
 		policies apply to what they do.
@@ -408,9 +408,9 @@
 		If you are a consumer in Québec, this section doesn't apply to you.
 	</p>
 	<p>
-		To the extent the law allows, we provide noura "as is" and "as available",
+		To the extent the law allows, we provide Noura "as is" and "as available",
 		without warranties of any kind, including fitness for a particular purpose
-		and non-infringement. We don't promise that noura will be error-free or
+		and non-infringement. We don't promise that Noura will be error-free or
 		always available.
 	</p>
 
@@ -419,7 +419,7 @@
 		If you are a consumer in Québec, this section doesn't apply to you.
 	</p>
 	<p>
-		To the extent the law allows, noura is not liable for indirect, incidental,
+		To the extent the law allows, Noura is not liable for indirect, incidental,
 		special, or consequential damages, or for lost data or profits. Our total
 		liability for any claim related to the website, the app, or sync is limited
 		to the greater of the amount you paid us in the 12 months before the claim

@@ -10,11 +10,12 @@
 
 <LegalPage
 	title="Privacy policy"
-	description="What noura collects, why, and the choices you have."
+	seoTitle="Privacy Policy & Local-First Data Handling · Noura"
+	description="How Noura handles data across the local desktop app, noura.app, and optional end-to-end encrypted sync, plus your privacy choices and rights."
 	path="privacy/"
 >
 	<p class="note">
-		noura runs on your computer, and your notes, tasks, and projects stay in
+		Noura runs on your computer, and your notes, tasks, and projects stay in
 		files on your device. If you turn on sync, we store an encrypted copy that
 		we can't read. The app sends us no analytics, and we don't sell or rent
 		personal information.
@@ -22,8 +23,8 @@
 
 	<h2 id="who-we-are">Who we are</h2>
 	<p>
-		{legal.entity} ("noura", "we", "us") publishes the noura website and the noura
-		desktop app, and runs noura sync. We're based in Québec, Canada.
+		{legal.entity} ("Noura", "we", "us") publishes the Noura website and the Noura
+		desktop app, and runs Noura sync. We're based in Québec, Canada.
 	</p>
 	<p>
 		{legal.privacyOfficer}, is responsible for protecting personal information
@@ -36,8 +37,8 @@
 	<h2 id="scope">What this policy covers</h2>
 	<ul>
 		<li>The website at noura.app</li>
-		<li>The noura desktop app for macOS, Windows, and Linux</li>
-		<li>noura sync, the hosted sync service at sync.noura.app</li>
+		<li>The Noura desktop app for macOS, Windows, and Linux</li>
+		<li>Noura sync, the hosted sync service at sync.noura.app</li>
 	</ul>
 	<p>
 		The app works without an account. Sync is optional and needs a free account.
@@ -63,7 +64,7 @@
 	<h3>When you download or update the app</h3>
 	<p>
 		GitHub hosts our source code, releases, and update files. When you download
-		noura, or when the app checks for an update, GitHub receives your IP address
+		Noura, or when the app checks for an update, GitHub receives your IP address
 		and basic request details. The app checks shortly after it starts and every
 		6 hours. The check sends no workspace or usage data. The Linux <code
 			>.deb</code
@@ -84,23 +85,23 @@
 	<ul>
 		<li>
 			<strong>AI chat.</strong> AI stays off until you connect an AI provider
-			you choose, with your own key or your ChatGPT plan. When you chat, noura
+			you choose, with your own key or your ChatGPT plan. When you chat, Noura
 			sends your messages, your workspace's <code>AGENTS.md</code>, and what the
 			AI reads with its tools, such as your tasks, from your device to that
 			provider. Orbs you set up send the same kinds of content when they run. In
-			a chat, noura asks before the AI changes your workspace, unless you turn
+			a chat, Noura asks before the AI changes your workspace, unless you turn
 			that off. The provider's own privacy policy applies. We don't receive any
 			of it.
 		</li>
 		<li>
-			<strong>API keys.</strong> noura stores provider keys and your ChatGPT sign-in
+			<strong>API keys.</strong> Noura stores provider keys and your ChatGPT sign-in
 			in your operating system's credential store. They never reach us. If you continue
 			with ChatGPT, OpenAI handles that sign-in.
 		</li>
 		<li>
-			<strong>External AI tools.</strong> If you connect an AI assistant to noura
+			<strong>External AI tools.</strong> If you connect an AI assistant to Noura
 			through the Model Context Protocol (MCP), that assistant can read and change
-			your workspace on your device. noura doesn't ask before any of its actions.
+			your workspace on your device. Noura doesn't ask before any of its actions.
 			The assistant's own privacy policy covers what it sends to its provider.
 		</li>
 	</ul>
@@ -244,7 +245,7 @@
 	<p>We share personal information only with:</p>
 	<ul>
 		<li>
-			service providers that run parts of noura for us:
+			service providers that run parts of Noura for us:
 			<ul>
 				<li>
 					{legal.websiteHost} hosts the website and sits in front of the sync server
@@ -269,7 +270,7 @@
 		</li>
 		<li>authorities, when the law requires it</li>
 		<li>
-			a buyer or successor, if noura is sold or merged, under the same
+			a buyer or successor, if Noura is sold or merged, under the same
 			protections described here
 		</li>
 	</ul>
@@ -326,7 +327,7 @@
 		terms, that limits them to providing their service to us, requires security measures,
 		and requires them to tell us about breaches. We have no such agreement with GitHub,
 		which isn't our processor. It gets your IP address from your device when you download
-		noura or an update, and handles it under its own privacy statement. {processor}
+		Noura or an update, and handles it under its own privacy statement. {processor}
 		also follows its own
 		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a> as the seller
 		of your plan. You can read {legal.syncHost}'s
@@ -439,7 +440,7 @@
 
 	<h2 id="children">Children</h2>
 	<p>
-		noura isn't meant for children under 16, and we don't knowingly collect
+		Noura isn't meant for children under 16, and we don't knowingly collect
 		their personal information. If you think a child has given us information,
 		contact us and we'll delete it.
 	</p>

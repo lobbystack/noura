@@ -1,195 +1,799 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import type { Component } from 'svelte';
+	import { onMount } from 'svelte';
+	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import Icon from './Icon.svelte';
-	import { alternates, langTag, localeFromPath } from '$lib/i18n';
+	import * as NavigationMenu from '$lib/components/ui/navigation-menu';
+	import { navigationMenuTriggerStyle } from '$lib/components/ui/navigation-menu/navigation-menu-trigger.svelte';
+	import * as Sheet from '$lib/components/ui/sheet';
+	import { Button } from '$lib/components/ui/button';
+	import { Separator } from '$lib/components/ui/separator';
+	import Icon from '$lib/components/Icon.svelte';
+	import { localeFromPath } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
+	import { cn } from '$lib/utils';
+
+	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
+	import BookOpenIcon from '@lucide/svelte/icons/book-open';
+	import BriefcaseIcon from '@lucide/svelte/icons/briefcase';
+	import CalendarIcon from '@lucide/svelte/icons/calendar';
+	import CheckSquareIcon from '@lucide/svelte/icons/check-square';
+	import CodeIcon from '@lucide/svelte/icons/code';
+	import CpuIcon from '@lucide/svelte/icons/cpu';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import KanbanIcon from '@lucide/svelte/icons/kanban';
+	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
+	import MenuIcon from '@lucide/svelte/icons/menu';
+	import MicIcon from '@lucide/svelte/icons/mic';
+	import PlugIcon from '@lucide/svelte/icons/plug';
+	import RadioIcon from '@lucide/svelte/icons/radio';
+	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import SearchIcon from '@lucide/svelte/icons/search';
+	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import MessageSquareIcon from '@lucide/svelte/icons/message-square';
+	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+
+	interface MenuItem {
+		label: string;
+		href: string;
+		icon?: Component;
+		external?: boolean;
+	}
+
+	interface MenuColumn {
+		heading: string;
+		items: ReadonlyArray<MenuItem>;
+		more?: { label: string; href: string };
+	}
+
+	interface FeaturedCard {
+		title: string;
+		meta: string;
+		body: string;
+		href: string;
+		icon: Component;
+	}
+
+	const locale = $derived(localeFromPath(page.url.pathname));
+
+	const paths = $derived(
+		locale === 'fr'
+			? {
+					home: resolve('/fr/'),
+					product: resolve('/fr/product/'),
+					solutions: resolve('/fr/solutions/'),
+					pricing: resolve('/fr/pricing/'),
+					about: resolve('/fr/about/'),
+					download: resolve('/fr/#download'),
+				}
+			: {
+					home: resolve('/'),
+					product: resolve('/product/'),
+					solutions: resolve('/solutions/'),
+					pricing: resolve('/pricing/'),
+					about: resolve('/about/'),
+					download: resolve('/#download'),
+				},
+	);
+
+	const productHref = (slug: string) =>
+		locale === 'fr' ? `/fr/product/${slug}/` : `/product/${slug}/`;
+	const solutionHref = (slug: string) =>
+		locale === 'fr' ? `/fr/solutions/${slug}/` : `/solutions/${slug}/`;
 
 	const words = {
 		en: {
 			skip: 'Skip to content',
-			home: 'noura home',
+			home: 'Noura home',
 			nav: 'Primary navigation',
+			product: 'Product',
+			solutions: 'Solutions',
 			pricing: 'Pricing',
-			github: 'noura on GitHub',
+			about: 'About',
+			github: 'Noura on GitHub',
 			download: 'Download',
+			openMenu: 'Open menu',
+			menuDesc: 'Browse Noura product features, solutions, and pricing.',
+			featuredHeading: 'Featured',
 		},
 		fr: {
 			skip: 'Aller au contenu',
-			home: 'Accueil de noura',
+			home: 'Accueil de Noura',
 			nav: 'Navigation principale',
+			product: 'Produit',
+			solutions: 'Solutions',
 			pricing: 'Tarifs',
-			github: 'noura sur GitHub',
+			about: 'À propos',
+			github: 'Noura sur GitHub',
 			download: 'Télécharger',
+			openMenu: 'Ouvrir le menu',
+			menuDesc: 'Parcourez les fonctionnalités, solutions et tarifs de Noura.',
+			featuredHeading: 'En vedette',
 		},
 	};
 
-	const locale = $derived(localeFromPath(page.url.pathname));
 	const t = $derived(words[locale]);
-	const versions = $derived(alternates(page.url.pathname));
-	const pricing = $derived(
-		locale === 'fr' ? resolve('/fr/pricing/') : resolve('/pricing/'),
+
+	const productColumns = $derived<ReadonlyArray<MenuColumn>>(
+		locale === 'fr'
+			? [
+					{
+						heading: 'Espace',
+						items: [
+							{
+								label: 'Notes Markdown',
+								href: productHref('notes'),
+								icon: StickyNoteIcon,
+							},
+							{
+								label: 'Fichiers et PDF',
+								href: productHref('files'),
+								icon: FileTextIcon,
+							},
+							{
+								label: 'Recherche plein texte',
+								href: productHref('search'),
+								icon: SearchIcon,
+							},
+						],
+					},
+					{
+						heading: 'Planification',
+						items: [
+							{
+								label: 'Tâches et boîte',
+								href: productHref('tasks'),
+								icon: CheckSquareIcon,
+							},
+							{
+								label: 'Tableaux de projet',
+								href: productHref('projects'),
+								icon: KanbanIcon,
+							},
+							{
+								label: 'Calendrier',
+								href: productHref('calendar'),
+								icon: CalendarIcon,
+							},
+						],
+					},
+					{
+						heading: 'IA et voix',
+						items: [
+							{
+								label: 'Clavardage IA',
+								href: productHref('ai'),
+								icon: MessageSquareIcon,
+							},
+							{
+								label: 'Orbs',
+								href: productHref('orbs'),
+								icon: CpuIcon,
+							},
+							{
+								label: 'Dictée locale',
+								href: productHref('dictation'),
+								icon: MicIcon,
+							},
+							{
+								label: 'Transcription',
+								href: productHref('transcription'),
+								icon: RadioIcon,
+							},
+						],
+					},
+					{
+						heading: 'Plateforme',
+						items: [
+							{
+								label: 'Toutes les fonctions',
+								href: paths.product,
+								icon: LayoutGridIcon,
+							},
+							{
+								label: 'Extensions Wasm',
+								href: productHref('plugins'),
+								icon: PlugIcon,
+							},
+							{
+								label: 'Serveur MCP',
+								href: productHref('mcp'),
+								icon: CodeIcon,
+							},
+							{
+								label: 'Synchro chiffrée',
+								href: productHref('sync'),
+								icon: RefreshCwIcon,
+							},
+							{
+								label: 'Auto-hébergement',
+								href: siteConfig.selfHostingUrl,
+								icon: ShieldCheckIcon,
+								external: true,
+							},
+						],
+					},
+				]
+			: [
+					{
+						heading: 'Workspace',
+						items: [
+							{
+								label: 'Markdown notes',
+								href: productHref('notes'),
+								icon: StickyNoteIcon,
+							},
+							{
+								label: 'Files & PDFs',
+								href: productHref('files'),
+								icon: FileTextIcon,
+							},
+							{
+								label: 'Full-text search',
+								href: productHref('search'),
+								icon: SearchIcon,
+							},
+						],
+					},
+					{
+						heading: 'Planning',
+						items: [
+							{
+								label: 'Tasks & inbox',
+								href: productHref('tasks'),
+								icon: CheckSquareIcon,
+							},
+							{
+								label: 'Project boards',
+								href: productHref('projects'),
+								icon: KanbanIcon,
+							},
+							{
+								label: 'Calendar',
+								href: productHref('calendar'),
+								icon: CalendarIcon,
+							},
+						],
+					},
+					{
+						heading: 'AI & voice',
+						items: [
+							{
+								label: 'AI chat',
+								href: productHref('ai'),
+								icon: MessageSquareIcon,
+							},
+							{
+								label: 'Orbs',
+								href: productHref('orbs'),
+								icon: CpuIcon,
+							},
+							{
+								label: 'Local dictation',
+								href: productHref('dictation'),
+								icon: MicIcon,
+							},
+							{
+								label: 'Transcription',
+								href: productHref('transcription'),
+								icon: RadioIcon,
+							},
+						],
+					},
+					{
+						heading: 'Platform',
+						items: [
+							{
+								label: 'All features',
+								href: paths.product,
+								icon: LayoutGridIcon,
+							},
+							{
+								label: 'Wasm plugins',
+								href: productHref('plugins'),
+								icon: PlugIcon,
+							},
+							{
+								label: 'MCP server',
+								href: productHref('mcp'),
+								icon: CodeIcon,
+							},
+							{
+								label: 'Encrypted sync',
+								href: productHref('sync'),
+								icon: RefreshCwIcon,
+							},
+							{
+								label: 'Self-hosting',
+								href: siteConfig.selfHostingUrl,
+								icon: ShieldCheckIcon,
+								external: true,
+							},
+						],
+					},
+				],
 	);
+
+	const solutionsColumns = $derived<ReadonlyArray<MenuColumn>>(
+		locale === 'fr'
+			? [
+					{
+						heading: 'Profils',
+						items: [
+							{ label: 'Étudiants', href: solutionHref('students') },
+							{
+								label: 'Petites entreprises',
+								href: solutionHref('small-business'),
+							},
+							{
+								label: 'Autonomes et recherche',
+								href: solutionHref('solo'),
+							},
+							{
+								label: 'Développeurs et IA',
+								href: solutionHref('developers'),
+							},
+						],
+						more: { label: 'Voir toutes les solutions', href: paths.solutions },
+					},
+					{
+						heading: 'Usages',
+						items: [
+							{
+								label: 'Notes de cours et examens',
+								href: solutionHref('course-notes'),
+							},
+							{
+								label: 'Projets d’équipe',
+								href: solutionHref('team-projects'),
+							},
+							{
+								label: 'Dictée et réunions locales',
+								href: solutionHref('voice-workflows'),
+							},
+							{
+								label: 'IA locale et MCP',
+								href: solutionHref('local-ai'),
+							},
+						],
+					},
+					{
+						heading: 'Confiance',
+						items: [
+							{
+								label: 'Propriété et confidentialité',
+								href: solutionHref('privacy'),
+							},
+							{
+								label: 'Serveur auto-hébergé',
+								href: siteConfig.selfHostingUrl,
+								external: true,
+							},
+							{
+								label: 'Forfaits de synchronisation',
+								href: paths.pricing,
+							},
+						],
+					},
+				]
+			: [
+					{
+						heading: 'Audiences',
+						items: [
+							{ label: 'Students', href: solutionHref('students') },
+							{
+								label: 'Small businesses',
+								href: solutionHref('small-business'),
+							},
+							{
+								label: 'Solo & researchers',
+								href: solutionHref('solo'),
+							},
+							{
+								label: 'Developers & AI builders',
+								href: solutionHref('developers'),
+							},
+						],
+						more: { label: 'See all solutions', href: paths.solutions },
+					},
+					{
+						heading: 'Workflows',
+						items: [
+							{
+								label: 'Course notes & deadlines',
+								href: solutionHref('course-notes'),
+							},
+							{
+								label: 'Team projects & boards',
+								href: solutionHref('team-projects'),
+							},
+							{
+								label: 'Voice & meeting notes',
+								href: solutionHref('voice-workflows'),
+							},
+							{
+								label: 'Local AI & MCP',
+								href: solutionHref('local-ai'),
+							},
+						],
+					},
+					{
+						heading: 'Ownership',
+						items: [
+							{
+								label: 'Privacy & file ownership',
+								href: solutionHref('privacy'),
+							},
+							{
+								label: 'Self-hosted server',
+								href: siteConfig.selfHostingUrl,
+								external: true,
+							},
+							{ label: 'Sync pricing', href: paths.pricing },
+						],
+					},
+				],
+	);
+
+	const featuredSolutions = $derived<ReadonlyArray<FeaturedCard>>(
+		locale === 'fr'
+			? [
+					{
+						title: 'Petites entreprises',
+						meta: 'Jusqu’à 20 membres',
+						body: 'Notes, projets et synchro chiffrée dès 4\u00a0$ US/mois.',
+						href: solutionHref('small-business'),
+						icon: BriefcaseIcon,
+					},
+					{
+						title: 'Étudiants',
+						meta: 'Gratuit',
+						body: 'Notes hors ligne, PDF, calendrier et travaux jusqu’à 4.',
+						href: solutionHref('students'),
+						icon: BookOpenIcon,
+					},
+				]
+			: [
+					{
+						title: 'Small businesses',
+						meta: 'Up to 20 members',
+						body: 'Notes, project boards, and encrypted sync from $4/mo yearly.',
+						href: solutionHref('small-business'),
+						icon: BriefcaseIcon,
+					},
+					{
+						title: 'Students',
+						meta: 'Free',
+						body: 'Offline Markdown notes, PDFs, calendar, and shared groups.',
+						href: solutionHref('students'),
+						icon: BookOpenIcon,
+					},
+				],
+	);
+
+	let mobileOpen = $state(false);
+	let scrolled = $state(false);
+
+	onMount(() => {
+		scrolled = window.scrollY > 4;
+	});
 </script>
 
-<a class="skip-link" href="#main">{t.skip}</a>
+<svelte:window onscroll={() => (scrolled = window.scrollY > 4)} />
 
-<header class="site-header">
-	<div class="header-inner">
-		<a class="brand" href={resolve('/')} aria-label={t.home}>noura</a>
-		<nav aria-label={t.nav}>
-			{#if versions}
-				{#if locale === 'fr'}
-					<a
-						class="nav-link lang-link"
-						href={versions.en}
-						hreflang={langTag.en}
-						lang={langTag.en}
-						aria-label="English"
-						><span class="wide">English</span><span class="narrow">EN</span></a
-					>
-				{:else}
-					<a
-						class="nav-link lang-link"
-						href={versions.fr}
-						hreflang={langTag.fr}
-						lang={langTag.fr}
-						aria-label="Français"
-						><span class="wide">Français</span><span class="narrow">FR</span></a
-					>
-				{/if}
-			{/if}
-			<a class="nav-link" href={pricing}>{t.pricing}</a>
-			<a class="nav-icon" href={siteConfig.githubUrl} aria-label={t.github}>
-				<Icon name="github" size={22} />
-			</a>
-			<a class="download" href={resolve('/#download')}>{t.download}</a>
-		</nav>
+<a
+	class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
+	href="#main"
+>
+	{t.skip}
+</a>
+
+<header
+	class={cn(
+		'sticky top-0 z-40 border-b transition-[border-color,background-color] duration-200',
+		scrolled
+			? 'border-border/70 bg-background/90 backdrop-blur-md'
+			: 'border-transparent bg-transparent',
+	)}
+>
+	<div
+		class="mx-auto flex h-[72px] max-w-[1040px] items-center justify-between gap-4 px-5 md:px-6"
+	>
+		<a
+			class="inline-flex items-center gap-0 text-[22px] leading-none font-extrabold tracking-[-0.045em] text-foreground no-underline"
+			href={paths.home}
+			aria-label={t.home}
+		>
+			<img
+				src={asset('/logo.png')}
+				alt=""
+				width="44"
+				height="44"
+				class="-ml-1.5 size-11 shrink-0 translate-y-[0.5px]"
+				aria-hidden="true"
+			/>
+			<span>noura</span>
+		</a>
+
+		<div class="flex items-center gap-1.5 lg:gap-2">
+			<NavigationMenu.Root
+				aria-label={t.nav}
+				class="hidden lg:flex"
+				viewport={false}
+			>
+				<NavigationMenu.List class="gap-1">
+					<NavigationMenu.Item>
+						<NavigationMenu.Trigger class="rounded-full font-semibold">
+							{t.product}
+						</NavigationMenu.Trigger>
+						<NavigationMenu.Content
+							class="rounded-2xl border border-border bg-popover p-5 shadow-xl lg:left-1/2 lg:w-[780px] lg:-translate-x-[54%]"
+						>
+							<div class="grid grid-cols-4 gap-5">
+								{#each productColumns as col (col.heading)}
+									<div class="flex flex-col gap-2">
+										<p class="px-2 text-xs font-semibold text-muted-foreground">
+											{col.heading}
+										</p>
+										<ul class="m-0 flex list-none flex-col gap-1 p-0">
+											{#each col.items as item (item.label)}
+												{@const ItemIcon = item.icon}
+												<li>
+													<NavigationMenu.Link
+														href={item.href}
+														rel={item.external
+															? 'noopener noreferrer'
+															: undefined}
+														class="flex flex-row items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-semibold text-foreground no-underline hover:bg-muted"
+													>
+														{#if ItemIcon}
+															<span
+																class="flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground"
+															>
+																<ItemIcon class="size-3.5" />
+															</span>
+														{/if}
+														<span>{item.label}</span>
+													</NavigationMenu.Link>
+												</li>
+											{/each}
+										</ul>
+									</div>
+								{/each}
+							</div>
+						</NavigationMenu.Content>
+					</NavigationMenu.Item>
+
+					<NavigationMenu.Item>
+						<NavigationMenu.Trigger class="rounded-full font-semibold">
+							{t.solutions}
+						</NavigationMenu.Trigger>
+						<NavigationMenu.Content
+							class="rounded-2xl border border-border bg-popover p-5 shadow-xl lg:left-1/2 lg:w-[760px] lg:-translate-x-[64%]"
+						>
+							<div class="grid grid-cols-[1fr_1fr_1fr_1.45fr] gap-5">
+								{#each solutionsColumns as col (col.heading)}
+									<div class="flex flex-col gap-2">
+										<p class="px-2 text-xs font-semibold text-muted-foreground">
+											{col.heading}
+										</p>
+										<ul class="m-0 flex list-none flex-col gap-1 p-0">
+											{#each col.items as item (item.label)}
+												<li>
+													<NavigationMenu.Link
+														href={item.href}
+														rel={item.external
+															? 'noopener noreferrer'
+															: undefined}
+														class="block rounded-lg px-2 py-1.5 text-sm font-semibold text-foreground no-underline hover:bg-muted"
+													>
+														{item.label}
+													</NavigationMenu.Link>
+												</li>
+											{/each}
+										</ul>
+										{#if col.more}
+											<NavigationMenu.Link
+												href={col.more.href}
+												class="mt-1 inline-flex flex-row items-center gap-1 px-2 text-xs font-bold text-brand no-underline hover:bg-transparent hover:underline"
+											>
+												<span>{col.more.label}</span>
+												<ArrowUpRightIcon class="size-3.5" />
+											</NavigationMenu.Link>
+										{/if}
+									</div>
+								{/each}
+
+								<div class="flex flex-col gap-2">
+									<p class="px-1 text-xs font-semibold text-muted-foreground">
+										{t.featuredHeading}
+									</p>
+									<div class="flex flex-col gap-2.5">
+										{#each featuredSolutions as card (card.title)}
+											{@const CardIcon = card.icon}
+											<NavigationMenu.Link
+												href={card.href}
+												class="flex flex-row items-start gap-3 rounded-xl border border-border bg-card p-3 no-underline transition-colors hover:bg-accent"
+											>
+												<span
+													class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground"
+												>
+													<CardIcon class="size-4" />
+												</span>
+												<span class="flex min-w-0 flex-col gap-0.5">
+													<span class="text-xs font-semibold text-brand">
+														{card.meta}
+													</span>
+													<strong class="text-sm font-bold text-foreground">
+														{card.title}
+													</strong>
+													<span
+														class="text-xs leading-snug text-muted-foreground"
+													>
+														{card.body}
+													</span>
+												</span>
+											</NavigationMenu.Link>
+										{/each}
+									</div>
+								</div>
+							</div>
+						</NavigationMenu.Content>
+					</NavigationMenu.Item>
+
+					<NavigationMenu.Item>
+						<NavigationMenu.Link
+							href={paths.pricing}
+							class={cn(
+								navigationMenuTriggerStyle(),
+								'rounded-full font-semibold no-underline',
+							)}
+						>
+							{t.pricing}
+						</NavigationMenu.Link>
+					</NavigationMenu.Item>
+
+					<NavigationMenu.Item>
+						<NavigationMenu.Link
+							href={paths.about}
+							class={cn(
+								navigationMenuTriggerStyle(),
+								'rounded-full font-semibold no-underline',
+							)}
+						>
+							{t.about}
+						</NavigationMenu.Link>
+					</NavigationMenu.Item>
+				</NavigationMenu.List>
+			</NavigationMenu.Root>
+
+			<Button
+				variant="ghost"
+				size="icon"
+				href={siteConfig.githubUrl}
+				aria-label={t.github}
+				class="hidden rounded-full lg:inline-flex"
+			>
+				<Icon name="github" size={20} />
+			</Button>
+
+			<Button
+				href={paths.download}
+				size="default"
+				class="h-9 rounded-full px-4 text-sm font-semibold"
+			>
+				{t.download}
+			</Button>
+
+			<Sheet.Root bind:open={mobileOpen}>
+				<Sheet.Trigger>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							variant="ghost"
+							size="icon"
+							aria-label={t.openMenu}
+							class="rounded-full lg:hidden"
+						>
+							<MenuIcon />
+						</Button>
+					{/snippet}
+				</Sheet.Trigger>
+				<Sheet.Content side="right" class="w-80 overflow-y-auto">
+					<Sheet.Header>
+						<Sheet.Title
+							class="inline-flex items-center gap-0 text-xl font-extrabold tracking-tight"
+						>
+							<img
+								src={asset('/logo.png')}
+								alt=""
+								width="40"
+								height="40"
+								class="-ml-1.5 size-10 shrink-0 translate-y-[0.5px]"
+								aria-hidden="true"
+							/>
+							<span>noura</span>
+						</Sheet.Title>
+						<Sheet.Description class="sr-only">{t.menuDesc}</Sheet.Description>
+					</Sheet.Header>
+
+					<nav class="flex flex-col gap-5 px-4 pb-8" aria-label={t.nav}>
+						<div class="flex flex-col gap-2">
+							<a
+								class="text-base font-bold text-foreground no-underline"
+								href={paths.product}
+								onclick={() => (mobileOpen = false)}
+							>
+								{t.product}
+							</a>
+							<div class="grid grid-cols-2 gap-x-3 gap-y-2">
+								{#each productColumns
+									.flatMap((c) => c.items)
+									.filter((i) => !i.external && i.href !== paths.product) as item (item.label)}
+									<a
+										class="text-sm font-medium text-muted-foreground no-underline hover:text-foreground"
+										href={item.href}
+										onclick={() => (mobileOpen = false)}
+									>
+										{item.label}
+									</a>
+								{/each}
+							</div>
+						</div>
+
+						<Separator />
+
+						<div class="flex flex-col gap-2">
+							<a
+								class="text-base font-bold text-foreground no-underline"
+								href={paths.solutions}
+								onclick={() => (mobileOpen = false)}
+							>
+								{t.solutions}
+							</a>
+							<div class="grid grid-cols-2 gap-x-3 gap-y-2">
+								{#each solutionsColumns
+									.flatMap((c) => c.items)
+									.filter((i) => !i.external && i.href !== paths.pricing) as item (item.label)}
+									<a
+										class="text-sm font-medium text-muted-foreground no-underline hover:text-foreground"
+										href={item.href}
+										onclick={() => (mobileOpen = false)}
+									>
+										{item.label}
+									</a>
+								{/each}
+							</div>
+						</div>
+
+						<Separator />
+
+						<div class="flex flex-col gap-2.5">
+							<a
+								class="text-base font-bold text-foreground no-underline"
+								href={paths.pricing}
+								onclick={() => (mobileOpen = false)}
+							>
+								{t.pricing}
+							</a>
+							<a
+								class="text-base font-bold text-foreground no-underline"
+								href={paths.about}
+								onclick={() => (mobileOpen = false)}
+							>
+								{t.about}
+							</a>
+							<a
+								class="text-base font-bold text-foreground no-underline"
+								href={siteConfig.githubUrl}
+								onclick={() => (mobileOpen = false)}
+							>
+								GitHub
+							</a>
+						</div>
+					</nav>
+				</Sheet.Content>
+			</Sheet.Root>
+		</div>
 	</div>
 </header>
-
-<style>
-	.skip-link {
-		position: absolute;
-		left: 16px;
-		top: -60px;
-		z-index: 100;
-		padding: 10px 16px;
-		border-radius: 999px;
-		background: var(--ink);
-		color: white;
-		text-decoration: none;
-	}
-	.skip-link:focus {
-		top: 12px;
-	}
-	.site-header {
-		position: sticky;
-		top: 0;
-		z-index: 50;
-		background: rgba(255, 255, 255, 0.82);
-		backdrop-filter: saturate(1.4) blur(14px);
-		-webkit-backdrop-filter: saturate(1.4) blur(14px);
-	}
-	.header-inner {
-		height: 72px;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		max-width: 1440px;
-		margin: 0 auto;
-		padding: 0 32px;
-	}
-	.brand {
-		text-decoration: none;
-		font-size: 22px;
-		font-weight: 780;
-		line-height: 1;
-		letter-spacing: -0.045em;
-	}
-	nav {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-	}
-	.nav-link {
-		display: inline-flex;
-		min-height: 40px;
-		align-items: center;
-		padding: 0 14px;
-		border-radius: 999px;
-		color: #3c3b41;
-		text-decoration: none;
-		font-size: 14px;
-		font-weight: 700;
-		transition:
-			color 180ms ease,
-			background 180ms ease;
-	}
-	.nav-link:hover {
-		background: rgba(15, 15, 16, 0.06);
-		color: var(--ink);
-	}
-	.narrow {
-		display: none;
-	}
-	.nav-icon {
-		display: grid;
-		width: 40px;
-		height: 40px;
-		place-items: center;
-		border-radius: 999px;
-		color: #3c3b41;
-		transition:
-			color 180ms ease,
-			background 180ms ease;
-	}
-	.nav-icon:hover {
-		background: rgba(15, 15, 16, 0.06);
-		color: var(--ink);
-	}
-	.download {
-		display: inline-flex;
-		min-height: 40px;
-		align-items: center;
-		padding: 0 20px;
-		border-radius: 999px;
-		background: var(--ink);
-		color: white;
-		text-decoration: none;
-		font-size: 14px;
-		font-weight: 700;
-		transition: transform 180ms ease;
-	}
-	.download:hover {
-		transform: translateY(-2px);
-	}
-	@media (max-width: 900px) {
-		.header-inner {
-			padding: 0 18px;
-		}
-	}
-	@media (max-width: 600px) {
-		.header-inner {
-			height: 64px;
-		}
-		nav {
-			gap: 4px;
-		}
-		.nav-link {
-			padding: 0 10px;
-			font-size: 13px;
-		}
-		.lang-link .wide {
-			display: none;
-		}
-		.lang-link .narrow {
-			display: inline;
-		}
-		.download {
-			min-height: 38px;
-			padding: 0 16px;
-			font-size: 13px;
-		}
-	}
-</style>

@@ -1,6 +1,6 @@
 # Interface parts
 
-`scripts/website-screens.sh` crops these pieces from the app's real interface at 2 pixels per point. Each part has a `-light.webp` and a `-dark.webp` file of the same size.
+`scripts/website-screens.sh` crops these pieces from the app's real interface at 2 pixels per point. Each part is stored as a `-light.webp` file.
 
 | Part | Pixels | Shows |
 | --- | --- | --- |

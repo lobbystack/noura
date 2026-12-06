@@ -5,6 +5,7 @@ const config = {
 	compilerOptions: { runes: true },
 	kit: {
 		adapter: adapter({ precompress: true }),
+		inlineStyleThreshold: 10240,
 	},
 };
 

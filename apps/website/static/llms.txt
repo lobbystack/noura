@@ -1,0 +1,69 @@
+# Noura
+
+> The open workspace for humans and AI. A tiny Rust core for files and Markdown notes; everything else (Tasks, Projects, Calendar, Dictation, Transcription, and AI) runs as optional, replaceable WebAssembly plugins on top of ordinary files on your computer. Open source under the MIT license.
+
+Last updated: 2026-12-06
+Canonical site: https://noura.app/
+French site: https://noura.app/fr/
+Source repository: https://github.com/lobbystack/noura
+Maker: Lobbystack Inc. (Québec, Canada) · hello@noura.app
+
+## Core Facts
+
+- **Category:** Local-first open-source workspace combining Markdown notes, tasks, projects, calendar, local voice dictation, meeting transcription, and AI in one ordinary folder on disk.
+- **License:** MIT (desktop application, first-party plugins, plugin SDK, MCP server, and self-hostable sync server).
+- **Platforms:** Native Rust desktop app for macOS (Apple silicon & Intel), Windows (10 & 11), and Linux (AppImage & `.deb`).
+- **Storage model:** Plain Markdown files with YAML frontmatter and ordinary files in a standard folder. Local SQLite is a disposable derived index (`index.sqlite`) that can be deleted and rebuilt from disk at any time. No account or internet connection is required for local use.
+- **Architecture:** Tiny Rust core (files, WYSIWYG Markdown editor, instant full-text search, on-device speech kernel) plus 6 toggleable, replaceable first-party WebAssembly plugins (`Tasks`, `Projects`, `Calendar`, `AI`, `Dictation`, `Transcription`) running in Wasmtime with explicit per-plugin capability permissions.
+- **AI & MCP:** Works with OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama, and custom OpenAI-compatible endpoints (BYOK, keys stored in the OS keychain). Ships a built-in Model Context Protocol (MCP) server (`noura-mcp`) so Claude Desktop, Cursor, and other AI coding agents can read and edit your workspace under explicit rules.
+- **Sync:** Optional end-to-end encrypted (E2EE) sync hosted by Noura (Free $0, Standard $4/mo yearly, Plus $8/mo yearly, Plus 100 GB $16/mo yearly) or self-hosted on SQLite or PostgreSQL under the MIT license. Plaintext never leaves your devices.
+
+## Machine-Readable Knowledge & Pricing
+
+- [Full Knowledge Digest (llms-full.txt)](https://noura.app/llms-full.txt): Complete single-file reference covering Noura's mission, architecture, all 13 product capabilities, 9 solutions, pricing, privacy guarantees, and FAQs.
+- [Structured Pricing Specification (pricing.md)](https://noura.app/pricing.md): Complete pricing, quotas, billing cycles, refund terms, and self-hosting details in Markdown.
+
+## Overview & Company
+
+- [Home](https://noura.app/): Overview of Noura's local-first workspace, core editor, optional plugins, voice, AI, and downloads.
+- [About Noura](https://noura.app/about/): Mission, vision, core principles, architectural DNA, and why Noura is built around a tiny Rust core and replaceable Wasm plugins.
+- [Pricing](https://noura.app/pricing/): Free MIT desktop app, optional hosted E2EE sync plans (Free, Standard, Plus, Plus 100 GB), and self-hosting options.
+
+## Product
+
+- [Product Overview](https://noura.app/product/): Complete architecture overview of Noura's Rust core, first-party Wasm plugins, local speech, AI, MCP, and encrypted sync.
+- [Markdown Notes](https://noura.app/product/notes/): WYSIWYG Markdown editor that leaves unchanged files byte-for-byte identical on disk.
+- [Local Files & Folders](https://noura.app/product/files/): Ordinary files with stable object IDs, external editor compatibility, and disposable SQLite index.
+- [Instant Search](https://noura.app/product/search/): Local full-text search across notes, titles, tasks, and workspace files.
+- [Tasks Plugin](https://noura.app/product/tasks/): Local Markdown task lists, due dates, priorities, and per-folder checklists.
+- [Projects Plugin](https://noura.app/product/projects/): Kanban boards, project briefs, and deliverables stored as plain workspace files.
+- [Calendar Plugin](https://noura.app/product/calendar/): Local schedules and time blocks linked directly to workspace notes and tasks.
+- [AI Workspace Chat](https://noura.app/product/ai/): Context-aware workspace AI with BYOK cloud providers and local Ollama models.
+- [Orbs (Scheduled AI)](https://noura.app/product/orbs/): Reusable prompts and scheduled automations that run on your workspace files.
+- [Voice Dictation](https://noura.app/product/dictation/): Push-to-talk local speech-to-text across Noura and other desktop apps.
+- [Meeting Transcription](https://noura.app/product/transcription/): On-device microphone and system audio transcription saved directly to Markdown notes.
+- [WebAssembly Plugins](https://noura.app/product/plugins/): Wasmtime sandbox, capability permissions, Rust and TypeScript SDKs (`@noura`).
+- [MCP Server](https://noura.app/product/mcp/): Built-in Model Context Protocol server connecting Claude Desktop, Cursor, and custom AI agents to your folder.
+- [Encrypted Sync](https://noura.app/product/sync/): End-to-end encrypted multi-device and team sync (hosted or self-hosted MIT server).
+
+## Solutions
+
+- [Solutions Overview](https://noura.app/solutions/): How Noura adapts per folder for students, solo makers, developers, small businesses, and privacy-focused workflows.
+- [For Students](https://noura.app/solutions/students/): Course notes, lecture transcription, deadlines, and exam prep in one local folder.
+- [For Small Businesses](https://noura.app/solutions/small-business/): Shared workspaces up to 20 members with E2EE sync, projects, tasks, and meeting notes.
+- [For Solo Makers & Researchers](https://noura.app/solutions/solo/): Notes, tasks, calendar, and writing without app sprawl or subscriptions.
+- [For Developers](https://noura.app/solutions/developers/): Git-friendly Markdown folders, built-in MCP server, and Wasm plugin authoring in Rust or TypeScript.
+- [Course Notes Workflow](https://noura.app/solutions/course-notes/): Organize classes, syllabus tasks, readings, and recordings cleanly per term.
+- [Team Projects Workflow](https://noura.app/solutions/team-projects/): Shared Markdown briefs, boards, and encrypted team sync without cloud lock-in.
+- [Voice & Meeting Workflows](https://noura.app/solutions/voice-workflows/): Record and transcribe meetings locally, then extract summaries and action items.
+- [Local AI Workflows](https://noura.app/solutions/local-ai/): Combine Ollama, BYOK providers, Orbs, and MCP on private local files.
+- [Privacy & File Ownership](https://noura.app/solutions/privacy/): Zero-knowledge E2EE sync, offline-first operation, and no proprietary database lock-in.
+
+## Optional (French & Legal)
+
+- [Noura en français](https://noura.app/fr/): Complete Canadian French (`fr-CA`) version of the site.
+- [Privacy Policy](https://noura.app/privacy/): Plain-language data handling and zero-knowledge sync commitments.
+- [Terms and Conditions](https://noura.app/terms/): License, billing, 14-day refund policy, and Québec consumer terms.
+- [Cookie Policy](https://noura.app/cookies/): No tracking, advertising, or analytics cookies on noura.app.
+- [Self-Hosting Guide (GitHub)](https://github.com/lobbystack/noura/blob/main/docs/self-hosting.md): Run the MIT sync server on SQLite or PostgreSQL.
+- [Plugin Author Docs (GitHub)](https://github.com/lobbystack/noura/blob/main/docs/plugins/README.md): Build WebAssembly plugins with Rust or TypeScript.

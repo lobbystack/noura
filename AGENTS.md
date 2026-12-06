@@ -2,6 +2,8 @@
 
 Noura is "The open workspace for humans and AI." It is a local-first workspace whose normal files remain useful without the application.
 
+**Product DNA:** Noura starts as simply as a WYSIWYG Markdown notes app while centralizing Notes, Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI into one ordinary folder on disk under the MIT license. Files and the Markdown editor form a tiny Rust core; built-in workflows ship as optional, replaceable WebAssembly plugins on the exact same capability boundary as third-party plugins, bringing modular human-and-AI workspace composability to everyday users with strong defaults out of the box. See `.agents/product-marketing.md` for full positioning, audience profiles, and messaging guidance.
+
 ## Architecture Invariants
 
 - NEVER store durable workspace information only in SQLite.

@@ -10,7 +10,7 @@
 <LegalPage
 	locale="fr"
 	title="Politique relative aux témoins"
-	description="Les témoins et le stockage du navigateur qu’utilise noura.app, et comment les contrôler."
+	description="Comment noura.app utilise le stockage essentiel du navigateur, pourquoi nous n’utilisons aucun témoin publicitaire ou analytique, et vos réglages."
 	path="fr/cookies/"
 >
 	<p class="note">
@@ -59,7 +59,7 @@
 	<p>
 		Les liens vers GitHub et d’autres sites mènent à des services qui ont leur
 		propre politique sur les témoins. GitHub peut enregistrer des témoins quand
-		vous téléchargez noura ou visitez notre dépôt.
+		vous téléchargez Noura ou visitez notre dépôt.
 	</p>
 
 	<h2>Vos choix</h2>
