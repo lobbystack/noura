@@ -21,6 +21,7 @@
 	import CodeIcon from '@lucide/svelte/icons/code';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import InfoIcon from '@lucide/svelte/icons/info';
 	import KanbanIcon from '@lucide/svelte/icons/kanban';
 	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
 	import MenuIcon from '@lucide/svelte/icons/menu';
@@ -63,6 +64,7 @@
 					product: resolve('/fr/product/'),
 					solutions: resolve('/fr/solutions/'),
 					pricing: resolve('/fr/pricing/'),
+					blog: resolve('/fr/blog/'),
 					about: resolve('/fr/about/'),
 					download: resolve('/fr/#download'),
 				}
@@ -71,6 +73,7 @@
 					product: resolve('/product/'),
 					solutions: resolve('/solutions/'),
 					pricing: resolve('/pricing/'),
+					blog: resolve('/blog/'),
 					about: resolve('/about/'),
 					download: resolve('/#download'),
 				},
@@ -89,11 +92,15 @@
 			product: 'Product',
 			solutions: 'Solutions',
 			pricing: 'Pricing',
+			resources: 'Resources',
+			blog: 'Blog',
+			blogDesc: 'Product comparisons, architecture notes, and workflow essays.',
 			about: 'About',
+			aboutDesc: 'Mission, local-first principles, and company details.',
 			github: 'Noura on GitHub',
 			download: 'Download',
 			openMenu: 'Open menu',
-			menuDesc: 'Browse Noura product features, solutions, and pricing.',
+			menuDesc: 'Browse Noura product features, solutions, resources, and pricing.',
 			featuredHeading: 'Featured',
 		},
 		fr: {
@@ -103,11 +110,16 @@
 			product: 'Produit',
 			solutions: 'Solutions',
 			pricing: 'Tarifs',
+			resources: 'Ressources',
+			blog: 'Blogue',
+			blogDesc: 'Comparatifs, notes d’architecture et guides de travail.',
 			about: 'À propos',
+			aboutDesc: 'Mission, principes locaux et informations sur l’entreprise.',
 			github: 'Noura sur GitHub',
 			download: 'Télécharger',
 			openMenu: 'Ouvrir le menu',
-			menuDesc: 'Parcourez les fonctionnalités, solutions et tarifs de Noura.',
+			menuDesc:
+				'Parcourez les fonctionnalités, solutions, ressources et tarifs de Noura.',
 			featuredHeading: 'En vedette',
 		},
 	};
@@ -333,6 +345,10 @@
 								label: 'Développeurs et IA',
 								href: solutionHref('developers'),
 							},
+							{
+								label: 'Utilisateurs Linux',
+								href: solutionHref('linux'),
+							},
 						],
 						more: { label: 'Voir toutes les solutions', href: paths.solutions },
 					},
@@ -392,6 +408,10 @@
 							{
 								label: 'Developers & AI builders',
 								href: solutionHref('developers'),
+							},
+							{
+								label: 'Linux users',
+								href: solutionHref('linux'),
 							},
 						],
 						more: { label: 'See all solutions', href: paths.solutions },
@@ -470,6 +490,21 @@
 					},
 				],
 	);
+
+	const resourceItems = $derived([
+		{
+			label: t.blog,
+			description: t.blogDesc,
+			href: paths.blog,
+			icon: BookOpenIcon,
+		},
+		{
+			label: t.about,
+			description: t.aboutDesc,
+			href: paths.about,
+			icon: InfoIcon,
+		},
+	]);
 
 	let mobileOpen = $state(false);
 	let scrolled = $state(false);
@@ -642,6 +677,43 @@
 					</NavigationMenu.Item>
 
 					<NavigationMenu.Item>
+						<NavigationMenu.Trigger class="rounded-full font-semibold">
+							{t.resources}
+						</NavigationMenu.Trigger>
+						<NavigationMenu.Content
+							class="rounded-2xl border border-border bg-popover p-3 shadow-xl lg:left-0 lg:w-[300px]"
+						>
+							<ul class="m-0 flex list-none flex-col gap-1 p-0">
+								{#each resourceItems as item (item.label)}
+									{@const ItemIcon = item.icon}
+									<li>
+										<NavigationMenu.Link
+											href={item.href}
+											class="flex flex-row items-start gap-3 rounded-xl px-2.5 py-2.5 no-underline transition-colors hover:bg-muted"
+										>
+											<span
+												class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground"
+											>
+												<ItemIcon class="size-4" />
+											</span>
+											<span class="flex min-w-0 flex-col gap-0.5">
+												<span class="text-sm font-semibold text-foreground">
+													{item.label}
+												</span>
+												<span
+													class="text-xs leading-snug text-muted-foreground"
+												>
+													{item.description}
+												</span>
+											</span>
+										</NavigationMenu.Link>
+									</li>
+								{/each}
+							</ul>
+						</NavigationMenu.Content>
+					</NavigationMenu.Item>
+
+					<NavigationMenu.Item>
 						<NavigationMenu.Link
 							href={paths.pricing}
 							class={cn(
@@ -650,18 +722,6 @@
 							)}
 						>
 							{t.pricing}
-						</NavigationMenu.Link>
-					</NavigationMenu.Item>
-
-					<NavigationMenu.Item>
-						<NavigationMenu.Link
-							href={paths.about}
-							class={cn(
-								navigationMenuTriggerStyle(),
-								'rounded-full font-semibold no-underline',
-							)}
-						>
-							{t.about}
 						</NavigationMenu.Link>
 					</NavigationMenu.Item>
 				</NavigationMenu.List>
@@ -769,19 +829,28 @@
 						<Separator />
 
 						<div class="flex flex-col gap-2.5">
+							<div class="flex flex-col gap-2">
+								<span class="text-base font-bold text-foreground">
+									{t.resources}
+								</span>
+								<div class="grid grid-cols-2 gap-x-3 gap-y-2">
+									{#each resourceItems as item (item.label)}
+										<a
+											class="text-sm font-medium text-muted-foreground no-underline hover:text-foreground"
+											href={item.href}
+											onclick={() => (mobileOpen = false)}
+										>
+											{item.label}
+										</a>
+									{/each}
+								</div>
+							</div>
 							<a
 								class="text-base font-bold text-foreground no-underline"
 								href={paths.pricing}
 								onclick={() => (mobileOpen = false)}
 							>
 								{t.pricing}
-							</a>
-							<a
-								class="text-base font-bold text-foreground no-underline"
-								href={paths.about}
-								onclick={() => (mobileOpen = false)}
-							>
-								{t.about}
 							</a>
 							<a
 								class="text-base font-bold text-foreground no-underline"

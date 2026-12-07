@@ -17,6 +17,7 @@
 			solutions: 'Solutions',
 			download: 'Download',
 			pricing: 'Pricing',
+			blog: 'Blog',
 			about: 'About',
 			releases: 'Releases',
 			security: 'Security',
@@ -40,6 +41,7 @@
 			solutions: 'Solutions',
 			download: 'Télécharger',
 			pricing: 'Tarifs',
+			blog: 'Blogue',
 			about: 'À propos',
 			releases: 'Versions',
 			security: 'Sécurité',
@@ -67,6 +69,7 @@
 					product: resolve('/fr/product/'),
 					solutions: resolve('/fr/solutions/'),
 					pricing: resolve('/fr/pricing/'),
+					blog: resolve('/fr/blog/'),
 					about: resolve('/fr/about/'),
 					terms: resolve('/fr/terms/'),
 					refunds: resolve('/fr/terms/#refunds'),
@@ -77,6 +80,7 @@
 					product: resolve('/product/'),
 					solutions: resolve('/solutions/'),
 					pricing: resolve('/pricing/'),
+					blog: resolve('/blog/'),
 					about: resolve('/about/'),
 					terms: resolve('/terms/'),
 					refunds: resolve('/terms/#refunds'),
@@ -135,6 +139,10 @@
 					<a
 						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
 						href={links.pricing}>{t.pricing}</a
+					>
+					<a
+						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
+						href={links.blog}>{t.blog}</a
 					>
 					<a
 						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"

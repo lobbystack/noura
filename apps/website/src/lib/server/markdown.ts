@@ -3,6 +3,7 @@
  * and `/pricing.md`. They read the same facts as the pages, so a price,
  * product slug, or release date changes everywhere at once.
  */
+import { blogPosts, blogSlugs } from '$lib/blog-posts';
 import {
 	charge,
 	formatSize,
@@ -130,6 +131,11 @@ export function llmsText(release: Release | null) {
 		return `- ${link(page.name, `${site}solutions/${slug}/`)}: ${page.shortSummary}`;
 	});
 
+	const blogLinks = blogSlugs.map((slug) => {
+		const post = blogPosts[slug].en;
+		return `- ${link(post.title, `${site}blog/${slug}/`)}: ${post.description}`;
+	});
+
 	return [
 		'# Noura',
 		'',
@@ -169,9 +175,14 @@ export function llmsText(release: Release | null) {
 		`- ${link('Solutions Overview', `${site}solutions/`)}: Per-folder workspace setups for students, small businesses, solo makers, developers, and privacy-focused workflows.`,
 		...solutionLinks,
 		'',
+		'## Blog',
+		'',
+		`- ${link('Noura Blog', `${site}blog/`)}: Product comparisons, local-first architecture notes, and workflow guides.`,
+		...blogLinks,
+		'',
 		'## Optional (French, Legal & Docs)',
 		'',
-		`- ${link('Noura en français', `${site}fr/`)}: Complete Canadian French (\`fr-CA\`) version of all 30 pages.`,
+		`- ${link('Noura en français', `${site}fr/`)}: Complete Canadian French (\`fr-CA\`) version of all site pages.`,
 		`- ${link('Privacy Policy', `${site}privacy/`)}`,
 		`- ${link('Terms and Conditions', `${site}terms/`)}`,
 		`- ${link('Cookie Policy', `${site}cookies/`)}`,
