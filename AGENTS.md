@@ -85,6 +85,7 @@ Keep architectural responsibilities separated:
 - Core and domain work belongs outside visual components.
 - UI work consumes public typed contracts and must not bypass them.
 - Keep business logic in `app-core`, `local-core`, or plugins, never in UI crates.
+- Place a new feature or engine in the first lane that fits in `docs/architecture/plugin-runtime.md#kernel-or-plugin`: a plugin by default, kernel code only for what the sandbox can't give a plugin.
 - Do not modify core architecture during UI work unless you identify and document a blocker.
 - Do not implement cloud, collaboration, meeting, or calling features unless the task includes them.
 
