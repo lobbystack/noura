@@ -1366,7 +1366,7 @@ fn a_heading_with_more_than_buttons_and_choices_or_without_text_is_refused() {
     .expect_err("text in a heading");
     assert_eq!(
         holds_text.to_string(),
-        "The heading title holds line, which isn't a button or a choice."
+        "The heading title holds line, which isn't a button, a choice or a picker."
     );
 
     let blank = View::from_nodes(vec![

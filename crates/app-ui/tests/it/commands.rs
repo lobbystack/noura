@@ -147,13 +147,24 @@ fn typing_filters_commands_and_enter_runs_the_highlighted_one() {
     harness.run();
     assert_eq!(
         listed(&harness),
-        ["Close Tab", "Reopen Closed Tab", "Next Tab", "Previous Tab"]
+        [
+            "New Tab",
+            "Close Tab",
+            "Reopen Closed Tab",
+            "Next Tab",
+            "Previous Tab"
+        ]
     );
+    assert_eq!(
+        row(&harness, "New Tab").accesskit_node().is_selected(),
+        Some(true)
+    );
+
+    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
     assert_eq!(
         row(&harness, "Close Tab").accesskit_node().is_selected(),
         Some(true)
     );
-
     press(&mut harness, Modifiers::NONE, Key::ArrowDown);
     assert_eq!(
         row(&harness, "Reopen Closed Tab")
@@ -383,10 +394,10 @@ fn on_linux_every_shortcut_runs_from_the_window() {
     assert_eq!(active(&harness).as_deref(), Some(note.as_str()));
 
     // Alt and a number show a rail page.
-    press(&mut harness, Modifiers::ALT, Key::Num3);
+    press(&mut harness, Modifiers::ALT, Key::Num2);
     assert_eq!(harness.state().app().current_page(), "test-page");
     // Files opens its own tab, in the page's preview tab.
-    press(&mut harness, Modifiers::ALT, Key::Num2);
+    press(&mut harness, Modifiers::ALT, Key::Num1);
     assert_eq!(harness.state().app().current_page(), app_core::FILES_PAGE);
     assert_eq!(active(&harness).as_deref(), Some("Files"));
     press(&mut harness, Modifiers::CTRL, Key::Tab);
@@ -526,7 +537,7 @@ fn the_shortcuts_page_lists_every_shortcut_by_area() {
         ("Next Tab", "Ctrl+Shift+] or Ctrl+Tab or Ctrl+Page Down"),
         ("Go to a tab by its number", "Ctrl+1–8"),
         ("Go to the last tab", "Ctrl+9"),
-        ("Go to Files", "Alt+2"),
+        ("Go to Files", "Alt+1"),
         ("Toggle Sidebar", "Ctrl+\\"),
         ("Rename File", "F2"),
         ("Close a dialog", "Escape"),
