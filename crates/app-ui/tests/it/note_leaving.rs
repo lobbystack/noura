@@ -261,15 +261,17 @@ fn trashing_the_open_note_saves_its_typing_and_the_next_tab_shows_its_own_text()
         note('b', "unsaved soon last words")
     );
 
-    // Trashing the last open note leaves nothing open or highlighted.
+    // Trashing the last open note falls back to the default Files tab.
     choose_from_row_menu(&mut harness, "Keep", "Move to Trash");
 
-    wait_until(&mut harness, "the last tab closes", |harness| {
-        harness.state().app().tabs().is_empty()
+    wait_until(&mut harness, "the last note tab closes", |harness| {
+        harness.state().app().document().is_none()
     });
-    assert!(tab_labels(&harness).is_empty());
-    assert_eq!(selected(&harness), None);
-    harness.get_by_label("No tabs open");
+    assert_eq!(tab_labels(&harness), ["Files"]);
+    assert_eq!(selected(&harness).as_deref(), Some("Files"));
+    harness
+        .get_by_role_and_label(Role::Region, "Document")
+        .get_by_role_and_label(Role::Heading, "Recent");
     assert!(
         harness
             .query_by_role_and_label(Role::MultilineTextInput, "Note text")
@@ -414,7 +416,7 @@ fn a_page_that_takes_over_a_preview_tab_keeps_the_note_s_caret_and_scroll() {
 
     harness
         .get_by_role_and_label(Role::Navigation, "Pages")
-        .get_by_role_and_label(Role::Link, "Inbox")
+        .get_by_role_and_label(Role::Link, "Files")
         .click_modifiers(Modifiers::COMMAND);
     harness.run_steps(6);
     assert!(

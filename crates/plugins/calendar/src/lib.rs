@@ -35,6 +35,7 @@ use plugin_sdk::{
     CalendarMode, Color, Event, Icon, InboxSection, Node, ObjectType, Page, Plugin, Target, Value,
     View,
     navigation::{self, Placement},
+    objects,
 };
 
 use calendars::{Key, Own, Settings, built_in, key_of};
@@ -205,6 +206,49 @@ impl Plugin for Calendar {
 
     fn handle_event(_page: String, event: Event) {
         handle(event);
+    }
+
+    fn render_panel(object: String) -> Vec<Node> {
+        let mut view = View::panel("event-panel", Some("Event"));
+        if objects::get(&object)
+            .ok()
+            .is_some_and(|item| item.object_type == EVENT)
+        {
+            view.button(View::ROOT, "open-event", "Open event");
+        }
+        view.into_nodes()
+    }
+
+    fn handle_panel_event(object: String, event: Event) {
+        if matches!(event, Event::Pressed(ref node) if node == "open-event") {
+            let mut target_date = None;
+            let mut key = format!("{object}:start");
+            if let Ok(item) = objects::get(&object)
+                && let Ok(props) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(
+                    &item.properties,
+                )
+            {
+                for prop in ["start", "date", "due"] {
+                    if let Some(raw) = props.get(prop).and_then(serde_json::Value::as_str)
+                        && raw.len() >= 10
+                        && let Ok(date) = raw[..10].parse::<Date>()
+                    {
+                        target_date = Some(date);
+                        key = format!("{object}:{prop}");
+                        break;
+                    }
+                }
+            }
+            let mut state = state();
+            if let Some(date) = target_date {
+                state.focus = Some(date);
+            }
+            state.selected = Some(key);
+            state.problem = None;
+            state.notice = None;
+            drop(state);
+            let _ = navigation::open_page(PAGE);
+        }
     }
 
     fn inbox_sections() -> Vec<InboxSection> {

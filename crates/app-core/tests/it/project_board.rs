@@ -7,10 +7,10 @@
 //! stale revision refuses the move, and Add task names a task first.
 
 use crate::support;
-use app_core::{App, PluginEvent, PluginMove, PluginNaming, TabId, ViewKind};
+use app_core::{App, PluginEvent, PluginMove, PluginNaming, ViewKind};
 use support::{
-    Fixture, index_files, open_from_tree,
-    projects::{self, board, project_file, send_panel, text_of, with_projects},
+    Fixture, index_files,
+    projects::{self, board, project_file, send, text_of, with_projects},
     tasks::{A, B, C, D, E, F, G, H, find, property, task_file, with_tasks},
 };
 
@@ -53,8 +53,8 @@ fn garden() -> Fixture {
 }
 
 /// The board's columns as (label, card labels).
-fn columns(app: &App, tab: TabId) -> Vec<(String, Vec<String>)> {
-    board(app, tab)
+fn columns(app: &App) -> Vec<(String, Vec<String>)> {
+    board(app)
         .into_iter()
         .map(|(_, label, cards)| (label, cards))
         .collect()
@@ -67,10 +67,9 @@ fn column(label: &str, cards: &[&str]) -> (String, Vec<String>) {
     )
 }
 
-/// The app with Tasks and Projects on and Garden open, its board drawn.
+/// The app with Tasks and Projects on and Garden's board drawn on the Projects page.
 struct Opened {
     app: App,
-    tab: TabId,
     _plugins: (
         support::plugins::PluginFolder,
         support::plugins::PluginFolder,
@@ -82,11 +81,9 @@ fn opened(fixture: &Fixture) -> Option<Opened> {
     let (Some(tasks), Some(projects)) = (with_tasks(&mut app), with_projects(&mut app)) else {
         return None;
     };
-    let tab = open_from_tree(&mut app, "projects/Garden/Garden.md");
-    projects::panel_with(&mut app, tab, "board");
+    projects::page_with(&mut app, "board");
     Some(Opened {
         app,
-        tab,
         _plugins: (tasks, projects),
     })
 }
@@ -129,12 +126,12 @@ fn key(fixture: &Fixture, path: &str) -> String {
 #[test]
 fn the_board_shows_a_column_per_status_with_cards_by_order_key_then_stable_id() {
     let fixture = garden();
-    let Some(Opened { app, tab, _plugins }) = opened(&fixture) else {
+    let Some(Opened { app, _plugins }) = opened(&fixture) else {
         return;
     };
 
     assert_eq!(
-        board(&app, tab)
+        board(&app)
             .into_iter()
             .map(|(id, label, _)| (id, label))
             .collect::<Vec<_>>(),
@@ -148,7 +145,7 @@ fn the_board_shows_a_column_per_status_with_cards_by_order_key_then_stable_id() 
     // Water and Prune share a key, so their stable IDs order them, and
     // Mulch, which has none, sorts by its stable ID.
     assert_eq!(
-        columns(&app, tab),
+        columns(&app),
         [
             column("To do", &["Water", "Prune", "Weed", "Mulch"]),
             column("In progress", &["Rake"]),
@@ -161,18 +158,13 @@ fn the_board_shows_a_column_per_status_with_cards_by_order_key_then_stable_id() 
 #[test]
 fn a_drag_within_a_column_writes_only_the_cards_order_and_to_another_column_its_status_too() {
     let fixture = garden();
-    let Some(Opened {
-        mut app,
-        tab,
-        _plugins,
-    }) = opened(&fixture)
-    else {
+    let Some(Opened { mut app, _plugins }) = opened(&fixture) else {
         return;
     };
 
     // Mulch to the top of To do.
     let before = fixture.snapshot();
-    send_panel(&mut app, tab, moved(C, "todo", 0));
+    send(&mut app, moved(C, "todo", 0));
     let after = fixture.snapshot();
     assert_eq!(changed(&before, &after), ["tasks/Mulch.md"]);
     let mulch = fixture.read("tasks/Mulch.md");
@@ -181,23 +173,23 @@ fn a_drag_within_a_column_writes_only_the_cards_order_and_to_another_column_its_
     let text = String::from_utf8(mulch).unwrap();
     assert!(text.ends_with("---\nNotes.\n"), "{text}");
     assert_eq!(
-        columns(&app, tab)[0],
+        columns(&app)[0],
         column("To do", &["Mulch", "Water", "Prune", "Weed"])
     );
 
     // Nothing fits between Water and Prune, which share a key, so Mulch
     // dropped between them lands after both, and before Weed.
-    send_panel(&mut app, tab, moved(C, "todo", 1));
+    send(&mut app, moved(C, "todo", 1));
     let mulch = key(&fixture, "tasks/Mulch.md");
     assert!("a0" < mulch.as_str() && mulch.as_str() < "a1", "{mulch}");
     assert_eq!(
-        columns(&app, tab)[0],
+        columns(&app)[0],
         column("To do", &["Water", "Prune", "Mulch", "Weed"])
     );
 
     // Water into In progress, below Rake.
     let before = fixture.snapshot();
-    send_panel(&mut app, tab, moved(B, "in-progress", 1));
+    send(&mut app, moved(B, "in-progress", 1));
     let after = fixture.snapshot();
     assert_eq!(changed(&before, &after), ["tasks/Water.md"]);
     assert_eq!(
@@ -205,26 +197,18 @@ fn a_drag_within_a_column_writes_only_the_cards_order_and_to_another_column_its_
         Some("in-progress".into())
     );
     assert!(key(&fixture, "tasks/Water.md").as_str() > "V");
-    assert_eq!(
-        columns(&app, tab)[1],
-        column("In progress", &["Rake", "Water"])
-    );
+    assert_eq!(columns(&app)[1], column("In progress", &["Rake", "Water"]));
     // The page doesn't say anything went wrong.
-    assert_eq!(text_of(projects::panel(&app, tab).root(), "notice"), None);
+    assert_eq!(text_of(projects::page(&app).root(), "notice"), None);
 }
 
 #[test]
 fn the_keyboard_move_menu_moves_a_card_up_down_and_to_another_column() {
     let fixture = garden();
-    let Some(Opened {
-        mut app,
-        tab,
-        _plugins,
-    }) = opened(&fixture)
-    else {
+    let Some(Opened { mut app, _plugins }) = opened(&fixture) else {
         return;
     };
-    let view = projects::panel(&app, tab);
+    let view = projects::page(&app);
     let menu = find(view.root(), &format!("card-menu:task_{A}")).expect("Weed has a menu");
     let entries: Vec<(String, bool)> = menu
         .children
@@ -247,31 +231,22 @@ fn the_keyboard_move_menu_moves_a_card_up_down_and_to_another_column() {
     );
 
     let before = fixture.snapshot();
-    send_panel(
-        &mut app,
-        tab,
-        PluginEvent::Chosen(format!("move-up:task_{C}")),
-    );
+    send(&mut app, PluginEvent::Chosen(format!("move-up:task_{C}")));
     assert_eq!(changed(&before, &fixture.snapshot()), ["tasks/Mulch.md"]);
     assert_eq!(
-        columns(&app, tab)[0],
+        columns(&app)[0],
         column("To do", &["Water", "Prune", "Mulch", "Weed"])
     );
 
-    send_panel(
-        &mut app,
-        tab,
-        PluginEvent::Chosen(format!("move-down:task_{B}")),
-    );
+    send(&mut app, PluginEvent::Chosen(format!("move-down:task_{B}")));
     assert_eq!(
-        columns(&app, tab)[0],
+        columns(&app)[0],
         column("To do", &["Prune", "Water", "Mulch", "Weed"])
     );
 
     let before = fixture.snapshot();
-    send_panel(
+    send(
         &mut app,
-        tab,
         PluginEvent::Chosen(format!("move-to:done:task_{C}")),
     );
     assert_eq!(changed(&before, &fixture.snapshot()), ["tasks/Mulch.md"]);
@@ -279,24 +254,19 @@ fn the_keyboard_move_menu_moves_a_card_up_down_and_to_another_column() {
         property(&fixture.read("tasks/Mulch.md"), "status"),
         Some("done".into())
     );
-    assert_eq!(columns(&app, tab)[2], column("Done", &["Plant", "Mulch"]));
+    assert_eq!(columns(&app)[2], column("Done", &["Plant", "Mulch"]));
 }
 
 #[test]
 fn board_order_survives_reopening_the_workspace_without_its_index() {
     let fixture = garden();
-    let Some(Opened {
-        mut app,
-        tab,
-        _plugins,
-    }) = opened(&fixture)
-    else {
+    let Some(Opened { mut app, _plugins }) = opened(&fixture) else {
         return;
     };
-    send_panel(&mut app, tab, moved(C, "todo", 0));
-    send_panel(&mut app, tab, moved(A, "todo", 1));
-    send_panel(&mut app, tab, moved(E, "done", 0));
-    let shown = columns(&app, tab);
+    send(&mut app, moved(C, "todo", 0));
+    send(&mut app, moved(A, "todo", 1));
+    send(&mut app, moved(E, "done", 0));
+    let shown = columns(&app);
     assert_eq!(
         shown,
         [
@@ -318,10 +288,9 @@ fn board_order_survives_reopening_the_workspace_without_its_index() {
             .iter()
             .all(|id| app.plugins().iter().any(|row| row.id == *id && row.running))
     });
-    let tab = open_from_tree(&mut app, "projects/Garden/Garden.md");
-    projects::panel_with(&mut app, tab, "board");
+    projects::page_with(&mut app, "board");
     support::plugins::wait_until(&mut app, "the board shows every task", |app| {
-        columns(app, tab) == shown
+        columns(app) == shown
     });
     assert!(index[0].exists());
 }
@@ -329,12 +298,7 @@ fn board_order_survives_reopening_the_workspace_without_its_index() {
 #[test]
 fn a_move_against_a_stale_revision_changes_nothing_and_reloads_the_board() {
     let fixture = garden();
-    let Some(Opened {
-        mut app,
-        tab,
-        _plugins,
-    }) = opened(&fixture)
-    else {
+    let Some(Opened { mut app, _plugins }) = opened(&fixture) else {
         return;
     };
     // Another app changes Water after the board drew it.
@@ -346,31 +310,31 @@ fn a_move_against_a_stale_revision_changes_nothing_and_reloads_the_board() {
     std::fs::write(fixture.root.join("tasks/Water.md"), &outside).unwrap();
     let before = fixture.snapshot();
 
-    send_panel(&mut app, tab, moved(B, "done", 0));
+    send(&mut app, moved(B, "done", 0));
 
     assert_eq!(fixture.snapshot(), before);
     assert_eq!(fixture.read("tasks/Water.md"), outside);
     support::plugins::wait_until(&mut app, "the board shows the latest Water", |app| {
-        let view = projects::panel(app, tab);
+        let view = projects::page(app);
         text_of(view.root(), "notice").as_deref() == Some(MOVE_CHANGED)
             && matches!(
                 find(view.root(), &format!("card:task_{B}")).map(|card| &card.kind),
                 Some(ViewKind::Card { detail: Some(detail), .. }) if detail == "High"
             )
     });
-    assert_eq!(columns(&app, tab)[0].1[0], "Water");
+    assert_eq!(columns(&app)[0].1[0], "Water");
 
     // A move from the latest version goes in.
-    send_panel(&mut app, tab, moved(B, "done", 0));
+    send(&mut app, moved(B, "done", 0));
     assert_eq!(
         property(&fixture.read("tasks/Water.md"), "status"),
         Some("done".into())
     );
-    assert_eq!(text_of(projects::panel(&app, tab).root(), "notice"), None);
+    assert_eq!(text_of(projects::page(&app).root(), "notice"), None);
 }
 
-fn name_field_shows(app: &App, tab: TabId) -> bool {
-    let view = projects::panel(app, tab);
+fn name_field_shows(app: &App) -> bool {
+    let view = projects::page(app);
     find(view.root(), "new-task-name").is_some_and(
         |node| matches!(&node.kind, ViewKind::NameField { label, .. } if label == "New task name"),
     )
@@ -379,33 +343,23 @@ fn name_field_shows(app: &App, tab: TabId) -> bool {
 #[test]
 fn add_task_names_a_task_first_and_creates_it_in_the_project_through_tasks() {
     let fixture = garden();
-    let Some(Opened {
-        mut app,
-        tab,
-        _plugins,
-    }) = opened(&fixture)
-    else {
+    let Some(Opened { mut app, _plugins }) = opened(&fixture) else {
         return;
     };
     let before = fixture.snapshot();
 
-    app.press_panel_button(tab, "add-task");
+    app.press_plugin_button(projects::PAGE, "add-task");
     support::settle(&mut app);
-    assert!(name_field_shows(&app, tab));
+    assert!(name_field_shows(&app));
     // Escape creates nothing.
-    send_panel(
-        &mut app,
-        tab,
-        PluginEvent::Cancelled("new-task-name".into()),
-    );
-    assert!(!name_field_shows(&app, tab));
+    send(&mut app, PluginEvent::Cancelled("new-task-name".into()));
+    assert!(!name_field_shows(&app));
     assert_eq!(fixture.snapshot(), before);
 
-    app.press_panel_button(tab, "add-task");
+    app.press_plugin_button(projects::PAGE, "add-task");
     support::settle(&mut app);
-    send_panel(
+    send(
         &mut app,
-        tab,
         PluginEvent::Named(PluginNaming {
             node: "new-task-name".into(),
             name: "Sow beans".into(),
@@ -420,10 +374,10 @@ fn add_task_names_a_task_first_and_creates_it_in_the_project_through_tasks() {
     assert_eq!(property(&sown, "project"), Some("[[Garden]]".into()));
     assert_eq!(property(&sown, "status"), Some("todo".into()));
     assert_eq!(property(&sown, "priority"), Some("medium".into()));
-    assert!(!name_field_shows(&app, tab));
+    assert!(!name_field_shows(&app));
     // It joins the end of To do.
     assert_eq!(
-        columns(&app, tab)[0],
+        columns(&app)[0],
         column("To do", &["Water", "Prune", "Weed", "Mulch", "Sow beans"])
     );
 }

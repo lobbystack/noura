@@ -1,7 +1,7 @@
 //! A project as its file holds it: today's project status, read from the
 //! object the host returns.
 
-use plugin_sdk::objects::Object;
+use plugin_sdk::{Color, objects::Object};
 use serde_json::{Map, Value};
 
 /// The object type Projects registers.
@@ -37,6 +37,7 @@ pub(crate) struct Project {
     pub(crate) id: String,
     pub(crate) title: String,
     pub(crate) path: String,
+    pub(crate) body: String,
     pub(crate) revision: String,
     pub(crate) status: String,
     /// The frontmatter's properties, for the project's own dated work.
@@ -56,6 +57,7 @@ impl Project {
             id: object.id.clone(),
             title: object.title.clone(),
             path: object.path.clone(),
+            body: object.body.clone(),
             revision: object.revision.clone(),
             status,
             properties,
@@ -78,6 +80,17 @@ pub(crate) fn status_label(value: &str) -> String {
         .iter()
         .find(|(id, _)| *id == value)
         .map_or_else(|| value.to_owned(), |(_, label)| (*label).to_owned())
+}
+
+/// The system color for a project status.
+pub(crate) fn status_color(value: &str) -> Color {
+    match value {
+        "active" => Color::Blue,
+        "on-hold" => Color::Orange,
+        "completed" => Color::Green,
+        "cancelled" => Color::Red,
+        _ => Color::Gray,
+    }
 }
 
 /// The project type's fixture, checked through `workspace-format`'s

@@ -12,10 +12,10 @@ use app_core::account::{
     SignedInView,
 };
 use app_core::sync::recovery::KIT_WARNING;
-use egui::{Button, RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
+use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
 use crate::FolderPicker;
-use crate::common::{description, primary_button};
+use crate::common::{Btn, Size, Variant, description, primary_button};
 use crate::theme::{Palette, TITLE_SIZE};
 
 /// What the section remembers between frames.
@@ -28,6 +28,15 @@ pub(crate) struct AccountView {
     kit_secret: String,
     /// The invitation link being pasted.
     invitation_link: String,
+}
+
+fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
+    Btn::new(label)
+        .variant(variant)
+        .size(Size::Sm)
+        .enabled(enabled)
+        .show(ui)
+        .clicked()
 }
 
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
@@ -103,7 +112,7 @@ pub(crate) fn section(
             group(ui, "Signing in", |ui| {
                 ui.label("Check that your browser shows this code, then approve:");
                 code(ui, user_code);
-                if ui.button("Cancel").clicked() {
+                if btn(ui, "Cancel", Variant::Ghost, true) {
                     actions.push(AccountAction::CancelSignIn);
                 }
             });
@@ -126,16 +135,20 @@ pub(crate) fn section(
                         code(ui, shown);
                         if *confirmed {
                             description(ui, "Waiting for your other device to finish.");
-                        } else if ui.button("Codes match").clicked() {
+                        } else if btn(ui, "Codes match", Variant::Default, true) {
                             actions.push(AccountAction::ConfirmCode);
                         }
                     }
                 }
-                if ui.button("Cancel").clicked() {
-                    actions.push(AccountAction::CancelSignIn);
-                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if btn(ui, "Cancel", Variant::Outline, true) {
+                        actions.push(AccountAction::CancelSignIn);
+                    }
+                });
+                ui.separator();
                 description(ui, "Lost every device and your recovery kit?");
-                if ui.button("Reset devices").clicked() {
+                if btn(ui, "Reset devices", Variant::Destructive, true) {
                     actions.push(AccountAction::StartReset);
                 }
             });
@@ -148,11 +161,12 @@ pub(crate) fn section(
                 ui.add(TextEdit::singleline(&mut typed).hint_text("Reset code"));
                 ui.data_mut(|data| data.insert_temp(id, typed.clone()));
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     let ready = !typed.trim().is_empty();
-                    if ui.add_enabled(ready, Button::new("Start over")).clicked() {
+                    if btn(ui, "Start over", Variant::Destructive, ready) {
                         actions.push(AccountAction::ConfirmReset(typed.clone()));
                     }
-                    if ui.button("Cancel").clicked() {
+                    if btn(ui, "Cancel", Variant::Ghost, true) {
                         actions.push(AccountAction::CancelSignIn);
                     }
                 });
@@ -162,10 +176,11 @@ pub(crate) fn section(
             group(ui, "This kit can't recover your account", |ui| {
                 ui.label("The server was restored from a backup that lacks your kit's devices. Reset your devices to go on.");
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     if primary_button(ui, "Reset devices", !screen.busy).clicked() {
                         actions.push(AccountAction::StartReset);
                     }
-                    if ui.button("Cancel").clicked() {
+                    if btn(ui, "Cancel", Variant::Ghost, true) {
                         actions.push(AccountAction::CancelSignIn);
                     }
                 });
@@ -175,13 +190,11 @@ pub(crate) fn section(
             group(ui, "Sync stopped for your account", |ui| {
                 ui.label("The server's device list doesn't match this computer's, perhaps after a backup restore. Reset your devices to go on.");
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     if primary_button(ui, "Reset devices", !screen.busy).clicked() {
                         actions.push(AccountAction::StartReset);
                     }
-                    if ui
-                        .add_enabled(!screen.busy, Button::new("Try again"))
-                        .clicked()
-                    {
+                    if btn(ui, "Try again", Variant::Outline, !screen.busy) {
                         actions.push(AccountAction::Retry);
                     }
                 });
@@ -201,10 +214,12 @@ pub(crate) fn section(
                     ui,
                     "If that was you, sign in as a new device. If not, secure your email first.",
                 );
-                if ui
-                    .add_enabled(!screen.busy, Button::new("Sign in as a new device"))
-                    .clicked()
-                {
+                if btn(
+                    ui,
+                    "Sign in as a new device",
+                    Variant::Default,
+                    !screen.busy,
+                ) {
                     actions.push(AccountAction::SignIn);
                 }
             });
@@ -220,10 +235,12 @@ pub(crate) fn section(
                     ui,
                     "To sync again, sign in as a new device and approve it from another one.",
                 );
-                if ui
-                    .add_enabled(!screen.busy, Button::new("Sign in as a new device"))
-                    .clicked()
-                {
+                if btn(
+                    ui,
+                    "Sign in as a new device",
+                    Variant::Default,
+                    !screen.busy,
+                ) {
                     actions.push(AccountAction::SignIn);
                 }
             });
@@ -264,21 +281,21 @@ fn workspaces_group(
     group(ui, "Your workspaces", |ui| {
         for row in &view.workspaces {
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(&row.name);
                 if view.downloading == Some(row.workspace) {
                     description(ui, "Downloading\u{2026}");
-                    if ui.button("Cancel").clicked() {
+                    if btn(ui, "Cancel", Variant::Ghost, true) {
                         actions.push(AccountAction::CancelDownload);
                     }
                 } else if let Some(folder) = &row.folder {
                     description(ui, &format!("In {}", folder.display()));
-                } else if ui
-                    .add_enabled(
-                        !screen.busy && view.downloading.is_none(),
-                        Button::new(format!("Download {}", row.name)),
-                    )
-                    .clicked()
-                    && let Some(folder) = picker.pick_folder("Choose an empty folder")
+                } else if btn(
+                    ui,
+                    &format!("Download {}", row.name),
+                    Variant::Outline,
+                    !screen.busy && view.downloading.is_none(),
+                ) && let Some(folder) = picker.pick_folder("Choose an empty folder")
                 {
                     chosen = Some((row.workspace, folder));
                 }
@@ -295,21 +312,25 @@ fn paste_invitation(
     actions: &mut Vec<AccountAction>,
 ) {
     group(ui, "Join a workspace", |ui| {
-        ui.add(
-            TextEdit::singleline(&mut view.invitation_link)
-                .hint_text("https://sync.noura.app/invite/...")
-                .desired_width(320.0),
-        )
-        .accessible_name("Invitation link");
-        let filled = !view.invitation_link.trim().is_empty();
-        if ui
-            .add_enabled(!screen.busy && filled, Button::new("Open link"))
-            .clicked()
-        {
-            actions.push(AccountAction::OpenInvitation(std::mem::take(
-                &mut view.invitation_link,
-            )));
-        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let filled = !view.invitation_link.trim().is_empty();
+            let button = Btn::new("Open link")
+                .variant(Variant::Outline)
+                .size(Size::Sm)
+                .enabled(!screen.busy && filled);
+            ui.add(
+                TextEdit::singleline(&mut view.invitation_link)
+                    .hint_text("https://sync.noura.app/invite/...")
+                    .desired_width(button.room_before(ui)),
+            )
+            .accessible_name("Invitation link");
+            if button.show(ui).clicked() {
+                actions.push(AccountAction::OpenInvitation(std::mem::take(
+                    &mut view.invitation_link,
+                )));
+            }
+        });
     });
 }
 
@@ -348,12 +369,15 @@ fn invitation_group(
                 } else {
                     "Sign in and accept"
                 };
-                if ui.add_enabled(!screen.busy, Button::new(accept)).clicked() {
-                    actions.push(AccountAction::AcceptInvitation);
-                }
-                if ui.button("Dismiss").clicked() {
-                    actions.push(AccountAction::CancelInvitation);
-                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if btn(ui, accept, Variant::Default, !screen.busy) {
+                        actions.push(AccountAction::AcceptInvitation);
+                    }
+                    if btn(ui, "Dismiss", Variant::Ghost, true) {
+                        actions.push(AccountAction::CancelInvitation);
+                    }
+                });
             }
             InvitationStage::Waiting {
                 fingerprint,
@@ -379,27 +403,24 @@ fn invitation_group(
                                 ui,
                                 &format!("Waiting for {inviter}'s computer to finish."),
                             );
-                        } else if ui.button("Codes match").clicked() {
+                        } else if btn(ui, "Codes match", Variant::Default, true) {
                             actions.push(AccountAction::ConfirmInvitationCode);
                         }
                     }
                 }
-                if ui.button("Cancel").clicked() {
+                if btn(ui, "Cancel", Variant::Ghost, true) {
                     actions.push(AccountAction::CancelInvitation);
                 }
             }
             InvitationStage::Joined { downloading } => {
                 if *downloading {
                     description(ui, "Downloading\u{2026}");
-                    if ui.button("Cancel").clicked() {
+                    if btn(ui, "Cancel", Variant::Ghost, true) {
                         actions.push(AccountAction::CancelDownload);
                     }
                 } else {
                     ui.label("You joined. Choose an empty folder, or the one you synced before the owner set it up again.");
-                    if ui
-                        .add_enabled(!screen.busy, Button::new("Choose a folder"))
-                        .clicked()
-                    {
+                    if btn(ui, "Choose a folder", Variant::Default, !screen.busy) {
                         chosen = picker.pick_folder("Choose a folder for the workspace");
                     }
                 }
@@ -442,23 +463,14 @@ fn signed_out(
                     "This computer couldn't connect."
                 },
             );
-            if ui
-                .add_enabled(!screen.busy, Button::new("Try again"))
-                .clicked()
-            {
+            if btn(ui, "Try again", Variant::Outline, !screen.busy) {
                 actions.push(AccountAction::Retry);
             }
         });
     }
     group(ui, "Sign in", |ui| {
         let ready = screen.server_problem.is_none() && !screen.server.trim().is_empty();
-        if ui
-            .add_enabled(
-                ready && !screen.busy,
-                Button::new("Sign in with your browser"),
-            )
-            .clicked()
-        {
+        if primary_button(ui, "Sign in with your browser", ready && !screen.busy).clicked() {
             actions.push(AccountAction::SignIn);
         }
     });
@@ -477,10 +489,7 @@ fn signed_out(
         )
         .accessible_name("Kit secret");
         let ready = !view.kit_path.trim().is_empty() && !view.kit_secret.trim().is_empty();
-        if ui
-            .add_enabled(ready && !screen.busy, Button::new("Recover"))
-            .clicked()
-        {
+        if btn(ui, "Recover", Variant::Outline, ready && !screen.busy) {
             actions.push(AccountAction::Recover {
                 path: PathBuf::from(view.kit_path.trim()),
                 secret: std::mem::take(&mut view.kit_secret),
@@ -525,7 +534,7 @@ fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountActio
                 actions.push(AccountAction::ToggleKeep(*device));
             }
         }
-        if ui.button("Recover this account").clicked() {
+        if primary_button(ui, "Recover this account", true).clicked() {
             actions.push(AccountAction::ConfirmRecovery);
         }
     });
@@ -554,7 +563,7 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                         code(ui, shown);
                         if wait.confirmed {
                             description(ui, "Waiting for them to finish.");
-                        } else if ui.button("Codes match").clicked() {
+                        } else if btn(ui, "Codes match", Variant::Default, true) {
                             actions.push(AccountAction::ConfirmResetWait(index));
                         }
                     }
@@ -564,7 +573,7 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                         ui,
                         "No other owner or admin? Start the workspace over from this folder. Members keep their files, and you invite them again.",
                     );
-                    if ui.button("Set up sync again").clicked() {
+                    if btn(ui, "Set up sync again", Variant::Outline, true) {
                         actions.push(AccountAction::SetUpAfterReset(index));
                     }
                 }
@@ -582,12 +591,12 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
                 Some(shown) => {
                     ui.label("Compare this code with theirs over a channel you trust:");
                     code(ui, shown);
-                    if ui.button("Codes match, accept").clicked() {
+                    if btn(ui, "Codes match, accept", Variant::Default, true) {
                         actions.push(AccountAction::ConfirmAcceptReset);
                     }
                 }
             }
-            if ui.button("Cancel").clicked() {
+            if btn(ui, "Cancel", Variant::Ghost, true) {
                 actions.push(AccountAction::CancelAcceptReset);
             }
         });
@@ -595,7 +604,7 @@ fn reset_groups(ui: &mut Ui, view: &SignedInView, actions: &mut Vec<AccountActio
         group(ui, "Resets to accept", |ui| {
             for (index, request) in view.reset_requests.iter().enumerate() {
                 fingerprint_line(ui, &request.fingerprint);
-                if ui.button("Accept this reset").clicked() {
+                if btn(ui, "Accept this reset", Variant::Outline, true) {
                     actions.push(AccountAction::AcceptReset(index));
                 }
             }
@@ -618,20 +627,22 @@ fn plan_group(ui: &mut Ui, plan: &app_core::account::PlanView, actions: &mut Vec
         }
         for over in &plan.over_plan {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(format!(
                     "{} is read-only. Its synced copy closes {}.",
                     over.name, over.closes
                 ));
-                if ui.button("Keep synced").clicked() {
+                if btn(ui, "Keep synced", Variant::Outline, true) {
                     actions.push(AccountAction::KeepSynced(over.workspace));
                 }
             });
         }
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             if !plan.paid && primary_button(ui, "Upgrade", true).clicked() {
                 actions.push(AccountAction::Upgrade);
             }
-            if plan.paid && ui.button("Manage billing").clicked() {
+            if plan.paid && btn(ui, "Manage billing", Variant::Outline, true) {
                 actions.push(AccountAction::ManageBilling);
             }
         });
@@ -659,12 +670,12 @@ fn signed_in_section(
     for warning in &view.alerts {
         alert(ui, &warning.text);
         if let Some(device) = warning.end_sessions
-            && ui.button("Sign that device out").clicked()
+            && btn(ui, "Sign that device out", Variant::Destructive, true)
         {
             actions.push(AccountAction::EndSessions(device));
         }
         if let Some(account) = warning.check_again
-            && ui.button("Check again").clicked()
+            && btn(ui, "Check again", Variant::Outline, true)
         {
             actions.push(AccountAction::CheckChainAgain(account));
         }
@@ -681,12 +692,12 @@ fn signed_in_section(
                     Some(shown) => {
                         ui.label("Compare with the code on the new device:");
                         code(ui, shown);
-                        if ui.button("Codes match").clicked() {
+                        if btn(ui, "Codes match", Variant::Default, true) {
                             actions.push(AccountAction::ConfirmApproval);
                         }
                     }
                 }
-                if ui.button("Cancel").clicked() {
+                if btn(ui, "Cancel", Variant::Ghost, true) {
                     actions.push(AccountAction::CancelApproval);
                 }
             }
@@ -694,8 +705,9 @@ fn signed_in_section(
                 ui.label("Approve only a device you're signing in yourself.");
                 for (index, request) in view.requests.iter().enumerate() {
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         fingerprint_line(ui, &request.fingerprint);
-                        if ui.add(Button::new("Approve")).clicked() {
+                        if btn(ui, "Approve", Variant::Default, true) {
                             actions.push(AccountAction::Approve(index));
                         }
                     });
@@ -706,6 +718,7 @@ fn signed_in_section(
     group(ui, "Devices", |ui| {
         for device in &view.devices {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 let title = match (device.this_device, device.recovery, device.removed) {
                     (true, _, _) => "This computer",
                     (_, true, true) => "Revoked recovery kit",
@@ -718,7 +731,7 @@ fn signed_in_section(
                 description(ui, &device.how);
                 if !device.this_device && !device.removed {
                     let label = if device.recovery { "Revoke" } else { "Remove" };
-                    if ui.button(label).clicked() {
+                    if btn(ui, label, Variant::Destructive, true) {
                         actions.push(AccountAction::Remove(device.device));
                     }
                 }
@@ -745,10 +758,11 @@ fn signed_in_section(
                 }
             }
             ui.horizontal(|ui| {
-                if ui.button("Remove").clicked() {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if btn(ui, "Remove", Variant::Destructive, true) {
                     actions.push(AccountAction::ConfirmRemove);
                 }
-                if ui.button("Cancel").clicked() {
+                if btn(ui, "Cancel", Variant::Ghost, true) {
                     actions.push(AccountAction::CancelRemove);
                 }
             });
@@ -785,13 +799,11 @@ fn signed_in_section(
                 }
             }
             ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(!screen.busy, Button::new("Export the new kit"))
-                    .clicked()
-                {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if btn(ui, "Export the new kit", Variant::Default, !screen.busy) {
                     actions.push(AccountAction::ConfirmExportKit);
                 }
-                if ui.button("Keep current kit").clicked() {
+                if btn(ui, "Keep current kit", Variant::Ghost, true) {
                     actions.push(AccountAction::CancelExportKit);
                 }
             });
@@ -802,7 +814,7 @@ fn signed_in_section(
             ui.label(format!("Noura saved your kit to {}.", kit.path.display()));
             ui.label("Write this secret down now. Noura won't show it again:");
             code(ui, kit.secret.as_str());
-            if ui.button("I wrote it down").clicked() {
+            if btn(ui, "I wrote it down", Variant::Default, true) {
                 actions.push(AccountAction::DismissKit);
             }
         }
@@ -811,7 +823,7 @@ fn signed_in_section(
             if view.offer_kit {
                 description(ui, "Your devices changed. Export a new kit.");
             }
-            if ui.button("Export recovery kit").clicked()
+            if btn(ui, "Export recovery kit", Variant::Outline, true)
                 && let Some(folder) = picker.pick_folder("Choose where to save the recovery kit")
             {
                 actions.push(AccountAction::ExportKit(kit_file(&folder)));
@@ -828,16 +840,17 @@ fn signed_in_section(
             }
             ui.label("Sync stops on this computer. Your files stay as they are.");
             ui.horizontal(|ui| {
-                if ui.button("Sign out").clicked() {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if btn(ui, "Sign out", Variant::Destructive, true) {
                     actions.push(AccountAction::ConfirmSignOut);
                 }
-                if ui.button("Cancel").clicked() {
+                if btn(ui, "Cancel", Variant::Ghost, true) {
                     actions.push(AccountAction::CancelSignOut);
                 }
             });
         }
         None => {
-            if ui.button("Sign out").clicked() {
+            if btn(ui, "Sign out", Variant::Destructive, true) {
                 actions.push(AccountAction::SignOut);
             }
         }

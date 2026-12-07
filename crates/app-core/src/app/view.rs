@@ -13,10 +13,10 @@ use crate::{
     AppError, DropSpot, FileTree, Layout, OpenAs, Page, Tab, TabId, TabPlace, TreeAction,
     error::Access,
     files::{remap, shown_name},
-    layout::sidebar_width,
+    layout::{side_panel_width, sidebar_width},
     notes::NoteSession,
     rail::FILES_PAGE,
-    tabs::{ClosedTab, Followed, Restored, TabContent},
+    tabs::{ClosedTab, Followed, HistoryDirection, Restored, TabContent},
     view_state::{StoredClosedTab, StoredWindow},
     viewers::opens_in_tab,
     watch::Snapshot,
@@ -66,7 +66,9 @@ impl App {
     pub fn register_page(&mut self, id: &str, title: &str) {
         self.rail.register(id, title);
         self.listeners.emit(Change::Rail);
-        if self.tabs.rename_page(id, title) {
+        let mut renamed = self.tabs.rename_page(id, title);
+        renamed |= self.side_tabs.rename_page(id, title);
+        if renamed {
             self.tabs_changed(false);
         }
         let Some(page) = self.rail.page(id) else {
@@ -90,22 +92,38 @@ impl App {
         }
         self.listeners.emit(Change::Rail);
         let showing = self.tabs.showing_page(id);
+        let side_showing = self.side_tabs.showing_page(id);
         let was_active = self
             .tabs
             .active()
-            .is_some_and(|tab| showing.contains(&tab.id()));
+            .is_some_and(|tab| showing.contains(&tab.id()))
+            || self
+                .side_tabs
+                .active()
+                .is_some_and(|tab| side_showing.contains(&tab.id()));
         let mut closed = false;
         for tab in showing {
             closed |= self.tabs.close(tab);
         }
+        for tab in side_showing {
+            closed |= self.side_tabs.close(tab);
+        }
+        self.tabs.purge_page(id);
+        self.side_tabs.purge_page(id);
         if closed {
+            self.ensure_open_tab();
             self.tabs_changed(was_active);
         }
     }
 
-    /// Show a rail page in its own tab, or open it as `how` says. Files is
-    /// a page like the others: its tab lists a folder of the workspace.
+    /// Show a rail page in its own tab, or open it as `how` says. Legacy
+    /// `"inbox"` IDs map to [`FILES_PAGE`], whose overview shows the Inbox.
     pub fn open_page(&mut self, page_id: &str, how: OpenAs) {
+        let page_id = if page_id == "inbox" {
+            FILES_PAGE
+        } else {
+            page_id
+        };
         let Some(page) = self.rail.page(page_id) else {
             return;
         };
@@ -115,6 +133,46 @@ impl App {
         };
         self.save_leaving_note();
         self.tabs.open(content, how);
+        self.tabs_changed(true);
+    }
+
+    /// Open a brand-new tab at the end of the tab bar showing the Files/Inbox
+    /// overview, even when another Files tab is already open.
+    pub fn new_tab(&mut self) {
+        let Some(page) = self.rail.page(FILES_PAGE) else {
+            return;
+        };
+        let content = TabContent::Page {
+            page_id: page.id.clone(),
+            title: page.title.clone(),
+        };
+        self.save_leaving_note();
+        self.tabs.open_new_tab(content);
+        self.tabs_changed(true);
+    }
+
+    /// Open a rail page from the tab bar's `+` menu: opens a fresh `Files`
+    /// tab for Files, or adds/activates a kept tab for another page without
+    /// replacing the current tab.
+    pub fn open_page_in_new_tab(&mut self, page_id: &str) {
+        let page_id = if page_id == "inbox" {
+            FILES_PAGE
+        } else {
+            page_id
+        };
+        if page_id == FILES_PAGE {
+            self.new_tab();
+            return;
+        }
+        let Some(page) = self.rail.page(page_id) else {
+            return;
+        };
+        let content = TabContent::Page {
+            page_id: page.id.clone(),
+            title: page.title.clone(),
+        };
+        self.save_leaving_note();
+        self.tabs.open_in_new_tab(content);
         self.tabs_changed(true);
     }
 
@@ -174,10 +232,96 @@ impl App {
         }
     }
 
+    /// Whether the active tab can step backward through its visited pages or files.
+    pub fn can_go_back(&self) -> bool {
+        self.tabs.can_go_back()
+    }
+
+    /// Whether the active tab can step forward through its visited pages or files.
+    pub fn can_go_forward(&self) -> bool {
+        self.tabs.can_go_forward()
+    }
+
+    /// Navigate the active tab back one step in its history.
+    pub fn go_back(&mut self) {
+        self.navigate_history(HistoryDirection::Back);
+    }
+
+    /// Navigate the active tab forward one step in its history.
+    pub fn go_forward(&mut self) {
+        self.navigate_history(HistoryDirection::Forward);
+    }
+
+    fn navigate_history(&mut self, direction: HistoryDirection) {
+        let can_navigate = match direction {
+            HistoryDirection::Back => self.tabs.can_go_back(),
+            HistoryDirection::Forward => self.tabs.can_go_forward(),
+        };
+        if !can_navigate {
+            return;
+        }
+        self.save_leaving_note();
+        while let Some(entry) = self.tabs.pop_history(direction) {
+            let resolved = match entry.content {
+                TabContent::File { file, .. } => {
+                    if !opens_in_tab(&file.relative_path) {
+                        continue;
+                    }
+                    let Some(workspace) = &self.workspace else {
+                        return;
+                    };
+                    let Ok(opened) = workspace.open_file(&file.relative_path) else {
+                        continue;
+                    };
+                    let object_id = self
+                        .tree
+                        .as_ref()
+                        .and_then(|tree| tree.followed_id(&file.relative_path))
+                        .map(str::to_owned);
+                    TabContent::File {
+                        file: opened,
+                        object_id,
+                    }
+                }
+                TabContent::Page { page_id, .. } => {
+                    let Some(page) = self.rail.page(&page_id) else {
+                        continue;
+                    };
+                    TabContent::Page {
+                        page_id: page.id.clone(),
+                        title: page.title.clone(),
+                    }
+                }
+            };
+            let dedupe = match &resolved {
+                TabContent::File { .. } => true,
+                TabContent::Page { page_id, .. } => page_id != FILES_PAGE,
+            };
+            if dedupe && let Some(other_id) = self.tabs.other_tab_showing(&resolved) {
+                if self.tabs.activate(other_id) {
+                    self.tabs_changed(true);
+                } else {
+                    self.listeners.emit(Change::Tabs);
+                }
+                return;
+            }
+            if self
+                .tabs
+                .navigate_active(resolved, entry.place, direction)
+                .is_some()
+            {
+                self.tabs_changed(true);
+                return;
+            }
+        }
+        self.listeners.emit(Change::Tabs);
+    }
+
     /// Where you were in a tab: the default for a tab that isn't open.
     pub fn tab_place(&self, id: TabId) -> TabPlace {
         self.tabs
             .get(id)
+            .or_else(|| self.side_tabs.get(id))
             .map(|tab| tab.place().clone())
             .unwrap_or_default()
     }
@@ -185,7 +329,8 @@ impl App {
     /// Remember where you are in a tab, as its view reports it: the
     /// scroll position, and a position such as the editor's selection.
     pub fn set_tab_place(&mut self, id: TabId, place: TabPlace) {
-        self.tabs.set_place(id, place);
+        self.tabs.set_place(id, place.clone());
+        self.side_tabs.set_place(id, place);
     }
 
     /// Keep a preview tab, so the next preview opens beside it. A
@@ -207,15 +352,53 @@ impl App {
     }
 
     /// Close a tab. Closing the active tab shows the tab that takes its
-    /// place; closing the last one leaves nothing open. A note's tab saves
-    /// first, and stays open while the save runs or after it failed, until
-    /// [`App::unsaved_prompt`] gets an answer.
+    /// place; if closing the last main tab would leave an open workspace with
+    /// no tabs, it falls back to Files (the Inbox overview), and closing Files
+    /// when it is the only open tab does nothing. Side-panel tabs can still
+    /// close down to zero. A note's tab saves first, and stays open while the
+    /// save runs or after it failed, until [`App::unsaved_prompt`] gets an
+    /// answer.
     pub fn close_tab(&mut self, id: TabId) {
+        if self.tabs.list().len() == 1
+            && self
+                .tabs
+                .get(id)
+                .is_some_and(|tab| tab.page_id() == Some(FILES_PAGE))
+        {
+            return;
+        }
         self.leave(super::notes::Leave::CloseTabs(vec![id]));
+    }
+
+    /// Ensure an open workspace always has at least one tab: if no main tab
+    /// is open, open Files (the Inbox overview) as the default tab.
+    pub(super) fn ensure_open_tab(&mut self) -> bool {
+        if self.workspace.is_none() || !self.tabs.list().is_empty() {
+            return false;
+        }
+        let Some(page) = self.rail.page(FILES_PAGE) else {
+            return false;
+        };
+        let content = TabContent::Page {
+            page_id: page.id.clone(),
+            title: page.title.clone(),
+        };
+        self.tabs.open_default(content);
+        true
     }
 
     /// Close a tab whose note, if any, is on disk.
     pub(super) fn close_tab_now(&mut self, id: TabId) {
+        self.close_tab_inner(id, true);
+    }
+
+    /// Close a tab without ensuring a replacement Files tab, used when
+    /// draining a window's tabs as it hides.
+    pub(super) fn close_tab_draining(&mut self, id: TabId) {
+        self.close_tab_inner(id, false);
+    }
+
+    fn close_tab_inner(&mut self, id: TabId, ensure_tab: bool) {
         if let (Some(bridge), Some(rid)) = (
             self.text_bridge(),
             self.notes.sessions.get(&id).and_then(|s| s.text_mode()),
@@ -223,9 +406,19 @@ impl App {
             bridge.close(rid);
         }
         let was_active = self.tabs.active().map(Tab::id) == Some(id);
-        self.tabs.remember_closed(id);
-        if self.tabs.close(id) {
-            self.tabs_changed(was_active);
+        if self.tabs.get(id).is_some() {
+            self.tabs.remember_closed(id);
+            if self.tabs.close(id) {
+                if ensure_tab {
+                    self.ensure_open_tab();
+                }
+                self.tabs_changed(was_active);
+            }
+            return;
+        }
+        let side_was_active = self.side_tabs.active().map(Tab::id) == Some(id);
+        if self.side_tabs.close(id) {
+            self.tabs_changed(side_was_active);
         }
     }
 
@@ -291,6 +484,113 @@ impl App {
         self.layout_changed();
     }
 
+    /// Show or hide the right side panel.
+    pub fn toggle_side_panel(&mut self) {
+        self.layout.side_panel_shown = !self.layout.side_panel_shown;
+        self.layout_changed();
+    }
+
+    /// Show or hide the right side panel explicitly.
+    pub fn set_side_panel_shown(&mut self, shown: bool) {
+        if self.layout.side_panel_shown != shown {
+            self.layout.side_panel_shown = shown;
+            self.layout_changed();
+        }
+    }
+
+    /// Resize the right side panel within its bounds.
+    pub fn set_side_panel_width(&mut self, width: f32) {
+        if let Some(width) = side_panel_width(width)
+            && width != self.layout.side_panel_width
+        {
+            self.layout.side_panel_width = width;
+            self.layout_changed();
+        }
+    }
+
+    /// Open a rail page in the right side panel and show the panel.
+    pub fn open_page_in_side_panel(&mut self, page_id: &str) {
+        let page_id = if page_id == "inbox" {
+            FILES_PAGE
+        } else {
+            page_id
+        };
+        let Some(page) = self.rail.page(page_id) else {
+            return;
+        };
+        let content = TabContent::Page {
+            page_id: page.id.clone(),
+            title: page.title.clone(),
+        };
+        self.side_tabs.open(content, OpenAs::Kept);
+        self.set_side_panel_shown(true);
+        self.tabs_changed(true);
+    }
+
+    /// Open a workspace file in the right side panel and show the panel.
+    pub fn open_file_in_side_panel(&mut self, relative_path: &str) {
+        let Some(workspace) = &self.workspace else {
+            return;
+        };
+        match workspace.open_file(relative_path) {
+            Ok(_) if !opens_in_tab(relative_path) => self.open_with_system(relative_path),
+            Ok(file) => {
+                let object_id = self
+                    .tree
+                    .as_ref()
+                    .and_then(|tree| tree.followed_id(relative_path))
+                    .map(str::to_owned);
+                let content = TabContent::File { file, object_id };
+                self.side_tabs.open(content, OpenAs::Kept);
+                self.set_side_panel_shown(true);
+                self.tabs_changed(true);
+            }
+            Err(error) => {
+                let title = format!(
+                    "Couldn't open \u{201c}{}\u{201d}",
+                    shown_name(
+                        relative_path.rsplit('/').next().unwrap_or(relative_path),
+                        crate::EntryKind::File
+                    )
+                );
+                self.show_notice(&title, error, None);
+            }
+        }
+    }
+
+    /// Switch the active tab in the right side panel.
+    pub fn activate_side_tab(&mut self, id: TabId) {
+        if self.side_tabs.activate(id) {
+            self.tabs_changed(true);
+        }
+    }
+
+    /// Close a tab in the right side panel.
+    pub fn close_side_tab(&mut self, id: TabId) {
+        self.close_tab(id);
+    }
+
+    /// Open an existing main tab's content in the right side panel.
+    pub fn open_tab_in_side_panel(&mut self, id: TabId) {
+        let Some(content) = self.tabs.get(id).map(|tab| tab.content().clone()) else {
+            return;
+        };
+        self.side_tabs.open(content, OpenAs::Kept);
+        self.set_side_panel_shown(true);
+        self.tabs_changed(true);
+    }
+
+    /// Move a side-panel tab into the main tab bar and close its side tab.
+    pub fn move_side_tab_to_main(&mut self, id: TabId) {
+        let Some(content) = self.side_tabs.get(id).map(|tab| tab.content().clone()) else {
+            return;
+        };
+        self.save_leaving_note();
+        self.tabs.open(content, OpenAs::Kept);
+        self.close_tab(id);
+        self.tabs_changed(true);
+    }
+
     /// Resize the sidebar, within [`SIDEBAR_MIN_WIDTH`](crate::SIDEBAR_MIN_WIDTH)
     /// and [`SIDEBAR_MAX_WIDTH`](crate::SIDEBAR_MAX_WIDTH).
     pub fn set_sidebar_width(&mut self, width: f32) {
@@ -327,21 +627,16 @@ impl App {
         self.layouts.save(&self.layout);
     }
 
-    /// A click on the tree's `row`: open a file as `how` says, or open or
-    /// close a folder. A file that opens in no tab only becomes the
-    /// current row, as in the legacy tree, so a click never starts another
-    /// app: a double-click, Enter or Space hands it to the default app.
+    /// Whether `relative_path` opens inside a Noura tab rather than the
+    /// operating system's default app.
+    pub fn opens_in_tab(&self, relative_path: &str) -> bool {
+        opens_in_tab(relative_path)
+    }
+
+    /// A click on the tree's `row`: open a file as `how` says (or in the
+    /// system's default app when Noura doesn't open its type in a tab), or
+    /// open or close a folder.
     pub fn click_tree_row(&mut self, row: usize, how: OpenAs) {
-        let Some(tree) = &mut self.tree else {
-            return;
-        };
-        if let Some(entry) = tree.rows().get(row)
-            && entry.kind == crate::EntryKind::File
-            && !opens_in_tab(&entry.relative_path)
-        {
-            tree.set_focus(row);
-            return;
-        }
         if let Some(TreeAction::OpenFile { relative_path }) =
             self.change_tree(|tree| tree.activate(row))
         {
@@ -551,7 +846,13 @@ impl App {
                 .is_none()
                 .then(|| (path.to_owned(), id.map(str::to_owned)))
         });
+        let side_followed = self.side_tabs.follow_files(&unsaved, |path, id| {
+            remap(path, relative_path, relative_path)
+                .is_none()
+                .then(|| (path.to_owned(), id.map(str::to_owned)))
+        });
         self.tabs_followed(followed);
+        self.tabs_followed(side_followed);
     }
 
     /// The item at `from`, a file or a folder, moved to `to`: point its
@@ -562,8 +863,13 @@ impl App {
             let path = remap(path, from, to).unwrap_or_else(|| path.to_owned());
             Some((path, id.map(str::to_owned)))
         });
+        let side_followed = self.side_tabs.follow_files(&unsaved, |path, id| {
+            let path = remap(path, from, to).unwrap_or_else(|| path.to_owned());
+            Some((path, id.map(str::to_owned)))
+        });
         self.tabs.move_closed(from, to);
         self.tabs_followed(followed);
+        self.tabs_followed(side_followed);
     }
 
     /// Point each file tab at its file in the tree: a managed object's
@@ -605,7 +911,20 @@ impl App {
             };
             Some((path, id.map(str::to_owned)))
         });
+        let side_followed = self.side_tabs.follow_files(&unsaved_tabs, |shown, id| {
+            let Some(path) = tree.follow(shown, id) else {
+                return unsaved
+                    .contains(&shown)
+                    .then(|| (shown.to_owned(), id.map(str::to_owned)));
+            };
+            let id = match tree.object_id(&path) {
+                Some(_) => tree.followed_id(&path),
+                None => id,
+            };
+            Some((path, id.map(str::to_owned)))
+        });
         self.tabs_followed(followed);
+        self.tabs_followed(side_followed);
     }
 
     /// Announce what [`Tabs::follow_files`] changed. A tab that took the
@@ -613,8 +932,9 @@ impl App {
     /// it may hold another file's text now, as when another program moved
     /// a note over it.
     fn tabs_followed(&mut self, followed: Followed) {
-        if followed.changed {
-            self.tabs_changed(followed.active_changed);
+        let ensured = self.ensure_open_tab();
+        if followed.changed || ensured {
+            self.tabs_changed(followed.active_changed || ensured);
         }
         self.reread_notes(&followed.merged);
     }
@@ -674,10 +994,12 @@ impl App {
     pub(super) fn restore_view(&mut self, stored: StoredWindow) {
         if self.workspace.is_none() {
             self.tabs.restore(Vec::new(), None);
+            self.side_tabs.restore(Vec::new(), None);
             self.sync_notes();
             self.sync_viewers();
             return;
         }
+        self.side_tabs.restore(Vec::new(), None);
         if let Some(tree) = &mut self.tree {
             tree.expand_folders(stored.expanded_folders.iter().map(String::as_str));
         }
@@ -692,6 +1014,11 @@ impl App {
                     .file_tab(&path, tab.object_id.as_deref())
                     .map_or(Restored::Gone, |file| Restored::Open(file, tab.preview)),
                 (None, Some(page_id)) if !page_id.is_empty() => {
+                    let page_id = if page_id == "inbox" {
+                        FILES_PAGE.to_owned()
+                    } else {
+                        page_id
+                    };
                     match self.rail.page(&page_id) {
                         Some(page) => {
                             let content = TabContent::Page {
@@ -712,6 +1039,7 @@ impl App {
             })
             .collect();
         self.tabs.restore(restored, stored.active);
+        self.ensure_open_tab();
         // Closed tabs find their files when you reopen them.
         self.tabs.set_closed(
             stored

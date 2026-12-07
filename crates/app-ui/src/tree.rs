@@ -84,6 +84,7 @@ struct RenameField {
 /// A choice from a row's menu.
 enum Command {
     OpenInNewTab(String),
+    OpenInSidePanel(String),
     NewNote(String),
     NewFolder(String),
     Rename(String),
@@ -91,7 +92,6 @@ enum Command {
     Trash(String),
     Reveal(String),
     CopyPath(String),
-    Terminal(String),
 }
 
 /// What happened to the rename field this frame.
@@ -325,7 +325,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     }
 
     let open_path = app.document().map(|file| file.relative_path.clone());
-    let can_open_terminal = app.can_open_terminal();
     let platform = app.platform();
     let problem = app.renaming().and_then(|rename| rename.problem.clone());
     let Some(tree) = app.tree() else {
@@ -394,7 +393,12 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
             dragged: dragging.as_deref() == Some(row.relative_path.as_str()),
         };
         let response = draw_row(ui, rect, id, row, &state, &palette);
-        if response.clicked() {
+        // A double-click keeps the preview tab the first click opened; avoid
+        // firing `click_tree_row` a second time on the double-click's second
+        // click so files that open in an external app only launch once.
+        if row.kind == EntryKind::File && response.double_clicked() {
+            kept = Some(row.relative_path.clone());
+        } else if response.clicked() {
             // Cmd-click (Ctrl-click on Windows and Linux) opens a file in
             // a new tab, as Open in new tab does.
             let how = if ui.input(|input| input.modifiers.command) {
@@ -403,12 +407,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
                 OpenAs::Preview
             };
             clicked = Some((index, how));
-        }
-        // A double-click keeps the preview tab the first click opened. A
-        // file that opens in no tab goes to its default app here, once: its
-        // clicks only make it the current row.
-        if row.kind == EntryKind::File && response.double_clicked() {
-            kept = Some(row.relative_path.clone());
         }
         if response.secondary_clicked() {
             secondary = Some((index, ui.input(|input| input.pointer.interact_pos())));
@@ -436,7 +434,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
             .as_ref()
             .filter(|menu| menu.relative_path == row.relative_path)
         {
-            let shown = row_menu(&response, row, menu, can_open_terminal, platform);
+            let shown = row_menu(&response, row, menu, platform);
             match shown {
                 MenuOutcome::Open => {}
                 MenuOutcome::Closed => menu_closed = true,
@@ -540,7 +538,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
         }
         app.click_tree_row(row, how);
     }
-    if let Some(path) = kept {
+    if let Some(path) = kept
+        && app.opens_in_tab(&path)
+    {
         app.open_file(&path, OpenAs::Kept);
     }
     drag(ui, app, drag_started, &rects, area);
@@ -787,6 +787,7 @@ fn drag(ui: &mut Ui, app: &mut App, started: Option<usize>, rects: &[(usize, Rec
 fn run(app: &mut App, command: Command) {
     match command {
         Command::OpenInNewTab(path) => app.open_file(&path, OpenAs::Kept),
+        Command::OpenInSidePanel(path) => app.open_file_in_side_panel(&path),
         Command::NewNote(folder) => app.new_note(Some(&folder)),
         Command::NewFolder(folder) => app.new_folder(Some(&folder)),
         Command::Rename(path) => app.start_rename(&path),
@@ -794,7 +795,6 @@ fn run(app: &mut App, command: Command) {
         Command::Trash(path) => app.request_trash(&path),
         Command::Reveal(path) => app.reveal(&path),
         Command::CopyPath(path) => app.copy_path(&path),
-        Command::Terminal(path) => app.open_terminal(&path),
     }
 }
 
@@ -804,44 +804,8 @@ enum MenuOutcome {
     Chose(Command),
 }
 
-/// The tree's row menu for an item shown outside the tree, such as a row
-/// on the Files page, opened at `at` or below the row. It runs what you
-/// choose, opening files as the Files page does. Returns whether the menu
-/// stays open.
-pub(crate) fn item_menu(
-    response: &Response,
-    row: &TreeRow,
-    at: Option<Pos2>,
-    app: &mut App,
-) -> bool {
-    let menu = RowMenu {
-        relative_path: row.relative_path.clone(),
-        at,
-        focus_first: false,
-    };
-    let can_open_terminal = app.can_open_terminal();
-    match row_menu(response, row, &menu, can_open_terminal, app.platform()) {
-        MenuOutcome::Open => true,
-        MenuOutcome::Closed => false,
-        MenuOutcome::Chose(Command::OpenInNewTab(path)) => {
-            app.open_from_files(&path, OpenAs::Kept);
-            false
-        }
-        MenuOutcome::Chose(command) => {
-            run(app, command);
-            false
-        }
-    }
-}
-
 /// The row's menu, below the row or where a right-click opened it.
-fn row_menu(
-    response: &Response,
-    row: &TreeRow,
-    menu: &RowMenu,
-    can_open_terminal: bool,
-    platform: Platform,
-) -> MenuOutcome {
+fn row_menu(response: &Response, row: &TreeRow, menu: &RowMenu, platform: Platform) -> MenuOutcome {
     let reveal_label = platform.reveal_label();
     // The keys as the platform writes them, as in ⌘⌫ on macOS.
     let keys = |key: TreeKey| {
@@ -891,6 +855,9 @@ fn row_menu(
                 if item(ui, "Open in new tab", None) {
                     chosen = Some(Command::OpenInNewTab(path.clone()));
                 }
+                if item(ui, "Open in side panel", None) {
+                    chosen = Some(Command::OpenInSidePanel(path.clone()));
+                }
                 crate::common::menu_separator(ui);
             }
             if row.kind == EntryKind::Folder {
@@ -915,9 +882,6 @@ fn row_menu(
             }
             if item(ui, "Copy path", None) {
                 chosen = Some(Command::CopyPath(path.clone()));
-            }
-            if can_open_terminal && item(ui, "Open in Terminal", None) {
-                chosen = Some(Command::Terminal(path.clone()));
             }
             crate::common::menu_separator(ui);
             if item(ui, "Move to Trash", trash_keys.as_deref()) {

@@ -923,17 +923,18 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
             }
             Ok(())
         }
-        // A heading holds its buttons and choices, such as a calendar's
-        // mode; an empty state only buttons.
+        // A heading holds its buttons, choices, and pickers, such as a
+        // calendar's mode or a project's status; an empty state only buttons.
         NodeKind::Heading(_) => {
             for child in children {
                 let choice = matches!(
                     &child.kind,
                     NodeKind::Input(input) if matches!(input.value, Value::Choice(_))
                 );
-                if !matches!(child.kind, NodeKind::Button(_)) && !choice {
+                let picker = matches!(child.kind, NodeKind::Picker(_));
+                if !matches!(child.kind, NodeKind::Button(_)) && !choice && !picker {
                     return misplaced(format!(
-                        "The {kind} {id} holds {}, which isn't a button or a choice.",
+                        "The {kind} {id} holds {}, which isn't a button, a choice or a picker.",
                         child.id
                     ));
                 }

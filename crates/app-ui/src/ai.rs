@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     common::{Btn, Size, Variant, badge},
-    theme::{Palette, radius},
+    theme::Palette,
 };
 
 /// What the AI section remembers between frames.
@@ -568,19 +568,6 @@ pub(crate) fn text_field(ui: &mut Ui, label: &str, text: &mut String, secret: bo
     .accessible_name(label);
 }
 
-/// A bordered box around a provider or the form.
-pub(crate) fn boxed(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let palette = Palette::of(ui.ctx());
-    Frame::new()
-        .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(radius(1.0))
-        .inner_margin(Margin::same(12))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.vertical(add);
-        });
-}
-
 pub(crate) fn alert(ui: &mut Ui, message: &str) {
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new().accessibility_role(Role::Alert);
@@ -598,18 +585,20 @@ pub(crate) const ASK_BEFORE_CHANGES: &str = "Ask before the AI changes your work
 pub(crate) fn asking(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
     let mut on = app.ai_asks_before_changes();
     let mut flipped = false;
-    ui.horizontal_top(|ui| {
-        let width = ui.available_width() - 32.0 - 16.0;
-        ui.vertical(|ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing.y = 4.0;
-            crate::common::field_label(ui, ASK_BEFORE_CHANGES);
-            if let Some(problem) = &view.asking_problem {
-                alert(ui, problem);
-            }
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            flipped = crate::common::switch(ui, &mut on, ASK_BEFORE_CHANGES, true).changed();
+    crate::common::settings_card(ui, |ui| {
+        ui.horizontal_top(|ui| {
+            let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.spacing_mut().item_spacing.y = 4.0;
+                crate::common::field_label(ui, ASK_BEFORE_CHANGES);
+                if let Some(problem) = &view.asking_problem {
+                    alert(ui, problem);
+                }
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                flipped = crate::common::switch(ui, &mut on, ASK_BEFORE_CHANGES, true).changed();
+            });
         });
     });
     if flipped {

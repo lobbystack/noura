@@ -6,10 +6,19 @@
 
 use app_core::App;
 use app_core::members::{FolderEntry, Id, Level, MembersAction, MembersScreen, Role, role_name};
-use egui::{Button, RichText, TextEdit, Ui, UiBuilder, accesskit};
+use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit};
 
-use crate::common::description;
+use crate::common::{Btn, Size, Variant, description};
 use crate::theme::Palette;
+
+fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
+    Btn::new(label)
+        .variant(variant)
+        .size(Size::Sm)
+        .enabled(enabled)
+        .show(ui)
+        .clicked()
+}
 
 /// What the section remembers between frames.
 #[derive(Default)]
@@ -194,12 +203,10 @@ fn draw(
     for member in &screen.members {
         group(ui, &member.label, |ui| {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(&member.label);
                 for role in &member.roles {
-                    if ui
-                        .add_enabled(idle, Button::new(make_text(*role)))
-                        .clicked()
-                    {
+                    if btn(ui, &make_text(*role), Variant::Outline, idle) {
                         actions.push(MembersAction::SetRole {
                             account: member.account,
                             role: *role,
@@ -212,11 +219,10 @@ fn draw(
                     .next()
                     .unwrap_or_default()
                     .to_owned();
-                if member.transferable && ui.add_enabled(idle, Button::new("Make owner")).clicked()
-                {
+                if member.transferable && btn(ui, "Make owner", Variant::Outline, idle) {
                     view.confirm = Some(Confirm::Transfer(member.account, who.clone()));
                 }
-                if member.removable && ui.add_enabled(idle, Button::new("Remove")).clicked() {
+                if member.removable && btn(ui, "Remove", Variant::Destructive, idle) {
                     view.confirm = Some(Confirm::Remove(member.account, who));
                 }
             });
@@ -230,6 +236,7 @@ fn draw(
             "Links expire in 7 days. Send them over a channel you trust.",
         );
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             ui.label("Your name");
             ui.add(
                 TextEdit::singleline(&mut view.your_name)
@@ -239,11 +246,9 @@ fn draw(
             .accessible_name("Your name");
         });
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             for role in &screen.invite_roles {
-                if ui
-                    .add_enabled(idle, Button::new(invite_text(*role)))
-                    .clicked()
-                {
+                if btn(ui, invite_text(*role), Variant::Outline, idle) {
                     actions.push(MembersAction::Invite {
                         role: *role,
                         your_name: view.your_name.clone(),
@@ -257,13 +262,12 @@ fn draw(
         for invitation in &screen.invitations {
             group(ui, &invitation.label, |ui| {
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     ui.label(&invitation.label);
-                    if invitation.sent_here
-                        && ui.add_enabled(idle, Button::new("Copy link")).clicked()
-                    {
+                    if invitation.sent_here && btn(ui, "Copy link", Variant::Outline, idle) {
                         actions.push(MembersAction::CopyLink(invitation.invitation));
                     }
-                    if ui.add_enabled(idle, Button::new("Revoke")).clicked() {
+                    if btn(ui, "Revoke", Variant::Destructive, idle) {
                         actions.push(MembersAction::Revoke(invitation.invitation));
                     }
                 });
@@ -279,10 +283,7 @@ fn draw(
     restricted(ui, screen, view, actions, idle);
     if screen.may_leave {
         ui.add_space(8.0);
-        if ui
-            .add_enabled(idle, Button::new("Leave workspace"))
-            .clicked()
-        {
+        if btn(ui, "Leave workspace", Variant::Destructive, idle) {
             view.confirm = Some(Confirm::Leave);
         }
     } else if screen.you == Some(Role::Owner) {
@@ -308,7 +309,7 @@ fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersActio
                 if let Some(warning) = &request.returning {
                     alert(ui, warning);
                 }
-                if ui.add_enabled(idle, Button::new("Approve")).clicked() {
+                if btn(ui, "Approve", Variant::Default, idle) {
                     actions.push(MembersAction::Approve(request.commit));
                 }
             });
@@ -331,12 +332,12 @@ fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersActio
                     egui::Label::new(RichText::new(code).size(24.0).monospace().strong())
                         .selectable(true),
                 );
-                if ui.add_enabled(idle, Button::new("Codes match")).clicked() {
+                if btn(ui, "Codes match", Variant::Default, idle) {
                     actions.push(MembersAction::ConfirmApproval);
                 }
             }
         }
-        if ui.add_enabled(idle, Button::new("Cancel")).clicked() {
+        if btn(ui, "Cancel", Variant::Ghost, idle) {
             actions.push(MembersAction::CancelApproval);
         }
     });
@@ -365,14 +366,14 @@ fn restricted(
     ui.label(RichText::new("Restricted folders").strong());
     if let Some(warning) = &screen.moved_in {
         alert(ui, warning);
-        if ui.button("Dismiss").clicked() {
+        if btn(ui, "Dismiss", Variant::Outline, true) {
             actions.push(MembersAction::DismissMovedIn);
         }
     }
     for entry in &screen.moves {
         group(ui, &entry.label, |ui| {
             ui.label(&entry.label);
-            if ui.add_enabled(idle, Button::new("Move it")).clicked() {
+            if btn(ui, "Move it", Variant::Outline, idle) {
                 actions.push(MembersAction::ConfirmMove(entry.rid));
             }
         });
@@ -380,7 +381,7 @@ fn restricted(
     for entry in &screen.held {
         group(ui, &entry.label, |ui| {
             ui.label(&entry.label);
-            if ui.add_enabled(idle, Button::new("Confirm")).clicked() {
+            if btn(ui, "Confirm", Variant::Default, idle) {
                 actions.push(MembersAction::ConfirmHeld(entry.folder.clone()));
             }
         });
@@ -390,6 +391,7 @@ fn restricted(
     }
     if screen.may_restrict {
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             ui.label("Folder to restrict");
             ui.add(
                 TextEdit::singleline(&mut view.new_folder)
@@ -397,10 +399,7 @@ fn restricted(
                     .hint_text("Path in the workspace"),
             );
             let filled = !view.new_folder.trim().is_empty();
-            if ui
-                .add_enabled(idle && filled, Button::new("Restrict"))
-                .clicked()
-            {
+            if btn(ui, "Restrict", Variant::Outline, idle && filled) {
                 actions.push(MembersAction::Restrict(std::mem::take(
                     &mut view.new_folder,
                 )));
@@ -421,12 +420,13 @@ fn folder_row(
         for grant in &folder.grants {
             let who = grant.label.split(',').next().unwrap_or_default().to_owned();
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(&grant.label);
-                if grant.removable && ui.add_enabled(idle, Button::new("Take off")).clicked() {
+                if grant.removable && btn(ui, "Take off", Variant::Destructive, idle) {
                     view.confirm =
                         Some(Confirm::TakeOff(folder.domain, grant.account, who.clone()));
                 }
-                if grant.may_hand_off && ui.add_enabled(idle, Button::new("Hand over")).clicked() {
+                if grant.may_hand_off && btn(ui, "Hand over", Variant::Outline, idle) {
                     view.confirm =
                         Some(Confirm::HandOff(folder.domain, grant.account, who.clone()));
                 }
@@ -434,9 +434,10 @@ fn folder_row(
         }
         for candidate in &folder.candidates {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(&candidate.label);
                 for (text, level) in [("Let read", Level::Read), ("Let edit", Level::Write)] {
-                    if ui.add_enabled(idle, Button::new(text)).clicked() {
+                    if btn(ui, text, Variant::Outline, idle) {
                         actions.push(MembersAction::Grant {
                             domain: folder.domain,
                             account: candidate.account,
@@ -449,11 +450,7 @@ fn folder_row(
                 alert(ui, warning);
             }
         }
-        if folder.deletable
-            && ui
-                .add_enabled(idle, Button::new("Delete restriction"))
-                .clicked()
-        {
+        if folder.deletable && btn(ui, "Delete restriction", Variant::Destructive, idle) {
             view.confirm = Some(Confirm::DeleteFolder(folder.domain, folder.label.clone()));
         }
     });

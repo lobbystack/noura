@@ -74,24 +74,40 @@ pub mod settings_section {
 /// installed. Every plugin that uses the AI providers holds them too.
 pub const AI_PLUGIN: &str = "ai";
 
-/// The section that shows `id`: General shows Updates, and Plugins shows
-/// AI and Web search on the AI plugin's page.
+/// The plugin whose page in Plugins holds the Speech settings when it's
+/// installed. Every plugin that uses speech holds them too.
+pub const DICTATION_PLUGIN: &str = "dictation";
+
+/// The section that shows `id`: General shows Updates, Workspace shows
+/// Ignored files, Sync shows People, and Plugins shows AI, Web search, and
+/// plugin settings pages.
 pub(crate) fn section_showing(id: &str) -> &str {
     match id {
         settings_section::UPDATES => settings_section::GENERAL,
+        settings_section::IGNORED_FILES => settings_section::WORKSPACE,
+        settings_section::MEMBERS => settings_section::SYNC,
         settings_section::AI | settings_section::WEB_SEARCH => settings_section::PLUGINS,
+        id if id.starts_with(crate::plugins::SETTINGS_PREFIX) => settings_section::PLUGINS,
         id => id,
     }
 }
 
-/// Whether `id` is the AI settings, which live on a plugin's page in
-/// Plugins.
+/// Whether `id` opens the AI settings inside Plugins.
 pub(crate) fn shows_ai_settings(id: &str) -> bool {
     matches!(id, settings_section::AI | settings_section::WEB_SEARCH)
 }
 
-/// What Search settings finds the AI plugin's page by, though Settings
-/// lists no section of its own for it.
+/// Whether `id` opens the Speech settings inside Plugins.
+pub(crate) fn shows_speech_settings(id: &str) -> bool {
+    id == settings_section::SPEECH
+}
+
+/// The plugin ID behind a `plugin-settings:<id>` section ID, if `id` is one.
+pub(crate) fn plugin_settings_id(id: &str) -> Option<&str> {
+    id.strip_prefix(crate::plugins::SETTINGS_PREFIX)
+}
+
+/// The search-only AI entry shown under Workspace while searching settings.
 pub(crate) fn ai_search_entry() -> &'static SettingsSection {
     static ENTRY: std::sync::LazyLock<SettingsSection> =
         std::sync::LazyLock::new(|| SettingsSection {
@@ -99,6 +115,18 @@ pub(crate) fn ai_search_entry() -> &'static SettingsSection {
             title: "AI".to_owned(),
             group: SettingsGroup::Workspace,
             keywords: section_keywords(settings_section::AI).to_owned(),
+        });
+    &ENTRY
+}
+
+/// The search-only Speech entry shown under Workspace while searching settings.
+pub(crate) fn speech_search_entry() -> &'static SettingsSection {
+    static ENTRY: std::sync::LazyLock<SettingsSection> =
+        std::sync::LazyLock::new(|| SettingsSection {
+            id: settings_section::SPEECH.to_owned(),
+            title: "Speech".to_owned(),
+            group: SettingsGroup::Workspace,
+            keywords: section_keywords(settings_section::SPEECH).to_owned(),
         });
     &ENTRY
 }
@@ -127,18 +155,15 @@ impl SettingsSection {
 /// Where the kernel's sections and the sections later areas register by
 /// a known ID go, in the order Settings lists them. Other sections follow
 /// these in their group, in the order they register.
-const SECTION_ORDER: [&str; 12] = [
+const SECTION_ORDER: [&str; 9] = [
     settings_section::GENERAL,
     settings_section::EDITOR,
     settings_section::SHORTCUTS,
-    settings_section::SPEECH,
     settings_section::SYNC_ACCOUNT,
     settings_section::WORKSPACE,
     settings_section::PLUGINS,
     settings_section::AI_TOOLS,
     settings_section::SYNC,
-    settings_section::MEMBERS,
-    settings_section::IGNORED_FILES,
     settings_section::ABOUT,
 ];
 
@@ -160,14 +185,18 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
             "dictation transcription microphone models parakeet whisper language paste"
         }
         settings_section::SYNC_ACCOUNT => "sign in log out disconnect server",
-        settings_section::WORKSPACE => "rename folder path",
+        settings_section::WORKSPACE => {
+            "location rename folder path ignore gitignore exclude hidden files"
+        }
         settings_section::PLUGINS => "install tasks calendar projects dictation transcription",
         settings_section::AI => {
             "ai providers models api keys openai anthropic gemini chatgpt plan web search brave"
         }
         settings_section::AI_TOOLS => "mcp claude cursor assistant model context protocol",
-        settings_section::SYNC => "encryption recovery conflicts join devices",
-        settings_section::MEMBERS => "invitations roles sharing access members",
+        settings_section::SYNC => {
+            "encryption recovery conflicts join devices invitations roles sharing access members people"
+        }
+        settings_section::MEMBERS => "invitations roles sharing access members people",
         settings_section::IGNORED_FILES => "ignore gitignore exclude hidden files",
         settings_section::ABOUT => "version license privacy terms",
         _ => "",
@@ -193,18 +222,13 @@ pub(crate) fn kernel_sections() -> Vec<SettingsSection> {
             SettingsGroup::ThisComputer,
         ),
         (
-            settings_section::SPEECH,
-            "Speech",
-            SettingsGroup::ThisComputer,
-        ),
-        (
             settings_section::SYNC_ACCOUNT,
             "Account",
             SettingsGroup::ThisComputer,
         ),
         (
             settings_section::WORKSPACE,
-            "Location",
+            "Workspace",
             SettingsGroup::Workspace,
         ),
         (
@@ -212,21 +236,7 @@ pub(crate) fn kernel_sections() -> Vec<SettingsSection> {
             "Plugins",
             SettingsGroup::Workspace,
         ),
-        (
-            settings_section::SYNC,
-            "Sync and devices",
-            SettingsGroup::Workspace,
-        ),
-        (
-            settings_section::MEMBERS,
-            "People",
-            SettingsGroup::Workspace,
-        ),
-        (
-            settings_section::IGNORED_FILES,
-            "Ignored files",
-            SettingsGroup::Workspace,
-        ),
+        (settings_section::SYNC, "Sync", SettingsGroup::Workspace),
         (settings_section::ABOUT, "About Noura", SettingsGroup::App),
     ]
     .into_iter()

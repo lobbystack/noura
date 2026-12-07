@@ -139,8 +139,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     let mut clicked = None;
     let mut more = false;
     let mut remove_filter = false;
-    // The legacy palette's top edge sits a third of the way down.
-    let top = ctx.content_rect().height() / 3.0;
+    // Center the full palette vertically while anchoring its top edge so the
+    // search input never jumps as results shrink while typing.
+    let top = ((ctx.content_rect().height() - (LIST_HEIGHT + 72.0)) / 2.0).max(48.0);
     let area =
         Modal::default_area(Id::unique("palette")).anchor(Align2::CENTER_TOP, vec2(0.0, top));
     let modal = Modal::new(Id::unique("palette"))

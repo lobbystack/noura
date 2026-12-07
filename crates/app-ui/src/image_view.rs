@@ -38,7 +38,8 @@ impl ImageViews {
     /// Forget the bytes of the tabs that closed.
     pub(crate) fn retain(&mut self, ctx: &egui::Context, app: &App) {
         self.tabs.retain(|tab, view| {
-            let open = app.tabs().iter().any(|open| open.id() == *tab);
+            let open = app.tabs().iter().any(|open| open.id() == *tab)
+                || app.side_tabs().iter().any(|open| open.id() == *tab);
             if !open {
                 ctx.forget_image(&view.address);
             }

@@ -442,14 +442,23 @@ fn inline(node: &ViewNode) -> bool {
 }
 
 /// Draw a panel's children from top to bottom, with each run of inline
-/// nodes on one row.
+/// nodes on one row (except on Settings pages, where each setting stacks
+/// cleanly on its own line with its label).
 fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
+    let settings = matches!(kit.place, Place::Settings(_));
+    if settings {
+        ui.spacing_mut().item_spacing.y = 14.0;
+    }
     let mut index = 0;
     while index < nodes.len() {
-        let run = nodes[index..]
-            .iter()
-            .take_while(|node| inline(node))
-            .count();
+        let run = if settings {
+            0
+        } else {
+            nodes[index..]
+                .iter()
+                .take_while(|node| inline(node))
+                .count()
+        };
         if run > 1 {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;

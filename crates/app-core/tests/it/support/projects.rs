@@ -1,8 +1,11 @@
 //! The Projects plugin in a running app, installed from the folder its
 //! crate ships with the build that `crates/plugin-sdk/build-plugins.sh`
-//! makes, and helpers that read its page and a project's panel.
+//! makes, and helpers that read its sidebar, full-page workspace, and a
+//! project's note inspector panel.
 
-use app_core::{App, PluginEvent, PluginNaming, TabId, ViewKind, ViewNode};
+use app_core::{
+    App, Field, InputValue, PluginEvent, PluginNaming, TabId, Target, ViewKind, ViewNode,
+};
 
 use super::{
     plugins::{self, PluginFolder},
@@ -22,8 +25,8 @@ pub fn folder() -> Option<PluginFolder> {
 }
 
 /// The Projects plugin installed and turned on in `app`'s workspace, with
-/// its page drawn, or `None` when it isn't built. The folder lasts as long
-/// as the guard.
+/// its page and sidebar drawn, or `None` when it isn't built. The folder
+/// lasts as long as the guard.
 pub fn with_projects(app: &mut App) -> Option<PluginFolder> {
     let folder = folder()?;
     plugins::install_and_enable(app, folder.path(), "projects");
@@ -32,6 +35,9 @@ pub fn with_projects(app: &mut App) -> Option<PluginFolder> {
     });
     if let Some(Err(problem)) = app.plugin_view(PAGE) {
         panic!("the Projects page doesn't draw: {problem}");
+    }
+    if let Some(Err(problem)) = app.plugin_sidebar(PAGE) {
+        panic!("the Projects sidebar doesn't draw: {problem}");
     }
     Some(folder)
 }
@@ -52,6 +58,23 @@ pub fn page(app: &App) -> app_core::View {
         .expect("the Projects page draws")
 }
 
+/// The Projects page once it shows `node`.
+pub fn page_with(app: &mut App, node: &str) -> app_core::View {
+    plugins::wait_until(app, &format!("the Projects page shows {node}"), |app| {
+        app.plugin_view(PAGE)
+            .and_then(Result::ok)
+            .is_some_and(|view| find(view.root(), node).is_some())
+    });
+    page(app)
+}
+
+/// The Projects sidebar view, which must draw.
+pub fn sidebar(app: &App) -> app_core::View {
+    app.plugin_sidebar(PAGE)
+        .expect("the Projects sidebar shows")
+        .expect("the Projects sidebar draws")
+}
+
 /// Each item of the list `list` under `root`: its node ID, label and
 /// detail.
 pub fn items(root: &ViewNode, list: &str) -> Vec<(String, String, Option<String>)> {
@@ -69,9 +92,12 @@ pub fn items(root: &ViewNode, list: &str) -> Vec<(String, String, Option<String>
         .collect()
 }
 
-/// The projects the page lists, as (label, detail).
+/// The projects the sidebar lists, as (label, detail).
 pub fn listed(app: &App) -> Vec<(String, Option<String>)> {
-    items(page(app).root(), "projects")
+    let Some(view) = app.plugin_sidebar(PAGE).and_then(Result::ok) else {
+        return Vec::new();
+    };
+    items(view.root(), "sidebar-projects")
         .into_iter()
         .map(|(_, label, detail)| (label, detail))
         .collect()
@@ -91,17 +117,58 @@ pub fn send(app: &mut App, event: PluginEvent) {
     super::settle(app);
 }
 
-/// Open the name field and name the new project `name`, as Enter does.
-pub fn name_new_project(app: &mut App, name: &str) {
-    app.press_plugin_button(PAGE, "new-project");
+/// Send `event` to the sidebar and wait for the plugin to draw.
+pub fn send_sidebar(app: &mut App, event: PluginEvent) {
+    app.send_plugin_sidebar_event(PAGE, &event);
     super::settle(app);
-    send(
+}
+
+/// Select `project_id` in the Projects sidebar.
+pub fn select_project(app: &mut App, project_id: &str) {
+    send_sidebar(
         app,
-        PluginEvent::Named(PluginNaming {
-            node: "new-project-name".to_owned(),
-            name: name.to_owned(),
+        PluginEvent::Selected(Target {
+            node: "sidebar-projects".to_owned(),
+            item: project_id.to_owned(),
         }),
     );
+}
+
+/// Switch the Projects page to `tab` (`"board"`, `"list"`, or `"files"`).
+pub fn switch_tab(app: &mut App, tab: &str) {
+    send(
+        app,
+        PluginEvent::Changed(Field {
+            node: "project-view".to_owned(),
+            value: InputValue::Choice(Some(tab.to_owned())),
+        }),
+    );
+}
+
+/// Open the name field and name the new project `name`, as Enter does.
+/// Uses the sidebar button when projects already exist, or the page header
+/// button on the empty Projects page.
+pub fn name_new_project(app: &mut App, name: &str) {
+    if app.plugin_sidebar(PAGE).is_some() {
+        send_sidebar(app, PluginEvent::Pressed("sidebar-new-project".to_owned()));
+        send_sidebar(
+            app,
+            PluginEvent::Named(PluginNaming {
+                node: "sidebar-new-project-name".to_owned(),
+                name: name.to_owned(),
+            }),
+        );
+    } else {
+        app.press_plugin_button(PAGE, "new-project");
+        super::settle(app);
+        send(
+            app,
+            PluginEvent::Named(PluginNaming {
+                node: "new-project-name".to_owned(),
+                name: name.to_owned(),
+            }),
+        );
+    }
 }
 
 /// The panel the Projects plugin draws for the project open in `tab`,
@@ -129,10 +196,10 @@ pub fn send_panel(app: &mut App, tab: TabId, event: PluginEvent) {
     super::settle(app);
 }
 
-/// Each column of the panel's board: its node ID, label and its cards'
-/// labels, top to bottom.
-pub fn board(app: &App, tab: TabId) -> Vec<(String, String, Vec<String>)> {
-    let view = panel(app, tab);
+/// Each column of the Projects page's board: its node ID, label and its
+/// cards' labels, top to bottom.
+pub fn board(app: &App) -> Vec<(String, String, Vec<String>)> {
+    let view = page(app);
     let Some(board) = find(view.root(), "board") else {
         return Vec::new();
     };

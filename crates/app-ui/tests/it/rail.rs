@@ -84,7 +84,7 @@ fn the_rail_labels_its_pages_and_marks_the_current_one() {
     let parent = tempfile::tempdir().unwrap();
     let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
 
-    assert_eq!(rail(&harness), ["Inbox", "Files", "Alpha", "Beta"]);
+    assert_eq!(rail(&harness), ["Files", "Alpha", "Beta"]);
     assert_eq!(current(&harness).as_deref(), Some("Files"));
 
     page(&harness, "Alpha").click();
@@ -130,14 +130,14 @@ fn on_macos_the_window_buttons_fit_in_the_rail_s_top_row() {
         app_core::Platform::MacOs,
     );
 
-    let inbox = page_rect(&harness, "Inbox");
+    let files_page = page_rect(&harness, "Files");
     let buttons = app_ui::window_buttons(1.0);
     // Centered over the rail's pages, all three fit with room to spare,
     // and the pages start below them. A page snaps to half a point.
-    assert!((buttons.center.x - inbox.center().x).abs() <= 0.5);
+    assert!((buttons.center.x - files_page.center().x).abs() <= 0.5);
     let row = 3.0 * WINDOW_BUTTON + 2.0 * buttons.gap;
     assert!(buttons.center.x - row / 2.0 >= 6.0);
-    assert!(inbox.top() > buttons.center.y + WINDOW_BUTTON / 2.0);
+    assert!(files_page.top() > buttons.center.y + WINDOW_BUTTON / 2.0);
     // The workspace switcher lines up with the sidebar's rows.
     let switcher = harness
         .get_by_role_and_label(Role::Button, "Workspace: Garden")
@@ -164,8 +164,8 @@ fn windows_and_linux_keep_the_narrow_rail() {
         let parent = tempfile::tempdir().unwrap();
         let harness = opened_on(app_data.path(), &parent.path().join("Garden"), platform);
 
-        let inbox = page_rect(&harness, "Inbox");
-        assert!((inbox.center().x - 28.0).abs() <= 0.5);
+        let files_page = page_rect(&harness, "Files");
+        assert!((files_page.center().x - 28.0).abs() <= 0.5);
     }
 }
 
@@ -211,7 +211,7 @@ fn open_in_new_tab_cmd_click_and_middle_click_on_a_page_keep_the_current_tab() {
 }
 
 /// Files opens a tab of its own, as every other page does: a click opens
-/// it in the preview tab, and its tab lists the workspace's files.
+/// it in the preview tab, and its tab shows the Inbox overview.
 #[test]
 fn files_opens_its_own_tab_as_the_other_pages_do() {
     let app_data = tempfile::tempdir().unwrap();
@@ -227,13 +227,14 @@ fn files_opens_its_own_tab_as_the_other_pages_do() {
     assert_eq!(tabs(&harness), ["Files (preview)"]);
     assert_eq!(selected(&harness).as_deref(), Some("Files (preview)"));
     assert_eq!(current(&harness).as_deref(), Some("Files"));
-    let list = harness.get_by_role_and_label(Role::ListBox, "Files");
-    assert_eq!(
-        list.get_all_by_role(Role::ListBoxOption)
-            .filter_map(|row| row.accesskit_node().label())
-            .collect::<Vec<_>>(),
-        ["One", "Two"]
-    );
+    let doc = harness.get_by_role_and_label(Role::Region, "Document");
+    doc.get_by_role_and_label(Role::Heading, "Recent");
+    let mut rows: Vec<_> = doc
+        .get_all_by_role(Role::Link)
+        .filter_map(|row| row.accesskit_node().label())
+        .collect();
+    rows.sort();
+    assert_eq!(rows, ["One", "Two"]);
 
     page(&harness, "Alpha").click_modifiers(Modifiers::COMMAND);
     harness.run();
@@ -243,19 +244,18 @@ fn files_opens_its_own_tab_as_the_other_pages_do() {
     assert_eq!(selected(&harness).as_deref(), Some("Files"));
 }
 
-/// A file opened from the Files tab opens in its own tab beside it, and
-/// the Files tab stays.
+/// A file opened from a kept Files tab opens in its own tab beside it.
 #[test]
 fn a_file_opened_from_the_files_tab_opens_beside_it() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
-    page(&harness, "Files").click();
+    page(&harness, "Files").click_modifiers(Modifiers::COMMAND);
     harness.run();
 
     harness
-        .get_by_role_and_label(Role::ListBox, "Files")
-        .get_by_role_and_label(Role::ListBoxOption, "One")
+        .get_by_role_and_label(Role::Region, "Document")
+        .get_by_role_and_label(Role::Link, "One")
         .click();
     harness.run();
 
@@ -280,15 +280,15 @@ fn alt_up_and_alt_down_reorder_the_rail_and_keep_focus_on_the_page() {
 
     harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
     harness.run();
-    assert_eq!(rail(&harness), ["Inbox", "Files", "Beta", "Alpha"]);
+    assert_eq!(rail(&harness), ["Files", "Beta", "Alpha"]);
     assert_eq!(focused_page(&harness).as_deref(), Some("Beta"));
 
     harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
     harness.run();
-    assert_eq!(rail(&harness), ["Inbox", "Beta", "Files", "Alpha"]);
+    assert_eq!(rail(&harness), ["Beta", "Files", "Alpha"]);
     harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
     harness.run();
-    assert_eq!(rail(&harness), ["Inbox", "Files", "Beta", "Alpha"]);
+    assert_eq!(rail(&harness), ["Files", "Beta", "Alpha"]);
     assert_eq!(focused_page(&harness).as_deref(), Some("Beta"));
 }
 
@@ -333,7 +333,7 @@ fn dragging_a_page_moves_it_and_escape_cancels_the_drag() {
 
     let above_files = page(&harness, "Files").rect().center_top() + egui::vec2(0.0, 2.0);
     drag_page(&mut harness, "Beta", above_files, |_| {});
-    assert_eq!(rail(&harness), ["Inbox", "Beta", "Files", "Alpha"]);
+    assert_eq!(rail(&harness), ["Beta", "Files", "Alpha"]);
 
     // Without Escape, this drop would put Beta after Alpha.
     let below_alpha = page(&harness, "Alpha").rect().center_bottom() - egui::vec2(0.0, 4.0);
@@ -341,6 +341,6 @@ fn dragging_a_page_moves_it_and_escape_cancels_the_drag() {
         harness.key_press(Key::Escape);
         harness.run();
     });
-    assert_eq!(rail(&harness), ["Inbox", "Beta", "Files", "Alpha"]);
-    assert!(tabs(&harness).is_empty(), "a drag must not open the page");
+    assert_eq!(rail(&harness), ["Beta", "Files", "Alpha"]);
+    assert_eq!(tabs(&harness), ["Files"], "a drag must not open the page");
 }

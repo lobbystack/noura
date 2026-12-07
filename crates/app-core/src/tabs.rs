@@ -50,13 +50,35 @@ pub enum TabContent {
     Page { page_id: String, title: String },
 }
 
+/// How many back/forward entries each tab keeps.
+const HISTORY_LIMIT: usize = 50;
+
+/// One visited file or page in a tab's back/forward history.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HistoryEntry {
+    pub(crate) content: TabContent,
+    pub(crate) place: TabPlace,
+}
+
+/// Direction of a tab-history jump.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HistoryDirection {
+    Back,
+    Forward,
+}
+
 /// One open tab.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tab {
     id: TabId,
     content: TabContent,
     preview: bool,
+    /// True for a fresh New Tab (`+` / `Cmd+T`) or the automatic default tab,
+    /// which navigates in place when you open a file or page while it is active.
+    fresh: bool,
     place: TabPlace,
+    back: Vec<HistoryEntry>,
+    forward: Vec<HistoryEntry>,
 }
 
 impl Tab {
@@ -194,6 +216,10 @@ pub(crate) struct Tabs {
     /// The waiting page whose tab was active when the tabs were saved. It
     /// shows once its page registers, unless you pick a tab first.
     active_waiting: Option<String>,
+    /// Whether the single open tab is the automatic default Files/Inbox tab
+    /// opened so the workspace never shows zero tabs. Replaced cleanly by
+    /// the next opened, reopened, or restored tab.
+    placeholder: bool,
     next_id: u64,
 }
 
@@ -209,9 +235,58 @@ pub(crate) struct Followed {
     pub(crate) merged: Vec<TabId>,
 }
 
+fn push_history(stack: &mut Vec<HistoryEntry>, entry: HistoryEntry) {
+    stack.push(entry);
+    let extra = stack.len().saturating_sub(HISTORY_LIMIT);
+    stack.drain(..extra);
+}
+
+fn update_history_files(
+    stack: &mut Vec<HistoryEntry>,
+    follow: &mut impl FnMut(&str, Option<&str>) -> Option<(String, Option<String>)>,
+) -> bool {
+    let mut changed = false;
+    let mut index = 0;
+    while index < stack.len() {
+        if let TabContent::File { file, object_id } = &mut stack[index].content {
+            match follow(&file.relative_path, object_id.as_deref()) {
+                Some((path, id)) => {
+                    if path != file.relative_path {
+                        *file = OpenedFile::at(&path);
+                        changed = true;
+                    }
+                    *object_id = id;
+                    index += 1;
+                }
+                None => {
+                    stack.remove(index);
+                    changed = true;
+                }
+            }
+        } else {
+            index += 1;
+        }
+    }
+    changed
+}
+
 impl Tabs {
+    /// A tab strip whose tab IDs start at `start`, so a secondary strip
+    /// (such as the right side panel) shares a window without ID collisions.
+    pub(crate) fn with_start_id(start: u64) -> Self {
+        Self {
+            next_id: start,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn list(&self) -> &[Tab] {
         &self.tabs
+    }
+
+    /// Whether the strip holds only the automatic default Files/Inbox tab.
+    pub(crate) fn is_placeholder(&self) -> bool {
+        self.placeholder && self.tabs.len() == 1
     }
 
     pub(crate) fn active(&self) -> Option<&Tab> {
@@ -219,27 +294,266 @@ impl Tabs {
         self.tabs.iter().find(|tab| tab.id == active)
     }
 
-    /// Show `content`: switch to its tab, or open one.
-    pub(crate) fn open(&mut self, content: TabContent, how: OpenAs) -> TabId {
+    /// Whether the active tab has an earlier file or page in its history.
+    pub(crate) fn can_go_back(&self) -> bool {
+        self.active().is_some_and(|tab| !tab.back.is_empty())
+    }
+
+    /// Whether the active tab has a later file or page in its forward history.
+    pub(crate) fn can_go_forward(&self) -> bool {
+        self.active().is_some_and(|tab| !tab.forward.is_empty())
+    }
+
+    /// Pop the next history entry from the active tab in `direction`.
+    pub(crate) fn pop_history(&mut self, direction: HistoryDirection) -> Option<HistoryEntry> {
+        let active = self.active?;
+        let tab = self.tabs.iter_mut().find(|tab| tab.id == active)?;
+        match direction {
+            HistoryDirection::Back => tab.back.pop(),
+            HistoryDirection::Forward => tab.forward.pop(),
+        }
+    }
+
+    /// Find another (non-active) tab that already shows `content`.
+    pub(crate) fn other_tab_showing(&self, content: &TabContent) -> Option<TabId> {
+        self.tabs
+            .iter()
+            .find(|tab| Some(tab.id) != self.active && tab.shows(content))
+            .map(|tab| tab.id)
+    }
+
+    /// Replace the active tab in place with `(content, place)` during a
+    /// back/forward history jump, pushing the outgoing tab onto the opposite
+    /// stack.
+    pub(crate) fn navigate_active(
+        &mut self,
+        content: TabContent,
+        place: TabPlace,
+        direction: HistoryDirection,
+    ) -> Option<TabId> {
+        let active = self.active?;
+        let index = self.tabs.iter().position(|tab| tab.id == active)?;
+        self.placeholder = false;
+        let old = self.tabs.remove(index);
+        let entry = HistoryEntry {
+            content: old.content,
+            place: old.place,
+        };
+        let mut back = old.back;
+        let mut forward = old.forward;
+        match direction {
+            HistoryDirection::Back => push_history(&mut forward, entry),
+            HistoryDirection::Forward => push_history(&mut back, entry),
+        }
+        let id = self.new_id();
+        self.tabs.insert(
+            index,
+            Tab {
+                id,
+                content,
+                preview: old.preview,
+                fresh: false,
+                place,
+                back,
+                forward,
+            },
+        );
+        self.set_active(Some(id));
+        Some(id)
+    }
+
+    /// Remove `page_id` from every tab's back and forward history.
+    pub(crate) fn purge_page(&mut self, page_id: &str) {
+        let matches = |entry: &HistoryEntry| match &entry.content {
+            TabContent::Page { page_id: id, .. } => id == page_id,
+            TabContent::File { .. } => false,
+        };
+        for tab in &mut self.tabs {
+            tab.back.retain(|entry| !matches(entry));
+            tab.forward.retain(|entry| !matches(entry));
+        }
+    }
+
+    /// Open the automatic default tab when no tab is open, preserving any
+    /// `active_waiting` page so a restoring plugin page still takes focus.
+    pub(crate) fn open_default(&mut self, content: TabContent) -> TabId {
+        let id = self.new_id();
+        self.tabs.push(Tab {
+            id,
+            content,
+            preview: false,
+            fresh: true,
+            place: TabPlace::default(),
+            back: Vec::new(),
+            forward: Vec::new(),
+        });
+        self.active = Some(id);
+        self.placeholder = true;
+        id
+    }
+
+    /// Open a brand-new tab at the end of the strip (from `+` or `Cmd+T`),
+    /// even if another tab already shows `content`. While active, opening a
+    /// file or page navigates inside this tab instead of replacing another.
+    pub(crate) fn open_new_tab(&mut self, content: TabContent) -> TabId {
+        self.placeholder = false;
+        let id = self.new_id();
+        self.tabs.push(Tab {
+            id,
+            content,
+            preview: false,
+            fresh: true,
+            place: TabPlace::default(),
+            back: Vec::new(),
+            forward: Vec::new(),
+        });
+        self.set_active(Some(id));
+        id
+    }
+
+    /// Open `content` in a new kept tab from the `+` picker without replacing
+    /// the current placeholder or fresh tab; switches to it if already open.
+    pub(crate) fn open_in_new_tab(&mut self, content: TabContent) -> TabId {
+        self.placeholder = false;
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.shows(&content)) {
-            if how == OpenAs::Kept {
-                tab.preview = false;
-            }
+            tab.preview = false;
+            tab.fresh = false;
             let id = tab.id;
             self.set_active(Some(id));
             return id;
         }
         let id = self.new_id();
-        let tab = Tab {
+        self.tabs.push(Tab {
             id,
             content,
-            preview: how == OpenAs::Preview,
+            preview: false,
+            fresh: false,
             place: TabPlace::default(),
-        };
+            back: Vec::new(),
+            forward: Vec::new(),
+        });
+        self.set_active(Some(id));
+        id
+    }
+
+    /// Show `content`: switch to its tab, or open one.
+    pub(crate) fn open(&mut self, content: TabContent, how: OpenAs) -> TabId {
+        if self.placeholder && self.tabs.len() == 1 {
+            self.placeholder = false;
+            if self.tabs[0].shows(&content) {
+                self.tabs[0].preview = how == OpenAs::Preview;
+                self.tabs[0].fresh = false;
+                let id = self.tabs[0].id;
+                self.set_active(Some(id));
+                return id;
+            }
+            let old = self.tabs.remove(0);
+            let mut back = old.back;
+            push_history(
+                &mut back,
+                HistoryEntry {
+                    content: old.content,
+                    place: old.place,
+                },
+            );
+            let id = self.new_id();
+            self.tabs.push(Tab {
+                id,
+                content,
+                preview: how == OpenAs::Preview,
+                fresh: false,
+                place: TabPlace::default(),
+                back,
+                forward: Vec::new(),
+            });
+            if how == OpenAs::Preview {
+                self.waiting.retain(|waiting| !waiting.preview);
+            }
+            self.set_active(Some(id));
+            return id;
+        }
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.shows(&content)) {
+            if how == OpenAs::Kept {
+                tab.preview = false;
+                tab.fresh = false;
+            }
+            let id = tab.id;
+            self.set_active(Some(id));
+            return id;
+        }
+        if let Some(index) = self.active.and_then(|active| {
+            self.tabs
+                .iter()
+                .position(|tab| tab.id == active && tab.fresh)
+        }) {
+            if how == OpenAs::Preview {
+                // Keep any other preview tab so the new tab doesn't clobber it
+                // and only one preview tab stays in the strip.
+                for tab in &mut self.tabs {
+                    tab.preview = false;
+                }
+                self.waiting.retain(|waiting| !waiting.preview);
+            }
+            let old = self.tabs.remove(index);
+            let mut back = old.back;
+            push_history(
+                &mut back,
+                HistoryEntry {
+                    content: old.content,
+                    place: old.place,
+                },
+            );
+            let id = self.new_id();
+            self.tabs.insert(
+                index,
+                Tab {
+                    id,
+                    content,
+                    preview: how == OpenAs::Preview,
+                    fresh: false,
+                    place: TabPlace::default(),
+                    back,
+                    forward: Vec::new(),
+                },
+            );
+            self.set_active(Some(id));
+            return id;
+        }
         let preview = self.tabs.iter().position(|tab| tab.preview);
+        let id = self.new_id();
         match preview {
-            Some(index) if how == OpenAs::Preview => self.tabs[index] = tab,
-            _ => self.tabs.push(tab),
+            Some(index) if how == OpenAs::Preview => {
+                let old = self.tabs.remove(index);
+                let mut back = old.back;
+                push_history(
+                    &mut back,
+                    HistoryEntry {
+                        content: old.content,
+                        place: old.place,
+                    },
+                );
+                self.tabs.insert(
+                    index,
+                    Tab {
+                        id,
+                        content,
+                        preview: true,
+                        fresh: false,
+                        place: TabPlace::default(),
+                        back,
+                        forward: Vec::new(),
+                    },
+                );
+            }
+            _ => self.tabs.push(Tab {
+                id,
+                content,
+                preview: how == OpenAs::Preview,
+                fresh: false,
+                place: TabPlace::default(),
+                back: Vec::new(),
+                forward: Vec::new(),
+            }),
         }
         if how == OpenAs::Preview {
             // The new preview replaces a waiting one too.
@@ -305,6 +619,7 @@ impl Tabs {
         self.tabs.clear();
         self.waiting.clear();
         self.active_waiting = None;
+        self.placeholder = false;
         // Which saved tabs open now.
         let mut opened = Vec::with_capacity(restored.len());
         // Only one tab may be the preview.
@@ -323,7 +638,10 @@ impl Tabs {
                         id,
                         content,
                         preview,
+                        fresh: false,
                         place: TabPlace::default(),
+                        back: Vec::new(),
+                        forward: Vec::new(),
                     });
                     opened.push(true);
                 }
@@ -368,6 +686,14 @@ impl Tabs {
             .iter()
             .position(|waiting| waiting.page_id == page_id)?;
         let waiting = self.waiting.remove(position);
+        let replaced_placeholder = if self.placeholder && self.tabs.len() == 1 {
+            self.tabs.clear();
+            self.active = None;
+            self.placeholder = false;
+            true
+        } else {
+            false
+        };
         if self.tabs.iter().any(|tab| tab.shows(&content)) {
             return Some(false);
         }
@@ -389,10 +715,13 @@ impl Tabs {
                 id,
                 content,
                 preview,
+                fresh: false,
                 place: TabPlace::default(),
+                back: Vec::new(),
+                forward: Vec::new(),
             },
         );
-        if self.active_waiting.as_deref() == Some(page_id.as_str()) {
+        if self.active_waiting.as_deref() == Some(page_id.as_str()) || replaced_placeholder {
             self.set_active(Some(id));
             return Some(true);
         }
@@ -402,10 +731,17 @@ impl Tabs {
     /// The tabs as saved in the view state, with the page tabs that are
     /// still waiting in their places.
     pub(crate) fn stored(&self) -> (Vec<StoredTab>, Option<usize>) {
-        let mut tabs: Vec<StoredTab> = self.tabs.iter().map(Tab::stored).collect();
-        let mut active = self
-            .active
-            .and_then(|active| self.tabs.iter().position(|tab| tab.id == active));
+        let mut tabs: Vec<StoredTab> = if self.placeholder {
+            Vec::new()
+        } else {
+            self.tabs.iter().map(Tab::stored).collect()
+        };
+        let mut active = if self.placeholder {
+            None
+        } else {
+            self.active
+                .and_then(|active| self.tabs.iter().position(|tab| tab.id == active))
+        };
         for waiting in &self.waiting {
             let at = waiting.index.min(tabs.len());
             tabs.insert(at, StoredTab::page(&waiting.page_id, waiting.preview));
@@ -434,6 +770,8 @@ impl Tabs {
         let mut merged = Vec::new();
         let mut gone = Vec::new();
         for tab in &mut self.tabs {
+            changed |= update_history_files(&mut tab.back, &mut follow);
+            changed |= update_history_files(&mut tab.forward, &mut follow);
             let TabContent::File { file, object_id } = &mut tab.content else {
                 continue;
             };
@@ -449,11 +787,16 @@ impl Tabs {
                 None => gone.push(tab.id),
             }
         }
-        // Two tabs that now show one file become one: the first stays, in
-        // place of the later one.
+        // Two file tabs that now show one file become one: the first stays, in
+        // place of the later one. Page tabs (such as multiple New Tabs) stay
+        // separate.
         let mut index = 0;
         while index < self.tabs.len() {
             let tab = &self.tabs[index];
+            if !matches!(tab.content, TabContent::File { .. }) {
+                index += 1;
+                continue;
+            }
             let survivor = self.tabs[..index]
                 .iter()
                 .position(|earlier| !gone.contains(&earlier.id) && earlier.shows(&tab.content));
@@ -500,16 +843,27 @@ impl Tabs {
     /// it. Returns whether a tab changed.
     pub(crate) fn rename_page(&mut self, page_id: &str, title: &str) -> bool {
         let mut renamed = false;
-        for tab in &mut self.tabs {
+        let rename_content = |content: &mut TabContent| {
             if let TabContent::Page {
                 page_id: shown,
                 title: shown_title,
-            } = &mut tab.content
+            } = content
                 && shown == page_id
                 && shown_title != title
             {
                 title.clone_into(shown_title);
-                renamed = true;
+                true
+            } else {
+                false
+            }
+        };
+        for tab in &mut self.tabs {
+            renamed |= rename_content(&mut tab.content);
+            for entry in &mut tab.back {
+                rename_content(&mut entry.content);
+            }
+            for entry in &mut tab.forward {
+                rename_content(&mut entry.content);
             }
         }
         renamed
@@ -543,6 +897,9 @@ impl Tabs {
     /// Remember the tab `id`, which you're closing, for Reopen Closed Tab.
     /// The oldest closed tab goes once more than [`CLOSED_LIMIT`] wait.
     pub(crate) fn remember_closed(&mut self, id: TabId) {
+        if self.placeholder {
+            return;
+        }
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
@@ -600,6 +957,11 @@ impl Tabs {
     /// Open a kept tab for `content` at `index`, or at the end when fewer
     /// tabs are open, with `place` as where you were in it, and show it.
     pub(crate) fn reopen(&mut self, content: TabContent, index: usize, place: TabPlace) -> TabId {
+        if self.placeholder && self.tabs.len() == 1 {
+            self.tabs.clear();
+            self.active = None;
+            self.placeholder = false;
+        }
         let id = self.new_id();
         let at = index.min(self.tabs.len());
         self.tabs.insert(
@@ -608,7 +970,10 @@ impl Tabs {
                 id,
                 content,
                 preview: false,
+                fresh: false,
                 place,
+                back: Vec::new(),
+                forward: Vec::new(),
             },
         );
         self.set_active(Some(id));
@@ -623,6 +988,7 @@ impl Tabs {
             return false;
         };
         self.tabs.remove(index);
+        self.placeholder = false;
         if self.active == Some(id) {
             self.active_waiting = None;
             self.active = self

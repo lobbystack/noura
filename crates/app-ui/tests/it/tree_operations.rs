@@ -223,11 +223,11 @@ fn shift_f10_the_menu_key_and_a_right_click_open_a_rows_menu_with_labeled_items(
         items,
         [
             "Open in new tab",
+            "Open in side panel",
             "Rename\u{2026}",
             "Duplicate",
             "Reveal in Finder",
             "Copy path",
-            "Open in Terminal",
             "Move to Trash",
         ]
     );
@@ -255,7 +255,6 @@ fn shift_f10_the_menu_key_and_a_right_click_open_a_rows_menu_with_labeled_items(
             "Rename\u{2026}",
             "Reveal in Finder",
             "Copy path",
-            "Open in Terminal",
             "Move to Trash",
         ]
     );
@@ -347,19 +346,14 @@ fn a_folders_menu_creates_a_note_inside_it() {
 }
 
 #[test]
-fn menu_items_reveal_copy_the_path_open_a_terminal_and_duplicate() {
+fn menu_items_reveal_copy_the_path_and_duplicate() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
     let (mut harness, system) = opened_on(app_data.path(), &folder, Platform::MacOs);
     let root = std::fs::canonicalize(&folder).unwrap();
 
-    for item in [
-        "Reveal in Finder",
-        "Copy path",
-        "Open in Terminal",
-        "Duplicate",
-    ] {
+    for item in ["Reveal in Finder", "Copy path", "Duplicate"] {
         row(&harness, "Readme").click_secondary();
         harness.run();
         click(&mut harness, item);
@@ -370,7 +364,6 @@ fn menu_items_reveal_copy_the_path_open_a_terminal_and_duplicate() {
         [
             format!("reveal {}", root.join("Readme.md").display()),
             "copy Readme.md".to_owned(),
-            format!("terminal {}", root.display()),
         ]
     );
     assert_eq!(std::fs::read(folder.join("Readme 1.md")).unwrap(), b"r");

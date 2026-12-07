@@ -82,7 +82,7 @@ fn rail(harness: &Ui) -> Vec<String> {
 }
 
 fn open_inbox(harness: &mut Ui) {
-    rail_page(harness, "Inbox").click();
+    rail_page(harness, "Files").click();
     harness.run();
 }
 
@@ -162,21 +162,21 @@ fn settings_switches(harness: &mut Ui) -> Vec<String> {
 fn the_inbox_is_in_the_rail_whatever_plugins_are_on_and_has_no_switch_to_turn_it_off() {
     type Plugins = fn(&mut App);
     let combinations: [(Plugins, &[&str]); 4] = [
-        (|_| {}, &["Inbox", "Files"]),
+        (|_| {}, &["Files"]),
         (
             |app| plugin(app, "tasks", "Tasks", "Due today", &[]),
-            &["Inbox", "Files", "Tasks"],
+            &["Files", "Tasks"],
         ),
         (
             |app| plugin(app, "calendar", "Calendar", "Next 7 days", &[]),
-            &["Inbox", "Files", "Calendar"],
+            &["Files", "Calendar"],
         ),
         (
             |app| {
                 plugin(app, "tasks", "Tasks", "Due today", &[]);
                 plugin(app, "calendar", "Calendar", "Next 7 days", &[]);
             },
-            &["Inbox", "Files", "Tasks", "Calendar"],
+            &["Files", "Tasks", "Calendar"],
         ),
     ];
 

@@ -47,6 +47,12 @@ const CLOSE_SIZE: f32 = 16.0;
 const TAB_RADIUS: u8 = 8;
 /// The room the button that lists every tab takes at the row's end.
 const LIST_WIDTH: f32 = 32.0;
+/// The room the New tab (`+`) button takes after the tabs.
+const NEW_TAB_WIDTH: f32 = 32.0;
+/// Width of each Back/Forward history button and the gap between them.
+const NAV_BTN_SIZE: f32 = 24.0;
+const NAV_GAP: f32 = 2.0;
+const NAV_BLOCK_WIDTH: f32 = NAV_BTN_SIZE * 2.0 + NAV_GAP;
 /// How near either end of the row a dragged tab scrolls it, and how fast
 /// at the very end, in points a second.
 const EDGE: f32 = 48.0;
@@ -157,8 +163,54 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
             preview: tab.is_preview(),
         })
         .collect();
+    let palette = Palette::of(ui.ctx());
+    let row = ui.max_rect();
+    let can_go_back = app.can_go_back();
+    let can_go_forward = app.can_go_forward();
+    let (nav_rect, _) = ui.allocate_exact_size(vec2(NAV_BLOCK_WIDTH, row.height()), Sense::hover());
+    let back_rect = Rect::from_min_size(
+        pos2(nav_rect.left(), row.top()),
+        vec2(NAV_BTN_SIZE, row.height()),
+    );
+    let forward_rect = Rect::from_min_size(
+        pos2(back_rect.right() + NAV_GAP, row.top()),
+        vec2(NAV_BTN_SIZE, row.height()),
+    );
+    let go_back = nav_button(
+        ui,
+        back_rect,
+        crate::icons::CARET_LEFT,
+        "Back",
+        can_go_back,
+        &palette,
+    );
+    let go_forward = nav_button(
+        ui,
+        forward_rect,
+        crate::icons::CARET_RIGHT,
+        "Forward",
+        can_go_forward,
+        &palette,
+    );
+    let pages: Vec<(String, String)> = app
+        .rail()
+        .into_iter()
+        .map(|page| (page.id.clone(), page.title.clone()))
+        .collect();
     if tabs.is_empty() {
         *view = TabBarView::default();
+        let rect = Rect::from_min_size(
+            pos2(ui.cursor().left(), row.top()),
+            vec2(NEW_TAB_WIDTH, row.height()),
+        );
+        if let Some(page_id) = new_tab_button(ui, rect, &pages, &palette) {
+            app.open_page_in_new_tab(&page_id);
+        }
+        if go_back {
+            app.go_back();
+        } else if go_forward {
+            app.go_forward();
+        }
         return None;
     }
     let active = app.active_tab().map(app_core::Tab::id);
@@ -183,6 +235,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
         // The keyboard left the bar; Tab comes back to the active tab.
         view.focus = None;
     }
+    let closable = tabs.len() > 1;
     let mut close = None;
     if let Some(index) = focused {
         view.focus = Some(tabs[index].id);
@@ -191,8 +244,8 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                 view.focus = Some(tabs[target].id);
                 view.grab = true;
             }
-            Some(Move::Close) => close = Some((index, true)),
-            None => {}
+            Some(Move::Close) if closable => close = Some((index, true)),
+            Some(Move::Close) | None => {}
         }
     }
     // Like the legacy tab bar, only one tab takes Tab focus: the focused
@@ -202,17 +255,19 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
     let mut activate = None;
     let mut keep = None;
     let mut moved = None;
+    let mut open_side = None;
     let mut active_rect = None;
-    let palette = Palette::of(ui.ctx());
+    let mut last_tab_right = ui.cursor().left();
     // Tabs share the row evenly, as wide as they may be, and no narrower
     // than their narrowest: past that, the row scrolls, and its end holds
-    // the button that lists every tab.
+    // the New tab button and the button that lists every tab.
     let row_width = (end - ui.cursor().left()).max(0.0);
-    let overflows = tabs.len() as f32 * TAB_MIN_WIDTH > row_width;
+    let room_for_tabs = (row_width - NEW_TAB_WIDTH).max(0.0);
+    let overflows = tabs.len() as f32 * TAB_MIN_WIDTH > room_for_tabs;
     let strip_width = if overflows {
-        (row_width - LIST_WIDTH).max(0.0)
+        (room_for_tabs - LIST_WIDTH).max(0.0)
     } else {
-        row_width
+        room_for_tabs
     };
     let width = (strip_width / tabs.len() as f32).clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH);
     let reveal = view.reveal
@@ -222,7 +277,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
     // A dragged tab drops anywhere along the row, the empty part after
     // the last tab and the list button included.
     let drop_zone = Rect::from_x_y_ranges(ui.cursor().left()..=end, ui.max_rect().y_range());
-    let row = ui.max_rect();
     let viewport = ui.ctx().viewport_id();
     let dragged = DragAndDrop::payload::<Dragged>(ui.ctx()).filter(|dragged| {
         dragged.viewport == viewport
@@ -252,6 +306,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                             active: is_active,
                             tab_stop: is_tab_stop,
                             dragging: dragged.as_ref().is_some_and(|d| d.id == tab.id),
+                            closable,
                         };
                         let drawn = draw_tab(ui, tab, width, look, &palette);
                         drawn.tab.dnd_set_drag_payload(Dragged {
@@ -266,6 +321,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                             active_rect = Some(drawn.rect.intersect(ui.clip_rect()));
                         }
                         drawn_tabs.push((drawn.rect, is_active || drawn.hovered));
+                        last_tab_right = drawn.rect.right();
                         if view.grab && Some(tab.id) == view.focus {
                             drawn.tab.request_focus();
                             drawn.tab.scroll_to_me(None);
@@ -274,7 +330,8 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                             let id = drawn.tab.id;
                             ui.memory_mut(|memory| memory.set_focus_lock_filter(id, KEY_FILTER));
                         }
-                        if drawn.tab.middle_clicked() || drawn.close.clicked() {
+                        let close_clicked = drawn.close.is_some_and(|close| close.clicked());
+                        if closable && (drawn.tab.middle_clicked() || close_clicked) {
                             close = Some((index, false));
                         } else if drawn.tab.clicked() {
                             activate = Some(tab.id);
@@ -282,6 +339,18 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                                 keep = Some(tab.id);
                             }
                         }
+                        egui::Popup::context_menu(&drawn.tab)
+                            .style(crate::theme::menu_style)
+                            .show(|ui| {
+                                if ui.button("Open in side panel").clicked() {
+                                    open_side = Some(tab.id);
+                                    ui.close();
+                                }
+                                if closable && ui.button("Close").clicked() {
+                                    close = Some((index, false));
+                                    ui.close();
+                                }
+                            });
                     }
                     // A thin line between two quiet tabs; none beside the
                     // active tab or the one under the pointer.
@@ -318,6 +387,16 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
             });
         });
     });
+    let new_tab_left = if overflows {
+        end - LIST_WIDTH - NEW_TAB_WIDTH
+    } else {
+        (last_tab_right + 2.0).min(end - NEW_TAB_WIDTH)
+    };
+    let new_tab_rect = Rect::from_min_max(
+        pos2(new_tab_left, row.top()),
+        pos2(new_tab_left + NEW_TAB_WIDTH, row.bottom()),
+    );
+    let open_new_page = new_tab_button(ui, new_tab_rect, &pages, &palette);
     let picked = if overflows {
         let button = Rect::from_min_max(pos2(end - LIST_WIDTH, row.top()), pos2(end, row.bottom()));
         list_button(ui, button, &tabs, active, &palette)
@@ -330,6 +409,13 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
     view.shown_count = tabs.len();
     view.reveal = picked.is_some();
 
+    if go_back {
+        app.go_back();
+    } else if go_forward {
+        app.go_forward();
+    } else if let Some(page_id) = open_new_page {
+        app.open_page_in_new_tab(&page_id);
+    }
     if let Some(id) = activate.or(picked) {
         app.activate_tab(id);
     }
@@ -338,6 +424,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
     }
     if let Some(id) = keep {
         app.keep_tab(id);
+    }
+    if let Some(id) = open_side {
+        app.open_tab_in_side_panel(id);
     }
     if let Some((index, from_keyboard)) = close {
         app.close_tab(tabs[index].id);
@@ -441,6 +530,100 @@ fn scroll_near_ends(ui: &Ui, drop_zone: Rect) {
     ui.ctx().request_repaint();
 }
 
+/// Back/Forward history navigation icon button at the start of the tab bar.
+fn nav_button(
+    ui: &mut Ui,
+    rect: Rect,
+    icon: crate::icons::Icon,
+    label: &str,
+    enabled: bool,
+    palette: &Palette,
+) -> bool {
+    let middle = rect.top() + (TAB_TOP + BAR_HEIGHT) / 2.0;
+    let target = Rect::from_center_size(pos2(rect.center().x, middle), vec2(24.0, 24.0));
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let response = ui.interact(target, Id::unique(("tab-nav", label)), sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    let painter = ui.painter();
+    if enabled && response.hovered() {
+        painter.rect_filled(target, radius(0.6), palette.foreground.gamma_multiply(0.08));
+    }
+    if enabled && response.has_focus() {
+        crate::common::focus_ring(painter, target, radius(0.6), palette);
+    }
+    let color = if !enabled {
+        palette.muted_foreground.gamma_multiply(0.35)
+    } else if response.hovered() {
+        palette.foreground
+    } else {
+        palette.muted_foreground
+    };
+    let glyph = Rect::from_center_size(target.center(), vec2(14.0, 14.0));
+    crate::icons::paint(painter, icon, glyph, color, false);
+    if enabled {
+        response.on_hover_text(label).clicked()
+    } else {
+        false
+    }
+}
+
+/// The `+` button after the tabs that opens a popup menu of pages to open in
+/// a new tab, matching the side panel's `+` picker.
+fn new_tab_button(
+    ui: &mut Ui,
+    rect: Rect,
+    pages: &[(String, String)],
+    palette: &Palette,
+) -> Option<String> {
+    let middle = rect.top() + (TAB_TOP + BAR_HEIGHT) / 2.0;
+    let target = Rect::from_center_size(pos2(rect.center().x, middle), vec2(24.0, 24.0));
+    let response = ui.interact(target, Id::unique("new-tab"), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "New tab"));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_has_popup(egui::accesskit::HasPopup::Menu);
+    });
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let painter = ui.painter();
+    if open || response.hovered() {
+        painter.rect_filled(target, radius(0.6), palette.foreground.gamma_multiply(0.08));
+    }
+    if response.has_focus() {
+        crate::common::focus_ring(painter, target, radius(0.6), palette);
+    }
+    let color = if open || response.hovered() {
+        palette.foreground
+    } else {
+        palette.muted_foreground
+    };
+    let icon = Rect::from_center_size(target.center(), vec2(14.0, 14.0));
+    crate::icons::paint(painter, crate::icons::PLUS, icon, color, false);
+    let response = response.on_hover_text("New tab");
+
+    let mut picked = None;
+    egui::Popup::menu(&response)
+        .width(220.0)
+        .frame(crate::common::menu_frame(ui.ctx()))
+        .align(egui::RectAlign::BOTTOM_START)
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_width(212.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            crate::common::menu_label(ui, "Pages");
+            for (id, title) in pages {
+                let icon = crate::side_panel::page_icon(id);
+                if crate::common::menu_item(ui, Some(icon), title, None, false, true).clicked() {
+                    picked = Some(id.clone());
+                    ui.close();
+                }
+            }
+        });
+    picked
+}
+
 /// The button at `rect`, the row's end, that lists every tab in a menu
 /// while they don't all fit. Returns the tab you picked.
 fn list_button(
@@ -504,7 +687,7 @@ fn list_button(
 
 struct DrawnTab {
     tab: Response,
-    close: Response,
+    close: Option<Response>,
     /// Where the tab drew, from its top to the row's bottom.
     rect: Rect,
     hovered: bool,
@@ -518,17 +701,20 @@ struct Look {
     tab_stop: bool,
     /// You're dragging the tab to a new place.
     dragging: bool,
+    /// Whether this tab can be closed (false when it is the only open tab).
+    closable: bool,
 }
 
 /// One tab, `width` wide: its name, in Public Sans Italic while it's the
 /// preview, and a close button that shows on the active tab and under the
-/// pointer. The active tab is the page's sheet; another tab has no box.
-/// Its name fades while you drag it.
+/// pointer when more than one tab is open. The active tab is the page's
+/// sheet; another tab has no box. Its name fades while you drag it.
 fn draw_tab(ui: &mut Ui, tab: &Shown, width: f32, look: Look, palette: &Palette) -> DrawnTab {
     let Look {
         active,
         tab_stop,
         dragging,
+        closable,
     } = look;
     let mut name = egui::RichText::new(&tab.title);
     let mut font = FontId::proportional(BODY_SIZE);
@@ -539,7 +725,11 @@ fn draw_tab(ui: &mut Ui, tab: &Shown, width: f32, look: Look, palette: &Palette)
             name = name.italics();
         }
     }
-    let name_width = (width - TAB_PADDING - 6.0 - CLOSE_SIZE - TAB_PADDING / 2.0).max(0.0);
+    let name_width = if closable {
+        (width - TAB_PADDING - 6.0 - CLOSE_SIZE - TAB_PADDING / 2.0).max(0.0)
+    } else {
+        (width - 2.0 * TAB_PADDING).max(0.0)
+    };
     let galley = WidgetText::from(name.font(font.clone())).into_galley(
         ui,
         Some(TextWrapMode::Truncate),
@@ -571,14 +761,17 @@ fn draw_tab(ui: &mut Ui, tab: &Shown, width: f32, look: Look, palette: &Palette)
     let response = response.on_hover_text(&label);
 
     let middle = rect.center().y;
-    let close_rect = Rect::from_center_size(
-        pos2(rect.right() - TAB_PADDING / 2.0 - CLOSE_SIZE / 2.0, middle),
-        vec2(CLOSE_SIZE, CLOSE_SIZE),
-    );
-    let close = ui.interact(close_rect, id.with("close"), Sense::CLICK);
-    let close_label = format!("Close {}", tab.title);
-    close.widget_info(|| WidgetInfo::labeled(Role::Button, true, &close_label));
-    let hovered = response.hovered() || close.hovered();
+    let close = closable.then(|| {
+        let close_rect = Rect::from_center_size(
+            pos2(rect.right() - TAB_PADDING / 2.0 - CLOSE_SIZE / 2.0, middle),
+            vec2(CLOSE_SIZE, CLOSE_SIZE),
+        );
+        let close = ui.interact(close_rect, id.with("close"), Sense::CLICK);
+        let close_label = format!("Close {}", tab.title);
+        close.widget_info(|| WidgetInfo::labeled(Role::Button, true, &close_label));
+        (close_rect, close)
+    });
+    let hovered = response.hovered() || close.as_ref().is_some_and(|(_, close)| close.hovered());
 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -619,7 +812,9 @@ fn draw_tab(ui: &mut Ui, tab: &Shown, width: f32, look: Look, palette: &Palette)
         let text =
             Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + TAB_PADDING, middle), galley.size());
         painter.galley(text.min, galley, color);
-        if active || hovered {
+        if let Some((close_rect, close)) = &close
+            && (active || hovered)
+        {
             let color = if close.hovered() {
                 palette.foreground
             } else {
@@ -638,7 +833,7 @@ fn draw_tab(ui: &mut Ui, tab: &Shown, width: f32, look: Look, palette: &Palette)
     }
     DrawnTab {
         tab: response,
-        close,
+        close: close.map(|(_, close)| close),
         rect,
         hovered,
     }

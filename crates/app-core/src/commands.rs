@@ -10,8 +10,7 @@ use std::{
 };
 
 use crate::{
-    App, AppError, FILES_PAGE, INBOX_PAGE, Key, KeyPress, MenuName, Page, Platform, Shortcut,
-    SystemItem,
+    App, AppError, FILES_PAGE, Key, KeyPress, MenuName, Page, Platform, Shortcut, SystemItem,
 };
 
 /// The IDs of the kernel's commands.
@@ -29,6 +28,8 @@ pub mod command_id {
     pub const SHARE_LINK: &str = "share-link";
     /// Save the open note now.
     pub const SAVE: &str = "save";
+    /// Open a new tab showing the Inbox overview.
+    pub const NEW_TAB: &str = "new-tab";
     pub const CLOSE_TAB: &str = "close-tab";
     /// Reopen the tab closed last.
     pub const REOPEN_CLOSED_TAB: &str = "reopen-closed-tab";
@@ -38,7 +39,10 @@ pub mod command_id {
     pub const CLOSE_WINDOW: &str = "close-window";
     pub const NEXT_TAB: &str = "next-tab";
     pub const PREVIOUS_TAB: &str = "previous-tab";
+    pub const GO_BACK: &str = "go-back";
+    pub const GO_FORWARD: &str = "go-forward";
     pub const TOGGLE_SIDEBAR: &str = "toggle-sidebar";
+    pub const TOGGLE_SIDE_PANEL: &str = "toggle-side-panel";
     pub const ZOOM_IN: &str = "zoom-in";
     pub const ZOOM_OUT: &str = "zoom-out";
     pub const ZOOM_RESET: &str = "zoom-reset";
@@ -208,6 +212,7 @@ pub fn default_shortcuts(id: &str, platform: Platform) -> Vec<Shortcut> {
         COMMAND_PALETTE => vec![command(Key::K)],
         RENAME_FILE => vec![Shortcut::new(Key::F2)],
         SAVE => vec![command(Key::S)],
+        NEW_TAB => vec![command(Key::T)],
         CLOSE_TAB => vec![command(Key::W)],
         REOPEN_CLOSED_TAB => vec![command(Key::T).with_shift()],
         CLOSE_WINDOW => vec![command(Key::W).with_shift()],
@@ -230,7 +235,28 @@ pub fn default_shortcuts(id: &str, platform: Platform) -> Vec<Shortcut> {
                 Shortcut::ctrl(Key::PageUp)
             },
         ],
+        GO_BACK => {
+            if mac {
+                vec![command(Key::OpenBracket)]
+            } else {
+                vec![
+                    command(Key::OpenBracket),
+                    Shortcut::new(Key::ArrowLeft).with_alt(),
+                ]
+            }
+        }
+        GO_FORWARD => {
+            if mac {
+                vec![command(Key::CloseBracket)]
+            } else {
+                vec![
+                    command(Key::CloseBracket),
+                    Shortcut::new(Key::ArrowRight).with_alt(),
+                ]
+            }
+        }
         TOGGLE_SIDEBAR => vec![command(Key::Backslash)],
+        TOGGLE_SIDE_PANEL => vec![command(Key::Backslash).with_alt()],
         ZOOM_IN => vec![command(Key::Plus), command(Key::Equals)],
         ZOOM_OUT => vec![command(Key::Minus)],
         ZOOM_RESET => vec![command(Key::Num0)],
@@ -242,7 +268,7 @@ pub fn default_shortcuts(id: &str, platform: Platform) -> Vec<Shortcut> {
 
 /// The kernel commands the default keymap names, in the order lists show
 /// them.
-const KEYMAP_ORDER: [&str; 18] = [
+const KEYMAP_ORDER: [&str; 22] = [
     command_id::NEW_NOTE,
     command_id::NEW_FOLDER,
     command_id::COMMAND_PALETTE,
@@ -250,12 +276,16 @@ const KEYMAP_ORDER: [&str; 18] = [
     command_id::SEARCH,
     command_id::RENAME_FILE,
     command_id::SAVE,
+    command_id::NEW_TAB,
     command_id::CLOSE_TAB,
     command_id::REOPEN_CLOSED_TAB,
     command_id::CLOSE_WINDOW,
     command_id::NEXT_TAB,
     command_id::PREVIOUS_TAB,
+    command_id::GO_BACK,
+    command_id::GO_FORWARD,
     command_id::TOGGLE_SIDEBAR,
+    command_id::TOGGLE_SIDE_PANEL,
     command_id::ZOOM_IN,
     command_id::ZOOM_OUT,
     command_id::ZOOM_RESET,
@@ -276,16 +306,15 @@ fn page_key(key: Key, platform: Platform) -> Shortcut {
     }
 }
 
-/// The keys that show rail pages on `platform`: 1 the Inbox, 2 Files, and
-/// 3 to 9 the other pages in rail order, with [`page_key`]'s modifiers.
+/// The keys that show rail pages on `platform`: 1 Files (Inbox overview), and
+/// 2 to 9 the other pages in rail order, with [`page_key`]'s modifiers.
 fn page_shortcuts(pages: &[&Page], platform: Platform) -> Vec<(String, Option<Shortcut>)> {
-    let mut others = Key::DIGITS[3..].iter();
+    let mut others = Key::DIGITS[2..].iter();
     pages
         .iter()
         .map(|page| {
             let key = match page.id.as_str() {
-                INBOX_PAGE => Some(&Key::Num1),
-                FILES_PAGE => Some(&Key::Num2),
+                FILES_PAGE => Some(&Key::Num1),
                 _ => others.next(),
             };
             let shortcut = key.map(|key| page_key(*key, platform));

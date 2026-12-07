@@ -8,7 +8,6 @@ mod ai;
 mod chooser;
 mod common;
 mod dates;
-mod files_page;
 mod finder;
 mod folder_sync;
 pub mod fonts;
@@ -31,6 +30,7 @@ mod rail;
 mod settings;
 mod share;
 mod shortcuts;
+mod side_panel;
 mod speech;
 mod tab_bar;
 pub mod theme;
@@ -85,6 +85,7 @@ pub struct NouraUi {
     /// The prompt that asks before a tool call the model wants runs.
     tool_prompt: ai::ToolPromptView,
     tab_bar: tab_bar::TabBarView,
+    side_panel: side_panel::SidePanelView,
     palette: palette::PaletteView,
     /// The editors of the notes open in tabs.
     notes: note::NoteView,
@@ -97,6 +98,8 @@ pub struct NouraUi {
     type_ahead: Vec<Event>,
     /// The tab the document area showed last frame.
     shown_tab: Option<TabId>,
+    /// The tab the right side panel showed last frame.
+    shown_side_tab: Option<TabId>,
     started: bool,
     /// The title the window shows now.
     title: String,
@@ -120,12 +123,14 @@ impl NouraUi {
             plugin_install: plugins::InstallView::default(),
             tool_prompt: ai::ToolPromptView::default(),
             tab_bar: tab_bar::TabBarView::default(),
+            side_panel: side_panel::SidePanelView::default(),
             palette: palette::PaletteView::default(),
             notes: note::NoteView::default(),
             pdfs: pdf_view::PdfViews::default(),
             images: image_view::ImageViews::default(),
             type_ahead: Vec::new(),
             shown_tab: None,
+            shown_side_tab: None,
             started: false,
             window: Id::unique(("noura-window", WINDOWS.fetch_add(1, Ordering::Relaxed))),
             window_controls: None,

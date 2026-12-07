@@ -4,8 +4,8 @@ use crate::support;
 use std::time::Instant;
 
 use app_core::{
-    App, Area, Command, CommandSource, INBOX_PAGE, Key, Menu, MenuItem, MenuName, Platform,
-    Shortcut, SystemItem, command_id,
+    App, Area, Command, CommandSource, Key, Menu, MenuItem, MenuName, Platform, Shortcut,
+    SystemItem, command_id,
 };
 use support::{FakeSystem, Fixture};
 
@@ -40,7 +40,6 @@ fn items(menus: &[Menu], title: &str) -> Vec<String> {
 /// The app with the pages later tickets add: the Inbox (16).
 fn with_later_pages(fixture: &Fixture, platform: Platform) -> App {
     let mut app = fixture.app_with(FakeSystem::on(platform));
-    app.register_page(INBOX_PAGE, "Inbox");
     app.register_page("tasks", "Tasks");
     app
 }
@@ -84,6 +83,7 @@ fn the_macos_menu_bar_keeps_today_s_menus() {
             "Search File Names…",
             "Search File Contents…",
             "-",
+            "New Tab",
             "Close Tab",
             "Close Window",
             "Reopen Closed Tab"
@@ -97,12 +97,12 @@ fn the_macos_menu_bar_keeps_today_s_menus() {
         items(&menus, "View"),
         strings(&[
             "Toggle Sidebar",
+            "Toggle Side Panel",
             "-",
             "Zoom In",
             "Zoom Out",
             "Actual Size",
             "-",
-            "Go to Inbox",
             "Go to Files",
             "Go to Tasks",
             "-",
@@ -134,6 +134,7 @@ fn the_windows_menu_bar_puts_settings_and_exit_under_file_and_about_under_help()
             "Search File Names…",
             "Search File Contents…",
             "-",
+            "New Tab",
             "Close Tab",
             "Close Window",
             "Reopen Closed Tab",
@@ -164,6 +165,7 @@ fn items_whose_command_hasn_t_registered_and_their_separators_drop_out() {
             "Search File Names…",
             "Search File Contents…",
             "-",
+            "New Tab",
             "Close Tab",
             "Close Window",
             "Reopen Closed Tab"
@@ -173,12 +175,12 @@ fn items_whose_command_hasn_t_registered_and_their_separators_drop_out() {
         items(&menus, "View"),
         strings(&[
             "Toggle Sidebar",
+            "Toggle Side Panel",
             "-",
             "Zoom In",
             "Zoom Out",
             "Actual Size",
             "-",
-            "Go to Inbox",
             "Go to Files",
             "-",
             "FullScreen"
@@ -245,6 +247,7 @@ fn a_command_added_to_the_registry_appears_in_the_menu_it_names() {
             "Search File Names…",
             "Search File Contents…",
             "-",
+            "New Tab",
             "Close Tab",
             "Close Window",
             "Reopen Closed Tab",

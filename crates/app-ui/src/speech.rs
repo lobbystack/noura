@@ -32,7 +32,7 @@ pub(crate) struct SpeechSettingsView {
     filter: SpeechModelFilter,
 }
 
-const ROW_HEIGHT: f32 = 56.0;
+const ROW_HEIGHT: f32 = 58.0;
 const MARK: f32 = 28.0;
 const GRADE: f32 = 30.0;
 const SPEED: f32 = 40.0;
@@ -252,72 +252,74 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                 }
                 ui.allocate_ui_with_layout(
                     vec2(room.max(80.0), ROW_HEIGHT),
-                    Layout::top_down(Align::Min),
+                    Layout::left_to_right(Align::Center),
                     |ui| {
-                        ui.set_width(room.max(80.0));
-                        ui.add_space(9.0);
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            ui.add(
-                                egui::Label::new(RichText::new(&row.name).font(font(
-                                    ui.ctx(),
-                                    BODY_SIZE,
-                                    Weight::Medium,
-                                )))
-                                .truncate(),
-                            );
-                            if row.recommended {
-                                badge(ui, "Recommended");
+                        ui.vertical(|ui| {
+                            ui.set_width(room.max(80.0));
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            ui.spacing_mut().interact_size.y = 18.0;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.add(
+                                    egui::Label::new(RichText::new(&row.name).font(font(
+                                        ui.ctx(),
+                                        BODY_SIZE,
+                                        Weight::Medium,
+                                    )))
+                                    .truncate(),
+                                );
+                                if row.recommended {
+                                    badge(ui, "Recommended");
+                                }
+                                if row.streaming {
+                                    tag(ui, icons::BROADCAST, "Live preview");
+                                }
+                                if row.translation {
+                                    tag(ui, icons::TRANSLATE, "Translates");
+                                }
+                            });
+                            let (line, color) = match (row.downloading, &row.problem) {
+                                (Some((received, total)), _) => {
+                                    let percent = (received * 100).checked_div(total).unwrap_or(0);
+                                    (
+                                        format!("Downloading {percent}% of {}", size(row.size)),
+                                        palette.muted_foreground,
+                                    )
+                                }
+                                (None, Some(problem)) => (problem.clone(), palette.destructive),
+                                (None, None) => (row.description.clone(), palette.muted_foreground),
+                            };
+                            if !line.is_empty() {
+                                let label = ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&line).size(SUPPORTING_SIZE).color(color),
+                                    )
+                                    .truncate(),
+                                );
+                                if row.problem.is_some() && row.downloading.is_none() {
+                                    ui.ctx().accesskit_node_builder(label.id, |node| {
+                                        node.set_role(Role::Alert);
+                                    });
+                                }
                             }
-                            if row.streaming {
-                                tag(ui, icons::BROADCAST, "Live preview");
-                            }
-                            if row.translation {
-                                tag(ui, icons::TRANSLATE, "Translates");
+                            if let Some((received, total)) = row.downloading {
+                                let share = if total == 0 {
+                                    0.0
+                                } else {
+                                    received as f32 / total as f32
+                                };
+                                let (bar, _) = ui.allocate_exact_size(
+                                    vec2(ui.available_width(), 3.0),
+                                    Sense::hover(),
+                                );
+                                ui.painter().rect_filled(bar, 1.5, palette.border);
+                                let done = egui::Rect::from_min_size(
+                                    bar.min,
+                                    vec2(bar.width() * share.clamp(0.0, 1.0), bar.height()),
+                                );
+                                ui.painter().rect_filled(done, 1.5, palette.primary);
                             }
                         });
-                        let (line, color) = match (row.downloading, &row.problem) {
-                            (Some((received, total)), _) => {
-                                let percent = (received * 100).checked_div(total).unwrap_or(0);
-                                (
-                                    format!("Downloading {percent}% of {}", size(row.size)),
-                                    palette.muted_foreground,
-                                )
-                            }
-                            (None, Some(problem)) => (problem.clone(), palette.destructive),
-                            (None, None) => (row.description.clone(), palette.muted_foreground),
-                        };
-                        if !line.is_empty() {
-                            let label = ui.add(
-                                egui::Label::new(
-                                    RichText::new(&line).size(SUPPORTING_SIZE).color(color),
-                                )
-                                .truncate(),
-                            );
-                            if row.problem.is_some() && row.downloading.is_none() {
-                                ui.ctx().accesskit_node_builder(label.id, |node| {
-                                    node.set_role(Role::Alert);
-                                });
-                            }
-                        }
-                        if let Some((received, total)) = row.downloading {
-                            let share = if total == 0 {
-                                0.0
-                            } else {
-                                received as f32 / total as f32
-                            };
-                            let (bar, _) = ui.allocate_exact_size(
-                                vec2(ui.available_width(), 3.0),
-                                Sense::hover(),
-                            );
-                            ui.painter().rect_filled(bar, 1.5, palette.border);
-                            let done = egui::Rect::from_min_size(
-                                bar.min,
-                                vec2(bar.width() * share.clamp(0.0, 1.0), bar.height()),
-                            );
-                            ui.painter().rect_filled(done, 1.5, palette.primary);
-                        }
                     },
                 );
                 for (language, grade) in languages.iter().zip(&row.grades) {
@@ -377,7 +379,7 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
     };
     ui.painter().set(
         background,
-        egui::Shape::rect_filled(response.rect, radius(1.0), fill),
+        egui::Shape::rect_filled(response.rect, radius(0.8), fill),
     );
 }
 

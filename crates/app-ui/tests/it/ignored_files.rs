@@ -52,7 +52,7 @@ fn the_ignored_files_page_adds_and_removes_patterns() {
     harness.run();
     harness
         .get_by_role_and_label(Role::Navigation, "Settings sections")
-        .get_by_role_and_label(Role::Button, "Ignored files")
+        .get_by_role_and_label(Role::Button, "Workspace")
         .click();
     harness.run();
     harness

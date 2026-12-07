@@ -8,8 +8,9 @@ use crate::{
     SettingsSection, THIRD_PARTY_LICENSES,
     diagnostics::{self, WorkspaceHealth},
     settings::{
-        AI_PLUGIN, ai_search_entry, is_web_link, section_keywords, section_rank, section_showing,
-        settings_section, shows_ai_settings,
+        AI_PLUGIN, DICTATION_PLUGIN, ai_search_entry, is_web_link, plugin_settings_id,
+        section_keywords, section_rank, section_showing, settings_section, shows_ai_settings,
+        shows_speech_settings, speech_search_entry,
     },
 };
 
@@ -33,13 +34,13 @@ impl App {
     /// nothing registered `id`. When Settings is open already, it shows
     /// the section `id`.
     pub fn open_settings_at(&mut self, id: &str) {
-        let plugin = self.plugin_showing(id);
         if self.settings.is_some() {
             self.select_settings_section(id);
             return;
         }
-        let id = section_showing(id);
-        let section = if self.settings_section(id).is_some() {
+        let plugin = self.plugin_showing(id);
+        let id = self.resolved_section(id);
+        let section = if self.has_settings_section(id) {
             id.to_owned()
         } else {
             settings_section::GENERAL.to_owned()
@@ -95,12 +96,55 @@ impl App {
             .map(|row| row.id.clone())
     }
 
-    /// The plugin page Plugins opens on for the section `id`: the AI
-    /// settings open [`Self::ai_settings_plugin`].
+    /// The plugin whose page in Plugins holds the Speech settings: Dictation
+    /// while it's installed, on or off, or else the first installed plugin
+    /// that uses speech, such as Transcription.
+    pub fn speech_settings_plugin(&self) -> Option<String> {
+        let rows = self.plugins();
+        let installed = || rows.iter().filter(|row| row.installed);
+        installed()
+            .find(|row| row.id == DICTATION_PLUGIN)
+            .or_else(|| installed().find(|row| row.uses_speech()))
+            .map(|row| row.id.clone())
+    }
+
+    /// The plugin page Plugins opens on for the section `id`: AI settings
+    /// open [`Self::ai_settings_plugin`], Speech settings open
+    /// [`Self::speech_settings_plugin`], and a plugin's own settings page
+    /// opens that plugin.
     fn plugin_showing(&self, id: &str) -> Option<String> {
-        shows_ai_settings(id)
-            .then(|| self.ai_settings_plugin())
-            .flatten()
+        if shows_ai_settings(id) {
+            self.ai_settings_plugin()
+        } else if shows_speech_settings(id) {
+            self.speech_settings_plugin()
+        } else if let Some(plugin_id) = plugin_settings_id(id) {
+            self.plugins()
+                .into_iter()
+                .find(|row| row.id == plugin_id && row.installed)
+                .map(|row| row.id)
+        } else {
+            None
+        }
+    }
+
+    /// Resolve a section ID (or legacy alias) to the active Settings section.
+    /// AI, Web search, and plugin settings open Plugins; Speech opens Plugins
+    /// when a speech plugin is installed, or the standalone Speech view
+    /// otherwise.
+    fn resolved_section<'a>(&self, id: &'a str) -> &'a str {
+        if shows_speech_settings(id) {
+            if self.speech_settings_plugin().is_some() {
+                settings_section::PLUGINS
+            } else {
+                settings_section::SPEECH
+            }
+        } else {
+            section_showing(id)
+        }
+    }
+
+    fn has_settings_section(&self, id: &str) -> bool {
+        id == settings_section::SPEECH || self.settings_section(id).is_some()
     }
 
     /// Show the details of the plugin `id` in Plugins, in place of the
@@ -115,12 +159,12 @@ impl App {
     }
 
     /// Open the page the shown section draws, and close the one it no
-    /// longer shows: Ignored files reads its list when it shows.
+    /// longer shows: Workspace reads the ignored-files list when it shows.
     fn follow_settings_section(&mut self) {
         let showing = self
             .settings
             .as_ref()
-            .is_some_and(|settings| settings.section == settings_section::IGNORED_FILES);
+            .is_some_and(|settings| settings.section == settings_section::WORKSPACE);
         if showing && self.ignored_files.is_none() {
             self.open_ignored_files();
         } else if !showing {
@@ -129,18 +173,18 @@ impl App {
     }
 
     /// Show the section `id` in the open Settings.
-    /// The AI settings and Web search open the AI plugin's page in
-    /// Plugins.
+    /// AI, Speech (when a speech plugin is installed), and plugin settings
+    /// open that plugin's page inside Plugins.
     pub fn select_settings_section(&mut self, id: &str) {
         let plugin = self.plugin_showing(id);
-        let id = section_showing(id);
-        if self.settings_section(id).is_none() {
+        let id = self.resolved_section(id);
+        if !self.has_settings_section(id) {
             return;
         }
         if self
             .settings
             .as_ref()
-            .is_some_and(|settings| settings.section != id)
+            .is_some_and(|settings| settings.section != id || settings.plugin_details != plugin)
         {
             self.stop_recording_shortcut();
         }
@@ -192,31 +236,57 @@ impl App {
     }
 
     /// The sections Search settings shows for what it holds, by group:
-    /// every section while it is empty.
-    /// While it holds something, the AI plugin's page shows as AI when
-    /// it matches, beside Plugins, which holds it.
+    /// every section while it is empty. While it holds something, AI, Speech,
+    /// and enabled plugin settings pages show as search results under
+    /// Workspace and open inside Plugins.
     pub fn matching_settings_sections(&self) -> Vec<(SettingsGroup, Vec<&SettingsSection>)> {
         let query = self
             .settings
             .as_ref()
             .map(|settings| settings.query.as_str())
             .unwrap_or_default();
-        let ai = ai_search_entry();
-        let ai_found =
-            !query.trim().is_empty() && ai.matches(query) && self.ai_settings_plugin().is_some();
-        self.settings_sections()
+        if query.trim().is_empty() {
+            return self.settings_sections();
+        }
+        let mut extras: Vec<&SettingsSection> = Vec::new();
+        if self.ai_settings_plugin().is_some() {
+            let ai = ai_search_entry();
+            if ai.matches(query) {
+                extras.push(ai);
+            }
+        }
+        if self.speech_settings_plugin().is_some() {
+            let speech = speech_search_entry();
+            if speech.matches(query) {
+                extras.push(speech);
+            }
+        }
+        for section in &self.plugin_settings_sections {
+            if section.matches(query) {
+                extras.push(section);
+            }
+        }
+        SettingsGroup::ALL
             .into_iter()
-            .map(|(group, sections)| {
-                let mut sections = sections
-                    .into_iter()
-                    .filter(|section| section.matches(query))
+            .map(|group| {
+                let mut sections = self
+                    .settings_sections
+                    .iter()
+                    .filter(|section| section.group == group && section.matches(query))
                     .collect::<Vec<_>>();
-                if ai_found && group == ai.group {
+                let group_extras: Vec<&SettingsSection> = extras
+                    .iter()
+                    .copied()
+                    .filter(|section| section.group == group)
+                    .collect();
+                if !group_extras.is_empty() {
                     let at = sections
                         .iter()
                         .position(|section| section.id == settings_section::PLUGINS)
-                        .map_or(0, |index| index + 1);
-                    sections.insert(at, ai);
+                        .map_or(sections.len(), |index| index + 1);
+                    for (offset, extra) in group_extras.into_iter().enumerate() {
+                        sections.insert(at + offset, extra);
+                    }
                 }
                 (group, sections)
             })

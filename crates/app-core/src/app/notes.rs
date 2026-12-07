@@ -1129,6 +1129,7 @@ impl App {
             .tabs
             .list()
             .iter()
+            .chain(self.side_tabs.list().iter())
             .filter_map(|tab| Some((tab.id(), tab.file()?.relative_path.clone())))
             .filter(|(_, path)| opens_in_editor(path))
             .collect();

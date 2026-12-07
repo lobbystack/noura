@@ -9,7 +9,10 @@ use super::{
 };
 use crate::{
     icons,
-    theme::{BODY_SIZE, PERIOD_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font},
+    theme::{
+        BODY_SIZE, LARGE_TITLE_SIZE, PERIOD_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE,
+        Weight, text as themed_text,
+    },
 };
 
 /// The icon Noura draws for a plugin's `icon`.
@@ -74,19 +77,17 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 );
             }
             // A heading in a popover is its title, as large as an
-            // editable title.
+            // editable title. Every page header shares LARGE_TITLE_SIZE.
             let (size, weight) = if kit.in_popover {
                 (TITLE_SIZE + 2.0, Weight::Semibold)
             } else if period {
                 (PERIOD_TITLE_SIZE, Weight::Semibold)
             } else if page {
-                (TITLE_SIZE, Weight::Semibold)
+                (LARGE_TITLE_SIZE, Weight::Semibold)
             } else {
                 (BODY_SIZE, Weight::Medium)
             };
-            let title = RichText::new(text)
-                .font(font(ui.ctx(), size, weight))
-                .color(palette.foreground);
+            let title = themed_text(ui.ctx(), text, size, weight).color(palette.foreground);
             match detail {
                 // A period heading's detail is the rest of its title.
                 Some(detail) if period => {
@@ -97,8 +98,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                         egui::FontSelection::Default,
                         Align::Center,
                     );
-                    RichText::new(format!(" {detail}"))
-                        .font(font(ui.ctx(), size, Weight::Regular))
+                    themed_text(ui.ctx(), format!(" {detail}"), size, Weight::Regular)
                         .color(palette.foreground)
                         .append_to(
                             &mut job,
@@ -197,6 +197,15 @@ fn controls(ui: &mut Ui, node: &ViewNode, page: bool, kit: &mut Kit) {
             }
             ViewKind::Input { .. } => {
                 ui.push_id(&child.id, |ui| super::form::input(ui, child, kit));
+            }
+            ViewKind::Picker {
+                label,
+                options,
+                chosen,
+            } => {
+                ui.push_id(&child.id, |ui| {
+                    super::edit::picker(ui, child, label, (options, chosen.as_deref()), kit);
+                });
             }
             _ => {}
         }

@@ -8,8 +8,17 @@ use app_core::App;
 use app_core::folder_sync::{FolderSyncAction, FolderSyncPhase, HeldChoice};
 use egui::{RichText, Ui, UiBuilder, accesskit::Role};
 
-use crate::common::{description, primary_button};
+use crate::common::{Btn, Size, Variant, description, primary_button};
 use crate::theme::Palette;
+
+fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
+    Btn::new(label)
+        .variant(variant)
+        .size(Size::Sm)
+        .enabled(enabled)
+        .show(ui)
+        .clicked()
+}
 
 fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     crate::common::settings_group(ui, title, add);
@@ -72,11 +81,12 @@ fn set_up_again(ui: &mut Ui, busy: bool, actions: &mut Vec<FolderSyncAction>) {
             "It closes on the server for every member. Their files stay on their computers.",
         );
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             if primary_button(ui, "Close it and set up again", !busy).clicked() {
                 actions.push(FolderSyncAction::SetUpAgain);
                 ui.data_mut(|data| data.remove_temp::<bool>(id));
             }
-            if ui.button("Keep this workspace").clicked() {
+            if btn(ui, "Keep this workspace", Variant::Ghost, true) {
                 ui.data_mut(|data| data.remove_temp::<bool>(id));
             }
         });
@@ -113,6 +123,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             });
         }
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             if notice.reset_devices && primary_button(ui, "Reset devices", !screen.busy).clicked() {
                 actions.push(FolderSyncAction::ResetDevices);
             }
@@ -121,20 +132,26 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             {
                 actions.push(FolderSyncAction::SetUpAgain);
             }
-            if !notice.reset_devices && !notice.set_up_again && ui.button("Dismiss").clicked() {
+            if !notice.reset_devices
+                && !notice.set_up_again
+                && btn(ui, "Dismiss", Variant::Outline, true)
+            {
                 actions.push(FolderSyncAction::DismissRestore);
             }
         });
     }
     match screen.phase {
         FolderSyncPhase::Unavailable => {
-            ui.label("Sync is end-to-end encrypted. Sign in to turn it on.");
+            crate::common::settings_card(ui, |ui| {
+                ui.label("Sync is end-to-end encrypted. Sign in to turn it on.");
+            });
         }
         FolderSyncPhase::Unreachable => {
-            ui.label("Can't reach the sync server. Noura keeps trying.");
+            crate::common::settings_card(ui, |ui| {
+                ui.label("Can't reach the sync server. Noura keeps trying.");
+            });
         }
         FolderSyncPhase::Off => {
-            ui.label("This workspace doesn't sync.");
             if !screen.on_account.is_empty() {
                 group(ui, "Download a workspace here", |ui| {
                     for (workspace, name) in &screen.on_account {
@@ -145,14 +162,17 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     }
                 });
             }
-            let turn_on = if screen.on_account.is_empty() {
-                "Turn on sync"
-            } else {
-                "Start a new workspace"
-            };
-            if primary_button(ui, turn_on, !screen.busy).clicked() {
-                actions.push(FolderSyncAction::TurnOn);
-            }
+            group(ui, "Status", |ui| {
+                ui.label("This workspace doesn't sync.");
+                let turn_on = if screen.on_account.is_empty() {
+                    "Turn on sync"
+                } else {
+                    "Start a new workspace"
+                };
+                if primary_button(ui, turn_on, !screen.busy).clicked() {
+                    actions.push(FolderSyncAction::TurnOn);
+                }
+            });
         }
         FolderSyncPhase::On | FolderSyncPhase::Paused if screen.ended.is_some() => {
             alert(ui, screen.ended.as_deref().unwrap_or_default());
@@ -197,14 +217,15 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     None => description(ui, "Not synced yet"),
                 };
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     if paused {
-                        if ui.button("Resume sync").clicked() {
+                        if btn(ui, "Resume sync", Variant::Default, true) {
                             actions.push(FolderSyncAction::Resume);
                         }
-                    } else if ui.button("Pause sync").clicked() {
+                    } else if btn(ui, "Pause sync", Variant::Outline, true) {
                         actions.push(FolderSyncAction::Pause);
                     }
-                    if ui.button("Turn off sync").clicked() {
+                    if btn(ui, "Turn off sync", Variant::Destructive, true) {
                         actions.push(FolderSyncAction::TurnOff);
                     }
                 });
@@ -215,11 +236,15 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 n => format!("{n} conflicts"),
             };
             group(ui, &title, |ui| {
+                if screen.conflicts.is_empty() {
+                    description(ui, "Every file is in sync across your devices.");
+                }
                 for conflict in &screen.conflicts {
                     ui.label(format!("{} has two versions. Keep:", conflict.path));
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         for branch in &conflict.branches {
-                            if ui.button(&branch.label).clicked() {
+                            if btn(ui, &branch.label, Variant::Outline, true) {
                                 actions.push(FolderSyncAction::Choose {
                                     rid: conflict.rid,
                                     key: branch.key,
@@ -243,7 +268,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                                 note.path
                             )
                         });
-                        if ui.button("Keep the last good version").clicked() {
+                        if btn(ui, "Keep the last good version", Variant::Outline, true) {
                             actions.push(FolderSyncAction::KeepLastGood(note.rid));
                         }
                     }
@@ -261,12 +286,13 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     for held in &screen.held {
                         ui.label(format!("{} differs from the synced version:", held.path));
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
                             for (label, choice) in [
                                 ("Keep the synced version", HeldChoice::KeepLive),
                                 ("Keep this computer's version", HeldChoice::KeepMine),
                                 ("Keep both", HeldChoice::KeepBoth),
                             ] {
-                                if ui.button(label).clicked() {
+                                if btn(ui, label, Variant::Outline, true) {
                                     actions.push(FolderSyncAction::KeepHeld {
                                         rid: held.rid,
                                         choice,
@@ -292,13 +318,21 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         for file in &root.files {
                             ui.label(file);
                         }
-                        if ui.button(format!("Sync the files in {folder}")).clicked() {
+                        if btn(
+                            ui,
+                            &format!("Sync the files in {folder}"),
+                            Variant::Default,
+                            true,
+                        ) {
                             actions.push(FolderSyncAction::ConfirmFolder(root.folder.clone()));
                         }
                         if let Some(domain) = root.restore
-                            && ui
-                                .button(format!("Restore the .noura-domain file in {folder}"))
-                                .clicked()
+                            && btn(
+                                ui,
+                                &format!("Restore the .noura-domain file in {folder}"),
+                                Variant::Outline,
+                                true,
+                            )
                         {
                             actions.push(FolderSyncAction::RestoreMarker(domain));
                         }
@@ -310,10 +344,11 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     for archived in &screen.archived {
                         ui.label(&archived.path);
                         ui.horizontal(|ui| {
-                            if ui.button("Save as a copy").clicked() {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            if btn(ui, "Save as a copy", Variant::Outline, true) {
                                 actions.push(FolderSyncAction::RestoreArchived(archived.index));
                             }
-                            if ui.button("Discard").clicked() {
+                            if btn(ui, "Discard", Variant::Ghost, true) {
                                 actions.push(FolderSyncAction::DiscardArchived(archived.index));
                             }
                         });
@@ -328,11 +363,12 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         for path in &screen.deleted_away {
                             ui.label(path);
                             ui.horizontal(|ui| {
-                                if ui.button("Delete").clicked() {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                if btn(ui, "Delete", Variant::Destructive, true) {
                                     actions
                                         .push(FolderSyncAction::ConfirmDeletedAway(path.clone()));
                                 }
-                                if ui.button("Keep").clicked() {
+                                if btn(ui, "Keep", Variant::Outline, true) {
                                     actions.push(FolderSyncAction::KeepDeletedAway(path.clone()));
                                 }
                             });
@@ -361,12 +397,14 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
         // The restore notice above offers the way back.
         FolderSyncPhase::AccountLost => {}
         FolderSyncPhase::NotConnected => {
-            ui.label(
-                "This folder copies a synced folder. Noura checks each file before it uploads anything.",
-            );
-            if primary_button(ui, "Connect this folder", !screen.busy).clicked() {
-                actions.push(FolderSyncAction::Connect);
-            }
+            group(ui, "Connect this folder", |ui| {
+                ui.label(
+                    "This folder copies a synced folder. Noura checks each file before it uploads anything.",
+                );
+                if primary_button(ui, "Connect this folder", !screen.busy).clicked() {
+                    actions.push(FolderSyncAction::Connect);
+                }
+            });
         }
     }
     for action in actions {

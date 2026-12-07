@@ -11,7 +11,7 @@
 
 use app_core::{App, CapabilityLine, Grant, PluginRow, UpdateCheck};
 use egui::{
-    Button, Frame, Id, Key, Margin, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
+    Align, Frame, Id, Key, Layout, Margin, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
     accesskit::Role,
 };
 
@@ -20,9 +20,9 @@ const UNREVIEWED: &str = "Nobody reviewed this plugin. Install it only if you tr
 
 use crate::{
     FolderPicker,
-    common::{Btn, Size, Variant, description},
+    common::{Btn, Size, Variant, description, muted, settings_card, settings_group},
     icons,
-    theme::{BODY_SIZE, Palette, TITLE_SIZE, Weight, font, radius},
+    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius},
 };
 
 /// What the install dialog remembers between frames.
@@ -34,13 +34,15 @@ pub(crate) struct InstallView {
     downloading: bool,
 }
 
-/// What the legacy app said each plugin that ships with Noura does.
+/// What each plugin that ships with Noura does.
 fn shipped_description(id: &str) -> Option<&'static str> {
     Some(match id {
-        "ai" => "AI chat and provider settings",
+        "ai" => "AI chat, Orbs, and provider settings",
         "tasks" => "Tasks and due dates",
-        "projects" => "Project notes and task boards",
-        "calendar" => "Tasks by date",
+        "projects" => "Project boards, task lists, and files",
+        "calendar" => "Events and dated work",
+        "dictation" => "Push-to-talk speech to text",
+        "transcription" => "Record and transcribe meetings",
         _ => return None,
     })
 }
@@ -65,27 +67,31 @@ fn plugin_icon(row: &PluginRow) -> icons::Icon {
         "tasks" => icons::TASKS,
         "projects" => icons::PROJECTS,
         "calendar" => icons::CALENDAR,
+        "dictation" | "transcription" => icons::BROADCAST,
         _ => icons::PUZZLE_PIECE,
     }
 }
 
-/// What the AI plugin's page keeps between frames: its providers and its
-/// Brave Search key.
-pub(crate) struct AiPage<'a> {
+/// What plugin details pages keep between frames: the window salt for
+/// plugin settings views, AI providers, Brave Search, and Speech models.
+pub(crate) struct PluginPages<'a> {
+    pub(crate) window: Id,
     pub(crate) ai: &'a mut crate::ai::AiSettingsView,
     pub(crate) web: &'a mut crate::web_search::WebSettingsView,
+    pub(crate) speech: &'a mut crate::speech::SpeechSettingsView,
 }
 
 /// The Plugins section's content: the list of plugins with their
 /// switches, or one plugin's details, then the ways to install another.
-/// `address` holds what you typed in the release address field. The AI
-/// plugin's details hold the AI settings.
+/// `address` holds what you typed in the release address field. Each
+/// plugin's details page holds its own settings, Speech or AI settings
+/// when it uses them, and its permissions.
 pub(crate) fn section(
     ui: &mut Ui,
     app: &mut App,
     picker: &mut dyn FolderPicker,
     address: &mut String,
-    ai: &mut AiPage<'_>,
+    pages: &mut PluginPages<'_>,
 ) {
     let rows = app.plugins();
     let workspace_open = app.workspace().is_some();
@@ -93,7 +99,7 @@ pub(crate) fn section(
         .settings()
         .and_then(|settings| settings.plugin_details.clone());
     if let Some(row) = details.and_then(|id| rows.iter().find(|row| row.id == id)) {
-        details_page(ui, app, row, workspace_open, ai);
+        details_page(ui, app, row, workspace_open, pages);
         return;
     }
     if !workspace_open {
@@ -206,14 +212,15 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
     open
 }
 
-/// One plugin's page: back to the list, its name with its switch, then
-/// its version, source and what it may use.
+/// One plugin's page: back to the list, its name with its switch, its own
+/// settings (and Speech / AI settings when it uses them), then its
+/// permissions and details.
 fn details_page(
     ui: &mut Ui,
     app: &mut App,
     row: &PluginRow,
     workspace_open: bool,
-    ai: &mut AiPage<'_>,
+    pages: &mut PluginPages<'_>,
 ) {
     let palette = Palette::of(ui.ctx());
     if Btn::new("Plugins")
@@ -226,7 +233,7 @@ fn details_page(
         app.show_plugin_details(None);
         return;
     }
-    ui.add_space(24.0);
+    ui.add_space(20.0);
     let mut enabled = row.enabled;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 16.0;
@@ -245,7 +252,7 @@ fn details_page(
             ui.label(RichText::new(&row.name).font(font(ui.ctx(), TITLE_SIZE, Weight::Semibold)));
             description(ui, &plugin_summary(row));
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             let label = format!("Enable {}", row.name);
             crate::common::switch(ui, &mut enabled, &label, workspace_open);
         });
@@ -253,22 +260,38 @@ fn details_page(
     if enabled != row.enabled {
         app.set_plugin_enabled(&row.id, enabled);
     }
-    ui.add_space(24.0);
+    ui.add_space(20.0);
     ui.separator();
-    ui.add_space(24.0);
+    ui.add_space(20.0);
+
+    // The plugin's own Settings page, when enabled and declared.
+    let plugin_section = format!("plugin-settings:{}", row.id);
+    if row.enabled && app.plugin_settings_view(&plugin_section).is_some() {
+        settings_card(ui, |ui| {
+            crate::plugin_view::show_settings(ui, app, pages.window, &plugin_section);
+        });
+        ui.add_space(24.0);
+    }
+
+    // Speech models and shortcuts live on each plugin that uses speech.
+    if row.uses_speech() {
+        crate::speech::settings(ui, app, pages.speech);
+        ui.add_space(24.0);
+    }
+
     // Each plugin that asks the AI providers holds their settings, so they
     // stay in reach while the AI plugin is off. The AI plugin's page adds
     // whether its chats ask before changing the workspace, and the Brave
     // Search key they search the web with.
     if row.id == app_core::AI_PLUGIN || row.uses_ai() {
-        crate::ai::settings(ui, app, ai.ai);
+        crate::ai::settings(ui, app, pages.ai);
         if row.id == app_core::AI_PLUGIN {
-            ui.add_space(24.0);
-            crate::ai::asking(ui, app, ai.ai);
-            ui.add_space(24.0);
-            crate::web_search::settings(ui, app, ai.web);
+            ui.add_space(16.0);
+            crate::ai::asking(ui, app, pages.ai);
+            ui.add_space(16.0);
+            crate::web_search::settings(ui, app, pages.web);
         }
-        ui.add_space(32.0);
+        ui.add_space(24.0);
     }
     plugin(ui, app, row);
 }
@@ -320,8 +343,8 @@ enum RowAction {
     Uninstall,
 }
 
-/// One plugin's details: where it came from, what it may use with a way
-/// to revoke each, a waiting update, and Uninstall.
+/// One plugin's details: its permissions in structured rows, then its
+/// version, source, waiting updates, and Uninstall.
 fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
     let mut action = None;
     let builder = UiBuilder::new()
@@ -331,71 +354,94 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
         ui.scope_builder(builder, |ui| {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
-                if let Some(version) = &row.version {
-                    description(ui, &format!("Version {version}"));
-                }
-                if row.shipped {
-                    description(ui, "Ships with Noura");
-                } else if let Some(release) = &row.release {
-                    description(ui, "From GitHub, not reviewed");
-                    ui.add(egui::Label::new(release).selectable(true).wrap());
-                } else if let Some(folder) = &row.folder {
-                    ui.add(egui::Label::new(folder).selectable(true).wrap());
-                }
-                if !row.installed {
-                    description(ui, "On in this workspace, but not installed here.");
-                }
-                if !row.approved.is_empty() {
-                    ui.add_space(4.0);
-                    ui.label("You allowed it to:");
-                    if let Some(grant) = grant_lines(ui, &row.approved, "Revoke") {
-                        action = Some(RowAction::Revoke(grant));
-                    }
-                }
-                if !row.revoked.is_empty() {
-                    ui.add_space(4.0);
-                    ui.label("You revoked:");
-                    if let Some(grant) = grant_lines(ui, &row.revoked, "Allow") {
-                        action = Some(RowAction::Allow(grant));
-                    }
-                }
                 if let Some(problem) = &row.problem {
                     alert(ui, problem);
+                    ui.add_space(12.0);
                 }
-                if row.failed && ui.button("Start again").clicked() {
-                    action = Some(RowAction::Restart);
+                if row.failed {
+                    if Btn::new("Start again").show(ui).clicked() {
+                        action = Some(RowAction::Restart);
+                    }
+                    ui.add_space(16.0);
+                }
+                if !row.approved.is_empty() {
+                    settings_group(ui, "Permissions", |ui| {
+                        if let Some(grant) = grant_lines(ui, &row.approved, "Revoke") {
+                            action = Some(RowAction::Revoke(grant));
+                        }
+                    });
+                }
+                if !row.revoked.is_empty() {
+                    settings_group(ui, "Revoked permissions", |ui| {
+                        if let Some(grant) = grant_lines(ui, &row.revoked, "Allow") {
+                            action = Some(RowAction::Allow(grant));
+                        }
+                    });
                 }
                 if row.release.is_some() {
                     if let Some(update) = release_update(ui, row) {
                         action = Some(update);
                     }
                 } else if !row.update.is_empty() {
-                    ui.add_space(4.0);
-                    ui.label("The new build also asks to:");
-                    capabilities(ui, &row.update);
-                    ui.horizontal(|ui| {
-                        if ui.button("Allow and run").clicked() {
-                            action = Some(RowAction::ApproveUpdate);
-                        }
-                        if ui.button("Keep current").clicked() {
-                            action = Some(RowAction::DeclineUpdate);
-                        }
+                    settings_group(ui, "Pending update", |ui| {
+                        capabilities(ui, &row.update);
+                        ui.horizontal(|ui| {
+                            if Btn::new("Allow and run")
+                                .variant(Variant::Default)
+                                .size(Size::Sm)
+                                .show(ui)
+                                .clicked()
+                            {
+                                action = Some(RowAction::ApproveUpdate);
+                            }
+                            if Btn::new("Keep current").size(Size::Sm).show(ui).clicked() {
+                                action = Some(RowAction::DeclineUpdate);
+                            }
+                        });
                     });
                 }
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let checking = row.update_check == Some(UpdateCheck::Checking);
-                    if row.installed
-                        && row.release.is_some()
-                        && ui
-                            .add_enabled(!checking, Button::new("Check for updates"))
-                            .clicked()
-                    {
-                        action = Some(RowAction::CheckForUpdates);
-                    }
-                    if row.installed && ui.button("Uninstall").clicked() {
-                        action = Some(RowAction::Uninstall);
-                    }
+                settings_group(ui, "Details", |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            if let Some(version) = &row.version {
+                                description(ui, &format!("Version {version}"));
+                            }
+                            if row.shipped {
+                                muted(ui, "Ships with Noura");
+                            } else if let Some(release) = &row.release {
+                                muted(ui, "From GitHub, not reviewed");
+                                ui.add(egui::Label::new(release).selectable(true).wrap());
+                            } else if let Some(folder) = &row.folder {
+                                ui.add(egui::Label::new(folder).selectable(true).wrap());
+                            }
+                            if !row.installed {
+                                muted(ui, "On in this workspace, but not installed here.");
+                            }
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if row.installed
+                                && Btn::new("Uninstall")
+                                    .variant(Variant::Destructive)
+                                    .size(Size::Sm)
+                                    .show(ui)
+                                    .clicked()
+                            {
+                                action = Some(RowAction::Uninstall);
+                            }
+                            let checking = row.update_check == Some(UpdateCheck::Checking);
+                            if row.installed
+                                && row.release.is_some()
+                                && Btn::new("Check for updates")
+                                    .size(Size::Sm)
+                                    .enabled(!checking)
+                                    .show(ui)
+                                    .clicked()
+                            {
+                                action = Some(RowAction::CheckForUpdates);
+                            }
+                        });
+                    });
                 });
             });
         });
@@ -426,25 +472,48 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
     }
 }
 
-/// Each line's description, its manifest name and a button named `verb`
-/// that screen readers hear with the description. Returns the grant whose
-/// button was pressed.
+/// Structured permission rows separated by hairlines: readable description and
+/// quiet capability slug on the left, crisp right-aligned action button on the
+/// right. Returns the grant whose button was pressed.
 fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str) -> Option<Grant> {
+    let palette = Palette::of(ui.ctx());
     let mut pressed = None;
-    for line in lines {
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 {
+            ui.separator();
+        }
         ui.push_id((&line.grant, verb), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("\u{2022}");
-                ui.label(&line.description);
-                description(ui, &line.name);
-                let response = ui.small_button(verb);
-                let label = format!("{verb}: {}", line.description);
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_label(label);
+            let button = Btn::new(verb).variant(Variant::Outline).size(Size::Sm);
+            let button_width = button.measure(ui) + 16.0;
+            ui.horizontal(|ui| {
+                let text_width = (ui.available_width() - button_width).max(120.0);
+                ui.vertical(|ui| {
+                    ui.set_width(text_width);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&line.description)
+                                .size(BODY_SIZE)
+                                .color(palette.foreground),
+                        )
+                        .wrap(),
+                    );
+                    ui.label(
+                        RichText::new(&line.name)
+                            .size(SUPPORTING_SIZE)
+                            .color(palette.muted_foreground),
+                    );
                 });
-                if response.clicked() {
-                    pressed = Some(line.grant.clone());
-                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let response = button.show(ui);
+                    let label = format!("{verb}: {}", line.description);
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_label(label);
+                    });
+                    if response.clicked() {
+                        pressed = Some(line.grant.clone());
+                    }
+                });
             });
         });
     }
@@ -461,35 +530,45 @@ fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<RowAction> {
                 ui.add(Spinner::new());
                 description(ui, "Checking for updates\u{2026}");
             });
+            ui.add_space(8.0);
         }
         Some(UpdateCheck::Newest(_)) => {
             description(ui, "Up to date");
+            ui.add_space(8.0);
         }
-        Some(UpdateCheck::Failed(problem)) => alert(ui, problem),
+        Some(UpdateCheck::Failed(problem)) => {
+            alert(ui, problem);
+            ui.add_space(8.0);
+        }
         None => {}
     }
     let newer = row.newer.as_ref()?;
     let mut action = None;
-    ui.add_space(4.0);
-    ui.label(format!("Version {newer} is available."));
-    let install = if row.update.is_empty() {
-        format!("Install version {newer}")
-    } else {
-        ui.label("It also asks to:");
-        capabilities(ui, &row.update);
-        "Allow and install".to_owned()
-    };
-    ui.horizontal(|ui| {
-        if ui.button(install).clicked() {
-            action = Some(RowAction::ApproveUpdate);
-        }
-        let keep = match &row.version {
-            Some(version) => format!("Keep version {version}"),
-            None => "Keep current".to_owned(),
+    settings_group(ui, "Update available", |ui| {
+        ui.label(format!("Version {newer} is available."));
+        let install = if row.update.is_empty() {
+            format!("Install version {newer}")
+        } else {
+            capabilities(ui, &row.update);
+            "Allow and install".to_owned()
         };
-        if ui.button(keep).clicked() {
-            action = Some(RowAction::DeclineUpdate);
-        }
+        ui.horizontal(|ui| {
+            if Btn::new(&install)
+                .variant(Variant::Default)
+                .size(Size::Sm)
+                .show(ui)
+                .clicked()
+            {
+                action = Some(RowAction::ApproveUpdate);
+            }
+            let keep = match &row.version {
+                Some(version) => format!("Keep version {version}"),
+                None => "Keep current".to_owned(),
+            };
+            if Btn::new(&keep).size(Size::Sm).show(ui).clicked() {
+                action = Some(RowAction::DeclineUpdate);
+            }
+        });
     });
     action
 }
@@ -592,13 +671,28 @@ fn warning(ui: &mut Ui, text: &str) {
         });
 }
 
-/// Each capability's description, with its manifest name beside it.
+/// Each capability's description, with its manifest name quietly underneath.
 fn capabilities(ui: &mut Ui, lines: &[CapabilityLine]) {
-    for line in lines {
-        ui.horizontal_wrapped(|ui| {
-            ui.label("\u{2022}");
-            ui.label(&line.description);
-            description(ui, &line.name);
+    let palette = Palette::of(ui.ctx());
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 {
+            ui.add_space(6.0);
+        }
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&line.description)
+                        .size(BODY_SIZE)
+                        .color(palette.foreground),
+                )
+                .wrap(),
+            );
+            ui.label(
+                RichText::new(&line.name)
+                    .size(SUPPORTING_SIZE)
+                    .color(palette.muted_foreground),
+            );
         });
     }
 }

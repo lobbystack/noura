@@ -1764,9 +1764,6 @@ impl Drop for SharedStudio {
     }
 }
 
-/// The line under the MCP configuration in Settings.
-const MOVED: &str = "If you move this workspace or Noura, copy the configuration again.";
-
 /// The pieces of the interface the website shows in its feature cards,
 /// each cropped from the window with some of the app's background around
 /// it, in light and dark: `file-tree`, `task-rows`, `ai-chat`,
@@ -1910,22 +1907,10 @@ fn website_parts() {
             .get_by_role_and_label(Role::Button, "External tools")
             .click();
         settle(&mut harness);
-        // From the warning's frame, 12 points around its text, to the line
-        // under the configuration.
-        let warning = text_rect(&harness, "Assistants edit files directly");
-        let mcp = egui::Rect::from_min_max(
-            egui::pos2(
-                text_rect(&harness, "Configuration").left(),
-                warning.top() - 12.0,
-            ),
-            egui::pos2(
-                harness
-                    .get_by_role_and_label(Role::Button, "Copy")
-                    .rect()
-                    .right(),
-                text_rect(&harness, MOVED).bottom(),
-            ),
-        );
+        // The MCP configuration card.
+        let mcp = harness
+            .get_by_role_and_label(Role::Group, "Configuration")
+            .rect();
         save_component(&mut harness, "mcp", theme, mcp.expand(PART_MARGIN));
         // Plugins again, in a window narrow enough that each switch sits
         // close to its plugin's name, as on a phone.

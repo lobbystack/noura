@@ -102,18 +102,15 @@ fn settings_lists_its_sections_under_this_computer_workspace_and_app() {
                     "General".to_owned(),
                     "Editor".to_owned(),
                     "Keyboard shortcuts".to_owned(),
-                    "Speech".to_owned(),
                     "Account".to_owned()
                 ]
             ),
             (
                 "Workspace".to_owned(),
                 vec![
-                    "Location".to_owned(),
+                    "Workspace".to_owned(),
                     "Plugins".to_owned(),
-                    "Sync and devices".to_owned(),
-                    "People".to_owned(),
-                    "Ignored files".to_owned()
+                    "Sync".to_owned(),
                 ]
             ),
             ("App".to_owned(), vec!["About Noura".to_owned()]),
@@ -142,11 +139,9 @@ fn later_areas_add_their_sections_to_a_group_and_settings_shows_them() {
         (
             "Workspace".to_owned(),
             vec![
-                "Location".to_owned(),
+                "Workspace".to_owned(),
                 "Plugins".to_owned(),
-                "Sync and devices".to_owned(),
-                "People".to_owned(),
-                "Ignored files".to_owned(),
+                "Sync".to_owned(),
                 "External tools".to_owned()
             ]
         )
@@ -209,10 +204,7 @@ fn search_settings_keeps_the_sections_whose_title_or_keywords_match() {
     );
 
     app.set_settings_query("gitignore");
-    assert_eq!(
-        app.matching_settings_sections()[0].1[0].title,
-        "Ignored files"
-    );
+    assert_eq!(app.matching_settings_sections()[0].1[0].title, "Workspace");
 
     app.set_settings_query("nothing like this");
     assert!(app.matching_settings_sections().is_empty());

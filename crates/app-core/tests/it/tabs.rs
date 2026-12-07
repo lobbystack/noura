@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_core::{App, OpenAs, TabPlace, ViewPlace};
+use app_core::{App, CommandSource, Key, KeyPress, OpenAs, TabPlace, ViewPlace, command_id};
 use tempfile::TempDir;
 
 /// Poll until background work finishes.
@@ -278,7 +278,7 @@ fn closing_a_page_tab_does_not_reopen_it() {
 
     app.close_tab(tab_id(&app, "Alpha"));
 
-    assert!(app.tabs().is_empty());
+    assert_eq!(titles(&app), ["Files"]);
     assert_eq!(app.current_page(), app_core::FILES_PAGE);
 }
 
@@ -307,10 +307,10 @@ fn files_opens_its_own_tab_like_any_page() {
     assert_eq!(active(&app).as_deref(), Some("Files"));
 }
 
-/// With every tab closed, nothing is active, and the rail shows Files,
-/// whose sidebar is the file tree.
+/// Closing the last open file falls back to Files, which cannot itself be
+/// closed when it is the only tab.
 #[test]
-fn closing_every_tab_leaves_nothing_active() {
+fn closing_every_tab_falls_back_to_files() {
     let (_app_data, _folder, mut app) = opened(&["A.md"]);
     with_pages(&mut app);
     app.open_file("A.md", OpenAs::Kept);
@@ -318,10 +318,14 @@ fn closing_every_tab_leaves_nothing_active() {
     app.close_tab(tab_id(&app, "Files"));
     app.close_tab(tab_id(&app, "A"));
 
-    assert_eq!(active(&app), None);
-    assert!(app.tabs().is_empty());
+    assert_eq!(active(&app).as_deref(), Some("Files"));
+    assert_eq!(titles(&app), ["Files"]);
     assert_eq!(app.current_page(), app_core::FILES_PAGE);
     assert!(app.sidebar_shows_files());
+
+    // Closing the lone Files tab leaves it open.
+    app.close_tab(tab_id(&app, "Files"));
+    assert_eq!(titles(&app), ["Files"]);
 }
 
 /// The Files page lists one folder, folders first, then files, with the
@@ -538,7 +542,7 @@ fn each_workspace_keeps_its_own_tabs() {
 
     app.open_folder(second.path().to_owned());
     settle(&mut app);
-    assert!(app.tabs().is_empty());
+    assert_eq!(titles(&app), ["Files"]);
     app.open_file("Other.md", OpenAs::Kept);
     let first_id = app.recents()[1].workspace_id.clone();
     app.open_recent(&first_id);
@@ -593,7 +597,7 @@ fn unreadable_stored_tabs_are_dropped_without_blocking_the_launch() {
     let app = launch(app_data.path());
 
     assert_eq!(app.screen(), &app_core::Screen::Workspace);
-    assert!(app.tabs().is_empty());
+    assert_eq!(titles(&app), ["Files"]);
 }
 
 /// A managed note's bytes with the stable ID `id`.
@@ -1104,14 +1108,14 @@ fn a_new_preview_replaces_a_page_tab_waiting_as_the_preview() {
 }
 
 #[test]
-fn closing_the_last_tab_leaves_nothing_open() {
+fn closing_the_last_tab_falls_back_to_files() {
     let (_app_data, _folder, mut app) = opened(&["A.md"]);
     app.open_file("A.md", OpenAs::Kept);
 
     app.close_tab(tab_id(&app, "A"));
 
-    assert!(app.tabs().is_empty());
-    assert!(app.active_tab().is_none());
+    assert_eq!(titles(&app), ["Files"]);
+    assert_eq!(active(&app).as_deref(), Some("Files"));
     assert!(app.document().is_none());
 }
 
@@ -1212,4 +1216,113 @@ fn a_window_remembers_its_last_twenty_closed_tabs() {
     }
     assert_eq!(reopened, 20);
     assert_eq!(app.tabs().first().map(|tab| tab.title()), Some("N05"));
+}
+
+#[test]
+fn new_tab_always_opens_a_fresh_tab_and_navigates_in_place() {
+    let (_app_data, _folder, mut app) = opened(&["A.md", "B.md"]);
+    with_pages(&mut app);
+
+    // Clicking `+` on the initial Files tab opens a second Files tab.
+    app.new_tab();
+    assert_eq!(shown(&app), ["Files", "Files"]);
+    let second_id = app.tabs()[1].id();
+    assert_eq!(app.active_tab().map(|tab| tab.id()), Some(second_id));
+
+    // Opening a page while the fresh tab is active navigates that tab in place.
+    app.open_page("test-alpha", OpenAs::Preview);
+    assert_eq!(shown(&app), ["Files", "Alpha (preview)"]);
+
+    // Clicking `+` while Files is already open appends a third tab rather than
+    // jumping back to the existing Files tab.
+    app.new_tab();
+    assert_eq!(shown(&app), ["Files", "Alpha (preview)", "Files"]);
+    let third_id = app.tabs()[2].id();
+    assert_eq!(app.active_tab().map(|tab| tab.id()), Some(third_id));
+
+    // Picking another page navigates the third tab in place and keeps Alpha.
+    app.open_page("test-beta", OpenAs::Preview);
+    assert_eq!(shown(&app), ["Files", "Alpha", "Beta (preview)"]);
+
+    // Clicking `+` again and opening a file navigates that fourth tab in place.
+    app.new_tab();
+    app.open_file("A.md", OpenAs::Preview);
+    assert_eq!(shown(&app), ["Files", "Alpha", "Beta", "A (preview)"]);
+}
+
+#[test]
+fn tab_history_goes_back_and_forward_per_tab_and_follows_renames_and_deletes() {
+    let (_app_data, folder, mut app) = opened(&["A.md", "B.md", "C.md", "D.md"]);
+    assert!(!app.can_go_back());
+    assert!(!app.can_go_forward());
+
+    app.open_file("A.md", OpenAs::Preview);
+    app.open_file("B.md", OpenAs::Preview);
+    app.open_file("C.md", OpenAs::Preview);
+    assert_eq!(shown(&app), ["C (preview)"]);
+    assert!(app.can_go_back());
+    assert!(!app.can_go_forward());
+
+    app.go_back();
+    assert_eq!(active(&app).as_deref(), Some("B"));
+    assert!(app.can_go_back());
+    assert!(app.can_go_forward());
+
+    app.go_back();
+    assert_eq!(active(&app).as_deref(), Some("A"));
+    app.go_back();
+    assert_eq!(active(&app).as_deref(), Some("Files"));
+    assert!(!app.can_go_back());
+    assert!(app.can_go_forward());
+
+    app.go_forward();
+    assert_eq!(active(&app).as_deref(), Some("A"));
+    app.go_forward();
+    assert_eq!(active(&app).as_deref(), Some("B"));
+
+    // Navigating to a new destination clears forward history.
+    app.open_file("D.md", OpenAs::Preview);
+    assert_eq!(active(&app).as_deref(), Some("D"));
+    assert!(app.can_go_back());
+    assert!(!app.can_go_forward());
+
+    // History is per-tab: a second tab starts empty, while switching back
+    // restores the first tab's history.
+    let first = app.tabs()[0].id();
+    app.new_tab();
+    assert!(!app.can_go_back());
+    assert!(!app.can_go_forward());
+    app.activate_tab(first);
+    assert!(app.can_go_back());
+
+    // Renames in history follow the file; deletions skip the deleted entry.
+    app.go_back();
+    assert_eq!(active(&app).as_deref(), Some("B"));
+    rename_in_tree(&mut app, "A.md", "Renamed");
+    app.go_back();
+    assert_eq!(active(&app).as_deref(), Some("Renamed"));
+
+    // Delete B.md externally, then step forward from Renamed -> skips B and lands on D.
+    std::fs::remove_file(folder.path().join("B.md")).unwrap();
+    settle(&mut app);
+    assert!(app.run_command(
+        command_id::GO_FORWARD,
+        CommandSource::Palette,
+        Instant::now()
+    ));
+    assert_eq!(active(&app).as_deref(), Some("D"));
+
+    // Keyboard shortcuts (Cmd+[ / Cmd+] on macOS, Ctrl+[ / Ctrl+] elsewhere).
+    assert!(app.press_key(
+        &KeyPress::new(Key::OpenBracket).with_cmd(),
+        None,
+        Instant::now()
+    ));
+    assert_eq!(active(&app).as_deref(), Some("Renamed"));
+    assert!(app.press_key(
+        &KeyPress::new(Key::CloseBracket).with_cmd(),
+        None,
+        Instant::now()
+    ));
+    assert_eq!(active(&app).as_deref(), Some("D"));
 }

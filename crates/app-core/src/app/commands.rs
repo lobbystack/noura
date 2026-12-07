@@ -34,7 +34,7 @@ impl App {
             Platform::Windows => "Exit",
             Platform::Linux => "Quit",
         };
-        let kernel: [(&str, &str, Run); 22] = [
+        let kernel: [(&str, &str, Run); 26] = [
             (NEW_NOTE, "New Note", Arc::new(|app| app.new_note(None))),
             (
                 NEW_FOLDER,
@@ -59,6 +59,7 @@ impl App {
             (RENAME_FILE, "Rename File", Arc::new(App::rename_open_file)),
             (SHARE_LINK, "Share Link…", Arc::new(App::share_open_note)),
             (SAVE, "Save", Arc::new(App::save_active_note)),
+            (NEW_TAB, "New Tab", Arc::new(App::new_tab)),
             (CLOSE_TAB, "Close Tab", Arc::new(App::close_active_tab)),
             (
                 REOPEN_CLOSED_TAB,
@@ -73,10 +74,17 @@ impl App {
                 "Previous Tab",
                 Arc::new(|app| app.cycle_tab(-1)),
             ),
+            (GO_BACK, "Back", Arc::new(App::go_back)),
+            (GO_FORWARD, "Forward", Arc::new(App::go_forward)),
             (
                 TOGGLE_SIDEBAR,
                 "Toggle Sidebar",
                 Arc::new(App::toggle_sidebar),
+            ),
+            (
+                TOGGLE_SIDE_PANEL,
+                "Toggle Side Panel",
+                Arc::new(App::toggle_side_panel),
             ),
             (ZOOM_IN, "Zoom In", Arc::new(|app| app.zoom_view(Zoom::In))),
             (
@@ -346,13 +354,22 @@ impl App {
         }
     }
 
-    /// Close the active tab, or the window once no tab is open, as Cmd+W
-    /// does in Safari and Chrome.
+    /// Close the active tab, or the window when only the default Files tab
+    /// (or no tab) is open, as Cmd+W does in Safari and Chrome.
     fn close_active_tab(&mut self) {
-        match self.tabs.active().map(Tab::id) {
-            Some(id) => self.close_tab(id),
-            None if self.tabs.list().is_empty() => self.close_window(),
-            None => {}
+        if self.tabs.list().is_empty()
+            || self.tabs.is_placeholder()
+            || (self.tabs.list().len() == 1
+                && self
+                    .tabs
+                    .active()
+                    .is_some_and(|tab| tab.page_id() == Some(crate::rail::FILES_PAGE)))
+        {
+            self.close_window();
+            return;
+        }
+        if let Some(id) = self.tabs.active().map(Tab::id) {
+            self.close_tab(id);
         }
     }
 

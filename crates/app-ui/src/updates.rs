@@ -9,7 +9,7 @@ use egui::{
 use app_core::{App, UpdateStatus};
 
 use crate::{
-    common::{description, primary_button},
+    common::{Btn, Variant, description, primary_button},
     theme::{Palette, radius},
 };
 
@@ -60,8 +60,9 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
                 status,
                 UpdateStatus::Installing { .. } | UpdateStatus::Restarting { .. }
             );
-        if ui
-            .add_enabled(!working, egui::Button::new("Check for updates"))
+        if Btn::new("Check for updates")
+            .enabled(!working)
+            .show(ui)
             .clicked()
         {
             app.check_for_updates();
@@ -132,7 +133,7 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App) {
                             if primary_button(ui, "Restart", !busy).clicked() {
                                 app.restart_to_update();
                             }
-                            if ui.button("Later").clicked() {
+                            if Btn::new("Later").variant(Variant::Ghost).show(ui).clicked() {
                                 app.hide_update_offer();
                             }
                         });
