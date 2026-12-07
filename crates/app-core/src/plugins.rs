@@ -36,6 +36,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender, channel},
     },
+    time::Instant,
 };
 
 use local_core::HostRequests;
@@ -1922,8 +1923,10 @@ impl Plugins {
         release: Option<&str>,
     ) -> Result<(), AppError> {
         let host = self.host()?;
+        let installing = Instant::now();
         host.update(candidate)
             .map_err(|error| from_install(&error))?;
+        let installed = installing.elapsed();
         let declared = candidate.manifest().capabilities.clone();
         let saved = self.save_records(|records| {
             if let Some(record) = records.plugins.get_mut(id) {
@@ -1941,9 +1944,16 @@ impl Plugins {
         self.manifests
             .insert(id.to_owned(), candidate.manifest().clone());
         self.problems.remove(id);
+        let starting = Instant::now();
         if self.enabled().iter().any(|enabled| enabled == id) {
             self.start(id);
         }
+        tracing::debug!(
+            plugin = id,
+            ?installed,
+            starting = ?starting.elapsed(),
+            "a plugin's new build replaced the old one"
+        );
         self.changed();
         Ok(())
     }
@@ -2182,6 +2192,11 @@ impl Plugins {
             return;
         }
         self.listing_drawn = listing;
+        tracing::debug!(
+            listing,
+            plugins = self.running.len(),
+            "the files changed, so the running plugins draw again"
+        );
         self.draw_again(None);
     }
 

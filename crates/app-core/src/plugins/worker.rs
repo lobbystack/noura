@@ -10,7 +10,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use plugin_host::{
@@ -53,6 +53,22 @@ pub(super) enum Job {
         count: u32,
         drawn: u64,
     },
+}
+
+impl Job {
+    /// The job's name in the log.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Refresh => "refresh",
+            Self::Event(..) => "event",
+            Self::Command(..) => "command",
+            Self::Redraw => "redraw",
+            Self::Kernel(_) => "kernel-event",
+            Self::Panel(..) => "panel",
+            Self::PanelEvent(..) => "panel-event",
+            Self::Rows { .. } => "rows",
+        }
+    }
 }
 
 /// Rows the plugin returned for a virtual list, or why it couldn't.
@@ -195,6 +211,8 @@ impl Worker {
     pub(super) fn run(self) {
         let mut registrations = Registrations::default();
         while let Ok(job) = self.jobs.recv() {
+            let started = Instant::now();
+            let name = job.name();
             let mut registered = None;
             let mut refused_types = None;
             let mut failed = None;
@@ -301,7 +319,16 @@ impl Worker {
                     self.redraw_queued.store(false, Ordering::Relaxed);
                 }
             }
+            let drawing = Instant::now();
             let views = draws.then(|| draw(&self.plugin, &registrations));
+            tracing::debug!(
+                plugin = %self.id,
+                job = name,
+                surfaces = if draws { registrations.surfaces().len() } else { 0 },
+                took = ?started.elapsed(),
+                drawing = ?drawing.elapsed(),
+                "a plugin ran a job"
+            );
             let outcome = Outcome {
                 id: self.id.clone(),
                 generation: self.generation,

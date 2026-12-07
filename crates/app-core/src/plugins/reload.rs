@@ -7,7 +7,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::Sender,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use local_core::WatchCoordinator;
@@ -127,6 +127,7 @@ impl ReloadWatcher {
         // The folder may have changed while Noura wasn't running.
         let mut look = true;
         while !self.stop.load(Ordering::Relaxed) {
+            let mut quiet = Duration::ZERO;
             if !look {
                 let changed = !watcher
                     .drain_coalesced(WATCH_WAIT)
@@ -138,22 +139,32 @@ impl ReloadWatcher {
                     continue;
                 }
                 // Let the build tool finish writing.
+                let waiting = Instant::now();
                 while !self.stop.load(Ordering::Relaxed)
                     && !watcher
                         .drain_coalesced(QUIET)
                         .unwrap_or_default()
                         .is_empty()
                 {}
+                quiet = waiting.elapsed();
             }
             look = false;
             if self.stop.load(Ordering::Relaxed) {
                 return;
             }
+            let reading = Instant::now();
             let result = match self.host.folder_digest(&self.folder) {
                 Ok(digest) if digest == *self.offered() => continue,
                 Ok(_) => self.host.inspect_update(&self.id, &self.folder),
                 Err(error) => Err(error),
             };
+            tracing::debug!(
+                plugin = %self.id,
+                ?quiet,
+                reading = ?reading.elapsed(),
+                loads = result.is_ok(),
+                "read a new build of a plugin"
+            );
             match &result {
                 Ok(candidate) => {
                     *self.offered() = candidate.digest();
