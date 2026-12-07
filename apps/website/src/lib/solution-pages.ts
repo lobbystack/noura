@@ -10,6 +10,7 @@ export const solutionSlugs = [
 	'small-business',
 	'solo',
 	'developers',
+	'linux',
 	'course-notes',
 	'team-projects',
 	'voice-workflows',
@@ -387,6 +388,94 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 		],
 		related: ['local-ai', 'privacy', 'team-projects'],
+	},
+	linux: {
+		slug: 'linux',
+		name: 'Linux users',
+		shortSummary:
+			'MIT open-source Markdown notes, free Tasks, and Calendar written in Rust.',
+		title: 'Open-Source Notes, Tasks & Calendar for Linux · Noura',
+		description:
+			'Run a native Rust workspace on Linux for plain Markdown notes, free Tasks, and Calendar with MIT open-source cross-device sync across Linux, macOS, and Windows.',
+		category: 'Audiences',
+		heading: ['Built on Linux first.', 'MIT open source and local files.'],
+		intro:
+			'Linux has great text editors, yet it lacked an open-source app with plain Markdown folders, a free native task manager, and a real calendar that syncs across Linux, Mac, and Windows. Noura was created to fill that gap in fast native Rust.',
+		setupNote: 'Typical Linux setup',
+		plugins: ['Tasks', 'Projects', 'Calendar', 'AI & MCP'],
+		syncSummary:
+			'Free hosted E2EE sync (100 MB, unlimited devices) or self-hosted MIT server on SQLite/PostgreSQL',
+		visual: {
+			kind: 'screen',
+			file: 'calendar',
+			alt: 'Noura native Calendar and Tasks interface running from plain Markdown workspace files',
+		},
+		workflowsHeading: ['Built the Linux way:', 'native binary and plain files.'],
+		workflowsIntro:
+			'No Electron memory tax, no closed-source vendor sync lock-in, and full freedom for Neovim, Helix, VS Code, or Git.',
+		workflows: [
+			{
+				title: 'Free native Tasks and Calendar on Linux',
+				body: 'Stop gluing to-do scripts and separate calendar apps together. Toggle built-in Tasks, Projects, and Calendar Wasm plugins directly in any folder.',
+			},
+			{
+				title: 'Fast Rust binary, zero Electron bloat',
+				body: 'Compiled natively with Rust and egui so switching folders, filtering tasks, and searching notes stay instant with lower RAM usage.',
+			},
+			{
+				title: 'Sync across Linux, Mac, and Windows',
+				body: 'Keep your home Linux workstation and laptop in sync with Free end-to-end encrypted hosted sync, or self-host the MIT sync server yourself.',
+			},
+			{
+				title: 'Plain Markdown folders for any editor',
+				body: 'Edit notes in Neovim, Helix, or VS Code and track changes with Git. Delete index.sqlite anytime and Noura rebuilds state from disk.',
+			},
+		],
+		stepsHeading: ['Start on Linux', 'in two minutes.'],
+		steps: [
+			{
+				title: 'Open any Markdown folder',
+				body: 'Download the native Linux release or build from MIT source and point Noura at a local directory.',
+			},
+			{
+				title: 'Switch on Tasks, Calendar, and Projects',
+				body: 'Enable the built-in plugins you want per folder while leaving simple note directories untouched.',
+			},
+			{
+				title: 'Pick Free E2EE or self-hosted sync',
+				body: 'Sync unlimited devices on Free (100 MB), Standard ($4/mo yearly), or run sync-server on your own Linux box.',
+			},
+		],
+		guarantees: [
+			{
+				value: 'MIT',
+				title: 'Open-source app and sync server',
+				body: 'Inspect, package, build from source, and self-host both the Rust desktop app and sync server.',
+			},
+			{
+				value: 'Rust',
+				title: 'Native speed without Electron',
+				body: 'Runs offline directly from your filesystem with lower memory overhead and instant search.',
+			},
+		],
+		faqs: [
+			{
+				question: 'Why does Noura focus so strongly on Linux?',
+				answer:
+					'Noura started on Linux because free, MIT open-source desktop apps pairing plain Markdown folders with native Tasks, Calendar, and multi-device sync were missing there.',
+			},
+			{
+				question: 'Can I self-host Noura sync on my own Linux server?',
+				answer:
+					'Yes. The official sync-server crate is MIT licensed and runs on SQLite or PostgreSQL, storing end-to-end encrypted ciphertext only.',
+			},
+			{
+				question: 'Can I edit the same Markdown notes from Neovim or Vim?',
+				answer:
+					'Yes. Noura watches external filesystem changes, preserves unchanged notes byte-for-byte, and tracks moves with stable object IDs.',
+			},
+		],
+		related: ['developers', 'privacy', 'local-ai'],
 	},
 	'course-notes': {
 		slug: 'course-notes',
@@ -1164,6 +1253,97 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 		],
 		related: ['local-ai', 'privacy', 'team-projects'],
+	},
+	linux: {
+		slug: 'linux',
+		name: 'Utilisateurs Linux',
+		shortSummary:
+			'Notes Markdown, tâches et calendrier gratuits sous licence MIT en Rust.',
+		title: 'Notes Markdown, tâches et calendrier libres pour Linux · Noura',
+		description:
+			'Lancez un espace natif en Rust sur Linux avec notes Markdown en dossiers, tâches et calendrier gratuits, licence MIT et synchro chiffrée multi-appareils.',
+		category: 'Profils',
+		heading: ['Né sur Linux.', 'Libre sous licence MIT et fichiers locaux.'],
+		intro:
+			'Linux regorge d’excellents éditeurs de texte, mais manquait d’un logiciel libre réunissant dossiers Markdown, gestionnaire de tâches et vrai calendrier synchronisés entre Linux, Mac et Windows. Noura a été conçu en Rust pour combler ce manque.',
+		setupNote: 'Configuration Linux type',
+		plugins: ['Tâches', 'Projets', 'Calendrier', 'IA et MCP'],
+		syncSummary:
+			'Synchro chiffrée Gratuite (100 Mo, appareils illimités) ou serveur MIT auto-hébergé (SQLite/PostgreSQL)',
+		visual: {
+			kind: 'screen',
+			file: 'calendar',
+			alt: 'Interface native Calendrier et Tâches de Noura appuyée sur des fichiers Markdown locaux',
+		},
+		workflowsHeading: [
+			'Pensé à la manière Linux :',
+			'binaire natif et fichiers clairs.',
+		],
+		workflowsIntro:
+			'Sans la lourdeur d’Electron ni serveur fermé : toute la liberté de travailler avec Neovim, Helix, VS Code ou Git.',
+		workflows: [
+			{
+				title: 'Tâches et calendrier gratuits sur Linux',
+				body: 'Cessez de bricoler des scripts et des applications séparées. Activez Tâches, Projets et Calendrier dans n’importe quel dossier.',
+			},
+			{
+				title: 'Binaire Rust vif, sans Electron',
+				body: 'Compilé nativement avec Rust et egui pour garder une ouverture rapide, une recherche instantanée et une faible empreinte mémoire.',
+			},
+			{
+				title: 'Synchronisation Linux, Mac et Windows',
+				body: 'Gardez poste fixe et portable synchronisés avec notre forfait Gratuit chiffré de bout en bout, ou hébergez le serveur MIT.',
+			},
+			{
+				title: 'Dossiers Markdown ouverts à tout éditeur',
+				body: 'Éditez vos notes dans Neovim, Helix ou VS Code et versionnez avec Git. Supprimez index.sqlite : Noura le reconstruit du disque.',
+			},
+		],
+		stepsHeading: ['Démarrer sur Linux', 'en deux minutes.'],
+		steps: [
+			{
+				title: 'Ouvrir un dossier Markdown',
+				body: 'Téléchargez la version Linux ou compilez les sources MIT et pointez Noura vers votre répertoire.',
+			},
+			{
+				title: 'Activer Tâches, Calendrier et Projets',
+				body: 'Allumez les extensions voulues dossier par dossier tout en gardant vos dossiers simples intacts.',
+			},
+			{
+				title: 'Choisir Gratuit ou auto-hébergé',
+				body: 'Synchronisez des appareils illimités gratuitement (100 Mo) ou lancez sync-server sur votre propre machine Linux.',
+			},
+		],
+		guarantees: [
+			{
+				value: 'MIT',
+				title: 'Client et serveur ouverts',
+				body: 'Consultez, empaquetez, compilez et auto-hébergez librement l’application Rust comme le serveur de synchro.',
+			},
+			{
+				value: 'Rust',
+				title: 'Vitesse native sans Electron',
+				body: 'Fonctionne hors ligne sur votre système de fichiers avec faible RAM et recherche immédiate.',
+			},
+		],
+		faqs: [
+			{
+				question: 'Pourquoi Linux occupe-t-il une si grande place dans Noura ?',
+				answer:
+					'Noura est né d’un besoin concret sur Linux : disposer d’une application libre sous licence MIT combinant dossiers Markdown, tâches, calendrier natif et synchronisation simple.',
+			},
+			{
+				question: 'Puis-je auto-héberger la synchronisation sur mon serveur Linux ?',
+				answer:
+					'Oui. Le serveur officiel sync-server sous licence MIT fonctionne avec SQLite ou PostgreSQL et ne conserve que des données chiffrées de bout en bout.',
+			},
+			{
+				question: 'Puis-je modifier les mêmes fichiers dans Neovim ou Vim ?',
+				answer:
+					'Oui. Noura surveille les modifications externes, laisse les notes inchangées identiques octet pour octet et garde des identifiants stables.',
+			},
+		],
+		related: ['developers', 'privacy', 'local-ai'],
 	},
 	'course-notes': {
 		slug: 'course-notes',

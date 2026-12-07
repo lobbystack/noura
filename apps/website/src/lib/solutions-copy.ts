@@ -10,8 +10,14 @@ import BookOpenIcon from '@lucide/svelte/icons/book-open';
 import BriefcaseIcon from '@lucide/svelte/icons/briefcase';
 import CodeIcon from '@lucide/svelte/icons/code';
 import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+import TerminalIcon from '@lucide/svelte/icons/terminal';
 
-export type AudienceId = 'students' | 'small-business' | 'solo' | 'developers';
+export type AudienceId =
+	| 'students'
+	| 'small-business'
+	| 'solo'
+	| 'developers'
+	| 'linux';
 
 export interface AudienceTab {
 	id: AudienceId;
@@ -41,7 +47,7 @@ export interface FeaturedSolution {
 }
 
 export interface SecondarySolution {
-	id: 'solo' | 'developers';
+	id: 'solo' | 'developers' | 'linux';
 	kicker: string;
 	title: string;
 	lead: string;
@@ -49,7 +55,7 @@ export interface SecondarySolution {
 	chips: ReadonlyArray<string>;
 	part: PartName;
 	ctaLabel: string;
-	ctaTarget: 'product' | 'selfHosting';
+	ctaTarget: 'download' | 'product' | 'selfHosting';
 }
 
 export interface SolutionsCopy {
@@ -200,6 +206,21 @@ const en: SolutionsCopy = {
 			ctaLabel: 'Read self-hosting guide',
 			ctaTarget: 'selfHosting',
 		},
+		{
+			id: 'linux',
+			kicker: 'Linux users',
+			title: 'Free MIT notes, tasks, and calendar written in Rust',
+			lead: 'Stop stitching Electron wrappers together on Linux. Get a fast native Rust workspace with plain Markdown folders, built-in Tasks and Calendar, and free cross-device or self-hosted E2EE sync.',
+			points: [
+				'Runs offline natively on Linux with far less RAM than Electron apps.',
+				'Edit the same Markdown files in Neovim, Helix, VS Code, or Git.',
+				'Sync across Linux, Mac, and Windows with Free E2EE or self-hosted MIT server.',
+			],
+			chips: ['Rust native', 'Tasks & Calendar', 'MIT', 'Self-hostable'],
+			part: 'file-tree',
+			ctaLabel: 'Download for Linux',
+			ctaTarget: 'download',
+		},
 	],
 	plannerKicker: 'Workspace blueprint',
 	plannerHeading: ['Match a setup', 'to your week.'],
@@ -316,6 +337,35 @@ const en: SolutionsCopy = {
 			],
 			ctaLabel: 'Read self-hosting guide',
 			ctaTarget: 'selfHosting',
+		},
+		{
+			id: 'linux',
+			label: 'Linux users',
+			icon: TerminalIcon,
+			tagline:
+				'MIT open-source notes, free Tasks, and Calendar built natively for Linux.',
+			plugins: ['Tasks', 'Projects', 'Calendar', 'AI & MCP'],
+			syncPlan:
+				'Free E2EE sync (100 MB, unlimited devices) or self-hosted MIT sync server',
+			steps: [
+				{
+					title: 'Point Noura at any local folder',
+					detail:
+						'Keep your Markdown notes and reference files in plain directories compatible with Neovim, Helix, and Git.',
+				},
+				{
+					title: 'Turn on Tasks and Calendar free',
+					detail:
+						'Use native Tasks, Projects, and Calendar Wasm plugins directly on Linux with no paid add-ons.',
+				},
+				{
+					title: 'Sync across Linux, Mac, and Windows',
+					detail:
+						'Connect your devices with Free hosted E2EE sync or run the MIT Rust sync server on your own machine.',
+				},
+			],
+			ctaLabel: 'Download Noura free',
+			ctaTarget: 'download',
 		},
 	],
 	privacyId: 'privacy',
@@ -495,6 +545,21 @@ const fr: SolutionsCopy = {
 			ctaLabel: 'Lire le guide d’auto-hébergement',
 			ctaTarget: 'selfHosting',
 		},
+		{
+			id: 'linux',
+			kicker: 'Utilisateurs Linux',
+			title: 'Notes, tâches et calendrier libres écrits en Rust',
+			lead: 'Fini les applications Electron lourdes sur Linux. Profitez d’un binaire Rust vif sur de simples dossiers Markdown avec Tâches, Calendrier et synchro chiffrée gratuite ou auto-hébergée.',
+			points: [
+				'Tourne nativement hors ligne sur Linux avec bien moins de RAM.',
+				'Éditez les mêmes fichiers Markdown dans Neovim, Helix, VS Code ou Git.',
+				'Synchronisez Linux, Mac et Windows sur forfait Gratuit ou serveur MIT.',
+			],
+			chips: ['Rust natif', 'Tâches et Calendrier', 'MIT', 'Auto-hébergeable'],
+			part: 'file-tree',
+			ctaLabel: 'Télécharger pour Linux',
+			ctaTarget: 'download',
+		},
 	],
 	plannerKicker: 'Plan de configuration',
 	plannerHeading: ['Adaptez la configuration', 'à votre semaine.'],
@@ -618,6 +683,35 @@ const fr: SolutionsCopy = {
 			],
 			ctaLabel: 'Lire le guide d’auto-hébergement',
 			ctaTarget: 'selfHosting',
+		},
+		{
+			id: 'linux',
+			label: 'Utilisateurs Linux',
+			icon: TerminalIcon,
+			tagline:
+				'Notes libres sous licence MIT, tâches et calendrier gratuits pensés pour Linux.',
+			plugins: ['Tâches', 'Projets', 'Calendrier', 'IA et MCP'],
+			syncPlan:
+				'Synchro Gratuite E2EE (100\u00a0Mo, appareils illimités) ou serveur MIT auto-hébergé',
+			steps: [
+				{
+					title: 'Ouvrir un dossier local',
+					detail:
+						'Gardez vos notes Markdown et fichiers dans des répertoires compatibles avec Neovim, Helix et Git.',
+				},
+				{
+					title: 'Activer Tâches et Calendrier gratuitement',
+					detail:
+						'Profitez d’extensions WebAssembly natives directement sur Linux sans module payant.',
+				},
+				{
+					title: 'Synchroniser Linux, Mac et Windows',
+					detail:
+						'Reliez vos postes avec la synchro Gratuite chiffrée ou hébergez le serveur MIT en Rust.',
+				},
+			],
+			ctaLabel: 'Télécharger Noura gratuitement',
+			ctaTarget: 'download',
 		},
 	],
 	privacyId: 'privacy',

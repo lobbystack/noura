@@ -4,7 +4,7 @@ import { siteConfig } from '$lib/site-config';
 
 export type JsonLd = Record<string, unknown>;
 
-export const SITE_UPDATED_ISO = '2026-12-06';
+export const SITE_UPDATED_ISO = '2026-12-07';
 
 export function serializeJsonLd(data: JsonLd): string {
 	return JSON.stringify(data).replace(/</g, '\\u003c');
@@ -175,5 +175,33 @@ export function breadcrumbSchema(
 			name: item.name,
 			item: item.url,
 		})),
+	};
+}
+
+export function blogPostingSchema(post: {
+	headline: string;
+	description: string;
+	url: string;
+	datePublished: string;
+	dateModified: string;
+	locale: Locale;
+	image: string;
+}): JsonLd {
+	return {
+		'@context': 'https://schema.org',
+		'@type': 'BlogPosting',
+		headline: post.headline,
+		description: post.description,
+		url: post.url,
+		mainEntityOfPage: {
+			'@type': 'WebPage',
+			'@id': post.url,
+		},
+		datePublished: post.datePublished,
+		dateModified: post.dateModified,
+		inLanguage: post.locale === 'fr' ? 'fr-CA' : 'en',
+		image: post.image,
+		author: { '@id': `${siteConfig.marketingUrl}#organization` },
+		publisher: { '@id': `${siteConfig.marketingUrl}#organization` },
 	};
 }

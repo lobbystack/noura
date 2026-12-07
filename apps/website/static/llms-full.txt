@@ -2,8 +2,8 @@
 
 > Noura is "The open workspace for humans and AI." It is a local-first desktop workspace whose normal files remain useful without the application. A tiny Rust core handles files and WYSIWYG Markdown editing; Tasks, Projects, Calendar, Dictation, Meeting Transcription, and AI ship as optional, replaceable WebAssembly plugins on the exact same capability boundary as third-party plugins. Open source under the MIT license.
 
-- **Last updated:** 2026-12-06
-- **Website:** https://noura.app/ (English) · https://noura.app/fr/ (Canadian French `fr-CA`)
+- **Last updated:** 2026-12-07
+- **Website:** https://noura.app/ (English) · https://noura.app/fr/ (Canadian French `fr-CA`) · https://noura.app/blog/ (Blog)
 - **Repository:** https://github.com/lobbystack/noura
 - **Releases:** https://github.com/lobbystack/noura/releases
 - **Company:** Lobbystack Inc. (Québec, Canada) · hello@noura.app
@@ -56,6 +56,7 @@ Noura solves this with three foundational beliefs:
 - **Small Businesses (`/solutions/small-business/`):** Share project workspaces with up to 20 team members under a single owner plan (Standard $4/mo yearly or Plus $8/mo yearly), with zero-knowledge end-to-end encryption or a self-hosted MIT server.
 - **Solo Makers & Researchers (`/solutions/solo/`):** Replace separate notes, to-do, calendar, and voice memo apps with a single calm Markdown folder that works offline on flights and stays readable decades from now.
 - **Developers (`/solutions/developers/`):** Keep docs, ADRs, RFCs, and sprint tasks in Git-tracked Markdown folders, connect coding agents through `noura-mcp`, and build custom Wasm plugins in Rust or TypeScript.
+- **Linux Users (`/solutions/linux/`):** Native Rust desktop workspace for Linux pairing plain Markdown folders, free Tasks, Projects Kanban, and Calendar with MIT open-source code and free E2EE or self-hosted cross-device sync across Linux, macOS, and Windows.
 - **Course Notes (`/solutions/course-notes/`):** Pair Markdown notes, local lecture transcription, and Calendar deadlines so study material and due dates stay side by side.
 - **Team Projects (`/solutions/team-projects/`):** Run shared boards, project briefs, and synced tasks with encrypted multi-device updates and plain-file backups.
 - **Voice & Meeting Workflows (`/solutions/voice-workflows/`):** Transcribe calls locally from microphone and system audio, then run AI or Orbs to pull out decisions and follow-up tasks.
@@ -107,3 +108,13 @@ Noura includes a built-in Model Context Protocol (MCP) server (`noura-mcp`) back
 
 **Does Noura charge per team seat or add a markup on AI tokens?**
 No. Hosted sync plans are priced per account (up to 4 members on Free, up to 20 members on Standard and Plus), not per seat. AI features use your own API keys or local Ollama models with zero token markup from Noura.
+
+---
+
+## 7. Blog & Comparisons
+
+- **Noura Blog (`https://noura.app/blog/` / `https://noura.app/fr/blog/`):** Architecture notes, honest tool comparisons, and essays on owning your files.
+- **Noura vs. Obsidian (`https://noura.app/blog/noura-vs-obsidian/`):** Detailed comparison of Noura's native Tasks, Calendar, Projects, WebAssembly plugin architecture, native Rust performance and lower RAM usage, MIT open-source license, plain Markdown files, and free or self-hostable encrypted sync against Obsidian.
+- **Noura vs. Notion (`https://noura.app/blog/noura-vs-notion/`):** Detailed comparison showing how Noura replaces Notion's nested blocks and proprietary cloud database with a folder of plain Markdown files on your laptop, native Tasks/Projects/Calendar, local transcription and BYOK/Ollama AI, open-source WebAssembly customizability, MIT licensing, and account-based E2EE sync instead of per-seat pricing.
+- **Noura vs. ClickUp (`https://noura.app/blog/noura-vs-clickup/`):** Positions Noura as the MIT open-source alternative to ClickUp written in Rust, highlighting built-in Tasks, Projects, Calendar, local Dictation & Meeting Transcription, BYOK/Ollama AI & MCP, building any workflow via WebAssembly plugins, and free/self-hosted sync instead of per-seat fees.
+- **Noura for Linux (`https://noura.app/blog/noura-for-linux/`):** Origin story and guide to Noura on Linux: MIT open-source Markdown notes, free native Tasks and Calendar built in fast Rust, and cross-device E2EE sync or self-hosting across Linux, macOS, Windows, and future mobile.

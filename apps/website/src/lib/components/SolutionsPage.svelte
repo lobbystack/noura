@@ -76,7 +76,8 @@
 			hash === 'students' ||
 			hash === 'small-business' ||
 			hash === 'solo' ||
-			hash === 'developers'
+			hash === 'developers' ||
+			hash === 'linux'
 		) {
 			selectedAudience = hash;
 		}
@@ -359,7 +360,7 @@
 			</h2>
 		</div>
 
-		<div class="grid gap-5 md:grid-cols-2">
+		<div class="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
 			{#each copy.secondary as track (track.id)}
 				<Card.Root id={track.id} class="flex flex-col rounded-3xl pt-0 pb-6">
 					<div
@@ -541,7 +542,7 @@
 			</h2>
 		</div>
 
-		<div class="grid gap-5 md:grid-cols-2">
+		<div class="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
 			<div class="flex flex-col gap-5">
 				{#each copy.privacyStats as stat (stat.label)}
 					<Card.Root class="rounded-3xl">

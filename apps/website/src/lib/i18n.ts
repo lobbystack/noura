@@ -3,6 +3,7 @@
  * pricing, and legal pages. French pages live under `/fr/` at the same path
  * as their English page.
  */
+import { blogSlugs } from '$lib/blog-posts';
 import { productSlugs } from '$lib/product-pages';
 import { solutionSlugs } from '$lib/solution-pages';
 
@@ -15,12 +16,14 @@ export const langTag: Record<Locale, string> = { en: 'en', fr: 'fr-CA' };
 export const translatedPaths: ReadonlyArray<string> = [
 	'/',
 	'/about/',
+	'/blog/',
 	'/product/',
 	'/solutions/',
 	'/pricing/',
 	'/terms/',
 	'/privacy/',
 	'/cookies/',
+	...blogSlugs.map((slug) => `/blog/${slug}/`),
 	...productSlugs.map((slug) => `/product/${slug}/`),
 	...solutionSlugs.map((slug) => `/solutions/${slug}/`),
 ];
