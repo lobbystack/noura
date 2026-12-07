@@ -315,7 +315,7 @@ fn closing_the_tab_from_a_field_keeps_what_you_typed_in_it() {
     harness.run_steps(4);
 
     wait_until(&mut harness, |harness| {
-        harness.state().app().tabs().is_empty()
+        harness.state().app().document().is_none()
     });
     assert!(!path.exists());
     assert_eq!(
@@ -355,13 +355,18 @@ fn went_in(folder: &std::path::Path, field: Field) -> bool {
 }
 
 /// Typing in the name field of the note `Plan`, then `leave`, keeps the
-/// typing.
-fn leaving_keeps_the_typing(leave: impl Fn(&mut Ui)) {
+/// typing. When `second_tab` is true, another tab stays open so the tab bar
+/// shows close buttons.
+fn leaving_keeps_the_typing_with(second_tab: bool, leave: impl Fn(&mut Ui)) {
     for field in FIELDS {
         let app_data = tempfile::tempdir().unwrap();
         let parent = tempfile::tempdir().unwrap();
         let folder = parent.path().join("Garden");
         let mut harness = opened_with(app_data.path(), &folder, &[("Other.md", "Other text\n")]);
+        if second_tab {
+            harness.state_mut().app_mut().new_tab();
+            harness.run_steps(2);
+        }
         open_plan(&mut harness);
         type_in(&mut harness, field);
         assert!(!went_in(&folder, field), "{field:?} waits for leaving");
@@ -373,11 +378,17 @@ fn leaving_keeps_the_typing(leave: impl Fn(&mut Ui)) {
     }
 }
 
+/// Typing in the name field of the note `Plan`, then `leave`, keeps the
+/// typing.
+fn leaving_keeps_the_typing(leave: impl Fn(&mut Ui)) {
+    leaving_keeps_the_typing_with(false, leave);
+}
+
 /// The close button reacts to the click before the note draws its fields
 /// again, so what a field holds goes in as the click lands.
 #[test]
 fn the_tab_s_close_button_keeps_what_you_typed_in_a_field() {
-    leaving_keeps_the_typing(|harness| {
+    leaving_keeps_the_typing_with(true, |harness| {
         harness
             .get_by_role_and_label(Role::Button, "Close Plan")
             .click();
@@ -386,7 +397,7 @@ fn the_tab_s_close_button_keeps_what_you_typed_in_a_field() {
 
 #[test]
 fn a_screen_reader_s_click_on_the_close_button_keeps_what_you_typed_in_a_field() {
-    leaving_keeps_the_typing(|harness| {
+    leaving_keeps_the_typing_with(true, |harness| {
         harness
             .get_by_role_and_label(Role::Button, "Close Plan")
             .click_accesskit();
@@ -395,7 +406,7 @@ fn a_screen_reader_s_click_on_the_close_button_keeps_what_you_typed_in_a_field()
 
 #[test]
 fn a_middle_click_on_the_tab_keeps_what_you_typed_in_a_field() {
-    leaving_keeps_the_typing(|harness| {
+    leaving_keeps_the_typing_with(true, |harness| {
         harness
             .get_by_role_and_label(Role::Tab, "Plan (preview)")
             .click_button(egui::PointerButton::Middle);

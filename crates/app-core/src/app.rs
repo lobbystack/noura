@@ -280,6 +280,8 @@ pub struct App {
     /// The Files page's listing, until the tree or the folder changes.
     files_listing: Option<crate::FilesListing>,
     tabs: Tabs,
+    /// Tabs open in the right side panel, using disjoint tab IDs (`1 << 32`+).
+    side_tabs: Tabs,
     rail: Rail,
     layout: Layout,
     layouts: LayoutStore,
@@ -303,6 +305,10 @@ pub struct App {
     plugin_download: Option<Receiver<PluginInstall>>,
     /// Settings' sections, in the order they registered.
     settings_sections: Vec<SettingsSection>,
+    /// Plugin settings sections searchable from Search settings; each opens
+    /// inside its plugin's details page in Plugins rather than cluttering
+    /// the main Settings sidebar.
+    plugin_settings_sections: Vec<SettingsSection>,
     /// The system's apps that open at login.
     login_item: Arc<dyn LoginItem>,
     /// Where the local diagnostic log lives.
@@ -425,6 +431,7 @@ impl App {
             files_folder: String::new(),
             files_listing: None,
             tabs: Tabs::default(),
+            side_tabs: Tabs::with_start_id(1 << 32),
             rail: Rail::default(),
             layout: Layout::default(),
             layouts: LayoutStore::new(&session.app_data),
@@ -439,6 +446,7 @@ impl App {
             plugin_install: None,
             plugin_download: None,
             settings_sections: kernel_sections(),
+            plugin_settings_sections: Vec::new(),
             login_item: Arc::new(NoLoginItem),
             log_folder: crate::log_folder(&session.app_data),
             third_party_licenses: None,
@@ -524,6 +532,7 @@ impl App {
         window.registry = self.registry.copy();
         window.hides_when_last = self.hides_when_last;
         window.settings_sections = self.settings_sections.clone();
+        window.plugin_settings_sections = self.plugin_settings_sections.clone();
         window.inbox_sections = self.inbox_sections.clone();
         window.pending_saves = self.pending_saves.clone();
         window.login_item = self.login_item.clone();
@@ -575,6 +584,9 @@ impl App {
     pub fn show_window(&mut self) {
         if self.hidden {
             self.hidden = false;
+            if self.ensure_open_tab() {
+                self.tabs_changed(true);
+            }
             self.listeners.emit(Change::Window);
         }
     }
@@ -583,7 +595,10 @@ impl App {
     /// and hide it: its notes are on disk.
     fn hide_window_now(&mut self) {
         while let Some(id) = self.tabs.list().first().map(Tab::id) {
-            self.close_tab_now(id);
+            self.close_tab_draining(id);
+        }
+        while let Some(id) = self.side_tabs.list().first().map(Tab::id) {
+            self.close_tab_draining(id);
         }
         self.close_palette();
         self.close_settings();
@@ -638,6 +653,8 @@ impl App {
         self.notes.sessions.clear();
         self.notes.unreadable.clear();
         self.viewers.clear();
+        self.tabs = Tabs::default();
+        self.side_tabs = Tabs::with_start_id(1 << 32);
         self.leaving = None;
         self.plugin_install = None;
         self.plugin_download = None;
@@ -703,6 +720,16 @@ impl App {
     /// The tab the window shows.
     pub fn active_tab(&self) -> Option<&Tab> {
         self.tabs.active()
+    }
+
+    /// The tabs open in the right side panel, in order.
+    pub fn side_tabs(&self) -> &[Tab] {
+        self.side_tabs.list()
+    }
+
+    /// The active tab in the right side panel, if any.
+    pub fn active_side_tab(&self) -> Option<&Tab> {
+        self.side_tabs.active()
     }
 
     /// The open workspace's problems, such as files that share an ID.

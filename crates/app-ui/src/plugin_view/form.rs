@@ -339,9 +339,10 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 .accessibility_role(Role::RadioGroup)
                 .accessibility_label(label.as_str());
             let short = segmented(value, choices);
+            let show_label = !short || matches!(kit.place, super::Place::Settings(_));
             ui.scope_builder(builder, |ui| {
-                if !short {
-                    ui.label(RichText::new(label).strong());
+                if show_label {
+                    common::field_label(ui, label);
                 }
                 let chosen_id = match &draft.shown {
                     InputValue::Choice(Some(id)) => Some(id.clone()),
@@ -369,7 +370,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         InputValue::Text(_) | InputValue::Multiline(_) => {
             if !kit.inline {
-                ui.label(RichText::new(label).strong());
+                common::field_label(ui, label);
             }
             let multiline = matches!(value, InputValue::Multiline(_));
             let field = if multiline {

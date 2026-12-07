@@ -1,10 +1,9 @@
 //! The Projects plugin. It registers the `project` object type with
-//! today's statuses and adds the Projects page, which lists every project
-//! with its status and task count and names new ones first. A project
-//! opens in the note editor with its overview as the body and the
-//! Projects panel beside it: the status, a board with a column per task
-//! status, the project's tasks, this month's dated work, the notes and
-//! files in the project's folder, and Delete project.
+//! today's statuses and adds the Projects page, with projects listed in
+//! the sidebar and the chosen project shown full-page with a status
+//! picker, a Board | List | Files view switcher, and quick access to its
+//! overview note. Opening a project's Markdown file directly in the note
+//! editor shows a lightweight inspector panel beside the overview.
 //!
 //! Projects reads and changes tasks only through the Tasks plugin's
 //! commands, which keep each card's place in its task's file. Other
@@ -30,17 +29,15 @@ use std::{
 };
 
 use plugin_sdk::{
-    Command, Error, Event, Icon, Node, ObjectType, Page, Plugin, Tool, View,
-    navigation::{self, Placement},
-    objects,
+    Command, Error, Event, Icon, Node, ObjectType, Page, Plugin, Tool, View, objects,
 };
 use serde_json::{Map, json};
 
-use project::{PLANNED, PROJECT, Project, SCHEMA, status_label};
-use tasks::Refused;
+use panel::ProjectTab;
+use project::{PLANNED, PROJECT, Project, SCHEMA, status_color};
 
 /// The Projects page.
-const PAGE: &str = "projects";
+pub(crate) const PAGE: &str = "projects";
 
 /// What a page or a panel shows when a write met a file that changed
 /// since.
@@ -52,9 +49,11 @@ struct State {
     naming: bool,
     /// Why the last create failed, while the field stays open.
     naming_problem: Option<String>,
-    /// The project the list shows selected.
+    /// The project shown on the Projects page, by stable ID.
     selected: Option<String>,
-    /// What each project's panel remembers, by stable ID.
+    /// The active tab on the Projects page (`Board` | `List` | `Files`).
+    tab: ProjectTab,
+    /// What each project's view remembers, by stable ID.
     panels: BTreeMap<String, panel::Remembered>,
 }
 
@@ -62,6 +61,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     naming: false,
     naming_problem: None,
     selected: None,
+    tab: ProjectTab::Board,
     panels: BTreeMap::new(),
 });
 
@@ -86,6 +86,10 @@ impl Plugin for Projects {
         }]
     }
 
+    fn sidebar(_page: String) -> Vec<Node> {
+        sidebar()
+    }
+
     fn render(_page: String) -> Vec<Node> {
         page()
     }
@@ -95,7 +99,7 @@ impl Plugin for Projects {
     }
 
     fn render_panel(object: String) -> Vec<Node> {
-        panel::render(&object)
+        panel::render_inspector(&object)
     }
 
     fn handle_panel_event(object: String, event: Event) {
@@ -147,20 +151,91 @@ fn projects() -> Result<Vec<Project>, Error> {
 }
 
 /// `count` tasks, in words.
-fn task_count(count: usize) -> String {
+pub(crate) fn task_count(count: usize) -> String {
     match count {
         1 => "1 task".to_owned(),
         count => format!("{count} tasks"),
     }
 }
 
-/// The Projects page: New project, then every project with its status
-/// and task count.
+/// Pick the active project: the user's current choice when it still exists,
+/// or else the first active project, or else the first project.
+fn active_project(list: &[Project]) -> Option<String> {
+    let mut state = state();
+    if let Some(selected) = state
+        .selected
+        .as_ref()
+        .filter(|selected| list.iter().any(|project| project.id == **selected))
+    {
+        return Some(selected.clone());
+    }
+    let chosen = list
+        .iter()
+        .find(|project| project.status == "active")
+        .or_else(|| list.first())
+        .map(|project| project.id.clone());
+    state.selected.clone_from(&chosen);
+    chosen
+}
+
+/// The Projects sidebar section: every project with its status color dot
+/// and open task count, plus New project. Returns nothing when there are
+/// no projects yet, so the empty Projects page stays uncluttered.
+fn sidebar() -> Vec<Node> {
+    let Ok(list) = projects() else {
+        return Vec::new();
+    };
+    if list.is_empty() {
+        return Vec::new();
+    }
+    let mut view = View::panel("sidebar", Some("Projects"));
+    let selected = active_project(&list);
+    let counts = tasks::list(None).ok().map(|tasks| {
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for task in tasks {
+            if let Some(project) = task.project {
+                *counts.entry(project).or_default() += 1;
+            }
+        }
+        counts
+    });
+
+    let items = view.list(View::ROOT, "sidebar-projects", "Projects");
+    for project in &list {
+        let detail = counts
+            .as_ref()
+            .and_then(|counts| counts.get(&project.id).copied())
+            .filter(|&count| count > 0)
+            .map(|count| count.to_string());
+        let row = view.item(items, &project.id, &project.title, detail.as_deref());
+        view.color(row, status_color(&project.status));
+    }
+    if let Some(selected) = selected.as_deref() {
+        view.select(items, selected);
+    }
+    view.button(View::ROOT, "sidebar-new-project", "New project");
+    let state = state();
+    if state.naming {
+        view.name_field(
+            View::ROOT,
+            "sidebar-new-project-name",
+            "New project name",
+            "",
+        );
+        if let Some(problem) = &state.naming_problem {
+            view.text(View::ROOT, "sidebar-new-project-problem", problem);
+        }
+    }
+    view.into_nodes()
+}
+
+/// The Projects page: shows the selected project full-page, or a calm
+/// empty state when the workspace has no projects yet.
 fn page() -> Vec<Node> {
-    let mut view = View::panel("root", Some("Projects"));
-    let projects = match projects() {
-        Ok(projects) => projects,
+    let list = match projects() {
+        Ok(list) => list,
         Err(error) => {
+            let mut view = View::panel("root", Some("Projects"));
             view.text(
                 View::ROOT,
                 "problem",
@@ -169,59 +244,28 @@ fn page() -> Vec<Node> {
             return view.into_nodes();
         }
     };
-    let state = state();
-    let heading = view.page_heading(View::ROOT, "title", "Projects", None, Some(Icon::Folder));
-    view.button(heading, "new-project", "New project");
-    if state.naming {
-        view.name_field(View::ROOT, "new-project-name", "New project name", "");
-        if let Some(problem) = &state.naming_problem {
-            view.text(View::ROOT, "new-project-problem", problem);
-        }
-    }
-    let counts = match tasks::list(None) {
-        Ok(tasks) => {
-            let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-            for task in tasks {
-                if let Some(project) = task.project {
-                    *counts.entry(project).or_default() += 1;
-                }
+    let Some(selected) = active_project(&list) else {
+        let mut view = View::panel("root", Some("Projects"));
+        let heading = view.page_heading(View::ROOT, "title", "Projects", None, Some(Icon::Folder));
+        view.button(heading, "new-project", "New project");
+        let state = state();
+        if state.naming {
+            view.name_field(View::ROOT, "new-project-name", "New project name", "");
+            if let Some(problem) = &state.naming_problem {
+                view.text(View::ROOT, "new-project-problem", problem);
             }
-            Some(counts)
         }
-        Err(Refused::Off) => {
-            view.text(
-                View::ROOT,
-                "tasks-off",
-                "Tasks is off, so the task counts don't show.",
-            );
-            None
-        }
-        Err(Refused::Changed | Refused::Other(_)) => None,
-    };
-    if projects.is_empty() {
-        view.empty_state(View::ROOT, "empty", "No projects", None, Some(Icon::Folder));
+        view.empty_state(
+            View::ROOT,
+            "empty",
+            "No projects",
+            Some("Create a project to organize tasks, notes, and files."),
+            Some(Icon::Folder),
+        );
         return view.into_nodes();
-    }
-    let list = view.list(View::ROOT, "projects", "Projects");
-    for project in &projects {
-        let status = status_label(&project.status);
-        let detail = match &counts {
-            Some(counts) => format!(
-                "{status} · {}",
-                task_count(counts.get(&project.id).copied().unwrap_or(0))
-            ),
-            None => status,
-        };
-        view.item(list, &project.id, &project.title, Some(&detail));
-    }
-    if let Some(selected) = state
-        .selected
-        .as_ref()
-        .filter(|selected| projects.iter().any(|project| project.id == **selected))
-    {
-        view.select(list, selected);
-    }
-    view.into_nodes()
+    };
+    let tab = state().tab;
+    panel::render_workspace(&selected, tab)
 }
 
 /// Open the name field for a new project.
@@ -238,32 +282,51 @@ fn stop_naming() {
 }
 
 fn handle(event: Event) {
-    match event {
-        Event::Pressed(node) if node == "new-project" => start_naming(),
+    match &event {
+        Event::Pressed(node) if matches!(node.as_str(), "new-project" | "sidebar-new-project") => {
+            start_naming();
+            return;
+        }
         // A name reaches the field's plugin once; another for a field
         // that closed names nothing.
         Event::Named(naming)
-            if naming.node == "new-project-name"
-                && !naming.name.trim().is_empty()
-                && state().naming =>
+            if matches!(
+                naming.node.as_str(),
+                "new-project-name" | "sidebar-new-project-name"
+            ) =>
         {
-            create(naming.name.trim());
+            if !naming.name.trim().is_empty() && state().naming {
+                create(naming.name.trim());
+            } else {
+                stop_naming();
+            }
+            return;
         }
-        Event::Named(naming) if naming.node == "new-project-name" => stop_naming(),
-        Event::Cancelled(node) if node == "new-project-name" => stop_naming(),
-        Event::Selected(target) if target.node == "projects" => {
-            state().selected = Some(target.item);
+        Event::Cancelled(node)
+            if matches!(
+                node.as_str(),
+                "new-project-name" | "sidebar-new-project-name"
+            ) =>
+        {
+            stop_naming();
+            return;
         }
-        Event::Activated(target) if target.node == "projects" => {
+        Event::Selected(target) | Event::Activated(target) if target.node == "sidebar-projects" => {
             state().selected = Some(target.item.clone());
-            let _ = navigation::open_object(&target.item, Placement::Preview);
+            return;
         }
         _ => {}
+    }
+
+    let selected = state().selected.clone();
+    if let Some(project) = selected {
+        panel::handle(&project, event);
     }
 }
 
 /// Create a project named `name` in a folder of its own, planned, and
-/// open it. A failed create keeps the field open and says why.
+/// select it in the Projects workspace. A failed create keeps the field
+/// open and says why.
 fn create(name: &str) {
     let mut properties = Map::new();
     properties.insert("status".to_owned(), json!(PLANNED));
@@ -277,13 +340,11 @@ fn create(name: &str) {
             return;
         }
     };
-    {
-        let mut state = state();
-        state.naming = false;
-        state.naming_problem = None;
-        state.selected = Some(created.id.clone());
-    }
-    let _ = navigation::open_object(&created.id, Placement::NewTab);
+    let mut state = state();
+    state.naming = false;
+    state.naming_problem = None;
+    state.selected = Some(created.id);
+    state.tab = ProjectTab::Board;
 }
 
 /// Why a call failed, in words.

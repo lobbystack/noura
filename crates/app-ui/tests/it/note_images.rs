@@ -335,9 +335,7 @@ fn an_image_two_tabs_draw_stays_drawn_until_neither_draws_it() {
             .is_ok()
     };
     assert!(held(&harness));
-    harness
-        .get_by_role_and_label(Role::Button, "Close Plan")
-        .click();
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
     harness.run_steps(2);
     assert!(!held(&harness), "egui still holds the image");
 }

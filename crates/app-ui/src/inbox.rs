@@ -12,11 +12,13 @@ use egui::{
 
 use crate::{
     icons, plugin_view,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
+    theme::{
+        BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, radius, text as themed_text,
+    },
 };
 
 /// The size of the greeting at the top.
-const GREETING_SIZE: f32 = 16.0;
+const GREETING_SIZE: f32 = LARGE_TITLE_SIZE;
 /// The widest the Inbox's column grows, padding included.
 const COLUMN_WIDTH: f32 = 672.0 - 48.0;
 /// The space between the Inbox's parts.
@@ -75,7 +77,7 @@ fn heading(ui: &mut Ui, text: &str, level: usize, size: f32) {
     } else {
         Weight::Medium
     };
-    let response = ui.label(RichText::new(text).font(font(ui.ctx(), size, weight)));
+    let response = ui.label(themed_text(ui.ctx(), text, size, weight));
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(Role::Heading);
         node.set_level(level);

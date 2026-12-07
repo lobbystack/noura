@@ -16,7 +16,6 @@ use crate::{
     AppError, Grant, NoticeKind, OpenAs, PluginInstall, PluginRow, PluginTool, PluginView,
     SettingsGroup, TabId,
     plugins::{Opening, SETTINGS_PREFIX, is_plugin_page},
-    settings::settings_section,
 };
 
 /// Where a plugin's view shows, for what you type in its name fields.
@@ -748,35 +747,21 @@ impl App {
         }
     }
 
-    /// Make Settings' plugin pages `pages`, as (section ID, title), in the
-    /// Workspace group after the kernel's sections. Settings open on a
-    /// page that went shows Plugins.
+    /// Keep Settings' search entries for plugin settings pages in sync with
+    /// `pages`, as (section ID, title). Plugin settings live inside each
+    /// plugin's details page in Plugins rather than the main Settings sidebar.
     fn show_plugin_settings(&mut self, pages: &[(String, String)]) {
-        let before = self.settings_sections.len();
-        self.settings_sections.retain(|section| {
-            !section.id.starts_with(SETTINGS_PREFIX)
-                || pages.iter().any(|(id, _)| *id == section.id)
-        });
-        let mut changed = before != self.settings_sections.len();
-        for (id, title) in pages {
-            let shown = self
-                .settings_sections
-                .iter()
-                .find(|section| section.id == *id)
-                .map(|section| section.title.as_str());
-            if shown != Some(title.as_str()) {
-                self.register_settings_section(id, title, SettingsGroup::Workspace);
-                changed = true;
-            }
-        }
-        let showing_gone = self.settings.as_ref().is_some_and(|settings| {
-            settings.section.starts_with(SETTINGS_PREFIX)
-                && !pages.iter().any(|(id, _)| *id == settings.section)
-        });
-        if showing_gone {
-            self.select_settings_section(settings_section::PLUGINS);
-        }
-        if changed {
+        let next: Vec<crate::SettingsSection> = pages
+            .iter()
+            .map(|(id, title)| crate::SettingsSection {
+                id: id.clone(),
+                title: title.clone(),
+                group: SettingsGroup::Workspace,
+                keywords: String::new(),
+            })
+            .collect();
+        if self.plugin_settings_sections != next {
+            self.plugin_settings_sections = next;
             self.listeners.emit(Change::Settings);
         }
     }

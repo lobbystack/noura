@@ -48,9 +48,10 @@ fn close_tab_closes_the_active_tab() {
     run(&mut app, command_id::CLOSE_TAB);
     assert_eq!(active(&app).as_deref(), Some("A"));
     run(&mut app, command_id::CLOSE_TAB);
-    assert!(app.tabs().is_empty());
+    assert_eq!(active(&app).as_deref(), Some("Files"));
+    assert_eq!(app.tabs().len(), 1);
     assert!(!app.is_closed());
-    // With no tab open, it closes the window, as in Safari and Chrome.
+    // When only the default Files tab remains, Cmd+W closes the window.
     run(&mut app, command_id::CLOSE_TAB);
     assert!(app.is_closed());
 }
@@ -73,7 +74,8 @@ fn where_the_app_stays_open_the_last_window_hides_and_a_menu_item_shows_it_again
 
     assert!(app.press_key(&cmd_w, None, at(1)));
     assert!(app.press_key(&cmd_w, None, at(2)));
-    assert!(app.tabs().is_empty());
+    assert_eq!(active(&app).as_deref(), Some("Files"));
+    assert_eq!(app.tabs().len(), 1);
     assert!(app.press_key(&cmd_w, None, at(3)));
     assert!(app.is_hidden());
     assert!(!app.is_closed(), "the workspace stays open");
@@ -81,11 +83,12 @@ fn where_the_app_stays_open_the_last_window_hides_and_a_menu_item_shows_it_again
     assert!(!app.run_command(command_id::CLOSE_TAB, CommandSource::Menu, at(4)));
     assert!(app.is_hidden());
 
-    // New Window shows it, with no tabs, and opens no other window.
+    // New Window shows it on the default Files tab and opens no other window.
     assert!(app.run_command(command_id::NEW_WINDOW, CommandSource::Menu, at(5)));
     assert!(!app.is_hidden());
     assert!(app.take_opened_windows().is_empty());
-    assert!(app.tabs().is_empty());
+    assert_eq!(active(&app).as_deref(), Some("Files"));
+    assert_eq!(app.tabs().len(), 1);
     // Its tabs wait for Reopen Closed Tab.
     run(&mut app, command_id::REOPEN_CLOSED_TAB);
     run(&mut app, command_id::REOPEN_CLOSED_TAB);
@@ -322,7 +325,15 @@ fn new_window_opens_another_window_on_the_open_workspace() {
         windows[0].workspace().map(|workspace| workspace.id()),
         app.workspace().map(|workspace| workspace.id())
     );
-    assert!(windows[0].tabs().is_empty(), "a new window has no tabs");
+    assert_eq!(
+        windows[0]
+            .tabs()
+            .iter()
+            .map(|tab| tab.title())
+            .collect::<Vec<_>>(),
+        ["Files"],
+        "a new window starts on the default Files tab"
+    );
     assert_eq!(app.tabs().len(), 1);
     assert!(app.take_opened_windows().is_empty());
     // The new window runs the same commands, New Window among them.

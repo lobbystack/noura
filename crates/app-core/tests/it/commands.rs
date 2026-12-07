@@ -243,7 +243,7 @@ fn ctrl_cmd_1_shows_the_inbox_2_files_and_3_to_9_the_other_pages_in_rail_order()
     let plugins = [
         "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight",
     ];
-    // The Inbox is the kernel's page, so it has ⌃⌘1 without registering.
+    // Files (the Inbox overview) is the kernel's page, so it has ⌃⌘1 without registering.
     for title in plugins {
         app.register_page(&title.to_lowercase(), title);
     }
@@ -255,25 +255,25 @@ fn ctrl_cmd_1_shows_the_inbox_2_files_and_3_to_9_the_other_pages_in_rail_order()
         )
     };
     let go_to = |page: &str| Some(format!("{}{page}", command_id::GO_TO_PAGE));
-    assert_eq!(shown_by(&app, 1), go_to(INBOX_PAGE));
-    assert_eq!(shown_by(&app, 2), go_to(FILES_PAGE));
-    assert_eq!(shown_by(&app, 3), go_to("one"));
-    assert_eq!(shown_by(&app, 9), go_to("seven"));
+    assert_eq!(shown_by(&app, 1), go_to(FILES_PAGE));
+    assert_eq!(shown_by(&app, 2), go_to("one"));
+    assert_eq!(shown_by(&app, 9), go_to("eight"));
     // ⌥⌘ and a digit makes a heading in a note, and ⌥⌘8 is macOS's zoom.
     let option = KeyPress::new(Key::Num1).with_cmd().with_alt();
     assert_eq!(command_for(&app, option), None);
-    // The eighth plugin page has no key left, but the palette lists it.
-    let eight = app
+    // A ninth plugin page has no key left, but the palette lists it.
+    app.register_page("nine", "Nine");
+    let nine = app
         .commands()
         .into_iter()
-        .find(|command| command.label == "Go to Eight")
+        .find(|command| command.label == "Go to Nine")
         .unwrap();
-    assert!(eight.shortcuts.is_empty());
+    assert!(nine.shortcuts.is_empty());
 
-    // The keys follow the rail's order, except the Inbox's and Files'.
+    // The keys follow the rail's order, except Files'.
     app.move_page("seven", 0);
-    assert_eq!(shown_by(&app, 3), go_to("seven"));
-    assert_eq!(shown_by(&app, 4), go_to("one"));
+    assert_eq!(shown_by(&app, 2), go_to("seven"));
+    assert_eq!(shown_by(&app, 3), go_to("one"));
     assert_eq!(shown_by(&app, 1), go_to(INBOX_PAGE));
 
     let two = go_to("two").unwrap();
@@ -285,8 +285,7 @@ fn ctrl_cmd_1_shows_the_inbox_2_files_and_3_to_9_the_other_pages_in_rail_order()
         let fixture = Fixture::new(&[]);
         let app = fixture.app_with(FakeSystem::on(platform));
         let alt = |key| KeyPress::new(key).with_alt();
-        assert_eq!(command_for(&app, alt(Key::Num1)), go_to(INBOX_PAGE));
-        assert_eq!(command_for(&app, alt(Key::Num2)), go_to(FILES_PAGE));
+        assert_eq!(command_for(&app, alt(Key::Num1)), go_to(FILES_PAGE));
     }
 }
 

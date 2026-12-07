@@ -4,7 +4,7 @@
 //! do nothing, and a link to a missing note says so and writes nothing.
 
 use crate::support;
-use app_core::{App, OpenAs, TreeKey};
+use app_core::{App, OpenAs};
 use support::{Call, FakeSystem, Fixture, notice, open_from_tree};
 
 const FILES: &[(&str, &[u8])] = &[
@@ -133,8 +133,7 @@ fn a_link_to_any_workspace_file_opens_it_the_way_the_tree_does() {
     ] {
         for how in [OpenAs::Preview, OpenAs::Kept] {
             // A click on the file's row, from the note's preview tab. A
-            // click only selects a file that opens in no tab, and Enter
-            // then opens it.
+            // file that opens in no tab goes directly to its default app.
             let tree = Fixture::new(FILES);
             let tree_system = FakeSystem::new();
             let mut by_tree = tree.app_with(tree_system.clone());
@@ -142,9 +141,6 @@ fn a_link_to_any_workspace_file_opens_it_the_way_the_tree_does() {
             support::select(&mut by_tree, path);
             let row = by_tree.tree().unwrap().focused().unwrap();
             by_tree.click_tree_row(row, how);
-            if path == "Data/archive.zip" {
-                by_tree.press_tree_key(TreeKey::Enter);
-            }
 
             // The link, from the same tab.
             let linked = Fixture::new(FILES);

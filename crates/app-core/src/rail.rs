@@ -1,18 +1,17 @@
-//! The rail: the pages a window can show, such as Files and the Inbox.
+//! The rail: the pages a window can show, starting with Files (whose
+//! overview is the Inbox) followed by enabled plugin pages.
 
-/// The rail page that shows the file tree's documents. It has no tab of
-/// its own: it shows the active document tab.
+/// The rail page for workspace files, whose overview tab shows the Inbox.
 pub const FILES_PAGE: &str = "files";
 
-/// The Inbox's page ID. The rail puts it first until you move it.
-pub const INBOX_PAGE: &str = "inbox";
+/// Legacy alias for the Inbox, which now lives as the Files page overview.
+pub const INBOX_PAGE: &str = FILES_PAGE;
 
 /// The legacy rail's order of Noura's own pages, before you move any:
-/// the Inbox, AI, Files, Tasks, Calendar and Projects.
-const FIRST_PARTY_ORDER: [&str; 6] = [
-    INBOX_PAGE,
-    "plugin:ai:ai",
+/// Files, AI, Tasks, Calendar and Projects.
+const FIRST_PARTY_ORDER: [&str; 5] = [
     FILES_PAGE,
+    "plugin:ai:ai",
     "plugin:tasks:tasks",
     "plugin:calendar:calendar",
     "plugin:projects:projects",
@@ -37,20 +36,14 @@ pub(crate) struct Rail {
 }
 
 impl Default for Rail {
-    /// The kernel's pages, which every window has whatever plugins are on:
-    /// the Inbox and Files.
+    /// The kernel's page, which every window has whatever plugins are on:
+    /// Files (whose overview tab shows the Inbox).
     fn default() -> Self {
         Self {
-            pages: vec![
-                Page {
-                    id: INBOX_PAGE.to_owned(),
-                    title: "Inbox".to_owned(),
-                },
-                Page {
-                    id: FILES_PAGE.to_owned(),
-                    title: "Files".to_owned(),
-                },
-            ],
+            pages: vec![Page {
+                id: FILES_PAGE.to_owned(),
+                title: "Files".to_owned(),
+            }],
             saved: Vec::new(),
         }
     }
@@ -73,13 +66,13 @@ impl Rail {
         self.saved = saved;
     }
 
-    /// Every page ID in rail order, registered or not: the Inbox first
+    /// Every page ID in rail order, registered or not: Files first
     /// until you move it, then the saved order, then pages that arrived
     /// since, in the order they arrived.
     fn full_order(&self) -> Vec<&str> {
         let mut order: Vec<&str> = Vec::new();
-        if !self.saved.iter().any(|id| id == INBOX_PAGE) && self.page(INBOX_PAGE).is_some() {
-            order.push(INBOX_PAGE);
+        if !self.saved.iter().any(|id| id == FILES_PAGE) && self.page(FILES_PAGE).is_some() {
+            order.push(FILES_PAGE);
         }
         // First-party pages that arrive take the legacy rail's places, so
         // the order doesn't hang on which plugin started first.
@@ -183,9 +176,7 @@ mod tests {
             .collect();
         assert_eq!(
             titles,
-            [
-                "Inbox", "AI", "Files", "Tasks", "Calendar", "Projects", "Hello"
-            ]
+            ["Files", "AI", "Tasks", "Calendar", "Projects", "Hello"]
         );
     }
 }

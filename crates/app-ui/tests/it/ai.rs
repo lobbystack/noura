@@ -1198,7 +1198,7 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     );
 
     // Search settings finds the AI settings, and choosing them opens the
-    // same page.
+    // same page in Plugins.
     harness.state_mut().app_mut().show_plugin_details(None);
     harness.state_mut().app_mut().set_settings_query("api keys");
     run(&mut harness);
@@ -1207,14 +1207,13 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
         .get_by_role_and_label(Role::Button, "AI")
         .click_accesskit();
     run(&mut harness);
-    assert_eq!(
+    let settings = harness.state().app().settings().unwrap();
+    assert_eq!(settings.section, app_core::settings_section::PLUGINS);
+    assert_eq!(settings.plugin_details.as_deref(), Some("transcription"));
+    harness.get_by_role_and_label(Role::Group, "OpenAI");
+    assert!(
         harness
-            .state()
-            .app()
-            .settings()
-            .unwrap()
-            .plugin_details
-            .as_deref(),
-        Some("transcription")
+            .query_by_role_and_label(Role::Group, "Brave Search key")
+            .is_none()
     );
 }

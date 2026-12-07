@@ -145,15 +145,14 @@ pub const TITLE_SIZE: f32 = 16.0;
 /// with it, while staying larger than its 12 px section labels.
 pub const SIDEBAR_SIZE: f32 = 13.0;
 
-/// The title a screen opens with, such as a Settings section's or the
-/// folder chooser's: a step above every other title, so each screen has
-/// one clear place to start reading.
-pub const LARGE_TITLE_SIZE: f32 = 20.0;
+/// The title a screen opens with — page headers (Tasks, Calendar, Projects,
+/// Files, Inbox), Settings sections, and the folder chooser — so every screen
+/// shares one consistent title scale.
+pub const LARGE_TITLE_SIZE: f32 = 22.0;
 
-/// The title of a page that shows a period, such as a calendar's month:
-/// the period is what the page is about, so it reads first, as a
-/// calendar's month does.
-pub const PERIOD_TITLE_SIZE: f32 = 24.0;
+/// Period page headings (such as Calendar's month) share [`LARGE_TITLE_SIZE`]
+/// so every page header matches.
+pub const PERIOD_TITLE_SIZE: f32 = LARGE_TITLE_SIZE;
 
 /// The height of a menu's row. Rows sit edge to edge, so the menu's
 /// rhythm is its rows' and nothing between them.

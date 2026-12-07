@@ -723,49 +723,6 @@ pub(crate) fn empty_state_with(
     });
 }
 
-/// The legacy alert: a bordered box with an icon, a title and a
-/// description, in the destructive color when `destructive`.
-pub(crate) fn alert(ui: &mut Ui, icon: Icon, title: &str, text: &str, destructive: bool) {
-    let palette = Palette::of(ui.ctx());
-    let (color, body) = if destructive {
-        (palette.destructive, palette.destructive.gamma_multiply(0.9))
-    } else {
-        (palette.foreground, palette.muted_foreground)
-    };
-    let role = if destructive { Role::Alert } else { Role::Note };
-    let builder = UiBuilder::new()
-        .accessibility_role(role)
-        .accessibility_label(title);
-    ui.scope_builder(builder, |ui| {
-        Frame::new()
-            .fill(palette.popover)
-            .stroke(Stroke::new(1.0, palette.border))
-            .corner_radius(pill())
-            .inner_margin(Margin::symmetric(16, 12))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    let (rect, _) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
-                    let square = egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
-                    icons::paint(ui.painter(), icon, square, color, false);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(
-                            RichText::new(title)
-                                .font(font(ui.ctx(), BODY_SIZE, Weight::Medium))
-                                .color(color),
-                        );
-                        ui.add(
-                            egui::Label::new(RichText::new(text).size(BODY_SIZE).color(body))
-                                .wrap(),
-                        );
-                    });
-                });
-            });
-    });
-}
-
 /// A bordered row that opens `url`: its title and an arrow pointing out.
 /// It reads as a link named `title`.
 pub(crate) fn link_item(ui: &mut Ui, title: &str, url: &str) -> Response {
@@ -811,19 +768,39 @@ pub(crate) fn link_item(ui: &mut Ui, title: &str, url: &str) -> Response {
     response.on_hover_text(url)
 }
 
-/// A titled group of controls in a Settings section, as the legacy field
-/// drew one: its 14 px medium label, its controls 12 px below, then 24 px
-/// to the next group.
+/// A calm rounded Settings card: subtle surface fill with a hairline border
+/// and 16 px inner padding.
+pub(crate) fn settings_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let palette = Palette::of(ui.ctx());
+    let fill = if ui.visuals().dark_mode {
+        palette.muted.gamma_multiply(0.35)
+    } else {
+        palette.sidebar
+    };
+    Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(1.0, palette.border))
+        .corner_radius(radius(1.2))
+        .inner_margin(Margin::same(16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 12.0;
+            add(ui);
+        });
+}
+
+/// A titled group of controls in a Settings section: its 14 px medium label
+/// above a rounded card, then 20 px to the next group.
 pub(crate) fn settings_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(title);
     ui.scope_builder(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = 12.0;
+        ui.spacing_mut().item_spacing.y = 8.0;
         field_label(ui, title);
-        add(ui);
+        settings_card(ui, add);
     });
-    ui.add_space(24.0);
+    ui.add_space(20.0);
 }
 
 /// The legacy menu's frame: a rounded popover with a hairline ring and a

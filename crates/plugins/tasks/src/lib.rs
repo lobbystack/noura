@@ -895,15 +895,38 @@ fn set_done(id: &str, revision: &str, done: bool) -> Option<String> {
     }
 }
 
-/// A task's properties panel. A task opened in the note editor shows no
-/// panel beside its text, as in the legacy app: its fields are in the
-/// Tasks page's details.
-fn panel(_id: &str) -> Vec<Node> {
-    View::panel("task", Some("Task")).into_nodes()
+/// A task opened from Files opens as a normal note with an Open task
+/// button that jumps straight to it in Tasks.
+fn panel(id: &str) -> Vec<Node> {
+    let mut view = View::panel("task", Some("Task"));
+    if objects::get(id).is_ok() {
+        view.button(View::ROOT, "open-task", "Open task");
+    }
+    view.into_nodes()
 }
 
-/// A task's properties panel takes no events.
-fn panel_event(_id: &str, _event: Event) {}
+/// Clicking Open task selects that task in Tasks and opens the Tasks page.
+fn panel_event(id: &str, event: Event) {
+    if matches!(event, Event::Pressed(ref node) if node == "open-task") {
+        let completed = objects::get(id).ok().is_some_and(|object| {
+            let mut resolver = links::Resolver::default();
+            matches!(
+                Task::read(&object, &mut resolver).status.as_str(),
+                "done" | "cancelled"
+            )
+        });
+        let mut state = state();
+        state.choice = if completed {
+            Choice::Completed
+        } else {
+            Choice::All
+        };
+        state.filters = Filters::NONE;
+        state.selected = Some(id.to_owned());
+        drop(state);
+        let _ = navigation::open_page(PAGE);
+    }
+}
 
 /// Why a call failed, in words.
 fn reason(error: &Error) -> String {

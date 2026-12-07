@@ -1230,16 +1230,9 @@ mod tests {
     fn on_windows_and_linux_cmd_w_with_no_tab_left_closes_the_window_and_quits() {
         let app_data = workspace();
         let mut harness = harness_keeping_running(app_data.path(), false);
-        assert!(
-            harness
-                .state()
-                .first
-                .as_ref()
-                .unwrap()
-                .app()
-                .tabs()
-                .is_empty()
-        );
+        let tabs = harness.state().first.as_ref().unwrap().app().tabs();
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs[0].page_id(), Some(app_core::FILES_PAGE));
 
         let commands = press(&mut harness, Modifiers::NONE, Key::W);
 

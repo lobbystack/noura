@@ -115,8 +115,8 @@ fn drawing_lines() -> Vec<CapabilityLine> {
 /// plugin's.
 fn first_plugin_page(app: &App) -> Option<String> {
     let titles: Vec<String> = app.rail().iter().map(|page| page.title.clone()).collect();
-    assert_eq!(titles[..2], ["Inbox", "Files"]);
-    titles.get(2).cloned()
+    assert_eq!(titles[..1], ["Files"]);
+    titles.get(1).cloned()
 }
 
 /// The workspace's files with their bytes, `.noura` included, apart from

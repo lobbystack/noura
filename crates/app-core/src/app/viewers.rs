@@ -263,6 +263,7 @@ impl App {
             .tabs
             .list()
             .iter()
+            .chain(self.side_tabs.list().iter())
             .filter_map(|tab| Some((tab.id(), tab.file()?.relative_path.clone())))
             .collect();
         let listeners = self.listeners.clone();

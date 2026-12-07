@@ -53,8 +53,7 @@ impl App {
     /// Open the file at `relative_path` from the Files page, as a click in
     /// the tree opens it. The Files tab stays: when it was the preview,
     /// it is kept, so the file's preview opens beside it rather than in
-    /// its place. A file that opens in no tab only becomes the tree's
-    /// current row, as in the tree.
+    /// its place. A file that opens in no tab goes to its default app.
     pub fn open_from_files(&mut self, relative_path: &str, how: OpenAs) {
         if !opens_in_tab(relative_path) {
             self.change_tree(|tree| {
@@ -62,6 +61,7 @@ impl App {
                 Some(())
             });
             self.listeners.emit(Change::Tree);
+            self.open_file(relative_path, how);
             return;
         }
         let files_preview = self

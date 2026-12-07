@@ -153,15 +153,20 @@ fn app_pages_open_as_tabs_and_open_in_new_tab_keeps_one() {
     assert_eq!(tabs(&harness), ["Tasks (preview)", "Calendar"]);
     assert_eq!(selected(&harness).as_deref(), Some("Calendar"));
 
-    open_page(&mut harness, "Inbox");
-    assert_eq!(tabs(&harness), ["Inbox (preview)", "Calendar"]);
+    open_page(&mut harness, "Files");
+    assert_eq!(tabs(&harness), ["Files (preview)", "Calendar"]);
 
-    // Closing the last page tab doesn't open it again.
-    close(&mut harness, "Inbox");
+    // Closing Calendar leaves Files as the lone tab (no close button), and
+    // Calendar does not reopen on its own.
     close(&mut harness, "Calendar");
-    assert!(tabs(&harness).is_empty());
+    assert_eq!(tabs(&harness), ["Files (preview)"]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Close Files")
+            .is_none()
+    );
     run(&mut harness);
-    assert!(tabs(&harness).is_empty());
+    assert_eq!(tabs(&harness), ["Files (preview)"]);
 }
 
 /// A reload of a page in the legacy app is a quit and a relaunch here.
@@ -287,7 +292,7 @@ fn the_rail_lists_noura_s_pages_in_one_order() {
             .get_by_role_and_label(Role::Navigation, "Pages")
             .query_all_by_role(Role::Link),
     );
-    assert_eq!(pages, ["Inbox", "Files", "Tasks", "Calendar", "Projects"]);
+    assert_eq!(pages, ["Files", "Tasks", "Calendar", "Projects"]);
 }
 
 /// The Inbox's sections share one column: what one section draws at its
@@ -298,7 +303,7 @@ fn the_inbox_sections_end_on_one_edge() {
         return;
     };
     let mut harness = launch(folders.app_data.path());
-    open_page(&mut harness, "Inbox");
+    open_page(&mut harness, "Files");
     wait_until(&mut harness, "both sections draw", |harness| {
         harness
             .query_by_role_and_label(Role::Button, "All tasks")

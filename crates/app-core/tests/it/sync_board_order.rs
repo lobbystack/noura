@@ -15,11 +15,10 @@ use app_core::folder_sync::{
 };
 use app_core::sync::registry::Registry;
 use app_core::sync::workspace::WorkspaceSync;
-use app_core::{App, NoSystem, PluginEvent, PluginMove, Screen, TabId};
+use app_core::{App, NoSystem, PluginEvent, PluginMove, Screen};
 use support::{
-    open_from_tree,
     plugins::PluginFolder,
-    projects::{self, board, project_file, send_panel, with_projects},
+    projects::{self, board, project_file, send, with_projects},
     tasks::{A, B, C, H, task_file, with_tasks},
 };
 use sync_support::{Server, approve, first_desktop};
@@ -97,26 +96,29 @@ fn window(files: &[(&str, &[u8])]) -> Option<Window> {
 }
 
 /// The board's first column, top to bottom.
-fn to_do(app: &App, tab: TabId) -> Vec<String> {
-    board(app, tab)
+fn to_do(app: &App) -> Vec<String> {
+    board(app)
         .into_iter()
         .find(|(id, _, _)| id == "column:todo")
         .map(|(_, _, cards)| cards)
         .unwrap_or_default()
 }
 
-fn wait_for_board(app: &mut App, tab: TabId, expected: &[&str]) {
+fn wait_for_board(app: &mut App, expected: &[&str]) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         app.poll();
-        let drawn = app.plugin_panel(tab).and_then(Result::ok).is_some();
-        if drawn && to_do(app, tab) == expected {
+        let drawn = app
+            .plugin_view(projects::PAGE)
+            .and_then(Result::ok)
+            .is_some();
+        if drawn && to_do(app) == expected {
             return;
         }
         assert!(
             Instant::now() < deadline,
             "the board shows {:?}, not {expected:?}; notice {:?}",
-            drawn.then(|| to_do(app, tab)),
+            drawn.then(|| to_do(app)),
             support::notice(app)
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -217,41 +219,39 @@ fn board_order_carries_between_two_desktops_through_the_task_files() {
         }
     };
 
-    let tab_one = open_from_tree(&mut one.app, PROJECT);
-    projects::panel_with(&mut one.app, tab_one, "board");
-    let tab_two = open_from_tree(&mut two.app, PROJECT);
-    projects::panel_with(&mut two.app, tab_two, "board");
-    wait_for_board(&mut one.app, tab_one, &["Weed", "Water", "Mulch"]);
-    wait_for_board(&mut two.app, tab_two, &["Weed", "Water", "Mulch"]);
+    projects::page_with(&mut one.app, "board");
+    projects::page_with(&mut two.app, "board");
+    wait_for_board(&mut one.app, &["Weed", "Water", "Mulch"]);
+    wait_for_board(&mut two.app, &["Weed", "Water", "Mulch"]);
 
     // The first desktop moves Mulch to the top, and the second board
     // follows.
-    send_panel(&mut one.app, tab_one, moved(C, 0));
-    wait_for_board(&mut one.app, tab_one, &["Mulch", "Weed", "Water"]);
+    send(&mut one.app, moved(C, 0));
+    wait_for_board(&mut one.app, &["Mulch", "Weed", "Water"]);
     rounds(&mut one, &mut two);
-    wait_for_board(&mut two.app, tab_two, &["Mulch", "Weed", "Water"]);
+    wait_for_board(&mut two.app, &["Mulch", "Weed", "Water"]);
     assert_eq!(files_under(&one.root), files_under(&two.root));
 
     // Now the second desktop moves a card, and the first follows.
-    send_panel(&mut two.app, tab_two, moved(B, 1));
-    wait_for_board(&mut two.app, tab_two, &["Mulch", "Water", "Weed"]);
+    send(&mut two.app, moved(B, 1));
+    wait_for_board(&mut two.app, &["Mulch", "Water", "Weed"]);
     rounds(&mut one, &mut two);
-    wait_for_board(&mut one.app, tab_one, &["Mulch", "Water", "Weed"]);
+    wait_for_board(&mut one.app, &["Mulch", "Water", "Weed"]);
     assert_eq!(files_under(&one.root), files_under(&two.root));
 
     // Each desktop moves its own card before either syncs. The order keys
     // sit in separate files, so both moves land.
-    send_panel(&mut one.app, tab_one, moved(A, 0));
-    wait_for_board(&mut one.app, tab_one, &["Weed", "Mulch", "Water"]);
-    send_panel(&mut two.app, tab_two, moved(C, 2));
-    wait_for_board(&mut two.app, tab_two, &["Water", "Weed", "Mulch"]);
+    send(&mut one.app, moved(A, 0));
+    wait_for_board(&mut one.app, &["Weed", "Mulch", "Water"]);
+    send(&mut two.app, moved(C, 2));
+    wait_for_board(&mut two.app, &["Water", "Weed", "Mulch"]);
     rounds(&mut one, &mut two);
 
     assert_eq!(files_under(&one.root), files_under(&two.root));
     // Weed sorts first from the first desktop's move, and Mulch last from
     // the second's.
-    wait_for_board(&mut one.app, tab_one, &["Weed", "Water", "Mulch"]);
-    wait_for_board(&mut two.app, tab_two, &["Weed", "Water", "Mulch"]);
+    wait_for_board(&mut one.app, &["Weed", "Water", "Mulch"]);
+    wait_for_board(&mut two.app, &["Weed", "Water", "Mulch"]);
 
     drop((one, two));
     drop((sync_one, sync_two));

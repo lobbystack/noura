@@ -139,18 +139,15 @@ fn the_rail_s_settings_button_opens_settings_with_its_sections_by_group() {
                     "General".to_owned(),
                     "Editor".to_owned(),
                     "Keyboard shortcuts".to_owned(),
-                    "Speech".to_owned(),
                     "Account".to_owned()
                 ]
             ),
             (
                 "Workspace".to_owned(),
                 vec![
-                    "Location".to_owned(),
+                    "Workspace".to_owned(),
                     "Plugins".to_owned(),
-                    "Sync and devices".to_owned(),
-                    "People".to_owned(),
-                    "Ignored files".to_owned()
+                    "Sync".to_owned(),
                 ]
             ),
             ("App".to_owned(), vec!["About Noura".to_owned()]),
@@ -213,9 +210,10 @@ fn every_section_and_control_carries_a_label() {
         "General",
         "Editor",
         "Keyboard shortcuts",
-        "Location",
+        "Account",
+        "Workspace",
         "Plugins",
-        "Ignored files",
+        "Sync",
         "About Noura",
     ] {
         choose_section(&mut harness, title);
@@ -461,7 +459,7 @@ fn location_shows_the_folder_and_no_name_field() {
         ..
     } = opened();
     open_settings(&mut harness);
-    choose_section(&mut harness, "Location");
+    choose_section(&mut harness, "Workspace");
     let root = harness.state().app().workspace().unwrap().root().to_owned();
     harness.get_by_label(&root);
     assert!(

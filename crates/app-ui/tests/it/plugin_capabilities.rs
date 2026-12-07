@@ -79,7 +79,8 @@ fn a_plugin_page_in_settings_draws_its_nodes_and_its_button_reaches_the_plugin()
         install_and_enable(app_data, &folder, "probe");
     });
 
-    open_settings_section(&mut harness, "Probe settings");
+    open_settings_section(&mut harness, "Plugins");
+    open_plugin_details(&mut harness, "Probe");
 
     let page = dialog(&harness, "Settings").get_by_role_and_label(Role::Group, "Probe settings");
     assert_eq!(labels(&page), ["Pressed 0 times"]);
@@ -193,7 +194,7 @@ fn the_plugins_page_lists_what_a_plugin_may_use_and_revokes_one_at_a_time() {
     let row = dialog(&harness, "Settings").get_by_role_and_label(Role::Group, "Hello");
     let shown = labels(&row);
     assert!(
-        shown.iter().any(|label| label == "You revoked:"),
+        shown.iter().any(|label| label == "Revoked permissions"),
         "{shown:?}"
     );
     assert!(
@@ -305,7 +306,7 @@ fn the_plugins_page_shows_a_shipped_plugin_and_what_it_may_use() {
     let shown = labels(&row);
     for expected in [
         "Ships with Noura",
-        "You allowed it to:",
+        "Permissions",
         "Read the files and folders in your workspace.",
         "Add pages to the rail and show panels in them.",
     ] {

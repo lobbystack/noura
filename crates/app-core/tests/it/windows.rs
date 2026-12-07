@@ -90,14 +90,14 @@ fn a_new_window_opens_on_the_open_workspace_with_its_own_tabs() {
         second.workspace().unwrap().id(),
         first.workspace().unwrap().id()
     );
-    assert!(second.tabs().is_empty());
+    assert_eq!(titles(&second), ["Files"]);
 
     second.open_file("B.md", OpenAs::Kept);
     first.close_tab(tab_id(&first, "A"));
     first.poll();
     second.poll();
 
-    assert!(first.tabs().is_empty());
+    assert_eq!(titles(&first), ["Files"]);
     assert_eq!(titles(&second), ["B"]);
 }
 
@@ -504,13 +504,13 @@ fn the_windows_share_the_rail_order_and_its_pages() {
     first.open_folder(folder.path().to_owned());
     settle(&mut first);
     let mut second = first.new_window().unwrap();
-    assert_eq!(rail(&second), ["Inbox", "Files", "Alpha"]);
+    assert_eq!(rail(&second), ["Files", "Alpha"]);
 
     second.move_page("test-alpha", 0);
     first.poll();
 
-    assert_eq!(rail(&first), ["Alpha", "Inbox", "Files"]);
-    assert_eq!(rail(&second), ["Alpha", "Inbox", "Files"]);
+    assert_eq!(rail(&first), ["Alpha", "Files"]);
+    assert_eq!(rail(&second), ["Alpha", "Files"]);
 }
 
 /// Appearance, text size and zoom belong to the device, so every window

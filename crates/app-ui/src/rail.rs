@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use app_core::{App, CommandSource, FILES_PAGE, INBOX_PAGE, OpenAs, Platform, command_id};
+use app_core::{App, CommandSource, FILES_PAGE, OpenAs, Platform, command_id};
 use egui::{
     Align, Align2, Color32, DragAndDrop, FontId, Id, Key, Layout, Modifiers, Rect, Sense, Stroke,
     Ui, UiBuilder, WidgetInfo,
@@ -90,7 +90,6 @@ fn page_icon(page_id: &str) -> Option<icons::Icon> {
     let shipped = |page| page_id.ends_with(&format!(":{page}"));
     Some(match page_id {
         FILES_PAGE => icons::FILES,
-        INBOX_PAGE => icons::INBOX,
         _ if shipped("tasks") => icons::TASKS,
         _ if shipped("calendar") => icons::CALENDAR,
         _ if shipped("projects") => icons::PROJECTS,
@@ -137,6 +136,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
     let current = app.current_page().to_owned();
     let palette = Palette::of(ui.ctx());
     let mut open = None;
+    let mut open_side = None;
     let mut moved = None;
     let dragged = DragAndDrop::payload::<Dragged>(ui.ctx());
     let builder = UiBuilder::new()
@@ -191,6 +191,10 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
                 .show(|ui| {
                     if ui.button("Open in new tab").clicked() {
                         open = Some((page_id.clone(), OpenAs::Kept));
+                        ui.close();
+                    }
+                    if ui.button("Open in side panel").clicked() {
+                        open_side = Some(page_id.clone());
                         ui.close();
                     }
                 });
@@ -280,6 +284,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
 
     if let Some((page_id, how)) = open {
         app.open_page(&page_id, how);
+    }
+    if let Some(page_id) = open_side {
+        app.open_page_in_side_panel(&page_id);
     }
     match moved {
         Some((page_id, Move::By(step))) => app.move_page_by(&page_id, step),

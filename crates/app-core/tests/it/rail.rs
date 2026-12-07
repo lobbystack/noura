@@ -59,7 +59,8 @@ fn rail(app: &App) -> Vec<String> {
     app.rail().iter().map(|page| page.title.clone()).collect()
 }
 
-/// The Inbox is a kernel page: it's there whatever plugins add pages.
+/// Files (whose overview is the Inbox) is the kernel page: it's there
+/// whatever plugins add pages.
 #[test]
 fn the_inbox_and_files_are_in_the_rail_before_any_page_registers() {
     let app_data = tempfile::tempdir().unwrap();
@@ -68,14 +69,14 @@ fn the_inbox_and_files_are_in_the_rail_before_any_page_registers() {
     app.open_folder(folder.path().to_owned());
     settle(&mut app);
 
-    assert_eq!(rail(&app), ["Inbox", "Files"]);
+    assert_eq!(rail(&app), ["Files"]);
 }
 
 #[test]
 fn the_rail_shows_files_and_the_pages_registered_with_the_inbox_first() {
     let (_app_data, _folder, app) = opened();
 
-    assert_eq!(rail(&app), ["Inbox", "Files", "Alpha", "Beta"]);
+    assert_eq!(rail(&app), ["Files", "Alpha", "Beta"]);
 }
 
 #[test]
@@ -83,12 +84,12 @@ fn a_moved_page_keeps_its_place_in_the_workspace_after_a_relaunch() {
     let (app_data, _folder, mut app) = opened();
 
     app.move_page("test-beta", 0);
-    assert_eq!(rail(&app), ["Beta", "Inbox", "Files", "Alpha"]);
-    app.move_page(INBOX_PAGE, 3);
-    assert_eq!(rail(&app), ["Beta", "Files", "Alpha", "Inbox"]);
+    assert_eq!(rail(&app), ["Beta", "Files", "Alpha"]);
+    app.move_page(INBOX_PAGE, 2);
+    assert_eq!(rail(&app), ["Beta", "Alpha", "Files"]);
     let app = relaunch(app, app_data.path(), with_pages);
 
-    assert_eq!(rail(&app), ["Beta", "Files", "Alpha", "Inbox"]);
+    assert_eq!(rail(&app), ["Beta", "Alpha", "Files"]);
 }
 
 #[test]
@@ -96,13 +97,13 @@ fn alt_up_and_alt_down_move_a_page_one_place() {
     let (_app_data, _folder, mut app) = opened();
 
     app.move_page_by(FILES_PAGE, -1);
-    assert_eq!(rail(&app), ["Files", "Inbox", "Alpha", "Beta"]);
-    app.move_page_by(FILES_PAGE, -1);
-    assert_eq!(rail(&app), ["Files", "Inbox", "Alpha", "Beta"]);
+    assert_eq!(rail(&app), ["Files", "Alpha", "Beta"]);
+    app.move_page_by("test-alpha", -1);
+    assert_eq!(rail(&app), ["Alpha", "Files", "Beta"]);
     app.move_page_by("test-alpha", 1);
-    assert_eq!(rail(&app), ["Files", "Inbox", "Beta", "Alpha"]);
+    assert_eq!(rail(&app), ["Files", "Alpha", "Beta"]);
     app.move_page_by("test-alpha", 1);
-    assert_eq!(rail(&app), ["Files", "Inbox", "Beta", "Alpha"]);
+    assert_eq!(rail(&app), ["Files", "Beta", "Alpha"]);
 }
 
 #[test]
@@ -113,10 +114,10 @@ fn each_workspace_keeps_its_own_order() {
 
     app.open_folder(second.path().to_owned());
     settle(&mut app);
-    assert_eq!(rail(&app), ["Inbox", "Files", "Alpha", "Beta"]);
+    assert_eq!(rail(&app), ["Files", "Alpha", "Beta"]);
     let app = relaunch(app, app_data.path(), with_pages);
 
-    assert_eq!(rail(&app), ["Inbox", "Files", "Alpha", "Beta"]);
+    assert_eq!(rail(&app), ["Files", "Alpha", "Beta"]);
 }
 
 #[test]
@@ -129,15 +130,14 @@ fn pages_that_appear_later_join_the_end_without_losing_the_saved_order() {
     let mut app = relaunch(app, app_data.path(), |app| {
         app.register_page("test-alpha", "Alpha");
     });
-    assert_eq!(rail(&app), ["Inbox", "Files", "Alpha"]);
+    assert_eq!(rail(&app), ["Files", "Alpha"]);
     app.register_page("test-gamma", "Gamma");
     app.register_page("test-beta", "Beta");
 
-    assert_eq!(rail(&app), ["Beta", "Inbox", "Files", "Alpha", "Gamma"]);
+    assert_eq!(rail(&app), ["Beta", "Files", "Alpha", "Gamma"]);
 }
 
-/// A rail order saved before the Inbox was a kernel page has no place
-/// for it, so the Inbox goes first.
+/// A rail order saved without Files puts Files first.
 #[test]
 fn the_inbox_goes_first_when_the_saved_order_has_no_place_for_it() {
     let (app_data, _folder, mut app) = opened();
@@ -152,7 +152,7 @@ fn the_inbox_goes_first_when_the_saved_order_has_no_place_for_it() {
             continue;
         };
         if let Some(order) = saved.get_mut("railOrder") {
-            *order = serde_json::json!(["test-alpha", "files"]);
+            *order = serde_json::json!(["test-alpha"]);
             std::fs::write(&entry, saved.to_string()).unwrap();
             rewritten += 1;
         }
@@ -161,7 +161,7 @@ fn the_inbox_goes_first_when_the_saved_order_has_no_place_for_it() {
 
     let app = launch(app_data.path(), with_pages);
 
-    assert_eq!(rail(&app), ["Inbox", "Alpha", "Files", "Beta"]);
+    assert_eq!(rail(&app), ["Files", "Alpha", "Beta"]);
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn an_unreadable_saved_order_falls_back_to_the_default() {
     let app = launch(app_data.path(), with_pages);
 
     assert_eq!(app.screen(), &app_core::Screen::Workspace);
-    assert_eq!(rail(&app), ["Inbox", "Files", "Alpha", "Beta"]);
+    assert_eq!(rail(&app), ["Files", "Alpha", "Beta"]);
 }
 
 /// Every file under `root`.

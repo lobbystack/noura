@@ -1,7 +1,8 @@
-//! The Projects plugin through AccessKit: a project's page, its overview
-//! in the note editor beside the Projects panel's labeled status, board,
-//! tasks, dated work, notes and Delete project, and moving a card on the
-//! board by dragging it and from the keyboard.
+//! The Projects plugin through AccessKit: the full-page Projects
+//! workspace with its sidebar list, status picker, Board | List | Files
+//! view switcher, labeled board columns and cards, moving a card by
+//! dragging or from the keyboard, and the lightweight inspector panel
+//! beside a project's overview note.
 
 use crate::support;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,7 @@ use egui::{Key, Modifiers, Pos2, accesskit::Role, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
     FakePicker, create_workspace, harness,
-    kit::{Ui, focused, labels, press, press_with, run},
+    kit::{Ui, focused, labels, open_page, press, press_with, run},
     plugins, settle,
 };
 
@@ -39,8 +40,8 @@ struct Opened {
 }
 
 /// A workspace with Garden, its note and three of its tasks, with the
-/// Tasks and Projects plugins installed and on, and Garden open. `None`
-/// when the plugins aren't built.
+/// Tasks and Projects plugins installed and on, and the Projects page open.
+/// `None` when the plugins aren't built.
 fn opened() -> Option<Opened> {
     let tasks = plugins::built("tasks_plugin")?;
     let projects = plugins::built("projects_plugin")?;
@@ -85,10 +86,7 @@ fn opened() -> Option<Opened> {
     plugins::install_and_enable(app_data.path(), &projects_folder, "projects");
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);
-    harness
-        .state_mut()
-        .app_mut()
-        .open_file("projects/Garden/Garden.md", app_core::OpenAs::Kept);
+    open_page(&mut harness, "Projects");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Group, "Task board")
@@ -108,12 +106,20 @@ fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
     while !done(harness) {
         assert!(
             std::time::Instant::now() < deadline,
-            "the screen never got there; the active tab is {:?}",
+            "the screen never got there; tab={:?}; view={:?}; sidebar={:?}",
             harness
                 .state()
                 .app()
                 .active_tab()
                 .map(|tab| tab.title().to_owned()),
+            harness
+                .state()
+                .app()
+                .plugin_view("plugin:projects:projects"),
+            harness
+                .state()
+                .app()
+                .plugin_sidebar("plugin:projects:projects"),
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
         harness.step();
@@ -148,24 +154,35 @@ fn property(folder: &Path, path: &str, key: &str) -> String {
 }
 
 #[test]
-fn a_project_opens_beside_the_projects_panel_with_its_labeled_sections() {
+fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspector() {
     let Some(Opened {
-        harness, _folders, ..
+        mut harness,
+        _folders,
+        ..
     }) = opened()
     else {
         return;
     };
 
-    harness.get_by_role_and_label(Role::Document, "Note text");
-    let panel = harness.get_by_role_and_label(Role::Group, "Properties");
-    panel.get_by_role_and_label(Role::Group, "Project");
-    let status = panel.get_by_role_and_label(Role::RadioGroup, "Status");
+    // Sidebar lists Garden and has New project.
+    let sidebar_projects = harness.get_by_role_and_label(Role::ListBox, "Projects");
     assert_eq!(
-        labels(status.get_all_by_role(Role::RadioButton)),
-        ["Planned", "Active", "On hold", "Completed", "Cancelled"]
+        labels(sidebar_projects.get_all_by_role(Role::ListBoxOption)),
+        ["Garden"]
     );
-    panel.get_by_role_and_label(Role::Button, "Add task");
+    harness.get_by_role_and_label(Role::Button, "New project");
+
+    // Full-page header has Add task, View switcher, Status picker, and More menu.
+    harness.get_by_role_and_label(Role::Button, "Add task");
+    let view_switcher = harness.get_by_role_and_label(Role::RadioGroup, "View");
+    assert_eq!(
+        labels(view_switcher.get_all_by_role(Role::RadioButton)),
+        ["Board", "List", "Files"]
+    );
+    harness.get_by_role_and_label(Role::Button, "More");
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Board tab shows all four status columns and cards with details.
     assert_eq!(
         labels(board(&harness).get_all_by_role(Role::List)),
         ["To do", "In progress", "Done", "Cancelled"]
@@ -176,17 +193,170 @@ fn a_project_opens_beside_the_projects_panel_with_its_labeled_sections() {
         card(&harness, "Weed").accesskit_node().description(),
         Some("High".into())
     );
-    let tasks = panel.get_by_role_and_label(Role::ListBox, "Project tasks");
+
+    // Switching to List shows the project's tasks.
+    harness
+        .get_by_role_and_label(Role::RadioButton, "List")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBox, "Project tasks")
+            .is_some()
+    });
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    let tasks = harness.get_by_role_and_label(Role::ListBox, "Project tasks");
     assert_eq!(
         labels(tasks.get_all_by_role(Role::ListBoxOption)),
         ["Rake", "Water", "Weed"]
     );
-    let notes = panel.get_by_role_and_label(Role::ListBox, "Project notes");
+
+    // Switching to Files shows Overview, This month, Notes, and Files.
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Files")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBox, "Project notes")
+            .is_some()
+    });
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    let notes = harness.get_by_role_and_label(Role::ListBox, "Project notes");
     assert_eq!(labels(notes.get_all_by_role(Role::ListBoxOption)), ["Soil"]);
-    for section in ["Board", "Tasks", "This month", "Notes", "Files"] {
-        panel.get_by_role_and_label(Role::Group, section);
-    }
-    panel.get_by_role_and_label(Role::Button, "Delete project");
+
+    // Opening the overview note shows it as a full-width normal file with an
+    // inline Open project button in the header and no right-hand Properties box.
+    harness
+        .get_by_role_and_label(Role::Button, "Edit overview")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Document, "Note text")
+            .is_some()
+            && harness
+                .query_by_role_and_label(Role::Button, "Open project")
+                .is_some()
+    });
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Properties")
+            .is_none(),
+        "opening a project file from Files should not force a Properties side box"
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Clicking Open project jumps straight back to the Projects page.
+    harness
+        .get_by_role_and_label(Role::Button, "Open project")
+        .click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::RadioGroup, "View")
+            .is_some()
+    });
+
+    // Opening a task file from Files opens as a normal file with Open task.
+    harness
+        .state_mut()
+        .app_mut()
+        .open_file("tasks/Water.md", app_core::OpenAs::Kept);
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Open task")
+            .is_some()
+    });
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Properties")
+            .is_none()
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Toggling the docked right side panel opens it cleanly and lets you open
+    // any page or file side by side.
+    harness
+        .get_by_role_and_label(Role::Button, "Show side panel")
+        .click();
+    run(&mut harness);
+    let side = harness.get_by_role_and_label(Role::Complementary, "Side panel");
+    side.get_by_role_and_label(Role::Button, "Projects").click();
+    wait_until(&mut harness, |harness| {
+        harness
+            .get_by_role_and_label(Role::Complementary, "Side panel")
+            .query_by_role_and_label(Role::Tab, "Projects")
+            .is_some()
+    });
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Toggling the inner side panel menu opens the active side tab's own menu
+    // (the Projects sidebar here) without cluttering the panel by default.
+    harness
+        .get_by_role_and_label(Role::Button, "Show side panel menu")
+        .click();
+    run(&mut harness);
+    let menu = harness.get_by_role_and_label(Role::Navigation, "Side panel menu");
+    menu.get_by_role_and_label(Role::ListBox, "Projects");
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    harness
+        .get_by_role_and_label(Role::Button, "Hide side panel menu")
+        .click();
+    run(&mut harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Navigation, "Side panel menu")
+            .is_none()
+    );
+
+    // Dragging the side panel's left splitter resizes it and keeps the new width.
+    let splitter_x = |harness: &Ui| {
+        harness
+            .get_all_by_role(Role::Splitter)
+            .map(|node| node.rect())
+            .max_by(|a, b| a.center().x.total_cmp(&b.center().x))
+            .expect("side panel splitter")
+    };
+    let before = splitter_x(&harness);
+    let grab = egui::pos2(before.center().x, before.center().y);
+    drag(&mut harness, grab, grab - vec2(80.0, 0.0));
+    run(&mut harness);
+    let after = splitter_x(&harness);
+    let widened = before.center().x - after.center().x;
+    assert!(
+        widened > 50.0,
+        "side panel should stay wider: before={before:?}, after={after:?}, widened={widened}"
+    );
+    let grab_narrow = egui::pos2(after.center().x, after.center().y);
+    drag(&mut harness, grab_narrow, grab_narrow + vec2(60.0, 0.0));
+    run(&mut harness);
+    let narrowed = splitter_x(&harness);
+    let shrunk = narrowed.center().x - after.center().x;
+    assert!(
+        shrunk > 40.0,
+        "side panel should stay narrower: after={after:?}, narrowed={narrowed:?}, shrunk={shrunk}"
+    );
+
+    // Clicking the side tab's close button closes it cleanly.
+    harness
+        .get_by_role_and_label(Role::Complementary, "Side panel")
+        .get_by_role_and_label(Role::Button, "Close Projects")
+        .click();
+    run(&mut harness);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Complementary, "Side panel")
+            .query_by_role_and_label(Role::Tab, "Projects")
+            .is_none(),
+        "clicking the side tab's close button should close it"
+    );
+
+    harness
+        .get_by_role_and_label(Role::Button, "Hide side panel")
+        .click();
+    run(&mut harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Complementary, "Side panel")
+            .is_none()
+    );
 }
 
 /// Drag from `from` to `to` in small steps, as a pointer does, and drop.

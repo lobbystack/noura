@@ -1443,7 +1443,7 @@ fn an_image_too_large_for_a_texture_draws_scaled_down_to_fit() {
 }
 
 #[test]
-fn a_click_selects_a_file_that_opens_in_no_tab_and_a_double_click_opens_it_once() {
+fn a_click_opens_a_file_that_opens_in_no_tab_in_its_default_app_and_double_click_opens_it_once() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
@@ -1458,7 +1458,10 @@ fn a_click_selects_a_file_that_opens_in_no_tab_and_a_double_click_opens_it_once(
         .get_by_role_and_label(Role::TreeItem, "archive.zip")
         .rect()
         .center();
+    let canonical = folder.canonicalize().unwrap();
+    let expected = format!("open file {}", canonical.join("archive.zip").display());
 
+    // A single click focuses the row and opens the unsupported file in its default app.
     click_at(&mut harness, row);
     harness.run();
 
@@ -1467,20 +1470,22 @@ fn a_click_selects_a_file_that_opens_in_no_tab_and_a_double_click_opens_it_once(
             .get_by_role_and_label(Role::TreeItem, "archive.zip")
             .is_focused()
     );
-    assert!(harness.state().app().tabs().is_empty());
-    assert_eq!(system.calls(), Vec::<String>::new());
+    assert_eq!(harness.state().app().tabs().len(), 1);
+    assert_eq!(
+        harness.state().app().tabs()[0].page_id(),
+        Some(app_core::FILES_PAGE)
+    );
+    assert_eq!(system.calls(), std::slice::from_ref(&expected));
 
+    // A double-click opens it once (not twice).
     click_at(&mut harness, row);
     click_at(&mut harness, row);
     harness.run();
 
-    let canonical = folder.canonicalize().unwrap();
+    assert_eq!(system.calls(), [expected.clone(), expected]);
+    assert_eq!(harness.state().app().tabs().len(), 1);
     assert_eq!(
-        system.calls(),
-        [format!(
-            "open file {}",
-            canonical.join("archive.zip").display()
-        )]
+        harness.state().app().tabs()[0].page_id(),
+        Some(app_core::FILES_PAGE)
     );
-    assert!(harness.state().app().tabs().is_empty());
 }

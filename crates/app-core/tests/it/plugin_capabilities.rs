@@ -11,8 +11,8 @@ use crate::support;
 use std::time::{Duration, Instant};
 
 use app_core::{
-    App, CapabilityLine, CommandSource, Grant, PluginTool, SHIPPED_PLUGINS, SettingsGroup,
-    ShippedProblem, ViewKind, ViewNode, check_shipped_plugins, command_id, settings_section,
+    App, CapabilityLine, CommandSource, Grant, PluginTool, SHIPPED_PLUGINS, ShippedProblem,
+    ViewKind, ViewNode, check_shipped_plugins, command_id, settings_section,
 };
 use support::{
     Fixture,
@@ -234,23 +234,32 @@ fn a_plugin_page_in_settings_draws_from_nodes_hears_presses_and_noura_stores_no_
     let workspace = fixture.snapshot();
     let stored = plugin_data();
 
-    let groups = app.settings_sections();
-    let workspace_group = groups
-        .iter()
-        .find(|(group, _)| *group == SettingsGroup::Workspace)
-        .map(|(_, sections)| {
-            sections
-                .iter()
-                .map(|section| (section.id.clone(), section.title.clone()))
-                .collect::<Vec<_>>()
-        })
-        .unwrap();
-    assert!(
-        workspace_group.contains(&(section.to_owned(), "Probe settings".to_owned())),
-        "{workspace_group:?}"
-    );
+    // Plugin settings live inside Plugins rather than cluttering the main
+    // Settings sidebar, while remaining searchable and directly openable.
+    let sidebar: Vec<String> = app
+        .settings_sections()
+        .into_iter()
+        .flat_map(|(_, sections)| sections)
+        .map(|section| section.id.clone())
+        .collect();
+    assert!(!sidebar.contains(&section.to_owned()), "{sidebar:?}");
     app.open_settings_at(section);
-    assert_eq!(app.settings().unwrap().section, section);
+    assert_eq!(app.settings().unwrap().section, settings_section::PLUGINS);
+    assert_eq!(
+        app.settings().unwrap().plugin_details.as_deref(),
+        Some("probe")
+    );
+    app.set_settings_query("Probe");
+    let searched: Vec<(String, String)> = app
+        .matching_settings_sections()
+        .into_iter()
+        .flat_map(|(_, sections)| sections)
+        .map(|section| (section.id.clone(), section.title.clone()))
+        .collect();
+    assert!(
+        searched.contains(&(section.to_owned(), "Probe settings".to_owned())),
+        "{searched:?}"
+    );
     let texts = |app: &App| texts_of(app.plugin_settings_view(section).unwrap().unwrap().root());
     assert_eq!(texts(&app), ["Pressed 0 times"]);
 
@@ -265,7 +274,7 @@ fn a_plugin_page_in_settings_draws_from_nodes_hears_presses_and_noura_stores_no_
     assert_eq!(
         app.settings().unwrap().section,
         settings_section::PLUGINS,
-        "Settings leaves the page that went"
+        "Settings stays on Plugins"
     );
     assert!(
         app.settings_sections()
@@ -447,13 +456,13 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
     assert!(app.plugin_tools().is_empty());
     assert!(app.revoke_plugin_grant("probe", &Grant::Capability("views".into())));
     settle(&mut app);
-    assert_eq!(rail_titles(&app), ["Inbox", "Files"]);
+    assert_eq!(rail_titles(&app), ["Files"]);
     assert!(app.plugin_view("plugin:probe:workspace").is_none());
 
     // The revocations stay on this device, and you can allow one again.
     drop(app);
     let mut app = fixture.app();
-    assert_eq!(rail_titles(&app), ["Inbox", "Files"]);
+    assert_eq!(rail_titles(&app), ["Files"]);
     assert!(app.allow_plugin_grant("probe", &Grant::Capability("views".into())));
     settle(&mut app);
     assert!(rail_titles(&app).contains(&"Workspace".to_owned()));
@@ -530,7 +539,7 @@ fn shipped_plugins_install_approved_and_run_with_no_screen() {
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
-    assert_eq!(rail_titles(&app), ["Inbox", "Files", "Hello"]);
+    assert_eq!(rail_titles(&app), ["Files", "Hello"]);
     let row = hello_row(&app);
     assert!(row.shipped && row.installed && row.running, "{row:?}");
     assert_eq!(row.approved, hello_capabilities());
@@ -541,7 +550,7 @@ fn shipped_plugins_install_approved_and_run_with_no_screen() {
     let mut app = fixture.app();
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
-    assert_eq!(rail_titles(&app), ["Inbox", "Files", "Hello"]);
+    assert_eq!(rail_titles(&app), ["Files", "Hello"]);
 
     // One you uninstall stays uninstalled.
     assert!(app.uninstall_plugin("hello"));
@@ -550,7 +559,7 @@ fn shipped_plugins_install_approved_and_run_with_no_screen() {
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
     assert!(!hello_row(&app).installed);
-    assert_eq!(rail_titles(&app), ["Inbox", "Files"]);
+    assert_eq!(rail_titles(&app), ["Files"]);
     drop(app);
 
     // Another device installs it at launch too.
@@ -560,7 +569,7 @@ fn shipped_plugins_install_approved_and_run_with_no_screen() {
     app.set_shipped_plugins(shipped.path().to_owned());
     app.open_folder(root);
     settle(&mut app);
-    assert_eq!(rail_titles(&app), ["Inbox", "Files", "Hello"]);
+    assert_eq!(rail_titles(&app), ["Files", "Hello"]);
 }
 
 #[test]
@@ -693,7 +702,7 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
     assert_eq!(installed, SHIPPED_PLUGINS.map(|(_, name)| name));
     assert_eq!(
         rail_titles(&app),
-        ["Inbox", "AI", "Files", "Tasks", "Calendar", "Projects"]
+        ["Files", "AI", "Tasks", "Calendar", "Projects"]
     );
 }
 

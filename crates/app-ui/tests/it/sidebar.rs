@@ -91,3 +91,32 @@ fn the_sidebar_keeps_its_width_and_folded_files_section_after_a_relaunch() {
     harness.run();
     assert_eq!(sidebar_edge(&harness), widened);
 }
+
+#[test]
+fn sidebar_toggle_button_hides_and_shows_the_sidebar() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+    assert!(tree_shown(&harness));
+
+    harness
+        .get_by_role_and_label(Role::Button, "Hide sidebar")
+        .click();
+    harness.run();
+    assert!(!tree_shown(&harness));
+    harness.get_by_role_and_label(Role::Button, "Workspace: Garden");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Hide sidebar")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Button, "Show sidebar");
+
+    harness
+        .get_by_role_and_label(Role::Button, "Show sidebar")
+        .click();
+    harness.run();
+    assert!(tree_shown(&harness));
+    harness.get_by_role_and_label(Role::Button, "Hide sidebar");
+    assert!(harness.unnamed_widgets().is_empty());
+}

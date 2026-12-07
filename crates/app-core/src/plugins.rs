@@ -166,6 +166,15 @@ impl PluginRow {
             .chain(&self.revoked)
             .any(|line| line.name == "ai")
     }
+
+    /// Whether it declares the `speech` capability, so its page in Plugins
+    /// holds the Speech models and shortcuts settings.
+    pub fn uses_speech(&self) -> bool {
+        self.approved
+            .iter()
+            .chain(&self.revoked)
+            .any(|line| line.name == "speech")
+    }
 }
 
 /// Where checking GitHub for a newer release of a plugin stands.

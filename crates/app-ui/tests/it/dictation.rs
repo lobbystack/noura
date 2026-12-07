@@ -54,7 +54,7 @@ fn opened() -> Option<Opened> {
     })
 }
 
-/// Open Settings at Dictation's page.
+/// Open Settings at Dictation's page inside Plugins.
 fn open_page(harness: &mut Ui) {
     harness
         .get_by_role_and_label(Role::Button, "Settings")
@@ -62,7 +62,11 @@ fn open_page(harness: &mut Ui) {
     harness.run();
     settings(harness)
         .get_by_role_and_label(Role::Navigation, "Settings sections")
-        .get_by_role_and_label(Role::Button, "Dictation")
+        .get_by_role_and_label(Role::Button, "Plugins")
+        .click();
+    run(harness);
+    settings(harness)
+        .get_by_role_and_label(Role::Button, "Dictation settings")
         .click();
     run(harness);
 }
@@ -72,7 +76,7 @@ fn settings(harness: &Ui) -> egui_kittest::Node<'_> {
 }
 
 fn page(harness: &Ui) -> egui_kittest::Node<'_> {
-    settings(harness).get_by_role_and_label(Role::Group, "Dictation")
+    settings(harness)
 }
 
 fn file(opened: &Opened) -> String {
@@ -222,8 +226,9 @@ fn change_keys_opens_speech_where_the_dictation_shortcut_records_its_keys() {
         .click_accesskit();
     run(harness);
 
-    let section = harness.state().app().settings().unwrap().section.clone();
-    assert_eq!(section, app_core::settings_section::SPEECH);
+    let current = harness.state().app().settings().unwrap().clone();
+    assert_eq!(current.section, app_core::settings_section::PLUGINS);
+    assert_eq!(current.plugin_details.as_deref(), Some("dictation"));
     settings(harness)
         .get_by_role_and_label(Role::Group, "Shortcuts")
         .get_by_role_and_label(Role::Button, "Dictation");

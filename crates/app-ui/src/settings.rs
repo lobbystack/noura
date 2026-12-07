@@ -13,7 +13,7 @@ use egui::{
 
 use crate::{
     FolderPicker, common,
-    common::{Btn, Size, Variant, description, field_label, muted},
+    common::{Btn, Size, Variant, description, field_label},
     icons::{self, Icon},
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
 };
@@ -56,9 +56,10 @@ fn section_icon(id: &str) -> Icon {
         settings_section::GENERAL => icons::SETTINGS,
         settings_section::EDITOR => icons::TEXT_AA,
         settings_section::SHORTCUTS => icons::KEYBOARD,
-        settings_section::SPEECH => icons::DESKTOP,
+        settings_section::SPEECH => icons::BROADCAST,
         settings_section::SYNC_ACCOUNT => icons::USER_CIRCLE,
         settings_section::WORKSPACE => icons::FOLDER_SIMPLE,
+        settings_section::AI => icons::AI,
         settings_section::AI_TOOLS => icons::PLUGS_CONNECTED,
         settings_section::SYNC => icons::ARROWS_CLOCKWISE,
         settings_section::MEMBERS => icons::USERS,
@@ -68,12 +69,12 @@ fn section_icon(id: &str) -> Icon {
     }
 }
 
-/// The line under a section's title, where the legacy app had one.
+/// The line under a section's title, when a short line helps.
 fn section_description(id: &str) -> Option<&'static str> {
-    Some(match id {
-        settings_section::IGNORED_FILES => "Patterns follow .gitignore.",
-        _ => return None,
-    })
+    match id {
+        settings_section::IGNORED_FILES => Some("Patterns follow .gitignore."),
+        _ => None,
+    }
 }
 
 /// Draw Settings while it is open in the window whose ID salt is
@@ -319,7 +320,13 @@ fn content(
         .flat_map(|(_, sections)| sections)
         .find(|section| section.id == settings.section)
         .map(|section| section.title.clone())
-        .unwrap_or_default();
+        .unwrap_or_else(|| {
+            if settings.section == settings_section::SPEECH {
+                "Speech".to_owned()
+            } else {
+                String::new()
+            }
+        });
     ui.spacing_mut().item_spacing.y = 8.0;
     ui.label(crate::theme::text(
         ui.ctx(),
@@ -332,7 +339,7 @@ fn content(
     }
     ui.add_space(24.0);
     notice(ui, settings);
-    if settings.section != settings_section::MEMBERS {
+    if settings.section != settings_section::SYNC && settings.section != settings_section::MEMBERS {
         view.members.refreshed = false;
     }
     match settings.section.as_str() {
@@ -340,18 +347,20 @@ fn content(
         settings_section::EDITOR => editor(ui, app, spelling),
         settings_section::SHORTCUTS => crate::shortcuts::page(ui, app),
         settings_section::SPEECH => crate::speech::settings(ui, app, &mut view.speech),
-        settings_section::WORKSPACE => workspace(ui, app),
+        settings_section::WORKSPACE => workspace(ui, app, view),
         settings_section::PLUGINS => {
-            let mut ai = crate::plugins::AiPage {
+            let mut pages = crate::plugins::PluginPages {
+                window,
                 ai: &mut view.ai,
                 web: &mut view.web,
+                speech: &mut view.speech,
             };
-            crate::plugins::section(ui, app, picker, &mut view.release_address, &mut ai);
+            crate::plugins::section(ui, app, picker, &mut view.release_address, &mut pages);
         }
         settings_section::SYNC_ACCOUNT => {
             crate::account::section(ui, app, &mut view.account, picker)
         }
-        settings_section::SYNC => crate::folder_sync::section(ui, app),
+        settings_section::SYNC => sync_section(ui, app, view),
         settings_section::MEMBERS => crate::members::section(ui, app, &mut view.members),
         settings_section::IGNORED_FILES => ignored_files(ui, app, view),
         settings_section::ABOUT => about(ui, app),
@@ -393,36 +402,38 @@ fn notice(ui: &mut Ui, settings: &Settings) {
     ui.add_space(16.0);
 }
 
-/// A titled group of controls, such as Appearance's three choices: its
-/// label, then its controls 12 px below, then 24 px to the next field.
+/// A titled group of controls inside a card or page.
 fn field(ui: &mut Ui, title: &str, role: Role, add: impl FnOnce(&mut Ui)) {
     let builder = UiBuilder::new()
         .accessibility_role(role)
         .accessibility_label(title);
     ui.scope_builder(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = 12.0;
+        ui.spacing_mut().item_spacing.y = 10.0;
         field_label(ui, title);
         add(ui);
     });
-    ui.add_space(24.0);
 }
 
-/// A field with its label and description on the left and a switch on
+/// A field with its label and optional detail on the left and a switch on
 /// the right, such as Open at login.
 fn switch_field(
     ui: &mut Ui,
     title: &str,
+    detail: Option<&str>,
     on: &mut bool,
     enabled: bool,
     problem: Option<&str>,
 ) -> bool {
     let mut changed = false;
     ui.horizontal_top(|ui| {
-        let width = ui.available_width() - 32.0 - 16.0;
+        let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
         ui.vertical(|ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 4.0;
             field_label(ui, title);
+            if let Some(detail) = detail {
+                description(ui, detail);
+            }
             if let Some(problem) = problem {
                 let palette = Palette::of(ui.ctx());
                 let builder = UiBuilder::new().accessibility_role(Role::Alert);
@@ -435,57 +446,69 @@ fn switch_field(
             changed = common::switch(ui, on, title, enabled).changed();
         });
     });
-    ui.add_space(24.0);
     changed
 }
 
 fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Group)
-        .accessibility_label("Updates");
-    ui.scope_builder(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = 12.0;
-        field_label(ui, "Updates");
-        crate::updates::update_settings(ui, app);
-    });
-    ui.add_space(24.0);
-
     let preferences = *app.preferences();
     let mut appearance = preferences.appearance;
-    field(ui, "Appearance", Role::RadioGroup, |ui| {
-        let options: Vec<_> = Appearance::ALL
-            .into_iter()
-            .map(|choice| {
-                let icon = match choice {
-                    Appearance::Light => icons::SUN,
-                    Appearance::Dark => icons::MOON,
-                    Appearance::MatchSystem => icons::DESKTOP,
-                };
-                (choice, choice.title(), Some(icon))
-            })
-            .collect();
-        common::segmented_with_icons(ui, &options, &mut appearance);
+    common::settings_group(ui, "Appearance", |ui| {
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::RadioGroup)
+            .accessibility_label("Appearance");
+        ui.scope_builder(builder, |ui| {
+            let options: Vec<_> = Appearance::ALL
+                .into_iter()
+                .map(|choice| {
+                    let icon = match choice {
+                        Appearance::Light => icons::SUN,
+                        Appearance::Dark => icons::MOON,
+                        Appearance::MatchSystem => icons::DESKTOP,
+                    };
+                    (choice, choice.title(), Some(icon))
+                })
+                .collect();
+            common::segmented_with_icons(ui, &options, &mut appearance);
+        });
     });
     if appearance != preferences.appearance {
         app.set_appearance(appearance);
     }
 
     let mut files = preferences.files_in_every_sidebar;
-    if switch_field(ui, "Files in every sidebar", &mut files, true, None) {
-        app.set_files_in_every_sidebar(files);
-    }
-
     let login = &settings.open_at_login;
     let mut enabled = login.enabled.unwrap_or(false);
-    if switch_field(
-        ui,
-        "Open at login",
-        &mut enabled,
-        login.enabled.is_some(),
-        login.problem.as_deref(),
-    ) {
+    let mut files_changed = false;
+    let mut login_changed = false;
+    common::settings_group(ui, "Behavior", |ui| {
+        files_changed = switch_field(
+            ui,
+            "Files in every sidebar",
+            Some("Show the file tree under plugin sidebars."),
+            &mut files,
+            true,
+            None,
+        );
+        ui.separator();
+        login_changed = switch_field(
+            ui,
+            "Open at login",
+            None,
+            &mut enabled,
+            login.enabled.is_some(),
+            login.problem.as_deref(),
+        );
+    });
+    if files_changed {
+        app.set_files_in_every_sidebar(files);
+    }
+    if login_changed {
         app.set_open_at_login(enabled);
     }
+
+    common::settings_group(ui, "Updates", |ui| {
+        crate::updates::update_settings(ui, app);
+    });
 }
 
 /// The Editor section. `spelling` says whether the system has a spell
@@ -493,32 +516,41 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
 fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
     let current = *app.preferences();
     let mut text_size = current.text_size;
-    field(ui, "Text size", Role::RadioGroup, |ui| {
-        let options: Vec<_> = TextSize::ALL
-            .into_iter()
-            .map(|choice| (choice, choice.title()))
-            .collect();
-        common::segmented(ui, &options, &mut text_size);
+    let mut line_width = current.line_width;
+    let mut spell_check = current.spell_check;
+    let mut spelling_changed = false;
+
+    common::settings_group(ui, "Typography", |ui| {
+        field(ui, "Text size", Role::RadioGroup, |ui| {
+            let options: Vec<_> = TextSize::ALL
+                .into_iter()
+                .map(|choice| (choice, choice.title()))
+                .collect();
+            common::segmented(ui, &options, &mut text_size);
+        });
+        ui.separator();
+        field(ui, "Line width", Role::RadioGroup, |ui| {
+            let options: Vec<_> = LineWidth::ALL
+                .into_iter()
+                .map(|choice| (choice, choice.title()))
+                .collect();
+            common::segmented(ui, &options, &mut line_width);
+        });
     });
+
     if text_size != current.text_size {
         app.set_text_size(text_size);
     }
-
-    let mut line_width = current.line_width;
-    field(ui, "Line width", Role::RadioGroup, |ui| {
-        let options: Vec<_> = LineWidth::ALL
-            .into_iter()
-            .map(|choice| (choice, choice.title()))
-            .collect();
-        common::segmented(ui, &options, &mut line_width);
-    });
     if line_width != current.line_width {
         app.set_line_width(line_width);
     }
 
     if spelling {
-        let mut spell_check = current.spell_check;
-        if switch_field(ui, "Check spelling", &mut spell_check, true, None) {
+        common::settings_group(ui, "Writing", |ui| {
+            spelling_changed =
+                switch_field(ui, "Check spelling", None, &mut spell_check, true, None);
+        });
+        if spelling_changed {
             app.set_spell_check(spell_check);
         }
     }
@@ -538,145 +570,138 @@ fn ignored_files(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     crate::ignored_files::page(ui, app, &mut view.ignored);
 }
 
-/// The Location section: the workspace folder's path and Show folder. The
-/// section's title names it, so the path has no label of its own.
-fn workspace(ui: &mut Ui, app: &mut App) {
+/// The Workspace section: the folder location and Show folder, followed by
+/// Ignored files so both live in one place.
+fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     let Some(workspace) = app.workspace() else {
         no_workspace(ui);
         return;
     };
     let root = workspace.root().to_owned();
     let palette = Palette::of(ui.ctx());
-    ui.spacing_mut().item_spacing.y = 12.0;
-    ui.add(
-        egui::Label::new(
-            RichText::new(&root)
-                .size(BODY_SIZE)
-                .color(palette.muted_foreground),
-        )
-        .selectable(true)
-        .wrap(),
-    );
-    let reveal = Btn::new("Show folder")
-        .icon(icons::FOLDER_OPEN)
-        .show(ui)
-        .clicked();
+    let mut reveal = false;
+    common::settings_group(ui, "Folder", |ui| {
+        ui.add(
+            egui::Label::new(
+                RichText::new(&root)
+                    .size(BODY_SIZE)
+                    .color(palette.muted_foreground),
+            )
+            .selectable(true)
+            .wrap(),
+        );
+        reveal = Btn::new("Show folder")
+            .icon(icons::FOLDER_OPEN)
+            .show(ui)
+            .clicked();
+    });
     if reveal {
         app.reveal_workspace();
     }
+    common::settings_group(ui, "Ignored files", |ui| {
+        description(ui, "Patterns follow .gitignore.");
+        crate::ignored_files::page(ui, app, &mut view.ignored);
+    });
 }
 
-/// The External tools section: what an assistant can do, a warning, the
-/// MCP configuration for the open workspace with Copy, and Test
-/// connection with its result.
+/// The Sync section: folder sync status & conflicts, followed by People &
+/// sharing.
+fn sync_section(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
+    crate::folder_sync::section(ui, app);
+    common::settings_group(ui, "People", |ui| {
+        crate::members::section(ui, app, &mut view.members);
+    });
+}
+
+/// The External tools section: the MCP configuration for the open workspace
+/// with Copy and Test connection inside one clean card.
 fn ai_tools(ui: &mut Ui, app: &mut App) {
     let Some(setup) = app.mcp_setup() else {
         no_workspace(ui);
         return;
     };
     let palette = Palette::of(ui.ctx());
-    common::alert(
-        ui,
-        icons::WARNING,
-        "Assistants edit files directly",
-        "Noura doesn\u{2019}t ask first. Connect only assistants you trust.",
-        false,
-    );
-    ui.add_space(24.0);
     let mut copy = false;
     let mut test = false;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("Configuration");
     ui.scope_builder(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = 12.0;
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(ui.available_width() - 90.0);
-                ui.spacing_mut().item_spacing.y = 4.0;
-                field_label(ui, "Configuration");
-                description(
-                    ui,
-                    "Paste into your assistant\u{2019}s MCP settings, then restart it.",
-                );
+        common::settings_card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width((ui.available_width() - 90.0).max(120.0));
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    field_label(ui, "MCP configuration");
+                    description(ui, "Paste into your assistant\u{2019}s MCP settings.");
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    copy = Btn::new("Copy")
+                        .icon(icons::COPY)
+                        .size(Size::Sm)
+                        .enabled(setup.configuration.is_ok())
+                        .show(ui)
+                        .clicked();
+                });
             });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
-                copy = Btn::new("Copy")
-                    .icon(icons::COPY)
+            match &setup.configuration {
+                Ok(configuration) => {
+                    Frame::new()
+                        .fill(palette.muted)
+                        .stroke(Stroke::new(1.0, palette.border))
+                        .corner_radius(radius(0.8))
+                        .inner_margin(Margin::same(14))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(configuration)
+                                        .monospace()
+                                        .size(SUPPORTING_SIZE),
+                                )
+                                .selectable(true)
+                                .wrap(),
+                            );
+                        });
+                }
+                Err(problem) => {
+                    let builder = UiBuilder::new().accessibility_role(Role::Alert);
+                    ui.scope_builder(builder, |ui| {
+                        ui.label(RichText::new(problem).color(palette.destructive));
+                    });
+                }
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let testing = setup.test == McpTest::Testing;
+                let configured = setup.configuration.is_ok();
+                test = Btn::new("Test connection")
                     .size(Size::Sm)
-                    .enabled(setup.configuration.is_ok())
+                    .enabled(configured && !testing)
                     .show(ui)
                     .clicked();
-            });
-        });
-        match &setup.configuration {
-            Ok(configuration) => {
-                Frame::new()
-                    .fill(palette.muted)
-                    .stroke(Stroke::new(1.0, palette.border))
-                    .corner_radius(radius(1.0))
-                    .inner_margin(Margin::same(16))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(configuration)
-                                    .monospace()
-                                    .size(SUPPORTING_SIZE),
-                            )
-                            .selectable(true)
-                            .wrap(),
-                        );
-                    });
-            }
-            Err(problem) => {
-                let builder = UiBuilder::new().accessibility_role(Role::Alert);
+                let (role, text, color) = match &setup.test {
+                    McpTest::NotRun => return,
+                    McpTest::Testing => (
+                        Role::Status,
+                        "Testing\u{2026}".to_owned(),
+                        palette.muted_foreground,
+                    ),
+                    McpTest::Works(server) => (
+                        Role::Status,
+                        format!("Connected to {server}."),
+                        palette.foreground,
+                    ),
+                    McpTest::Failed(reason) => (
+                        Role::Alert,
+                        format!("Connection failed. {reason}"),
+                        palette.destructive,
+                    ),
+                };
+                let builder = UiBuilder::new().accessibility_role(role);
                 ui.scope_builder(builder, |ui| {
-                    ui.label(RichText::new(problem).color(palette.destructive));
+                    ui.label(RichText::new(text).size(BODY_SIZE).color(color));
                 });
-            }
-        }
-        muted(
-            ui,
-            "If you move this workspace or Noura, copy the configuration again.",
-        );
-    });
-    ui.add_space(24.0);
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::Group)
-        .accessibility_label("Check the setup");
-    ui.scope_builder(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = 12.0;
-        field_label(ui, "Check the setup");
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let testing = setup.test == McpTest::Testing;
-            let configured = setup.configuration.is_ok();
-            test = Btn::new("Test connection")
-                .enabled(configured && !testing)
-                .show(ui)
-                .clicked();
-            let (role, text, color) = match &setup.test {
-                McpTest::NotRun => return,
-                McpTest::Testing => (
-                    Role::Status,
-                    "Testing\u{2026}".to_owned(),
-                    palette.muted_foreground,
-                ),
-                McpTest::Works(server) => (
-                    Role::Status,
-                    format!("Connected to {server}."),
-                    palette.foreground,
-                ),
-                McpTest::Failed(reason) => (
-                    Role::Alert,
-                    format!("Connection failed. {reason}"),
-                    palette.destructive,
-                ),
-            };
-            let builder = UiBuilder::new().accessibility_role(role);
-            ui.scope_builder(builder, |ui| {
-                ui.label(RichText::new(text).size(BODY_SIZE).color(color));
             });
         });
     });
@@ -688,35 +713,24 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
     }
 }
 
-/// One row of the About list: a label on the left and its value on the
-/// right, with a divider under it.
-fn about_row(ui: &mut Ui, label: &str, last: bool, value: impl FnOnce(&mut Ui)) {
-    let palette = Palette::of(ui.ctx());
+/// One row of the About list: a label on the left and its value on the right.
+fn about_row(ui: &mut Ui, label: &str, value: impl FnOnce(&mut Ui)) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(label);
     ui.scope_builder(builder, |ui| {
-        ui.add_space(12.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = 20.0;
             ui.label(RichText::new(label).size(BODY_SIZE));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), value);
         });
-        ui.add_space(12.0);
     });
-    if last {
-        return;
-    }
-    let y = ui.cursor().top() - ui.spacing().item_spacing.y / 2.0;
-    ui.painter()
-        .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, palette.border));
 }
 
 fn about(ui: &mut Ui, app: &mut App) {
     let palette = Palette::of(ui.ctx());
     let mut copy = false;
     let mut opened = None;
-    ui.spacing_mut().item_spacing.y = 0.0;
     let value = |text: String| {
         move |ui: &mut Ui| {
             ui.label(
@@ -726,15 +740,19 @@ fn about(ui: &mut Ui, app: &mut App) {
             );
         }
     };
-    about_row(ui, "Version", false, value(VERSION.to_owned()));
-    about_row(ui, "License", false, value(LICENSE.to_owned()));
-    about_row(ui, "Diagnostics", true, |ui| {
-        copy = Btn::new("Copy diagnostics")
-            .size(Size::Sm)
-            .show(ui)
-            .clicked();
+    common::settings_card(ui, |ui| {
+        about_row(ui, "Version", value(VERSION.to_owned()));
+        ui.separator();
+        about_row(ui, "License", value(LICENSE.to_owned()));
+        ui.separator();
+        about_row(ui, "Diagnostics", |ui| {
+            copy = Btn::new("Copy diagnostics")
+                .size(Size::Sm)
+                .show(ui)
+                .clicked();
+        });
     });
-    ui.add_space(32.0);
+    ui.add_space(24.0);
     ui.spacing_mut().item_spacing.y = 10.0;
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)

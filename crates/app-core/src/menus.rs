@@ -125,7 +125,12 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Command]) -> Vec<Menu> {
     let file = vec![
         vec![Item(NEW_NOTE), Item(NEW_FOLDER), Item(NEW_WINDOW)],
         vec![Item(COMMAND_PALETTE), Item(QUICK_OPEN), Item(SEARCH)],
-        vec![Item(CLOSE_TAB), Item(CLOSE_WINDOW), Item(REOPEN_CLOSED_TAB)],
+        vec![
+            Item(NEW_TAB),
+            Item(CLOSE_TAB),
+            Item(CLOSE_WINDOW),
+            Item(REOPEN_CLOSED_TAB),
+        ],
         vec![Others(MenuName::File)],
     ];
     let edit = vec![
@@ -133,7 +138,7 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Command]) -> Vec<Menu> {
         vec![System(Cut), System(Copy), System(Paste), System(SelectAll)],
     ];
     let view = vec![
-        vec![Item(TOGGLE_SIDEBAR)],
+        vec![Item(TOGGLE_SIDEBAR), Item(TOGGLE_SIDE_PANEL)],
         vec![Item(ZOOM_IN), Item(ZOOM_OUT), Item(ZOOM_RESET)],
         vec![Pages],
         vec![Others(MenuName::View)],

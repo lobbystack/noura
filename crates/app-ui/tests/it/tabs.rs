@@ -73,18 +73,34 @@ fn double_click(harness: &mut Ui, name: &str) {
 }
 
 #[test]
-fn opening_a_file_opens_a_selected_tab_with_a_close_button() {
+fn opening_a_file_opens_a_selected_tab_and_shows_close_buttons_with_two_tabs() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
-    assert!(tabs(&harness).is_empty());
+    assert_eq!(tabs(&harness), ["Files"]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Close Files")
+            .is_none()
+    );
 
     row(&harness, "Alpha").click();
     harness.run();
 
     assert_eq!(tabs(&harness), ["Alpha (preview)"]);
     assert_eq!(selected(&harness).as_deref(), Some("Alpha (preview)"));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Close Alpha")
+            .is_none()
+    );
+
+    double_click(&mut harness, "Alpha");
+    row(&harness, "Beta").click();
+    harness.run();
+    assert_eq!(tabs(&harness), ["Alpha", "Beta (preview)"]);
     harness.get_by_role_and_label(Role::Button, "Close Alpha");
+    harness.get_by_role_and_label(Role::Button, "Close Beta");
     assert!(harness.unnamed_widgets().is_empty());
 }
 
@@ -152,22 +168,31 @@ fn the_close_button_and_a_middle_click_close_tabs() {
 }
 
 #[test]
-fn closing_the_last_tab_leaves_nothing_open_or_highlighted() {
+fn closing_the_last_note_tab_falls_back_to_files_with_nothing_highlighted() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
     row(&harness, "Alpha").click();
     harness.run();
 
-    harness
-        .get_by_role_and_label(Role::Button, "Close Alpha")
-        .click();
+    // Closing the lone note via Cmd+W falls back to Files with no close button.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::W);
     harness.run();
 
-    assert!(tabs(&harness).is_empty());
+    assert_eq!(tabs(&harness), ["Files"]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Close Files")
+            .is_none()
+    );
     assert_eq!(row(&harness, "Alpha").accesskit_node().is_selected(), None);
     let document = harness.get_by_role_and_label(Role::Region, "Document");
-    assert!(document.query_by_label("Alpha").is_none());
+    assert!(
+        document
+            .query_by_role_and_label(Role::MultilineTextInput, "Note text")
+            .is_none()
+    );
+    document.get_by_role_and_label(Role::Heading, "Recent");
 }
 
 /// The tab with keyboard focus.
@@ -691,7 +716,7 @@ fn tabs_fit_the_title_bar_row_with_no_scrollbar_and_still_scroll() {
 
     let tab_rect = |harness: &Ui, name: &str| harness.get_by_role_and_label(Role::Tab, name).rect();
     let first = tab_rect(&harness, &names[0]);
-    let last = tab_rect(&harness, "Inbox");
+    let last = tab_rect(&harness, "Files");
     // The row starts where the window's content does, here the harness's
     // margin. Tabs stand on the bottom of its 36 points, where the page
     // starts, 6 points below its top, and are no narrower than 100.
@@ -745,7 +770,7 @@ fn tabs_fit_the_title_bar_row_with_no_scrollbar_and_still_scroll() {
     let bars = painted_inside(&harness, under_the_tabs);
     assert!(bars.is_empty(), "painted under the tabs: {bars:?}");
     assert!(
-        tab_rect(&harness, "Inbox").right() <= 1100.0,
+        tab_rect(&harness, "Files").right() <= 1100.0,
         "the wheel reaches the last tab"
     );
 }
@@ -840,7 +865,7 @@ fn tabs_that_don_t_fit_shrink_scroll_and_show_in_a_list() {
         .collect();
     assert!(widths.iter().all(|width| *width == 100.0), "{widths:?}");
     let shown = names.iter().filter(|name| shows(&harness, name)).count();
-    assert!(shown >= 6, "{shown} tabs show whole");
+    assert!(shown >= 5, "{shown} tabs show whole");
     assert!(
         shows(&harness, &names[13]),
         "the active tab is out of sight"
@@ -929,4 +954,47 @@ fn a_tab_dragged_to_the_row_s_end_scrolls_it_and_drops_there() {
     let order = tabs(&harness);
     let at = order.iter().position(|tab| tab == "Note 1").unwrap();
     assert_eq!(at, 13, "{order:?}");
+}
+
+#[test]
+fn back_and_forward_buttons_navigate_a_tabs_history() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+    fn nav<'a>(harness: &'a Ui, label: &'a str) -> egui_kittest::Node<'a> {
+        harness.get_by_role_and_label(Role::Button, label)
+    }
+
+    assert!(nav(&harness, "Back").accesskit_node().is_disabled());
+    assert!(nav(&harness, "Forward").accesskit_node().is_disabled());
+
+    row(&harness, "Alpha").click();
+    harness.run();
+    row(&harness, "Beta").click();
+    harness.run();
+    assert_eq!(tabs(&harness), ["Beta (preview)"]);
+    assert!(!nav(&harness, "Back").accesskit_node().is_disabled());
+    assert!(nav(&harness, "Forward").accesskit_node().is_disabled());
+
+    nav(&harness, "Back").click();
+    harness.run();
+    assert_eq!(tabs(&harness), ["Alpha (preview)"]);
+    assert!(!nav(&harness, "Back").accesskit_node().is_disabled());
+    assert!(!nav(&harness, "Forward").accesskit_node().is_disabled());
+
+    nav(&harness, "Back").click();
+    harness.run();
+    assert_eq!(tabs(&harness), ["Files (preview)"]);
+    assert!(nav(&harness, "Back").accesskit_node().is_disabled());
+    assert!(!nav(&harness, "Forward").accesskit_node().is_disabled());
+
+    nav(&harness, "Forward").click();
+    harness.run();
+    assert_eq!(tabs(&harness), ["Alpha (preview)"]);
+    nav(&harness, "Forward").click();
+    harness.run();
+    assert_eq!(tabs(&harness), ["Beta (preview)"]);
+    assert!(!nav(&harness, "Back").accesskit_node().is_disabled());
+    assert!(nav(&harness, "Forward").accesskit_node().is_disabled());
+    assert!(harness.unnamed_widgets().is_empty());
 }

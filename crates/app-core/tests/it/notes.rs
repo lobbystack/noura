@@ -947,7 +947,9 @@ fn closing_another_tab_while_one_waits_for_its_save_closes_both() {
 
     lock.unlock().unwrap();
     settle_saves(&mut app);
-    assert!(app.tabs().is_empty());
+    assert_eq!(app.tabs().len(), 1);
+    assert_eq!(app.tabs()[0].page_id(), Some(app_core::FILES_PAGE));
+    assert!(app.document().is_none());
     assert_eq!(fixture.read("One.md"), managed("\n", "One\ntyped\n"));
 }
 

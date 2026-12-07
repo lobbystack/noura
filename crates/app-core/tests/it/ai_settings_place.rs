@@ -1,7 +1,7 @@
-//! Where the AI settings live: on the page in Plugins of each plugin that
-//! asks the AI providers, never as a section of their own. "Open AI
-//! settings" and Search settings reach them whichever of those plugins is
-//! on, so Transcription keeps them in reach while the AI plugin is off.
+//! Where the AI settings live: hidden from the main Settings sidebar,
+//! living on the AI plugin's page in Plugins (or Transcription's when AI
+//! isn't installed), and still reachable through Search settings and
+//! `open_settings_at(AI)`.
 
 use crate::support;
 
@@ -83,6 +83,7 @@ fn the_ai_settings_open_on_the_ai_plugins_page_even_while_it_is_off() {
     // Web search lives on the same page, and another section closes it.
     app.select_settings_section(settings_section::GENERAL);
     app.select_settings_section(settings_section::WEB_SEARCH);
+    assert_eq!(app.settings().unwrap().section, settings_section::PLUGINS);
     assert_eq!(
         app.settings().unwrap().plugin_details.as_deref(),
         Some("ai")
@@ -106,6 +107,7 @@ fn with_the_ai_plugin_gone_transcription_holds_the_ai_settings() {
     assert_eq!(app.ai_settings_plugin().as_deref(), Some("transcription"));
 
     app.open_settings_at(settings_section::AI);
+    assert_eq!(app.settings().unwrap().section, settings_section::PLUGINS);
     assert_eq!(
         app.settings().unwrap().plugin_details.as_deref(),
         Some("transcription")

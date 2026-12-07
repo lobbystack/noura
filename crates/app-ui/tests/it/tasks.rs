@@ -596,7 +596,7 @@ fn due_today_in_the_inbox_shows_each_tasks_name_and_due_label_and_opens_it_on_cl
     else {
         return;
     };
-    open_page(&mut harness, "Inbox");
+    open_page(&mut harness, "Files");
     wait_until(&mut harness, |harness| !due_today(harness).is_empty());
 
     harness.get_by_role_and_label(Role::Heading, "Due today");
@@ -632,7 +632,7 @@ fn due_today_says_when_nothing_is_due_and_all_tasks_opens_the_tasks_page() {
     else {
         return;
     };
-    open_page(&mut harness, "Inbox");
+    open_page(&mut harness, "Files");
     wait_until(&mut harness, |harness| !due_today(harness).is_empty());
 
     harness
@@ -675,7 +675,7 @@ fn add_stays_disabled_until_you_type_a_name_and_the_field_clears_after_adding() 
     else {
         return;
     };
-    open_page(&mut harness, "Inbox");
+    open_page(&mut harness, "Files");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, "Add a task for today")

@@ -1,10 +1,10 @@
 //! The workspace screen: the rail, the sidebar with the workspace switcher
 //! and the file tree, the tab bar, and the document area.
 
-use app_core::{INBOX_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, TabContent, TabPlace};
+use app_core::{FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, TabContent, TabPlace};
 use egui::{
-    Button, CentralPanel, Frame, Id, Margin, Modal, Panel, RichText, ScrollArea, Ui, UiBuilder,
-    accesskit::Role, vec2,
+    Button, CentralPanel, CornerRadius, Frame, Id, Margin, Modal, Panel, RichText, ScrollArea,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
 use crate::{
@@ -12,12 +12,14 @@ use crate::{
     common::{self, Btn, Size, Variant, muted},
     inbox, rail,
     tab_bar::{self, BAR_HEIGHT},
-    theme::{Palette, TITLE_SIZE},
+    theme::{Palette, TITLE_SIZE, radius},
     tree,
 };
 
 /// The tab bar's space at each end.
 const TAB_BAR_MARGIN: i8 = 8;
+/// Width and height of the left-sidebar toggle icon button.
+const SIDEBAR_TOGGLE_SIZE: f32 = 26.0;
 
 /// How far the workspace switcher sits from the start of the title bar
 /// row, so its folder icon lines up with the sidebar's rows under it. On
@@ -60,9 +62,13 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
         sidebar(state, ui);
     }
     let sidebar_shown = state.app.layout().sidebar_shown;
+    let side_panel_shown = state.app.layout().side_panel_shown;
     let platform = state.app.platform();
     let window = ui.ctx().viewport_rect();
     let (start_reach, end_reach) = controls_reach(state);
+    if side_panel_shown {
+        crate::side_panel::show(state, ui, end_reach);
+    }
     Panel::top("tab-bar")
         .resizable(false)
         .exact_size(BAR_HEIGHT)
@@ -83,20 +89,28 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
             if sidebar_shown {
                 title_bar.min.x += ui.style().interaction.resize_grab_radius_side;
             }
+            if side_panel_shown {
+                title_bar.max.x -= ui.style().interaction.resize_grab_radius_side;
+            }
             common::title_bar_area(ui, title_bar, "tab-bar");
-            // The window's own buttons take the row's end.
-            let end = if end_reach > 0.0 {
+            // When the side panel is hidden, reserve room at the row's end
+            // for the top-right toggle button (before any window controls).
+            let toggle_reserve = if side_panel_shown { 0.0 } else { 32.0 };
+            let right_edge = if !side_panel_shown && end_reach > 0.0 {
                 window.right() - end_reach
             } else {
                 ui.max_rect().right()
             };
+            let end = (right_edge - toggle_reserve).max(ui.max_rect().left());
             let active = ui.horizontal_centered(|ui| {
                 // The window's own buttons may take the row's start.
                 let start = window.left() + start_reach - ui.cursor().left();
-                // With the sidebar hidden, its switcher moves here.
+                // With the sidebar hidden, its toggle button and switcher move here.
                 if !sidebar_shown {
                     let inset = switcher_inset(platform) - f32::from(TAB_BAR_MARGIN);
                     ui.add_space(inset.max(start));
+                    sidebar_toggle_button(ui, &mut state.app);
+                    ui.add_space(4.0);
                     ui.scope(|ui| {
                         ui.set_max_width(200.0);
                         switcher(state, ui);
@@ -106,15 +120,28 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
                 }
                 tab_bar::show(ui, &mut state.app, &mut state.tab_bar, end)
             });
+            if !side_panel_shown {
+                let toggle_rect = egui::Rect::from_min_max(
+                    egui::pos2(end, rect.top()),
+                    egui::pos2(right_edge, rect.bottom()),
+                );
+                let mut toggle_ui = ui.new_child(
+                    UiBuilder::new()
+                        .max_rect(toggle_rect)
+                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                );
+                crate::side_panel::toggle_button(&mut toggle_ui, &mut state.app);
+            }
             tab_bar::hairline(ui, rect, active.inner);
         });
-    // A page scrolls edge to edge, so its header's line runs the page's
-    // whole width; its contents keep the 24 px margin inside.
-    let page = state
+    // A page — or the Inbox empty state when no tab is open — scrolls edge
+    // to edge, so its header's line runs the page's whole width; its contents
+    // keep the 24 px margin inside.
+    let edge_to_edge = state
         .app
         .active_tab()
-        .is_some_and(|tab| matches!(tab.content(), TabContent::Page { .. }));
-    let margin = if page { 0 } else { 24 };
+        .is_none_or(|tab| matches!(tab.content(), TabContent::Page { .. }));
+    let margin = if edge_to_edge { 0 } else { 24 };
     CentralPanel::default()
         .frame(
             Frame::new()
@@ -191,9 +218,16 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
             let window = ui.ctx().viewport_rect();
             let inset = switcher_inset(state.app.platform())
                 .max(window.left() + start_reach - header.left());
+            let toggle_rect = egui::Rect::from_min_max(
+                pos2(header.right() - 8.0 - SIDEBAR_TOGGLE_SIZE, header.top()),
+                pos2(header.right() - 8.0, header.bottom()),
+            );
             let switcher_rect = egui::Rect::from_min_max(
                 header.min + vec2(inset, 4.0),
-                header.max - vec2(8.0, 4.0),
+                pos2(
+                    (toggle_rect.left() - 4.0).max(header.left() + inset),
+                    header.bottom() - 4.0,
+                ),
             );
             let mut header_ui = ui.new_child(
                 UiBuilder::new()
@@ -201,6 +235,12 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
             );
             switcher(state, &mut header_ui);
+            let mut toggle_ui = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(toggle_rect)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            sidebar_toggle_button(&mut toggle_ui, &mut state.app);
             ui.add_space(common::TITLE_BAR_HEIGHT);
             Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
                 let files = state.app.sidebar_shows_files();
@@ -215,6 +255,68 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
     if shown != width && !ui.input(|input| input.pointer.any_down()) {
         state.app.set_sidebar_width(shown);
     }
+}
+
+/// Compact toggle icon button for hiding or showing the left sidebar.
+fn sidebar_toggle_button(ui: &mut Ui, app: &mut app_core::App) {
+    let open = app.layout().sidebar_shown;
+    let palette = Palette::of(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(SIDEBAR_TOGGLE_SIZE, SIDEBAR_TOGGLE_SIZE),
+        Sense::click(),
+    );
+    let label = if open { "Hide sidebar" } else { "Show sidebar" };
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(Role::Button);
+        node.set_label(label);
+    });
+    if response.hovered() {
+        ui.painter().rect_filled(rect, radius(0.75), palette.accent);
+    }
+    if response.has_focus() && common::focus_visible(ui.ctx()) {
+        common::focus_ring(ui.painter(), rect, radius(0.75), &palette);
+    }
+    let color = if response.hovered() {
+        palette.foreground
+    } else {
+        palette.muted_foreground
+    };
+    paint_sidebar_icon(ui.painter(), rect.center(), color, open);
+    if response.on_hover_text(label).clicked() {
+        app.toggle_sidebar();
+    }
+}
+
+/// Paint the left-sidebar toggle glyph (outer rounded box + left divider,
+/// subtly shaded on the left third when open).
+fn paint_sidebar_icon(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    color: egui::Color32,
+    open: bool,
+) {
+    let box_rect = egui::Rect::from_center_size(center, vec2(15.0, 12.0));
+    let split_x = box_rect.left() + 5.0;
+    if open {
+        let pane = egui::Rect::from_min_max(box_rect.min, pos2(split_x, box_rect.bottom()));
+        painter.rect_filled(
+            pane,
+            CornerRadius {
+                nw: 3,
+                ne: 0,
+                sw: 3,
+                se: 0,
+            },
+            color.gamma_multiply(0.32),
+        );
+    }
+    painter.rect_stroke(
+        box_rect,
+        CornerRadius::same(3),
+        Stroke::new(1.3, color),
+        StrokeKind::Inside,
+    );
+    painter.vline(split_x, box_rect.y_range(), Stroke::new(1.2, color));
 }
 
 /// The section the plugin page in the active tab adds to the sidebar while
@@ -396,9 +498,6 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
             muted(ui, &file.relative_path);
         }
         TabContent::Page { .. } if is_inbox => inbox::show(ui, &mut state.app, state.window),
-        TabContent::Page { page_id, .. } if page_id == app_core::FILES_PAGE => {
-            crate::files_page::show(ui, &mut state.app);
-        }
         TabContent::Page { title, page_id } => {
             // A plugin page that draws its own heading gets no other.
             let plugin = state.app.is_plugin_page(page_id);
@@ -432,73 +531,95 @@ fn content(state: &mut NouraUi, ui: &mut Ui) {
         .accessibility_label("Document");
     ui.scope_builder(builder, |ui| {
         let Some((id, content, place)) = active else {
-            // With every tab closed, the page says so in one line.
+            // With every tab closed, Files' empty state shows the Inbox.
             state.shown_tab = None;
-            ui.add_space((ui.available_height() / 2.0 - 12.0).max(0.0));
-            ui.vertical_centered(|ui| muted(ui, "No tabs open"));
-            return;
-        };
-        if matches!(content, TabContent::File { .. })
-            && (crate::pdf_view::show(ui, &mut state.app, &mut state.pdfs, state.window, id)
-                || crate::image_view::show(ui, &mut state.app, &mut state.images, id)
-                || crate::note::show(ui, &mut state.app, &mut state.notes, state.window, id))
-        {
-            state.shown_tab = Some(id);
-            return;
-        }
-        let is_inbox = matches!(
-            &content,
-            TabContent::Page { page_id, .. } if page_id == INBOX_PAGE
-        );
-        // The Inbox's text wraps to the window, so it scrolls only down.
-        let scroll = if is_inbox {
             ScrollArea::vertical()
-        } else {
-            ScrollArea::both()
+                .id_salt("empty-inbox")
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    Frame::new()
+                        .inner_margin(Margin::same(24))
+                        .show(ui, |ui| inbox::show(ui, &mut state.app, state.window));
+                });
+            return;
         };
-        let mut scroll = scroll.id_salt(("document", id)).auto_shrink(false);
-        if state.shown_tab != Some(id) {
-            state.shown_tab = Some(id);
-            scroll = scroll.scroll_offset(vec2(place.scroll[0], place.scroll[1]));
-        }
-        // A plugin page's header sits in the top 56 px, as the legacy page
-        // header did, and so does the Files page's path bar; other pages
-        // keep 24 px all round.
-        let margin = match &content {
-            TabContent::Page { page_id, .. } if page_id == app_core::FILES_PAGE => Margin {
+        render_tab_content(state, ui, id, &content, &place, false);
+    });
+}
+
+/// Render a tab's document or page content, shared by the main workspace pane
+/// and the docked right side panel.
+pub(crate) fn render_tab_content(
+    state: &mut NouraUi,
+    ui: &mut Ui,
+    id: app_core::TabId,
+    content: &TabContent,
+    place: &TabPlace,
+    in_side_panel: bool,
+) {
+    let shown_slot = if in_side_panel {
+        &mut state.shown_side_tab
+    } else {
+        &mut state.shown_tab
+    };
+    if matches!(content, TabContent::File { .. })
+        && (crate::pdf_view::show(ui, &mut state.app, &mut state.pdfs, state.window, id)
+            || crate::image_view::show(ui, &mut state.app, &mut state.images, id)
+            || crate::note::show(ui, &mut state.app, &mut state.notes, state.window, id))
+    {
+        *shown_slot = Some(id);
+        return;
+    }
+    let is_inbox = matches!(
+        content,
+        TabContent::Page { page_id, .. } if page_id == FILES_PAGE
+    );
+    // The Inbox's text wraps to the window, so it scrolls only down.
+    let scroll = if is_inbox {
+        ScrollArea::vertical()
+    } else {
+        ScrollArea::both()
+    };
+    let salt = if in_side_panel {
+        ("side-document", id)
+    } else {
+        ("document", id)
+    };
+    let mut scroll = scroll.id_salt(salt).auto_shrink(false);
+    if *shown_slot != Some(id) {
+        *shown_slot = Some(id);
+        scroll = scroll.scroll_offset(vec2(place.scroll[0], place.scroll[1]));
+    }
+    // A plugin page's header sits in the top 56 px, as the legacy page
+    // header did; the Files/Inbox overview and other pages keep 24 px all round.
+    let margin = match content {
+        TabContent::Page { page_id, .. }
+            if state.app.is_plugin_page(page_id)
+                && crate::plugin_view::has_page_heading(&state.app, page_id) =>
+        {
+            Margin {
                 left: 24,
                 right: 24,
                 top: 12,
                 bottom: 24,
-            },
-            TabContent::Page { page_id, .. }
-                if state.app.is_plugin_page(page_id)
-                    && crate::plugin_view::has_page_heading(&state.app, page_id) =>
-            {
-                Margin {
-                    left: 24,
-                    right: 24,
-                    top: 12,
-                    bottom: 24,
-                }
             }
-            TabContent::Page { .. } => Margin::same(24),
-            _ => Margin::ZERO,
-        };
-        let output = scroll.show(ui, |ui| {
-            Frame::new()
-                .inner_margin(margin)
-                .show(ui, |ui| page_content(state, ui, &content, is_inbox));
-        });
-        let offset = output.state.clamped_offset();
-        if [offset.x, offset.y] != place.scroll {
-            state.app.set_tab_place(
-                id,
-                TabPlace {
-                    scroll: [offset.x, offset.y],
-                    view: place.view,
-                },
-            );
         }
+        TabContent::Page { .. } => Margin::same(24),
+        _ => Margin::ZERO,
+    };
+    let output = scroll.show(ui, |ui| {
+        Frame::new()
+            .inner_margin(margin)
+            .show(ui, |ui| page_content(state, ui, content, is_inbox));
     });
+    let offset = output.state.clamped_offset();
+    if [offset.x, offset.y] != place.scroll {
+        state.app.set_tab_place(
+            id,
+            TabPlace {
+                scroll: [offset.x, offset.y],
+                view: place.view.clone(),
+            },
+        );
+    }
 }

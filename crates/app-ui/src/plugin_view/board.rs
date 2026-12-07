@@ -9,9 +9,10 @@
 //! board. A line shows where it would land, and a drop sends one move
 //! event; the board then shows the cards where the plugin draws them.
 
-use app_core::{PluginEvent, PluginMove, Target, ViewKind, ViewNode};
+use app_core::{PluginColor, PluginEvent, PluginMove, Target, ViewKind, ViewNode};
 use egui::{
-    Align2, Pos2, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
+    Align2, Color32, Pos2, Rect, Response, ScrollArea, Sense, Shadow, Stroke, Ui, UiBuilder,
+    WidgetInfo,
     accesskit::{Action, HasPopup, Role},
     pos2, vec2,
 };
@@ -20,20 +21,21 @@ use super::{
     Kit, drag, menu,
     rows::{ListKey, key_filter, take_keys, text},
 };
-use crate::theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, radius};
+use crate::theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, plugin_color, radius};
 
 /// A column's width and the space between columns.
-const COLUMN_WIDTH: f32 = 256.0;
-const COLUMN_GAP: f32 = 0.0;
+const COLUMN_WIDTH: f32 = 264.0;
+const COLUMN_GAP: f32 = 14.0;
 /// The height of a column's header.
-const HEADER_HEIGHT: f32 = 36.0;
-/// The space around and between a column's cards.
-const PADDING: f32 = 1.0;
+const HEADER_HEIGHT: f32 = 42.0;
+/// The space inside a column around its cards, and between cards.
+const PADDING: f32 = 10.0;
+const CARD_GAP: f32 = 8.0;
 /// A card's height with a label alone, and with a detail under it.
-const CARD_HEIGHT: f32 = 40.0;
-const CARD_WITH_DETAIL_HEIGHT: f32 = 58.0;
+const CARD_HEIGHT: f32 = 44.0;
+const CARD_WITH_DETAIL_HEIGHT: f32 = 64.0;
 /// The least a column's body holds, so an empty column takes a drop.
-const MIN_BODY: f32 = 64.0;
+const MIN_BODY: f32 = 88.0;
 
 struct Card<'a> {
     id: &'a str,
@@ -45,7 +47,20 @@ struct Card<'a> {
 struct Column<'a> {
     id: &'a str,
     label: &'a str,
+    color: Option<PluginColor>,
     cards: Vec<Card<'a>>,
+}
+
+fn column_color(id: &str, label: &str) -> Option<PluginColor> {
+    let key = id.rsplit(':').next().unwrap_or(id).to_ascii_lowercase();
+    let lower = label.to_ascii_lowercase();
+    match (key.as_str(), lower.as_str()) {
+        ("todo", _) | (_, "to do") => Some(PluginColor::Gray),
+        ("in-progress" | "doing", _) | (_, "in progress" | "doing") => Some(PluginColor::Blue),
+        ("done" | "completed", _) | (_, "done" | "completed") => Some(PluginColor::Green),
+        ("cancelled" | "canceled", _) | (_, "cancelled" | "canceled") => Some(PluginColor::Red),
+        _ => None,
+    }
 }
 
 fn columns(board: &ViewNode) -> Vec<Column<'_>> {
@@ -77,6 +92,7 @@ fn columns(board: &ViewNode) -> Vec<Column<'_>> {
             Some(Column {
                 id: &column.id,
                 label,
+                color: column_color(&column.id, label),
                 cards,
             })
         })
@@ -154,7 +170,7 @@ fn layout(columns: &[Column], top_left: Pos2) -> (Layout, Rect) {
         .iter()
         .map(|column| {
             let cards: f32 = column.cards.iter().map(card_height).sum();
-            let gaps = column.cards.len().saturating_sub(1) as f32 * PADDING;
+            let gaps = column.cards.len().saturating_sub(1) as f32 * CARD_GAP;
             cards + gaps + PADDING * 2.0
         })
         .fold(MIN_BODY, f32::max);
@@ -179,7 +195,7 @@ fn layout(columns: &[Column], top_left: Pos2) -> (Layout, Rect) {
                     pos2(left + PADDING, y),
                     vec2(COLUMN_WIDTH - PADDING * 2.0, height),
                 );
-                y += height + PADDING;
+                y += height + CARD_GAP;
                 card
             })
             .collect();
@@ -192,10 +208,16 @@ fn layout(columns: &[Column], top_left: Pos2) -> (Layout, Rect) {
 }
 
 pub(super) fn board(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
+    let board_id = kit.id(&node.id);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(label);
-    ui.scope_builder(builder, |ui| draw(ui, node, kit));
+    ui.scope_builder(builder, |ui| {
+        ScrollArea::horizontal()
+            .id_salt((board_id, "scroll"))
+            .auto_shrink([false, true])
+            .show(ui, |ui| draw(ui, node, kit));
+    });
 }
 
 fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
@@ -464,9 +486,9 @@ fn drop_on_board(
         position.checked_sub(1).map(|above| others[above]),
         others.get(position),
     ) {
-        (Some(above), _) => above.bottom() + PADDING / 2.0,
-        (None, Some(below)) => below.top() - PADDING / 2.0,
-        (None, None) => body.top() + PADDING / 2.0,
+        (Some(above), _) => above.bottom() + CARD_GAP / 2.0,
+        (None, Some(below)) => below.top() - CARD_GAP / 2.0,
+        (None, None) => body.top() + PADDING,
     };
     let column = &columns[to];
     let label = format!(
@@ -492,48 +514,66 @@ fn drop_on_board(
     }
 }
 
-/// A column's box, its header's label and its count of cards.
-fn paint_column(ui: &Ui, rect: Rect, body: Rect, column: &Column, palette: &Palette) {
+/// A column's rounded surface, its optional status dot, label and count pill.
+fn paint_column(ui: &Ui, rect: Rect, _body: Rect, column: &Column, palette: &Palette) {
     if !ui.is_rect_visible(rect) {
         return;
     }
-    // The legacy board: flat columns between hairlines, each header over
-    // a line.
     let painter = ui.painter();
-    let line = Stroke::new(1.0, palette.border.gamma_multiply(0.6));
-    painter.rect_filled(rect, radius(0.0), palette.background);
-    painter.line_segment([rect.left_top(), rect.left_bottom()], line);
-    painter.line_segment([rect.right_top(), rect.right_bottom()], line);
-    painter.line_segment([rect.left_top(), rect.right_top()], line);
-    painter.line_segment([rect.left_bottom(), rect.right_bottom()], line);
-    painter.line_segment([body.left_top(), body.right_top()], line);
+    let corner = radius(1.2);
+    painter.rect(
+        rect,
+        corner,
+        palette.sidebar,
+        Stroke::new(1.0, palette.border.gamma_multiply(0.75)),
+        egui::StrokeKind::Inside,
+    );
     let count = text(
         ui,
         &column.cards.len().to_string(),
         COLUMN_WIDTH,
         SUPPORTING_SIZE,
     );
-    let count_width = count.size().x;
     let header_mid = rect.top() + HEADER_HEIGHT / 2.0;
-    let at = Align2::RIGHT_CENTER.anchor_size(pos2(rect.right() - 12.0, header_mid), count.size());
+    let pill_w = (count.size().x + 14.0).max(24.0);
+    let pill_rect = Rect::from_center_size(
+        pos2(rect.right() - 12.0 - pill_w / 2.0, header_mid),
+        vec2(pill_w, 20.0),
+    );
+    painter.rect_filled(pill_rect, pill(), palette.background);
+    painter.rect_stroke(
+        pill_rect,
+        pill(),
+        Stroke::new(1.0, palette.border.gamma_multiply(0.7)),
+        egui::StrokeKind::Inside,
+    );
+    let at = Align2::CENTER_CENTER.anchor_size(pill_rect.center(), count.size());
     painter.galley(at.min, count, palette.muted_foreground);
-    let title = egui::WidgetText::from(egui::RichText::new(column.label).font(crate::theme::font(
+
+    let mut title_left = rect.left() + 14.0;
+    if let Some(color) = column.color {
+        let dot = plugin_color(ui.ctx(), color);
+        painter.circle_filled(pos2(title_left + 4.0, header_mid), 4.0, dot);
+        title_left += 16.0;
+    }
+    let title_room = (pill_rect.left() - title_left - 10.0).max(0.0);
+    let title = egui::WidgetText::from(egui::RichText::new(column.label).font(font(
         ui.ctx(),
-        SUPPORTING_SIZE,
-        crate::theme::Weight::Medium,
+        BODY_SIZE,
+        Weight::Semibold,
     )))
     .into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
-        COLUMN_WIDTH - 36.0 - count_width,
-        egui::TextStyle::Small,
+        title_room,
+        egui::TextStyle::Body,
     );
-    let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + 12.0, header_mid), title.size());
-    painter.galley(at.min, title, palette.muted_foreground);
+    let at = Align2::LEFT_CENTER.anchor_size(pos2(title_left, header_mid), title.size());
+    painter.galley(at.min, title, palette.foreground);
 }
 
-/// A card's box, focus ring, label and detail. A card being dragged shows
-/// faded in its place.
+/// A card's rounded tile, subtle shadow, focus ring, label and detail.
+/// A card being dragged shows faded in its place.
 fn paint_card(
     ui: &Ui,
     rect: Rect,
@@ -547,29 +587,54 @@ fn paint_card(
         return;
     }
     let painter = ui.painter();
-    let fill = if selected || response.hovered() {
-        palette.muted.gamma_multiply(0.7)
+    let dark = ui.visuals().dark_mode;
+    let corner = radius(0.9);
+    let base_fill = if dark {
+        palette.popover
     } else {
         palette.background
     };
-    let (fill, foreground) = if lifted {
-        (palette.muted, palette.muted_foreground)
+    let (fill, stroke_color, foreground) = if lifted {
+        (
+            palette.muted.gamma_multiply(0.6),
+            palette.border.gamma_multiply(0.6),
+            palette.muted_foreground,
+        )
+    } else if selected {
+        (base_fill, palette.ring, palette.foreground)
+    } else if response.hovered() {
+        (
+            base_fill,
+            palette.ring.gamma_multiply(0.65),
+            palette.foreground,
+        )
     } else {
-        (fill, palette.foreground)
+        (base_fill, palette.border, palette.foreground)
     };
-    painter.rect_filled(rect, radius(0.0), fill);
-    painter.line_segment(
-        [rect.left_bottom(), rect.right_bottom()],
-        Stroke::new(1.0, palette.border.gamma_multiply(0.4)),
+    if !dark && !lifted {
+        let shadow = Shadow {
+            offset: [0, 1],
+            blur: 3,
+            spread: 0,
+            color: Color32::from_black_alpha(12),
+        };
+        painter.add(shadow.as_shape(rect, corner));
+    }
+    painter.rect(
+        rect,
+        corner,
+        fill,
+        Stroke::new(1.0, stroke_color),
+        egui::StrokeKind::Inside,
     );
     if response.has_focus() {
-        crate::common::focus_ring(painter, rect.shrink(1.0), radius(0.0), palette);
+        crate::common::focus_ring(painter, rect.expand(1.0), corner, palette);
     }
     let width = rect.width() - 24.0;
-    let label = egui::WidgetText::from(egui::RichText::new(card.label).font(crate::theme::font(
+    let label = egui::WidgetText::from(egui::RichText::new(card.label).font(font(
         ui.ctx(),
         BODY_SIZE,
-        crate::theme::Weight::Medium,
+        Weight::Medium,
     )))
     .into_galley(
         ui,
@@ -577,7 +642,11 @@ fn paint_card(
         width,
         egui::TextStyle::Body,
     );
-    let label_top = rect.top() + 10.0;
+    let label_top = if card.detail.is_some() {
+        rect.top() + 12.0
+    } else {
+        rect.center().y - label.size().y / 2.0
+    };
     painter.galley(pos2(rect.left() + 12.0, label_top), label, foreground);
     if let Some(detail) = card.detail {
         let detail = text(ui, detail, width, SUPPORTING_SIZE);
@@ -597,6 +666,7 @@ mod tests {
         Column {
             id,
             label: id,
+            color: None,
             cards: cards
                 .iter()
                 .map(|card| Card {

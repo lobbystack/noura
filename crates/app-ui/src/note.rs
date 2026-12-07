@@ -23,7 +23,7 @@ use egui::{
 };
 
 use crate::{
-    common::muted,
+    common::{Btn, Size, Variant, muted},
     theme::{Palette, SUPPORTING_SIZE, TITLE_SIZE, radius},
 };
 
@@ -34,8 +34,8 @@ const PROPERTIES_WIDTH: f32 = 260.0;
 #[derive(Default)]
 pub(crate) struct NoteView {
     notes: HashMap<TabId, OpenNote>,
-    /// The note this frame drew.
-    drawn: Option<TabId>,
+    /// The notes this frame drew (main pane and side panel).
+    drawn: Vec<TabId>,
     /// The system's spell checker, which notes use while the Check
     /// spelling setting is on.
     pub(crate) spell_checker: Option<Arc<dyn SpellChecker>>,
@@ -81,9 +81,11 @@ impl NoteView {
     /// Drop the editors of tabs that closed, and start a frame that draws
     /// no note yet.
     pub(crate) fn retain(&mut self, app: &App) {
-        self.notes
-            .retain(|tab, _| app.tabs().iter().any(|open| open.id() == *tab));
-        self.drawn = None;
+        self.notes.retain(|tab, _| {
+            app.tabs().iter().any(|open| open.id() == *tab)
+                || app.side_tabs().iter().any(|open| open.id() == *tab)
+        });
+        self.drawn.clear();
     }
 
     /// Whether a name field holds typing that hasn't gone to the note yet.
@@ -105,9 +107,8 @@ impl NoteView {
     /// to their notes, as after a switch to another tab while you typed in
     /// one: egui reports no lost focus for a field it doesn't draw.
     pub(crate) fn commit_hidden_drafts(&mut self, app: &mut App) {
-        let drawn = self.drawn;
         for (tab, note) in &mut self.notes {
-            if Some(*tab) != drawn {
+            if !self.drawn.contains(tab) {
                 commit(app, *tab, note);
             }
         }
@@ -332,25 +333,36 @@ pub(crate) fn show(
         // Remote edits and cursors arrive without any input.
         ui.ctx().request_repaint_after(Duration::from_millis(100));
     }
-    view.drawn = Some(tab);
-    if shows_name(ui, app, note, tab) {
-        header(ui, app, note, tab);
+    view.drawn.push(tab);
+    let plugin_view = app.plugin_panel(tab);
+    let inline_action = plugin_view
+        .as_ref()
+        .and_then(inline_plugin_action)
+        .map(|(id, label)| (id.to_owned(), label.to_owned()));
+    let show_name = shows_name(ui, app, note, tab);
+    if show_name {
+        header(ui, app, note, tab, inline_action.as_ref());
+    } else if let Some((node_id, label)) = &inline_action {
+        inline_action_row(ui, app, note, tab, node_id, label);
     }
     properties_notice(ui, app, tab);
     file_notice(ui, app, tab);
-    // As in the legacy app, a note shows no properties beside its text. A
-    // plugin's object, such as a project, may still show its plugin's
-    // panel.
-    if let Some(view) = app.plugin_panel(tab) {
+    // Single-action plugin panels (Open project, Open task, Open event, Open
+    // chat) live cleanly in the note header above so the file opens full-width.
+    // Rich live panels (such as Transcription recording) sit in a sleek
+    // hairline-divided right strip beside the note.
+    if inline_action.is_none()
+        && let Some(view) = plugin_view
+    {
         let palette = Palette::of(ui.ctx());
         Panel::right(("note-properties", tab))
             .resizable(true)
             .default_size(PROPERTIES_WIDTH)
+            .size_range(220.0..=420.0)
             .frame(
                 Frame::new()
-                    .fill(palette.background)
-                    .stroke(Stroke::new(1.0, palette.border))
-                    .inner_margin(Margin::same(12)),
+                    .fill(palette.sidebar)
+                    .inner_margin(Margin::same(16)),
             )
             .show(ui, |ui| plugin_panel(ui, app, window, tab, &view));
     }
@@ -443,9 +455,67 @@ fn shows_name(ui: &Ui, app: &App, note: &mut OpenNote, tab: TabId) -> bool {
         || ui.memory(|memory| memory.has_focus(name_field_id(tab)))
 }
 
+/// A single-button plugin panel such as Open project, Open task, Open event,
+/// or Open chat renders inline in the note header instead of opening a
+/// right-hand inspector box.
+fn inline_plugin_action(view: &PluginView) -> Option<(&str, &str)> {
+    let Ok(view) = view else {
+        return None;
+    };
+    let [child] = view.root().children.as_slice() else {
+        return None;
+    };
+    if !child.children.is_empty() {
+        return None;
+    }
+    match &child.kind {
+        app_core::ViewKind::Button { label } => Some((child.id.as_str(), label.as_str())),
+        _ => None,
+    }
+}
+
+/// The Open [thing] button on its own right-aligned line when the note's text
+/// starts with a heading (so the separate filename header is hidden).
+fn inline_action_row(
+    ui: &mut Ui,
+    app: &mut App,
+    note: &OpenNote,
+    tab: TabId,
+    node_id: &str,
+    label: &str,
+) {
+    let indent = text_indent(ui, app, note);
+    let mut rect = ui.available_rect_before_wrap();
+    rect.min.x += indent;
+    rect.max.x = (rect.max.x - indent).max(rect.min.x);
+    let mut pressed = false;
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            pressed = Btn::new(label)
+                .icon(crate::icons::ARROW_UP_RIGHT)
+                .variant(Variant::Outline)
+                .size(Size::Sm)
+                .show(ui)
+                .clicked();
+        });
+    });
+    if pressed {
+        app.press_panel_button(tab, node_id);
+    }
+    ui.add_space(6.0);
+}
+
 /// The note's name, which renames its file: Enter or leaving the field
-/// renames, and Escape keeps the old name.
-fn header(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
+/// renames, and Escape keeps the old name. When the file belongs to a plugin
+/// with an inline Open button (Open project, Open task, Open event, Open
+/// chat), that button sits on the right of the same row.
+fn header(
+    ui: &mut Ui,
+    app: &mut App,
+    note: &mut OpenNote,
+    tab: TabId,
+    inline_action: Option<&(String, String)>,
+) {
     let Some(session) = app.note(tab) else {
         return;
     };
@@ -456,26 +526,64 @@ fn header(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
     // The name on one 24 px line over the toolbar, whose line closes the
     // header, starting where the text starts, as the note's title.
     ui.add_space(-12.0);
+    let indent = text_indent(ui, app, note);
     let mut rect = ui.available_rect_before_wrap();
-    rect.min.x += text_indent(ui, app, note);
+    rect.min.x += indent;
+    if inline_action.is_some() {
+        rect.max.x = (rect.max.x - indent).max(rect.min.x);
+    }
+    let mut open_clicked = false;
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         let interact = ui.spacing().interact_size.y;
         ui.spacing_mut().interact_size.y = 24.0;
         let response = ui
-            .add(
-                TextEdit::singleline(&mut draft)
-                    .id(id)
-                    .hint_text("Untitled")
-                    .font(crate::theme::font(
-                        ui.ctx(),
-                        TITLE_SIZE,
-                        crate::theme::Weight::Semibold,
-                    ))
-                    .frame(egui::Frame::NONE)
-                    .margin(egui::Margin::ZERO)
-                    .desired_width(f32::INFINITY),
-            )
-            .accessible_name("File name");
+            .horizontal(|ui| {
+                if let Some((_, label)) = inline_action {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        open_clicked = Btn::new(label)
+                            .icon(crate::icons::ARROW_UP_RIGHT)
+                            .variant(Variant::Outline)
+                            .size(Size::Sm)
+                            .show(ui)
+                            .clicked();
+                        ui.add_space(8.0);
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(
+                                TextEdit::singleline(&mut draft)
+                                    .id(id)
+                                    .hint_text("Untitled")
+                                    .font(crate::theme::font(
+                                        ui.ctx(),
+                                        TITLE_SIZE,
+                                        crate::theme::Weight::Semibold,
+                                    ))
+                                    .frame(egui::Frame::NONE)
+                                    .margin(egui::Margin::ZERO)
+                                    .desired_width(f32::INFINITY),
+                            )
+                            .accessible_name("File name")
+                        })
+                        .inner
+                    })
+                    .inner
+                } else {
+                    ui.add(
+                        TextEdit::singleline(&mut draft)
+                            .id(id)
+                            .hint_text("Untitled")
+                            .font(crate::theme::font(
+                                ui.ctx(),
+                                TITLE_SIZE,
+                                crate::theme::Weight::Semibold,
+                            ))
+                            .frame(egui::Frame::NONE)
+                            .margin(egui::Margin::ZERO)
+                            .desired_width(f32::INFINITY),
+                    )
+                    .accessible_name("File name")
+                }
+            })
+            .inner;
         ui.spacing_mut().interact_size.y = interact;
         if response.changed() {
             note.name = Some(draft);
@@ -522,6 +630,9 @@ fn header(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
             });
         }
     });
+    if open_clicked && let Some((node_id, _)) = inline_action {
+        app.press_panel_button(tab, node_id);
+    }
     ui.add_space(8.0);
 }
 

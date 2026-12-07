@@ -92,8 +92,10 @@ impl Drop for PdfTab {
 impl PdfViews {
     /// Forget the tabs that closed, with their pictures.
     pub(crate) fn retain(&mut self, app: &App) {
-        self.tabs
-            .retain(|tab, _| app.tabs().iter().any(|open| open.id() == *tab));
+        self.tabs.retain(|tab, _| {
+            app.tabs().iter().any(|open| open.id() == *tab)
+                || app.side_tabs().iter().any(|open| open.id() == *tab)
+        });
     }
 }
 

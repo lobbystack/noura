@@ -232,7 +232,7 @@ fn the_refusal_names_the_file_manager_of_each_platform() {
 }
 
 #[test]
-fn a_click_only_selects_a_file_that_opens_in_no_tab_and_enter_or_space_opens_it_once() {
+fn a_click_opens_a_file_that_opens_in_no_tab_in_its_default_app() {
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n"), ("archive.zip", b"PK")]);
     let system = FakeSystem::new();
     let mut app = fixture.app_with(system.clone());
@@ -245,19 +245,19 @@ fn a_click_only_selects_a_file_that_opens_in_no_tab_and_enter_or_space_opens_it_
         .position(|row| row.relative_path == "archive.zip")
         .unwrap();
 
-    // A click, a Cmd-click and the clicks of a double-click.
+    // Clicking an unsupported file opens it in the system's default app
+    // without disturbing the open tab.
     app.click_tree_row(archive, OpenAs::Preview);
-    app.click_tree_row(archive, OpenAs::Kept);
 
+    let opened = Call::OpenFile(fixture.root.join("archive.zip"));
     assert_eq!(app.tree().unwrap().focused(), Some(archive));
     assert_eq!(app.active_tab().unwrap().id(), note);
-    assert_eq!(system.calls(), []);
+    assert_eq!(system.calls(), std::slice::from_ref(&opened));
 
     app.press_tree_key(TreeKey::Enter);
     app.press_tree_key(TreeKey::Activate);
 
-    let opened = Call::OpenFile(fixture.root.join("archive.zip"));
-    assert_eq!(system.calls(), [opened.clone(), opened]);
+    assert_eq!(system.calls(), [opened.clone(), opened.clone(), opened]);
     let tabs: Vec<TabId> = app.tabs().iter().map(app_core::Tab::id).collect();
     assert_eq!(tabs, [note]);
 }
@@ -271,7 +271,9 @@ fn a_file_no_app_opens_says_so_and_opens_no_tab() {
 
     app.open_file("archive.zip", OpenAs::Preview);
 
-    assert!(app.tabs().is_empty());
+    assert_eq!(app.tabs().len(), 1);
+    assert_eq!(app.tabs()[0].page_id(), Some(app_core::FILES_PAGE));
+    assert!(app.document().is_none());
     assert_eq!(
         support::notice(&app),
         Some((

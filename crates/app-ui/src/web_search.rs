@@ -3,12 +3,12 @@
 //! Plugins don't draw it, so no plugin can read the key.
 
 use app_core::App;
-use egui::{RichText, Ui, UiBuilder, accesskit::Role};
+use egui::{Ui, UiBuilder, accesskit::Role};
 use zeroize::Zeroizing;
 
 use crate::{
-    ai::{alert, boxed, text_field},
-    common::{description, primary_button},
+    ai::{alert, text_field},
+    common::{Btn, Size, Variant, description, field_label, primary_button, settings_card},
 };
 
 /// What the Web search section remembers between frames.
@@ -35,9 +35,9 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
         .accessibility_label("Brave Search key");
     let mut changed = None;
     ui.scope_builder(builder, |ui| {
-        boxed(ui, |ui| {
+        settings_card(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            ui.label(RichText::new("Brave Search key").strong());
+            field_label(ui, "Brave Search key");
             description(ui, if row.has_key { "Saved" } else { "No key" });
             let label = if row.has_key { "New key" } else { "Key" };
             text_field(ui, label, &mut view.key, true);
@@ -47,7 +47,13 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
                     changed = Some(app.save_web_search_key(&view.key));
                     view.key = Zeroizing::new(String::new());
                 }
-                if row.has_key && ui.button("Remove key").clicked() {
+                if row.has_key
+                    && Btn::new("Remove key")
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm)
+                        .show(ui)
+                        .clicked()
+                {
                     changed = Some(app.remove_web_search_key());
                 }
             });

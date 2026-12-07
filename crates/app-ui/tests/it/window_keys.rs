@@ -163,7 +163,7 @@ fn cmd_w_with_no_tab_left_closes_the_window() {
     let mut harness = mac_window(app_data.path(), &parent.path().join("Keys"), &["Alpha.md"]);
 
     press(&mut harness, CMD, Key::W);
-    assert!(titles(&harness).is_empty());
+    assert_eq!(titles(&harness), ["Files"]);
     assert!(!harness.state().is_closed());
     press(&mut harness, CMD, Key::W);
     assert!(harness.state().is_closed(), "Cmd+W closes the empty window");
