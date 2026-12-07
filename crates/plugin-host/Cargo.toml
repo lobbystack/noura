@@ -37,7 +37,10 @@ toml.workspace = true
 tracing.workspace = true
 # Reads the GitHub release addresses you paste.
 url.workspace = true
-wasmtime.workspace = true
+# Cranelift compiles a component's functions on every core, so a plugin's
+# new build in dev mode, and the shipped plugins after an update, compile
+# in a fraction of the time one thread takes.
+wasmtime = { workspace = true, features = ["parallel-compilation"] }
 # The workspace format's date and date-time rules, which input values
 # follow, and the envelope and schemas of the object types plugins register.
 workspace-format = { version = "0.4.4", path = "../workspace-format" }
