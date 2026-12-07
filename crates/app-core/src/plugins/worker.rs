@@ -476,14 +476,17 @@ fn dedup_by<T>(items: &mut Vec<T>, key: impl Fn(&T) -> String) {
     items.retain(|item| seen.insert(key(item)));
 }
 
-/// Draw every view the plugin registered. A page whose sidebar section
-/// holds no nodes adds no section.
+/// Draw every view the plugin registered, in one pass that reads each
+/// object list once. A page whose sidebar section holds no nodes adds no
+/// section.
 fn draw(plugin: &RunningPlugin, registrations: &Registrations) -> BTreeMap<Surface, PluginView> {
-    registrations
-        .surfaces()
+    let surfaces = registrations.surfaces();
+    let drawn = plugin.render_surfaces(&surfaces);
+    surfaces
         .into_iter()
-        .filter_map(|surface| {
-            let view = match plugin.render_surface(&surface) {
+        .zip(drawn)
+        .filter_map(|(surface, drawn)| {
+            let view = match drawn {
                 Ok(nodes) => match &surface {
                     Surface::Page(_) => View::from_nodes(nodes).map_err(|error| error.to_string()),
                     Surface::Sidebar(_) if nodes.is_empty() => return None,

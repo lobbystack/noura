@@ -2,6 +2,7 @@
 //! it, the deadline and memory cap of each call, and calls into its
 //! exports. [`crate::RunningPlugin`] starts a new store after a call fails.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -224,7 +225,14 @@ pub(crate) struct HostState {
     plugin: String,
     /// The running plugin's token, which holds its types until it stops.
     instance: u64,
+    /// The object lists read so far while the plugin draws its views, or
+    /// `None` outside a draw.
+    lists: Option<Lists>,
 }
+
+/// The object lists a plugin read while it draws its views, by type, each
+/// with the objects service's version when it was read.
+pub(crate) type Lists = HashMap<String, (u64, Vec<ObjectRecord>)>;
 
 impl HostState {
     fn holds(&self, name: &str) -> bool {
@@ -999,9 +1007,25 @@ impl objects::Host for HostState {
             .map(wit_object)
     }
 
+    /// While the plugin draws, a list read since the workspace last changed
+    /// answers again without reading the files.
     fn list(&mut self, object_type: String) -> Result<Vec<objects::Object>, types::Error> {
         let service = self.objects(&object_type)?;
-        let listed = self.with_objects(service, |service| service.list(&object_type))?;
+        let version = service.version();
+        if let (Some(version), Some(lists)) = (version, &self.lists)
+            && let Some((read_at, listed)) = lists.get(&object_type)
+            && *read_at == version
+        {
+            return Ok(listed.iter().cloned().map(wit_object).collect());
+        }
+        let listed = self.with_objects(service.clone(), |service| service.list(&object_type))?;
+        // A list read while the workspace changed may already be out of
+        // date, so only one read between two changes is kept.
+        if let (Some(version), Some(lists)) = (version, &mut self.lists)
+            && service.version() == Some(version)
+        {
+            lists.insert(object_type, (version, listed.clone()));
+        }
         Ok(listed.into_iter().map(wit_object).collect())
     }
 
@@ -1280,6 +1304,7 @@ impl PluginInstance {
             clock: Clock::start(limits),
             plugin: owner.plugin.to_owned(),
             instance: owner.token,
+            lists: None,
         };
         let mut store = Store::new(engine, state);
         store.limiter(|state| &mut state.limiter);
@@ -1378,6 +1403,18 @@ impl PluginInstance {
         state.limiter.cap_hit = false;
         self.store
             .set_epoch_deadline(deadline_ticks(self.limits.call_deadline));
+    }
+
+    /// Answer the plugin's object lists from `lists`, and keep the lists it
+    /// reads there, until [`Self::take_lists`].
+    pub(crate) fn lend_lists(&mut self, lists: Lists) {
+        self.store.data_mut().lists = Some(lists);
+    }
+
+    /// The lists lent with [`Self::lend_lists`], with the ones the plugin
+    /// read since.
+    pub(crate) fn take_lists(&mut self) -> Lists {
+        self.store.data_mut().lists.take().unwrap_or_default()
     }
 
     /// Fails unless the plugin holds `capability`.

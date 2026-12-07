@@ -241,16 +241,26 @@ impl WorkspaceReads for FakeWorkspace {
 
 /// An object service that keeps objects in memory, answers each call after
 /// `delay` as a slow disk would, answers every write with `refuse` when it
-/// is set, and counts the calls that reach it.
+/// is set, and counts the calls that reach it. With a `version`, it
+/// reports that version, and each write moves it on.
 #[derive(Default)]
 pub struct FakeObjects {
     pub objects: Mutex<Vec<ObjectRecord>>,
     pub refuse: Option<ServiceError>,
     pub delay: Duration,
     pub calls: Mutex<Vec<String>>,
+    pub version: Mutex<Option<u64>>,
 }
 
 impl FakeObjects {
+    /// An empty service that reports a version.
+    pub fn versioned() -> Self {
+        Self {
+            version: Mutex::new(Some(1)),
+            ..Self::default()
+        }
+    }
+
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
     }
@@ -259,6 +269,15 @@ impl FakeObjects {
         self.calls.lock().unwrap().push(call);
         std::thread::sleep(self.delay);
         self.refuse.clone().map_or(Ok(()), Err)
+    }
+
+    /// A write `call`, which moves the version on once it's done.
+    fn write(&self, call: String) -> Result<(), ServiceError> {
+        self.call(call)?;
+        if let Some(version) = self.version.lock().unwrap().as_mut() {
+            *version += 1;
+        }
+        Ok(())
     }
 
     fn find(&self, id: &str) -> Result<ObjectRecord, ServiceError> {
@@ -274,7 +293,7 @@ impl FakeObjects {
 
 impl WorkspaceObjects for FakeObjects {
     fn create(&self, object: NewObject) -> Result<ObjectRecord, ServiceError> {
-        self.call(format!("create {} {}", object.object_type, object.title))?;
+        self.write(format!("create {} {}", object.object_type, object.title))?;
         let record = ObjectRecord {
             id: format!("{}_01jbcdefghjkmnpqrstvwxyz0a", object.object_type),
             object_type: object.object_type.clone(),
@@ -316,7 +335,7 @@ impl WorkspaceObjects for FakeObjects {
         expected_revision: &str,
         changes: ObjectChanges,
     ) -> Result<ObjectRecord, ServiceError> {
-        self.call(format!(
+        self.write(format!(
             "update {id} {expected_revision} {}",
             serde_json::Value::Object(changes.properties)
         ))?;
@@ -329,13 +348,17 @@ impl WorkspaceObjects for FakeObjects {
         expected_revision: &str,
         path: &WorkspacePath,
     ) -> Result<ObjectRecord, ServiceError> {
-        self.call(format!("move {id} {expected_revision} {path}"))?;
+        self.write(format!("move {id} {expected_revision} {path}"))?;
         let mut object = self.find(id)?;
         object.path = path.clone();
         Ok(object)
     }
 
     fn delete(&self, id: &str, expected_revision: &str) -> Result<(), ServiceError> {
-        self.call(format!("delete {id} {expected_revision}"))
+        self.write(format!("delete {id} {expected_revision}"))
+    }
+
+    fn version(&self) -> Option<u64> {
+        *self.version.lock().unwrap()
     }
 }
