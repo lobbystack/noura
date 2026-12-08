@@ -65,6 +65,27 @@ cargo nextest run --profile ci --workspace
 
 The `ci` profile keeps going after a failure and starts the slowest tests first. It retries no test, so a test that fails now and then fails CI until someone fixes its cause.
 
+## Look at a screen without running the app
+
+The app-ui tests build their windows from scenes, named app states in `crates/app-ui/tests/it/support/scenes.rs` such as `tasks-page` and `website-note`. To list them:
+
+```sh
+cargo test -p app-ui --test it scenes::list -- --ignored --nocapture
+```
+
+`scenes::snap` draws the scene you name in a 1200 by 780 window and writes what it shows:
+
+```sh
+NOURA_SCENE=tasks-page NOURA_SNAP=/tmp/tasks.png NOURA_TREE=/tmp/tasks.txt \
+  cargo test -p app-ui --test it scenes::snap -- --ignored
+```
+
+- `NOURA_SNAP` names the PNG file for the window's picture, at 2 pixels per point unless you set `NOURA_RENDER_SCALE`. Drawing the picture needs a GPU or a software Vulkan driver
+- `NOURA_TREE` names the text file for the window's AccessKit tree, one node a line: its role, its label in quotes, `=` and its value, and its state in brackets, as in `ListBoxOption "Today" [selected]`. Set only `NOURA_TREE` to skip the picture and the GPU
+- `NOURA_THEME=dark` draws the scene in dark mode
+
+Scenes with plugins need them built, so run `crates/plugin-sdk/build-plugins.sh` first. In a test, `support::tree(&harness)` returns the same text, and a `wait_until` that times out prints it. Add a scene to `SCENES` when a test or a render starts from that state.
+
 ## Know where CI runs your tests
 
 CI tests each change once, in its pull request, and spreads the tests over several runners. The jobs that run your tests:
