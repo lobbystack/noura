@@ -358,7 +358,12 @@ impl EmbeddedPdf {
                     self.drawing.remove(&key);
                     self.undrawn.insert(key);
                 }
-                Ok(Answer::Thumbnail(_) | Answer::Searched { .. } | Answer::Text { .. }) => {}
+                Ok(
+                    Answer::Thumbnail(_)
+                    | Answer::Searched { .. }
+                    | Answer::Text { .. }
+                    | Answer::Links { .. },
+                ) => {}
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     running = false;

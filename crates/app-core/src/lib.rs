@@ -46,6 +46,7 @@ mod objects;
 mod operations;
 mod pdf;
 mod pdf_embed;
+mod pdf_links;
 mod pdf_selection;
 mod plugin_inputs;
 mod plugin_objects;
@@ -174,6 +175,7 @@ pub use pdf::{
 #[cfg(feature = "test-hooks")]
 pub use pdf::{PdfDrawFailure, PdfRenderHold};
 pub use pdf_embed::{MAX_EMBED_TILE_BYTES, PdfEmbedArea, PdfEmbedState, PdfEmbedViewer};
+pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfPageStep};
 /// A stand-in for GitHub's release servers, for
 /// [`App::set_plugin_release_transport`].
 #[cfg(feature = "test-hooks")]

@@ -195,6 +195,47 @@ impl App {
         self.change_pdf(tab, |session| session.drag(at));
     }
 
+    /// The last press on the pages of the PDF in `tab` ended without a
+    /// drag: follow the link it landed on, if any. A link to a place in
+    /// the PDF scrolls there, and a link to a web page opens it in the
+    /// browser.
+    pub fn pdf_click(&mut self, tab: TabId) {
+        let Some((changed, address)) = self.viewers.pdfs.get_mut(&tab).map(PdfSession::click)
+        else {
+            return;
+        };
+        self.after_link(changed, address);
+    }
+
+    /// Follow the link `index` of the page `page` of the PDF in `tab`, in
+    /// the order [`PdfView::links`] lists them, as a screen reader asks.
+    pub fn pdf_follow_link(&mut self, tab: TabId, page: usize, index: usize) {
+        let Some((changed, address)) = self
+            .viewers
+            .pdfs
+            .get_mut(&tab)
+            .map(|session| session.follow_link(page, index))
+        else {
+            return;
+        };
+        self.after_link(changed, address);
+    }
+
+    fn after_link(&mut self, changed: bool, address: Option<String>) {
+        if changed {
+            self.listeners.emit(Change::Viewer);
+        }
+        if let Some(address) = address {
+            self.open_link(&address);
+        }
+    }
+
+    /// Go to the first or last page of the PDF in `tab`, or one page back
+    /// or on from the page that shows.
+    pub fn pdf_step(&mut self, tab: TabId, step: crate::PdfPageStep) {
+        self.change_pdf(tab, |session| session.step(step));
+    }
+
     /// Select the text of every page of the PDF in `tab`.
     pub fn pdf_select_all(&mut self, tab: TabId) {
         self.change_pdf(tab, PdfSession::select_all);

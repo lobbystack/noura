@@ -6,13 +6,13 @@
 //! each where its pixels meet the screen's, and tells it how wide the tab
 //! is, at which interface zoom, and which part of the pages shows. A pinch
 //! over the pages, or Command and the scroll wheel, zooms them at the
-//! pointer.
+//! pointer. A click on a link follows it.
 
 use std::{collections::HashMap, time::Instant};
 
 use app_core::{
-    App, PAGE_GAP, PdfArea, PdfHighlight, PdfPicture, PdfState, PdfTileKey, PdfView,
-    THUMBNAIL_MAX_HEIGHT, THUMBNAIL_WIDTH, TabId,
+    App, PAGE_GAP, PdfArea, PdfHighlight, PdfLinkTarget, PdfPageStep, PdfPicture, PdfState,
+    PdfTileKey, PdfView, THUMBNAIL_MAX_HEIGHT, THUMBNAIL_WIDTH, TabId,
 };
 use egui::{
     Align, Button, Color32, ColorImage, CursorIcon, Event, EventFilter, Frame, Id, Key, Layout,
@@ -123,6 +123,10 @@ enum Action {
     SelectAll,
     ClearSelection,
     Copy,
+    /// The press ended without a drag.
+    Click,
+    /// A screen reader followed the link at this index of this page.
+    FollowLink(usize, usize),
 }
 
 /// Draw the PDF tab `tab`. Returns `false` when the tab shows no PDF.
@@ -223,6 +227,8 @@ fn apply(ui: &Ui, app: &mut App, view: &mut PdfTab, window: Id, tab: TabId, acti
         Action::SelectAll => app.pdf_select_all(tab),
         Action::ClearSelection => app.pdf_clear_selection(tab),
         Action::Copy => app.copy_pdf_selection(tab),
+        Action::Click => app.pdf_click(tab),
+        Action::FollowLink(page, index) => app.pdf_follow_link(tab, page, index),
     }
 }
 
@@ -724,7 +730,7 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
         let origin = ui.max_rect().min;
         select(ui, pdf, &surface, origin, actions);
         for page in pdf.pages_between(viewport.min.y, viewport.max.y) {
-            draw_page(ui, pdf, view, origin, page, pixels_per_point);
+            draw_page(ui, pdf, view, origin, page, pixels_per_point, actions);
         }
     });
     if let Some(jump) = jump {
@@ -757,11 +763,13 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
     }
 }
 
-/// Select text with the pointer on the pages `surface`, whose layout
-/// starts at `origin`: a press starts a selection, or extends it with
-/// Shift, a drag moves its end and scrolls the pages near the view's top
-/// and bottom, and the right button offers Copy while text is selected.
-/// The pointer shows an I-beam over text.
+/// Select text and follow links with the pointer on the pages `surface`,
+/// whose layout starts at `origin`: a press starts a selection, or extends
+/// it with Shift, a drag moves its end and scrolls the pages near the
+/// view's top and bottom, a click follows the link under it, and the right
+/// button offers Copy while text is selected. The pointer shows a hand
+/// over a link, with a web link's address beside it, and an I-beam over
+/// other text.
 fn select(
     ui: &Ui,
     pdf: &PdfView,
@@ -798,10 +806,19 @@ fn select(
         actions.push(Action::Drag(place(pos)));
         scroll_near_edges(ui, ui.clip_rect(), pos);
     }
+    if surface.clicked() {
+        actions.push(Action::Click);
+    }
+    let link = surface
+        .hover_pos()
+        .and_then(|pos| pdf.link_at(place(pos)))
+        .filter(|_| !dragging);
     let over_text = surface
         .hover_pos()
         .is_some_and(|pos| pdf.over_text(place(pos)));
-    if dragging || over_text {
+    if link.is_some() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    } else if dragging || over_text {
         ui.ctx().set_cursor_icon(CursorIcon::Text);
     }
     if pdf.has_selection() {
@@ -825,6 +842,7 @@ fn draw_page(
     origin: Pos2,
     page: usize,
     pixels_per_point: f32,
+    actions: &mut Vec<Action>,
 ) {
     let Some([left, top, width, height]) = pdf.page_rect(page) else {
         return;
@@ -922,6 +940,31 @@ fn draw_page(
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_selected(current));
     }
+    // The page's links, for screen readers, which can follow them.
+    let scale = pdf.scale();
+    for (index, link) in pdf.links(page).iter().enumerate() {
+        let [left, top, width, height] = link.rect.map(|side| side * scale);
+        let place = Rect::from_min_size(corner + vec2(left, top), vec2(width, height));
+        if !clip.intersects(place) {
+            continue;
+        }
+        let id = ui.scope_id().with(("pdf-link", page, index));
+        let response = ui.interact(place, id, Sense::hover());
+        let label = link_label(&link.target);
+        response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &label));
+        // A web link shows its address, except while you select text.
+        if let PdfLinkTarget::Web(address) = &link.target
+            && ui.ctx().dragged_id().is_none()
+        {
+            response.on_hover_text_at_pointer(address.as_str());
+        }
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.add_action(egui::accesskit::Action::Click));
+        if ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Click))
+        {
+            actions.push(Action::FollowLink(page, index));
+        }
+    }
     // The selected text on the page, for screen readers.
     if let (Some(around), Some(text)) = (
         selected.iter().copied().reduce(Rect::union),
@@ -963,6 +1006,18 @@ fn draw_page(
         };
         ui.label(RichText::new(text).color(Color32::from_gray(90)));
     });
+}
+
+/// What a screen reader reads for a link that leads to `target`.
+fn link_label(target: &PdfLinkTarget) -> String {
+    match target {
+        PdfLinkTarget::Web(address) => address.clone(),
+        PdfLinkTarget::Page(destination) => format!("Page {}", destination.page),
+        PdfLinkTarget::Step(PdfPageStep::First) => "First page".to_owned(),
+        PdfLinkTarget::Step(PdfPageStep::Previous) => "Previous page".to_owned(),
+        PdfLinkTarget::Step(PdfPageStep::Next) => "Next page".to_owned(),
+        PdfLinkTarget::Step(PdfPageStep::Last) => "Last page".to_owned(),
+    }
 }
 
 #[cfg(test)]

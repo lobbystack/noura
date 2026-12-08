@@ -1,6 +1,7 @@
 //! PDF files in tabs and in notes. hayro parses a PDF, unlocks it with its
 //! password and draws its pages; a device of Noura's own collects the text
-//! of each page for search and selection. Each PDF tab has a thread of its
+//! of each page for search and selection, and `pdf_links` reads each
+//! page's links, which a click follows. Each PDF tab has a thread of its
 //! own that holds the parsed document, so opening, drawing, searching,
 //! reading text and unlocking never hold up the thread that draws the
 //! window. Bytes come through
@@ -47,6 +48,7 @@ use zeroize::Zeroizing;
 use crate::{
     AppError,
     error::Access,
+    pdf_links::{Destinations, PdfDestination, PdfLink, PdfLinkTarget, PdfPageStep},
     pdf_selection::{self, Caret, Unit},
 };
 
@@ -440,6 +442,8 @@ pub struct PdfView {
     texts: HashMap<usize, Arc<Vec<Line>>>,
     /// The text you selected, from where you started to where you went.
     selection: Option<Selection>,
+    /// The links of the pages the PDF's thread read so far, by page.
+    links: HashMap<usize, Arc<Vec<PdfLink>>>,
 }
 
 /// Selected text: from the caret where you started selecting to the one
@@ -513,6 +517,7 @@ impl PdfView {
             landed: None,
             texts: HashMap::new(),
             selection: None,
+            links: HashMap::new(),
         }
     }
 
@@ -850,6 +855,28 @@ impl PdfView {
         })
     }
 
+    /// The links on the page `page`, once the PDF's thread read them, in
+    /// the order the page lists them. Their rectangles are in the page's
+    /// own points; the client scales them by [`Self::scale`].
+    pub fn links(&self, page: usize) -> &[PdfLink] {
+        self.links.get(&page).map_or(&[], |links| links.as_slice())
+    }
+
+    /// The link at the point `at`, in points from the top-left corner of
+    /// the laid-out pages: the one the page lists last, which lies over
+    /// the others.
+    pub fn link_at(&self, at: [f32; 2]) -> Option<&PdfLink> {
+        let (page, point) = self.locate(at)?;
+        let [width, height] = self.page_size(page)?;
+        if !(0.0..=width).contains(&point[0]) || !(0.0..=height).contains(&point[1]) {
+            return None;
+        }
+        self.links(page)
+            .iter()
+            .rev()
+            .find(|link| link.contains(point))
+    }
+
     /// The page nearest the point `at`, in points from the top-left corner
     /// of the laid-out pages, and the point in that page's own points from
     /// its top-left corner.
@@ -1096,6 +1123,8 @@ pub(crate) enum Request {
     },
     /// Read the text of this page, from 1.
     Text(usize),
+    /// Read the links of this page, from 1.
+    Links(usize),
     /// The files changed: read the PDF again if it did.
     Check,
     /// Try to read a PDF that couldn't open again.
@@ -1126,6 +1155,11 @@ pub(crate) enum Answer {
     Text {
         page: usize,
         lines: Arc<Vec<Line>>,
+    },
+    /// The links of the page `page`, from 1.
+    Links {
+        page: usize,
+        links: Arc<Vec<PdfLink>>,
     },
 }
 
@@ -1167,6 +1201,11 @@ pub(crate) struct PdfSession {
     /// Copy asked for the selection before the thread read the text of
     /// every page it runs across.
     copy_pending: bool,
+    /// The pages whose links the thread is reading.
+    asked_links: HashSet<usize>,
+    /// Where the link the last press landed on leads, for the click it
+    /// may end as.
+    pressed_link: Option<PdfLinkTarget>,
     /// What another thread needs, should this one stop.
     engine: Arc<WorkspaceEngine>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -1200,6 +1239,8 @@ impl PdfSession {
             waiting_press: None,
             waiting_drag: None,
             copy_pending: false,
+            asked_links: HashSet::new(),
+            pressed_link: None,
             engine,
             wake,
             gate,
@@ -1214,6 +1255,7 @@ impl PdfSession {
         self.asked.clear();
         self.asked_thumbnails.clear();
         self.asked_texts.clear();
+        self.asked_links.clear();
         match start_worker(&self.engine, &self.view.path, &self.wake, &self.gate) {
             Ok((requests, answers)) => {
                 self.requests = requests;
@@ -1271,11 +1313,14 @@ impl PdfSession {
         self.thumbnail_wants.clear();
     }
 
-    /// Forget the pages' text and the selection, as when the file changes
-    /// or locks.
+    /// Forget the pages' text and links and the selection, as when the
+    /// file changes or locks.
     fn forget_text(&mut self) {
         self.view.texts.clear();
         self.asked_texts.clear();
+        self.view.links.clear();
+        self.asked_links.clear();
+        self.pressed_link = None;
         self.clear_selection();
     }
 
@@ -1313,6 +1358,12 @@ impl PdfSession {
                 if self.view.page_size(page).is_some() {
                     self.view.texts.insert(page, lines);
                     self.text_read(page);
+                }
+            }
+            Answer::Links { page, links } => {
+                self.asked_links.remove(&page);
+                if self.view.page_size(page).is_some() {
+                    self.view.links.insert(page, links);
                 }
             }
             Answer::Tile(tile) => {
@@ -1558,9 +1609,11 @@ impl PdfSession {
             self.view.page = self.view.page_at(area.top + area.height / 2.0);
         }
         self.update_tiles(&area);
-        // The text of the pages that show, for selecting it.
+        // The text of the pages that show, for selecting it, and their
+        // links.
         for page in self.view.pages_between(area.top, area.top + area.height) {
             self.want_text(page);
+            self.want_links(page);
         }
     }
 
@@ -1776,6 +1829,81 @@ impl PdfSession {
         }
     }
 
+    /// Have the thread read the links of the page `page`, unless they're
+    /// read or being read.
+    fn want_links(&mut self, page: usize) {
+        if self.view.state == PdfState::Ready
+            && self.view.page_size(page).is_some()
+            && !self.view.links.contains_key(&page)
+            && self.asked_links.insert(page)
+        {
+            self.send(Request::Links(page));
+        }
+    }
+
+    /// The last press on the pages ended without a drag: follow the link
+    /// it landed on, if any. Returns the web address to open, if the link
+    /// leads to one, and whether the view changed.
+    pub(crate) fn click(&mut self) -> (bool, Option<String>) {
+        match self.pressed_link.take() {
+            Some(target) => self.follow(target),
+            None => (false, None),
+        }
+    }
+
+    /// Follow the link `index` of the page `page`, in the order
+    /// [`PdfView::links`] lists them, as a screen reader asks.
+    pub(crate) fn follow_link(&mut self, page: usize, index: usize) -> (bool, Option<String>) {
+        match self.view.links(page).get(index) {
+            Some(link) => self.follow(link.target.clone()),
+            None => (false, None),
+        }
+    }
+
+    /// Go where `target` leads, or for a web page, return its address for
+    /// the browser. Returns whether the view changed too.
+    fn follow(&mut self, target: PdfLinkTarget) -> (bool, Option<String>) {
+        match target {
+            PdfLinkTarget::Page(destination) => (self.go_to_destination(destination), None),
+            PdfLinkTarget::Step(step) => (self.step(step), None),
+            PdfLinkTarget::Web(address) => (false, Some(address)),
+        }
+    }
+
+    /// Scroll so the place `destination` names is at the top of the view,
+    /// or for a destination that names only a page, to that page's top.
+    fn go_to_destination(&mut self, destination: PdfDestination) -> bool {
+        if self.view.state != PdfState::Ready {
+            return false;
+        }
+        let page = destination.page.clamp(1, self.view.page_count().max(1));
+        self.view.page = page;
+        self.jump_to(match destination.down {
+            Some(down) => Anchor {
+                page,
+                down,
+                at: 0.0,
+                across: None,
+                keep_top: false,
+            },
+            None => Anchor::top_of(page),
+        });
+        true
+    }
+
+    /// Go to the first or last page, or one page back or on from the page
+    /// that shows.
+    pub(crate) fn step(&mut self, step: PdfPageStep) -> bool {
+        let page = self.view.page;
+        let to = match step {
+            PdfPageStep::First => 1,
+            PdfPageStep::Previous => page.saturating_sub(1).max(1),
+            PdfPageStep::Next => page + 1,
+            PdfPageStep::Last => self.view.page_count(),
+        };
+        self.go_to(to)
+    }
+
     /// A press on the pages at `at`, in points from their top-left corner,
     /// at `now`: start selecting from the character nearest it, or with
     /// `extend`, as Shift does, move the selection's end there. A second
@@ -1796,6 +1924,11 @@ impl PdfSession {
             _ => 1,
         };
         self.last_press = Some((now, at, clicks));
+        self.pressed_link = if extend {
+            None
+        } else {
+            self.view.link_at(at).map(|link| link.target.clone())
+        };
         let Some((page, at)) = self.view.locate(at) else {
             return false;
         };
@@ -2170,7 +2303,7 @@ impl Worker {
         let rank = |request: &Request| match request {
             Request::Unlock(_) | Request::Check | Request::Retry | Request::Moved(_) => 0,
             Request::Tiles(_) => 1,
-            Request::Text(_) => 2,
+            Request::Text(_) | Request::Links(_) => 2,
             Request::Search { .. } => 3,
             Request::Thumbnail { .. } => 4,
         };
@@ -2286,24 +2419,56 @@ impl Worker {
         });
     }
 
-    /// Answer the requests for pages' text waiting among the others.
-    fn answer_waiting_texts(&mut self, pdf: &Pdf, texts: &mut [Option<Arc<Vec<Line>>>]) {
-        let mut pages = Vec::new();
-        self.pending.retain(|request| match request {
-            Request::Text(page) => {
-                pages.push(*page);
-                false
-            }
-            _ => true,
+    /// Answer with the links of the page `page`, from `links` or read into
+    /// it.
+    fn answer_links(
+        &self,
+        destinations: &mut Destinations<'_>,
+        links: &mut [Option<Arc<Vec<PdfLink>>>],
+        page: usize,
+    ) {
+        let Some(slot) = page.checked_sub(1).and_then(|index| links.get_mut(index)) else {
+            return;
+        };
+        let read = slot.get_or_insert_with(|| {
+            let read = std::panic::catch_unwind(AssertUnwindSafe(|| destinations.page_links(page)));
+            Arc::new(read.unwrap_or_else(|_| {
+                tracing::warn!("a PDF page's links couldn't be read");
+                Vec::new()
+            }))
         });
-        for page in pages {
-            self.answer_text(pdf, texts, page);
+        self.answer(Answer::Links {
+            page,
+            links: Arc::clone(read),
+        });
+    }
+
+    /// Answer the requests for pages' text and links waiting among the
+    /// others.
+    fn answer_waiting_reads(&mut self, pdf: &Pdf, reads: &mut Reads<'_>) {
+        let (waiting, others): (Vec<Request>, Vec<Request>) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|request| matches!(request, Request::Text(_) | Request::Links(_)));
+        self.pending = others;
+        for request in waiting {
+            match request {
+                Request::Links(page) => {
+                    self.answer_links(&mut reads.destinations, &mut reads.links, page);
+                }
+                Request::Text(page) => self.answer_text(pdf, &mut reads.texts, page),
+                _ => {}
+            }
         }
     }
 
     fn serve(&mut self, pdf: &Pdf, stamp: &Stamp) -> Next {
         let cache = RenderCache::new();
-        let mut texts: Vec<Option<Arc<Vec<Line>>>> = vec![None; pdf.pages().len()];
+        let count = pdf.pages().len();
+        let mut reads = Reads {
+            texts: vec![None; count],
+            links: vec![None; count],
+            destinations: Destinations::new(pdf),
+        };
         loop {
             match self.next() {
                 None => return Next::Stop,
@@ -2312,7 +2477,10 @@ impl Worker {
                     self.draw_thumbnail(pdf, &cache, page, density);
                 }
                 Some(Job::Request(Request::Text(page))) => {
-                    self.answer_text(pdf, &mut texts, page);
+                    self.answer_text(pdf, &mut reads.texts, page);
+                }
+                Some(Job::Request(Request::Links(page))) => {
+                    self.answer_links(&mut reads.destinations, &mut reads.links, page);
                 }
                 Some(Job::Request(Request::Search { generation, query })) => {
                     let mut matches = Vec::new();
@@ -2338,8 +2506,9 @@ impl Worker {
                                 return Next::Stop;
                             }
                         }
-                        self.answer_waiting_texts(pdf, &mut texts);
-                        let lines = texts[index].get_or_insert_with(|| Arc::new(page_text(page)));
+                        self.answer_waiting_reads(pdf, &mut reads);
+                        let lines =
+                            reads.texts[index].get_or_insert_with(|| Arc::new(page_text(page)));
                         matches.extend(find(lines, &needle, index + 1));
                     }
                     self.answer(Answer::Searched {
@@ -2355,6 +2524,13 @@ impl Worker {
             }
         }
     }
+}
+
+/// What a PDF's thread read of its pages so far, for the requests to come.
+struct Reads<'a> {
+    texts: Vec<Option<Arc<Vec<Line>>>>,
+    links: Vec<Option<Arc<Vec<PdfLink>>>>,
+    destinations: Destinations<'a>,
 }
 
 /// Read the PDF at `path` through `local-core` and parse it, with

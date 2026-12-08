@@ -75,6 +75,7 @@ mod outside_edits;
 mod outside_noura;
 mod own_changes;
 mod palette;
+mod pdf_links;
 mod pdf_text_selection;
 mod pdf_viewer;
 mod plugin_capabilities;
