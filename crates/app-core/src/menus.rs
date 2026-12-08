@@ -28,8 +28,8 @@ pub enum MenuItem {
         label: String,
         /// The shortcut the menu shows and answers to.
         shortcut: Option<Shortcut>,
-        /// Whether the command can act now. A disabled item leaves its
-        /// shortcut to the focused part of the window.
+        /// Whether the command can act now. The menu shows the item
+        /// disabled while it can't.
         enabled: bool,
     },
     Separator,
