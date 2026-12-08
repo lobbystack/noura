@@ -604,6 +604,64 @@ fn typing_two_brackets_lists_files_and_picking_one_inserts_its_link() {
     );
 }
 
+/// Run frames, waiting in real time, until `done` holds.
+fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done(harness) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the screen never got there"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        harness.step();
+    }
+    harness.run_steps(3);
+}
+
+#[test]
+fn typing_a_hash_lists_the_note_s_headings_and_picking_one_inserts_it() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(folder.join("Plan.md"), "See\n\n## Goals\n").unwrap();
+    std::fs::write(folder.join("Other.md"), "# Other\n\n## Beds\n\n## Paths\n").unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+    press(&mut harness, Modifiers::NONE, Key::End);
+
+    // Another note's headings show once they're read.
+    harness.event(Event::Text(" [[Other#".into()));
+    harness.run_steps(3);
+    wait_until(&mut harness, |harness| !listed(harness).is_empty());
+    assert_eq!(
+        listed(&harness),
+        [
+            ("Other".to_owned(), true),
+            ("Beds".to_owned(), false),
+            ("Paths".to_owned(), false),
+        ]
+    );
+    harness.event(Event::Text("pa".into()));
+    harness.run_steps(3);
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(note_text(&harness), "See [[Other#Paths]]\n\n## Goals\n");
+
+    // `[[#` lists the note's own headings.
+    harness.event(Event::Text(" [[#".into()));
+    harness.run_steps(3);
+    assert_eq!(listed(&harness), [("Goals".to_owned(), true)]);
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(
+        note_text(&harness),
+        "See [[Other#Paths]] [[#Goals]]\n\n## Goals\n"
+    );
+}
+
 #[test]
 fn a_pick_before_display_text_leaves_the_list_closed() {
     let app_data = tempfile::tempdir().unwrap();

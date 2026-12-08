@@ -1,7 +1,7 @@
 //! Seam 2: completing a `[[` link. The text typed after `[[` is the query
-//! until a `#`, `|`, `]` or a new line ends it, and picking a file puts its
-//! link in place of the query and adds the closing `]]` unless it already
-//! follows.
+//! until a `|`, `]` or a new line ends it, `#` and a heading included, and
+//! picking a file or heading puts its link in place of the query and adds
+//! the closing `]]` unless it already follows.
 
 use editor_core::MdDoc;
 use editor_core::input::{Event, Location, NoLayout, Region};
@@ -57,11 +57,59 @@ fn the_query_is_what_follows_the_brackets_until_it_ends() {
     type_text(&mut doc, "Old no");
     assert_eq!(query(&mut doc).as_deref(), Some("Old no"));
 
-    for end in ["#", "|", "]", "\n"] {
+    for end in ["|", "]", "\n"] {
         let mut doc = MdDoc::new("");
         type_text(&mut doc, "See [[Plan");
         type_text(&mut doc, end);
         assert_eq!(query(&mut doc), None, "{end:?}");
+    }
+
+    // A heading after `#` stays in the query.
+    let mut doc = MdDoc::new("");
+    type_text(&mut doc, "See [[Plan#");
+    assert_eq!(query(&mut doc).as_deref(), Some("Plan#"));
+    type_text(&mut doc, "Go");
+    assert_eq!(query(&mut doc).as_deref(), Some("Plan#Go"));
+    let mut doc = MdDoc::new("");
+    type_text(&mut doc, "[[#be");
+    assert_eq!(query(&mut doc).as_deref(), Some("#be"));
+}
+
+#[test]
+fn picking_a_heading_replaces_the_heading_after_the_hash() {
+    // (text, caret, picked, text after, caret after)
+    for (text, caret, link, expected, after) in [
+        // Typed with nothing after it.
+        ("[[Plan#go", 9, "Plan#Goals", "[[Plan#Goals]]", 14),
+        // A closed link: the whole heading goes, the `]]` stays.
+        (
+            "[[Plan#go and]] x\n",
+            9,
+            "Plan#Goals",
+            "[[Plan#Goals]] x\n",
+            14,
+        ),
+        // Display text after the heading stays.
+        (
+            "[[Plan#go|the goals]]\n",
+            9,
+            "Plan#Goals",
+            "[[Plan#Goals|the goals]]\n",
+            12,
+        ),
+        // A nested heading counts as one heading.
+        ("[[Plan#A#b]]\n", 9, "Plan#A B", "[[Plan#A B]]\n", 12),
+        // The note's own headings.
+        ("See [[#be]]\n", 9, "#Beds", "See [[#Beds]]\n", 13),
+        // An embed.
+        ("![[Plan#go]]\n", 10, "Plan#Goals", "![[Plan#Goals]]\n", 15),
+    ] {
+        let mut doc = MdDoc::new(text);
+        caret_at(&mut doc, caret);
+        assert!(query(&mut doc).is_some(), "{text:?}");
+        pick(&mut doc, link);
+        assert_eq!(doc.text(), expected, "{text:?}");
+        assert_eq!(doc.selection(), (g(after), g(after)), "{text:?}");
     }
 }
 

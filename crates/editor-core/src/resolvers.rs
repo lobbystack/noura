@@ -42,10 +42,11 @@ pub trait LinkResolver: Send {
         None
     }
 
-    /// The files to offer when `[[typed` is being typed, best first. The
-    /// editor lists them and puts the picked one's
-    /// [`link`](LinkSuggestion::link) in place of what's typed.
-    fn suggest(&self, _typed: &str) -> Vec<LinkSuggestion> {
+    /// What to offer when `[[typed` is being typed, best first: files, or
+    /// after `#` a note's headings. `text` is the note's text, for the
+    /// headings `[[#` offers. The editor lists them and puts the picked
+    /// one's [`link`](LinkSuggestion::link) in place of what's typed.
+    fn suggest(&self, _typed: &str, _text: &str) -> Vec<LinkSuggestion> {
         Vec::new()
     }
 
@@ -56,10 +57,10 @@ pub trait LinkResolver: Send {
     }
 }
 
-/// A file typing `[[` offers to link to.
+/// A file, or a heading in one, that typing `[[` offers to link to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkSuggestion {
-    /// What the list shows for the file.
+    /// What the list shows for the file or heading.
     pub name: String,
     /// The folder the list shows beside the name, when it has to tell
     /// files of the same name apart. `""` is the top of the workspace.

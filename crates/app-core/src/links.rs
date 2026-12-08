@@ -60,6 +60,11 @@ impl LinkFiles {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .retain(|(path, _), _| index.paths.contains(path));
+        self.embeds
+            .headings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|path, _| index.paths.contains(path));
         self.pdfs.retain(&index.paths);
         *current = Arc::new(index);
     }
@@ -122,6 +127,9 @@ struct Embeds {
     /// What each embed shows, by the note's path and the heading or block
     /// it names, `""` for none.
     notes: Reads<(String, String), Option<NoteEmbed>>,
+    /// The text of each heading of the notes `[[Note#` suggests headings
+    /// of, in order, by path.
+    headings: Reads<String, Arc<Vec<String>>>,
     /// Counts the reads finished so far.
     read: AtomicU64,
 }
@@ -345,7 +353,8 @@ impl NoteLinks {
         self.files.get().seq
     }
 
-    /// Changes whenever an embedded note's read finishes.
+    /// Changes whenever a read on another thread finishes: an embedded
+    /// note's, or the headings of a note [`Self::suggest`] offers.
     pub fn embeds_seq(&self) -> u64 {
         self.files.embeds.read.load(Ordering::SeqCst)
     }
@@ -431,12 +440,29 @@ impl NoteLinks {
         web_address(target.trim()).is_some() || self.resolve(target).is_some()
     }
 
-    /// The workspace files that typing `[[typed` suggests, best first, as
-    /// quick open ranks them: names before paths, an exact name before a
-    /// name that starts with what you typed. Nothing typed lists files by
-    /// name. At most [`LINK_SUGGESTION_LIMIT`].
-    pub fn suggest(&self, typed: &str) -> Vec<LinkSuggestion> {
+    /// What typing `[[typed` suggests, best first, at most
+    /// [`LINK_SUGGESTION_LIMIT`]: the workspace files, as quick open ranks
+    /// them, names before paths, an exact name before a name that starts
+    /// with what you typed. Nothing typed lists files by name.
+    ///
+    /// After `#`, as in `[[Plan#go`, it suggests the headings of the note
+    /// before `#` instead, ranked the same way by their text, or in the
+    /// note's order when nothing follows `#`. Picking one puts the note's
+    /// link, `#` and the heading in the link. `[[#` suggests the headings
+    /// of `text`, the text of this note as its editor shows it, and so
+    /// does a link to this note. Another note's headings come from a read
+    /// on another thread: until it ends, they're missing, and `read` runs
+    /// when it ends. Suggesting writes nothing.
+    pub fn suggest(
+        &self,
+        typed: &str,
+        text: &str,
+        read: impl FnOnce() + Send + 'static,
+    ) -> Vec<LinkSuggestion> {
         let index = self.files.get();
+        if let Some((note, heading)) = typed.split_once('#') {
+            return self.suggest_headings(&index, note, heading, text, read);
+        }
         let paths: Vec<String> = if typed.trim().is_empty() {
             let mut paths: Vec<(String, &String)> = index
                 .paths
@@ -455,6 +481,78 @@ impl NoteLinks {
             .into_iter()
             .take(LINK_SUGGESTION_LIMIT)
             .map(|path| self.suggestion(&index, &path))
+            .collect()
+    }
+
+    /// The headings `[[note#typed` suggests, as [`Self::suggest`] says.
+    fn suggest_headings(
+        &self,
+        index: &LinkIndex,
+        note: &str,
+        typed: &str,
+        text: &str,
+        read: impl FnOnce() + Send + 'static,
+    ) -> Vec<LinkSuggestion> {
+        let (link, headings) = if note.trim().is_empty() {
+            (String::new(), Arc::new(heading_texts(text)))
+        } else {
+            let Some(path) = resolve_link_path(&self.source, note, index) else {
+                return Vec::new();
+            };
+            if !crate::notes::is_markdown(&path) {
+                return Vec::new();
+            }
+            let headings = if path == self.source {
+                Arc::new(heading_texts(text))
+            } else {
+                let engine = Arc::clone(&self.engine);
+                let reading = path.clone();
+                read_in_background(
+                    &self.files.embeds,
+                    |embeds| &embeds.headings,
+                    path.clone(),
+                    index.version(&path),
+                    move || {
+                        let text = engine.read_raw_markdown(&reading).map(|read| read.body);
+                        Arc::new(text.map(|text| heading_texts(&text)).unwrap_or_default())
+                    },
+                    read,
+                )
+                .unwrap_or_default()
+            };
+            (self.suggestion(index, &path).link, headings)
+        };
+        // Two headings with one text lead to the first: offer it once.
+        let mut seen = HashSet::new();
+        let unique = headings
+            .iter()
+            .filter(|heading| seen.insert(heading.to_lowercase()));
+        let ranked: Vec<&String> = match crate::quick_open::NameScorer::new(typed) {
+            None => unique.collect(),
+            Some(mut scorer) => {
+                let mut scored: Vec<_> = unique
+                    .enumerate()
+                    .filter_map(|(at, heading)| Some((scorer.score(heading)?, at, heading)))
+                    .collect();
+                scored.sort_by(
+                    |(left, left_at, left_text), (right, right_at, right_text)| {
+                        right
+                            .cmp(left)
+                            .then(left_text.len().cmp(&right_text.len()))
+                            .then(left_at.cmp(right_at))
+                    },
+                );
+                scored.into_iter().map(|(_, _, heading)| heading).collect()
+            }
+        };
+        ranked
+            .into_iter()
+            .take(LINK_SUGGESTION_LIMIT)
+            .map(|heading| LinkSuggestion {
+                name: heading.clone(),
+                folder: None,
+                link: format!("{link}#{}", heading_in_link(heading)),
+            })
             .collect()
     }
 
@@ -617,6 +715,27 @@ impl NoteLinks {
 pub(crate) fn link_path(target: &str) -> String {
     let raw = target.split('#').next().unwrap_or_default().trim();
     percent_decode(raw).unwrap_or_else(|| raw.to_owned())
+}
+
+/// The text of each heading in a Markdown file's whole `text`, in order.
+fn heading_texts(text: &str) -> Vec<String> {
+    workspace_format::links::headings(text)
+        .into_iter()
+        .map(|heading| heading.text)
+        .filter(|text| !text.is_empty())
+        .collect()
+}
+
+/// `heading` as a link names it after `#`: with each `#`, `^`, `|`, `[`
+/// and `]`, which would end or break the link, as a space, and one space
+/// between words. The link still finds the heading, as the workspace
+/// format lets a space stand for those characters.
+fn heading_in_link(heading: &str) -> String {
+    heading
+        .replace(['#', '^', '|', '[', ']'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The heading or block that `target` names after its path, without a

@@ -1,7 +1,7 @@
 //! The editor's link lookups, answered from the note's links in
 //! `app-core`: web addresses lead out of Noura, in wikilinks too, every
 //! other target resolves in the workspace or leads nowhere, and `[[`
-//! suggests the workspace's files.
+//! suggests the workspace's files and their headings.
 
 use app_core::{NoteEmbedState, NoteLinks, is_external_link};
 use editor_egui::resolvers::{EmbeddedNote, LinkResolver, LinkState, LinkSuggestion, ResolvedLink};
@@ -64,10 +64,12 @@ impl LinkResolver for WorkspaceLinks {
         }
     }
 
-    /// The workspace files `app-core` suggests for what's typed.
-    fn suggest(&self, typed: &str) -> Vec<LinkSuggestion> {
+    /// The workspace files or headings `app-core` suggests for what's
+    /// typed. Another note's headings draw once their read ends.
+    fn suggest(&self, typed: &str, text: &str) -> Vec<LinkSuggestion> {
+        let ctx = self.ctx.clone();
         self.links
-            .suggest(typed)
+            .suggest(typed, text, move || ctx.request_repaint())
             .into_iter()
             .map(|found| LinkSuggestion {
                 name: found.name,

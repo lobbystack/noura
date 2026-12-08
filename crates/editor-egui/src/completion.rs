@@ -1,6 +1,7 @@
-//! The files typing `[[` offers: a list that opens under the caret as you
-//! type a link and narrows with each letter. Up and Down move through it,
-//! Enter, Tab or a click puts the file in the link, and Escape closes it
+//! The files typing `[[` offers, and after `#` a note's headings: a list
+//! that opens under the caret as you type a link and narrows with each
+//! letter. Up and Down move through it, Enter, Tab or a click puts the
+//! file or heading in the link, and Escape closes it
 //! until you type again. The embedding app finds the files through
 //! [`LinkResolver::suggest`](crate::resolvers::LinkResolver::suggest), and
 //! `editor-core` makes the edit.
@@ -136,7 +137,8 @@ impl Editor {
             .as_ref()
             .is_some_and(|(typed, found_at, _)| *typed == query.typed && *found_at == seq);
         if !fresh {
-            let found = self.edit.renderer.doc.link_resolver.suggest(&query.typed);
+            let doc = &self.edit.renderer.doc;
+            let found = doc.link_resolver.suggest(&query.typed, doc.text());
             let completion = &mut self.chrome.completion;
             if completion
                 .found
