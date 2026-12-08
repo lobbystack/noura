@@ -64,13 +64,19 @@ ignore = [
   # 0.2.19, so none of its crates use an input the yank is about. Drop this
   # the next time the guest's crates move.
   { crate = "pin-project-lite@0.2.17", reason = "guest module is pinned by hash; its uses build on 0.2.19" },
-  # serde_json RawValue deserialization and nesting-depth bugs fixed in 1.0.157.
-  # The workspace and fuzz lockfiles are on 1.0.157. The guest's lockfile keeps
-  # 1.0.154 through yrs because moving it changes the module
-  # sync-v2-collaboration.json pins by hash; the guest builds without raw_value
-  # and never calls serde_json. Drop these once the guest's crates move.
+  # serde_json bugs fixed in 1.0.156 and 1.0.157. The workspace and fuzz
+  # lockfiles are on 1.0.157. The guest's lockfile keeps 1.0.154 through yrs
+  # because moving it changes the module sync-v2-collaboration.json pins by
+  # hash. The guest reaches serde_json only where yrs decodes an update's embed
+  # and format content, which parses JSON text into yrs's Any.
+  # - 0649 and 0650 (fixed in 1.0.157) need RawValue, and the guest builds
+  #   without raw_value.
+  # - 0659 (fixed in 1.0.156) needs a map with bool keys, and Any's maps have
+  #   String keys.
+  # Drop these once the guest's crates move.
   "RUSTSEC-2026-0649",
   "RUSTSEC-2026-0650",
+  "RUSTSEC-2026-0659",
 ]
 
 [bans]
