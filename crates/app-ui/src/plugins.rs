@@ -43,7 +43,6 @@ fn shipped_description(id: &str) -> Option<&'static str> {
         "calendar" => "Events and dated work",
         "dictation" => "Push-to-talk speech to text",
         "transcription" => "Record and transcribe meetings",
-        "links" => "Backlinks and unlinked mentions",
         _ => return None,
     })
 }
@@ -69,7 +68,6 @@ fn plugin_icon(row: &PluginRow) -> icons::Icon {
         "projects" => icons::PROJECTS,
         "calendar" => icons::CALENDAR,
         "dictation" | "transcription" => icons::BROADCAST,
-        "links" => icons::LINK,
         _ => icons::PUZZLE_PIECE,
     }
 }

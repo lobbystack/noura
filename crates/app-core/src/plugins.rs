@@ -22,8 +22,6 @@
 //! window: its views, commands, Inbox sections, Settings page and tools
 //! update when its answers arrive, through [`Plugins::poll`].
 
-mod active_file;
-mod link_writer;
 pub(crate) mod navigation;
 mod reader;
 mod reload;
@@ -53,7 +51,6 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppError, Workspace, ai::Ai, plugin_objects::ObjectStore, session::WindowKey, store::JsonStore,
 };
-use active_file::{ActiveFile, WindowFiles};
 use navigation::{Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock};
 use reload::{Reload, Watcher};
@@ -269,11 +266,10 @@ impl std::fmt::Debug for PluginInstall {
 
 /// The plugins every package of Noura ships: each one's ID, which names
 /// its folder, and its name.
-pub const SHIPPED_PLUGINS: [(&str, &str); 7] = [
+pub const SHIPPED_PLUGINS: [(&str, &str); 6] = [
     ("ai", "AI"),
     ("calendar", "Calendar"),
     ("dictation", "Dictation"),
-    ("links", "Links"),
     ("projects", "Projects"),
     ("tasks", "Tasks"),
     ("transcription", "Transcription"),
@@ -488,9 +484,6 @@ struct Running {
     /// Counts the times its views were drawn, so rows fetched for views
     /// drawn before are dropped.
     drawn: u64,
-    /// It read the file you're looking at while it last drew its views,
-    /// so it draws them again when that file changes.
-    follows_active_file: bool,
 }
 
 /// The rows of one virtual list fetched so far.
@@ -625,11 +618,6 @@ pub(crate) struct Plugins {
     openings: Openings,
     /// The window you used last, which takes what kernel events open.
     last_window: Option<WindowKey>,
-    /// The file you're looking at, as running plugins read it: the one
-    /// the window you used last shows.
-    active_file: ActiveFile,
-    /// The file each window shows.
-    window_files: WindowFiles,
     /// Wakes every window, as a reload watcher does once it read a build.
     wake: Option<Wake>,
     /// Counts the changes the windows show: plugins, pages and views.
@@ -684,8 +672,6 @@ impl Plugins {
             clock: None,
             openings: Openings::default(),
             last_window: None,
-            active_file: ActiveFile::default(),
-            window_files: WindowFiles::default(),
             wake: None,
             version: 0,
             agent: false,
@@ -845,11 +831,7 @@ impl Plugins {
     /// oldest first.
     pub(crate) fn take_openings(&mut self, window: WindowKey) -> Vec<Opening> {
         // The first window to ask, until you use one.
-        if self.last_window.is_none() {
-            self.last_window = Some(window);
-            self.active_file_changed();
-        }
-        let last_used = self.last_window == Some(window);
+        let last_used = *self.last_window.get_or_insert(window) == window;
         let mut openings = self
             .openings
             .lock()
@@ -878,43 +860,11 @@ impl Plugins {
         if self.last_window == Some(window) {
             self.last_window = None;
         }
-        self.window_files.forget(window);
-        self.active_file_changed();
     }
 
     /// Note `window` as the one you used last.
     pub(crate) fn window_used(&mut self, window: WindowKey) {
         self.last_window = Some(window);
-        self.active_file_changed();
-    }
-
-    /// Note that the window `window` shows the file at `path`, or none.
-    pub(crate) fn set_active_file(&mut self, window: WindowKey, path: Option<String>) {
-        if self.window_files.get(window) != path {
-            self.window_files.set(window, path);
-            self.active_file_changed();
-        }
-    }
-
-    /// Take the file the window you used last shows as the one you're
-    /// looking at. When it changed, each plugin that read it while it
-    /// drew its views draws them again.
-    fn active_file_changed(&mut self) {
-        let path = self
-            .last_window
-            .and_then(|window| self.window_files.get(window));
-        if !self.active_file.set(path) {
-            return;
-        }
-        let following: Vec<String> = self
-            .running
-            .iter()
-            .filter(|(_, running)| running.follows_active_file)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in following {
-            self.send(&id, Job::Redraw);
-        }
     }
 
     pub(crate) fn version(&self) -> u64 {
@@ -1175,11 +1125,7 @@ impl Plugins {
             }
         };
         let (host, loaded) = loaded;
-        let active_file = self.active_file.reads();
-        let reader: Arc<dyn WorkspaceReads> = Arc::new(reader::WorkspaceReader(
-            workspace.clone(),
-            active_file.clone(),
-        ));
+        let reader: Arc<dyn WorkspaceReads> = Arc::new(reader::WorkspaceReader(workspace.clone()));
         let objects: Arc<dyn WorkspaceObjects> =
             Arc::new(ObjectStore::new(workspace.clone(), self.types.clone()));
         let navigator = Arc::new(Navigator::new(id, self.openings.clone()));
@@ -1212,7 +1158,6 @@ impl Plugins {
                 .ai
                 .as_ref()
                 .map(|ai| ai.orb_events(id, Capability::events(&loaded.manifest().capabilities))),
-            links: Some(Arc::new(link_writer::MentionLinks(workspace.clone()))),
         };
         let plugin = host.start(&loaded, &record.approved, services);
         self.manifests
@@ -1230,7 +1175,6 @@ impl Plugins {
             outcomes: self.outcomes.0.clone(),
             wake: self.wake.clone(),
             redraw_queued: redraw_queued.clone(),
-            active_file,
         };
         if let Err(error) = std::thread::Builder::new()
             .name(format!("plugin-{id}"))
@@ -1257,7 +1201,6 @@ impl Plugins {
                 panels: BTreeMap::new(),
                 rows: HashMap::new(),
                 drawn: 0,
-                follows_active_file: false,
             },
         );
         self.send(id, Job::Refresh);
@@ -1857,7 +1800,6 @@ impl Plugins {
 
     /// Show what a running plugin's job changed.
     fn take(&mut self, outcome: Outcome) {
-        let active_file = self.active_file.generation();
         let Some(running) = self
             .running
             .get_mut(&outcome.id)
@@ -1877,12 +1819,7 @@ impl Plugins {
                 rows.again();
             }
             running.drawn += 1;
-            running.follows_active_file = outcome.active_file_read.is_some();
         }
-        // The file you're looking at changed while it drew.
-        let draw_again = outcome
-            .active_file_read
-            .is_some_and(|read| read != active_file);
         if let Some(fetched) = outcome.rows {
             running.take_rows(fetched);
         }
@@ -1956,9 +1893,6 @@ impl Plugins {
         // may change.
         if started {
             self.draw_again(Some(&outcome.id));
-        }
-        if draw_again {
-            self.send(&outcome.id, Job::Redraw);
         }
         self.changed();
     }

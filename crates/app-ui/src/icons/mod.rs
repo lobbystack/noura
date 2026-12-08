@@ -92,7 +92,6 @@ icons! {
     DOWNLOAD => DOWNLOAD_SIMPLE_REGULAR, DOWNLOAD_SIMPLE_FILL;
     TRANSLATE => TRANSLATE_REGULAR, TRANSLATE_FILL;
     BROADCAST => BROADCAST_REGULAR, BROADCAST_FILL;
-    LINK => LINK_SIMPLE_REGULAR, LINK_SIMPLE_FILL;
 }
 
 /// Draw `icon` in `rect`, in `color`, filled when `filled`, centred and
@@ -223,7 +222,6 @@ mod tests {
             DOWNLOAD,
             TRANSLATE,
             BROADCAST,
-            LINK,
         ] {
             for paths in [icon.regular, icon.fill] {
                 let image = render(paths, 24).expect(icon.name);

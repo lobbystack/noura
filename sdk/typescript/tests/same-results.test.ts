@@ -85,16 +85,6 @@ describe.each(HOSTS)(
 						kind: { tag: 'button', val: 'Open this page' },
 						children: [],
 					},
-					{
-						id: 'open-file',
-						kind: { tag: 'button', val: 'Open a file' },
-						children: [],
-					},
-					{
-						id: 'open-side-page',
-						kind: { tag: 'button', val: 'Open this page beside' },
-						children: [],
-					},
 				],
 			});
 		});
@@ -117,17 +107,6 @@ describe.each(HOSTS)(
 			});
 		});
 
-		test('a press may open a file at a range, or its page in the side panel', async (context) => {
-			if (!host) return context.skip();
-			for (const press of ['open-file', 'open-side-page']) {
-				await host.send('probe', { tag: 'pressed', val: press });
-				expect((await host.view('probe')).children[0]?.kind).toEqual({
-					tag: 'text',
-					val: `${press}: {"ok":null}`,
-				});
-			}
-		});
-
 		test('offers its tool', async (context) => {
 			if (!host) return context.skip();
 			expect(await host.tools()).toEqual([
@@ -144,17 +123,6 @@ describe.each(HOSTS)(
 		test('each call it didn’t declare is refused and names the capability', async (context) => {
 			if (!host) return context.skip();
 			expect(await probe(host, 'read-file')).toEqual(denied('workspace-read'));
-			expect(await probe(host, 'backlinks')).toEqual(denied('workspace-read'));
-			expect(await probe(host, 'active-file')).toEqual(
-				denied('workspace-read'),
-			);
-			expect(await probe(host, 'link-mention-backwards')).toEqual(
-				denied('link-mentions'),
-			);
-			// A tool call answers nothing you did, so it opens nothing.
-			expect(await probe(host, 'open-file')).toEqual({
-				error: { tag: 'failed', val: 'Noura opens things only when you act.' },
-			});
 			expect(await probe(host, 'list-entries')).toEqual(
 				denied('workspace-read'),
 			);
@@ -296,16 +264,8 @@ describe.each(HOSTS)(
 			});
 		});
 
-		test('reads no file as the one you’re looking at while no window shows one', async (context) => {
-			if (!host) return context.skip();
-			expect(await probe(host, 'active-file')).toEqual({ ok: null });
-		});
-
 		test('the capabilities it still didn’t declare stay refused', async (context) => {
 			if (!host) return context.skip();
-			expect(await probe(host, 'link-mention-backwards')).toEqual(
-				denied('link-mentions'),
-			);
 			expect(await probe(host, 'fetch')).toEqual(denied('network'));
 			expect(await probe(host, 'create-object')).toEqual(
 				denied('object-types'),
@@ -329,11 +289,6 @@ describe.each(HOSTS)(
 			);
 		});
 		afterAll(async () => host?.close());
-
-		test('reads the file you’re looking at only with views', async (context) => {
-			if (!host) return context.skip();
-			expect(await probe(host, 'active-file')).toEqual(denied('views'));
-		});
 
 		test('reads the file of an object it wrote as Noura writes it', async (context) => {
 			if (!host) return context.skip();
@@ -491,7 +446,6 @@ describe.each(HOSTS)(
 					'name = "object-types"',
 					'name = "network"\nhosts = ["api.example.com"]',
 					'name = "commands"\ntargets = ["tasks/create-task"]',
-					'name = "link-mentions"',
 				]),
 			);
 		});
@@ -532,199 +486,6 @@ describe.each(HOSTS)(
 		test('still reads nothing without workspace-read', async (context) => {
 			if (!host) return context.skip();
 			expect(await probe(host, 'read-file')).toEqual(denied('workspace-read'));
-			// Linking a mention says which files exist, so it needs
-			// workspace-read too.
-			expect(await probe(host, 'link-mention-backwards')).toEqual(
-				denied('workspace-read'),
-			);
-		});
-	},
-);
-
-/** A workspace of linked notes: a CRLF file with an accent, an alias, an attachment and a link to nothing. */
-const LINK_FILES = {
-	'Garden.md': '---\naliases: [Yard]\n---\nBeds.\n',
-	'Notes/Plan.md':
-		'- Plant [[Garden#Beds|the beds]] soon.\n- Then ![[Report.pdf]] and [[Missing|a note]].\n',
-	'Diary.md':
-		'Café: worked in the garden today.\r\n\r\nThe yard needs `garden` water.\r\n',
-	'Report.pdf': '%PDF-1.4\n',
-};
-
-describe.each([
-	['the mock host', (folder: string) => mockHost(folder, LINK_FILES)],
-	['the real host', (folder: string) => realHost(folder, LINK_FILES)],
-] as const)('a plugin that reads and links mentions, on %s', (_name, start) => {
-	const folder = folderForBlock();
-	let host: Host | undefined;
-	beforeAll(async () => {
-		host = await start(
-			await buildTestPlugin('probe', folder.path(), [
-				'name = "views"',
-				'name = "tools"',
-				'name = "workspace-read"',
-				'name = "link-mentions"',
-			]),
-		);
-	});
-	afterAll(async () => host?.close());
-
-	test('reads a note’s backlinks and outgoing links with byte ranges and snippets', async (context) => {
-		if (!host) return context.skip();
-		expect(await probe(host, 'backlinks')).toEqual({
-			ok: [
-				{
-					path: 'Notes/Plan.md',
-					title: 'Plan',
-					links: [
-						{
-							place: { tag: 'body' },
-							range: [8, 32],
-							snippet: {
-								before: 'Plant ',
-								highlight: '[[Garden#Beds|the beds]]',
-								after: ' soon.',
-							},
-						},
-					],
-				},
-			],
-		});
-		expect(await probe(host, 'outgoing')).toEqual({
-			ok: [
-				{
-					target: 'Garden',
-					fragment: 'Beds',
-					path: 'Garden.md',
-					title: 'Garden',
-					embed: false,
-					place: { tag: 'body' },
-					range: [8, 32],
-				},
-				{
-					target: 'Report.pdf',
-					fragment: null,
-					path: 'Report.pdf',
-					title: 'Report.pdf',
-					embed: true,
-					place: { tag: 'body' },
-					range: [46, 61],
-				},
-				{
-					target: 'Missing',
-					fragment: null,
-					path: null,
-					title: 'Missing',
-					embed: false,
-					place: { tag: 'body' },
-					range: [66, 84],
-				},
-			],
-		});
-		expect(await probe(host, 'backlinks-missing')).toEqual({
-			error: { tag: 'not-found', val: 'Gone.md' },
-		});
-		expect(await probe(host, 'backlinks-outside')).toEqual({
-			error: { tag: 'invalid-path', val: '../Garden.md' },
-		});
-	});
-
-	test('reads unlinked mentions by title and alias, outside code', async (context) => {
-		if (!host) return context.skip();
-		expect(await probe(host, 'unlinked')).toEqual({
-			ok: {
-				complete: true,
-				files: [
-				{
-					path: 'Diary.md',
-					title: 'Diary',
-					mentions: [
-						{
-							range: [21, 27],
-							text: 'garden',
-							snippet: {
-								before: 'Café: worked in the ',
-								highlight: 'garden',
-								after: ' today.',
-							},
-						},
-						{
-							range: [40, 44],
-							text: 'yard',
-							snippet: {
-								before: 'The ',
-								highlight: 'yard',
-								after: ' needs `garden` water.',
-							},
-						},
-					],
-				},
-				],
-			},
-		});
-	});
-
-	test('turns a mention into a link, keeping the file’s line endings', async (context) => {
-		if (!host) return context.skip();
-		expect(await probe(host, 'link-mention-stale')).toEqual({
-			error: { tag: 'revision-conflict', val: 'Diary.md' },
-		});
-		expect(await probe(host, 'link-mention')).toEqual({
-			ok: {
-				revision: true,
-				text: 'Café: worked in the [[Garden|garden]] today.\r\n\r\nThe yard needs `garden` water.\r\n',
-			},
-		});
-		const backlinks = (await probe(host, 'backlinks')) as {
-			ok: { path: string }[];
-		};
-		expect(backlinks.ok.map((file) => file.path)).toEqual([
-			'Diary.md',
-			'Notes/Plan.md',
-		]);
-		expect(await probe(host, 'link-mention-backwards')).toEqual({
-			error: {
-				tag: 'failed',
-				val: 'A text range must end at or after its start.',
-			},
-		});
-	});
-});
-
-/** Garden, and more notes that name it than Noura lists. */
-const MANY_MENTIONS: Record<string, string> = {
-	'Garden.md': 'Beds.\n',
-	...Object.fromEntries(
-		Array.from({ length: 201 }, (_, day) => [
-			`Days/${String(day).padStart(3, '0')}.md`,
-			'Weeded the garden.\n',
-		]),
-	),
-};
-
-describe.each([
-	['the mock host', (folder: string) => mockHost(folder, MANY_MENTIONS)],
-	['the real host', (folder: string) => realHost(folder, MANY_MENTIONS)],
-] as const)(
-	'a plugin that reads more mentions than Noura lists, on %s',
-	(_name, start) => {
-		const folder = folderForBlock();
-		let host: Host | undefined;
-		beforeAll(async () => {
-			host = await start(
-				await buildTestPlugin('probe', folder.path(), [
-					'name = "tools"',
-					'name = "workspace-read"',
-				]),
-			);
-		});
-		afterAll(async () => host?.close());
-
-		test('lists 200 files and says the search stopped early', async (context) => {
-			if (!host) return context.skip();
-			expect(await probe(host, 'unlinked-count')).toEqual({
-				ok: { files: 200, complete: false },
-			});
 		});
 	},
 );

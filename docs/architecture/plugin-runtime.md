@@ -1,6 +1,6 @@
 # Plugin runtime architecture
 
-Noura's tasks, projects, calendar, links and AI features are first-party plugins. They build to WebAssembly components against the same `noura:plugin` interface as third-party plugins, and they run under the same capability checks. This page describes how the desktop app loads and checks them. To write a plugin, read the [TypeScript author guide](../plugins/README.md) or the [Rust author guide](../plugins/rust.md).
+Noura's tasks, projects, calendar and AI features are first-party plugins. They build to WebAssembly components against the same `noura:plugin` interface as third-party plugins, and they run under the same capability checks. This page describes how the desktop app loads and checks them. To write a plugin, read the [TypeScript author guide](../plugins/README.md) or the [Rust author guide](../plugins/rust.md).
 
 ```text
 crates/app-ui        draws plugin views with the widget kit
@@ -23,7 +23,7 @@ Each call runs under these limits:
 - **Imports**: only `noura:plugin` interfaces. WASI imports trap, so a plugin gets no filesystem or sockets of its own.
 - **Failures**: a failed call restarts the plugin's store, and three failures in a short window stop the plugin until Noura restarts
 
-`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The seven plugins that ship with Noura, `ai`, `calendar`, `dictation`, `links`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability.
+`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The six plugins that ship with Noura, `ai`, `calendar`, `dictation`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability.
 
 ## Turn plugins on and off
 
@@ -35,7 +35,7 @@ Uninstalling a plugin removes its code and approvals from the device and leaves 
 
 ## Capabilities
 
-`plugin.toml` declares capabilities as `[[capabilities]]` tables. The names are `workspace-read`, `views`, `object-types`, `network` with `hosts`, `commands` with optional `targets`, `inbox-sections`, `settings`, `tools`, `ai`, `speech`, `global-shortcuts` with `shortcuts`, `paste`, `menu-bar-items`, `notifications`, `events` with `events`, and `link-mentions`. The [author guide](../plugins/README.md#declare-what-the-plugin-needs) says what each one allows.
+`plugin.toml` declares capabilities as `[[capabilities]]` tables. The names are `workspace-read`, `views`, `object-types`, `network` with `hosts`, `commands` with optional `targets`, `inbox-sections`, `settings`, `tools`, `ai`, `speech`, `global-shortcuts` with `shortcuts`, `paste`, `menu-bar-items`, `notifications` and `events` with `events`. The [author guide](../plugins/README.md#declare-what-the-plugin-needs) says what each one allows.
 
 You approve each capability, network host and command target when you install a plugin, and the install dialog lists them before any code runs. Approvals live in this device's app data, never in workspace files, so a workspace that lists a plugin runs none of its code on a device where you haven't approved it. An update that asks for more waits for your approval, and you can revoke any grant in Settings > Plugins.
 
@@ -77,7 +77,7 @@ The index still has a `plugin_state` table for disposable cache state, but no pl
 
 Plugins describe their UI as a tree of nodes, and `crates/app-ui` draws the nodes with the widget kit and the theme's tokens. Through the `view` interface a plugin adds pages to the rail and a sidebar section above the file tree. Through `settings`, `inbox`, `object-types` and `commands` it adds a Settings page, Inbox sections, a properties panel and palette commands. `plugin-host` checks each tree before Noura draws it, with at most 10,000 nodes and 64 levels. Noura draws all of a plugin's views in one pass, and an object list the plugin reads in that pass answers its other views until a file in the workspace changes.
 
-The `navigation` interface opens pages, objects and files, in a tab or the side panel, only in answer to something you did. A plugin that reads `workspace.active-file` while it draws its views draws them again when the file you're looking at changes.
+The `navigation` interface opens pages and objects only in answer to something you did.
 
 ## MCP
 

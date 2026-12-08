@@ -4,7 +4,6 @@
 
 pub mod ai;
 pub mod calendar;
-pub mod links;
 pub mod logs;
 pub mod orbs;
 pub mod plugins;

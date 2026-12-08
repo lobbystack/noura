@@ -59,20 +59,6 @@ fn open_plugins_page(harness: &mut Ui) {
     harness.run();
 }
 
-/// Press Install from folder\u{2026} on the Plugins page. The page lists each
-/// plugin the workspace turns on above it, so it may sit below the window.
-fn press_install_from_folder(harness: &mut Ui) {
-    let label = "Install from folder\u{2026}";
-    dialog(harness, "Settings")
-        .get_by_role_and_label(Role::Button, label)
-        .scroll_to_me();
-    harness.run();
-    dialog(harness, "Settings")
-        .get_by_role_and_label(Role::Button, label)
-        .click();
-    harness.run();
-}
-
 fn page_link<'a>(harness: &'a Ui, title: &'a str) -> egui_kittest::Node<'a> {
     harness
         .get_by_role_and_label(Role::Navigation, "Pages")
@@ -102,7 +88,10 @@ fn the_install_dialog_lists_each_capability_and_installs_from_the_keyboard() {
     let harness = &mut opened.harness;
     open_plugins_page(harness);
 
-    press_install_from_folder(harness);
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Install from folder\u{2026}")
+        .click();
+    harness.run();
 
     let install = dialog(harness, "Install plugin");
     let shown = labels(&install);
@@ -180,7 +169,10 @@ fn escape_closes_the_install_dialog_and_installs_nothing() {
     opened.picker.answer(Some(&folder));
     let harness = &mut opened.harness;
     open_plugins_page(harness);
-    press_install_from_folder(harness);
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Install from folder\u{2026}")
+        .click();
+    harness.run();
 
     harness.key_press(Key::Escape);
     harness.run();

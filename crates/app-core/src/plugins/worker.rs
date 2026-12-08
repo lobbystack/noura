@@ -18,7 +18,7 @@ use plugin_host::{
     VirtualRow,
 };
 
-use super::{PluginView, Wake, active_file::ActiveFileReads, navigation::Navigator};
+use super::{PluginView, Wake, navigation::Navigator};
 use crate::session::WindowKey;
 
 /// Something for a running plugin to do.
@@ -176,9 +176,6 @@ pub(super) struct Outcome {
     /// The plugin's panels draw again though it didn't act, as when its
     /// recording's text changed.
     pub(super) panels_again: bool,
-    /// The plugin read the file you're looking at while it drew its views:
-    /// which change of that file it saw, or none when it didn't read it.
-    pub(super) active_file_read: Option<u64>,
     pub(super) health: Health,
     /// Why the job's event or command failed: the view the event happened
     /// in, or none for a command, and the reason in words.
@@ -207,8 +204,6 @@ pub(super) struct Worker {
     pub(super) wake: Option<Wake>,
     /// Set while a [`Job::Redraw`] waits, so the service queues no more.
     pub(super) redraw_queued: Arc<AtomicBool>,
-    /// The plugin's reads of the file you're looking at.
-    pub(super) active_file: ActiveFileReads,
 }
 
 impl Worker {
@@ -325,9 +320,7 @@ impl Worker {
                 }
             }
             let drawing = Instant::now();
-            let seen = self.active_file.watch();
             let views = draws.then(|| draw(&self.plugin, &registrations));
-            let active_file_read = (draws && self.active_file.was_read()).then_some(seen);
             tracing::debug!(
                 plugin = %self.id,
                 job = name,
@@ -346,7 +339,6 @@ impl Worker {
                 rows,
                 acted,
                 panels_again,
-                active_file_read,
                 health: self.plugin.health(),
                 failed,
             };

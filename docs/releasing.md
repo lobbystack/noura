@@ -129,7 +129,7 @@ The **Third-party licenses** link in **Settings** > **About Noura** opens this f
 
 ## Plugins in the app
 
-Every package ships Tasks, Projects, Calendar, Links, AI, Dictation and Transcription. `scripts/build-shipped-plugins.sh` builds them for `wasm32-wasip2` into `apps/desktop/packaging/plugins`, with a folder for each plugin that holds its `plugin.toml` and its component. cargo-packager copies that folder into the same resources folder as the license list, as `plugins`. At launch, Noura installs each of them that this computer lacks, with every capability it declares approved, and updates the installed ones to the package's builds.
+Every package ships Tasks, Projects, Calendar, AI, Dictation and Transcription. `scripts/build-shipped-plugins.sh` builds them for `wasm32-wasip2` into `apps/desktop/packaging/plugins`, with a folder for each plugin that holds its `plugin.toml` and its component. cargo-packager copies that folder into the same resources folder as the license list, as `plugins`. At launch, Noura installs each of them that this computer lacks, with every capability it declares approved, and updates the installed ones to the package's builds.
 
 To ship another plugin, add it to that script, to `SHIPPED_PLUGINS` in `crates/app-core/src/plugins.rs` and to the report line `scripts/check-desktop-packages.sh` expects.
 

@@ -1,4 +1,4 @@
-//! The links around one file, as the Links plugin and AI tools read them:
+//! The links around one file, as AI tools read them:
 //! backlinks with their titles, revisions and snippets, outgoing links
 //! with what they lead to, and unlinked mentions with theirs.
 

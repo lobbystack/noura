@@ -8,13 +8,12 @@
 //! call or a tool call, opens nothing even while one waits its turn.
 
 use std::{
-    ops::Range,
     sync::{Arc, Mutex},
     thread::{self, ThreadId},
 };
 
 use plugin_host::{
-    ClockReading, DeviceClock, Navigation, Placement, ServiceError, SettingsSection, WorkspacePath,
+    ClockReading, DeviceClock, Navigation, Placement, ServiceError, SettingsSection,
 };
 
 use crate::{OpenAs, System, session::WindowKey, settings::settings_section};
@@ -26,15 +25,6 @@ pub(crate) enum Opening {
     Object { id: String, how: OpenAs },
     /// Show the rail page with this ID.
     Page(String),
-    /// Open the file at this workspace path, and select `range` of its
-    /// text in a note.
-    File {
-        path: String,
-        range: Option<Range<usize>>,
-        how: OpenAs,
-    },
-    /// Show the rail page with this ID in the side panel.
-    SidePage(String),
     /// Move the object with this stable ID to the trash.
     Trash(String),
     /// Open Settings on the section with this ID.
@@ -109,11 +99,7 @@ impl Navigator {
     fn request(&self, opening: Opening) -> Result<(), ServiceError> {
         let refusal = match opening {
             Opening::Trash(_) => "Noura trashes things only when you act.",
-            Opening::Object { .. }
-            | Opening::Page(_)
-            | Opening::File { .. }
-            | Opening::SidePage(_)
-            | Opening::Settings(_) => REFUSED,
+            Opening::Object { .. } | Opening::Page(_) | Opening::Settings(_) => REFUSED,
         };
         let origin = *self
             .origin
@@ -142,40 +128,20 @@ impl Navigator {
     }
 }
 
-fn open_as(placement: Placement) -> OpenAs {
-    match placement {
-        Placement::Preview => OpenAs::Preview,
-        Placement::NewTab => OpenAs::Kept,
-    }
-}
-
 impl Navigation for Navigator {
     fn open_object(&self, id: &str, placement: Placement) -> Result<(), ServiceError> {
+        let how = match placement {
+            Placement::Preview => OpenAs::Preview,
+            Placement::NewTab => OpenAs::Kept,
+        };
         self.request(Opening::Object {
             id: id.to_owned(),
-            how: open_as(placement),
+            how,
         })
     }
 
     fn open_page(&self, page: &str) -> Result<(), ServiceError> {
         self.request(Opening::Page(super::page_id(&self.plugin, page)))
-    }
-
-    fn open_file(
-        &self,
-        path: &WorkspacePath,
-        range: Option<Range<usize>>,
-        placement: Placement,
-    ) -> Result<(), ServiceError> {
-        self.request(Opening::File {
-            path: path.as_str().to_owned(),
-            range,
-            how: open_as(placement),
-        })
-    }
-
-    fn open_page_in_side_panel(&self, page: &str) -> Result<(), ServiceError> {
-        self.request(Opening::SidePage(super::page_id(&self.plugin, page)))
     }
 
     fn trash_object(&self, id: &str) -> Result<(), ServiceError> {

@@ -654,7 +654,6 @@ fn shipped_with_first_party_plugins() -> Option<tempfile::TempDir> {
             "dictation",
             include_str!("../../../plugins/dictation/plugin.toml"),
         ),
-        ("links", include_str!("../../../plugins/links/plugin.toml")),
         (
             "projects",
             include_str!("../../../plugins/projects/plugin.toml"),
@@ -703,7 +702,7 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
     assert_eq!(installed, SHIPPED_PLUGINS.map(|(_, name)| name));
     assert_eq!(
         rail_titles(&app),
-        ["Files", "AI", "Tasks", "Calendar", "Projects", "Links"]
+        ["Files", "AI", "Tasks", "Calendar", "Projects"]
     );
 }
 

@@ -7,7 +7,6 @@
  - Imports:
     - interface `noura:plugin/types@0.1.0`
     - interface `noura:plugin/workspace@0.1.0`
-    - interface `noura:plugin/links@0.1.0`
     - interface `noura:plugin/objects@0.1.0`
     - interface `noura:plugin/network@0.1.0`
     - interface `noura:plugin/command-calls@0.1.0`
@@ -119,17 +118,6 @@ A property whose value doesn't fit its object type's schema.
   <p>Something already has the path the write asked for. Holds the path.
 
 
-#### <a id="text_range"></a>`record text-range`
-
-A stretch of a Markdown file's text, as byte offsets from `start` up
-to, not including, `end`. The text is the whole file, frontmatter
-included, without a byte-order mark and with LF for each CRLF.
-
-##### Record Fields
-
-- <a id="text_range.start"></a>`start`: `u32`
-- <a id="text_range.end"></a>`end`: `u32`
-
 ## <a id="noura_plugin_workspace_0_1_0"></a>Import interface noura:plugin/workspace@0.1.0
 
 Reads the open workspace. Needs the `workspace-read` capability.
@@ -140,10 +128,6 @@ Reads the open workspace. Needs the `workspace-read` capability.
 
 #### <a id="error"></a>`type error`
 [`error`](#error)
-<p>
-
-#### <a id="text_range"></a>`type text-range`
-[`text-range`](#text_range)
 <p>
 
 #### <a id="entry_kind"></a>`enum entry-kind`
@@ -207,149 +191,6 @@ A Noura object, read by its stable ID.
   <p>The frontmatter's other properties, as a JSON object.
 
 - <a id="object.revision"></a>`revision`: `string`
-
-#### <a id="link_place"></a>`variant link-place`
-
-Where a link stands in a file.
-
-##### Variant Cases
-
-- <a id="link_place.body"></a>`body`
-  <p>The body, after the frontmatter.
-
-- <a id="link_place.property"></a>`property`: `string`
-  <p>The frontmatter property with this name, which holds the link alone
-  or in a list.
-
-
-#### <a id="snippet"></a>`record snippet`
-
-The text around a link or a mention: its line without a list, quote
-or heading marker, joined to the rest of its paragraph when the line
-is short, and cut at words to about 160 characters. A side Noura cut
-starts or ends with `…`.
-
-##### Record Fields
-
-- <a id="snippet.before"></a>`before`: `string`
-- <a id="snippet.highlight"></a>`highlight`: `string`
-  <p>The link or the mention, as written.
-
-- <a id="snippet.after"></a>`after`: `string`
-
-#### <a id="incoming_link"></a>`record incoming-link`
-
-A link to the file you asked about.
-
-##### Record Fields
-
-- <a id="incoming_link.place"></a>`place`: [`link-place`](#link_place)
-- <a id="incoming_link.range"></a>`range`: option<[`text-range`](#text_range)>
-  <p>The whole link, from `[[`, or the `!` of an embed, through `]]`.
-  None for a link in a property.
-
-- <a id="incoming_link.snippet"></a>`snippet`: option<[`snippet`](#snippet)>
-  <p>None for a link in a property, and for a file that kept changing
-  while Noura read it.
-
-
-#### <a id="backlink"></a>`record backlink`
-
-A Markdown file that links to the file you asked about.
-
-##### Record Fields
-
-- <a id="backlink.path"></a>`path`: `string`
-  <p>The workspace-relative path.
-
-- <a id="backlink.title"></a>`title`: `string`
-  <p>The file's name without `.md`, as the file tree shows it.
-
-- <a id="backlink.revision"></a>`revision`: `string`
-  <p>The revision of the file's bytes, whose text the ranges count in.
-
-- <a id="backlink.links"></a>`links`: list<[`incoming-link`](#incoming_link)>
-  <p>Its links to the file: those in its body in order, then those in
-  its properties by property name.
-
-
-#### <a id="outgoing_link"></a>`record outgoing-link`
-
-A link the file you asked about holds.
-
-##### Record Fields
-
-- <a id="outgoing_link.target"></a>`target`: `string`
-  <p>The target as written, between `[[` and the `#`, `^`, `|` or `]]`
-  after it, such as `Garden` in `[[Garden#Beds|the beds]]`.
-
-- <a id="outgoing_link.fragment"></a>`fragment`: option<`string`>
-  <p>The heading or block after the target, such as `Beds`.
-
-- <a id="outgoing_link.path"></a>`path`: option<`string`>
-  <p>The workspace-relative path of the file the link leads to, or none
-  when no file matches it.
-
-- <a id="outgoing_link.title"></a>`title`: `string`
-  <p>The name to show: the title of the file the link leads to, as the
-  file tree shows it, or the target as written.
-
-- <a id="outgoing_link.embed"></a>`embed`: `bool`
-  <p>Whether the link is an embed, `![[…]]`.
-
-- <a id="outgoing_link.place"></a>`place`: [`link-place`](#link_place)
-- <a id="outgoing_link.range"></a>`range`: option<[`text-range`](#text_range)>
-  <p>The whole link. None for a link in a property.
-
-
-#### <a id="unlinked_mention"></a>`record unlinked-mention`
-
-Text that names the file you asked about without a link: its title,
-or an alias its `aliases` property gives it.
-
-##### Record Fields
-
-- <a id="unlinked_mention.range"></a>`range`: [`text-range`](#text_range)
-- <a id="unlinked_mention.text"></a>`text`: `string`
-  <p>The text as written.
-
-- <a id="unlinked_mention.snippet"></a>`snippet`: option<[`snippet`](#snippet)>
-  <p>None for a file that kept changing while Noura read it.
-
-
-#### <a id="mentioning_file"></a>`record mentioning-file`
-
-A Markdown file whose body names the file you asked about without a
-link.
-
-##### Record Fields
-
-- <a id="mentioning_file.path"></a>`path`: `string`
-  <p>The workspace-relative path.
-
-- <a id="mentioning_file.title"></a>`title`: `string`
-  <p>The file's name without `.md`, as the file tree shows it.
-
-- <a id="mentioning_file.revision"></a>`revision`: `string`
-  <p>The revision of the file's bytes, which `link-mention` carries.
-
-- <a id="mentioning_file.mentions"></a>`mentions`: list<[`unlinked-mention`](#unlinked_mention)>
-  <p>Its mentions, in order.
-
-
-#### <a id="mentioning_files"></a>`record mentioning-files`
-
-The files that name the file you asked about without a link.
-
-##### Record Fields
-
-- <a id="mentioning_files.files"></a>`files`: list<[`mentioning-file`](#mentioning_file)>
-  <p>The files, by path.
-
-- <a id="mentioning_files.complete"></a>`complete`: `bool`
-  <p>Whether Noura read every file that could name it. False when the
-  search stopped early, so other files may name it too.
-
 
 ----
 
@@ -438,118 +279,6 @@ folder and then the shortest path.
 ##### Return values
 
 - <a id="resolve_link.0"></a> result<option<[`object`](#object)>, [`error`](#error)>
-
-#### <a id="backlinks"></a>`backlinks: func`
-
-The Markdown files that link to the file at a workspace-relative
-path, by path. The file may be of any kind, such as a PDF. Noura
-reads each linking file, so its links and revision are what's on disk
-now. Links in code and a file's links to itself don't count. Fails
-with `not-found` when no file is at the path.
-
-##### Params
-
-- <a id="backlinks.path"></a>`path`: `string`
-
-##### Return values
-
-- <a id="backlinks.0"></a> result<list<[`backlink`](#backlink)>, [`error`](#error)>
-
-#### <a id="outgoing_links"></a>`outgoing-links: func`
-
-The links the Markdown file at a workspace-relative path holds: those
-in its body in order, then those in its properties by property name.
-Links in code don't count, and a file of another kind holds none.
-Fails with `not-found` when no file is at the path.
-
-##### Params
-
-- <a id="outgoing_links.path"></a>`path`: `string`
-
-##### Return values
-
-- <a id="outgoing_links.0"></a> result<list<[`outgoing-link`](#outgoing_link)>, [`error`](#error)>
-
-#### <a id="unlinked_mentions"></a>`unlinked-mentions: func`
-
-The Markdown files whose bodies name the file at a workspace-relative
-path without a link, by path, at most 200 of them. Text in code, in
-links and in the file itself doesn't count. Noura reads a bounded
-number of files for each call, and `complete` says whether the search
-read them all. Fails with `not-found` when no file is at the path.
-
-##### Params
-
-- <a id="unlinked_mentions.path"></a>`path`: `string`
-
-##### Return values
-
-- <a id="unlinked_mentions.0"></a> result<[`mentioning-files`](#mentioning_files), [`error`](#error)>
-
-#### <a id="active_file"></a>`active-file: func`
-
-The workspace-relative path of the file you're looking at: the file
-in the main pane's tab you activated last, in the window you used
-last. None when that window has no file open, or no window is open.
-A page's tab, such as the plugin's own, doesn't change it. Needs the
-`views` capability too. When the plugin reads it while Noura draws
-its views, Noura draws them again each time the path changes, as when
-you switch tabs or rename the file.
-
-##### Return values
-
-- <a id="active_file.0"></a> result<option<`string`>, [`error`](#error)>
-
-## <a id="noura_plugin_links_0_1_0"></a>Import interface noura:plugin/links@0.1.0
-
-Turns mentions of a file in your notes into links to it. Needs the
-`link-mentions` capability, since it writes to Markdown files the
-plugin doesn't own, and `workspace-read` too, since its errors tell
-which files exist.
-
-----
-
-### Types
-
-#### <a id="error"></a>`type error`
-[`error`](#error)
-<p>
-
-#### <a id="text_range"></a>`type text-range`
-[`text-range`](#text_range)
-<p>
-
-----
-
-### Functions
-
-#### <a id="link_mention"></a>`link-mention: func`
-
-Turn the mention at `range` in the Markdown file at `source`, as
-`unlinked-mentions` reported it, into a link to the file at `target`,
-and return the file's new revision. Noura writes the link it writes
-for `target` from `source`, such as `[[Garden]]`, with the mention as
-its label when the two differ, such as `[[Garden|garden]]`. The rest
-of the file keeps its bytes, its line endings and byte-order mark
-included, and the file is on disk before the call returns.
-
-Nothing is written when the call fails: with `revision-conflict`,
-holding `source`, when the file no longer holds `expected-revision`;
-with `not-found` when no file is at `source` or `target`; and with
-`failed` when the text at `range` no longer names `target`, when
-`source` is `target` or isn't Markdown, or when no link to `target`
-can take the text's place.
-
-##### Params
-
-- <a id="link_mention.source"></a>`source`: `string`
-- <a id="link_mention.range"></a>`range`: [`text-range`](#text_range)
-- <a id="link_mention.expected_revision"></a>`expected-revision`: `string`
-- <a id="link_mention.target"></a>`target`: `string`
-
-##### Return values
-
-- <a id="link_mention.0"></a> result<`string`, [`error`](#error)>
 
 ## <a id="noura_plugin_objects_0_1_0"></a>Import interface noura:plugin/objects@0.1.0
 
@@ -929,10 +658,6 @@ event, such as a shortcut press, acts in the window you used last.
 [`error`](#error)
 <p>
 
-#### <a id="text_range"></a>`type text-range`
-[`text-range`](#text_range)
-<p>
-
 #### <a id="placement"></a>`enum placement`
 
 Where an object opens.
@@ -998,38 +723,6 @@ Show the plugin's own page with this ID.
 ##### Return values
 
 - <a id="open_page.0"></a> result<_, [`error`](#error)>
-
-#### <a id="open_file"></a>`open-file: func`
-
-Open the file at a workspace-relative path, as a click on a link to
-it does: a note, a text file, a PDF or an image in a tab as
-`placement` says, and any other file in the system's default app.
-With `range`, Noura selects that text in a note and scrolls to it,
-even when its tab was open already. A path where no file is shows a
-notice in the window.
-
-##### Params
-
-- <a id="open_file.path"></a>`path`: `string`
-- <a id="open_file.range"></a>`range`: option<[`text-range`](#text_range)>
-- <a id="open_file.placement"></a>`placement`: [`placement`](#placement)
-
-##### Return values
-
-- <a id="open_file.0"></a> result<_, [`error`](#error)>
-
-#### <a id="open_page_in_side_panel"></a>`open-page-in-side-panel: func`
-
-Show the plugin's own page with this ID in the side panel, at the
-right of the window, beside the tab you're in.
-
-##### Params
-
-- <a id="open_page_in_side_panel.page"></a>`page`: `string`
-
-##### Return values
-
-- <a id="open_page_in_side_panel.0"></a> result<_, [`error`](#error)>
 
 #### <a id="open_settings"></a>`open-settings: func`
 

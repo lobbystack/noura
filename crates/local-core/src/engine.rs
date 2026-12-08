@@ -201,7 +201,6 @@ impl WorkspaceEngine {
         let mut enabled_plugins: Vec<String> = [
             "calendar",
             "dictation",
-            "links",
             "projects",
             "tasks",
             "transcription",

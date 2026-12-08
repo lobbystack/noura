@@ -1,4 +1,4 @@
-//! Opening a note at a place in it, as a backlink or a link to a heading
+//! Opening a note at a place in it, as a link to a heading or a block
 //! does: the note's tab opens or shows as `open_file` would, and its
 //! editor selects the range once it holds the note's text. Ranges are
 //! bytes of the file's whole text; the editor gets them in its own text.
@@ -196,12 +196,12 @@ fn a_file_that_shows_in_no_editor_takes_no_reveal() {
 }
 
 #[test]
-fn a_note_opens_in_the_side_panel_at_the_range() {
+fn a_note_in_the_side_panel_reveals_a_range() {
     let fixture = Fixture::new(&[("Plan.md", PLAN.as_bytes()), ("Inbox.md", b"Inbox\n")]);
     let mut app = fixture.app();
     let inbox = open_from_tree(&mut app, "Inbox.md");
 
-    app.open_file_in_side_panel_at("Plan.md", 4..7);
+    app.open_file_in_side_panel("Plan.md");
 
     assert_eq!(active(&app), inbox);
     let side = app
@@ -209,6 +209,7 @@ fn a_note_opens_in_the_side_panel_at_the_range() {
         .expect("the side panel shows the note");
     assert_eq!(side.file().unwrap().relative_path, "Plan.md");
     let tab = side.id();
+    app.reveal_in_note(tab, 4..7);
     let range = app.take_note_reveal(tab).unwrap();
     assert_eq!(&app.note(tab).unwrap().text()[range], "two");
 

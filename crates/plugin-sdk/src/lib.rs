@@ -63,7 +63,7 @@ pub use exports::noura::plugin::kernel_events::{
 pub use exports::noura::plugin::object_types::ObjectType;
 pub use exports::noura::plugin::tools::Tool;
 pub use exports::noura::plugin::view::Page;
-pub use noura::plugin::types::{Error, PropertyError, TextRange};
+pub use noura::plugin::types::{Error, PropertyError};
 pub use noura::plugin::ui::{
     Activity, ActivityState, Avatar, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
     Column, ColumnPress, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
@@ -72,50 +72,12 @@ pub use noura::plugin::ui::{
     SortOrder, Status, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 
-/// Reading the open workspace, the links around a file and the file
-/// you're looking at. Needs the `workspace-read` capability, and
-/// [`active_file`](workspace::active_file) needs `views` too.
-///
-/// ```no_run
-/// use plugin_sdk::workspace;
-///
-/// // Read in a view's `render`, the file you're looking at redraws the
-/// // view when you switch to another.
-/// if let Some(path) = workspace::active_file().unwrap() {
-///     for backlink in workspace::backlinks(&path).unwrap() {
-///         for link in &backlink.links {
-///             if let Some(snippet) = &link.snippet {
-///                 let _ = (&backlink.title, &snippet.before, &snippet.highlight);
-///             }
-///         }
-///     }
-/// }
-/// ```
+/// Reading the open workspace. Needs the `workspace-read` capability.
 pub mod workspace {
     pub use crate::noura::plugin::workspace::{
-        Backlink, Entry, EntryKind, File, IncomingLink, LinkPlace, MentioningFile, MentioningFiles,
-        Object, OutgoingLink, Snippet, UnlinkedMention, active_file, backlinks, link_to,
-        list_entries, outgoing_links, read_file, read_object, read_object_at, resolve_link,
-        unlinked_mentions,
+        Entry, EntryKind, File, Object, link_to, list_entries, read_file, read_object,
+        read_object_at, resolve_link,
     };
-}
-
-/// Turning mentions of a file in your notes into links to it. Needs the
-/// `link-mentions` capability.
-///
-/// ```no_run
-/// use plugin_sdk::{links, workspace};
-///
-/// let target = "Garden.md";
-/// for file in workspace::unlinked_mentions(target).unwrap().files {
-///     if let Some(mention) = file.mentions.first() {
-///         // The revision says which text the range counts in.
-///         links::link_mention(&file.path, mention.range, &file.revision, target).unwrap();
-///     }
-/// }
-/// ```
-pub mod links {
-    pub use crate::noura::plugin::links::link_mention;
 }
 
 /// Creating, reading, changing, moving and deleting objects of the types
@@ -143,15 +105,13 @@ pub mod clock {
     pub use crate::noura::plugin::clock::{Reading, now};
 }
 
-/// Opening an object or a file, one of the plugin's own pages, in a tab or
-/// the side panel, or a section of Settings in the window you acted in,
-/// and moving an object of the plugin's own types to the trash there.
-/// Needs the `views` capability, and works only in answer to something you
-/// did.
+/// Opening an object in the note editor, one of the plugin's own pages or
+/// a section of Settings in the window you acted in, and moving an object
+/// of the plugin's own types to the trash there. Needs the `views` capability,
+/// and works only in answer to something you did.
 pub mod navigation {
     pub use crate::noura::plugin::navigation::{
-        Placement, SettingsSection, open_file, open_object, open_page, open_page_in_side_panel,
-        open_settings, trash_object,
+        Placement, SettingsSection, open_object, open_page, open_settings, trash_object,
     };
 }
 

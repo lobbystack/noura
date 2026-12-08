@@ -81,7 +81,7 @@ Each `[[capabilities]]` table asks for one capability:
 
 | Capability | Lets the plugin | Interfaces |
 | --- | --- | --- |
-| `workspace-read` | Read the workspace's files, folders and objects, the links around a file, and, with `views`, the file you're looking at | [`workspace`](interfaces/workspace.md) |
+| `workspace-read` | Read the workspace's files, folders and objects | [`workspace`](interfaces/workspace.md) |
 | `object-types` | Add its own object types with a properties panel, and create, change, move and delete their objects | [`object-types`](interfaces/object-types.md), [`objects`](interfaces/objects.md) |
 | `views` | Add pages to the rail, and open pages and objects in answer to something you did | [`view`](interfaces/view.md), [`navigation`](interfaces/navigation.md) |
 | `network` with `hosts` | Send HTTPS requests to the hosts it lists | [`network`](interfaces/network.md) |
@@ -96,7 +96,6 @@ Each `[[capabilities]]` table asks for one capability:
 | `menu-bar-items` | Add items to Noura's menu bar or tray menu | [`menu-bar`](interfaces/menu-bar.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `notifications` | Show notifications with actions in the system's notification center | [`notifications`](interfaces/notifications.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `events` with `events` | Tell Noura when the events it lists happen, so Orbs can act on them | [`events`](interfaces/events.md) |
-| `link-mentions` | Turn text in your notes that names a file into a link to it | [`links`](interfaces/links.md) |
 
 A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md) needs no capability. You approve each capability, network host and command target on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
 
@@ -122,7 +121,7 @@ export const view: ViewExports = {
 
 Each interface has a page with an example that CI builds and runs in Noura:
 
-- Imports: [`workspace`](interfaces/workspace.md), [`links`](interfaces/links.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
+- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
 - Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md) and [`tools`](interfaces/tools.md).
 - Types: [`ui`](interfaces/ui.md), the nodes and events of views, and [`types`](interfaces/types.md), the errors calls throw.
 
@@ -161,7 +160,6 @@ test('the page counts the files', async () => {
 The mock host implements every interface of `noura:plugin` from the same WIT the plugin builds against, and refuses each call the manifest doesn't declare with the error Noura gives. Its options fill in what it can't reach:
 
 - `files`: the workspace's files, by path. A Markdown file with an `id` and a `type` in its frontmatter is an object, and `workspace` reads it as Noura does. The `objects` interface sees only the objects the plugin writes, and `readFile` gives their files with the frontmatter Noura writes.
-- `activeFile`: the path of the file you're looking at, which `workspace.activeFile` reads. Set `host.activeFile` to switch files.
 - `clock`: what `now()` reads.
 - `fetch`: answers to the requests that pass the manifest's hosts.
 - `commands`: other plugins' commands, by `plugin/command`.

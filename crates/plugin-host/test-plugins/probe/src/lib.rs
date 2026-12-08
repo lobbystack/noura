@@ -75,20 +75,6 @@
 //!
 //! - `opens`: ask Noura to open the page `events` while drawing, and say
 //!   what came back as `draw open <answer>`.
-//! - `backlinks:<path>`, `outgoing:<path>` and `unlinked:<path>`: the
-//!   links around the file at `path`, one line per link or mention.
-//! - `active-file`: the file you're looking at, as `active <path>` or
-//!   `active -`. The tool `active-file` answers the same.
-//! - `link-mention:<source>:<start>:<end>:<revision>:<target>`: turn a
-//!   mention into a link, as `linked <revision>`.
-//! - `links`: the file you're looking at, then its backlinks, outgoing
-//!   links and unlinked mentions, as the pages above show them. A press on
-//!   `link-first-mention` links its first unlinked mention.
-//!
-//! A press on `open-file:<path>:<start>-<end>:<placement>`, with `-` for
-//! no range, or on `open-side-page:<page>` asks Noura to open the file or
-//! the page in the side panel, and shows as `<page> open` and what came
-//! back.
 //!
 //! The page `hello` adds a sidebar section with a line of text and a
 //! button; the other pages add none.
@@ -113,9 +99,9 @@ use std::sync::Mutex;
 use plugin_sdk::{
     Calendar, CalendarEntry, CalendarMode, Choice, Color, Column, Command, Error, Event,
     InboxSection, Input, Item, ItemList, KernelEvent, MenuItem, NameField, Node, NodeKind, Page,
-    Plugin, Table, TextRange, Tool, Value, View, VirtualList, VirtualRow, ai, clock, command_calls,
-    events, global_shortcuts, links, menu_bar, navigation, network, notifications, objects, paste,
-    speech, workspace,
+    Plugin, Table, Tool, Value, View, VirtualList, VirtualRow, ai, clock, command_calls, events,
+    global_shortcuts, menu_bar, navigation, network, notifications, objects, paste, speech,
+    workspace,
 };
 
 static EVENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -203,10 +189,6 @@ impl Plugin for Probe {
                 id: "opens".into(),
                 title: "Opens".into(),
             },
-            Page {
-                id: "links".into(),
-                title: "Links".into(),
-            },
         ]
     }
 
@@ -270,21 +252,6 @@ impl Plugin for Probe {
         } else if page == "clock" {
             let now = clock::now();
             vec![format!("now {} {}", now.instant, now.time_zone)]
-        } else if let Some(path) = page.strip_prefix("backlinks:") {
-            backlinks(path)
-        } else if let Some(path) = page.strip_prefix("outgoing:") {
-            outgoing(path)
-        } else if let Some(path) = page.strip_prefix("unlinked:") {
-            unlinked(path)
-        } else if page == "links" {
-            links_page()
-        } else if page == "active-file" {
-            vec![match workspace::active_file() {
-                Ok(path) => format!("active {}", path.as_deref().unwrap_or("-")),
-                Err(error) => describe(&error),
-            }]
-        } else if let Some(call) = page.strip_prefix("link-mention:") {
-            vec![link_mention(call)]
         } else if page == "events" {
             EVENTS.lock().unwrap().clone()
         } else if page == "opens" {
@@ -343,12 +310,6 @@ impl Plugin for Probe {
                 "{page} paste {}",
                 pasted(paste::paste(text, paste::Method::Clipboard))
             ));
-            return;
-        }
-        if let Event::Pressed(node) = &event
-            && node == "link-first-mention"
-        {
-            record(format!("{page} {}", link_first_mention()));
             return;
         }
         if let Event::Pressed(node) = &event
@@ -471,11 +432,6 @@ impl Plugin for Probe {
         match name.as_str() {
             "echo" => Ok(arguments),
             "emit" => Ok(format!("{{\"answer\":\"{}\"}}", emit("ping"))),
-            // What you're looking at, read outside any view.
-            "active-file" => Ok(match workspace::active_file() {
-                Ok(path) => format!("active {}", path.as_deref().unwrap_or("-")),
-                Err(error) => describe(&error),
-            }),
             _ => Err(format!("The probe has no tool {name}.")),
         }
     }
@@ -732,23 +688,6 @@ fn record(event: String) {
 fn open(node: &str) -> Option<String> {
     let answer = if let Some(id) = node.strip_prefix("trash-object:") {
         navigation::trash_object(id)
-    } else if let Some(rest) = node.strip_prefix("open-file:") {
-        let (rest, placement) = rest.rsplit_once(':')?;
-        let (path, range) = rest.rsplit_once(':')?;
-        let placement = if placement == "new-tab" {
-            navigation::Placement::NewTab
-        } else {
-            navigation::Placement::Preview
-        };
-        let range = range.split_once('-').and_then(|(start, end)| {
-            Some(TextRange {
-                start: start.parse().ok()?,
-                end: end.parse().ok()?,
-            })
-        });
-        navigation::open_file(path, range, placement)
-    } else if let Some(page) = node.strip_prefix("open-side-page:") {
-        navigation::open_page_in_side_panel(page)
     } else if let Some(rest) = node.strip_prefix("open-object:") {
         let (id, placement) = rest.rsplit_once(':').unwrap_or((rest, "preview"));
         let placement = if placement == "new-tab" {
@@ -764,153 +703,6 @@ fn open(node: &str) -> Option<String> {
         Ok(()) => "ok".to_owned(),
         Err(error) => describe(&error),
     })
-}
-
-fn range_text(range: Option<TextRange>) -> String {
-    range.map_or_else(
-        || "-".to_owned(),
-        |range| format!("{}-{}", range.start, range.end),
-    )
-}
-
-fn snippet_text(snippet: Option<&workspace::Snippet>) -> String {
-    snippet.map_or_else(
-        || "-".to_owned(),
-        |snippet| format!("{}[{}]{}", snippet.before, snippet.highlight, snippet.after),
-    )
-}
-
-fn place_text(place: &workspace::LinkPlace) -> String {
-    match place {
-        workspace::LinkPlace::Body => "body".to_owned(),
-        workspace::LinkPlace::Property(name) => format!("property:{name}"),
-    }
-}
-
-/// One line per backlink, then one per link in it.
-fn backlinks(path: &str) -> Vec<String> {
-    match workspace::backlinks(path) {
-        Ok(files) => files
-            .iter()
-            .flat_map(|file| {
-                std::iter::once(format!(
-                    "backlink {} title {} revision {}",
-                    file.path, file.title, file.revision
-                ))
-                .chain(file.links.iter().map(|link| {
-                    format!(
-                        "link {} range {} snippet {}",
-                        place_text(&link.place),
-                        range_text(link.range),
-                        snippet_text(link.snippet.as_ref())
-                    )
-                }))
-            })
-            .collect(),
-        Err(error) => vec![describe(&error)],
-    }
-}
-
-/// One line per outgoing link.
-fn outgoing(path: &str) -> Vec<String> {
-    match workspace::outgoing_links(path) {
-        Ok(links) => links
-            .iter()
-            .map(|link| {
-                format!(
-                    "outgoing {} fragment {} path {} title {} embed {} {} range {}",
-                    link.target,
-                    link.fragment.as_deref().unwrap_or("-"),
-                    link.path.as_deref().unwrap_or("-"),
-                    link.title,
-                    link.embed,
-                    place_text(&link.place),
-                    range_text(link.range)
-                )
-            })
-            .collect(),
-        Err(error) => vec![describe(&error)],
-    }
-}
-
-/// One line per file that mentions the file, then one per mention, then
-/// whether the search read every file.
-fn unlinked(path: &str) -> Vec<String> {
-    match workspace::unlinked_mentions(path) {
-        Ok(found) => found
-            .files
-            .iter()
-            .flat_map(|file| {
-                std::iter::once(format!(
-                    "mentioned {} title {} revision {}",
-                    file.path, file.title, file.revision
-                ))
-                .chain(file.mentions.iter().map(|mention| {
-                    format!(
-                        "mention {} range {} snippet {}",
-                        mention.text,
-                        range_text(Some(mention.range)),
-                        snippet_text(mention.snippet.as_ref())
-                    )
-                }))
-            })
-            .chain(std::iter::once(format!("complete {}", found.complete)))
-            .collect(),
-        Err(error) => vec![describe(&error)],
-    }
-}
-
-/// The file you're looking at and the links around it.
-fn links_page() -> Vec<String> {
-    let path = match workspace::active_file() {
-        Ok(Some(path)) => path,
-        Ok(None) => return vec!["active -".to_owned()],
-        Err(error) => return vec![describe(&error)],
-    };
-    let mut lines = vec![format!("active {path}")];
-    lines.extend(backlinks(&path));
-    lines.extend(outgoing(&path));
-    lines.extend(unlinked(&path));
-    lines
-}
-
-/// Link the first unlinked mention of the file you're looking at.
-fn link_first_mention() -> String {
-    let target = match workspace::active_file() {
-        Ok(Some(path)) => path,
-        Ok(None) => return "nothing to link".to_owned(),
-        Err(error) => return describe(&error),
-    };
-    let files = match workspace::unlinked_mentions(&target) {
-        Ok(found) => found.files,
-        Err(error) => return describe(&error),
-    };
-    let Some((file, mention)) = files
-        .iter()
-        .find_map(|file| Some((file, file.mentions.first()?)))
-    else {
-        return "nothing to link".to_owned();
-    };
-    match links::link_mention(&file.path, mention.range, &file.revision, &target) {
-        Ok(revision) => format!("linked {} {revision}", file.path),
-        Err(error) => describe(&error),
-    }
-}
-
-/// `<source>:<start>:<end>:<revision>:<target>`.
-fn link_mention(call: &str) -> String {
-    let parts: Vec<&str> = call.splitn(5, ':').collect();
-    let [source, start, end, revision, target] = parts[..] else {
-        return "error the call needs five parts".to_owned();
-    };
-    let range = TextRange {
-        start: start.parse().unwrap_or(u32::MAX),
-        end: end.parse().unwrap_or(u32::MAX),
-    };
-    match links::link_mention(source, range, revision, target) {
-        Ok(revision) => format!("linked {revision}"),
-        Err(error) => describe(&error),
-    }
 }
 
 /// A panel with one text node per line.

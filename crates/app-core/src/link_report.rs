@@ -1,4 +1,4 @@
-//! The links around one file, as the Links plugin and AI tools read them:
+//! The links around one file, as AI tools read them:
 //! the files that link to it, the links it holds, and the text in other
 //! files that names it without a link. Each linking or mentioning file
 //! comes with its title and revision, and each link or mention with a
@@ -12,7 +12,7 @@
 
 #![allow(
     clippy::result_large_err,
-    reason = "the plugin service maps local-core's structured CoreError, as local-core returns it"
+    reason = "these readers pass on local-core's structured CoreError, as local-core returns it"
 )]
 
 use std::ops::Range;
@@ -156,10 +156,7 @@ impl Workspace {
 }
 
 /// [`Workspace::backlinks`], with `local-core`'s error.
-pub(crate) fn backlinks(
-    engine: &WorkspaceEngine,
-    path: &str,
-) -> Result<Vec<LinkingFile>, CoreError> {
+fn backlinks(engine: &WorkspaceEngine, path: &str) -> Result<Vec<LinkingFile>, CoreError> {
     ensure_file(engine, path)?;
     for attempt in 1..=READ_ATTEMPTS {
         let mut changed = false;
@@ -198,10 +195,7 @@ pub(crate) fn backlinks(
 }
 
 /// [`Workspace::outgoing_links`], with `local-core`'s error.
-pub(crate) fn outgoing_links(
-    engine: &WorkspaceEngine,
-    path: &str,
-) -> Result<Vec<OutgoingLink>, CoreError> {
+fn outgoing_links(engine: &WorkspaceEngine, path: &str) -> Result<Vec<OutgoingLink>, CoreError> {
     ensure_file(engine, path)?;
     Ok(engine
         .outgoing_links(path)?
@@ -222,10 +216,7 @@ pub(crate) fn outgoing_links(
 }
 
 /// [`Workspace::unlinked_mentions`], with `local-core`'s error.
-pub(crate) fn unlinked_mentions(
-    engine: &WorkspaceEngine,
-    path: &str,
-) -> Result<MentioningFiles, CoreError> {
+fn unlinked_mentions(engine: &WorkspaceEngine, path: &str) -> Result<MentioningFiles, CoreError> {
     ensure_file(engine, path)?;
     for attempt in 1..=READ_ATTEMPTS {
         let mut changed = false;

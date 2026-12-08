@@ -549,27 +549,11 @@ impl App {
 
     /// Open a workspace file in the right side panel and show the panel.
     pub fn open_file_in_side_panel(&mut self, relative_path: &str) {
-        self.open_side_file_tab(relative_path);
-    }
-
-    /// Open the file at `relative_path` in the right side panel, as
-    /// [`Self::open_file_in_side_panel`] does, and select and scroll to
-    /// `range` in it, as [`Self::open_file_at`] does.
-    pub fn open_file_in_side_panel_at(&mut self, relative_path: &str, range: Range<usize>) {
-        if let Some(tab) = self.open_side_file_tab(relative_path) {
-            self.reveal_in_note(tab, range);
-        }
-    }
-
-    /// [`Self::open_file_in_side_panel`], returning the side panel's tab
-    /// that shows the file.
-    fn open_side_file_tab(&mut self, relative_path: &str) -> Option<TabId> {
-        let workspace = self.workspace.as_ref()?;
+        let Some(workspace) = &self.workspace else {
+            return;
+        };
         match workspace.open_file(relative_path) {
-            Ok(_) if !opens_in_tab(relative_path) => {
-                self.open_with_system(relative_path);
-                None
-            }
+            Ok(_) if !opens_in_tab(relative_path) => self.open_with_system(relative_path),
             Ok(file) => {
                 let object_id = self
                     .tree
@@ -577,15 +561,11 @@ impl App {
                     .and_then(|tree| tree.followed_id(relative_path))
                     .map(str::to_owned);
                 let content = TabContent::File { file, object_id };
-                let tab = self.side_tabs.open(content, OpenAs::Kept);
+                self.side_tabs.open(content, OpenAs::Kept);
                 self.set_side_panel_shown(true);
                 self.tabs_changed(true);
-                Some(tab)
             }
-            Err(error) => {
-                self.couldnt_open(relative_path, error);
-                None
-            }
+            Err(error) => self.couldnt_open(relative_path, error),
         }
     }
 

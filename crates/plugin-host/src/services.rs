@@ -3,13 +3,12 @@
 //! and converts what crosses the WIT boundary.
 
 use std::fmt;
-use std::ops::Range;
 
 use crate::{
     AiChat, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb, AiOrbChanges,
     AiOrbRun, AiProvider, AiRequest, AiRetention, AiRun, AiToolDefinition, AiToolResult, AiWebPage,
-    AiWebResult, Backlink, MentioningFiles, MenuBarEntry, Notification, OutgoingLink, PasteMethod,
-    Recording, RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
+    AiWebResult, MenuBarEntry, Notification, PasteMethod, Recording, RecordingOptions,
+    ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -151,55 +150,6 @@ pub trait WorkspaceReads: Send + Sync {
         let _ = (link, from);
         Ok(None)
     }
-
-    /// The Markdown files that link to the file at `path`, each with its
-    /// links to it. Its ranges are byte ranges of each file's whole text,
-    /// frontmatter included, without a byte-order mark and with LF for each
-    /// CRLF.
-    fn backlinks(&self, path: &WorkspacePath) -> Result<Vec<Backlink>, ServiceError> {
-        let _ = path;
-        Ok(Vec::new())
-    }
-
-    /// The links the Markdown file at `path` holds.
-    fn outgoing_links(&self, path: &WorkspacePath) -> Result<Vec<OutgoingLink>, ServiceError> {
-        let _ = path;
-        Ok(Vec::new())
-    }
-
-    /// The Markdown files whose bodies name the file at `path` without a
-    /// link, each with its mentions, and whether the search read every
-    /// file that could name it.
-    fn unlinked_mentions(&self, path: &WorkspacePath) -> Result<MentioningFiles, ServiceError> {
-        let _ = path;
-        Ok(MentioningFiles {
-            files: Vec::new(),
-            complete: true,
-        })
-    }
-
-    /// The path of the file you're looking at, if any. The host checks
-    /// that the plugin holds `views` too before it asks.
-    fn active_file(&self) -> Result<Option<WorkspacePath>, ServiceError> {
-        Ok(None)
-    }
-}
-
-/// Turns mentions of a file into links to it, for plugins that hold the
-/// `link-mentions` and `workspace-read` capabilities.
-pub trait MentionLinker: Send + Sync {
-    /// Turn the mention at `range` in the Markdown file at `source` into a
-    /// link to the file at `target`, when `source` still holds
-    /// `expected_revision`, and return `source`'s new revision once its
-    /// bytes are on disk. `range` is a byte range of the file's whole
-    /// text, without a byte-order mark and with LF for each CRLF.
-    fn link_mention(
-        &self,
-        source: &WorkspacePath,
-        range: Range<usize>,
-        expected_revision: &str,
-        target: &WorkspacePath,
-    ) -> Result<String, ServiceError>;
 }
 
 /// A property whose value doesn't fit its object type's schema.
@@ -354,30 +304,6 @@ pub trait Navigation: Send + Sync {
 
     /// Show the plugin's own page `page`.
     fn open_page(&self, page: &str) -> Result<(), ServiceError>;
-
-    /// Open the file at `path` as `placement` says, and select `range` in
-    /// it when it shows in the note editor. `range` is a byte range of the
-    /// file's whole text, without a byte-order mark and with LF for each
-    /// CRLF.
-    fn open_file(
-        &self,
-        path: &WorkspacePath,
-        range: Option<Range<usize>>,
-        placement: crate::Placement,
-    ) -> Result<(), ServiceError> {
-        let _ = (path, range, placement);
-        Err(ServiceError::Failed(
-            "Noura can't open files for this plugin here.".to_owned(),
-        ))
-    }
-
-    /// Show the plugin's own page `page` in the side panel.
-    fn open_page_in_side_panel(&self, page: &str) -> Result<(), ServiceError> {
-        let _ = page;
-        Err(ServiceError::Failed(
-            "Noura can't open the side panel for this plugin here.".to_owned(),
-        ))
-    }
 
     /// Open Settings on `section`.
     fn open_settings(&self, section: crate::SettingsSection) -> Result<(), ServiceError>;

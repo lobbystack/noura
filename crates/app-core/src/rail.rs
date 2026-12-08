@@ -8,14 +8,13 @@ pub const FILES_PAGE: &str = "files";
 pub const INBOX_PAGE: &str = FILES_PAGE;
 
 /// The legacy rail's order of Noura's own pages, before you move any:
-/// Files, AI, Tasks, Calendar and Projects, then Links.
-const FIRST_PARTY_ORDER: [&str; 6] = [
+/// Files, AI, Tasks, Calendar and Projects.
+const FIRST_PARTY_ORDER: [&str; 5] = [
     FILES_PAGE,
     "plugin:ai:ai",
     "plugin:tasks:tasks",
     "plugin:calendar:calendar",
     "plugin:projects:projects",
-    "plugin:links:links",
 ];
 
 /// A page in the rail.
@@ -164,7 +163,6 @@ mod tests {
         for (id, title) in [
             ("plugin:projects:projects", "Projects"),
             ("plugin:hello:hello", "Hello"),
-            ("plugin:links:links", "Links"),
             ("plugin:calendar:calendar", "Calendar"),
             ("plugin:tasks:tasks", "Tasks"),
             ("plugin:ai:ai", "AI"),
@@ -178,9 +176,7 @@ mod tests {
             .collect();
         assert_eq!(
             titles,
-            [
-                "Files", "AI", "Tasks", "Calendar", "Projects", "Links", "Hello"
-            ]
+            ["Files", "AI", "Tasks", "Calendar", "Projects", "Hello"]
         );
     }
 }

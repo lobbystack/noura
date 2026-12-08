@@ -12,7 +12,7 @@ Noura is an open-source, local-first desktop workspace built on a tiny Rust core
 
 ## A tiny Rust core. Everything else is a plugin.
 
-Files, search, and the Markdown editor are always on. Tasks, Projects, Calendar, Links, Dictation, Transcription, and AI ship as first-party WebAssembly plugins running inside Wasmtime on the exact same capability boundary as third-party plugins.
+Files, search, and the Markdown editor are always on. Tasks, Projects, Calendar, Dictation, Transcription, and AI ship as first-party WebAssembly plugins running inside Wasmtime on the exact same capability boundary as third-party plugins.
 
 Strong workflows work out of the box without setup, and nothing is forced on you. Turn plugins on or off for each folder in **Settings** > **Plugins**:
 
@@ -67,7 +67,7 @@ scripts/build-shipped-plugins.sh
 cargo run -p desktop
 ```
 
-`scripts/build-shipped-plugins.sh` builds the Tasks, Projects, Calendar, Links, Dictation, Transcription, and AI plugins into `apps/desktop/packaging/plugins`, and `cargo run` loads them from there.
+`scripts/build-shipped-plugins.sh` builds the Tasks, Projects, Calendar, Dictation, Transcription, and AI plugins into `apps/desktop/packaging/plugins`, and `cargo run` loads them from there.
 
 Create a workspace, add a note, and open the note's Markdown file in your editor.
 
@@ -123,7 +123,7 @@ Start with the directory for the part you want to work on:
 | [`crates/local-core`](crates/local-core) | File operations, validation, indexing, watching, and credentials |
 | [`crates/workspace-format`](crates/workspace-format) | Parsing, validation, and canonical serialization of workspace files |
 | [`crates/plugin-host`](crates/plugin-host), [`crates/plugin-sdk`](crates/plugin-sdk) | The Wasmtime plugin host, and the WIT interfaces with the Rust author library |
-| [`crates/plugins`](crates/plugins) | First-party plugins: AI, calendar, dictation, links, projects, tasks, transcription, and a hello sample |
+| [`crates/plugins`](crates/plugins) | First-party plugins: AI, calendar, dictation, projects, tasks, transcription, and a hello sample |
 | [`crates/speech`](crates/speech) | Microphone and system audio capture, local speech-to-text, model downloads, and pasting into other apps |
 | [`crates/mcp-server`](crates/mcp-server) | MCP adapter over the shared services |
 | [`crates/collab-sandbox`](crates/collab-sandbox), [`crates/collab-sandbox-guest`](crates/collab-sandbox-guest) | The sandbox that checks and applies collaborative text edits |
