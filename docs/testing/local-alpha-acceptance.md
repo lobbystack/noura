@@ -58,7 +58,7 @@ Use this runbook for contributor and release review of the desktop Local Alpha. 
 1. Create notes named `Garden` and `Seeds`. In `Garden`, add a `## Raised beds` heading and a line that ends with ` ^tip`. In `Seeds`, write `[[Garden]]`, `[[Garden#Raised beds]]`, `[[Garden#^tip]]` and the plain word `garden`.
 2. Click each link in `Seeds`. Confirm the first opens `Garden` at the top, the second selects the `Raised beds` heading, and the third selects the line that ends with `^tip`.
 3. Open `Garden`, then open the Links page from the side panel's **+** menu. Confirm **Backlinks** lists `Seeds` with the line around each link, and that clicking a row opens `Seeds` with that link selected.
-4. Confirm **Unlinked mentions** lists the plain word `garden`. Choose **Link**, then confirm `Seeds.md` holds `[[Garden|garden]]` and every other byte stays the same.
+4. Choose **Show** beside **Unlinked mentions** and confirm it lists the plain word `garden`. Choose **Link**, then confirm `Seeds.md` holds `[[Garden|garden]]` and every other byte stays the same.
 5. Add `aliases: [Backyard]` to the frontmatter of `Garden`. In `Seeds`, type `[[Back` and pick the suggestion. Confirm Noura inserts `[[Garden|Backyard]]`.
 6. Add `![[Garden#Raised beds]]` to `Seeds`. Confirm the embed shows that section and nothing after the next heading of the same level.
 7. Rename `Garden` to `Vegetable garden` in Finder or Explorer. Confirm the links in `Seeds` follow the rename and the Links page still lists `Seeds`.

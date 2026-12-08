@@ -491,6 +491,7 @@ describe.each(HOSTS)(
 					'name = "object-types"',
 					'name = "network"\nhosts = ["api.example.com"]',
 					'name = "commands"\ntargets = ["tasks/create-task"]',
+					'name = "link-mentions"',
 				]),
 			);
 		});
@@ -531,6 +532,11 @@ describe.each(HOSTS)(
 		test('still reads nothing without workspace-read', async (context) => {
 			if (!host) return context.skip();
 			expect(await probe(host, 'read-file')).toEqual(denied('workspace-read'));
+			// Linking a mention says which files exist, so it needs
+			// workspace-read too.
+			expect(await probe(host, 'link-mention-backwards')).toEqual(
+				denied('workspace-read'),
+			);
 		});
 	},
 );

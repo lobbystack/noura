@@ -573,9 +573,7 @@ impl NoteLinks {
             .iter()
             .filter(|(alias, path)| {
                 index.paths.contains(path)
-                    && !alias.contains("[[")
-                    && !alias.contains("]]")
-                    && !alias.contains(['\n', '\r'])
+                    && !alias.contains(['[', ']', '|', '\n', '\r'])
                     && alias.to_lowercase() != embed_title(path).to_lowercase()
             })
             .cloned()

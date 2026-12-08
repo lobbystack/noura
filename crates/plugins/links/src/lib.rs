@@ -6,8 +6,8 @@
 //! Show backlinks opens it there.
 //!
 //! The plugin keeps nothing in files: what the page shows comes from the
-//! workspace each time Noura draws it, and which sections are open lasts
-//! until Noura restarts.
+//! workspace each time Noura draws it. Which sections are open lasts
+//! while you look at one file.
 //!
 //! Build it with `crates/plugin-sdk/build-plugins.sh`, then install the
 //! folder holding `plugin.toml` and the built `links_plugin.wasm`.
@@ -32,7 +32,8 @@ const SHOW_BACKLINKS: &str = "show-backlinks";
 struct State {
     /// The file the page showed last.
     file: Option<String>,
-    /// Unlinked mentions is open.
+    /// Unlinked mentions is open, for `file`. Reading them searches every
+    /// note, so they close again when you look at another file.
     unlinked_open: bool,
     /// The sections that show every row, for `file`.
     all: BTreeSet<Section>,
@@ -115,6 +116,7 @@ fn draw(host: &impl Host, state: &mut State) -> Vec<Node> {
     };
     if state.file.as_deref() != Some(path.as_str()) {
         state.file = Some(path.clone());
+        state.unlinked_open = false;
         state.all.clear();
         state.problem = None;
     }

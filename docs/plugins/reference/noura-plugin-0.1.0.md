@@ -122,9 +122,8 @@ A property whose value doesn't fit its object type's schema.
 #### <a id="text_range"></a>`record text-range`
 
 A stretch of a Markdown file's text, as byte offsets from `start` up
-to, not including, `end`. The text is the whole file as Noura's editor
-holds it: frontmatter included, without a byte-order mark, and with LF
-for each CRLF.
+to, not including, `end`. The text is the whole file, frontmatter
+included, without a byte-order mark and with LF for each CRLF.
 
 ##### Record Fields
 
@@ -490,7 +489,8 @@ you switch tabs or rename the file.
 
 Turns mentions of a file in your notes into links to it. Needs the
 `link-mentions` capability, since it writes to Markdown files the
-plugin doesn't own.
+plugin doesn't own, and `workspace-read` too, since its errors tell
+which files exist.
 
 ----
 

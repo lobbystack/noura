@@ -100,7 +100,7 @@ export const view: ViewExports = {
 - `readFile` reads the file from disk on each call, so an edit you make in another app shows on the next one.
 - A plugin that reads `activeFile` while Noura draws its views draws them again each time the file changes, as when you switch tabs or rename the file. A plugin that doesn't read it doesn't redraw.
 - A snippet is the link's or mention's line without its list, quote or heading marker, joined to the rest of a hand-wrapped paragraph when the line is short, and cut at words to about 160 characters. It holds `before`, `highlight` and `after`, and a side Noura cut starts or ends with `…`.
-- Ranges are byte offsets into the file's text as Noura's editor holds it, as the [`types`](types.md) interface's `text-range` says. `backlinks`, `outgoingLinks` and `unlinkedMentions` read each file from disk, so their revisions say which text the ranges count in.
+- Ranges are byte offsets into the whole file, frontmatter included, without a byte-order mark and with LF for each CRLF, as the [`types`](types.md) interface's `text-range` says. A managed note's editor shows only the body, so its ranges don't count from the text you see. `backlinks`, `outgoingLinks` and `unlinkedMentions` read each file from disk, so their revisions say which text the ranges count in.
 - A missing file fails these three calls with `not-found`.
 - Links resolve as the editor resolves them: relative to the linking file, then from the top of the workspace, then by title anywhere, preferring the linking file's folder and then the shortest path. The [workspace format](../../workspace-format/v1.md#links) has the details.
 - A file larger than 16 MB fails with `failed`.

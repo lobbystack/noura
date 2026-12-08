@@ -153,9 +153,9 @@ pub trait WorkspaceReads: Send + Sync {
     }
 
     /// The Markdown files that link to the file at `path`, each with its
-    /// links to it. Its ranges are byte ranges of each file's text as the
-    /// editor holds it: frontmatter included, no byte-order mark, LF for
-    /// each CRLF.
+    /// links to it. Its ranges are byte ranges of each file's whole text,
+    /// frontmatter included, without a byte-order mark and with LF for each
+    /// CRLF.
     fn backlinks(&self, path: &WorkspacePath) -> Result<Vec<Backlink>, ServiceError> {
         let _ = path;
         Ok(Vec::new())
@@ -182,13 +182,13 @@ pub trait WorkspaceReads: Send + Sync {
 }
 
 /// Turns mentions of a file into links to it, for plugins that hold the
-/// `link-mentions` capability.
+/// `link-mentions` and `workspace-read` capabilities.
 pub trait MentionLinker: Send + Sync {
     /// Turn the mention at `range` in the Markdown file at `source` into a
     /// link to the file at `target`, when `source` still holds
     /// `expected_revision`, and return `source`'s new revision once its
-    /// bytes are on disk. `range` is a byte range of the file's text as
-    /// the editor holds it.
+    /// bytes are on disk. `range` is a byte range of the file's whole
+    /// text, without a byte-order mark and with LF for each CRLF.
     fn link_mention(
         &self,
         source: &WorkspacePath,
@@ -353,7 +353,8 @@ pub trait Navigation: Send + Sync {
 
     /// Open the file at `path` as `placement` says, and select `range` in
     /// it when it shows in the note editor. `range` is a byte range of the
-    /// file's text as the editor holds it.
+    /// file's whole text, without a byte-order mark and with LF for each
+    /// CRLF.
     fn open_file(
         &self,
         path: &WorkspacePath,

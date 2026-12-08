@@ -1,18 +1,19 @@
 //! The Links plugin in a running app: its page follows the note you're
 //! looking at, lists the notes that link to it and opens them at the link,
 //! reads unlinked mentions only while you show them, links a mention on
-//! disk or says why it couldn't, lists outgoing links, and shows itself in
-//! the side panel from the command palette.
+//! disk or says why it couldn't, keeps your unsaved typing in the linked
+//! note, lists outgoing links, and shows itself in the side panel from the
+//! command palette.
 
 use std::time::Instant;
 
-use app_core::{App, CommandSource, OpenAs, TabId, ViewKind, command_id};
+use app_core::{App, CommandSource, OpenAs, SAVE_PAUSE, TabId, ViewKind, command_id};
 
 use crate::support::{
     Fixture,
     links::{self, button, heading, labels, open_row, page_for, page_when, press, rows, text},
     plugins::PluginFolder,
-    settle,
+    settle, settle_saves,
     tasks::find,
 };
 
@@ -184,6 +185,87 @@ fn a_note_that_changed_since_the_page_read_it_isnt_linked_until_you_try_again() 
     assert_eq!(
         fixture.read("Diary.md"),
         b"The [[Garden|garden]] grew.\r\n\r\nRain later.\r\nSun now.\r\n"
+    );
+}
+
+/// Two windows with the Links plugin on: the first shows Garden, with its
+/// unlinked mentions on the page, and the second has `Diary.md` open with
+/// `typed` in place of `was` and nothing saved yet. Returns both windows,
+/// the Diary tab and when the typing happened, or `None` when the plugin
+/// isn't built.
+fn typed_in_diary(
+    fixture: &Fixture,
+    was: &str,
+    typed: &str,
+) -> Option<(App, App, PluginFolder, TabId, Instant)> {
+    let (mut app, folder) = garden(fixture, links::MANIFEST)?;
+    let mut second = app.new_window().expect("a second window opens");
+    second.open_file("Diary.md", OpenAs::Kept);
+    settle(&mut second);
+    let diary = tab_of(&second, "Diary.md");
+    let at = Instant::now();
+    let text = second.note(diary).unwrap().text().replace(was, typed);
+    second.edit_note(diary, 1, &text, at);
+    show_unlinked(&mut app);
+    assert!(second.note(diary).unwrap().is_unsaved());
+    assert_eq!(fixture.read("Diary.md"), DIARY);
+    Some((app, second, folder, diary, at))
+}
+
+const LINKED: &[u8] = b"The [[Garden|garden]] grew.\r\n\r\nRain later.\r\n";
+
+/// Press Link on Diary's mention in the first window, then let the
+/// second window save its typing.
+fn link_then_save(fixture: &Fixture, app: &mut App, second: &mut App, at: Instant) {
+    press(app, "unlinked-0-0-link");
+    assert_eq!(fixture.read("Diary.md"), LINKED);
+    settle(second);
+    second.save_due_notes(at + SAVE_PAUSE);
+    settle_saves(second);
+}
+
+#[test]
+fn link_in_a_note_with_unsaved_typing_keeps_both_at_the_next_save() {
+    let fixture = fixture();
+    let Some((mut app, mut second, _folder, diary, at)) =
+        typed_in_diary(&fixture, "Rain later.", "Rain at noon.")
+    else {
+        return;
+    };
+
+    link_then_save(&fixture, &mut app, &mut second, at);
+
+    assert_eq!(
+        fixture.read("Diary.md"),
+        b"The [[Garden|garden]] grew.\r\n\r\nRain at noon.\r\n"
+    );
+    let session = second.note(diary).unwrap();
+    assert!(!session.is_unsaved());
+    assert!(session.conflict().is_none());
+    assert_eq!(
+        session.text(),
+        "The [[Garden|garden]] grew.\n\nRain at noon.\n"
+    );
+}
+
+#[test]
+fn link_in_text_you_changed_but_havent_saved_opens_conflict_review() {
+    let fixture = fixture();
+    let Some((mut app, mut second, _folder, diary, at)) =
+        typed_in_diary(&fixture, "The garden grew.", "The garden grew tall.")
+    else {
+        return;
+    };
+
+    link_then_save(&fixture, &mut app, &mut second, at);
+
+    assert_eq!(fixture.read("Diary.md"), LINKED, "Noura writes nothing");
+    let session = second.note(diary).unwrap();
+    assert_eq!(session.text(), "The garden grew tall.\n\nRain later.\n");
+    let conflict = session.conflict().expect("conflict review opens");
+    assert_eq!(
+        conflict.file_text(),
+        "The [[Garden|garden]] grew.\n\nRain later.\n"
     );
 }
 

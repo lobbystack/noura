@@ -126,7 +126,8 @@ impl<'ast> MdDoc {
     /// or `]]`. Anywhere else, or when a backtick or `*` comes before the
     /// `]]`, it replaces only what's typed and adds `]]`, so a later
     /// `#tag`, table pipe, bracket or markup on the line stays where it
-    /// is.
+    /// is. In a table cell, a `|` in `link`, as an alias's
+    /// `Garden|Backyard` holds, goes in as `\|`, so the cell stays whole.
     pub(crate) fn complete_link_event(
         &self,
         root: &'ast AstNode<'ast>,
@@ -137,6 +138,13 @@ impl<'ast> MdDoc {
             typed,
             range: (start, caret),
         } = self.link_query_in(root)?;
+        let escaped;
+        let link = if link.contains('|') && self.in_table_cell(root, start) {
+            escaped = link.replace('|', r"\|");
+            escaped.as_str()
+        } else {
+            link
+        };
         let in_heading = typed.contains('#');
         let (replaced_end, text) = match self.closed_link_target_end(root, start, caret, in_heading)
         {
@@ -151,6 +159,16 @@ impl<'ast> MdDoc {
             },
             text,
             advance_cursor: true,
+        })
+    }
+
+    /// Whether `at` sits in a table cell of `root`.
+    fn in_table_cell(&self, root: &'ast AstNode<'ast>, at: Grapheme) -> bool {
+        root.descendants().any(|node| {
+            matches!(node.data.borrow().value, NodeValue::TableCell) && {
+                let range = self.node_range(node);
+                range.start() <= at && at <= range.end()
+            }
         })
     }
 

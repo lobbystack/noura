@@ -26,7 +26,7 @@ export interface FoundLink {
 	at?: [number, number];
 }
 
-/** A file's text as Noura's editor holds it: LF line endings, no byte-order mark. */
+/** A file's whole text as ranges count in it: LF line endings, no byte-order mark. */
 export function editorText(bytes: Uint8Array): string | undefined {
 	try {
 		return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })

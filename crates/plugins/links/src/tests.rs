@@ -396,7 +396,8 @@ fn empty_sections_say_so() {
         ..Fake::default()
     };
     let mut state = State::new();
-    state.unlinked_open = true;
+    draw(&host, &mut state);
+    press(&host, &mut state, "unlinked-show");
     let nodes = draw(&host, &mut state);
 
     assert_eq!(label(&nodes, "backlinks"), "Backlinks | 0");
@@ -431,16 +432,23 @@ fn a_long_section_shows_all_once_you_ask_until_you_look_at_another_file() {
 }
 
 #[test]
-fn unlinked_mentions_stay_open_as_you_switch_files() {
+fn unlinked_mentions_close_again_when_you_look_at_another_file() {
     let mut host = garden();
     let mut state = State::new();
     draw(&host, &mut state);
     press(&host, &mut state, "unlinked-show");
     draw(&host, &mut state);
+    assert_eq!(host.unlinked_calls.get(), 1);
 
     host.active = Some("Notes/Plan.md".into());
     let nodes = draw(&host, &mut state);
+    draw(&host, &mut state);
+    assert_eq!(label(&nodes, "unlinked-show"), "Show");
+    assert!(!exists(&nodes, "unlinked-0"));
 
-    assert_eq!(label(&nodes, "unlinked-hide"), "Hide");
-    assert_eq!(host.unlinked_calls.get(), 2);
+    // Back on Garden, they stay closed until you show them again.
+    host.active = Some("Garden.md".into());
+    let nodes = draw(&host, &mut state);
+    assert_eq!(label(&nodes, "unlinked-show"), "Show");
+    assert_eq!(host.unlinked_calls.get(), 1);
 }
