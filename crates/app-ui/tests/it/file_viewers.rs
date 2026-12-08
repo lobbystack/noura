@@ -212,6 +212,33 @@ fn a_large_pdf_keeps_the_window_drawing_while_its_pages_render() {
 }
 
 #[test]
+fn a_pdf_goes_from_the_click_to_its_page_without_saying_its_opening() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = workspace(
+        app_data.path(),
+        &parent.path().join("Garden"),
+        &[("text.pdf", &pdf("text.pdf"))],
+    );
+    harness
+        .get_by_role_and_label(Role::TreeItem, "text.pdf")
+        .click();
+    // Frame by frame from the click: the tab stays blank while the PDF
+    // opens, then shows page 1 white, then drawn, and never says it's
+    // opening or shows a spinner.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        harness.step();
+        assert!(harness.query_by_label("Opening the PDF\u{2026}").is_none());
+        assert!(harness.query_by_role(Role::ProgressIndicator).is_none());
+        if shows_page(&harness, "Page 1 of 3") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "page 1 never showed");
+    }
+}
+
+#[test]
 fn a_page_that_cant_be_drawn_says_so_in_place_of_the_page() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();

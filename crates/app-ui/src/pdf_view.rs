@@ -35,6 +35,9 @@ const THUMBNAILS_WIDTH: f32 = THUMBNAIL_WIDTH + 32.0;
 /// How far an arrow key scrolls the pages, in points.
 const LINE_SCROLL: f32 = 40.0;
 
+/// How long a PDF opens or unlocks before its tab says so.
+const SHOW_WAITING_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
+
 /// How much of the view Page Up, Page Down and Space scroll.
 const PAGE_SCROLL: f32 = 0.9;
 
@@ -159,11 +162,18 @@ pub(crate) fn show(
     }
     match pdf.state() {
         PdfState::Opening | PdfState::Unlocking => {
-            ui.vertical_centered(|ui| {
-                ui.add_space(ui.available_height() / 3.0);
-                ui.add(Spinner::new().size(20.0));
-                muted(ui, "Opening the PDF\u{2026}");
-            });
+            // Most PDFs open within a frame or two: the tab stays blank
+            // until then, and says it's opening only past a moment.
+            let waited = pdf.waiting_for().unwrap_or_default();
+            if waited < SHOW_WAITING_AFTER {
+                ui.ctx().request_repaint_after(SHOW_WAITING_AFTER - waited);
+            } else {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() / 3.0);
+                    ui.add(Spinner::new().size(20.0));
+                    muted(ui, "Opening the PDF\u{2026}");
+                });
+            }
         }
         PdfState::Locked { wrong } => password_form(ui, view, window, tab, *wrong, &mut actions),
         PdfState::Failed { message } => {

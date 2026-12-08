@@ -431,6 +431,8 @@ pub struct PdfSearch {
 pub struct PdfView {
     path: String,
     state: PdfState,
+    /// When the PDF last started opening or unlocking.
+    waiting_since: Instant,
     /// Each page's size in points, as it draws, rotation included.
     pages: Vec<[f32; 2]>,
     /// The heights of the pages before each page, added up, and of every
@@ -541,6 +543,7 @@ impl PdfView {
         Self {
             path: path.to_owned(),
             state: PdfState::Opening,
+            waiting_since: Instant::now(),
             pages: Vec::new(),
             heights: vec![0.0],
             widest: 0.0,
@@ -588,6 +591,14 @@ impl PdfView {
 
     pub fn state(&self) -> &PdfState {
         &self.state
+    }
+
+    /// How long the PDF has been opening, or unlocking with a password,
+    /// while it is. Most PDFs open within a frame or two, so a client
+    /// shows that it's waiting only once this grows.
+    pub fn waiting_for(&self) -> Option<Duration> {
+        matches!(self.state, PdfState::Opening | PdfState::Unlocking)
+            .then(|| self.waiting_since.elapsed())
     }
 
     /// How many pages the PDF has, once it's open.
@@ -2083,6 +2094,7 @@ impl PdfSession {
             return;
         }
         self.view.state = PdfState::Unlocking;
+        self.view.waiting_since = Instant::now();
         self.send(Request::Unlock(Zeroizing::new(password)));
     }
 
@@ -2427,6 +2439,7 @@ impl PdfSession {
             return;
         }
         self.view.state = PdfState::Opening;
+        self.view.waiting_since = Instant::now();
         // A thread that stopped takes no more requests: start another.
         if self.requests.send(Request::Retry).is_err() {
             self.start();
