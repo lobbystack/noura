@@ -81,7 +81,7 @@ function span(range: TextRange | undefined) {
 
 /** Turn the first mention of `Garden.md` into a link, and read the file it was in. */
 function linkFirstMention() {
-	const [file] = unlinkedMentions('Garden.md');
+	const [file] = unlinkedMentions('Garden.md').files;
 	const mention = file?.mentions[0];
 	if (!file || !mention) {
 		return 'nothing to link';
@@ -184,19 +184,28 @@ const CALLS: Record<string, () => unknown> = {
 			...link,
 			range: span(link.range),
 		})),
-	unlinked: () =>
-		unlinkedMentions('Garden.md').map(({ path, title, mentions }) => ({
-			path,
-			title,
-			mentions: mentions.map((mention) => ({
-				...mention,
-				range: span(mention.range),
+	unlinked: () => {
+		const { files, complete } = unlinkedMentions('Garden.md');
+		return {
+			complete,
+			files: files.map(({ path, title, mentions }) => ({
+				path,
+				title,
+				mentions: mentions.map((mention) => ({
+					...mention,
+					range: span(mention.range),
+				})),
 			})),
-		})),
+		};
+	},
+	'unlinked-count': () => {
+		const { files, complete } = unlinkedMentions('Garden.md');
+		return { files: files.length, complete };
+	},
 	'active-file': () => activeFile(),
 	'link-mention': () => linkFirstMention(),
 	'link-mention-stale': () => {
-		const [file] = unlinkedMentions('Garden.md');
+		const [file] = unlinkedMentions('Garden.md').files;
 		const mention = file?.mentions[0];
 		return (
 			file &&

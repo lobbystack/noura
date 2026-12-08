@@ -564,10 +564,15 @@ export class MockWorkspace {
 		return names;
 	}
 
-	/** The Markdown files that name the file at `path` without a link, as `workspace.unlinked-mentions` returns them. */
+	/**
+	 * The Markdown files that name the file at `path` without a link, as
+	 * `workspace.unlinked-mentions` returns them. The mock reads every
+	 * file, so `complete` is false only when more files than Noura lists
+	 * name it.
+	 */
 	unlinkedMentions(path: string) {
 		const names = this.names(path);
-		return this.markdownPaths()
+		const files = this.markdownPaths()
 			.filter((source) => source !== path)
 			.flatMap((source) => {
 				const { text, revision } = this.text(source);
@@ -579,8 +584,11 @@ export class MockWorkspace {
 				return mentions.length === 0
 					? []
 					: [{ path: source, title: shownName(source), revision, mentions }];
-			})
-			.slice(0, MAX_MENTIONING_FILES);
+			});
+		return {
+			files: files.slice(0, MAX_MENTIONING_FILES),
+			complete: files.length <= MAX_MENTIONING_FILES,
+		};
 	}
 
 	/** Turn the mention at `at` in the file at `source` into a link to the file at `target`, as `links.link-mention` does, and return the file's new revision. */

@@ -13,8 +13,8 @@ use std::{
 
 use plugin_host::{
     Backlink, Event, FileRead, IncomingLink, LinkPlace, Listed, MentionLinker, MentioningFile,
-    Navigation, ObjectRead, OutgoingLink, Placement, ServiceError, Services, Snippet, TextRange,
-    UnlinkedMention, WorkspacePath, WorkspaceReads,
+    MentioningFiles, Navigation, ObjectRead, OutgoingLink, Placement, ServiceError, Services,
+    Snippet, TextRange, UnlinkedMention, WorkspacePath, WorkspaceReads,
 };
 use support::plugins;
 
@@ -107,9 +107,9 @@ impl WorkspaceReads for Links {
         }])
     }
 
-    fn unlinked_mentions(&self, path: &WorkspacePath) -> Result<Vec<MentioningFile>, ServiceError> {
+    fn unlinked_mentions(&self, path: &WorkspacePath) -> Result<MentioningFiles, ServiceError> {
         self.garden("unlinked", path)?;
-        Ok(vec![MentioningFile {
+        let files = vec![MentioningFile {
             path: "Diary.md".into(),
             title: "Diary".into(),
             revision: "rev-diary".into(),
@@ -118,7 +118,12 @@ impl WorkspaceReads for Links {
                 text: "garden".into(),
                 snippet: snippet("The ", "garden", " grew."),
             }],
-        }])
+        }];
+        // The search stopped early.
+        Ok(MentioningFiles {
+            files,
+            complete: false,
+        })
     }
 
     fn active_file(&self) -> Result<Option<WorkspacePath>, ServiceError> {
@@ -263,6 +268,7 @@ fn backlinks_outgoing_links_and_mentions_cross_with_ranges_and_snippets() {
         [
             "mentioned Diary.md title Diary revision rev-diary",
             "mention garden range 4-10 snippet The [garden] grew.",
+            "complete false",
         ]
     );
     assert_eq!(

@@ -6,7 +6,8 @@ use std::cell::{Cell, RefCell};
 use plugin_sdk::{
     Error, Event, Node, NodeKind, Target, TextRange,
     workspace::{
-        Backlink, IncomingLink, LinkPlace, MentioningFile, OutgoingLink, Snippet, UnlinkedMention,
+        Backlink, IncomingLink, LinkPlace, MentioningFile, MentioningFiles, OutgoingLink, Snippet,
+        UnlinkedMention,
     },
 };
 
@@ -25,6 +26,8 @@ struct Fake {
     backlinks: Vec<Backlink>,
     outgoing: Vec<OutgoingLink>,
     unlinked: Vec<MentioningFile>,
+    /// Whether the unlinked search read every file.
+    partial: bool,
     /// What `link-mention` fails with, if it fails.
     link_error: RefCell<Option<Error>>,
     unlinked_calls: Cell<usize>,
@@ -45,9 +48,12 @@ impl Host for Fake {
         Ok(self.outgoing.clone())
     }
 
-    fn unlinked_mentions(&self, _path: &str) -> Result<Vec<MentioningFile>, Error> {
+    fn unlinked_mentions(&self, _path: &str) -> Result<MentioningFiles, Error> {
         self.unlinked_calls.set(self.unlinked_calls.get() + 1);
-        Ok(self.unlinked.clone())
+        Ok(MentioningFiles {
+            files: self.unlinked.clone(),
+            complete: !self.partial,
+        })
     }
 
     fn link_mention(
@@ -368,6 +374,33 @@ fn a_failure_for_a_file_no_longer_listed_shows_under_the_heading() {
         "Allow Links to change notes in Settings."
     );
     assert_eq!(label(&nodes, "unlinked-none"), "No unlinked mentions");
+}
+
+#[test]
+fn a_search_that_stopped_early_says_so_under_the_mentions() {
+    let mut host = garden();
+    let mut state = State::new();
+    draw(&host, &mut state);
+    press(&host, &mut state, "unlinked-show");
+    let nodes = draw(&host, &mut state);
+    assert!(!exists(&nodes, "unlinked-partial"));
+
+    host.partial = true;
+    let nodes = draw(&host, &mut state);
+    assert_eq!(
+        label(&nodes, "unlinked-partial"),
+        "Noura searched only some notes."
+    );
+    // Under the section's last row, before Outgoing links.
+    let at = |id: &str| nodes.iter().position(|node| node.id == id).unwrap();
+    assert!(at("unlinked-0-1-link") < at("unlinked-partial"));
+    assert!(at("unlinked-partial") < at("outgoing"));
+
+    // With nothing found, it says both.
+    host.unlinked.clear();
+    let nodes = draw(&host, &mut state);
+    assert_eq!(label(&nodes, "unlinked-none"), "No unlinked mentions");
+    assert!(exists(&nodes, "unlinked-partial"));
 }
 
 #[test]

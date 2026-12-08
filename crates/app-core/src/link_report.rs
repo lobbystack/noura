@@ -110,6 +110,16 @@ pub struct MentioningFile {
     pub mentions: Vec<UnlinkedMention>,
 }
 
+/// The files that name the file you asked about without linking to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct MentioningFiles {
+    /// The files in path order.
+    pub files: Vec<MentioningFile>,
+    /// Whether the search read every file that could name it. `false`
+    /// when it stopped early, so other files may name it too.
+    pub complete: bool,
+}
+
 /// Text that names the file you asked about: its title or an alias.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UnlinkedMention {
@@ -137,8 +147,9 @@ impl Workspace {
     /// The Markdown files whose bodies name the file at `path` without a
     /// link, in path order and at most
     /// [`local_core::MAX_UNLINKED_MENTION_SOURCES`] of them, each with its
-    /// mentions and their snippets.
-    pub fn unlinked_mentions(&self, path: &str) -> Result<Vec<MentioningFile>, AppError> {
+    /// mentions and their snippets, and whether the search read every file
+    /// that could name it.
+    pub fn unlinked_mentions(&self, path: &str) -> Result<MentioningFiles, AppError> {
         unlinked_mentions(self.engine(), path)
             .map_err(|error| crate::items::read_error(error, path))
     }
@@ -214,13 +225,14 @@ pub(crate) fn outgoing_links(
 pub(crate) fn unlinked_mentions(
     engine: &WorkspaceEngine,
     path: &str,
-) -> Result<Vec<MentioningFile>, CoreError> {
+) -> Result<MentioningFiles, CoreError> {
     ensure_file(engine, path)?;
     for attempt in 1..=READ_ATTEMPTS {
         let mut changed = false;
         let mut files: Vec<MentioningFile> = Vec::new();
         let mut text = None;
-        for mention in engine.unlinked_mentions(path)?.mentions {
+        let found = engine.unlinked_mentions(path)?;
+        for mention in found.mentions {
             // The engine lists each file's mentions together.
             if files.last().is_none_or(|file| file.path != mention.source) {
                 text = text_at(engine, &mention.source, &mention.revision);
@@ -243,10 +255,13 @@ pub(crate) fn unlinked_mentions(
             }
         }
         if !changed || attempt == READ_ATTEMPTS {
-            return Ok(files);
+            return Ok(MentioningFiles {
+                files,
+                complete: found.complete,
+            });
         }
     }
-    Ok(Vec::new())
+    Ok(MentioningFiles::default())
 }
 
 /// Fails with `file_not_found` unless a file is at `path`.

@@ -85,6 +85,7 @@ fn the_page_shows_the_links_of_the_file_youre_looking_at_and_follows_your_tabs()
                 revision("Diary.md")
             ),
             "mention garden range 4-10 snippet The [garden] grew.".to_owned(),
+            "complete true".to_owned(),
         ]
     );
 

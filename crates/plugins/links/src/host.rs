@@ -3,7 +3,7 @@
 
 use plugin_sdk::{
     Error, TextRange, links, navigation,
-    workspace::{self, Backlink, MentioningFile, OutgoingLink},
+    workspace::{self, Backlink, MentioningFiles, OutgoingLink},
 };
 
 /// What the Links page asks Noura.
@@ -14,7 +14,7 @@ pub(crate) trait Host {
     fn outgoing_links(&self, path: &str) -> Result<Vec<OutgoingLink>, Error>;
     /// Reads up to 1,000 files, so the page asks only while its section
     /// is open.
-    fn unlinked_mentions(&self, path: &str) -> Result<Vec<MentioningFile>, Error>;
+    fn unlinked_mentions(&self, path: &str) -> Result<MentioningFiles, Error>;
     /// Turn a mention into a link, and return the file's new revision.
     fn link_mention(
         &self,
@@ -43,7 +43,7 @@ impl Host for Noura {
         workspace::outgoing_links(path)
     }
 
-    fn unlinked_mentions(&self, path: &str) -> Result<Vec<MentioningFile>, Error> {
+    fn unlinked_mentions(&self, path: &str) -> Result<MentioningFiles, Error> {
         workspace::unlinked_mentions(path)
     }
 

@@ -5,8 +5,8 @@ use std::{ops::Range, path::Path, sync::Arc};
 use local_core::{CoreError, ParsedMarkdown, WorkspaceEntryKind, WorkspaceObject, parse_markdown};
 use plugin_host::{
     Backlink, Entry, EntryKind, FileRead, IncomingLink, LinkPlace, Listed, MentioningFile,
-    ObjectRead, OutgoingLink, ServiceError, Snippet, TextRange, UnlinkedMention, WorkspacePath,
-    WorkspaceReads,
+    MentioningFiles, ObjectRead, OutgoingLink, ServiceError, Snippet, TextRange, UnlinkedMention,
+    WorkspacePath, WorkspaceReads,
 };
 
 use super::active_file::ActiveFileReads;
@@ -156,10 +156,11 @@ impl WorkspaceReads for WorkspaceReader {
             .collect())
     }
 
-    fn unlinked_mentions(&self, path: &WorkspacePath) -> Result<Vec<MentioningFile>, ServiceError> {
-        let files = link_report::unlinked_mentions(self.0.engine(), path.as_str())
+    fn unlinked_mentions(&self, path: &WorkspacePath) -> Result<MentioningFiles, ServiceError> {
+        let found = link_report::unlinked_mentions(self.0.engine(), path.as_str())
             .map_err(|error| service_error(&error, path.as_str()))?;
-        Ok(files
+        let files = found
+            .files
             .into_iter()
             .map(|file| MentioningFile {
                 path: file.path,
@@ -175,7 +176,11 @@ impl WorkspaceReads for WorkspaceReader {
                     })
                     .collect(),
             })
-            .collect())
+            .collect();
+        Ok(MentioningFiles {
+            files,
+            complete: found.complete,
+        })
     }
 
     fn active_file(&self) -> Result<Option<WorkspacePath>, ServiceError> {

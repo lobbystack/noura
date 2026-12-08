@@ -93,9 +93,10 @@ pub use noura::plugin::ui::{
 /// ```
 pub mod workspace {
     pub use crate::noura::plugin::workspace::{
-        Backlink, Entry, EntryKind, File, IncomingLink, LinkPlace, MentioningFile, Object,
-        OutgoingLink, Snippet, UnlinkedMention, active_file, backlinks, link_to, list_entries,
-        outgoing_links, read_file, read_object, read_object_at, resolve_link, unlinked_mentions,
+        Backlink, Entry, EntryKind, File, IncomingLink, LinkPlace, MentioningFile, MentioningFiles,
+        Object, OutgoingLink, Snippet, UnlinkedMention, active_file, backlinks, link_to,
+        list_entries, outgoing_links, read_file, read_object, read_object_at, resolve_link,
+        unlinked_mentions,
     };
 }
 
@@ -106,7 +107,7 @@ pub mod workspace {
 /// use plugin_sdk::{links, workspace};
 ///
 /// let target = "Garden.md";
-/// for file in workspace::unlinked_mentions(target).unwrap() {
+/// for file in workspace::unlinked_mentions(target).unwrap().files {
 ///     if let Some(mention) = file.mentions.first() {
 ///         // The revision says which text the range counts in.
 ///         links::link_mention(&file.path, mention.range, &file.revision, target).unwrap();

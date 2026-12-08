@@ -110,8 +110,8 @@ pub use layout::{
     SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,
 };
 pub use link_report::{
-    IncomingLink, LinkingFile, MentioningFile, OutgoingLink, SNIPPET_CHARS, Snippet,
-    UnlinkedMention, snippet,
+    IncomingLink, LinkingFile, MentioningFile, MentioningFiles, OutgoingLink, SNIPPET_CHARS,
+    Snippet, UnlinkedMention, snippet,
 };
 pub use links::{
     EMBED_PREVIEW_CHARS, IMAGE_EXTENSIONS, ImageVersion, LINK_SUGGESTION_LIMIT, LinkSuggestion,

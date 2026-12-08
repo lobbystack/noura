@@ -337,6 +337,20 @@ link.
   <p>Its mentions, in order.
 
 
+#### <a id="mentioning_files"></a>`record mentioning-files`
+
+The files that name the file you asked about without a link.
+
+##### Record Fields
+
+- <a id="mentioning_files.files"></a>`files`: list<[`mentioning-file`](#mentioning_file)>
+  <p>The files, by path.
+
+- <a id="mentioning_files.complete"></a>`complete`: `bool`
+  <p>Whether Noura read every file that could name it. False when the
+  search stopped early, so other files may name it too.
+
+
 ----
 
 ### Functions
@@ -460,8 +474,9 @@ Fails with `not-found` when no file is at the path.
 
 The Markdown files whose bodies name the file at a workspace-relative
 path without a link, by path, at most 200 of them. Text in code, in
-links and in the file itself doesn't count. Fails with `not-found`
-when no file is at the path.
+links and in the file itself doesn't count. Noura reads a bounded
+number of files for each call, and `complete` says whether the search
+read them all. Fails with `not-found` when no file is at the path.
 
 ##### Params
 
@@ -469,7 +484,7 @@ when no file is at the path.
 
 ##### Return values
 
-- <a id="unlinked_mentions.0"></a> result<list<[`mentioning-file`](#mentioning_file)>, [`error`](#error)>
+- <a id="unlinked_mentions.0"></a> result<[`mentioning-files`](#mentioning_files), [`error`](#error)>
 
 #### <a id="active_file"></a>`active-file: func`
 

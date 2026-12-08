@@ -833,10 +833,12 @@ fn outgoing(path: &str) -> Vec<String> {
     }
 }
 
-/// One line per file that mentions the file, then one per mention.
+/// One line per file that mentions the file, then one per mention, then
+/// whether the search read every file.
 fn unlinked(path: &str) -> Vec<String> {
     match workspace::unlinked_mentions(path) {
-        Ok(files) => files
+        Ok(found) => found
+            .files
             .iter()
             .flat_map(|file| {
                 std::iter::once(format!(
@@ -852,6 +854,7 @@ fn unlinked(path: &str) -> Vec<String> {
                     )
                 }))
             })
+            .chain(std::iter::once(format!("complete {}", found.complete)))
             .collect(),
         Err(error) => vec![describe(&error)],
     }
@@ -879,7 +882,7 @@ fn link_first_mention() -> String {
         Err(error) => return describe(&error),
     };
     let files = match workspace::unlinked_mentions(&target) {
-        Ok(files) => files,
+        Ok(found) => found.files,
         Err(error) => return describe(&error),
     };
     let Some((file, mention)) = files

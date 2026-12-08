@@ -238,6 +238,15 @@ interface workspace {
     mentions: list<unlinked-mention>,
   }
 
+  // The files that name the file you asked about without a link.
+  record mentioning-files {
+    // The files, by path.
+    files: list<mentioning-file>,
+    // Whether Noura read every file that could name it. False when the
+    // search stopped early, so other files may name it too.
+    complete: bool,
+  }
+
   // The Markdown files that link to the file at a workspace-relative
   // path, by path. The file may be of any kind, such as a PDF. Noura
   // reads each linking file, so its links and revision are what's on disk
@@ -253,9 +262,10 @@ interface workspace {
 
   // The Markdown files whose bodies name the file at a workspace-relative
   // path without a link, by path, at most 200 of them. Text in code, in
-  // links and in the file itself doesn't count. Fails with `not-found`
-  // when no file is at the path.
-  unlinked-mentions: func(path: string) -> result<list<mentioning-file>, error>;
+  // links and in the file itself doesn't count. Noura reads a bounded
+  // number of files for each call, and `complete` says whether the search
+  // read them all. Fails with `not-found` when no file is at the path.
+  unlinked-mentions: func(path: string) -> result<mentioning-files, error>;
 
   // The workspace-relative path of the file you're looking at: the file
   // in the main pane's tab you activated last, in the window you used

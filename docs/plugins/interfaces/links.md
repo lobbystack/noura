@@ -2,7 +2,7 @@
 
 The `links` interface turns text in your notes that names a file into a link to that file, as Link on an unlinked mention does in a backlinks pane. Import it from `noura:plugin/links@0.1.0`. It needs the `link-mentions` capability, because it writes to Markdown files the plugin doesn't own, and `workspace-read`, because its errors tell you which files exist. Without one of them, the call throws `capability-not-declared` with the capability's name.
 
-The mentions come from [`workspace`](workspace.md): `unlinkedMentions(path)` lists the files whose bodies name the file at `path` by its title or an alias, each with its revision and each mention with its range.
+The mentions come from [`workspace`](workspace.md): `unlinkedMentions(path)` returns the files whose bodies name the file at `path` by its title or an alias, each with its revision and each mention with its range.
 
 ## Functions
 
@@ -89,7 +89,7 @@ export const view: ViewExports = {
 			}
 		}
 		const buttons: Node[] = [];
-		for (const file of unlinkedMentions(target)) {
+		for (const file of unlinkedMentions(target).files) {
 			for (const mention of file.mentions) {
 				const id = `link-${places.size}`;
 				places.set(id, { ...file, range: mention.range });
@@ -134,6 +134,6 @@ export const view: ViewExports = {
 ## Notes
 
 - A range is a pair of byte offsets into the whole file, frontmatter included, without a byte-order mark and with LF for each CRLF. Pass the ranges and revisions you read back unchanged.
-- `unlinkedMentions` lists at most 200 files. Text in code, in links and in the file itself doesn't count as a mention.
+- `unlinkedMentions` lists at most 200 files, and `complete` is false when its search stopped early, so other files may name the file too. Text in code, in links and in the file itself doesn't count as a mention.
 - After a link, the file's revision changes, so read its mentions again before you link another one in it. Noura draws the plugin's views again after the event, and `render` reads them then.
-- The mock host finds links and mentions in plain Markdown as Noura does, with simpler rules for code, URLs and tags. Its `linkMention` writes only to the files you seed. Set `host.activeFile`, or pass `activeFile` to `createMockHost`, to choose the note you're looking at.
+- The mock host finds links and mentions in plain Markdown as Noura does, with simpler rules for code, URLs and tags. Its `linkMention` writes only to the files you seed. It reads every file, so its `complete` is false only when more than 200 files name the file. Set `host.activeFile`, or pass `activeFile` to `createMockHost`, to choose the note you're looking at.

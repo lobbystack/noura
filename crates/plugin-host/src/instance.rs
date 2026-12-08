@@ -75,7 +75,8 @@ pub use bindings::noura::plugin::ui::{
     SortOrder, Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 pub use bindings::noura::plugin::workspace::{
-    Backlink, IncomingLink, LinkPlace, MentioningFile, OutgoingLink, Snippet, UnlinkedMention,
+    Backlink, IncomingLink, LinkPlace, MentioningFile, MentioningFiles, OutgoingLink, Snippet,
+    UnlinkedMention,
 };
 use bindings::noura::plugin::{
     ai, clock, command_calls, events, global_shortcuts, links, menu_bar, navigation, network,
@@ -481,7 +482,7 @@ impl workspace::Host for HostState {
     fn unlinked_mentions(
         &mut self,
         path: String,
-    ) -> Result<Vec<workspace::MentioningFile>, types::Error> {
+    ) -> Result<workspace::MentioningFiles, types::Error> {
         self.workspace()?;
         let path = WorkspacePath::new(&path).map_err(wit_error)?;
         self.with_workspace(|workspace| workspace.unlinked_mentions(&path))

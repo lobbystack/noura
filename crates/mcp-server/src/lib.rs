@@ -362,7 +362,9 @@ impl NouraMcp {
         name = "links.unlinked",
         description = "List the notes whose text names a file without linking to it, by the \
                        file's stable ID or its path: its title or one of its aliases, with the \
-                       text around each mention. At most 200 notes.",
+                       text around each mention. Returns `files`, at most 200 notes, and \
+                       `complete`, which is false when the search stopped before reading \
+                       every note, so other notes may name the file too.",
         annotations(read_only_hint = true)
     )]
     async fn links_unlinked(

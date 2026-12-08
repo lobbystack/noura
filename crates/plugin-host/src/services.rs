@@ -8,7 +8,7 @@ use std::ops::Range;
 use crate::{
     AiChat, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb, AiOrbChanges,
     AiOrbRun, AiProvider, AiRequest, AiRetention, AiRun, AiToolDefinition, AiToolResult, AiWebPage,
-    AiWebResult, Backlink, MentioningFile, MenuBarEntry, Notification, OutgoingLink, PasteMethod,
+    AiWebResult, Backlink, MentioningFiles, MenuBarEntry, Notification, OutgoingLink, PasteMethod,
     Recording, RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
@@ -168,10 +168,14 @@ pub trait WorkspaceReads: Send + Sync {
     }
 
     /// The Markdown files whose bodies name the file at `path` without a
-    /// link, each with its mentions.
-    fn unlinked_mentions(&self, path: &WorkspacePath) -> Result<Vec<MentioningFile>, ServiceError> {
+    /// link, each with its mentions, and whether the search read every
+    /// file that could name it.
+    fn unlinked_mentions(&self, path: &WorkspacePath) -> Result<MentioningFiles, ServiceError> {
         let _ = path;
-        Ok(Vec::new())
+        Ok(MentioningFiles {
+            files: Vec::new(),
+            complete: true,
+        })
     }
 
     /// The path of the file you're looking at, if any. The host checks

@@ -143,8 +143,9 @@ fn unlinked_mentions_group_by_file_with_snippets() {
     let text = "Worked in the garden today.\n\nThe yard needs water.\n";
     let garden = text.find("garden").unwrap();
     let yard = text.find("yard").unwrap();
+    assert!(mentions.complete);
     assert_eq!(
-        mentions,
+        mentions.files,
         [MentioningFile {
             path: "Diary.md".to_owned(),
             title: "Diary".to_owned(),
@@ -162,6 +163,35 @@ fn unlinked_mentions_group_by_file_with_snippets() {
                 },
             ],
         }]
+    );
+}
+
+#[test]
+fn unlinked_mentions_say_when_the_search_stopped_early() {
+    let days: Vec<(String, &[u8])> = (0..=local_core::MAX_UNLINKED_MENTION_SOURCES)
+        .map(|day| {
+            (
+                format!("Days/{day:03}.md"),
+                b"Weeded the garden.\n".as_slice(),
+            )
+        })
+        .collect();
+    let mut files: Vec<(&str, &[u8])> = days
+        .iter()
+        .map(|(path, text)| (path.as_str(), *text))
+        .collect();
+    files.push(("Garden.md", b"Beds.\n"));
+    let fixture = Fixture::new(&files);
+    let mut app = fixture.app();
+    support::settle(&mut app);
+    let workspace = app.workspace().unwrap();
+
+    let mentions = workspace.unlinked_mentions("Garden.md").unwrap();
+
+    assert!(!mentions.complete);
+    assert_eq!(
+        mentions.files.len(),
+        local_core::MAX_UNLINKED_MENTION_SOURCES
     );
 }
 

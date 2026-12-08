@@ -445,6 +445,8 @@ async fn the_links_tools_read_a_files_links_by_id_or_path_and_only_read() {
     assert_eq!(outgoing[0]["embed"], false);
 
     let unlinked = answer(&call(&client, "links.unlinked", json!({ "path": "Garden.md" })).await);
+    assert_eq!(unlinked["complete"], true);
+    let unlinked = &unlinked["files"];
     assert_eq!(unlinked[0]["path"], "Diary.md");
     assert_eq!(unlinked[0]["mentions"][0]["text"], "garden");
     assert_eq!(

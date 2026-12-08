@@ -48,7 +48,7 @@ pub use instance::{
 };
 pub use instance::{
     AiCompletion, AiCompletionRequest, Backlink, IncomingLink, KernelEvent, LinkPlace,
-    MentioningFile, MenuBarEntry, MenuBarEntryKind, MicrophoneUse, Notification,
+    MentioningFile, MentioningFiles, MenuBarEntry, MenuBarEntryKind, MicrophoneUse, Notification,
     NotificationAction, NotificationChoice, OutgoingLink, PasteMethod, Recording, RecordingOptions,
     RecordingState, ShortcutEvent, ShortcutState, Snippet, SpeechChannel, SpeechMicrophone,
     SpeechModel, SpeechPreferences, SpeechSegment, SpeechSource, TextRange, UnlinkedMention,

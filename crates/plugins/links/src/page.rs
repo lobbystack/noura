@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use plugin_sdk::{
     Error, Heading, HeadingLevel, Icon, Node, NodeKind, TextRange, View,
-    workspace::{Backlink, LinkPlace, MentioningFile, OutgoingLink, Snippet},
+    workspace::{Backlink, LinkPlace, MentioningFile, MentioningFiles, OutgoingLink, Snippet},
 };
 
 /// The page's ID.
@@ -23,6 +23,9 @@ pub(crate) const SHORT: usize = 30;
 
 /// What a section that can't read its links shows.
 pub(crate) const READ_FAILED: &str = "Couldn't read the links.";
+
+/// What Unlinked mentions shows when its search stopped early.
+pub(crate) const PARTIAL: &str = "Noura searched only some notes.";
 
 /// A section of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,7 +90,7 @@ pub(crate) struct Links {
     pub(crate) backlinks: Result<Vec<Backlink>, Error>,
     pub(crate) outgoing: Result<Vec<OutgoingLink>, Error>,
     /// None while Unlinked mentions is closed.
-    pub(crate) unlinked: Option<Result<Vec<MentioningFile>, Error>>,
+    pub(crate) unlinked: Option<Result<MentioningFiles, Error>>,
 }
 
 /// How the page shows its sections.
@@ -288,7 +291,7 @@ impl Page<'_> {
     fn unlinked(&mut self, links: &Links) {
         let section = Section::Unlinked;
         let count = match &links.unlinked {
-            Some(Ok(files)) => Some(files.len()),
+            Some(Ok(found)) => Some(found.files.len()),
             _ => None,
         };
         let heading = self.heading(section, "Unlinked mentions", count);
@@ -300,14 +303,25 @@ impl Page<'_> {
         self.view.button(heading, toggle, label);
         self.actions
             .insert(toggle.to_owned(), Action::ToggleUnlinked);
-        let files = match &links.unlinked {
+        let found = match &links.unlinked {
             None => return,
             Some(Err(_)) => {
                 self.view.text(View::ROOT, "unlinked-problem", READ_FAILED);
                 return;
             }
-            Some(Ok(files)) => files,
+            Some(Ok(found)) => found,
         };
+        self.mentions(links, &found.files);
+        // Other notes may name the file too.
+        if !found.complete {
+            self.view.text(View::ROOT, "unlinked-partial", PARTIAL);
+        }
+    }
+
+    /// Each file of Unlinked mentions, with a row and a Link button for
+    /// each of its mentions.
+    fn mentions(&mut self, links: &Links, files: &[MentioningFile]) {
+        let section = Section::Unlinked;
         let sizes: Vec<usize> = files.iter().map(|file| file.mentions.len()).collect();
         let (shown, hidden) = fit(&sizes, self.limit(section));
         // A problem with a file that no longer shows goes under the

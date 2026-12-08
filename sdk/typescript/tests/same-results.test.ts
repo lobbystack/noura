@@ -632,7 +632,9 @@ describe.each([
 	test('reads unlinked mentions by title and alias, outside code', async (context) => {
 		if (!host) return context.skip();
 		expect(await probe(host, 'unlinked')).toEqual({
-			ok: [
+			ok: {
+				complete: true,
+				files: [
 				{
 					path: 'Diary.md',
 					title: 'Diary',
@@ -657,7 +659,8 @@ describe.each([
 						},
 					],
 				},
-			],
+				],
+			},
 		});
 	});
 
@@ -687,3 +690,41 @@ describe.each([
 		});
 	});
 });
+
+/** Garden, and more notes that name it than Noura lists. */
+const MANY_MENTIONS: Record<string, string> = {
+	'Garden.md': 'Beds.\n',
+	...Object.fromEntries(
+		Array.from({ length: 201 }, (_, day) => [
+			`Days/${String(day).padStart(3, '0')}.md`,
+			'Weeded the garden.\n',
+		]),
+	),
+};
+
+describe.each([
+	['the mock host', (folder: string) => mockHost(folder, MANY_MENTIONS)],
+	['the real host', (folder: string) => realHost(folder, MANY_MENTIONS)],
+] as const)(
+	'a plugin that reads more mentions than Noura lists, on %s',
+	(_name, start) => {
+		const folder = folderForBlock();
+		let host: Host | undefined;
+		beforeAll(async () => {
+			host = await start(
+				await buildTestPlugin('probe', folder.path(), [
+					'name = "tools"',
+					'name = "workspace-read"',
+				]),
+			);
+		});
+		afterAll(async () => host?.close());
+
+		test('lists 200 files and says the search stopped early', async (context) => {
+			if (!host) return context.skip();
+			expect(await probe(host, 'unlinked-count')).toEqual({
+				ok: { files: 200, complete: false },
+			});
+		});
+	},
+);
