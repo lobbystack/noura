@@ -112,3 +112,37 @@ test('a view the manifest doesn’t declare names the capability', async () => {
 		await rm(withoutViews, { recursive: true, force: true });
 	}
 });
+
+test('the file you’re looking at is the one the test sets, and a press opens files where Noura would', async () => {
+	const links = await buildTestPlugin('probe', join(folder, 'links'), [
+		'name = "views"',
+		'name = "tools"',
+		'name = "workspace-read"',
+	]);
+	const linking = await createMockHost({
+		folder: links,
+		files: { 'Plan.md': 'plan' },
+		activeFile: 'Plan.md',
+	});
+	try {
+		const active = async () =>
+			JSON.parse(await linking.callTool('probe', { call: 'active-file' }));
+		expect(await active()).toEqual({ ok: 'Plan.md' });
+		linking.activeFile = undefined;
+		expect(await active()).toEqual({ ok: null });
+
+		await linking.press('probe', 'open-file');
+		await linking.press('probe', 'open-side-page');
+		expect(linking.openings).toEqual([
+			{
+				kind: 'file',
+				path: 'Plan.md',
+				range: { start: 0, end: 4 },
+				placement: 'new-tab',
+			},
+			{ kind: 'side-panel-page', page: 'probe' },
+		]);
+	} finally {
+		await linking.close();
+	}
+});

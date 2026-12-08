@@ -1,4 +1,4 @@
-# Open pages, objects and Settings
+# Open pages, objects, files and Settings
 
 The `navigation` interface shows things in the window you acted in. Import it from `noura:plugin/navigation@0.1.0`. It needs the `views` capability, and `trashObject` needs `object-types` too.
 
@@ -8,6 +8,8 @@ Noura acts only for a call that answers something you did: an event in one of th
 
 - `openObject(id, placement)`: open the object with this stable ID in the note editor, with its properties panel beside its body. `preview` opens it in the preview tab, as a click in the file tree does; `new-tab` opens a tab that stays.
 - `openPage(page)`: show the plugin's own page with this ID.
+- `openFile(path, range, placement)`: open the file at a workspace-relative path as a click on a link to it does: a note, a text file, a PDF or an image in a tab as `placement` says, and any other file in the system's default app. With a `range`, such as one a backlink reports, Noura selects that text in a note and scrolls to it, even when its tab was open already. A path where no file is shows a notice in the window. Plain notes have no stable ID, so this is how a plugin opens one.
+- `openPageInSidePanel(page)`: show the plugin's own page with this ID in the side panel, at the right of the window, beside the tab you're in.
 - `openSettings(section)`: open Settings on `plugins`, `ai`, `sync` or `speech`, as an "Open AI settings" button does. A plugin that declares `settings` may call it without `views`.
 - `trashObject(id)`: move an object of the plugin's own types to the trash, as Move to Trash in the file tree does. Noura first saves what you typed in it and closes its tabs.
 

@@ -1,6 +1,6 @@
 # Read the workspace
 
-The `workspace` interface reads the files, folders and objects in the open workspace. Import it from `noura:plugin/workspace@0.1.0`. Each call needs the `workspace-read` capability; without it, the call throws `capability-not-declared` with `workspace-read`.
+The `workspace` interface reads the files, folders and objects in the open workspace, the links around a file, and the file you're looking at. Import it from `noura:plugin/workspace@0.1.0`. Each call needs the `workspace-read` capability; without it, the call throws `capability-not-declared` with `workspace-read`. `activeFile` needs `views` too.
 
 ## Functions
 
@@ -10,6 +10,10 @@ The `workspace` interface reads the files, folders and objects in the open works
 - `readObjectAt(path)`: the object that the file at `path` holds, even when another file holds the same ID. A missing file, or one that holds no object, throws `not-found` with the path.
 - `linkTo(id)`: the link Noura writes for the object with this stable ID, such as `[[Garden]]`, or `[[Projects/Garden/Garden]]` when another file shares its title. Put it in a reference property, such as a task's `project`. Noura rewrites the link when the file moves or gets a new title.
 - `resolveLink(link, from)`: the object a link leads to, or `undefined` when it leads to a plain note or nowhere. Pass the path of the file that holds the link as `from`, or `undefined` to resolve from the top of the workspace. The link may keep its brackets, a heading after `#` or a label after `|`.
+- `backlinks(path)`: the Markdown files that link to the file at `path`, of any kind, by path. Each comes with its title, as the file tree shows it, its revision and its links to the file. A link has its place, the body or a property, its range and a snippet of the text around it.
+- `outgoingLinks(path)`: the links the Markdown file at `path` holds, in order, each with its target as written, its heading, whether it's an embed, and the path and title of the file it leads to. A link that leads nowhere has no path.
+- `unlinkedMentions(path)`: the Markdown files whose bodies name the file at `path`, by its title or an alias, without a link: at most 200 files, each with its title, its revision and its mentions. To turn a mention into a link, pass its range and the file's revision to the [`links`](links.md) interface.
+- `activeFile()`: the path of the file you're looking at: the file in the main pane's tab you activated last, in the window you used last, or `undefined` when that window shows no file. A page's tab, the plugin's own included, doesn't change it. It needs `views` too.
 
 ## Example
 
@@ -94,6 +98,10 @@ export const view: ViewExports = {
 ## Notes
 
 - `readFile` reads the file from disk on each call, so an edit you make in another app shows on the next one.
+- A plugin that reads `activeFile` while Noura draws its views draws them again each time the file changes, as when you switch tabs or rename the file. A plugin that doesn't read it doesn't redraw.
+- A snippet is the link's or mention's line without its list, quote or heading marker, joined to the rest of a hand-wrapped paragraph when the line is short, and cut at words to about 160 characters. It holds `before`, `highlight` and `after`, and a side Noura cut starts or ends with `…`.
+- Ranges are byte offsets into the file's text as Noura's editor holds it, as the [`types`](types.md) interface's `text-range` says. `backlinks`, `outgoingLinks` and `unlinkedMentions` read each file from disk, so their revisions say which text the ranges count in.
+- A missing file fails these three calls with `not-found`.
 - Links resolve as the editor resolves them: relative to the linking file, then from the top of the workspace, then by title anywhere, preferring the linking file's folder and then the shortest path. The [workspace format](../../workspace-format/v1.md#links) has the details.
 - A file larger than 16 MB fails with `failed`.
 - To change files, a plugin writes objects of its own types through the [`objects`](objects.md) interface. It can't write any other file.

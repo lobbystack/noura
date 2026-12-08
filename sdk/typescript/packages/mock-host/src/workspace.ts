@@ -8,6 +8,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
+import {
+	type LinkPlace,
+	type Snippet,
+	byteOffset,
+	editorText,
+	fileLinks,
+	frontmatter,
+	mentionRanges,
+	snippet,
+	stringIndex,
+} from './links.js';
+
 /** A WIT `error` variant from noura:plugin/types, which a call throws. */
 export type HostError = { tag: string; val?: unknown };
 
@@ -291,6 +303,21 @@ function linkTarget(link: string): string {
 	return inner.split(/[#|^]/)[0]!.trim();
 }
 
+/** A file's title as links and the file tree name it: a Markdown file's name without `.md`, any other file's whole name. */
+function shownName(path: string): string {
+	const name = path.split('/').pop() ?? path;
+	return name.endsWith('.md') ? name.slice(0, -3) : name;
+}
+
+/** A byte range of a file's text, as the WIT's `text-range` holds it. */
+export interface TextRange {
+	start: number;
+	end: number;
+}
+
+/** The most files `unlinkedMentions` lists, as in Noura. */
+const MAX_MENTIONING_FILES = 200;
+
 function folderOf(path: string): string {
 	const cut = path.lastIndexOf('/');
 	return cut < 0 ? '' : path.slice(0, cut);
@@ -432,7 +459,19 @@ export class MockWorkspace {
 
 	/** The object `link` leads to from `from`, or none, as Noura resolves it. */
 	resolveLink(link: string, from?: string): ReadObject | undefined {
-		const target = linkTarget(link);
+		const found = this.resolvePath(linkTarget(link), from);
+		if (found === undefined || !isMarkdown(found)) {
+			return undefined;
+		}
+		try {
+			return this.readObjectAt(found);
+		} catch {
+			return undefined;
+		}
+	}
+
+	/** The path of the file the link target `target` leads to from `from`, or none. */
+	private resolvePath(target: string, from?: string): string | undefined {
 		if (target === '') {
 			return undefined;
 		}
@@ -457,14 +496,153 @@ export class MockWorkspace {
 						left.toLowerCase().localeCompare(right.toLowerCase()),
 				)[0];
 		}
-		if (found === undefined || !isMarkdown(found)) {
-			return undefined;
+		return found;
+	}
+
+	/** The file at `path` with its text, or `not-found`. */
+	private text(path: string): { text: string; revision: string } {
+		checkPath(path);
+		const file = this.readFile(path);
+		return { text: editorText(file.bytes) ?? '', revision: file.revision };
+	}
+
+	private markdownPaths(): string[] {
+		return this.paths().filter(isMarkdown).sort();
+	}
+
+	/** The Markdown files that link to the file at `path`, as `workspace.backlinks` returns them. */
+	backlinks(path: string) {
+		this.text(path);
+		return this.markdownPaths()
+			.filter((source) => source !== path)
+			.flatMap((source) => {
+				const { text, revision } = this.text(source);
+				const links = fileLinks(text)
+					.filter((link) => this.resolvePath(link.target, source) === path)
+					.map((link) => ({
+						place: link.place,
+						range: link.at && range(text, link.at),
+						snippet: link.at && snippet(text, ...link.at),
+					}));
+				return links.length === 0
+					? []
+					: [{ path: source, title: shownName(source), revision, links }];
+			});
+	}
+
+	/** The links the file at `path` holds, as `workspace.outgoing-links` returns them. */
+	outgoingLinks(path: string) {
+		const { text } = this.text(path);
+		if (!isMarkdown(path)) {
+			return [];
 		}
-		try {
-			return this.readObjectAt(found);
-		} catch {
-			return undefined;
+		return fileLinks(text).map((link) => {
+			const resolved = this.resolvePath(link.target, path);
+			return {
+				target: link.target,
+				fragment: link.fragment,
+				path: resolved,
+				title: resolved === undefined ? link.target : shownName(resolved),
+				embed: link.embed,
+				place: link.place,
+				range: link.at && range(text, link.at),
+			};
+		});
+	}
+
+	/** The names that mention the file at `path`: its title and its aliases. */
+	private names(path: string): string[] {
+		const names = [shownName(path)];
+		if (isMarkdown(path)) {
+			const aliases = frontmatter(this.text(path).text).aliases;
+			for (const alias of Array.isArray(aliases) ? aliases : [aliases]) {
+				if (typeof alias === 'string') {
+					names.push(alias);
+				}
+			}
 		}
+		return names;
+	}
+
+	/** The Markdown files that name the file at `path` without a link, as `workspace.unlinked-mentions` returns them. */
+	unlinkedMentions(path: string) {
+		const names = this.names(path);
+		return this.markdownPaths()
+			.filter((source) => source !== path)
+			.flatMap((source) => {
+				const { text, revision } = this.text(source);
+				const mentions = mentionRanges(text, names).map((at) => ({
+					range: range(text, at),
+					text: text.slice(...at),
+					snippet: snippet(text, ...at),
+				}));
+				return mentions.length === 0
+					? []
+					: [{ path: source, title: shownName(source), revision, mentions }];
+			})
+			.slice(0, MAX_MENTIONING_FILES);
+	}
+
+	/** Turn the mention at `at` in the file at `source` into a link to the file at `target`, as `links.link-mention` does, and return the file's new revision. */
+	linkMention(source: string, at: TextRange, expectedRevision: string, target: string): string {
+		checkPath(source);
+		checkPath(target);
+		if (!this.paths().includes(target)) {
+			refuse('not-found', target);
+		}
+		const bytes = this.files.get(source);
+		if (bytes === undefined) {
+			if (this.paths().includes(source)) {
+				refuse('failed', 'The mock host links mentions only in the files you seed.');
+			}
+			refuse('not-found', source);
+		}
+		if (!isMarkdown(source)) {
+			refuse('failed', 'Only Markdown files hold mentions.');
+		}
+		if (source === target) {
+			refuse('failed', "A file's own text can't link to it.");
+		}
+		if (revisionOf(bytes) !== expectedRevision) {
+			refuse('revision-conflict', source);
+		}
+		const text = editorText(bytes) ?? '';
+		const start = stringIndex(text, at.start);
+		const end = stringIndex(text, at.end);
+		if (
+			start === undefined ||
+			end === undefined ||
+			!mentionRanges(text, this.names(target)).some(
+				([from, to]) => from === start && to === end,
+			)
+		) {
+			refuse('failed', 'The text no longer names the file.');
+		}
+		const mention = text.slice(start, end);
+		const link = this.linkToPath(target);
+		if (/[[\]|]/.test(mention)) {
+			refuse('failed', "No link to the file can take the text's place.");
+		}
+		const written = mention === link ? `[[${link}]]` : `[[${link}|${mention}]]`;
+		let edited = text.slice(0, start) + written + text.slice(end);
+		const original = new TextDecoder().decode(bytes);
+		if (original.includes('\r\n')) {
+			edited = edited.replaceAll('\n', '\r\n');
+		}
+		if (original.startsWith('\uFEFF')) {
+			edited = `\uFEFF${edited}`;
+		}
+		const next = new TextEncoder().encode(edited);
+		this.files.set(source, next);
+		return revisionOf(next);
+	}
+
+	/** The link text Noura writes for the file at `path`: its title, or its path when another file shares the title. */
+	private linkToPath(path: string): string {
+		const title = shownName(path).toLowerCase();
+		const shared =
+			this.paths().filter((other) => shownName(other).toLowerCase() === title).length > 1;
+		return shared ? path.replace(/\.md$/, '') : shownName(path);
 	}
 
 	/** The object with the stable ID `id`, refused when more than one file holds it. */
@@ -637,3 +815,13 @@ export class MockWorkspace {
 		return revisionOf(new TextEncoder().encode(JSON.stringify(content)));
 	}
 }
+
+/** String indices of `text` as a byte range. */
+function range(text: string, [start, end]: [number, number]): TextRange {
+	return {
+		start: byteOffset(text, start),
+		end: byteOffset(text, end),
+	};
+}
+
+export type { LinkPlace, Snippet };
