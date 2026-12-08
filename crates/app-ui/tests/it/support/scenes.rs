@@ -482,7 +482,7 @@ pub fn website(how: Draw, stage: Stage, answers: Answers) -> Option<Scene> {
 
 /// The website's answer to "What's left before the website relaunch?",
 /// from the relaunch note and the studio's tasks.
-pub const ANSWER: &str = "Going by **Website relaunch** and your tasks, four things \
+const ANSWER: &str = "Going by **Website relaunch** and your tasks, four things \
 stand between you and launch:\n\n\
 1. **Send the sitemap to the studio**, four days late\n\
 2. **Book the photographer**, due today\n\
@@ -491,10 +491,10 @@ stand between you and launch:\n\n\
 I'll add a task to settle the `/shop` redirects and analytics.";
 
 /// What the AI says once it created the task [`ANSWER`] promises.
-pub const ADDED: &str = "Added **Settle the shop redirects and analytics**, due tomorrow.";
+const ADDED: &str = "Added **Settle the shop redirects and analytics**, due tomorrow.";
 
 /// The answers the website's screenshots show.
-pub fn website_answers() -> Answers {
+fn website_answers() -> Answers {
     Answers::new(
         ANSWER,
         serde_json::json!({

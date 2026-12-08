@@ -1,7 +1,6 @@
 //! A workspace with the kit test plugin installed and on, and the steps
-//! the UI kit tests take in it: opening one of its pages, pressing keys,
-//! waiting for the plugin's answers and reading what the plugin says the
-//! last event was.
+//! the UI kit tests take in it: opening one of its pages and reading what
+//! the plugin says the last event was.
 
 use egui::accesskit::Role;
 use egui_kittest::{
