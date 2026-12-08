@@ -10,24 +10,16 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness, settle, wait_until};
+use support::{FakePicker, create_workspace, files::note, harness, settle, wait_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
-/// A managed note holding `body`.
-fn note(id_end: char, body: &str) -> String {
-    format!(
-        "---\nid: note_01jbcdefghjkmnpqrstvwxyz0{id_end}\ntype: note\n\
-         created: 2026-10-20T10:00:00Z\nupdated: 2026-10-20T10:00:00Z\n---\n{body}"
-    )
-}
-
 /// A workspace holding `notes`, each a file name, the end of its ID and
 /// its text, opened at launch.
-fn opened(app_data: &Path, folder: &Path, notes: &[(&str, char, &str)]) -> Ui {
+fn opened(app_data: &Path, folder: &Path, notes: &[(&str, &str, &str)]) -> Ui {
     create_workspace(app_data, folder);
     for (name, id_end, body) in notes {
-        std::fs::write(folder.join(name), note(*id_end, body)).unwrap();
+        std::fs::write(folder.join(name), note(id_end, body)).unwrap();
     }
     let mut harness = harness(app_data, FakePicker::default());
     settle(&mut harness);
@@ -126,7 +118,7 @@ fn renaming_from_the_tree_while_typing_keeps_the_typing() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
-    let mut harness = opened(app_data.path(), &folder, &[("Before.md", 'a', "")]);
+    let mut harness = opened(app_data.path(), &folder, &[("Before.md", "a", "")]);
     open(&mut harness, "Before");
     type_text(&mut harness, "some text");
 
@@ -142,7 +134,7 @@ fn renaming_from_the_tree_while_typing_keeps_the_typing() {
     assert_eq!(names(&folder), ["After.md"]);
     assert_eq!(
         std::fs::read_to_string(folder.join("After.md")).unwrap(),
-        note('a', "some text")
+        note("a", "some text")
     );
     assert_eq!(shown(&harness), "some text");
     assert_eq!(name_shown(&harness).as_deref(), Some("After"));
@@ -157,7 +149,7 @@ fn renaming_from_the_tree_while_typing_keeps_the_typing() {
     wait_for_bytes(
         &mut harness,
         &folder.join("After.md"),
-        &note('a', "some text and more"),
+        &note("a", "some text and more"),
     );
     assert_eq!(names(&folder), ["After.md"]);
     assert_eq!(shown(&harness), "some text and more");
@@ -168,7 +160,7 @@ fn f2_changes_only_the_case_of_the_open_note_s_name() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
-    let mut harness = opened(app_data.path(), &folder, &[("draft.md", 'a', "body text")]);
+    let mut harness = opened(app_data.path(), &folder, &[("draft.md", "a", "body text")]);
     open(&mut harness, "draft");
 
     row(&harness, "draft").focus();
@@ -199,7 +191,7 @@ fn f2_changes_only_the_case_of_the_open_note_s_name() {
     assert_eq!(names(&folder), ["FINAL.md"]);
     assert_eq!(
         std::fs::read_to_string(folder.join("FINAL.md")).unwrap(),
-        note('a', "body text")
+        note("a", "body text")
     );
     assert_eq!(shown(&harness), "body text");
     assert_eq!(selected(&harness).as_deref(), Some("FINAL (preview)"));
@@ -213,7 +205,7 @@ fn trashing_the_open_note_saves_its_typing_and_the_next_tab_shows_its_own_text()
     let mut harness = opened(
         app_data.path(),
         &folder,
-        &[("Keep.md", 'a', "kept"), ("Doomed.md", 'b', "unsaved soon")],
+        &[("Keep.md", "a", "kept"), ("Doomed.md", "b", "unsaved soon")],
     );
     choose_from_row_menu(&mut harness, "Keep", "Open in new tab");
     choose_from_row_menu(&mut harness, "Doomed", "Open in new tab");
@@ -244,7 +236,7 @@ fn trashing_the_open_note_saves_its_typing_and_the_next_tab_shows_its_own_text()
     assert_eq!(names(&folder), ["Keep.md"]);
     assert_eq!(
         std::fs::read_to_string(in_trash(&folder, "Doomed.md")).unwrap(),
-        note('b', "unsaved soon last words")
+        note("b", "unsaved soon last words")
     );
 
     // Trashing the last open note falls back to the default Files tab.
@@ -274,7 +266,7 @@ fn switching_tabs_keeps_each_note_s_text() {
     let mut harness = opened(
         app_data.path(),
         &folder,
-        &[("One.md", 'a', ""), ("Two.md", 'b', "")],
+        &[("One.md", "a", ""), ("Two.md", "b", "")],
     );
     choose_from_row_menu(&mut harness, "One", "Open in new tab");
     choose_from_row_menu(&mut harness, "Two", "Open in new tab");
@@ -305,12 +297,12 @@ fn switching_tabs_keeps_each_note_s_text() {
     wait_for_bytes(
         &mut harness,
         &folder.join("One.md"),
-        &note('a', "text of one"),
+        &note("a", "text of one"),
     );
     wait_for_bytes(
         &mut harness,
         &folder.join("Two.md"),
-        &note('b', "text of two"),
+        &note("b", "text of two"),
     );
 }
 
@@ -326,7 +318,7 @@ fn switching_tabs_keeps_a_note_s_caret_and_scroll() {
     let mut harness = opened(
         app_data.path(),
         &folder,
-        &[("Long.md", 'a', &long), ("Short.md", 'b', "short")],
+        &[("Long.md", "a", &long), ("Short.md", "b", "short")],
     );
     choose_from_row_menu(&mut harness, "Long", "Open in new tab");
     choose_from_row_menu(&mut harness, "Short", "Open in new tab");
@@ -378,7 +370,7 @@ fn a_page_that_takes_over_a_preview_tab_keeps_the_note_s_caret_and_scroll() {
     let folder = parent.path().join("Garden");
     let long: String = (0..300).map(|line| format!("line {line}\n\n")).collect();
     let long = format!("{long}the end");
-    let mut harness = opened(app_data.path(), &folder, &[("Long.md", 'a', &long)]);
+    let mut harness = opened(app_data.path(), &folder, &[("Long.md", "a", &long)]);
     open(&mut harness, "Long");
     harness
         .get_by_role_and_label(Role::MultilineTextInput, "Note text")
