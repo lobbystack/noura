@@ -8,8 +8,7 @@ use app_core::App;
 use app_core::members::{FolderEntry, Id, Level, MembersAction, MembersScreen, Role, role_name};
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit};
 
-use crate::common::NodeBounds;
-use crate::common::{Btn, Size, Variant, description};
+use crate::common::{Btn, NodeBounds, Size, Variant, description};
 use crate::theme::Palette;
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {

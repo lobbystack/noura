@@ -6,10 +6,11 @@ use app_core::App;
 use egui::{Ui, UiBuilder, accesskit::Role};
 use zeroize::Zeroizing;
 
-use crate::common::NodeBounds;
 use crate::{
     ai::{alert, text_field},
-    common::{Btn, Size, Variant, description, field_label, primary_button, settings_card},
+    common::{
+        Btn, NodeBounds, Size, Variant, description, field_label, primary_button, settings_card,
+    },
 };
 
 /// What the Web search section remembers between frames.

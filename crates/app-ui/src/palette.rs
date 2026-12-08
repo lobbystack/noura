@@ -23,8 +23,8 @@ use egui::{
     pos2, vec2,
 };
 
-use crate::common::{BoundedModal, NodeBounds};
 use crate::{
+    common::{BoundedModal, NodeBounds},
     finder, keys,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, radius},
 };

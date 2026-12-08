@@ -8,9 +8,8 @@ use egui::{
 
 use app_core::{App, UpdateStatus};
 
-use crate::common::NodeBounds;
 use crate::{
-    common::{Btn, Variant, description, primary_button},
+    common::{Btn, NodeBounds, Variant, description, primary_button},
     theme::{Palette, radius},
 };
 

@@ -23,9 +23,8 @@ use egui::{
 };
 use zeroize::Zeroize;
 
-use crate::common::NodeBounds;
 use crate::{
-    common::{muted, primary_button},
+    common::{NodeBounds, muted, primary_button},
     theme::{Palette, radius},
 };
 

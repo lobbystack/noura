@@ -10,8 +10,8 @@ use egui::{
     UiBuilder, accesskit::Role, pos2, vec2,
 };
 
-use crate::common::NodeBounds;
 use crate::{
+    common::NodeBounds,
     icons,
     plugin_view::{self, Pass},
     theme::{

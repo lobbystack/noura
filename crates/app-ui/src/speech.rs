@@ -13,10 +13,9 @@ use egui::{
     TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, vec2,
 };
 
-use crate::common::NodeBounds;
 use crate::{
     ai::alert,
-    common::{Btn, Size, Variant, badge, description, field_label, focus_ring, muted},
+    common::{Btn, NodeBounds, Size, Variant, badge, description, field_label, focus_ring, muted},
     icons::{self, Icon},
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
 };

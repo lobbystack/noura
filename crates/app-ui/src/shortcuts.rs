@@ -6,8 +6,8 @@
 use app_core::App;
 use egui::{Align, Color32, Layout, RichText, Sense, Stroke, Ui, UiBuilder, accesskit::Role, vec2};
 
-use crate::common::NodeBounds;
 use crate::{
+    common::NodeBounds,
     keys,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
 };

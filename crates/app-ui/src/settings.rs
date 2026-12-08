@@ -11,10 +11,9 @@ use egui::{
     TextEdit, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
-use crate::common::{BoundedModal, NodeBounds};
 use crate::{
-    FolderPicker, common,
-    common::{Btn, Size, Variant, description, field_label},
+    FolderPicker,
+    common::{self, BoundedModal, Btn, NodeBounds, Size, Variant, description, field_label},
     icons::{self, Icon},
     plugin_view::Pass,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},

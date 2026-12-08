@@ -24,9 +24,8 @@ use egui::{
     text_edit::TextEditState,
 };
 
-use crate::common::NodeBounds;
 use crate::{
-    common::{Btn, Size, Variant, muted},
+    common::{Btn, NodeBounds, Size, Variant, muted},
     theme::{Palette, SUPPORTING_SIZE, TITLE_SIZE, radius},
 };
 

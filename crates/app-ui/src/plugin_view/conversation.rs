@@ -19,9 +19,8 @@ use egui::{
 };
 
 use super::{Kit, form};
-use crate::common::NodeBounds;
 use crate::{
-    common::{Btn, Size, Variant},
+    common::{Btn, NodeBounds, Size, Variant},
     icons, markdown,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };

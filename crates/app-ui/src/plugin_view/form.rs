@@ -27,9 +27,8 @@ use egui::{
 };
 
 use super::{Kit, boxed};
-use crate::common::NodeBounds;
 use crate::{
-    common::{self, primary_button},
+    common::{self, NodeBounds, primary_button},
     theme::{Palette, SUPPORTING_SIZE},
 };
 

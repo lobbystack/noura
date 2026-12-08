@@ -13,8 +13,8 @@ use egui::{
     pos2, vec2,
 };
 
-use crate::common::NodeBounds;
 use crate::{
+    common::NodeBounds,
     icons, keys,
     theme::{Palette, radius},
 };

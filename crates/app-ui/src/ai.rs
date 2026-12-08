@@ -9,9 +9,8 @@ use app_core::{AiProviderInput, AiProviderRow, App, ChatGptStatus};
 use egui::{Frame, Id, Margin, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 use zeroize::Zeroizing;
 
-use crate::common::NodeBounds;
 use crate::{
-    common::{Btn, Size, Variant, badge},
+    common::{Btn, NodeBounds, Size, Variant, badge},
     theme::Palette,
 };
 

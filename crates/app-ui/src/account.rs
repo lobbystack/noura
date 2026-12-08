@@ -15,8 +15,7 @@ use app_core::sync::recovery::KIT_WARNING;
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
 use crate::FolderPicker;
-use crate::common::NodeBounds;
-use crate::common::{Btn, Size, Variant, description, primary_button};
+use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
 use crate::theme::{Palette, TITLE_SIZE};
 
 /// What the section remembers between frames.

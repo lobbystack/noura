@@ -31,9 +31,8 @@ use app_core::{
 };
 use egui::{Frame, Id, Margin, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
-use crate::common::NodeBounds;
 use crate::{
-    common::muted,
+    common::{NodeBounds, muted},
     markdown,
     theme::{Palette, radius},
 };

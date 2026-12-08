@@ -8,8 +8,7 @@ use app_core::App;
 use app_core::folder_sync::{FolderSyncAction, FolderSyncPhase, HeldChoice};
 use egui::{RichText, Ui, UiBuilder, accesskit::Role};
 
-use crate::common::NodeBounds;
-use crate::common::{Btn, Size, Variant, description, primary_button};
+use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
 use crate::theme::Palette;
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {

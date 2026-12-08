@@ -6,10 +6,9 @@
 use app_core::RecentWorkspace;
 use egui::{CentralPanel, RichText, Sense, Ui, WidgetInfo, accesskit::Role, vec2};
 
-use crate::common::NodeBounds;
 use crate::{
     NouraUi,
-    common::{self, Btn, Size, Variant},
+    common::{self, Btn, NodeBounds, Size, Variant},
     icons,
     theme::{BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
 };

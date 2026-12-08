@@ -6,8 +6,8 @@
 use app_core::{App, SearchHit, SearchState};
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
-use crate::common::NodeBounds;
 use crate::{
+    common::NodeBounds,
     palette::Row,
     theme::{Palette as Theme, SUPPORTING_SIZE},
 };

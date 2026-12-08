@@ -7,8 +7,8 @@ use super::{
     Kit,
     menu::{Look, styled_button},
 };
-use crate::common::NodeBounds;
 use crate::{
+    common::NodeBounds,
     icons,
     theme::{
         BODY_SIZE, LARGE_TITLE_SIZE, PERIOD_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE,

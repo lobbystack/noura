@@ -7,10 +7,9 @@ use egui::{
     Stroke, StrokeKind, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
-use crate::common::NodeBounds;
 use crate::{
     NouraUi,
-    common::{self, Btn, Size, Variant, muted},
+    common::{self, Btn, NodeBounds, Size, Variant, muted},
     inbox, rail,
     tab_bar::{self, BAR_HEIGHT},
     theme::{Palette, TITLE_SIZE, radius},

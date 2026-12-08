@@ -13,9 +13,8 @@ use egui::{
 };
 
 use super::Kit;
-use crate::common::NodeBounds;
 use crate::{
-    common::mix,
+    common::{NodeBounds, mix},
     theme::{BODY_SIZE, Palette, Weight, font, pill as pill_radius},
 };
 

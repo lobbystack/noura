@@ -15,10 +15,9 @@ use egui::{
     containers::scroll_area::ScrollBarVisibility, pos2, vec2,
 };
 
-use crate::common::NodeBounds;
 use crate::{
     NouraUi,
-    common::{self, Btn, Size, Variant, muted},
+    common::{self, Btn, NodeBounds, Size, Variant, muted},
     icons,
     tab_bar::BAR_HEIGHT,
     theme::{Palette, SIDEBAR_SIZE, Weight, font, radius},

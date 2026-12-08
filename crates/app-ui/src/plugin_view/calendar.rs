@@ -43,8 +43,8 @@ use super::{
     Kit,
     rows::{ListKey, key_filter, take_keys, text},
 };
-use crate::common::NodeBounds;
 use crate::{
+    common::NodeBounds,
     dates::DateNames,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius},
 };

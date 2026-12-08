@@ -18,10 +18,9 @@ use egui::{
 /// What the install dialog says about a plugin from GitHub.
 const UNREVIEWED: &str = "Nobody reviewed this plugin. Install it only if you trust its author.";
 
-use crate::common::NodeBounds;
 use crate::{
     FolderPicker,
-    common::{Btn, Size, Variant, description, muted, settings_card, settings_group},
+    common::{Btn, NodeBounds, Size, Variant, description, muted, settings_card, settings_group},
     icons,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius},
 };

@@ -19,8 +19,8 @@ use egui::{
     vec2,
 };
 
-use crate::common::NodeBounds;
 use crate::{
+    common::NodeBounds,
     icons,
     theme::{Palette, SIDEBAR_SIZE, SUPPORTING_SIZE, radius},
 };

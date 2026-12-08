@@ -5,9 +5,8 @@
 use app_core::App;
 use egui::{Frame, Key, Margin, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 
-use crate::common::NodeBounds;
 use crate::{
-    common::{Btn, Size},
+    common::{Btn, NodeBounds, Size},
     icons,
     theme::{BODY_SIZE, Palette, pill},
 };
