@@ -17,14 +17,13 @@ use std::{sync::Arc, time::Instant};
 
 use app_core::{App, PaletteGroup, PaletteItem, PaletteStatus, Platform, SearchScope};
 use egui::{
-    Align2, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Id, Key, Margin, Modal, Pos2,
-    Rect, RichText, ScrollArea, Sense, TextEdit, TextWrapMode, Ui, UiBuilder, WidgetInfo,
-    WidgetText,
+    Align2, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Id, Key, Margin, Pos2, Rect,
+    RichText, ScrollArea, Sense, TextEdit, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText,
     accesskit::{Action, Role},
     pos2, vec2,
 };
 
-use crate::common::{ModalBounds, NodeBounds};
+use crate::common::{BoundedModal, NodeBounds};
 use crate::{
     finder, keys,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, radius},
@@ -142,16 +141,12 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     // search input never jumps as results shrink while typing.
     let top = ((ctx.content_rect().height() - (LIST_HEIGHT + 72.0)) / 2.0).max(48.0);
     let id = Id::unique("palette");
-    let area = Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top));
-    let modal = Modal::new(id)
-        .area(area)
-        .backdrop_color(crate::common::BACKDROP)
-        .frame(
-            crate::common::menu_frame(&ctx)
-                .corner_radius(radius(2.2))
-                .inner_margin(Margin::same(8)),
-        )
-        .show_bounded(&ctx, id, |ui| {
+    let frame = crate::common::menu_frame(&ctx)
+        .corner_radius(radius(2.2))
+        .inner_margin(Margin::same(8));
+    let modal = BoundedModal::new(id, frame, crate::common::BACKDROP)
+        .anchor(Align2::CENTER_TOP, vec2(0.0, top))
+        .show(&ctx, |ui| {
             ui.set_width(WIDTH);
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)

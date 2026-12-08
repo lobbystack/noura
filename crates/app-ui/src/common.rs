@@ -1146,57 +1146,59 @@ pub(crate) fn clicked_outside<T>(modal: &egui::ModalResponse<T>) -> bool {
 
 /// A legacy dialog: centered over the dimmed window in the legacy
 /// dialog frame.
-pub(crate) fn dialog(ctx: &egui::Context, id: Id) -> Dialog {
-    let modal = egui::Modal::new(id)
-        .frame(dialog_frame(ctx))
-        .backdrop_color(BACKDROP);
-    Dialog { modal, id }
+pub(crate) fn dialog(ctx: &egui::Context, id: Id) -> BoundedModal {
+    BoundedModal::new(id, dialog_frame(ctx), BACKDROP)
 }
 
-/// A legacy dialog ready to show, from [`dialog`].
-pub(crate) struct Dialog {
+/// An egui modal that keeps the ID it was made with, so the dialog node
+/// egui gives it under that ID gets its place on screen: the modal's
+/// frame, without the backdrop.
+pub(crate) struct BoundedModal {
     modal: egui::Modal,
     id: Id,
+    frame: Frame,
 }
 
-impl Dialog {
-    /// Shows the dialog with `add_contents`, as [`ModalBounds::show_bounded`]
-    /// does.
+impl BoundedModal {
+    /// A modal with the ID `id`, drawn in `frame` and centered over a
+    /// backdrop of `backdrop`.
+    pub(crate) fn new(id: Id, frame: Frame, backdrop: Color32) -> Self {
+        let modal = egui::Modal::new(id).frame(frame).backdrop_color(backdrop);
+        Self { modal, id, frame }
+    }
+
+    /// The same modal, placed at `offset` from `align` in the window
+    /// rather than centered.
+    pub(crate) fn anchor(self, align: egui::Align2, offset: egui::Vec2) -> Self {
+        let area = egui::Modal::default_area(self.id).anchor(align, offset);
+        Self {
+            modal: self.modal.area(area),
+            ..self
+        }
+    }
+
+    /// [`egui::Modal::show`], with the modal's node bounded by its frame.
     pub(crate) fn show<R>(
         self,
         ctx: &egui::Context,
-        add_contents: impl FnOnce(&mut Ui) -> R,
-    ) -> egui::ModalResponse<R> {
-        self.modal.show_bounded(ctx, self.id, add_contents)
-    }
-}
-
-/// Shows an egui modal with its AccessKit node placed on screen.
-pub(crate) trait ModalBounds {
-    /// [`egui::Modal::show`] for the modal made with the ID `id`. egui gives
-    /// the modal a dialog node with that ID but no bounds, so this bounds it
-    /// by the rect the modal covers, its backdrop included.
-    fn show_bounded<R>(
-        self,
-        ctx: &egui::Context,
-        id: Id,
-        add_contents: impl FnOnce(&mut Ui) -> R,
-    ) -> egui::ModalResponse<R>;
-}
-
-impl ModalBounds for egui::Modal {
-    fn show_bounded<R>(
-        self,
-        ctx: &egui::Context,
-        id: Id,
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> egui::ModalResponse<R> {
         #[expect(
             clippy::disallowed_methods,
             reason = "the one call that bounds the modal's node"
         )]
-        let shown = self.show(ctx, add_contents);
-        set_bounds(ctx, id, shown.response.rect);
-        shown
+        let shown = self.modal.show(ctx, |ui| {
+            let inner = add_contents(ui);
+            (inner, ui.min_rect())
+        });
+        let (inner, content) = shown.inner;
+        set_bounds(ctx, self.id, self.frame.widget_rect(content));
+        egui::ModalResponse {
+            response: shown.response,
+            backdrop_response: shown.backdrop_response,
+            inner,
+            is_top_modal: shown.is_top_modal,
+            any_popup_open: shown.any_popup_open,
+        }
     }
 }

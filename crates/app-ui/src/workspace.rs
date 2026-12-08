@@ -3,11 +3,11 @@
 
 use app_core::{FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, TabContent, TabPlace};
 use egui::{
-    Button, CentralPanel, CornerRadius, Frame, Id, Margin, Modal, Panel, RichText, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, accesskit::Role, pos2, vec2,
+    Button, CentralPanel, CornerRadius, Frame, Id, Margin, Panel, RichText, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
-use crate::common::{ModalBounds, NodeBounds};
+use crate::common::NodeBounds;
 use crate::{
     NouraUi,
     common::{self, Btn, Size, Variant, muted},
@@ -172,24 +172,21 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
     let mut confirm = false;
     let mut cancel = false;
     let id = Id::unique("trash-folder");
-    let modal = Modal::new(id)
-        .frame(common::dialog_frame(ui.ctx()))
-        .backdrop_color(common::BACKDROP)
-        .show_bounded(ui.ctx(), id, |ui| {
-            ui.set_width(400.0);
-            ui.spacing_mut().item_spacing.y = 6.0;
-            common::dialog_title(ui, &question.title);
-            common::description(ui, &question.message);
-            let pressed = common::dialog_footer(
-                ui,
-                vec![
-                    Btn::new("Cancel"),
-                    Btn::new("Move to Trash").variant(Variant::Destructive),
-                ],
-            );
-            cancel = pressed[0].clicked();
-            confirm = pressed[1].clicked();
-        });
+    let modal = common::dialog(ui.ctx(), id).show(ui.ctx(), |ui| {
+        ui.set_width(400.0);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        common::dialog_title(ui, &question.title);
+        common::description(ui, &question.message);
+        let pressed = common::dialog_footer(
+            ui,
+            vec![
+                Btn::new("Cancel"),
+                Btn::new("Move to Trash").variant(Variant::Destructive),
+            ],
+        );
+        cancel = pressed[0].clicked();
+        confirm = pressed[1].clicked();
+    });
     if confirm {
         state.app.confirm_trash();
         state.tree.refocus();

@@ -7,11 +7,11 @@ use app_core::{
     VERSION, settings_section,
 };
 use egui::{
-    Color32, CornerRadius, Frame, Id, Margin, Modal, Rect, RichText, ScrollArea, Sense, Shadow,
-    Stroke, TextEdit, Ui, UiBuilder, accesskit::Role, pos2, vec2,
+    Color32, CornerRadius, Frame, Id, Margin, Rect, RichText, ScrollArea, Sense, Shadow, Stroke,
+    TextEdit, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
-use crate::common::{ModalBounds, NodeBounds};
+use crate::common::{BoundedModal, NodeBounds};
 use crate::{
     FolderPicker, common,
     common::{Btn, Size, Variant, description, field_label},
@@ -130,78 +130,75 @@ pub(crate) fn show(
             color: Color32::from_black_alpha(26),
         });
     let id = Id::unique("settings");
-    let modal = Modal::new(id)
-        .frame(frame)
-        .backdrop_color(Color32::from_black_alpha(77))
-        .show_bounded(ui.ctx(), id, |ui| {
-            let builder = UiBuilder::new()
-                .accessibility_role(Role::Dialog)
-                .accessibility_label("Settings");
-            ui.bounded_scope(builder, |ui| {
-                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                let nav_rect = Rect::from_min_size(rect.min, vec2(NAV_WIDTH, rect.height()));
-                let content_rect = Rect::from_min_max(pos2(nav_rect.right(), rect.top()), rect.max);
-                // The list's side of the sheet, with its own fill and a
-                // border on its right.
-                ui.painter().rect_filled(
-                    nav_rect,
-                    CornerRadius {
-                        nw: 24,
-                        sw: 24,
-                        ne: 0,
-                        se: 0,
-                    },
-                    palette.sidebar,
-                );
-                ui.painter().vline(
-                    nav_rect.right(),
-                    nav_rect.y_range(),
-                    Stroke::new(1.0, palette.border),
-                );
-                let mut nav_ui = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(nav_rect.shrink(16.0))
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
-                nav(&mut nav_ui, app, &settings, opened);
-                let mut content_ui = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(content_rect)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
-                ScrollArea::vertical()
-                    .id_salt(("settings-content", &settings.section))
-                    .auto_shrink(false)
-                    .show(&mut content_ui, |ui| {
-                        let width = (ui.available_width() - 80.0).min(CONTENT_WIDTH);
-                        let side = ((ui.available_width() - width) / 2.0).max(40.0);
-                        // The section's title shares the baseline of the
-                        // sheet's own title across the sidebar.
-                        Frame::new()
-                            .inner_margin(Margin {
-                                left: side as i8,
-                                right: side as i8,
-                                top: 24,
-                                bottom: 40,
-                            })
-                            .show(ui, |ui| {
-                                ui.set_width(width);
-                                content(ui, app, pass, &settings, view, picker, spelling);
-                            });
-                    });
-                // The close button sits over the sheet's top right corner.
-                let close_rect = Rect::from_min_size(
-                    pos2(rect.right() - 16.0 - 28.0, rect.top() + 16.0),
-                    vec2(28.0, 28.0),
-                );
-                let mut close_ui = ui.new_child(UiBuilder::new().max_rect(close_rect));
-                close = Btn::icon_only(icons::CLOSE, "Close")
-                    .size(Size::Sm)
-                    .fill(palette.secondary)
-                    .show(&mut close_ui)
-                    .clicked();
-            });
+    let modal = BoundedModal::new(id, frame, Color32::from_black_alpha(77)).show(ui.ctx(), |ui| {
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Dialog)
+            .accessibility_label("Settings");
+        ui.bounded_scope(builder, |ui| {
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let nav_rect = Rect::from_min_size(rect.min, vec2(NAV_WIDTH, rect.height()));
+            let content_rect = Rect::from_min_max(pos2(nav_rect.right(), rect.top()), rect.max);
+            // The list's side of the sheet, with its own fill and a
+            // border on its right.
+            ui.painter().rect_filled(
+                nav_rect,
+                CornerRadius {
+                    nw: 24,
+                    sw: 24,
+                    ne: 0,
+                    se: 0,
+                },
+                palette.sidebar,
+            );
+            ui.painter().vline(
+                nav_rect.right(),
+                nav_rect.y_range(),
+                Stroke::new(1.0, palette.border),
+            );
+            let mut nav_ui = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(nav_rect.shrink(16.0))
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            nav(&mut nav_ui, app, &settings, opened);
+            let mut content_ui = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(content_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            ScrollArea::vertical()
+                .id_salt(("settings-content", &settings.section))
+                .auto_shrink(false)
+                .show(&mut content_ui, |ui| {
+                    let width = (ui.available_width() - 80.0).min(CONTENT_WIDTH);
+                    let side = ((ui.available_width() - width) / 2.0).max(40.0);
+                    // The section's title shares the baseline of the
+                    // sheet's own title across the sidebar.
+                    Frame::new()
+                        .inner_margin(Margin {
+                            left: side as i8,
+                            right: side as i8,
+                            top: 24,
+                            bottom: 40,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(width);
+                            content(ui, app, pass, &settings, view, picker, spelling);
+                        });
+                });
+            // The close button sits over the sheet's top right corner.
+            let close_rect = Rect::from_min_size(
+                pos2(rect.right() - 16.0 - 28.0, rect.top() + 16.0),
+                vec2(28.0, 28.0),
+            );
+            let mut close_ui = ui.new_child(UiBuilder::new().max_rect(close_rect));
+            close = Btn::icon_only(icons::CLOSE, "Close")
+                .size(Size::Sm)
+                .fill(palette.secondary)
+                .show(&mut close_ui)
+                .clicked();
         });
+    });
     if close || crate::common::clicked_outside(&modal) {
         app.close_settings();
     }
