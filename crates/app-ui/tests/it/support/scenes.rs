@@ -62,11 +62,6 @@ const SCENES: &[(&str, &str, Build)] = &[
         studio_calendar,
     ),
     (
-        "website",
-        "The website's macOS window: the studio's calendar with every plugin, an AI provider and the MCP server",
-        website_scene,
-    ),
-    (
         "website-note",
         "The website's window with three notes open in tabs and Website relaunch showing",
         website_note,
@@ -503,10 +498,6 @@ fn website_answers() -> Answers {
         }),
         ADDED,
     )
-}
-
-fn website_scene(how: Draw) -> Option<Scene> {
-    website(how, Stage::workspace("Studio"), website_answers())
 }
 
 fn website_note(how: Draw) -> Option<Scene> {
