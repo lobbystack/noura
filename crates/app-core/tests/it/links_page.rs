@@ -198,9 +198,7 @@ fn typed_in_diary(
     was: &str,
     typed: &str,
 ) -> Option<(App, App, PluginFolder, TabId, Instant)> {
-    let Some((mut app, folder)) = garden(fixture, links::MANIFEST) else {
-        return None;
-    };
+    let (mut app, folder) = garden(fixture, links::MANIFEST)?;
     let mut second = app.new_window().expect("a second window opens");
     second.open_file("Diary.md", OpenAs::Kept);
     settle(&mut second);
