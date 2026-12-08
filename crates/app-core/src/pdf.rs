@@ -1,8 +1,9 @@
 //! PDF files in tabs and in notes. hayro parses a PDF, unlocks it with its
 //! password and draws its pages; a device of Noura's own collects the text
-//! of each page for search. Each PDF tab has a thread of its own that holds
-//! the parsed document, so opening, drawing, searching and unlocking never
-//! hold up the thread that draws the window. Bytes come through
+//! of each page for search and selection. Each PDF tab has a thread of its
+//! own that holds the parsed document, so opening, drawing, searching,
+//! reading text and unlocking never hold up the thread that draws the
+//! window. Bytes come through
 //! `local-core`'s checks. Noura logs, saves and shows a password nowhere,
 //! and wipes its own copy once hayro has tried it. Copies that hayro makes
 //! while it tries one, or that a client's text field leaves behind, are
@@ -43,7 +44,11 @@ use hayro::{
 use local_core::WorkspaceEngine;
 use zeroize::Zeroizing;
 
-use crate::{AppError, error::Access};
+use crate::{
+    AppError,
+    error::Access,
+    pdf_selection::{self, Caret, Unit},
+};
 
 /// The largest PDF Noura opens, in bytes. hayro reads the whole file.
 pub const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
@@ -431,6 +436,56 @@ pub struct PdfView {
     /// that shows until you scroll away from there, as when the end of
     /// the pages keeps a short last page from reaching the view's top.
     landed: Option<f32>,
+    /// The text of the pages the PDF's thread read so far, by page.
+    texts: HashMap<usize, Arc<Vec<Line>>>,
+    /// The text you selected, from where you started to where you went.
+    selection: Option<Selection>,
+}
+
+/// Selected text: from the caret where you started selecting to the one
+/// you moved to, which may come before it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Selection {
+    anchor: Caret,
+    focus: Caret,
+}
+
+impl Selection {
+    /// The text from `anchor` to `focus`, or `None` when they meet.
+    fn new(anchor: Caret, focus: Caret) -> Option<Self> {
+        (anchor != focus).then_some(Self { anchor, focus })
+    }
+
+    /// The selection's first caret and its last.
+    fn ordered(&self) -> (Caret, Caret) {
+        (self.anchor.min(self.focus), self.anchor.max(self.focus))
+    }
+}
+
+/// How long after a press another press counts as the next click of a
+/// double- or triple-click.
+const MULTI_CLICK: Duration = Duration::from_millis(500);
+
+/// How far from a press, in the client's points, another press counts as
+/// the next click of a double- or triple-click.
+const MULTI_CLICK_SLOP: f32 = 4.0;
+
+/// A selection you're making by dragging: what the press selected, which
+/// the selection always holds, and how far each move reaches.
+#[derive(Debug, Clone, Copy)]
+struct Gesture {
+    anchor: (Caret, Caret),
+    unit: Unit,
+}
+
+/// A press on a page: where on the page, in its own points, how many
+/// clicks in a row it made, and whether it extends the selection.
+#[derive(Debug, Clone, Copy)]
+struct Press {
+    page: usize,
+    at: [f32; 2],
+    clicks: u8,
+    extend: bool,
 }
 
 impl PdfView {
@@ -456,6 +511,8 @@ impl PdfView {
             search: PdfSearch::default(),
             jump: None,
             landed: None,
+            texts: HashMap::new(),
+            selection: None,
         }
     }
 
@@ -738,6 +795,75 @@ impl PdfView {
             .collect()
     }
 
+    /// Whether any text is selected.
+    pub fn has_selection(&self) -> bool {
+        self.selection.is_some()
+    }
+
+    /// Where the selected text lies on the page `page`, one rectangle for
+    /// each line: left, top, width and height in the client's points from
+    /// the top-left corner of the page as it lays out at the zoom.
+    pub fn selection_rects(&self, page: usize) -> Vec<[f32; 4]> {
+        let (Some(selection), Some(lines)) = (self.selection, self.texts.get(&page)) else {
+            return Vec::new();
+        };
+        let (start, end) = selection.ordered();
+        let scale = self.scale();
+        pdf_selection::rects(lines, page, start, end)
+            .into_iter()
+            .map(|rect| rect.map(|side| side * scale))
+            .collect()
+    }
+
+    /// The selected text, line by line, or `None` when nothing is
+    /// selected or the text of a page it runs across is still being read.
+    pub fn selected_text(&self) -> Option<String> {
+        let (start, end) = self.selection?.ordered();
+        let last = end.page.min(self.pages.len());
+        let mut pieces = Vec::new();
+        for page in start.page..=last {
+            pieces.extend(pdf_selection::pieces(
+                self.texts.get(&page)?,
+                page,
+                start,
+                end,
+            ));
+        }
+        Some(pieces.join("\n"))
+    }
+
+    /// The selected text on the page `page`, line by line, or `None` when
+    /// none of it is there.
+    pub fn selected_text_on(&self, page: usize) -> Option<String> {
+        let (start, end) = self.selection?.ordered();
+        let pieces = pdf_selection::pieces(self.texts.get(&page)?, page, start, end);
+        (!pieces.is_empty()).then(|| pieces.join("\n"))
+    }
+
+    /// Whether the point `at`, in points from the top-left corner of the
+    /// laid-out pages, lies over a page's text.
+    pub fn over_text(&self, at: [f32; 2]) -> bool {
+        self.locate(at).is_some_and(|(page, point)| {
+            self.texts
+                .get(&page)
+                .is_some_and(|lines| pdf_selection::over_text(lines, point))
+        })
+    }
+
+    /// The page nearest the point `at`, in points from the top-left corner
+    /// of the laid-out pages, and the point in that page's own points from
+    /// its top-left corner.
+    fn locate(&self, at: [f32; 2]) -> Option<(usize, [f32; 2])> {
+        if self.pages.is_empty() || !at.iter().all(|side| side.is_finite()) {
+            return None;
+        }
+        let page = self.page_at(at[1]);
+        let scale = f64::from(self.scale());
+        let across = (f64::from(at[0]) - f64::from(self.page_left(page))) / scale;
+        let down = (f64::from(at[1]) - self.page_top(page)) / scale;
+        Some((page, [across as f32, down as f32]))
+    }
+
     /// The pixels per point the thumbnail of the page `page` draws at on
     /// a screen with `pixels_per_point`: [`THUMBNAIL_WIDTH`] wide, or
     /// [`THUMBNAIL_MAX_HEIGHT`] tall for a tall page, within [`MAX_SIDE`].
@@ -968,6 +1094,8 @@ pub(crate) enum Request {
         generation: u64,
         query: String,
     },
+    /// Read the text of this page, from 1.
+    Text(usize),
     /// The files changed: read the PDF again if it did.
     Check,
     /// Try to read a PDF that couldn't open again.
@@ -993,6 +1121,11 @@ pub(crate) enum Answer {
     Searched {
         generation: u64,
         matches: Vec<PdfMatch>,
+    },
+    /// The text of the page `page`, from 1, line by line.
+    Text {
+        page: usize,
+        lines: Arc<Vec<Line>>,
     },
 }
 
@@ -1020,6 +1153,20 @@ pub(crate) struct PdfSession {
     jumps: u64,
     /// The page a link asked for before the page count was known.
     pending_page: Option<Option<u32>>,
+    /// The pages whose text the thread is reading.
+    asked_texts: HashSet<usize>,
+    /// The selection you're making by dragging, since you pressed.
+    gesture: Option<Gesture>,
+    /// The last press on the pages: when, where, and how many clicks in a
+    /// row it made.
+    last_press: Option<(Instant, [f32; 2], u8)>,
+    /// A press, and the newest place a drag reached, on pages whose text
+    /// the thread is still reading. They take effect once it's read.
+    waiting_press: Option<Press>,
+    waiting_drag: Option<(usize, [f32; 2])>,
+    /// Copy asked for the selection before the thread read the text of
+    /// every page it runs across.
+    copy_pending: bool,
     /// What another thread needs, should this one stop.
     engine: Arc<WorkspaceEngine>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -1047,6 +1194,12 @@ impl PdfSession {
             search_generation: 0,
             jumps: 0,
             pending_page: None,
+            asked_texts: HashSet::new(),
+            gesture: None,
+            last_press: None,
+            waiting_press: None,
+            waiting_drag: None,
+            copy_pending: false,
             engine,
             wake,
             gate,
@@ -1060,6 +1213,7 @@ impl PdfSession {
     fn start(&mut self) {
         self.asked.clear();
         self.asked_thumbnails.clear();
+        self.asked_texts.clear();
         match start_worker(&self.engine, &self.view.path, &self.wake, &self.gate) {
             Ok((requests, answers)) => {
                 self.requests = requests;
@@ -1117,6 +1271,14 @@ impl PdfSession {
         self.thumbnail_wants.clear();
     }
 
+    /// Forget the pages' text and the selection, as when the file changes
+    /// or locks.
+    fn forget_text(&mut self) {
+        self.view.texts.clear();
+        self.asked_texts.clear();
+        self.clear_selection();
+    }
+
     fn apply(&mut self, answer: Answer) {
         match answer {
             Answer::Opened { pages } => {
@@ -1125,6 +1287,7 @@ impl PdfSession {
                 self.view.state = PdfState::Ready;
                 // A new file draws again from scratch.
                 self.forget_drawings();
+                self.forget_text();
                 self.view.landed = None;
                 match self.pending_page.take() {
                     Some(asked) => {
@@ -1138,10 +1301,19 @@ impl PdfSession {
             Answer::Locked { wrong } => {
                 self.view.state = PdfState::Locked { wrong };
                 self.forget_drawings();
+                self.forget_text();
             }
             Answer::Failed { message } => {
                 self.view.state = PdfState::Failed { message };
                 self.forget_drawings();
+                self.forget_text();
+            }
+            Answer::Text { page, lines } => {
+                self.asked_texts.remove(&page);
+                if self.view.page_size(page).is_some() {
+                    self.view.texts.insert(page, lines);
+                    self.text_read(page);
+                }
             }
             Answer::Tile(tile) => {
                 self.asked.remove(&tile.key);
@@ -1386,6 +1558,10 @@ impl PdfSession {
             self.view.page = self.view.page_at(area.top + area.height / 2.0);
         }
         self.update_tiles(&area);
+        // The text of the pages that show, for selecting it.
+        for page in self.view.pages_between(area.top, area.top + area.height) {
+            self.want_text(page);
+        }
     }
 
     fn forget_tile(&mut self, key: &PdfTileKey) {
@@ -1588,6 +1764,221 @@ impl PdfSession {
         true
     }
 
+    /// Have the thread read the text of the page `page`, unless it's read
+    /// or being read.
+    fn want_text(&mut self, page: usize) {
+        if self.view.state == PdfState::Ready
+            && self.view.page_size(page).is_some()
+            && !self.view.texts.contains_key(&page)
+            && self.asked_texts.insert(page)
+        {
+            self.send(Request::Text(page));
+        }
+    }
+
+    /// A press on the pages at `at`, in points from their top-left corner,
+    /// at `now`: start selecting from the character nearest it, or with
+    /// `extend`, as Shift does, move the selection's end there. A second
+    /// and third press in a row at the same place select the word and the
+    /// line. A press without a drag leaves nothing selected.
+    pub(crate) fn press(&mut self, at: [f32; 2], extend: bool, now: Instant) -> bool {
+        if self.view.state != PdfState::Ready {
+            return false;
+        }
+        let clicks = match self.last_press {
+            Some((then, place, clicks))
+                if !extend
+                    && now.saturating_duration_since(then) <= MULTI_CLICK
+                    && (place[0] - at[0]).hypot(place[1] - at[1]) <= MULTI_CLICK_SLOP =>
+            {
+                clicks % 3 + 1
+            }
+            _ => 1,
+        };
+        self.last_press = Some((now, at, clicks));
+        let Some((page, at)) = self.view.locate(at) else {
+            return false;
+        };
+        self.copy_pending = false;
+        self.waiting_drag = None;
+        self.press_on(Press {
+            page,
+            at,
+            clicks,
+            extend,
+        });
+        true
+    }
+
+    /// Carry out `press`, once its page's text is read.
+    fn press_on(&mut self, press: Press) {
+        let Some(lines) = self.view.texts.get(&press.page).cloned() else {
+            self.want_text(press.page);
+            if !press.extend {
+                self.view.selection = None;
+            }
+            self.gesture = None;
+            self.waiting_press = Some(press);
+            return;
+        };
+        self.waiting_press = None;
+        let Some(hit) = pdf_selection::hit(&lines, press.at) else {
+            // A page without text, as a scan: nothing to select.
+            if !press.extend {
+                self.view.selection = None;
+            }
+            self.gesture = None;
+            return;
+        };
+        match self.view.selection.filter(|_| press.extend) {
+            Some(selection) => {
+                let focus = Caret {
+                    page: press.page,
+                    line: hit.line,
+                    char: hit.caret,
+                };
+                self.gesture = Some(Gesture {
+                    anchor: (selection.anchor, selection.anchor),
+                    unit: Unit::Char,
+                });
+                self.view.selection = Selection::new(selection.anchor, focus);
+            }
+            None => {
+                let unit = Unit::of_clicks(press.clicks);
+                let anchor = pdf_selection::around(&lines, press.page, hit, unit);
+                self.gesture = Some(Gesture { anchor, unit });
+                self.view.selection = Selection::new(anchor.0, anchor.1);
+            }
+        }
+        self.want_selected_text();
+    }
+
+    /// A drag from the last press to `at`, in points from the pages'
+    /// top-left corner: the selection runs from where you pressed to the
+    /// character nearest it, by words or lines after a double- or
+    /// triple-click.
+    pub(crate) fn drag(&mut self, at: [f32; 2]) -> bool {
+        if self.view.state != PdfState::Ready {
+            return false;
+        }
+        let Some((page, at)) = self.view.locate(at) else {
+            return false;
+        };
+        let before = self.view.selection;
+        self.copy_pending = false;
+        self.drag_on(page, at);
+        self.view.selection != before
+    }
+
+    /// Carry out a drag to `at` on the page `page`, in its own points,
+    /// once the page's text is read.
+    fn drag_on(&mut self, page: usize, at: [f32; 2]) {
+        let Some(lines) = self.view.texts.get(&page).cloned() else {
+            self.want_text(page);
+            self.waiting_drag = Some((page, at));
+            return;
+        };
+        self.waiting_drag = None;
+        // A drag over a page without text leaves the selection as it is.
+        let (Some(gesture), Some(hit)) = (self.gesture, pdf_selection::hit(&lines, at)) else {
+            return;
+        };
+        let (from, to) = pdf_selection::around(&lines, page, hit, gesture.unit);
+        let (start, end) = gesture.anchor;
+        self.view.selection = if from < start {
+            Selection::new(end, from)
+        } else {
+            Selection::new(start, to.max(end))
+        };
+        self.want_selected_text();
+    }
+
+    /// Select the text of every page.
+    pub(crate) fn select_all(&mut self) -> bool {
+        let count = self.view.page_count();
+        if self.view.state != PdfState::Ready || count == 0 {
+            return false;
+        }
+        self.gesture = None;
+        self.waiting_press = None;
+        self.waiting_drag = None;
+        self.copy_pending = false;
+        self.view.selection = Selection::new(Caret::start_of(1), Caret::end_of(count));
+        self.want_selected_text();
+        self.settle_selection();
+        true
+    }
+
+    /// Select nothing. Returns whether anything was selected.
+    pub(crate) fn clear_selection(&mut self) -> bool {
+        self.gesture = None;
+        self.waiting_press = None;
+        self.waiting_drag = None;
+        self.copy_pending = false;
+        self.view.selection.take().is_some()
+    }
+
+    /// Have the thread read the text of every page the selection runs
+    /// across.
+    fn want_selected_text(&mut self) {
+        let Some(selection) = self.view.selection else {
+            return;
+        };
+        let (start, end) = selection.ordered();
+        for page in start.page..=end.page.min(self.view.page_count()) {
+            self.want_text(page);
+        }
+    }
+
+    /// The thread read the text of the page `page`: carry out the press
+    /// and the drag that waited for it.
+    fn text_read(&mut self, page: usize) {
+        if let Some(press) = self.waiting_press.filter(|press| press.page == page) {
+            self.press_on(press);
+        }
+        if self.waiting_press.is_none()
+            && let Some((waiting, at)) = self.waiting_drag
+            && self.view.texts.contains_key(&waiting)
+        {
+            self.drag_on(waiting, at);
+        }
+        self.settle_selection();
+    }
+
+    /// A selection of every page whose text, once read, holds no
+    /// characters, as in a scan, selects nothing.
+    fn settle_selection(&mut self) {
+        if self
+            .view
+            .selected_text()
+            .is_some_and(|text| text.is_empty())
+        {
+            self.clear_selection();
+        }
+    }
+
+    /// Copy: the selected text, or `None` when nothing is selected. While
+    /// the thread still reads the text of a page the selection runs
+    /// across, the copy waits for [`Self::take_copy`].
+    pub(crate) fn copy(&mut self) -> Option<String> {
+        if !self.view.has_selection() {
+            return None;
+        }
+        let text = self.view.selected_text().filter(|text| !text.is_empty());
+        self.copy_pending = text.is_none();
+        text
+    }
+
+    /// The selected text a copy waited for, once the thread read it.
+    pub(crate) fn take_copy(&mut self) -> Option<String> {
+        if !self.copy_pending {
+            return None;
+        }
+        let text = self.view.selected_text()?;
+        self.copy_pending = false;
+        (!text.is_empty()).then_some(text)
+    }
+
     /// The files changed: the thread reads the PDF again if it did.
     pub(crate) fn check(&self) {
         self.send(Request::Check);
@@ -1779,8 +2170,9 @@ impl Worker {
         let rank = |request: &Request| match request {
             Request::Unlock(_) | Request::Check | Request::Retry | Request::Moved(_) => 0,
             Request::Tiles(_) => 1,
-            Request::Search { .. } => 2,
-            Request::Thumbnail { .. } => 3,
+            Request::Text(_) => 2,
+            Request::Search { .. } => 3,
+            Request::Thumbnail { .. } => 4,
         };
         let first = (0..self.pending.len()).min_by_key(|index| rank(&self.pending[*index]));
         match first {
@@ -1878,15 +2270,49 @@ impl Worker {
 
     /// Draw and search the open `pdf` until the tab closes or the file
     /// changes.
+    /// Answer with the text of the page `page` of `pdf`, from `texts` or
+    /// read into it.
+    fn answer_text(&self, pdf: &Pdf, texts: &mut [Option<Arc<Vec<Line>>>], page: usize) {
+        let Some(index) = page.checked_sub(1) else {
+            return;
+        };
+        let (Some(shown), Some(text)) = (pdf.pages().get(index), texts.get_mut(index)) else {
+            return;
+        };
+        let lines = text.get_or_insert_with(|| Arc::new(page_text(shown)));
+        self.answer(Answer::Text {
+            page,
+            lines: Arc::clone(lines),
+        });
+    }
+
+    /// Answer the requests for pages' text waiting among the others.
+    fn answer_waiting_texts(&mut self, pdf: &Pdf, texts: &mut [Option<Arc<Vec<Line>>>]) {
+        let mut pages = Vec::new();
+        self.pending.retain(|request| match request {
+            Request::Text(page) => {
+                pages.push(*page);
+                false
+            }
+            _ => true,
+        });
+        for page in pages {
+            self.answer_text(pdf, texts, page);
+        }
+    }
+
     fn serve(&mut self, pdf: &Pdf, stamp: &Stamp) -> Next {
         let cache = RenderCache::new();
-        let mut texts: Vec<Option<Vec<Line>>> = vec![None; pdf.pages().len()];
+        let mut texts: Vec<Option<Arc<Vec<Line>>>> = vec![None; pdf.pages().len()];
         loop {
             match self.next() {
                 None => return Next::Stop,
                 Some(Job::Tiles) => self.draw_tiles(pdf, &cache),
                 Some(Job::Request(Request::Thumbnail { page, density })) => {
                     self.draw_thumbnail(pdf, &cache, page, density);
+                }
+                Some(Job::Request(Request::Text(page))) => {
+                    self.answer_text(pdf, &mut texts, page);
                 }
                 Some(Job::Request(Request::Search { generation, query })) => {
                     let mut matches = Vec::new();
@@ -1904,14 +2330,16 @@ impl Worker {
                         {
                             break;
                         }
-                        // The pages in view draw before the search goes on.
+                        // The pages in view draw, and the text you select
+                        // comes, before the search goes on.
                         while !self.tiles.is_empty() {
                             self.draw_tiles(pdf, &cache);
                             if !self.take_waiting() {
                                 return Next::Stop;
                             }
                         }
-                        let lines = texts[index].get_or_insert_with(|| page_text(page));
+                        self.answer_waiting_texts(pdf, &mut texts);
+                        let lines = texts[index].get_or_insert_with(|| Arc::new(page_text(page)));
                         matches.extend(find(lines, &needle, index + 1));
                     }
                     self.answer(Answer::Searched {
@@ -2124,15 +2552,15 @@ pub enum EmbedProblem {
 
 /// One line of a page's text.
 #[derive(Debug, Clone, Default)]
-struct Line {
-    text: String,
+pub(crate) struct Line {
+    pub(crate) text: String,
     /// How far down the page the line's first glyph reaches, in the
     /// page's own points.
-    top: f32,
+    pub(crate) top: f32,
     /// Where each character of `text` lies on the page: its left, top,
-    /// right and bottom in the page's own points. A space Noura added
-    /// between two glyphs spans the gap between them.
-    boxes: Vec<[f32; 4]>,
+    /// right and bottom in the page's own points, one for each character.
+    /// A space Noura added between two glyphs spans the gap between them.
+    pub(crate) boxes: Vec<[f32; 4]>,
 }
 
 /// Text folded for search: lowercase, one character for each of the
@@ -2282,8 +2710,9 @@ impl TextDevice {
             None => return,
         };
         // A glyph that stands for several characters, such as a ligature,
-        // shares its advance among them.
-        let count = text.chars().count().max(1);
+        // shares its advance among them. One that stands for none adds no
+        // box, so each character keeps its own.
+        let count = text.chars().count();
         let boxes = (0..count).map(|index| {
             let share = f64::from(advance) / count as f64;
             glyph_box(transform, share * index as f64, share * (index + 1) as f64)

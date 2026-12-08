@@ -177,6 +177,45 @@ impl App {
         self.change_pdf(tab, |session| session.step_match(false));
     }
 
+    /// A press on the pages of the PDF in `tab` at `at`, in points from
+    /// the top-left corner of the pages as [`PdfView::page_rect`] lays
+    /// them out, at `now`. It starts selecting text from the character
+    /// nearest it, or with `extend`, as Shift does, moves the end of the
+    /// selection there. A second press in a row at the same place selects
+    /// the word, and a third the line. A press without a drag leaves
+    /// nothing selected.
+    pub fn pdf_press(&mut self, tab: TabId, at: [f32; 2], extend: bool, now: std::time::Instant) {
+        self.change_pdf(tab, |session| session.press(at, extend, now));
+    }
+
+    /// A drag on the pages of the PDF in `tab` from the last press to
+    /// `at`, in the same points as [`Self::pdf_press`]: the selection runs
+    /// from where you pressed to there, across lines and pages.
+    pub fn pdf_drag(&mut self, tab: TabId, at: [f32; 2]) {
+        self.change_pdf(tab, |session| session.drag(at));
+    }
+
+    /// Select the text of every page of the PDF in `tab`.
+    pub fn pdf_select_all(&mut self, tab: TabId) {
+        self.change_pdf(tab, PdfSession::select_all);
+    }
+
+    /// Select nothing in the PDF in `tab`, as Escape does.
+    pub fn pdf_clear_selection(&mut self, tab: TabId) {
+        self.change_pdf(tab, PdfSession::clear_selection);
+    }
+
+    /// Copy the text selected in the PDF in `tab` to the clipboard. With
+    /// nothing selected, the clipboard stays as it is. When the text of a
+    /// page the selection runs across is still being read, the copy
+    /// happens once it is.
+    pub fn copy_pdf_selection(&mut self, tab: TabId) {
+        let text = self.viewers.pdfs.get_mut(&tab).and_then(PdfSession::copy);
+        if let Some(text) = text {
+            self.system.copy_text(&text);
+        }
+    }
+
     /// Read the PDF in `tab` again after it couldn't open, as its Try
     /// again does.
     pub fn retry_pdf(&mut self, tab: TabId) {
@@ -278,6 +317,16 @@ impl App {
         let changed = self.viewers.poll();
         if changed {
             self.listeners.emit(Change::Viewer);
+            // A copy that waited for the text of the selected pages.
+            let copies: Vec<String> = self
+                .viewers
+                .pdfs
+                .values_mut()
+                .filter_map(PdfSession::take_copy)
+                .collect();
+            for text in copies {
+                self.system.copy_text(&text);
+            }
         }
         changed
     }

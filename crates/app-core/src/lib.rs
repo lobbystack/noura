@@ -46,6 +46,7 @@ mod objects;
 mod operations;
 mod pdf;
 mod pdf_embed;
+mod pdf_selection;
 mod plugin_inputs;
 mod plugin_objects;
 mod plugins;
