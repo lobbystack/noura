@@ -59,7 +59,7 @@ impl LinkFiles {
             .notes
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .retain(|path, _| index.paths.contains(path));
+            .retain(|(path, _), _| index.paths.contains(path));
         self.pdfs.retain(&index.paths);
         *current = Arc::new(index);
     }
@@ -119,20 +119,74 @@ enum Version {
 /// What the notes embedded so far show, kept across listings.
 #[derive(Default)]
 struct Embeds {
-    notes: Mutex<HashMap<String, EmbedRead>>,
+    /// What each embed shows, by the note's path and the heading or block
+    /// it names, `""` for none.
+    notes: Reads<(String, String), Option<NoteEmbed>>,
     /// Counts the reads finished so far.
     read: AtomicU64,
 }
 
-/// What an embed of one note shows, and which version of the note it read.
-struct EmbedRead {
+/// What the reads on other threads found, by what each read.
+type Reads<K, T> = Mutex<HashMap<K, BackgroundRead<T>>>;
+
+/// What a read on another thread found, and which version of the file it
+/// read.
+struct BackgroundRead<T> {
     /// The version the newest read started on.
     version: Version,
-    /// `None` until the first read ends, then what the newest read found:
-    /// `None` inside when the note couldn't be read.
-    shown: Option<Option<NoteEmbed>>,
+    /// `None` until the first read ends, then what the newest read found.
+    shown: Option<T>,
     /// A read runs on another thread.
     reading: bool,
+}
+
+/// What the newest read of `key` among `reads` found, or `None` until one
+/// ends. Starts `read` on another thread when none ran yet, or when
+/// `version` differs from the one the newest read started on, unless a
+/// read runs already. When it ends, the read counter of `embeds` goes up
+/// and `done` runs.
+fn read_in_background<K, T>(
+    embeds: &Arc<Embeds>,
+    reads: fn(&Embeds) -> &Reads<K, T>,
+    key: K,
+    version: Version,
+    read: impl FnOnce() -> T + Send + 'static,
+    done: impl FnOnce() + Send + 'static,
+) -> Option<T>
+where
+    K: Eq + std::hash::Hash + Clone + Send + 'static,
+    T: Clone + Send + 'static,
+{
+    let mut entries = reads(embeds)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let entry = entries
+        .entry(key.clone())
+        .or_insert_with(|| BackgroundRead {
+            version: version.clone(),
+            shown: None,
+            reading: false,
+        });
+    let unread = entry.shown.is_none() && !entry.reading;
+    if unread || (entry.version != version && !entry.reading) {
+        entry.version = version;
+        entry.reading = true;
+        let embeds = Arc::clone(embeds);
+        std::thread::spawn(move || {
+            let found = read();
+            if let Some(entry) = reads(&embeds)
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get_mut(&key)
+            {
+                entry.shown = Some(found);
+                entry.reading = false;
+            }
+            embeds.read.fetch_add(1, Ordering::SeqCst);
+            done();
+        });
+    }
+    entry.shown.clone()
 }
 
 /// The largest workspace image a note draws, in bytes, as today's app.
@@ -189,8 +243,9 @@ fn relative_target(source: &str, path: &str) -> String {
 }
 
 /// What an embedded note shows: its title, which is its file name, and
-/// the first [`EMBED_PREVIEW_CHARS`] characters of its text. A note of
-/// Noura's own shows the text after its frontmatter.
+/// the first [`EMBED_PREVIEW_CHARS`] characters of its text, or of the
+/// section the embed names. A note of Noura's own shows the text after
+/// its frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteEmbed {
     pub title: String,
@@ -445,12 +500,14 @@ impl NoteLinks {
 
     /// What an `![[target]]` embed shows when `target` names a Markdown
     /// note, or `None` when it names anything else or nothing, or the note
-    /// can't be read. The first ask starts a read of the note's start on
-    /// another thread and answers [`Reading`](NoteEmbedState::Reading)
-    /// until it ends; `read` runs when that read ends. Once the note's
-    /// revision changes in a newer listing, the next ask reads it again and
-    /// answers what the last read found until the new one ends. Embedding
-    /// writes nothing.
+    /// can't be read. A `#heading` or `#^block` part shows that section,
+    /// as [`workspace_format::links::section_range`] finds it, and the
+    /// note's start when the note holds no such section. The first ask
+    /// starts a read of the note on another thread and answers
+    /// [`Reading`](NoteEmbedState::Reading) until it ends; `read` runs
+    /// when that read ends. Once the note's revision changes in a newer
+    /// listing, the next ask reads it again and answers what the last read
+    /// found until the new one ends. Embedding writes nothing.
     pub fn embed(
         &self,
         target: &str,
@@ -461,41 +518,22 @@ impl NoteLinks {
         if !crate::notes::is_markdown(&path) {
             return None;
         }
-        let version = index.version(&path);
-        let embeds = Arc::clone(&self.files.embeds);
-        let mut notes = embeds
-            .notes
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let note = notes.entry(path.clone()).or_insert_with(|| EmbedRead {
-            version: version.clone(),
-            shown: None,
-            reading: false,
-        });
-        let unread = note.shown.is_none() && !note.reading;
-        if unread || (note.version != version && !note.reading) {
-            note.version = version;
-            note.reading = true;
-            let links = self.clone();
-            let embeds = Arc::clone(&embeds);
-            let path = path.clone();
-            std::thread::spawn(move || {
-                let embed = links.read_embed(&path);
-                if let Some(note) = embeds
-                    .notes
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .get_mut(&path)
-                {
-                    note.shown = Some(embed);
-                    note.reading = false;
-                }
-                embeds.read.fetch_add(1, Ordering::SeqCst);
-                read();
-            });
-        }
-        match &note.shown {
-            Some(shown) => shown.clone().map(NoteEmbedState::Read),
+        let fragment = link_fragment(target).unwrap_or_default().to_owned();
+        let links = self.clone();
+        let key = (path.clone(), fragment.clone());
+        let shown = read_in_background(
+            &self.files.embeds,
+            |embeds| &embeds.notes,
+            key,
+            index.version(&path),
+            {
+                let path = path.clone();
+                move || links.read_embed(&path, &fragment)
+            },
+            read,
+        );
+        match shown {
+            Some(shown) => shown.map(NoteEmbedState::Read),
             None => Some(NoteEmbedState::Reading {
                 title: embed_title(&path),
             }),
@@ -542,17 +580,29 @@ impl NoteLinks {
         })
     }
 
-    fn read_embed(&self, path: &str) -> Option<NoteEmbed> {
-        let body = self
-            .engine
-            .read_raw_markdown_start(path, EMBED_READ_BYTES)
-            .ok()?;
-        let text = match local_core::parse_markdown(path, body.as_bytes()) {
-            local_core::ParsedMarkdown::Managed(_) => {
-                let start = local_core::frontmatter_end(&body).unwrap_or(0);
-                &body[start..]
-            }
-            _ => body.as_str(),
+    /// What an embed of the note at `path` shows: the section `fragment`
+    /// names, or the note's start for none or one the note doesn't hold.
+    /// A section can be anywhere in the note, so naming one reads it whole.
+    fn read_embed(&self, path: &str, fragment: &str) -> Option<NoteEmbed> {
+        let body = if fragment.is_empty() {
+            self.engine
+                .read_raw_markdown_start(path, EMBED_READ_BYTES)
+                .ok()?
+        } else {
+            self.engine.read_raw_markdown(path).ok()?.body
+        };
+        let section = Some(fragment)
+            .filter(|fragment| !fragment.is_empty())
+            .and_then(|fragment| workspace_format::links::section_range(&body, fragment));
+        let text = match section {
+            Some(section) => &body[section],
+            None => match local_core::parse_markdown(path, body.as_bytes()) {
+                local_core::ParsedMarkdown::Managed(_) => {
+                    let start = local_core::frontmatter_end(&body).unwrap_or(0);
+                    &body[start..]
+                }
+                _ => body.as_str(),
+            },
         };
         Some(NoteEmbed {
             title: embed_title(path),
