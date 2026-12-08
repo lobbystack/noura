@@ -97,12 +97,9 @@ async function writeGuide(): Promise<void> {
 	for (const [index, source] of guide.tests.entries()) {
 		const project = guideProject('test', index);
 		await succeed('create-noura-plugin', [project], EXAMPLES);
+		// The template's Vitest configuration runs it, with the timeouts an
+		// author gets, in place of the kit's.
 		await writeFile(join(project, 'test/plugin.test.ts'), source);
-		// The kit's own Vitest configuration doesn't cover the project.
-		await writeFile(
-			join(project, 'vitest.config.mjs'),
-			"export default { test: { include: ['test/**/*.test.ts'] } };\n",
-		);
 	}
 }
 
