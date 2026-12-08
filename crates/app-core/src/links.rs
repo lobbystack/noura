@@ -6,6 +6,7 @@
 //! files, which holds nothing outside the workspace, so a link never leads
 //! out of it.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -130,6 +131,9 @@ struct Embeds {
     /// The text of each heading of the notes `[[Note#` suggests headings
     /// of, in order, by path.
     headings: Reads<String, Arc<Vec<String>>>,
+    /// Every alias the workspace's notes give themselves, with the note's
+    /// path, as of the listing they were read for.
+    aliases: Reads<(), Arc<Vec<(String, String)>>>,
     /// Counts the reads finished so far.
     read: AtomicU64,
 }
@@ -279,20 +283,34 @@ fn embed_title(path: &str) -> String {
     )
 }
 
+/// What a suggestion for `[[` ranks by, the better first.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    /// With nothing typed: the name, folded for sorting.
+    Name(String),
+    /// How well the name matches what's typed, then its length.
+    Score(Reverse<crate::quick_open::MatchScore>, usize),
+}
+
 /// How many files typing `[[` suggests at most.
 pub const LINK_SUGGESTION_LIMIT: usize = 10;
 
-/// A workspace file that typing `[[` in a note offers to link to.
+/// A workspace file, a note's alias or a heading in a note that typing
+/// `[[` in a note offers to link to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkSuggestion {
-    /// The name the file tree shows: Markdown files appear without `.md`.
+    /// The name the file tree shows, where Markdown files appear without
+    /// `.md`; or the alias; or the heading's text.
     pub name: String,
     /// The folder that holds the file, `""` at the top of the workspace,
     /// when another file shows the same name.
     pub folder: Option<String>,
-    /// What picking the file puts between `[[` and `]]`: its name, or for
-    /// a name another file shares, its path. Neither keeps `.md`.
+    /// What picking it puts between `[[` and `]]`: the file's name, or for
+    /// a name another file shares, its path, neither with `.md`. An alias
+    /// adds `|` and the alias, and a heading `#` and the heading.
     pub link: String,
+    /// For an alias, the name the file tree shows for its note.
+    pub alias_of: Option<String>,
 }
 
 /// The name the file tree shows for the file at `path`, in lowercase.
@@ -354,7 +372,7 @@ impl NoteLinks {
     }
 
     /// Changes whenever a read on another thread finishes: an embedded
-    /// note's, or the headings of a note [`Self::suggest`] offers.
+    /// note's, or the headings or aliases [`Self::suggest`] offers.
     pub fn embeds_seq(&self) -> u64 {
         self.files.embeds.read.load(Ordering::SeqCst)
     }
@@ -443,7 +461,12 @@ impl NoteLinks {
     /// What typing `[[typed` suggests, best first, at most
     /// [`LINK_SUGGESTION_LIMIT`]: the workspace files, as quick open ranks
     /// them, names before paths, an exact name before a name that starts
-    /// with what you typed. Nothing typed lists files by name.
+    /// with what you typed, and the aliases notes give themselves in their
+    /// `aliases` property, ranked by the alias as a name. Nothing typed
+    /// lists both by name. Picking an alias puts the note's link, `|` and
+    /// the alias in the link, as `Garden|Backyard`. The aliases come from
+    /// a read on another thread once per listing of the files: until the
+    /// first ends, they're missing, and `read` runs when it ends.
     ///
     /// After `#`, as in `[[Plan#go`, it suggests the headings of the note
     /// before `#` instead, ranked the same way by their text, or in the
@@ -463,24 +486,99 @@ impl NoteLinks {
         if let Some((note, heading)) = typed.split_once('#') {
             return self.suggest_headings(&index, note, heading, text, read);
         }
-        let paths: Vec<String> = if typed.trim().is_empty() {
-            let mut paths: Vec<(String, &String)> = index
-                .paths
-                .iter()
-                .map(|path| (crate::files::sort_key(&embed_title(path)), path))
-                .collect();
-            paths.sort();
-            paths.into_iter().map(|(_, path)| path.clone()).collect()
-        } else {
-            crate::quick_open::rank(index.paths.iter().map(String::as_str), typed)
-                .into_iter()
-                .map(|found| found.relative_path)
-                .collect()
-        };
-        paths
+        let aliases = self.aliases(&index, read);
+        // What each suggestion ranks by, best first, then whether it's an
+        // alias, so a file comes before an alias that ranks the same.
+        let mut ranked: Vec<(Rank, &str, &str, Option<&str>)> = Vec::new();
+        match crate::quick_open::NameScorer::new(typed) {
+            None => {
+                for path in &index.paths {
+                    let name = crate::files::sort_key(&embed_title(path));
+                    ranked.push((Rank::Name(name), "", path, None));
+                }
+                for (alias, path) in aliases.iter() {
+                    let name = crate::files::sort_key(alias);
+                    ranked.push((Rank::Name(name), alias, path, Some(alias)));
+                }
+            }
+            Some(mut scorer) => {
+                let files =
+                    crate::quick_open::rank_scored(index.paths.iter().map(String::as_str), typed);
+                for (score, found) in files {
+                    let path = index
+                        .paths
+                        .get(&found.relative_path)
+                        .map_or("", String::as_str);
+                    ranked.push((
+                        Rank::Score(Reverse(score), found.name.len()),
+                        "",
+                        path,
+                        None,
+                    ));
+                }
+                for (alias, path) in aliases.iter() {
+                    if let Some(score) = scorer.score(alias) {
+                        let rank = Rank::Score(Reverse(score), alias.len());
+                        ranked.push((rank, alias, path, Some(alias)));
+                    }
+                }
+            }
+        }
+        ranked.sort_by(|left, right| {
+            (&left.0, left.3.is_some(), left.2, left.1).cmp(&(
+                &right.0,
+                right.3.is_some(),
+                right.2,
+                right.1,
+            ))
+        });
+        ranked
             .into_iter()
             .take(LINK_SUGGESTION_LIMIT)
-            .map(|path| self.suggestion(&index, &path))
+            .map(|(_, _, path, alias)| {
+                let file = self.suggestion(&index, path);
+                match alias {
+                    None => file,
+                    Some(alias) => LinkSuggestion {
+                        link: format!("{}|{alias}", file.link),
+                        name: alias.to_owned(),
+                        folder: file.folder,
+                        alias_of: Some(file.name),
+                    },
+                }
+            })
+            .collect()
+    }
+
+    /// The aliases the workspace's notes give themselves, with each note's
+    /// path, as [`Self::suggest`] offers them: none that names the note
+    /// itself, or that would break a link as its label. Read on another
+    /// thread once per listing; `read` runs when a read ends.
+    fn aliases(
+        &self,
+        index: &LinkIndex,
+        read: impl FnOnce() + Send + 'static,
+    ) -> Vec<(String, String)> {
+        let engine = Arc::clone(&self.engine);
+        let found = read_in_background(
+            &self.files.embeds,
+            |embeds| &embeds.aliases,
+            (),
+            Version::Listing(index.seq),
+            move || Arc::new(engine.link_aliases().unwrap_or_default()),
+            read,
+        )
+        .unwrap_or_default();
+        found
+            .iter()
+            .filter(|(alias, path)| {
+                index.paths.contains(path)
+                    && !alias.contains("[[")
+                    && !alias.contains("]]")
+                    && !alias.contains(['\n', '\r'])
+                    && alias.to_lowercase() != embed_title(path).to_lowercase()
+            })
+            .cloned()
             .collect()
     }
 
@@ -552,6 +650,7 @@ impl NoteLinks {
                 name: heading.clone(),
                 folder: None,
                 link: format!("{link}#{}", heading_in_link(heading)),
+                alias_of: None,
             })
             .collect()
     }
@@ -593,6 +692,7 @@ impl NoteLinks {
             folder: shared.then(|| folder_of(path).to_owned()),
             name,
             link,
+            alias_of: None,
         }
     }
 

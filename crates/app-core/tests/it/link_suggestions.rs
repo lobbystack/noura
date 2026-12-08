@@ -25,7 +25,11 @@ fn suggest(app: &mut App, source: &str, typed: &str) -> Vec<(String, Option<Stri
         .expect("the note is open")
         .suggest(typed, "", || {})
         .into_iter()
-        .map(|LinkSuggestion { name, folder, link }| (name, folder, link))
+        .map(
+            |LinkSuggestion {
+                 name, folder, link, ..
+             }| (name, folder, link),
+        )
         .collect()
 }
 
@@ -332,4 +336,188 @@ fn another_note_s_headings_are_read_again_once_it_changes() {
         headings(&links, "Garden#", ""),
         pairs(&[("Beds", "Garden#Beds"), ("Paths", "Garden#Paths")])
     );
+}
+
+/// Wait for the read of the workspace's aliases that the first suggestion
+/// starts, so later suggestions hold them.
+fn read_aliases(links: &app_core::NoteLinks) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    links.suggest("", "", move || sender.send(()).unwrap());
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the aliases are read");
+}
+
+/// What `[[typed` suggests, as (name, alias of, folder, text inserted).
+fn with_aliases(
+    links: &app_core::NoteLinks,
+    typed: &str,
+) -> Vec<(String, Option<String>, Option<String>, String)> {
+    links
+        .suggest(typed, "", || {})
+        .into_iter()
+        .map(|found| (found.name, found.alias_of, found.folder, found.link))
+        .collect()
+}
+
+fn alias(
+    name: &str,
+    of: Option<&str>,
+    folder: Option<&str>,
+    link: &str,
+) -> (String, Option<String>, Option<String>, String) {
+    (
+        name.to_owned(),
+        of.map(str::to_owned),
+        folder.map(str::to_owned),
+        link.to_owned(),
+    )
+}
+
+const ALIASED: &str = "---\naliases:\n  - Backyard\n  - Yard work\n  - garden\n---\n# Garden\n";
+
+#[test]
+fn a_note_s_aliases_are_suggested_beside_its_name() {
+    let managed = support::note("01jbcdefghjkmnpqrstvwxyz0a", "# Roadmap\n");
+    let managed = String::from_utf8(managed)
+        .unwrap()
+        .replace("color: green\n", "aliases: [Next steps]\n");
+    let fixture = Fixture::new(&[
+        ("Inbox.md", b"# Inbox\n"),
+        ("Garden.md", ALIASED.as_bytes()),
+        ("Roadmap.md", managed.as_bytes()),
+    ]);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    let links = app.note_links(tab).unwrap();
+    let before = fixture.snapshot();
+    read_aliases(&links);
+
+    // An alias that repeats the note's own name isn't offered.
+    assert_eq!(
+        with_aliases(&links, "yard"),
+        [
+            alias("Yard work", Some("Garden"), None, "Garden|Yard work"),
+            alias("Backyard", Some("Garden"), None, "Garden|Backyard"),
+        ]
+    );
+    assert_eq!(
+        with_aliases(&links, "next"),
+        [alias(
+            "Next steps",
+            Some("Roadmap"),
+            None,
+            "Roadmap|Next steps"
+        )]
+    );
+    // Nothing typed lists files and aliases by name.
+    assert_eq!(
+        with_aliases(&links, "")
+            .into_iter()
+            .map(|(name, ..)| name)
+            .collect::<Vec<_>>(),
+        [
+            "Backyard",
+            "Garden",
+            "Inbox",
+            "Next steps",
+            "Roadmap",
+            "Yard work"
+        ]
+    );
+    // Each alias's link leads to its note.
+    for (_, _, _, link) in with_aliases(&links, "") {
+        assert!(links.resolve(&link).is_some(), "{link:?}");
+    }
+    assert_eq!(fixture.snapshot(), before, "suggesting writes nothing");
+}
+
+#[test]
+fn an_alias_of_a_shared_title_links_by_path() {
+    let fixture = Fixture::new(&[
+        ("Inbox.md", b"# Inbox\n"),
+        ("Garden.md", b"# Garden at the top\n"),
+        ("Home/Garden.md", ALIASED.as_bytes()),
+    ]);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    let links = app.note_links(tab).unwrap();
+    read_aliases(&links);
+
+    let found = with_aliases(&links, "backyard");
+    assert_eq!(
+        found,
+        [alias(
+            "Backyard",
+            Some("Garden"),
+            Some("Home"),
+            "Home/Garden|Backyard"
+        )]
+    );
+    assert_eq!(
+        links.resolve(&found[0].3).as_deref(),
+        Some("Home/Garden.md")
+    );
+}
+
+#[test]
+fn a_file_comes_before_an_alias_that_matches_as_well() {
+    let fixture = Fixture::new(&[
+        ("Inbox.md", b"# Inbox\n"),
+        ("Garden.md", ALIASED.as_bytes()),
+        ("Backyard.md", b"# Backyard\n"),
+        ("Back porch.md", b"# Porch\n"),
+    ]);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    let links = app.note_links(tab).unwrap();
+    read_aliases(&links);
+
+    assert_eq!(
+        with_aliases(&links, "backyard"),
+        [
+            alias("Backyard", None, None, "Backyard"),
+            alias("Backyard", Some("Garden"), None, "Garden|Backyard"),
+        ]
+    );
+    let names: Vec<String> = with_aliases(&links, "back")
+        .into_iter()
+        .map(|(name, of, ..)| format!("{name} {of:?}"))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Backyard None",
+            "Backyard Some(\"Garden\")",
+            "Back porch None",
+        ]
+    );
+}
+
+#[test]
+fn aliases_are_read_again_with_the_next_listing() {
+    let fixture = Fixture::new(&[
+        ("Inbox.md", b"# Inbox\n"),
+        ("Garden.md", ALIASED.as_bytes()),
+    ]);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    let links = app.note_links(tab).unwrap();
+    read_aliases(&links);
+    assert_eq!(with_aliases(&links, "lawn"), []);
+
+    support::write(
+        &fixture.root,
+        "Garden.md",
+        ALIASED.replace("Backyard", "Lawn").as_bytes(),
+    );
+    app.rescan();
+    support::settle(&mut app);
+    read_aliases(&links);
+
+    assert_eq!(
+        with_aliases(&links, "lawn"),
+        [alias("Lawn", Some("Garden"), None, "Garden|Lawn")]
+    );
+    assert_eq!(with_aliases(&links, "backyard"), []);
 }

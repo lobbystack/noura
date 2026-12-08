@@ -1,7 +1,7 @@
 //! The editor's link lookups, answered from the note's links in
 //! `app-core`: web addresses lead out of Noura, in wikilinks too, every
 //! other target resolves in the workspace or leads nowhere, and `[[`
-//! suggests the workspace's files and their headings.
+//! suggests the workspace's files, their aliases and their headings.
 
 use app_core::{NoteEmbedState, NoteLinks, is_external_link};
 use editor_egui::resolvers::{EmbeddedNote, LinkResolver, LinkState, LinkSuggestion, ResolvedLink};
@@ -75,6 +75,7 @@ impl LinkResolver for WorkspaceLinks {
                 name: found.name,
                 folder: found.folder,
                 link: found.link,
+                alias_of: found.alias_of,
             })
             .collect()
     }

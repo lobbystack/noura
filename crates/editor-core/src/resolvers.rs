@@ -57,7 +57,8 @@ pub trait LinkResolver: Send {
     }
 }
 
-/// A file, or a heading in one, that typing `[[` offers to link to.
+/// A file, a note's alias or a heading in a note that typing `[[`
+/// offers to link to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkSuggestion {
     /// What the list shows for the file or heading.
@@ -67,6 +68,9 @@ pub struct LinkSuggestion {
     pub folder: Option<String>,
     /// What picking the file puts between `[[` and `]]`.
     pub link: String,
+    /// For an alias, the note's name, which the list shows beside the
+    /// alias.
+    pub alias_of: Option<String>,
 }
 
 /// What an embedded note shows: its title and the start of its text.

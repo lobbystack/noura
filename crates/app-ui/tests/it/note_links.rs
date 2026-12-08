@@ -663,6 +663,38 @@ fn typing_a_hash_lists_the_note_s_headings_and_picking_one_inserts_it() {
 }
 
 #[test]
+fn an_alias_shows_beside_its_note_and_picking_it_links_the_note() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(folder.join("Plan.md"), "See\n").unwrap();
+    std::fs::write(
+        folder.join("Garden.md"),
+        "---\naliases: [Backyard]\n---\n# Garden\n",
+    )
+    .unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+    press(&mut harness, Modifiers::NONE, Key::End);
+
+    harness.event(Event::Text(" [[back".into()));
+    harness.run_steps(3);
+    wait_until(&mut harness, |harness| !listed(harness).is_empty());
+    assert_eq!(
+        listed(&harness),
+        [("Backyard, alias of Garden".to_owned(), true)]
+    );
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+
+    assert_eq!(note_text(&harness), "See [[Garden|Backyard]]\n");
+}
+
+#[test]
 fn a_pick_before_display_text_leaves_the_list_closed() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
