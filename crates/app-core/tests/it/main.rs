@@ -79,6 +79,7 @@ mod pdf_links;
 mod pdf_outline;
 mod pdf_place;
 mod pdf_text_selection;
+mod pdf_timing;
 mod pdf_viewer;
 mod plugin_capabilities;
 mod plugin_frame;
