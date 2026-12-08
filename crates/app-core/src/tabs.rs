@@ -132,6 +132,7 @@ impl Tab {
                 object_id: object_id.clone(),
                 page: None,
                 preview: self.preview,
+                pdf: None,
             },
             TabContent::Page { page_id, .. } => StoredTab::page(page_id, self.preview),
         }

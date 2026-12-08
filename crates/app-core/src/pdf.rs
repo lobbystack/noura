@@ -288,6 +288,16 @@ pub struct PdfJump {
     pub left: Option<f32>,
 }
 
+/// Where a PDF tab is, as its view state keeps it across launches: the
+/// page at the top of the view, from 1, how far down that page the view's
+/// top is, in the page's own points, and the zoom.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PdfPlace {
+    pub(crate) page: usize,
+    pub(crate) down: f32,
+    pub(crate) zoom: PdfZoom,
+}
+
 /// A place in a tab's pages for a jump to bring into view.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Anchor {
@@ -958,6 +968,23 @@ impl PdfView {
         Some((page, [across as f32, down as f32]))
     }
 
+    /// Where the tab is, once its PDF is open, shows and made its last
+    /// jump. The place on the page is rounded to a tenth of a point.
+    pub(crate) fn place(&self) -> Option<PdfPlace> {
+        if self.state != PdfState::Ready || self.jump.is_some() {
+            return None;
+        }
+        let area = self.area?;
+        let page = self.top_page.clamp(1, self.pages.len().max(1));
+        let down = (f64::from(area.top) - self.page_top(page)) / f64::from(self.scale());
+        let down = ((down.max(0.0) * 10.0).round() / 10.0) as f32;
+        Some(PdfPlace {
+            page,
+            down: if down.is_finite() { down } else { 0.0 },
+            zoom: self.zoom,
+        })
+    }
+
     /// The pixels per point the thumbnail of the page `page` draws at on
     /// a screen with `pixels_per_point`: [`THUMBNAIL_WIDTH`] wide, or
     /// [`THUMBNAIL_MAX_HEIGHT`] tall for a tall page, within [`MAX_SIDE`].
@@ -1256,6 +1283,11 @@ pub(crate) struct PdfSession {
     jumps: u64,
     /// The page a link asked for before the page count was known.
     pending_page: Option<Option<u32>>,
+    /// The place the tab had when Noura last quit, for once the PDF
+    /// opens.
+    pending_place: Option<PdfPlace>,
+    /// The place [`Self::take_place_change`] last reported.
+    reported_place: Option<PdfPlace>,
     /// The pages whose text the thread is reading.
     asked_texts: HashSet<usize>,
     /// The selection you're making by dragging, since you pressed.
@@ -1302,6 +1334,8 @@ impl PdfSession {
             search_generation: 0,
             jumps: 0,
             pending_page: None,
+            pending_place: None,
+            reported_place: None,
             asked_texts: HashSet::new(),
             gesture: None,
             last_press: None,
@@ -1406,11 +1440,13 @@ impl PdfSession {
                 self.forget_drawings();
                 self.forget_text();
                 self.view.landed = None;
-                match self.pending_page.take() {
-                    Some(asked) => {
+                // A link's page wins over where the tab was.
+                match (self.pending_page.take(), self.pending_place.take()) {
+                    (Some(asked), _) => {
                         self.go_to(page_to_open(asked, count));
                     }
-                    None => {
+                    (None, Some(place)) => self.go_to_place(place),
+                    (None, None) => {
                         self.view.page = self.view.page.clamp(1, count.max(1));
                         self.view.top_page = self.view.top_page.clamp(1, count.max(1));
                     }
@@ -1509,6 +1545,67 @@ impl PdfSession {
         self.view.top_page = page;
         self.jump_to(Anchor::top_of(page));
         true
+    }
+
+    /// Go back to `place`, where the tab was when Noura last quit, once the
+    /// PDF opens: its zoom, and its page, or the last page of a PDF that
+    /// has fewer now.
+    pub(crate) fn restore_place(&mut self, place: PdfPlace) {
+        if self.view.state == PdfState::Ready {
+            self.go_to_place(place);
+        } else {
+            self.pending_place = Some(place);
+        }
+    }
+
+    fn go_to_place(&mut self, place: PdfPlace) {
+        let zoom = match place.zoom {
+            PdfZoom::Scale(scale) if scale.is_finite() => {
+                PdfZoom::Scale(scale.clamp(SMALLEST, LARGEST))
+            }
+            _ => PdfZoom::FitWidth,
+        };
+        self.view.zoom = zoom;
+        let page = place.page.clamp(1, self.view.page_count().max(1));
+        self.view.page = page;
+        self.view.top_page = page;
+        let height = self.view.page_size(page).map_or(0.0, |size| size[1]);
+        let down = if place.down.is_finite() {
+            place.down.clamp(0.0, height)
+        } else {
+            0.0
+        };
+        self.jump_to(if down > 0.0 {
+            Anchor {
+                page,
+                down,
+                at: 0.0,
+                across: None,
+                keep_top: false,
+            }
+        } else {
+            Anchor::top_of(page)
+        });
+    }
+
+    /// Whether the tab's place moved since this last said: `None` when it
+    /// didn't, `Some(true)` when the page at the top or the zoom changed,
+    /// and `Some(false)` when only the place on the page did.
+    pub(crate) fn take_place_change(&mut self) -> Option<bool> {
+        let place = self.view.place()?;
+        if self.reported_place == Some(place) {
+            return None;
+        }
+        let large = self
+            .reported_place
+            .is_none_or(|old| old.page != place.page || old.zoom != place.zoom);
+        self.reported_place = Some(place);
+        Some(large)
+    }
+
+    /// Where the tab is, for its view state.
+    pub(crate) fn place(&self) -> Option<PdfPlace> {
+        self.reported_place.or(self.pending_place)
     }
 
     /// Scroll to the page a link named, once the page count is known.

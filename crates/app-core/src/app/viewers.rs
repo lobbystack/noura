@@ -129,9 +129,19 @@ impl App {
     /// each frame, once it scrolled. The page that shows follows the
     /// scroll, the tiles that show and those near them draw on the PDF's
     /// thread, and the tiles far from them go.
+    /// When the page at the top or the zoom changed, the window's view
+    /// state saves where the tab is, so it opens there at the next
+    /// launch; a scroll within a page saves with the next change, or when
+    /// Noura quits.
     pub fn show_pdf_area(&mut self, tab: TabId, area: crate::PdfArea) {
-        if let Some(session) = self.viewers.pdfs.get_mut(&tab) {
-            session.show_area(area);
+        let Some(session) = self.viewers.pdfs.get_mut(&tab) else {
+            return;
+        };
+        session.show_area(area);
+        match session.take_place_change() {
+            Some(true) => self.save_view(),
+            Some(false) => self.keep_view(false),
+            None => {}
         }
     }
 

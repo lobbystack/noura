@@ -77,6 +77,7 @@ mod own_changes;
 mod palette;
 mod pdf_links;
 mod pdf_outline;
+mod pdf_place;
 mod pdf_text_selection;
 mod pdf_viewer;
 mod plugin_capabilities;
