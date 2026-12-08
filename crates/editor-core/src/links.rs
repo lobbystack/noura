@@ -139,8 +139,9 @@ impl<'ast> MdDoc {
     /// or `]]`. Anywhere else, or when a backtick or `*` comes before the
     /// `]]`, it replaces only what's typed and adds `]]`, so a later
     /// `#tag`, table pipe, bracket or markup on the line stays where it
-    /// is. In a table cell, a `|` in `link`, as an alias's
-    /// `Garden|Backyard` holds, goes in as `\|`, so the cell stays whole.
+    /// is. A `link` with a label, as an alias's `Garden|Backyard` holds,
+    /// replaces the link's own label too and keeps its `#heading`. In a
+    /// table cell, its `|` goes in as `\|`, so the cell stays whole.
     pub(crate) fn complete_link_event(
         &self,
         root: &'ast AstNode<'ast>,
@@ -151,18 +152,24 @@ impl<'ast> MdDoc {
             typed,
             range: (start, caret),
         } = self.link_query_in(root)?;
-        let escaped;
-        let link = if link.contains('|') && self.in_table_cell(root, start) {
-            escaped = link.replace('|', r"\|");
-            escaped.as_str()
+        let separator = if link.contains('|') && self.in_table_cell(root, start) {
+            r"\|"
         } else {
-            link
+            "|"
         };
+        let labeled = link.split_once('|');
+        let link = link.replace('|', separator);
         let in_heading = typed.contains('#');
         let (replaced_end, text) = match self.closed_link_target_end(root, start, caret, in_heading)
         {
             Some((end, true)) => (end + 2, format!("{link}]]")),
-            Some((end, false)) => (end, link.to_owned()),
+            Some((end, false)) => match labeled.zip(self.link_close(root, start, caret)) {
+                Some(((target, label), close)) => {
+                    let heading = self.link_heading(end, close);
+                    (close, format!("{target}{heading}{separator}{label}"))
+                }
+                None => (end, link),
+            },
             None => (caret, format!("{link}]]")),
         };
         Some(Event::Replace {
@@ -173,6 +180,25 @@ impl<'ast> MdDoc {
             text,
             advance_cursor: true,
         })
+    }
+
+    /// The `#heading` or `#^block` that starts at `end`, right after a
+    /// link's target, up to its label or the `]]` at `close`. Empty when
+    /// the label comes first.
+    fn link_heading(&self, end: Grapheme, close: Grapheme) -> String {
+        let rest = &self.buffer[(end, close)];
+        if !rest.starts_with('#') {
+            return String::new();
+        }
+        let heading = rest.split('|').next().unwrap_or(rest);
+        // A table cell's `\|` starts the label.
+        let backslashes = heading.chars().rev().take_while(|&c| c == '\\').count();
+        let heading = if backslashes % 2 == 1 && heading.len() < rest.len() {
+            &heading[..heading.len() - 1]
+        } else {
+            heading
+        };
+        heading.to_owned()
     }
 
     /// Whether `at` sits in a table cell of `root`.

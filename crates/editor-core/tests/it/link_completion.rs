@@ -370,6 +370,38 @@ fn picking_an_alias_in_a_table_escapes_its_pipe() {
 }
 
 #[test]
+fn picking_an_alias_replaces_the_link_s_label_and_keeps_its_heading() {
+    const HEAD: &str = "| a | b |\n| - | - |\n";
+    // (text, caret, text after, caret after)
+    for (text, caret, expected, after) in [
+        ("[[ga|old]] x\n", 4, "[[Garden|Backyard]] x\n", 17),
+        ("[[ga#Beds|old]]\n", 4, "[[Garden#Beds|Backyard]]\n", 22),
+        ("[[ga#Beds]]\n", 4, "[[Garden#Beds|Backyard]]\n", 22),
+        ("![[ga|300]]\n", 5, "![[Garden|Backyard]]\n", 18),
+        // In a table cell, with the cell's `\|`.
+        (
+            &format!("{HEAD}| [[ga\\|old]] | y |\n"),
+            HEAD.len() + 6,
+            &format!("{HEAD}| [[Garden\\|Backyard]] | y |\n"),
+            HEAD.len() + 20,
+        ),
+        (
+            &format!("{HEAD}| [[ga#Beds\\|old]] | y |\n"),
+            HEAD.len() + 6,
+            &format!("{HEAD}| [[Garden#Beds\\|Backyard]] | y |\n"),
+            HEAD.len() + 25,
+        ),
+    ] {
+        let mut doc = MdDoc::new(text);
+        caret_at(&mut doc, caret);
+        assert!(query(&mut doc).is_some(), "{text:?}");
+        pick(&mut doc, "Garden|Backyard");
+        assert_eq!(doc.text(), expected, "{text:?}");
+        assert_eq!(doc.selection(), (g(after), g(after)), "{text:?}");
+    }
+}
+
+#[test]
 fn picking_a_file_keeps_markup_after_the_target() {
     // (text, caret, text after): a backtick or `*` may open code or
     // emphasis that the `]]` belongs to, so the pick replaces only what's
