@@ -11,8 +11,8 @@ use std::{
 
 use app_core::{
     App, EmbedProblem, MAX_EMBED_TILE_BYTES, MAX_THUMBNAILS, MAX_TILE_BYTES, NoteLinks, OpenAs,
-    PAGE_GAP, PdfArea, PdfEmbedArea, PdfEmbedState, PdfEmbedViewer, PdfState, PdfTile, PdfView,
-    PdfZoom, TILE_HEIGHT, TILE_WIDTH, TabId,
+    PAGE_GAP, PdfArea, PdfEmbedArea, PdfEmbedState, PdfEmbedViewer, PdfPageStep, PdfState, PdfTile,
+    PdfView, PdfZoom, TILE_HEIGHT, TILE_WIDTH, TabId,
 };
 use support::{Fixture, open_from_tree, wait_until};
 
@@ -427,6 +427,54 @@ fn the_page_that_shows_follows_the_scroll_and_a_jump_keeps_its_page_until_you_sc
     );
     assert_eq!(page(&app, tab), 1);
     assert!(view(&app, tab).jump().is_some());
+}
+
+#[test]
+fn the_page_at_the_top_of_the_view_follows_the_scroll_and_previous_and_next_step_from_it() {
+    let fixture = Fixture::new(&[("text.pdf", &pdf("text.pdf"))]);
+    let mut app = fixture.app();
+    let tab = open_ready(&mut app, "text.pdf");
+    // At full size, page n spans 12 + 804 (n - 1) to 792 points below.
+    app.size_pdf(tab, 612.0, 1.0, 1.0);
+    let top = |app: &App| view(app, tab).page_at_top();
+
+    // The page whose top, or the gap above it, lies at the view's top
+    // shows there, while the page at the middle of the view may differ.
+    for (at, expected) in [(0.0, 1), (790.0, 1), (810.0, 2), (1600.0, 2), (1615.0, 3)] {
+        show(&mut app, tab, at, 400.0);
+        assert_eq!(top(&app), expected, "at {at}");
+    }
+    show(&mut app, tab, 700.0, 400.0);
+    assert_eq!((top(&app), page(&app, tab)), (1, 2));
+
+    // Next and Previous go one page on and back from the page at the top.
+    app.pdf_step(tab, PdfPageStep::Next);
+    assert_eq!(top(&app), 2);
+    assert_eq!(show(&mut app, tab, 0.0, 400.0), 804.0);
+    assert_eq!(top(&app), 2, "the gap above page 2 counts as page 2");
+    app.pdf_step(tab, PdfPageStep::Previous);
+    show(&mut app, tab, 0.0, 400.0);
+    assert_eq!(top(&app), 1);
+    app.pdf_step(tab, PdfPageStep::Previous);
+    show(&mut app, tab, 0.0, 400.0);
+    assert_eq!(top(&app), 1, "nothing comes before page 1");
+
+    // The last page stays at the top until you scroll, though the end of
+    // the pages keeps it from reaching the view's top.
+    app.pdf_step(tab, PdfPageStep::Last);
+    assert_eq!(show(&mut app, tab, 0.0, 2000.0), 424.0);
+    assert_eq!(top(&app), 3);
+    app.pdf_step(tab, PdfPageStep::Next);
+    show(&mut app, tab, 0.0, 2000.0);
+    assert_eq!(top(&app), 3, "nothing comes after the last page");
+    show(&mut app, tab, 400.0, 2000.0);
+    assert_eq!(top(&app), 1);
+    app.pdf_step(tab, PdfPageStep::Next);
+    show(&mut app, tab, 0.0, 400.0);
+    assert_eq!(top(&app), 2);
+    app.pdf_step(tab, PdfPageStep::First);
+    show(&mut app, tab, 0.0, 400.0);
+    assert_eq!(top(&app), 1);
 }
 
 #[test]

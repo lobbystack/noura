@@ -1,4 +1,5 @@
-//! The PDF tab: a toolbar that zooms and searches the PDF, the thumbnails
+//! The PDF tab: a toolbar that goes through the pages, zooms them and
+//! searches the PDF, the thumbnails
 //! panel, the pages one under the other in a scroll area with the search's
 //! matches marked on them, and the password
 //! form of a locked PDF. `app-core` reads, lays out, draws and searches the
@@ -59,6 +60,11 @@ struct PdfTab {
     /// Mod-F asked for the search field, which takes the keyboard and
     /// selects what it holds when it next draws.
     find: bool,
+    /// What the page field holds: the page at the top of the view, or
+    /// what you type while it has the keyboard.
+    page_field: String,
+    /// ⌥⌘G asked for the page field, as Mod-F does for the search field.
+    go_to_page: bool,
     /// What the password field holds, until you unlock. It's wiped when
     /// the tab closes.
     password: String,
@@ -103,6 +109,7 @@ impl PdfViews {
 enum Action {
     ToggleThumbnails,
     GoTo(usize),
+    Step(PdfPageStep),
     ZoomIn,
     ZoomOut,
     FitWidth,
@@ -169,7 +176,11 @@ pub(crate) fn show(
             if find_key(ui, search_id(window, tab)) {
                 view.find = true;
             }
-            toolbar(ui, pdf, view, search_id(window, tab), &mut actions);
+            if go_to_page_key(ui, page_field_id(window, tab)) {
+                view.go_to_page = true;
+            }
+            let fields = [page_field_id(window, tab), search_id(window, tab)];
+            toolbar(ui, pdf, view, fields, &mut actions);
             ui.add_space(8.0);
             if pdf.thumbnails_shown() {
                 thumbnails(ui, pdf, view, tab, &mut actions);
@@ -200,6 +211,7 @@ fn apply(ui: &Ui, app: &mut App, view: &mut PdfTab, window: Id, tab: TabId, acti
     match action {
         Action::ToggleThumbnails => app.pdf_toggle_thumbnails(tab),
         Action::GoTo(page) => app.pdf_go_to(tab, page),
+        Action::Step(step) => app.pdf_step(tab, step),
         Action::ZoomIn => app.pdf_zoom_in(tab),
         Action::ZoomOut => app.pdf_zoom_out(tab),
         Action::FitWidth => app.pdf_fit_width(tab),
@@ -238,6 +250,19 @@ fn password_id(window: Id, tab: TabId) -> Id {
 
 fn search_id(window: Id, tab: TabId) -> Id {
     window.with(("pdf-search", tab))
+}
+
+fn page_field_id(window: Id, tab: TabId) -> Id {
+    window.with(("pdf-page-field", tab))
+}
+
+/// Whether ⌥⌘G, or Ctrl-Alt-G, was pressed for the page field `field`,
+/// which takes it unless another text field has the keyboard.
+fn go_to_page_key(ui: &Ui, field: Id) -> bool {
+    let ctx = ui.ctx();
+    let elsewhere = ctx.text_edit_focused() && !ctx.memory(|memory| memory.has_focus(field));
+    !elsewhere
+        && ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND | Modifiers::ALT, Key::G))
 }
 
 /// Whether Mod-F was pressed for the search field `field`, which takes
@@ -336,8 +361,15 @@ fn chevron_button(ui: &mut Ui, up: bool, label: &str, enabled: bool) -> egui::Re
     response
 }
 
-/// Zoom and search the PDF.
-fn toolbar(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mut Vec<Action>) {
+/// Go through the pages, zoom them and search the PDF. `fields` are the
+/// page field's id and the search field's.
+fn toolbar(
+    ui: &mut Ui,
+    pdf: &PdfView,
+    view: &mut PdfTab,
+    [page_field, field]: [Id; 2],
+    actions: &mut Vec<Action>,
+) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Toolbar)
         .accessibility_label("PDF navigation");
@@ -350,6 +382,7 @@ fn toolbar(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &m
             {
                 actions.push(Action::ToggleThumbnails);
             }
+            ui.horizontal(|ui| page_controls(ui, pdf, view, page_field, actions));
             ui.horizontal(|ui| {
                 if icon_button(ui, "\u{2212}", "Zoom out", true).clicked() {
                     actions.push(Action::ZoomOut);
@@ -365,6 +398,56 @@ fn toolbar(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &m
             ui.horizontal(|ui| search(ui, pdf, view, field, actions));
         });
     });
+}
+
+/// Previous page, the page field `field` and how many pages there are,
+/// and Next page. The field shows the page at the top of the view, and
+/// Enter goes to the page you typed. ⌥⌘G gives it the keyboard and
+/// selects its number.
+fn page_controls(
+    ui: &mut Ui,
+    pdf: &PdfView,
+    view: &mut PdfTab,
+    field: Id,
+    actions: &mut Vec<Action>,
+) {
+    let page = pdf.page_at_top();
+    let count = pdf.page_count();
+    if chevron_button(ui, true, "Previous page", page > 1).clicked() {
+        actions.push(Action::Step(PdfPageStep::Previous));
+    }
+    if !ui.memory(|memory| memory.has_focus(field)) {
+        view.page_field = page.to_string();
+    }
+    let response = ui
+        .add(
+            TextEdit::singleline(&mut view.page_field)
+                .id(field)
+                .char_limit(9)
+                .align(egui::Align2::CENTER_CENTER)
+                .desired_width(36.0),
+        )
+        .accessible_name("Page number");
+    if std::mem::take(&mut view.go_to_page) {
+        response.request_focus();
+        let mut state = TextEditState::load(ui.ctx(), field).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::select_all_str(&view.page_field)));
+        state.store(ui.ctx(), field);
+    }
+    if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
+        // A number past the end goes to the last page; anything else stays.
+        if let Ok(asked) = view.page_field.trim().parse::<usize>()
+            && asked > 0
+        {
+            actions.push(Action::GoTo(asked));
+        }
+    }
+    muted(ui, &format!("of {count}"));
+    if chevron_button(ui, false, "Next page", page < count).clicked() {
+        actions.push(Action::Step(PdfPageStep::Next));
+    }
 }
 
 /// The search field `field`, the buttons that move between matches and
@@ -619,6 +702,23 @@ fn key_scroll(ui: &Ui, pages: Id, shown: f32) -> Option<KeyScroll> {
     })
 }
 
+/// ⌥↓ goes to the next page and ⌥↑ to the previous one, as in Preview,
+/// while the pages `pages` or nothing has the keyboard. Takes the keys it
+/// uses.
+fn page_keys(ui: &Ui, pages: Id, actions: &mut Vec<Action>) {
+    if ui.memory(|memory| memory.focused().is_some_and(|focused| focused != pages)) {
+        return;
+    }
+    ui.input_mut(|input| {
+        if input.consume_key(Modifiers::ALT, Key::ArrowDown) {
+            actions.push(Action::Step(PdfPageStep::Next));
+        }
+        if input.consume_key(Modifiers::ALT, Key::ArrowUp) {
+            actions.push(Action::Step(PdfPageStep::Previous));
+        }
+    });
+}
+
 /// What the keys pressed this frame do to the selected text, while the
 /// pages `pages` or nothing has the keyboard: Mod-A selects every page's
 /// text, and with text selected, Mod-C or the Edit menu's Copy copies it
@@ -692,6 +792,8 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
             },
         );
     });
+    // Before the arrows scroll, which would take ⌥↓ and ⌥↑ too.
+    page_keys(ui, pages_id, actions);
     selection_keys(ui, pages_id, pdf.has_selection(), actions);
     let jump = pdf.jump().filter(|jump| jump.seq != view.jumped);
     let mut offset = view.offset;

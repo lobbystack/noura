@@ -231,7 +231,7 @@ impl App {
     }
 
     /// Go to the first or last page of the PDF in `tab`, or one page back
-    /// or on from the page that shows.
+    /// or on from the page at the top of the view.
     pub fn pdf_step(&mut self, tab: TabId, step: crate::PdfPageStep) {
         self.change_pdf(tab, |session| session.step(step));
     }

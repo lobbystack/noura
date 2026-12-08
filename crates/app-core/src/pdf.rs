@@ -411,6 +411,8 @@ pub struct PdfView {
     /// The widest page's width, in points.
     widest: f32,
     page: usize,
+    /// The page at the top of the view, from 1.
+    top_page: usize,
     zoom: PdfZoom,
     /// How wide the tab draws its pages at most, in points, as its client
     /// said.
@@ -501,6 +503,7 @@ impl PdfView {
             heights: vec![0.0],
             widest: 0.0,
             page: 1,
+            top_page: 1,
             zoom: PdfZoom::FitWidth,
             width: None,
             pixels_per_point: 1.0,
@@ -551,6 +554,15 @@ impl PdfView {
     /// the one you last went to until you scroll.
     pub fn page(&self) -> usize {
         self.page
+    }
+
+    /// The page at the top of the view, from 1, as the toolbar shows it: the
+    /// one whose top, or the gap above it, the view's top lies on or past.
+    /// After you go to a page or a link's destination, that page until you
+    /// scroll, as when the end of the pages keeps the last from reaching
+    /// the view's top.
+    pub fn page_at_top(&self) -> usize {
+        self.top_page
     }
 
     /// The size of the page `page` in points, across then down, as it
@@ -1338,7 +1350,10 @@ impl PdfSession {
                     Some(asked) => {
                         self.go_to(page_to_open(asked, count));
                     }
-                    None => self.view.page = self.view.page.clamp(1, count.max(1)),
+                    None => {
+                        self.view.page = self.view.page.clamp(1, count.max(1));
+                        self.view.top_page = self.view.top_page.clamp(1, count.max(1));
+                    }
                 }
                 let query = std::mem::take(&mut self.view.search.query);
                 self.search(&query);
@@ -1423,6 +1438,7 @@ impl PdfSession {
         }
         let page = page.clamp(1, self.view.page_count().max(1));
         self.view.page = page;
+        self.view.top_page = page;
         self.jump_to(Anchor::top_of(page));
         true
     }
@@ -1598,6 +1614,14 @@ impl PdfSession {
                 return;
             }
             self.view.page = anchor.page.clamp(1, self.view.page_count());
+            // A jump that puts a page or a place at the view's top keeps
+            // its page there; one that keeps a place further down in view,
+            // as a zoom does, doesn't.
+            self.view.top_page = if anchor.at <= PAGE_GAP {
+                self.view.page
+            } else {
+                self.view.page_at(area.top + PAGE_GAP)
+            };
             self.view.jump = None;
             self.view.landed = Some(area.top);
         } else if !self
@@ -1607,6 +1631,7 @@ impl PdfSession {
         {
             self.view.landed = None;
             self.view.page = self.view.page_at(area.top + area.height / 2.0);
+            self.view.top_page = self.view.page_at(area.top + PAGE_GAP);
         }
         self.update_tiles(&area);
         // The text of the pages that show, for selecting it, and their
@@ -1892,9 +1917,9 @@ impl PdfSession {
     }
 
     /// Go to the first or last page, or one page back or on from the page
-    /// that shows.
+    /// at the top of the view.
     pub(crate) fn step(&mut self, step: PdfPageStep) -> bool {
-        let page = self.view.page;
+        let page = self.view.top_page;
         let to = match step {
             PdfPageStep::First => 1,
             PdfPageStep::Previous => page.saturating_sub(1).max(1),
