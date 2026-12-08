@@ -69,8 +69,8 @@ interface types {
   // holds it: frontmatter included, without a byte-order mark, and with LF
   // for each CRLF.
   record text-range {
-    start: u64,
-    end: u64,
+    start: u32,
+    end: u32,
   }
 }
 

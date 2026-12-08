@@ -901,8 +901,8 @@ fn link_mention(call: &str) -> String {
         return "error the call needs five parts".to_owned();
     };
     let range = TextRange {
-        start: start.parse().unwrap_or(u64::MAX),
-        end: end.parse().unwrap_or(u64::MAX),
+        start: start.parse().unwrap_or(u32::MAX),
+        end: end.parse().unwrap_or(u32::MAX),
     };
     match links::link_mention(source, range, revision, target) {
         Ok(revision) => format!("linked {revision}"),

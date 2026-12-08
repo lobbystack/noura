@@ -22,11 +22,13 @@ import { type Exports, type Loaded, load } from './component.js';
 import {
 	type MockObject,
 	MockWorkspace,
+	type TextRange,
 	instant,
 	ulid,
+	validPath,
 } from './workspace.js';
 
-export type { MockObject, ReadObject } from './workspace.js';
+export type { MockObject, ReadObject, TextRange } from './workspace.js';
 
 /** A node of a view as a tree: each node holds its children. */
 export interface ViewNode {
@@ -80,6 +82,13 @@ export interface Provider {
 export type Opening =
 	| { kind: 'object'; id: string; placement: 'preview' | 'new-tab' }
 	| { kind: 'page'; page: string }
+	| {
+			kind: 'file';
+			path: string;
+			range?: TextRange;
+			placement: 'preview' | 'new-tab';
+	  }
+	| { kind: 'side-panel-page'; page: string }
 	| { kind: 'settings'; section: 'plugins' | 'ai' | 'sync' | 'speech' }
 	| { kind: 'trash'; id: string };
 
@@ -96,6 +105,8 @@ export interface MockHostOptions {
 	commands?: Record<string, (input: string) => string>;
 	/** The AI providers that `ai` lists. Defaults to none. */
 	providers?: Provider[];
+	/** The workspace path of the file you're looking at, which `workspace.active-file` reads. Defaults to none. */
+	activeFile?: string;
 }
 
 /** A call the manifest doesn't allow: Noura never makes it. */
@@ -118,6 +129,7 @@ interface Interfaces {
 	'noura:plugin/types': Record<string, never>;
 	'noura:plugin/ui': Record<string, never>;
 	'noura:plugin/workspace': typeof import('noura:plugin/workspace@0.1.0');
+	'noura:plugin/links': typeof import('noura:plugin/links@0.1.0');
 	'noura:plugin/objects': typeof import('noura:plugin/objects@0.1.0');
 	'noura:plugin/network': typeof import('noura:plugin/network@0.1.0');
 	'noura:plugin/command-calls': typeof import('noura:plugin/command-calls@0.1.0');
@@ -187,6 +199,14 @@ function defaultOrb(): Orb {
 		tools: [],
 		triggers: [],
 	};
+}
+
+/** A text range that ends at or after its start, or a refusal as Noura gives. */
+function checkedRange(range: TextRange): TextRange {
+	if (range.end < range.start) {
+		throw { tag: 'failed', val: 'A text range must end at or after its start.' };
+	}
+	return { start: range.start, end: range.end };
 }
 
 function refused(capability: string): never {
@@ -351,6 +371,14 @@ export class MockHost {
 	readonly workspace: MockWorkspace;
 	/** What the plugin asked Noura to open or trash, in order. */
 	readonly openings: Opening[] = [];
+	/**
+	 * The workspace path of the file you're looking at, which
+	 * `workspace.active-file` reads, or none. Set it to switch files: the
+	 * mock host draws each view when you ask for it, so the next view
+	 * shows the change, as Noura draws a plugin's views again when the file
+	 * it read changes.
+	 */
+	activeFile: string | undefined;
 	private exports: Exports | undefined;
 	/** The object types the plugin registered. */
 	private types = new Set<string>();
@@ -386,6 +414,7 @@ export class MockHost {
 		private readonly options: MockHostOptions,
 	) {
 		this.workspace = new MockWorkspace(options.files);
+		this.activeFile = options.activeFile;
 	}
 
 	/** Load the plugin built in `options.folder` and start it. */
@@ -566,6 +595,35 @@ export class MockHost {
 				linkTo: (id: string) => workspace().linkTo(id),
 				resolveLink: (link: string, from?: string) =>
 					workspace().resolveLink(link, from),
+				backlinks: (path: string) => workspace().backlinks(path),
+				outgoingLinks: (path: string) => workspace().outgoingLinks(path),
+				unlinkedMentions: (path: string) =>
+					workspace().unlinkedMentions(path),
+				activeFile: () => {
+					workspace();
+					if (!this.declares('views')) {
+						refused('views');
+					}
+					return this.activeFile;
+				},
+			},
+			'noura:plugin/links': {
+				linkMention: (
+					source: string,
+					range: TextRange,
+					expectedRevision: string,
+					target: string,
+				) => {
+					if (!this.declares('link-mentions')) {
+						refused('link-mentions');
+					}
+					return this.workspace.linkMention(
+						source,
+						checkedRange(range),
+						expectedRevision,
+						target,
+					);
+				},
 			},
 			'noura:plugin/objects': {
 				create: (object: Parameters<MockWorkspace['create']>[0]) =>
@@ -661,6 +719,26 @@ export class MockHost {
 				openPage: (page: string) => {
 					navigation();
 					this.openings.push({ kind: 'page', page });
+				},
+				openFile: (
+					path: string,
+					range: TextRange | undefined,
+					placement: 'preview' | 'new-tab',
+				) => {
+					navigation();
+					if (!validPath(path)) {
+						throw { tag: 'invalid-path', val: path };
+					}
+					this.openings.push({
+						kind: 'file',
+						path,
+						...(range ? { range: checkedRange(range) } : {}),
+						placement,
+					});
+				},
+				openPageInSidePanel: (page: string) => {
+					navigation();
+					this.openings.push({ kind: 'side-panel-page', page });
 				},
 				openSettings: (section: 'plugins' | 'ai' | 'sync' | 'speech') => {
 					// A plugin with a page in Settings may open Settings too.

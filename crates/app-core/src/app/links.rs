@@ -1,10 +1,13 @@
 //! Following the links in a note: a click, a Cmd-click or a key on a link
 //! opens what it leads to.
 
+use std::ops::Range;
+
 use super::{App, Notice, NoticeKind};
 use crate::{
     LinkedNote, OpenAs, TabId,
-    links::{is_external_link, link_path, new_note_path, web_address},
+    links::{is_external_link, link_fragment, link_path, new_note_path, web_address},
+    notes::is_markdown,
     pdf::{is_pdf, page_in_link},
 };
 
@@ -17,8 +20,15 @@ impl App {
     /// browser, and an address with any other scheme does nothing. A link
     /// to a file the workspace doesn't hold says so, and when it names a
     /// Markdown note the notice offers to create it, as
-    /// [`Self::create_linked_note`] does. A `#heading` or `#^block` part
-    /// is ignored. Following a link writes nothing.
+    /// [`Self::create_linked_note`] does.
+    ///
+    /// A note opens at the heading or block a `#heading`, `#A#B`, `#^id`
+    /// or `^id` part names, as
+    /// [`workspace_format::links::fragment_range`] finds it in the text
+    /// the note's editor shows, unsaved edits included. A link with only
+    /// that part, as `[[#Beds]]`, leads there in the note in `tab`. A part
+    /// that names nothing opens the note at the top, and does nothing in
+    /// the note itself. Following a link writes nothing.
     pub fn follow_note_link(&mut self, tab: TabId, target: &str, how: OpenAs) {
         let target = target.trim();
         if let Some(url) = web_address(target) {
@@ -32,14 +42,29 @@ impl App {
         let Some(links) = self.note_links(tab) else {
             return;
         };
-        let path = link_path(target);
+        let fragment = link_fragment(target);
         // A fragment alone leads to a heading or block of the note itself.
-        if path.is_empty() {
+        if workspace_format::links::link_path(target).is_empty() {
+            if let Some(range) = fragment.and_then(|fragment| self.fragment_in_note(tab, fragment))
+            {
+                self.reveal_in_note(tab, range);
+            }
             return;
         }
+        let path = link_path(target);
         match links.resolve(target) {
             Some(found) if is_pdf(&found) => self.open_pdf_page(&found, page_in_link(target), how),
-            Some(found) => self.open_file(&found, how),
+            Some(found) => match fragment.filter(|_| is_markdown(&found)) {
+                Some(fragment) => {
+                    let Some(opened) = self.open_file_tab(&found, how) else {
+                        return;
+                    };
+                    if let Some(range) = self.fragment_in_note(opened, fragment) {
+                        self.reveal_in_note(opened, range);
+                    }
+                }
+                None => self.open_file(&found, how),
+            },
             None => {
                 let create_note = new_note_path(links.source(), target)
                     .map(|relative_path| LinkedNote { relative_path, how });
@@ -52,6 +77,15 @@ impl App {
                 });
             }
         }
+    }
+
+    /// The bytes of the heading or block `fragment` names in the note open
+    /// in `tab`, in the file's whole text as its editor has it now, as
+    /// [`Self::reveal_in_note`] takes them. `None` when it names nothing
+    /// there, or the tab shows no note.
+    fn fragment_in_note(&self, tab: TabId, fragment: &str) -> Option<Range<usize>> {
+        let session = self.notes.sessions.get(&tab)?;
+        workspace_format::links::fragment_range(&session.whole_text(), fragment)
     }
 
     /// Create the note the notice offers, as its Create button does, and

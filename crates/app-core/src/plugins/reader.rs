@@ -193,10 +193,13 @@ fn place(place: local_core::LinkPlace) -> LinkPlace {
     }
 }
 
+/// A range as it crosses the boundary. Plugins read files of at most
+/// 16 MB, so an offset past `u32::MAX` never reaches one.
 fn text_range(range: Range<usize>) -> TextRange {
+    let offset = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
     TextRange {
-        start: range.start as u64,
-        end: range.end as u64,
+        start: offset(range.start),
+        end: offset(range.end),
     }
 }
 

@@ -466,6 +466,17 @@ impl NoteSession {
         &self.text
     }
 
+    /// The file's whole text as the editor has it now: the frontmatter
+    /// Noura read before a managed note's text, then the editor's text.
+    /// Its bytes are the ranges [`App::reveal_in_note`](crate::App::reveal_in_note)
+    /// takes.
+    pub(crate) fn whole_text(&self) -> std::borrow::Cow<'_, str> {
+        if self.whole_file {
+            return std::borrow::Cow::Borrowed(&self.text);
+        }
+        std::borrow::Cow::Owned(format!("{}{}", &self.base[..self.body_start], self.text))
+    }
+
     /// Whether the note's text opens with a level-1 heading that says its
     /// name, so a name shown above the text would say it twice. A
     /// plain-text or code file shows no headings.

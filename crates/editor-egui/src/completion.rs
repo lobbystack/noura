@@ -1,6 +1,7 @@
-//! The files typing `[[` offers: a list that opens under the caret as you
-//! type a link and narrows with each letter. Up and Down move through it,
-//! Enter, Tab or a click puts the file in the link, and Escape closes it
+//! The files typing `[[` offers, and after `#` a note's headings: a list
+//! that opens under the caret as you type a link and narrows with each
+//! letter. Up and Down move through it, Enter, Tab or a click puts the
+//! file or heading in the link, and Escape closes it
 //! until you type again. The embedding app finds the files through
 //! [`LinkResolver::suggest`](crate::resolvers::LinkResolver::suggest), and
 //! `editor-core` makes the edit.
@@ -136,7 +137,8 @@ impl Editor {
             .as_ref()
             .is_some_and(|(typed, found_at, _)| *typed == query.typed && *found_at == seq);
         if !fresh {
-            let found = self.edit.renderer.doc.link_resolver.suggest(&query.typed);
+            let doc = &self.edit.renderer.doc;
+            let found = doc.link_resolver.suggest(&query.typed, doc.text());
             let completion = &mut self.chrome.completion;
             if completion
                 .found
@@ -157,7 +159,8 @@ impl Editor {
 
     /// The list, under the caret, or above it when the text's bottom edge
     /// leaves no room. Each file shows its name, and its folder (`/` at
-    /// the top of the workspace) when another file shares the name.
+    /// the top of the workspace) when another file shares the name. An
+    /// alias shows its note's name beside it.
     pub(crate) fn show_completion(&mut self, ctx: &Context) {
         let Some(found) = self.shown_suggestions(ctx).map(<[_]>::to_vec) else {
             self.chrome.completion.rect = None;
@@ -193,24 +196,16 @@ impl Editor {
                         ui.set_min_width(240.0);
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for (index, suggestion) in found.iter().enumerate() {
-                            let folder = folder_column(suggestion.folder.as_deref());
                             let button = Button::selectable(
                                 index == selected,
                                 (
                                     RichText::new(&suggestion.name),
                                     Atom::grow(),
-                                    RichText::new(folder).weak(),
+                                    RichText::new(beside_column(suggestion)).weak(),
                                 ),
                             )
                             .min_size(egui::vec2(ui.available_width(), 24.0));
-                            let name = match suggestion.folder.as_deref() {
-                                Some("") => {
-                                    format!("{}, at the top of the workspace", suggestion.name)
-                                }
-                                Some(folder) => format!("{}, in {folder}", suggestion.name),
-                                None => suggestion.name.clone(),
-                            };
-                            let row = ui.add(button).accessible_name(name);
+                            let row = ui.add(button).accessible_name(accessible_name(suggestion));
                             ui.ctx().accesskit_node_builder(row.id, |node| {
                                 node.set_role(Role::ListBoxOption);
                                 node.set_selected(index == selected);
@@ -260,14 +255,57 @@ fn folder_column(folder: Option<&str>) -> &str {
     }
 }
 
+/// What the list shows beside a suggestion's name: for an alias, its
+/// note's name, after the note's folder when another file shares the
+/// name; otherwise [`folder_column`].
+fn beside_column(suggestion: &LinkSuggestion) -> String {
+    match (&suggestion.alias_of, suggestion.folder.as_deref()) {
+        (Some(note), Some(folder)) => format!("{folder}/{note}"),
+        (Some(note), None) => note.clone(),
+        (None, folder) => folder_column(folder).to_owned(),
+    }
+}
+
+/// The row's name for assistive technology: the name, what an alias
+/// names, and the folder when another file shares the name.
+fn accessible_name(suggestion: &LinkSuggestion) -> String {
+    let name = match &suggestion.alias_of {
+        Some(note) => format!("{}, alias of {note}", suggestion.name),
+        None => suggestion.name.clone(),
+    };
+    match suggestion.folder.as_deref() {
+        Some("") => format!("{name}, at the top of the workspace"),
+        Some(folder) => format!("{name}, in {folder}"),
+        None => name,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::folder_column;
+    use super::{LinkSuggestion, accessible_name, beside_column, folder_column};
 
     #[test]
     fn a_shared_name_at_the_top_of_the_workspace_shows_a_slash() {
         assert_eq!(folder_column(Some("")), "/");
         assert_eq!(folder_column(Some("Projects/2026")), "Projects/2026");
         assert_eq!(folder_column(None), "");
+    }
+
+    #[test]
+    fn an_alias_shows_its_note_beside_it() {
+        let alias = |folder: Option<&str>| LinkSuggestion {
+            name: "Backyard".into(),
+            folder: folder.map(str::to_owned),
+            link: "Garden|Backyard".into(),
+            alias_of: Some("Garden".into()),
+        };
+        assert_eq!(beside_column(&alias(None)), "Garden");
+        assert_eq!(beside_column(&alias(Some(""))), "/Garden");
+        assert_eq!(beside_column(&alias(Some("Home"))), "Home/Garden");
+        assert_eq!(accessible_name(&alias(None)), "Backyard, alias of Garden");
+        assert_eq!(
+            accessible_name(&alias(Some("Home"))),
+            "Backyard, alias of Garden, in Home"
+        );
     }
 }

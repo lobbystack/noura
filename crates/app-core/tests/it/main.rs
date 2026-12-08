@@ -49,6 +49,7 @@ mod index_rebuild;
 mod kernel_commands;
 mod keys;
 mod layout;
+mod link_fragments;
 mod link_report;
 mod link_suggestions;
 mod links_by_title;

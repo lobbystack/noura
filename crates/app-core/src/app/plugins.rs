@@ -671,11 +671,10 @@ impl App {
             .active()
             .filter(|tab| tab.file().is_some())
             .map(crate::Tab::id)
+            && self.file_tabs_seen.last() != Some(&id)
         {
-            if self.file_tabs_seen.last() != Some(&id) {
-                self.file_tabs_seen.retain(|seen| *seen != id);
-                self.file_tabs_seen.push(id);
-            }
+            self.file_tabs_seen.retain(|seen| *seen != id);
+            self.file_tabs_seen.push(id);
         }
         let tabs = &self.tabs;
         self.file_tabs_seen

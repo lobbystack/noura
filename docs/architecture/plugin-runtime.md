@@ -35,7 +35,7 @@ Uninstalling a plugin removes its code and approvals from the device and leaves 
 
 ## Capabilities
 
-`plugin.toml` declares capabilities as `[[capabilities]]` tables. The names are `workspace-read`, `views`, `object-types`, `network` with `hosts`, `commands` with optional `targets`, `inbox-sections`, `settings`, `tools` and `ai`. The [author guide](../plugins/README.md#declare-what-the-plugin-needs) says what each one allows.
+`plugin.toml` declares capabilities as `[[capabilities]]` tables. The names are `workspace-read`, `views`, `object-types`, `network` with `hosts`, `commands` with optional `targets`, `inbox-sections`, `settings`, `tools`, `ai`, `speech`, `global-shortcuts` with `shortcuts`, `paste`, `menu-bar-items`, `notifications`, `events` with `events`, and `link-mentions`. The [author guide](../plugins/README.md#declare-what-the-plugin-needs) says what each one allows.
 
 You approve each capability, network host and command target when you install a plugin, and the install dialog lists them before any code runs. Approvals live in this device's app data, never in workspace files, so a workspace that lists a plugin runs none of its code on a device where you haven't approved it. An update that asks for more waits for your approval, and you can revoke any grant in Settings > Plugins.
 
@@ -77,7 +77,7 @@ The index still has a `plugin_state` table for disposable cache state, but no pl
 
 Plugins describe their UI as a tree of nodes, and `crates/app-ui` draws the nodes with the widget kit and the theme's tokens. Through the `view` interface a plugin adds pages to the rail and a sidebar section above the file tree. Through `settings`, `inbox`, `object-types` and `commands` it adds a Settings page, Inbox sections, a properties panel and palette commands. `plugin-host` checks each tree before Noura draws it, with at most 10,000 nodes and 64 levels. Noura draws all of a plugin's views in one pass, and an object list the plugin reads in that pass answers its other views until a file in the workspace changes.
 
-The `navigation` interface opens pages and objects only in answer to something you did.
+The `navigation` interface opens pages, objects and files, in a tab or the side panel, only in answer to something you did. A plugin that reads `workspace.active-file` while it draws its views draws them again when the file you're looking at changes.
 
 ## MCP
 
