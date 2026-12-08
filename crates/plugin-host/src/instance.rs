@@ -520,11 +520,13 @@ impl links::Host for HostState {
 
 /// A text range as the services take it, or why it isn't one.
 fn byte_range(range: &types::TextRange) -> Result<Range<usize>, types::Error> {
-    match (usize::try_from(range.start), usize::try_from(range.end)) {
-        (Ok(start), Ok(end)) if start <= end => Ok(start..end),
-        _ => Err(types::Error::Failed(
+    let (start, end) = (range.start as usize, range.end as usize);
+    if start <= end {
+        Ok(start..end)
+    } else {
+        Err(types::Error::Failed(
             "A text range must end at or after its start.".to_owned(),
-        )),
+        ))
     }
 }
 
