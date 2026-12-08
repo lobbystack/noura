@@ -13,6 +13,7 @@
 //! ```
 
 use crate::support::{
+    plugins,
     scenes::{self, Draw, Scene},
     tree, unplaced,
 };
@@ -57,12 +58,16 @@ fn list() {
 
 /// Each scene builds and settles as the tests draw it, so `snap` can draw
 /// it too, names every control it shows, and places every node a screen
-/// reader would name or move to.
+/// reader would name or move to. A scene whose plugins aren't built is
+/// skipped with a note on stderr, unless `NOURA_REQUIRE_PLUGINS=1`, as in
+/// CI, makes it fail.
 #[test]
 fn every_scene_builds_names_and_places_its_nodes() {
     let mut unplaced_nodes = Vec::new();
+    let mut skipped = Vec::new();
     for (name, _) in scenes::names() {
         let Some(scene) = scenes::build(name) else {
+            skipped.push(name);
             continue;
         };
         assert_eq!(
@@ -75,4 +80,11 @@ fn every_scene_builds_names_and_places_its_nodes() {
         }
     }
     assert_eq!(unplaced_nodes, Vec::<String>::new());
+    if !skipped.is_empty() {
+        let message = format!(
+            "skipped the scenes {skipped:?}, whose plugins aren't built; run crates/plugin-sdk/build-plugins.sh"
+        );
+        assert!(!plugins::required(), "{message}");
+        eprintln!("{message}");
+    }
 }

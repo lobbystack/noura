@@ -27,13 +27,19 @@ pub fn built(name: &str) -> Option<Vec<u8>> {
                 "the plugin {name} isn't built at {} ({error}); run crates/plugin-sdk/build-plugins.sh",
                 path.display()
             );
-            if std::env::var_os("NOURA_REQUIRE_PLUGINS").is_some_and(|value| value == "1") {
+            if required() {
                 panic!("{message}");
             }
             eprintln!("skipping a plugin test: {message}");
             None
         }
     }
+}
+
+/// Whether a missing plugin fails the test, as CI asks with
+/// `NOURA_REQUIRE_PLUGINS=1`.
+pub fn required() -> bool {
+    std::env::var_os("NOURA_REQUIRE_PLUGINS").is_some_and(|value| value == "1")
 }
 
 /// A plugin folder holding `manifest` as `plugin.toml` and `component` at
