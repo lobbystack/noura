@@ -1,12 +1,15 @@
-//! Escape through the window, as one press at a time closes things: a
-//! menu before the Settings it shows over, search before the Settings
-//! under it, and the file tree's rename field without renaming.
+//! Escape through the window, as one press at a time closes what shows on
+//! top: a menu before the Settings it shows over, search before the
+//! Settings under it, search before a menu it covers, and the file tree's
+//! rename field without renaming.
 
 use crate::support;
 use app_core::{Platform, SearchScope};
-use egui::{Event, Key, accesskit::Role};
+use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::Queryable;
-use support::{FakePicker, FakeSystem, create_workspace, harness_on, kit::Ui, press, settle};
+use support::{
+    FakePicker, FakeSystem, create_workspace, harness_on, kit::Ui, press, press_with, settle,
+};
 
 /// A workspace with one note, open with the file tree showing.
 fn opened(app_data: &std::path::Path, folder: &std::path::Path) -> Ui {
@@ -87,4 +90,30 @@ fn escape_closes_a_menu_in_settings_before_settings() {
 
     press(&mut harness, Key::Escape);
     assert!(!shows(&harness, Role::Dialog, "Settings"));
+}
+
+/// Search draws over a menu that was open when it opened, so the menu
+/// closes, and Escape closes search, then nothing is left open.
+#[test]
+fn search_opened_over_a_menu_closes_on_the_first_escape() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+    harness
+        .get_by_role_and_label(Role::Button, "New tab")
+        .click();
+    settle(&mut harness);
+    assert!(shows(&harness, Role::MenuItem, "Files"), "the menu opens");
+
+    press_with(&mut harness, Modifiers::COMMAND, Key::K);
+    assert!(shows(&harness, Role::Dialog, "Search"));
+    assert!(
+        !egui::Popup::is_any_open(&harness.ctx),
+        "the menu under search closes"
+    );
+
+    press(&mut harness, Key::Escape);
+    assert!(!shows(&harness, Role::Dialog, "Search"));
+    assert!(!shows(&harness, Role::MenuItem, "Files"));
+    assert_eq!(harness.state().app().tabs().len(), 1);
 }

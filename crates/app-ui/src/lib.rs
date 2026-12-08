@@ -367,7 +367,7 @@ impl NouraUi {
                 .request_repaint_after(next.saturating_duration_since(Instant::now()));
         }
         let screen = self.app.screen().clone();
-        let escape_kept = escape::take_kept(ui.ctx());
+        let escape_kept = escape::begin_frame(ui.ctx());
         // Without a workspace, only Quit and Close Window take their keys.
         // While Settings records a shortcut's keys, they go to Settings alone.
         if self.app.recording_shortcut().is_none() {
@@ -420,7 +420,6 @@ impl NouraUi {
         palette::show(ui, &mut self.app, &mut self.palette);
         share::dialog(ui, &mut self.app);
         note::unsaved_prompt(ui, &mut self.app);
-        escape::end_frame(ui.ctx());
         self.notes.commit_hidden_drafts(&mut self.app);
         self.close_requested_windows(ui.ctx());
     }

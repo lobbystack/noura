@@ -195,7 +195,7 @@ fn draw(
             },
         );
         // Escape closes this question, not the Settings under it.
-        crate::escape::keep(ui.ctx());
+        crate::escape::keep(ui.ctx(), modal.response.layer_id);
         if modal.should_close() {
             view.confirm = None;
         }

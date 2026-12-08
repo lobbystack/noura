@@ -449,7 +449,7 @@ fn plan_notice(ui: &mut Ui, app: &mut App) {
         app.open_chatgpt_usage();
     }
     // Escape closes this notice, not the Settings under it.
-    crate::escape::keep(ui.ctx());
+    crate::escape::keep(ui.ctx(), modal.response.layer_id);
     if done || manage || modal.should_close() {
         app.dismiss_chatgpt_notice();
     }
