@@ -39,6 +39,7 @@ mod dictation_parakeet;
 mod drag_out;
 mod drop;
 mod duplicate;
+mod escape;
 mod file_tree;
 mod following_links;
 mod ignored_files;

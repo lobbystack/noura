@@ -34,6 +34,7 @@ mod image_density;
 mod inbox;
 mod items;
 mod keys;
+mod layers;
 mod layout;
 mod links;
 mod login;
@@ -103,6 +104,7 @@ pub use inbox::{
 };
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
+pub use layers::Layer;
 pub use layout::{
     FILES_SECTION, Layout, SIDE_PANEL_DEFAULT_WIDTH, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH,
     SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,

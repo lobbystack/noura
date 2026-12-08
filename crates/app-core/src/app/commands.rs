@@ -5,8 +5,8 @@ use std::{sync::Arc, time::Instant};
 
 use super::{App, Change, SearchScope};
 use crate::{
-    Area, Command, CommandSource, Key, KeyPress, Menu, Overlay, Platform, Shortcut, ShortcutEntry,
-    ShortcutGroup, Tab,
+    Area, Command, CommandSource, Key, KeyPress, Layer, Menu, Overlay, Platform, Shortcut,
+    ShortcutEntry, ShortcutGroup, Tab,
     commands::{Covered, KernelCommand, area_keys, command_id},
     layout::FILES_SECTION,
     menus::{self, Listed, MenuGroup},
@@ -273,30 +273,12 @@ impl App {
         }
     }
 
-    /// What covers the window now, the one on top: a dialog that asks
-    /// something, search or Settings. Keys and menu items that act on the
-    /// window's tabs and files don't reach past it.
+    /// What covers the window now, the one on top of [`App::layers`]
+    /// that is an overlay: a dialog that asks something, search or
+    /// Settings. Keys and menu items that act on the window's tabs and
+    /// files don't reach past it.
     pub fn overlay(&self) -> Option<Overlay> {
-        let asking = self.unsaved_prompt().is_some()
-            || self.share_screen().open
-            || self.ai_tool_prompt().is_some()
-            || self.plugin_install.is_some();
-        if asking {
-            return Some(Overlay::Dialog);
-        }
-        if self.palette.is_some() {
-            return Some(Overlay::Palette);
-        }
-        if self.settings.is_some() {
-            return Some(Overlay::Settings);
-        }
-        let reviewing = self
-            .tabs
-            .active()
-            .and_then(|tab| self.note(tab.id()))
-            .and_then(|note| note.conflict())
-            .is_some_and(|conflict| conflict.is_reviewing());
-        (self.pending_trash.is_some() || reviewing).then_some(Overlay::Dialog)
+        self.layers().into_iter().find_map(Layer::overlay)
     }
 
     /// Close search or Settings, as Close Tab does while it covers the

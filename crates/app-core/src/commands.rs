@@ -122,8 +122,9 @@ pub enum Overlay {
     /// Settings. Close Tab closes it, as Close closes the Settings window
     /// of a macOS app.
     Settings,
-    /// A dialog that asks something, which only its buttons answer. As
-    /// while a macOS sheet asks, Close Tab and Close Window wait.
+    /// A dialog that asks something, which only its buttons and Escape
+    /// answer. As while a macOS sheet asks, Close Tab and Close Window
+    /// wait.
     Dialog,
 }
 

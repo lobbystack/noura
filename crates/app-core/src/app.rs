@@ -45,6 +45,7 @@ mod files_page;
 mod finder;
 mod ignored_files;
 mod inbox;
+mod layers;
 mod links;
 mod mcp;
 mod notes;
