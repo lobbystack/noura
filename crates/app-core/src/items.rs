@@ -237,7 +237,7 @@ fn object_error(error: CoreError, id: &str) -> AppError {
 }
 
 /// Why the file at `relative_path` couldn't be read.
-fn read_error(error: CoreError, relative_path: &str) -> AppError {
+pub(crate) fn read_error(error: CoreError, relative_path: &str) -> AppError {
     let message = match error.code.as_str() {
         "empty_path" | "absolute_path" | "unsafe_path" => {
             "Noura only reads files inside this workspace.".to_owned()
