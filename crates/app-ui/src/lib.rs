@@ -392,7 +392,6 @@ impl NouraUi {
             common::title_bar_area(ui, row, "window");
         }
         self.plugin_frame = self.app.plugin_frame();
-        let frame = self.plugin_frame.clone();
         match screen {
             Screen::Loading => common::loading(ui),
             Screen::Chooser { problem } => chooser::show(self, ui, problem.as_deref()),
@@ -405,7 +404,7 @@ impl NouraUi {
         updates::restart_offer(ui, &mut self.app);
         let pass = plugin_view::Pass {
             window: self.window,
-            frame: &frame,
+            frame: &self.plugin_frame,
         };
         settings::show(
             ui,
