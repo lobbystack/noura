@@ -116,6 +116,20 @@ fn where_the_app_stays_open_the_last_window_hides_and_a_menu_item_shows_it_again
 }
 
 #[test]
+fn a_menu_item_shows_the_hidden_last_window_even_when_its_command_can_t_act() {
+    let fixture = Fixture::new(&[("A.md", b"a")]);
+    let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));
+    app.hide_when_last_closes(true);
+    app.close_window();
+    assert!(app.is_hidden());
+
+    // The shown window has no history, so Back can't act.
+    assert!(!app.run_command(command_id::GO_BACK, CommandSource::Menu, Instant::now()));
+    assert!(!app.is_hidden());
+    assert_eq!(active(&app).as_deref(), Some("Files"));
+}
+
+#[test]
 fn close_tab_pressed_twice_quickly_closes_two_tabs() {
     let fixture = Fixture::new(&[("One.md", b"1"), ("Two.md", b"2"), ("Three.md", b"3")]);
     let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));

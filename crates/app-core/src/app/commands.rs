@@ -234,11 +234,10 @@ impl App {
     /// Run the command `id`, chosen at `at` from `source`. Returns whether
     /// it ran: nothing runs for an unknown ID, for a command that can't
     /// act now, or for the second report of a key press that the menu and
-    /// the window both report.
+    /// the window both report. A key or a menu item on a window that hid
+    /// as the last one shows it first, even when the command then can't
+    /// act.
     pub fn run_command(&mut self, id: &str, source: CommandSource, at: Instant) -> bool {
-        if !self.is_command_available(id) {
-            return false;
-        }
         // A key or a menu item reaches what covers the window first. The
         // palette and buttons can't be used while something covers them.
         let from_keys = matches!(source, CommandSource::Key | CommandSource::Menu);
@@ -253,6 +252,9 @@ impl App {
             if id == command_id::NEW_WINDOW {
                 return true;
             }
+        }
+        if !self.is_command_available(id) {
+            return false;
         }
         let covered = from_keys.then(|| self.overlay()).flatten();
         if id.starts_with(COMMAND_PREFIX) {
