@@ -11,28 +11,20 @@
 //!
 //! Backlinks, outgoing links and unlinked mentions start from the index
 //! and then read each file, so what they report holds the file on disk,
-//! at the revision they report. Their ranges, and the range
-//! [`WorkspaceEngine::link_mention`] takes, are byte ranges of the file's
-//! text as [`WorkspaceEngine::read_raw_markdown`] gives it: frontmatter
-//! included, without a byte-order mark, and with LF for each CRLF. The
-//! editor works in that text, so a range stays put in a CRLF file.
-//!
-//! These reads keep the files they read in memory, at most 64 MB of text,
-//! so the Links panel can draw again without reading them again. A read
-//! uses a file it kept only while the index records the same revision for
-//! it, or [`WorkspaceEngine::link_text`] names that revision, and the file
-//! on disk keeps the size and modification time it had, so it reads a
-//! file again once it changes. Files stay canonical.
+//! at the revision they report. Their ranges are byte ranges of the
+//! file's text as [`WorkspaceEngine::read_raw_markdown`] gives it:
+//! frontmatter included, without a byte-order mark, and with LF for each
+//! CRLF. The editor works in that text, so a range stays put in a CRLF
+//! file.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use workspace_format::links::{
-    LinkTargets, aliases, body_links, in_table, link, link_path, link_title, mention_ranges,
-    names_of, property_link, rewrite_body_links, rewrite_property_links,
+    LinkTargets, aliases, body_links, link, link_path, link_title, mention_ranges, names_of,
+    property_link, rewrite_body_links, rewrite_property_links,
 };
 
-use super::link_memo::LinkFile;
 use super::*;
 
 /// How many files with unlinked mentions
@@ -114,8 +106,7 @@ pub struct OutgoingLink {
 pub struct UnlinkedMention {
     /// The path of the file that holds the text.
     pub source: String,
-    /// The revision of the file's bytes, to pass to
-    /// [`WorkspaceEngine::link_mention`].
+    /// The revision of the file's bytes, whose text the range indexes.
     pub revision: String,
     /// The text as a byte range of the file's text as
     /// [`WorkspaceEngine::read_raw_markdown`] gives its `body`:
@@ -138,9 +129,32 @@ pub struct UnlinkedMentions {
     pub complete: bool,
 }
 
+/// A Markdown file's text as a link read found it.
+struct LinkFile {
+    /// The revision of the file's bytes.
+    revision: String,
+    /// The file's text as [`WorkspaceEngine::read_raw_markdown`] gives
+    /// it: without a byte-order mark, with LF for each CRLF.
+    text: String,
+    /// The file's bytes as they are on disk.
+    bytes: Vec<u8>,
+}
+
+impl LinkFile {
+    /// The file that holds `bytes`, or `None` when they aren't UTF-8.
+    fn new(bytes: Vec<u8>) -> Option<Self> {
+        let (text, _) = workspace_format::raw_text::split_raw_bytes(&bytes).ok()?;
+        Some(Self {
+            revision: markdown::revision(&bytes),
+            text,
+            bytes,
+        })
+    }
+}
+
 /// A Markdown file as a link read finds it.
 enum LinkRead {
-    File(Arc<LinkFile>),
+    File(LinkFile),
     /// Larger than [`MAX_LINK_READ_BYTES`].
     TooLarge,
     /// Not UTF-8.
@@ -234,11 +248,11 @@ impl WorkspaceEngine {
             .map_err(|_| lock_error(OPERATION))?
             .link_sources(&names_of(path))?;
         let mut found = Vec::new();
-        for (source, indexed, _) in sources {
+        for (source, ..) in sources {
             if source == path {
                 continue;
             }
-            let Some(file) = self.read_link_file(&source, Some(&indexed), OPERATION) else {
+            let Some(file) = self.read_link_file(&source, OPERATION) else {
                 continue;
             };
             let mentions: Vec<LinkMention> = file_links(&source, &file)
@@ -252,7 +266,7 @@ impl WorkspaceEngine {
             if !mentions.is_empty() {
                 found.push(Backlink {
                     source,
-                    revision: file.revision.clone(),
+                    revision: file.revision,
                     mentions,
                 });
             }
@@ -274,8 +288,7 @@ impl WorkspaceEngine {
             return Ok(Vec::new());
         }
         let targets = self.link_targets()?;
-        let indexed = self.indexed_revision(path, OPERATION)?;
-        let file = match self.load_link_file(path, indexed.as_deref(), OPERATION)? {
+        let file = match self.load_link_file(path, OPERATION)? {
             LinkRead::File(file) => file,
             LinkRead::TooLarge => {
                 return Err(CoreError::validation(
@@ -336,12 +349,12 @@ impl WorkspaceEngine {
         let wanted: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut found = Vec::new();
         let mut sources = 0;
-        for (source, indexed) in candidates {
+        for source in candidates {
             if sources == MAX_UNLINKED_MENTION_SOURCES {
                 complete = false;
                 break;
             }
-            let Some(file) = self.read_link_file(&source, Some(&indexed), OPERATION) else {
+            let Some(file) = self.read_link_file(&source, OPERATION) else {
                 continue;
             };
             let ranges = mention_ranges(&file.text, &wanted);
@@ -365,123 +378,6 @@ impl WorkspaceEngine {
         })
     }
 
-    /// Turn the unlinked mention at `range` in the Markdown file at
-    /// `source` into a link to the file at `target`, and return the
-    /// file's new revision. The link is the one Noura writes for
-    /// `target` from `source`, as `[[Garden]]` when the mention's text is
-    /// that link's text, and with the text as its label otherwise, as
-    /// `[[Garden|garden]]`, or `[[Garden\|garden]]` in a table row, as
-    /// [`workspace_format::links::in_table`] finds it, so the `|` doesn't
-    /// split the cell. Every other byte stays as it is, the file's line
-    /// endings and byte-order mark included.
-    ///
-    /// `range` is a byte range of the file's text as
-    /// [`read_raw_markdown`](Self::read_raw_markdown) gives its `body`:
-    /// frontmatter included, without a byte-order mark, LF for each CRLF.
-    /// `expected_revision` is the revision of the file's bytes, as
-    /// [`UnlinkedMention::revision`] reports it.
-    ///
-    /// The file must still be at `expected_revision`, or the call fails
-    /// with `revision_conflict`, and `range` must still be a mention of
-    /// `target`'s title or one of its aliases, as
-    /// [`unlinked_mentions`](Self::unlinked_mentions) reports them, or it
-    /// fails with `mention_changed`. Returns once the bytes are durably on
-    /// disk.
-    pub fn link_mention(
-        &self,
-        source: &str,
-        range: Range<usize>,
-        expected_revision: &str,
-        target: &str,
-    ) -> Result<String> {
-        const OPERATION: &str = "links_link_mention";
-        let path = resolve_for_write(&self.root, source, OPERATION)?;
-        if !is_markdown_path(source) {
-            return Err(CoreError::validation(
-                "mention_not_markdown",
-                "Only Markdown files hold mentions",
-                OPERATION,
-            ));
-        }
-        if source == target {
-            return Err(CoreError::validation(
-                "mention_in_target",
-                "A file's own text can't link to it",
-                OPERATION,
-            ));
-        }
-        let names = self.link_names(target, OPERATION)?;
-        let targets = self.link_targets_with(target, OPERATION)?;
-        let _guard = self.write_lock(OPERATION)?;
-        self.collaboration_guard_file_mutation(source)?;
-        let bytes = read_downloaded(&path, source, OPERATION)?;
-        let read_revision = markdown::revision(&bytes);
-        revision_matches(read_revision.clone(), expected_revision, OPERATION)?;
-        let (text, layout) = workspace_format::raw_text::split_raw_bytes(&bytes).map_err(|_| {
-            CoreError::new(
-                "invalid_utf8",
-                ErrorCategory::Parse,
-                "The Markdown file is not UTF-8",
-                OPERATION,
-            )
-        })?;
-        let wanted: Vec<&str> = names.iter().map(String::as_str).collect();
-        if !mention_ranges(&text, &wanted).contains(&range) {
-            return Err(CoreError::new(
-                "mention_changed",
-                ErrorCategory::Conflict,
-                "The text no longer mentions the file",
-                OPERATION,
-            ));
-        }
-        let mention = &text[range.clone()];
-        let link_text = targets.link_for(source, target);
-        if targets.resolve(source, &link_text).as_deref() != Some(target)
-            || mention.contains(['[', ']', '|'])
-        {
-            return Err(CoreError::validation(
-                "links_unwritable",
-                "A link to this file can't stand in place of the text",
-                OPERATION,
-            ));
-        }
-        let written = if mention == link_text {
-            link(&link_text)
-        } else if in_table(&text, range.start) {
-            format!("[[{link_text}\\|{mention}]]")
-        } else {
-            format!("[[{link_text}|{mention}]]")
-        };
-        let mut edited = String::with_capacity(text.len() + written.len());
-        edited.push_str(&text[..range.start]);
-        edited.push_str(&written);
-        edited.push_str(&text[range.end..]);
-        // The edit stays inside one line, so every line keeps its ending
-        // and the file keeps its byte-order mark.
-        let next = workspace_format::raw_text::compose_raw_bytes(&edited, &layout);
-        let revision = markdown::revision(&next);
-        self.expect_own_write(source, Some(&revision));
-        atomic_write_checked(
-            &self.root,
-            Path::new(source),
-            &next,
-            Some(&read_revision),
-            OPERATION,
-        )
-        .inspect_err(|_| self.forget_own_write(source))?;
-        self.forget_link_file(source);
-        if let Err(error) = self.reconcile_paths(&[source.to_owned()], EventSource::Application) {
-            tracing::warn!(code = %error.code, "the index couldn't follow a linked mention");
-            self.dirty.store(true, Ordering::SeqCst);
-        }
-        self.emit(
-            "file:changed",
-            EventSource::Application,
-            serde_json::json!({ "paths": [source] }),
-        );
-        Ok(revision)
-    }
-
     /// The names that mention the file at `path`: its title, and the
     /// aliases its `aliases` property gives a Markdown file. Fails when
     /// no file is at `path`.
@@ -496,18 +392,15 @@ impl WorkspaceEngine {
             ));
         }
         let mut names = vec![link_title(path).to_owned()];
-        if is_markdown_path(path) {
-            let indexed = self.indexed_revision(path, operation)?;
-            if let LinkRead::File(file) =
-                self.load_link_file(path, indexed.as_deref(), operation)?
-            {
-                let properties = match markdown::parse_markdown(path, file.bytes()) {
-                    ParsedMarkdown::Managed(object) => Some(object.properties),
-                    ParsedMarkdown::Unmanaged { frontmatter, .. } => frontmatter,
-                    ParsedMarkdown::Malformed { .. } => None,
-                };
-                names.extend(properties.as_ref().map(aliases).unwrap_or_default());
-            }
+        if is_markdown_path(path)
+            && let LinkRead::File(file) = self.load_link_file(path, operation)?
+        {
+            let properties = match markdown::parse_markdown(path, &file.bytes) {
+                ParsedMarkdown::Managed(object) => Some(object.properties),
+                ParsedMarkdown::Unmanaged { frontmatter, .. } => frontmatter,
+                ParsedMarkdown::Malformed { .. } => None,
+            };
+            names.extend(properties.as_ref().map(aliases).unwrap_or_default());
         }
         Ok(names)
     }
@@ -545,93 +438,29 @@ impl WorkspaceEngine {
         })
     }
 
-    /// The text of the Markdown file at `path`, as
-    /// [`read_raw_markdown`](Self::read_raw_markdown) gives its `body`,
-    /// when the file still holds `revision`, as a link read reports it.
-    /// Comes from memory when a link read just read the file and it hasn't
-    /// changed since, so drawing a link read's results needs no second
-    /// read. `None` when the file holds another revision or the engine
-    /// can't read it.
-    pub fn link_text(&self, path: &str, revision: &str) -> Option<Arc<str>> {
-        let file = self.read_link_file(path, Some(revision), "links_read")?;
-        (file.revision == revision).then(|| file.text.clone())
-    }
-
     /// The Markdown file at `source`, or `None` when the engine can't read
     /// it, as when only the cloud holds it, or when it's larger than
-    /// [`MAX_LINK_READ_BYTES`] or not UTF-8. `expected` is the revision
-    /// the file should hold, as the index records it.
-    fn read_link_file(
-        &self,
-        source: &str,
-        expected: Option<&str>,
-        operation: &str,
-    ) -> Option<Arc<LinkFile>> {
-        match self.load_link_file(source, expected, operation) {
+    /// [`MAX_LINK_READ_BYTES`] or not UTF-8.
+    fn read_link_file(&self, source: &str, operation: &str) -> Option<LinkFile> {
+        match self.load_link_file(source, operation) {
             Ok(LinkRead::File(file)) => Some(file),
             _ => None,
         }
     }
 
-    /// The Markdown file at `path`, from memory when the engine read it at
-    /// `expected` and it still has the size and modification time it had
-    /// then, and from disk otherwise.
-    fn load_link_file(
-        &self,
-        path: &str,
-        expected: Option<&str>,
-        operation: &str,
-    ) -> Result<LinkRead> {
+    /// The Markdown file at `path`, read from disk.
+    fn load_link_file(&self, path: &str, operation: &str) -> Result<LinkRead> {
         let file = resolve_for_write(&self.root, path, operation)?;
         let metadata = std::fs::symlink_metadata(&file)
             .map_err(|error| CoreError::io(error, operation, Some(path)))?;
         if metadata.len() > MAX_LINK_READ_BYTES {
             return Ok(LinkRead::TooLarge);
         }
-        let stamp = (metadata.len(), modified_ns(&metadata));
-        if let Some(expected) = expected
-            && let Some(found) = self
-                .link_memo
-                .lock()
-                .ok()
-                .and_then(|mut memo| memo.get(path, expected, stamp))
-        {
-            return Ok(LinkRead::File(found));
-        }
         let bytes = read_downloaded(&file, path, operation)?;
-        self.link_reads.fetch_add(1, Ordering::Relaxed);
         if bytes.len() as u64 > MAX_LINK_READ_BYTES {
             return Ok(LinkRead::TooLarge);
         }
-        let Some(found) = LinkFile::new(bytes, stamp).map(Arc::new) else {
-            return Ok(LinkRead::NotText);
-        };
-        if let Ok(mut memo) = self.link_memo.lock() {
-            memo.insert(path, found.clone());
-        }
-        Ok(LinkRead::File(found))
-    }
-
-    /// The revision the index records for the Markdown file at `path`.
-    fn indexed_revision(&self, path: &str, operation: &str) -> Result<Option<String>> {
-        self.index
-            .lock()
-            .map_err(|_| lock_error(operation))?
-            .file_revision(path)
-    }
-
-    /// Drop the file at `path` from the files link reads keep, after a
-    /// write to it.
-    fn forget_link_file(&self, path: &str) {
-        if let Ok(mut memo) = self.link_memo.lock() {
-            memo.forget(path);
-        }
-    }
-
-    /// Test hook: how many files link reads have read from disk.
-    #[cfg(any(test, feature = "test-hooks"))]
-    pub fn link_file_reads_for_testing(&self) -> u64 {
-        self.link_reads.load(Ordering::Relaxed)
+        Ok(LinkFile::new(bytes).map_or(LinkRead::NotText, LinkRead::File))
     }
 
     /// Test hook: run `hook` with each file's path before a link rewrite
@@ -806,7 +635,6 @@ impl WorkspaceEngine {
             OPERATION,
         )
         .inspect_err(|_| self.forget_own_write(source))?;
-        self.forget_link_file(source);
         if let Err(error) = self.reconcile_paths(&[source.to_owned()], EventSource::Application) {
             tracing::warn!(code = %error.code, "the index couldn't follow a link rewrite");
             self.dirty.store(true, Ordering::SeqCst);
@@ -887,7 +715,7 @@ fn file_links(source: &str, file: &LinkFile) -> Vec<OutgoingLink> {
             range: Some(start + link.whole.start..start + link.whole.end),
         })
         .collect();
-    let properties = match markdown::parse_markdown(source, file.bytes()) {
+    let properties = match markdown::parse_markdown(source, &file.bytes) {
         ParsedMarkdown::Managed(object) => Some(object.properties),
         ParsedMarkdown::Unmanaged { frontmatter, .. } => frontmatter,
         ParsedMarkdown::Malformed { .. } => None,

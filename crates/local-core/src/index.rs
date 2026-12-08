@@ -950,18 +950,9 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "links_read"))
     }
 
-    /// The revision the index records for the Markdown file at `path`, or
-    /// `None` when the index doesn't hold it.
-    pub(crate) fn file_revision(&self, path: &str) -> Result<Option<String>> {
-        self.connection
-            .prepare_cached("SELECT hash FROM files WHERE relative_path=?1")
-            .and_then(|mut statement| statement.query_row([path], |row| row.get(0)).optional())
-            .map_err(|error| CoreError::index(error, "links_read"))
-    }
-
     /// The Markdown files other than `except` whose body holds the words
-    /// of one of `names`, one after another, each with its revision, and
-    /// whether that's all of them. Files without a link whose file name
+    /// of one of `names`, one after another, and whether that's all of
+    /// them. Files without a link whose file name
     /// is one of `linked`, as [`workspace_format::links::link_name`] gives
     /// it, come first, then the rest, each part in path order, at most
     /// `limit` files in all. Search reads each name as plain text, so no
@@ -974,7 +965,7 @@ impl IndexStore {
         except: &str,
         linked: &[String],
         limit: usize,
-    ) -> Result<(Vec<(String, String)>, bool)> {
+    ) -> Result<(Vec<String>, bool)> {
         let phrases: Vec<String> = names.iter().filter_map(|name| phrase(name)).collect();
         if phrases.is_empty() {
             return Ok((Vec::new(), true));
@@ -985,7 +976,7 @@ impl IndexStore {
         let mut statement = self
             .connection
             .prepare_cached(
-                "SELECT f.relative_path,f.hash FROM object_fts fts JOIN files f ON f.id=fts.rowid \
+                "SELECT f.relative_path FROM object_fts fts JOIN files f ON f.id=fts.rowid \
                  WHERE object_fts MATCH ?1 AND f.relative_path<>?2 \
                  ORDER BY EXISTS(SELECT 1 FROM file_links l WHERE l.source_file_id=f.id \
                  AND l.name IN (SELECT value FROM json_each(?3))),f.relative_path LIMIT ?4",
@@ -994,9 +985,7 @@ impl IndexStore {
         // One more than the limit says whether the limit cut the list.
         let fetch = i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX);
         let rows = statement
-            .query_map(params![query, except, linked, fetch], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
+            .query_map(params![query, except, linked, fetch], |row| row.get(0))
             .map_err(|error| CoreError::index(error, "links_read"))?;
         let mut found = rows
             .collect::<std::result::Result<Vec<_>, _>>()
@@ -1736,7 +1725,7 @@ mod tests {
             let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
             let (found, complete) = index.mention_candidates(&names, except, &[], 10).unwrap();
             assert!(complete);
-            found.into_iter().map(|(path, _)| path).collect::<Vec<_>>()
+            found
         };
         assert_eq!(found(&["near(goals) or not -draft^"], ""), ["A.md"]);
         assert_eq!(found(&["garden", "goals"], ""), ["A.md", "B.md"]);
@@ -1755,30 +1744,15 @@ mod tests {
         let names = ["Garden".to_owned()];
         let linked = ["garden.md".to_owned()];
         let paths = |limit: usize| {
-            let (found, complete) = index
+            index
                 .mention_candidates(&names, "", &linked, limit)
-                .unwrap();
-            let paths: Vec<String> = found.into_iter().map(|(path, _)| path).collect();
-            (paths, complete)
+                .unwrap()
         };
         assert_eq!(
             paths(3),
             (vec!["B.md".into(), "C.md".into(), "A.md".into()], true)
         );
         assert_eq!(paths(2), (vec!["B.md".into(), "C.md".into()], false));
-        let (found, _) = index.mention_candidates(&names, "", &linked, 1).unwrap();
-        assert_eq!(
-            found,
-            [(
-                "B.md".to_owned(),
-                revision("Garden and [[Plan]].\n".as_bytes())
-            )]
-        );
-        assert_eq!(
-            index.file_revision("C.md").unwrap(),
-            Some(revision(b"Garden.\n"))
-        );
-        assert_eq!(index.file_revision("D.md").unwrap(), None);
     }
 
     #[test]

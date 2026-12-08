@@ -16,7 +16,6 @@
 )]
 
 use std::ops::Range;
-use std::sync::Arc;
 
 use local_core::{CoreError, ErrorCategory, LinkPlace, WorkspaceEngine};
 use serde::Serialize;
@@ -271,10 +270,13 @@ fn ensure_file(engine: &WorkspaceEngine, path: &str) -> Result<(), CoreError> {
 }
 
 /// The text of the Markdown file at `path`, when it still holds
-/// `revision`. The engine keeps the files its link reads just read, so
-/// this reads no file again.
-fn text_at(engine: &WorkspaceEngine, path: &str, revision: &str) -> Option<Arc<str>> {
-    engine.link_text(path, revision)
+/// `revision`.
+fn text_at(engine: &WorkspaceEngine, path: &str, revision: &str) -> Option<String> {
+    engine
+        .read_raw_markdown(path)
+        .ok()
+        .filter(|read| read.revision == revision)
+        .map(|read| read.body)
 }
 
 /// The file's name as the file tree shows it.
