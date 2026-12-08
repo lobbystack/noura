@@ -2769,8 +2769,8 @@ struct Reads<'a> {
 /// Read the PDF at `path` through `local-core` and parse it, with
 /// `password` when there is one.
 fn read_pdf(engine: &WorkspaceEngine, path: &str, password: Option<Zeroizing<String>>) -> Read {
-    let bytes = match engine.read_file(path, MAX_PDF_BYTES) {
-        Ok((bytes, _)) => bytes,
+    let bytes = match engine.read_file_bytes(path, MAX_PDF_BYTES) {
+        Ok(bytes) => bytes,
         Err(error) if error.code == "file_too_large" => {
             return Read::Failed(
                 "This PDF is larger than 512 MB, the most Noura opens.".to_owned(),

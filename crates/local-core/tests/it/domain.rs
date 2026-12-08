@@ -1776,6 +1776,11 @@ fn reading_a_file_returns_its_bytes_and_revision_and_stays_inside_the_workspace(
 
     let (bytes, revision) = engine.read_file("Notes/Plan.md", 1024).unwrap();
     assert_eq!(bytes, b"plan");
+    // A viewer reads the same bytes without the revision.
+    assert_eq!(
+        engine.read_file_bytes("Notes/Plan.md", 1024).unwrap(),
+        b"plan"
+    );
     let listed = engine.list_workspace_entries().unwrap();
     let plan = listed
         .iter()
@@ -1792,9 +1797,15 @@ fn reading_a_file_returns_its_bytes_and_revision_and_stays_inside_the_workspace(
     ] {
         let error = engine.read_file(path, 1024).unwrap_err();
         assert_eq!(error.code, code, "{path}");
+        let error = engine.read_file_bytes(path, 1024).unwrap_err();
+        assert_eq!(error.code, code, "{path}");
     }
     assert_eq!(
         engine.read_file("Notes/Plan.md", 3).unwrap_err().code,
+        "file_too_large"
+    );
+    assert_eq!(
+        engine.read_file_bytes("Notes/Plan.md", 3).unwrap_err().code,
         "file_too_large"
     );
 }
@@ -1824,6 +1835,8 @@ fn reading_a_file_refuses_links_out_of_the_workspace() {
 
     for path in ["Link.md", "Shortcut/secret.md", "Inside/Plan.md"] {
         let error = engine.read_file(path, 1024).unwrap_err();
+        assert_eq!(error.code, "symlink_escape", "{path}");
+        let error = engine.read_file_bytes(path, 1024).unwrap_err();
         assert_eq!(error.code, "symlink_escape", "{path}");
     }
 }
