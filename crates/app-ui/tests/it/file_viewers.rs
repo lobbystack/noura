@@ -101,17 +101,28 @@ fn page(harness: &Ui) -> usize {
     app.pdf(active(harness)).unwrap().page()
 }
 
-/// The drawn page labelled `label` shows.
+/// The drawn page labelled `label` shows: a page whose pixels haven't
+/// come yet reads as busy.
 fn shows_page(harness: &Ui, label: &str) -> bool {
     harness
         .query_by_role_and_label(Role::Image, label)
-        .is_some()
+        .is_some_and(|page| !page.accesskit_node().data().is_busy())
+}
+
+/// The page labelled `label` shows blank, its pixels still coming.
+fn shows_blank_page(harness: &Ui, label: &str) -> bool {
+    harness
+        .query_by_role_and_label(Role::Image, label)
+        .is_some_and(|page| page.accesskit_node().data().is_busy())
 }
 
 /// The drawn page labelled `label` shows with its top a gap below the top
 /// of the pages' view, under the toolbar.
 fn shows_page_at_top(harness: &Ui, label: &str) -> bool {
-    let Some(page) = harness.query_by_role_and_label(Role::Image, label) else {
+    let Some(page) = harness
+        .query_by_role_and_label(Role::Image, label)
+        .filter(|page| !page.accesskit_node().data().is_busy())
+    else {
         return false;
     };
     let view = harness
@@ -180,10 +191,12 @@ fn a_large_pdf_keeps_the_window_drawing_while_its_pages_render() {
 
     open(&mut harness, "large.pdf");
     // The page renders on the PDF's own thread, which the test holds: the
-    // window keeps drawing frames meanwhile and says the page is coming.
+    // window keeps drawing frames meanwhile and shows the page white, with
+    // no words or spinner, reading as busy.
     step_until(&mut harness, |harness| {
-        harness.query_by_label("Rendering page 1\u{2026}").is_some()
+        shows_blank_page(harness, "Page 1 of 400")
     });
+    assert!(harness.query_by_role(Role::ProgressIndicator).is_none());
     for _ in 0..20 {
         let started = Instant::now();
         harness.step();
@@ -215,8 +228,8 @@ fn a_page_that_cant_be_drawn_says_so_in_place_of_the_page() {
             .query_by_label("Noura couldn\u{2019}t draw page 1.")
             .is_some()
     });
-    assert!(harness.query_by_label("Rendering page 1\u{2026}").is_none());
     assert!(!shows_page(&harness, "Page 1 of 3"));
+    assert!(!shows_blank_page(&harness, "Page 1 of 3"));
 
     // Another zoom asks for its drawing again.
     drop(failing);

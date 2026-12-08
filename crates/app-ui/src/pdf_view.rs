@@ -913,8 +913,8 @@ fn scroll_near_edges(ui: &Ui, shown: Rect, pointer: Pos2) {
 /// The pages one under the other in a scroll area, as `app-core` lays
 /// them out. Only the pages that show draw. Each page draws its tiles at
 /// one of their pixels to each of the screen's, over tiles drawn for an
-/// older zoom until the new ones arrive; a page with none yet says it's
-/// rendering, or that it couldn't be drawn.
+/// older zoom or for a blurred preview until the new ones arrive. A page
+/// with none yet shows white, or says it couldn't be drawn.
 fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mut Vec<Action>) {
     let pixels_per_point = ui.ctx().pixels_per_point();
     let [width, height] = pdf.content_size();
@@ -1219,12 +1219,18 @@ fn draw_page(
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_value(text));
     }
-    if drawn {
+    if drawn || !pdf.page_failed(page) {
         response.widget_info(|| {
             let mut info = WidgetInfo::new(Role::Image);
             info.label = Some(format!("Page {page} of {count}"));
             info
         });
+        // Until its first pixels come, the page shows white, which takes a
+        // moment, and reads as busy.
+        if !drawn {
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_busy());
+        }
         return;
     }
     let shows = rect.intersect(clip);
@@ -1237,12 +1243,7 @@ fn draw_page(
         .accessibility_role(Role::Status);
     ui.bounded_scope(builder, |ui| {
         ui.add_space((shows.height() / 3.0).min(120.0));
-        let text = if pdf.page_failed(page) {
-            format!("Noura couldn\u{2019}t draw page {page}.")
-        } else {
-            ui.add(Spinner::new().size(16.0));
-            format!("Rendering page {page}\u{2026}")
-        };
+        let text = format!("Noura couldn\u{2019}t draw page {page}.");
         ui.label(RichText::new(text).color(Color32::from_gray(90)));
     });
 }
