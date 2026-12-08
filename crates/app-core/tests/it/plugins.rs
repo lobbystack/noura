@@ -4,7 +4,9 @@
 //! and reload when a new build lands in their folder.
 
 use crate::support;
-use app_core::{App, CapabilityLine, Grant, OpenAs, PluginAction, PluginRow, settings_section};
+use app_core::{
+    App, CapabilityLine, Grant, OpenAs, PluginAction, PluginRow, PluginSource, settings_section,
+};
 use support::{
     Fixture,
     plugins::{self, HELLO_PAGE, PluginFolder},
@@ -111,7 +113,7 @@ fn the_install_dialog_lists_every_capability_before_any_code_runs() {
     let fixture = Fixture::new(&[("Plan.md", b"plan")]);
     let mut app = fixture.app();
 
-    app.review_plugin_folder(folder.path().to_owned());
+    app.review_plugin(PluginSource::Folder(folder.path().to_owned()));
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None);
@@ -137,7 +139,7 @@ fn declining_leaves_no_installed_plugin_compiled_code_or_approval() {
     };
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
-    app.review_plugin_folder(folder.path().to_owned());
+    app.review_plugin(PluginSource::Folder(folder.path().to_owned()));
 
     app.cancel_plugin_install();
 
@@ -162,7 +164,7 @@ fn a_folder_the_host_refuses_shows_why_and_installs_nothing() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
 
-    app.review_plugin_folder(folder.path().to_owned());
+    app.review_plugin(PluginSource::Folder(folder.path().to_owned()));
 
     let review = app.plugin_install().expect("the install dialog opens");
     let problem = review.problem.clone().expect("the dialog says why");
@@ -482,7 +484,7 @@ fn a_release_archive_installs_and_runs_without_the_archive_or_a_watch_on_it() {
     let fixture = Fixture::new(&[("Plan.md", b"plan")]);
     let mut app = fixture.app();
 
-    app.review_plugin_archive(archive.clone());
+    app.review_plugin(PluginSource::Archive(archive.clone()));
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None);
@@ -546,7 +548,7 @@ fn an_archive_file_larger_than_a_release_download_installs_nothing() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
 
-    app.review_plugin_archive(archive);
+    app.review_plugin(PluginSource::Archive(archive));
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert!(
@@ -565,7 +567,7 @@ fn an_archive_the_host_refuses_shows_why_and_installs_nothing() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
 
-    app.review_plugin_archive(archive);
+    app.review_plugin(PluginSource::Archive(archive));
 
     let review = app.plugin_install().expect("the install dialog opens");
     assert!(review.problem.as_deref().unwrap().contains("zip"));

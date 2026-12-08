@@ -60,34 +60,15 @@ impl App {
         self.session.plugins().rows()
     }
 
-    /// Open the install dialog for the plugin in `folder`. The dialog lists
+    /// Open the install dialog for the plugin at `source`. The dialog lists
     /// the capabilities the plugin declares, or says why Noura won't
-    /// install it. None of the plugin's code runs until you approve.
-    pub fn review_plugin_folder(&mut self, folder: PathBuf) {
-        self.review_plugin(&PluginSource::Folder(folder));
-    }
-
-    /// Open the install dialog for the plugin in the release archive file
-    /// `archive`, as `noura-plugin package` writes it, as
-    /// [`Self::review_plugin_folder`] does for a folder. Noura compiles the
-    /// component itself and never reads the archive again for new builds.
-    pub fn review_plugin_archive(&mut self, archive: PathBuf) {
-        self.review_plugin(&PluginSource::Archive(archive));
-    }
-
-    /// Open the install dialog for the release at `address` on GitHub. An
-    /// address that isn't a release on GitHub is refused with a message,
-    /// and nothing is fetched. Otherwise the dialog shows the release as
+    /// install it. An address that isn't a release on GitHub is refused
+    /// with a message, and nothing is fetched. A release shows as
     /// downloading, then lists what the plugin declares, with a warning
     /// that nobody reviewed it, once [`App::poll`] takes the download.
     /// None of the plugin's code runs until you approve.
-    pub fn review_plugin_release(&mut self, address: &str) {
-        self.review_plugin(&PluginSource::Release(address.to_owned()));
-    }
-
-    /// Open the install dialog for the plugin at `source`.
-    fn review_plugin(&mut self, source: &PluginSource) {
-        let (review, download) = self.session.plugins().review(source);
+    pub fn review_plugin(&mut self, source: PluginSource) {
+        let (review, download) = self.session.plugins().review(&source);
         self.plugin_install = Some(review);
         self.plugin_download = download;
         self.listeners.emit(Change::Plugins);

@@ -7,7 +7,7 @@ use crate::support;
 use std::sync::Arc;
 
 use app_core::fake_github::{Entry, FakeGitHub, archive};
-use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, UpdateCheck};
+use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, PluginSource, UpdateCheck};
 use support::{Fixture, plugins, settle};
 
 const REPOSITORY: &str = "maker/probe-plugin";
@@ -51,7 +51,7 @@ fn app_on(fixture: &Fixture, github: &Arc<FakeGitHub>) -> App {
 
 /// Open the install dialog for `url` and wait for the download.
 fn review(app: &mut App, url: &str) {
-    app.review_plugin_release(url);
+    app.review_plugin(PluginSource::Release(url.to_owned()));
     settle(app);
     assert!(
         !app.plugin_install()
@@ -153,7 +153,7 @@ fn an_address_that_isnt_a_github_release_is_refused_and_nothing_is_fetched() {
         "https://example.com/probe.noura-plugin.zip",
         "probe-plugin",
     ] {
-        app.review_plugin_release(url);
+        app.review_plugin(PluginSource::Release(url.to_owned()));
         settle(&mut app);
 
         let review = app.plugin_install().expect("the dialog says why");
@@ -190,7 +190,7 @@ fn the_install_dialog_shows_the_release_and_its_capabilities_before_anything_ins
     );
     let mut app = app_on(&fixture, &github);
 
-    app.review_plugin_release(RELEASE);
+    app.review_plugin(PluginSource::Release(RELEASE.to_owned()));
     let waiting = app
         .plugin_install()
         .expect("the dialog opens at once")
@@ -253,7 +253,7 @@ fn cancel_leaves_nothing_installed_and_stores_no_approval() {
     assert_eq!(app_data_plugins(&fixture), Vec::<String>::new());
 
     // Cancelling while the download runs drops what it brings.
-    app.review_plugin_release(RELEASE);
+    app.review_plugin(PluginSource::Release(RELEASE.to_owned()));
     app.cancel_plugin_install();
     settle(&mut app);
     assert!(app.plugin_install().is_none());

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use app_core::{App, NoSystem, PluginAction, PluginRow, WorkspaceService};
+use app_core::{App, NoSystem, PluginAction, PluginRow, PluginSource, WorkspaceService};
 use serde_json::{Value, json};
 
 use crate::json as convert;
@@ -41,12 +41,12 @@ impl Session {
         let answer = match op {
             "install" => {
                 let folder = PathBuf::from(text(request, "folder")?);
-                self.app.review_plugin_folder(folder);
+                self.app.review_plugin(PluginSource::Folder(folder));
                 self.approve()?
             }
             "installArchive" => {
                 let archive = PathBuf::from(text(request, "archive")?);
-                self.app.review_plugin_archive(archive);
+                self.app.review_plugin(PluginSource::Archive(archive));
                 self.approve()?
             }
             "plugin" => {

@@ -5,7 +5,7 @@
 //! stderr. CI sets `NOURA_REQUIRE_PLUGINS=1`, which turns a missing plugin
 //! into a failure.
 
-use app_core::PluginAction;
+use app_core::{PluginAction, PluginSource};
 use std::path::{Path, PathBuf};
 
 /// The hello plugin's manifest, as `crates/plugins/hello` ships it.
@@ -91,7 +91,7 @@ pub fn install_turned(app_data: &Path, folder: &Path, id: &str, on: bool) {
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    app.review_plugin_folder(folder.to_owned());
+    app.review_plugin(PluginSource::Folder(folder.to_owned()));
     assert_eq!(app.plugin_install().unwrap().problem, None);
     assert!(app.approve_plugin_install());
     assert!(app.act_on_plugin(id, PluginAction::SetEnabled(on)));

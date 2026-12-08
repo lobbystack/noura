@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use app_core::{App, PluginAction, ViewKind, ViewNode};
+use app_core::{App, PluginAction, PluginSource, ViewKind, ViewNode};
 
 /// The hello plugin's manifest, as `crates/plugins/hello` ships it.
 pub const HELLO_MANIFEST: &str = include_str!("../../../../plugins/hello/plugin.toml");
@@ -131,7 +131,7 @@ pub fn install_and_enable(app: &mut App, folder: &Path, id: &str) {
 
 /// Install the plugin in `folder`, approving every capability it declares.
 pub fn install(app: &mut App, folder: &Path) {
-    app.review_plugin_folder(folder.to_owned());
+    app.review_plugin(PluginSource::Folder(folder.to_owned()));
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None, "the folder is refused");
     assert!(app.approve_plugin_install(), "the plugin installs");

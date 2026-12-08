@@ -9,7 +9,7 @@
 //! declares before any of its code runs, and warns that nobody reviewed a
 //! plugin from GitHub; its keyboard starts on Cancel.
 
-use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, UpdateCheck};
+use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, PluginSource, UpdateCheck};
 use egui::{
     Align, Frame, Id, Key, Layout, Margin, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
     accesskit::Role,
@@ -307,7 +307,7 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
         pick = Btn::new("Install from folder\u{2026}").show(ui).clicked();
     });
     if pick && let Some(folder) = picker.pick_folder("Choose a plugin folder") {
-        app.review_plugin_folder(folder);
+        app.review_plugin(PluginSource::Folder(folder));
     }
     let mut download = false;
     group(ui, "Install from GitHub", |ui| {
@@ -328,7 +328,7 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
         });
     });
     if download {
-        app.review_plugin_release(address);
+        app.review_plugin(PluginSource::Release(address.to_owned()));
     }
 }
 
