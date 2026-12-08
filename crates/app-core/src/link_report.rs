@@ -16,6 +16,7 @@
 )]
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use local_core::{CoreError, ErrorCategory, LinkPlace, WorkspaceEngine};
 use serde::Serialize;
@@ -219,7 +220,7 @@ pub(crate) fn unlinked_mentions(
         let mut changed = false;
         let mut files: Vec<MentioningFile> = Vec::new();
         let mut text = None;
-        for mention in engine.unlinked_mentions(path)? {
+        for mention in engine.unlinked_mentions(path)?.mentions {
             // The engine lists each file's mentions together.
             if files.last().is_none_or(|file| file.path != mention.source) {
                 text = text_at(engine, &mention.source, &mention.revision);
@@ -264,13 +265,10 @@ fn ensure_file(engine: &WorkspaceEngine, path: &str) -> Result<(), CoreError> {
 }
 
 /// The text of the Markdown file at `path`, when it still holds
-/// `revision`.
-fn text_at(engine: &WorkspaceEngine, path: &str, revision: &str) -> Option<String> {
-    engine
-        .read_raw_markdown(path)
-        .ok()
-        .filter(|read| read.revision == revision)
-        .map(|read| read.body)
+/// `revision`. The engine keeps the files its link reads just read, so
+/// this reads no file again.
+fn text_at(engine: &WorkspaceEngine, path: &str, revision: &str) -> Option<Arc<str>> {
+    engine.link_text(path, revision)
 }
 
 /// The file's name as the file tree shows it.

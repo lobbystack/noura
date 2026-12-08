@@ -117,6 +117,13 @@ impl WorkspaceEngine {
         self.watcher.is_available()
     }
 
+    /// Test hook: make the next `times` index updates for files this
+    /// engine wrote fail, as when the index's disk is full.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn fail_index_updates_for_testing(&self, times: u64) {
+        self.index_update_faults.store(times, Ordering::SeqCst);
+    }
+
     /// Test hook: make the native watcher fail from now on.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn force_watch_fault(&self, fault: crate::WatchFault) {
@@ -241,6 +248,21 @@ impl WorkspaceEngine {
     /// A missing file counts as removed unless iCloud still holds it.
     pub(super) fn reconcile_paths(&self, paths: &[String], source: EventSource) -> Result<()> {
         let _changes = self.hold_changes();
+        #[cfg(any(test, feature = "test-hooks"))]
+        if self
+            .index_update_faults
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            return Err(CoreError::new(
+                "index_error",
+                ErrorCategory::Index,
+                "The local index operation failed",
+                "workspace_reconcile",
+            ));
+        }
         let mut changed = Vec::new();
         let mut removed = Vec::new();
         for relative in paths {

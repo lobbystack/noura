@@ -44,6 +44,7 @@ mod drafts;
 mod durable;
 mod files;
 mod import;
+mod link_memo;
 mod links;
 mod manifest;
 mod objects;
@@ -74,7 +75,8 @@ pub use drafts::{
 };
 pub use import::ImportResult;
 pub use links::{
-    Backlink, LinkMention, LinkPlace, MAX_UNLINKED_MENTION_SOURCES, OutgoingLink, UnlinkedMention,
+    Backlink, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
+    OutgoingLink, UnlinkedMention, UnlinkedMentions,
 };
 pub use manifest::ManifestUpdateInput;
 pub use objects::{CreateObjectInput, ObjectPatch};
@@ -138,6 +140,14 @@ pub struct WorkspaceEngine {
     /// Test hook: runs before each link rewrite writes its file.
     #[cfg(any(test, feature = "test-hooks"))]
     link_rewrite_hook: Mutex<Option<links::LinkRewriteHook>>,
+    /// The Markdown files link reads read last, so the Links panel can
+    /// draw again without reading them again.
+    link_memo: Mutex<link_memo::LinkMemo>,
+    /// How many files link reads have read from disk.
+    link_reads: AtomicU64,
+    /// Test hook: how many of the next index updates fail.
+    #[cfg(any(test, feature = "test-hooks"))]
+    index_update_faults: AtomicU64,
 }
 
 impl WorkspaceEngine {
@@ -335,6 +345,10 @@ impl WorkspaceEngine {
             stale_links: Mutex::new(Default::default()),
             #[cfg(any(test, feature = "test-hooks"))]
             link_rewrite_hook: Mutex::new(None),
+            link_memo: Mutex::new(link_memo::LinkMemo::default()),
+            link_reads: AtomicU64::new(0),
+            #[cfg(any(test, feature = "test-hooks"))]
+            index_update_faults: AtomicU64::new(0),
         };
         engine.recover_pending_chat_mutations()?;
         if rebuild {
