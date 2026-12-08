@@ -56,7 +56,7 @@ impl LinkTargets {
 
     /// The file that a link to `target`, written in the file at `source`,
     /// leads to. `target` is what stands between `[[` and `]]`, with or
-    /// without a heading after `#` or a label after `|`.
+    /// without a heading after `#` or a label after `|` or `\|`.
     pub fn resolve(&self, source: &str, target: &str) -> Option<String> {
         let path = link_path(target);
         if path.is_empty() || has_scheme(&path) {
@@ -130,22 +130,24 @@ impl LinkTargets {
 /// A link's place in a body, as byte ranges of the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BodyLink {
-    /// The target, between `[[` and the `#`, `^`, `|` or `]]` after it,
-    /// without the spaces around it.
+    /// The target, between `[[` and the `#`, `^`, `|`, `\|` or `]]` after
+    /// it, without the spaces around it.
     pub target: Range<usize>,
     /// The whole link, from `[[`, or from the `!` of an embed, through
     /// `]]`.
     pub whole: Range<usize>,
     /// Whether the link is an embed, `![[…]]`.
     pub embed: bool,
-    /// The heading or block after the target, up to `|` or `]]`, without
+    /// The heading or block after the target, up to `|`, `\|` or `]]`, without
     /// the spaces around it: `Beds` in `[[Garden#Beds]]`, `^tip` in
     /// `[[Garden#^tip]]`. After `#`, the `#` isn't part of it. A target
     /// that ends at `^`, as in `[[Garden^tip]]`, gives `^tip`. `None` when
     /// the link names no heading or block.
     pub fragment: Option<Range<usize>>,
     /// The label after the first `|`, without the spaces around it, or
-    /// `None` without one.
+    /// `None` without one. A link in a table row writes `\|` instead, as
+    /// in `[[Garden\|garden]]`, so the `|` doesn't split the cell; the
+    /// backslash belongs to neither the target nor the fragment.
     pub label: Option<Range<usize>>,
 }
 
@@ -233,7 +235,9 @@ fn line_links(line: &str, start: usize, links: &mut Vec<BodyLink>) {
                     index += 2;
                     continue;
                 }
-                let target_length = inner.find(['#', '|', '^']).unwrap_or(inner.len());
+                let separator = label_separator(inner);
+                let head = separator.map_or(inner.len(), |(at, _)| at);
+                let target_length = target_end(inner);
                 let target = &inner[..target_length];
                 let leading = target.len() - target.trim_start().len();
                 let trimmed = target.trim();
@@ -242,14 +246,14 @@ fn line_links(line: &str, start: usize, links: &mut Vec<BodyLink>) {
                     let from = start + inner_start + leading;
                     let embed = index > 0 && bytes[index - 1] == b'!' && escaped != Some(index - 1);
                     let open = if embed { index - 1 } else { index };
-                    let pipe = inner.find('|');
                     let fragment = match inner.as_bytes().get(target_length) {
                         Some(b'#') => Some(target_length + 1),
                         Some(b'^') => Some(target_length),
                         _ => None,
                     }
-                    .and_then(|from| trimmed_range(inner, from, pipe.unwrap_or(inner.len())));
-                    let label = pipe.and_then(|pipe| trimmed_range(inner, pipe + 1, inner.len()));
+                    .and_then(|from| trimmed_range(inner, from, head));
+                    let label =
+                        separator.and_then(|(_, label)| trimmed_range(inner, label, inner.len()));
                     let shift = |range: Range<usize>| {
                         start + inner_start + range.start..start + inner_start + range.end
                     };
@@ -297,6 +301,27 @@ pub fn rewrite_body_links(
     })
 }
 
+/// Where the label separator stands in what a link holds between `[[` and
+/// `]]`: the first `|`, or the `\` right before it, with where the label
+/// starts after it. `None` without a label.
+fn label_separator(inner: &str) -> Option<(usize, usize)> {
+    let pipe = inner.find('|')?;
+    let at = if inner[..pipe].ends_with('\\') {
+        pipe - 1
+    } else {
+        pipe
+    };
+    Some((at, pipe + 1))
+}
+
+/// Where the target ends in what a link holds between `[[` and `]]`: at
+/// the first `#` or `^` before the label, at the label's `|` or `\|`, or
+/// at the end.
+fn target_end(inner: &str) -> usize {
+    let head = label_separator(inner).map_or(inner.len(), |(at, _)| at);
+    inner[..head].find(['#', '^']).unwrap_or(head)
+}
+
 /// The target of a property value that is a link, `[[Title]]` or
 /// `[[Folder/Title]]`, with a heading or a label allowed after it. Spaces
 /// around the brackets don't count. Any other value is no link.
@@ -305,7 +330,7 @@ pub fn property_link(value: &str) -> Option<&str> {
     if inner.contains("[[") || inner.contains("]]") {
         return None;
     }
-    let target = inner[..inner.find(['#', '|', '^']).unwrap_or(inner.len())].trim();
+    let target = inner[..target_end(inner)].trim();
     (!target.is_empty()).then_some(target)
 }
 
@@ -396,11 +421,7 @@ pub fn names_of(path: &str) -> Vec<String> {
 /// A link's target without its heading, its label or its block, with
 /// `%20` and the like decoded and the spaces around it trimmed.
 pub fn link_path(target: &str) -> String {
-    let raw = target
-        .split(['#', '|', '^'])
-        .next()
-        .unwrap_or_default()
-        .trim();
+    let raw = target[..target_end(target)].trim();
     percent_decode(raw).unwrap_or_else(|| raw.to_owned())
 }
 
@@ -581,8 +602,9 @@ fn parse_fragment(fragment: &str) -> Option<Fragment> {
 ///   stand as a space. `A#B` names heading B in the section of heading
 ///   A. When several headings match, the first wins.
 /// - A block for `^id`: the list item whose line ends with ` ^id`, or the
-///   run of lines up to a blank line or a heading that holds a line
-///   ending with ` ^id` or holding only `^id`. IDs are ASCII letters,
+///   run of lines that ends with a line ending with ` ^id` or holding
+///   only `^id`, from just after a blank line or a heading, or from the
+///   line that starts the list item it continues. IDs are ASCII letters,
 ///   digits and `-`, and their case doesn't count.
 ///
 /// The fragment may be percent-encoded, as in `Next%20steps`. The
@@ -698,6 +720,101 @@ fn plain_heading(text: &str) -> String {
     plain
 }
 
+/// Whether the byte at `offset` of a Markdown file's whole `text` stands on
+/// a line of a GFM table: its header row, its delimiter row such as
+/// `|---|:-:|`, or a row after them up to a blank line, a heading, a quote
+/// or a list item. A delimiter row holds at least one `|` and as many
+/// cells as the header row. The frontmatter and fenced code hold no
+/// table. A link with a label in a table row writes `\|` before the label,
+/// as in `[[Garden\|garden]]`, so the `|` doesn't split the cell.
+pub fn in_table(text: &str, offset: usize) -> bool {
+    let lines = prose_lines(text, crate::body_start(text));
+    let content = |index: usize| line_content(lines[index].1);
+    let Some(at) = lines
+        .iter()
+        .position(|&(start, line)| start <= offset && offset <= start + line_content(line).len())
+    else {
+        return false;
+    };
+    let filled = |index: usize| !content(index).trim().is_empty();
+    // Whether the line after `index` follows it, with no fence between.
+    let joined = |index: usize| lines[index].0 + lines[index].1.len() == lines[index + 1].0;
+    if !filled(at) {
+        return false;
+    }
+    let mut first = at;
+    while first > 0 && joined(first - 1) && filled(first - 1) {
+        first -= 1;
+    }
+    let mut last = at;
+    while last + 1 < lines.len() && joined(last) && filled(last + 1) {
+        last += 1;
+    }
+    // Each table in the run, in order, until one holds the line or starts
+    // after it.
+    let mut delimiter = first + 1;
+    while delimiter <= last && delimiter <= at + 1 {
+        if !is_table_start(content(delimiter - 1), content(delimiter)) {
+            delimiter += 1;
+            continue;
+        }
+        let end = (delimiter + 1..=last)
+            .find(|&index| {
+                let line = content(index);
+                atx_heading(line).is_some()
+                    || line.trim_start().starts_with('>')
+                    || is_list_item(line)
+            })
+            .unwrap_or(last + 1);
+        if delimiter - 1 <= at && at < end {
+            return true;
+        }
+        // The line that ended the table can't be the next one's header.
+        delimiter = end + 2;
+    }
+    false
+}
+
+/// Whether `header` and `delimiter`, one after the other, open a GFM table.
+fn is_table_start(header: &str, delimiter: &str) -> bool {
+    let trimmed = delimiter.trim_start_matches(' ');
+    if delimiter.len() - trimmed.len() > 3 || !trimmed.contains('|') {
+        return false;
+    }
+    let cells = table_cells(trimmed);
+    cells.iter().all(|cell| {
+        let dashes = cell.trim().trim_start_matches(':').trim_end_matches(':');
+        !dashes.is_empty() && dashes.bytes().all(|byte| byte == b'-')
+    }) && table_cells(header).len() == cells.len()
+}
+
+/// The cells of a table row: the text between its `|` marks, without a
+/// `|` at its start or its end. An escaped `\|` splits no cell.
+fn table_cells(row: &str) -> Vec<&str> {
+    let mut row = row.trim();
+    row = row.strip_prefix('|').unwrap_or(row);
+    if row.ends_with('|') && !row.ends_with("\\|") {
+        row = &row[..row.len() - 1];
+    }
+    let bytes = row.as_bytes();
+    let mut cells = Vec::new();
+    let mut from = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\\' => index += 2,
+            b'|' => {
+                cells.push(&row[from..index]);
+                index += 1;
+                from = index;
+            }
+            _ => index += 1,
+        }
+    }
+    cells.push(&row[from..]);
+    cells
+}
+
 /// The block with the ID `id` in a Markdown file's whole `text`, as
 /// [`fragment_range`] describes it.
 fn block_range(text: &str, id: &str) -> Option<Range<usize>> {
@@ -721,6 +838,11 @@ fn block_range(text: &str, id: &str) -> Option<Range<usize>> {
                 break;
             }
             first = before_start;
+            // The block is the list item that holds the ID, without the
+            // items before it.
+            if is_list_item(before_content) {
+                break;
+            }
         }
         return Some(first..end);
     }
@@ -1100,6 +1222,71 @@ mod tests {
     }
 
     #[test]
+    fn an_escaped_pipe_separates_the_label_as_tables_need() {
+        let text = "| [[Garden\\|garden]] | [[Plan#Steps\\|steps]] |\n";
+        let found = body_links(text);
+        let parts: Vec<_> = found
+            .iter()
+            .map(|link| {
+                (
+                    &text[link.target.clone()],
+                    link.fragment.clone().map(|range| &text[range]),
+                    link.label.clone().map(|range| &text[range]),
+                )
+            })
+            .collect();
+        assert_eq!(
+            parts,
+            [
+                ("Garden", None, Some("garden")),
+                ("Plan", Some("Steps"), Some("steps")),
+            ]
+        );
+        assert_eq!(property_link("[[Garden\\|G]]"), Some("Garden"));
+        assert_eq!(link_path("Garden\\|garden"), "Garden");
+        assert_eq!(link_name("Plan#Steps\\|steps"), "plan.md");
+        let targets = LinkTargets::new(["Garden.md"]);
+        assert_eq!(
+            targets.resolve("x.md", "Garden\\|garden").as_deref(),
+            Some("Garden.md")
+        );
+    }
+
+    #[test]
+    fn table_rows_are_the_header_the_delimiter_and_the_rows_after_them() {
+        let text = "Intro\n| Name | Note |\n| --- | :-: |\n| a | garden |\nrow without pipes\n\n\
+                    After the table.\n- item\n\n| one |\n|---|\n> quote\n\n\
+                    a | b\n--- | --- | ---\n\n```\n| x |\n|---|\n```\n";
+        let on = |needle: &str| in_table(text, text.find(needle).unwrap());
+        assert!(!on("Intro"));
+        assert!(on("| Name"));
+        assert!(on(":-:"));
+        assert!(on("garden"));
+        assert!(on("row without pipes"));
+        assert!(!on("After the table"));
+        assert!(!on("- item"));
+        assert!(on("| one |"));
+        assert!(!on("> quote"));
+        // A delimiter row with more cells than the header opens no table.
+        assert!(!on("a | b"));
+        // Nor does one in fenced code.
+        assert!(!on("| x |"));
+        // The end of the last line counts, but the frontmatter holds none.
+        assert!(in_table("| a |\n|---|\n| b |", 17));
+        assert!(!in_table("---\nx: |\n---\n", 5));
+        assert!(!in_table("| a |\n|---|\n", 400));
+    }
+
+    #[test]
+    fn a_block_in_a_list_item_starts_at_the_item() {
+        let text = "- one\n- two\n  more ^id\n";
+        assert_eq!(
+            block_range(text, "id").map(|range| &text[range]),
+            Some("- two\n  more ^id")
+        );
+    }
+
+    #[test]
     fn properties_hold_links_alone_or_in_lists() {
         assert_eq!(property_link("[[Garden]]"), Some("Garden"));
         assert_eq!(
@@ -1274,6 +1461,19 @@ mod tests {
                 .collect();
             assert_eq!(Value::Array(found), case["mentions"], "{}", case["name"]);
         }
+        for case in links["table_rows"].as_array().unwrap() {
+            let body = text(case, "text");
+            let mut start = 0;
+            let rows: Vec<Value> = body
+                .split_inclusive('\n')
+                .map(|line| {
+                    let row = in_table(&body, start);
+                    start += line.len();
+                    Value::Bool(row)
+                })
+                .collect();
+            assert_eq!(Value::Array(rows), case["rows"], "{}", case["name"]);
+        }
     }
 
     #[test]
@@ -1318,14 +1518,47 @@ mod tests {
     #[test]
     fn the_body_starts_after_the_frontmatter_and_a_byte_order_mark() {
         assert_eq!(crate::body_start("---\na: 1\n---\nBody"), 13);
-        assert_eq!(
-            crate::body_start("\u{feff}---\r\na: 1\r\n---\r\nBody"),
-            3 + 16
-        );
+        assert_eq!(crate::body_start("\u{feff}---\na: 1\n---\nBody"), 3 + 13);
         assert_eq!(crate::body_start("---\n---\nBody"), 0);
         assert_eq!(crate::body_start("---\n\n---\nBody"), 9);
         assert_eq!(crate::body_start("---\na: 1\n---"), 0);
         assert_eq!(crate::body_start("Body"), 0);
+    }
+
+    #[test]
+    fn the_body_starts_where_parsing_the_file_finds_it() {
+        // Each file as it is on disk, and whether its frontmatter closes.
+        for (bytes, closes) in [
+            (&b"---\na: 1\n---\nBody\n"[..], true),
+            (b"\xef\xbb\xbf---\r\na: 1\r\n---\r\nBody\r\n", true),
+            // The closing line ends `\r\r\n`: the text keeps one `\r`.
+            (b"---\r\na: 1\r\n---\r\r\nBody\r\n", false),
+            (b"---\na: 1\n---\r\r\nBody\n", false),
+        ] {
+            let (text, _) = crate::raw_text::split_raw_bytes(bytes).unwrap();
+            let parsed = crate::parse_markdown("Note.md", bytes);
+            let body = match &parsed {
+                crate::ParsedMarkdown::Unmanaged { body, .. }
+                | crate::ParsedMarkdown::Malformed { body, .. } => body.clone(),
+                crate::ParsedMarkdown::Managed(object) => object.body.clone(),
+            };
+            let start = crate::body_start(&text);
+            assert_eq!(start != 0, closes, "{text:?}");
+            assert_eq!(
+                matches!(
+                    parsed,
+                    crate::ParsedMarkdown::Unmanaged {
+                        frontmatter: Some(_),
+                        ..
+                    }
+                ),
+                closes,
+                "{text:?}"
+            );
+            if closes {
+                assert_eq!(text[start..], body, "{text:?}");
+            }
+        }
     }
 
     #[test]
