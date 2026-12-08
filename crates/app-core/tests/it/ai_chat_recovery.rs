@@ -49,7 +49,10 @@ fn stops_mid_stream() {
     let provider = FakeProvider::new();
     app.set_ai_client(provider.clone());
     ai::wait_until(&mut app, "the AI page shows", |app| {
-        app.plugin_view(ai::PAGE).is_some_and(|view| view.is_ok())
+        app.plugin_frame()
+            .page(ai::PAGE)
+            .cloned()
+            .is_some_and(|view| view.is_ok())
     });
     let id = app.ai_providers()[0].id.clone();
     if mode == "tool" {

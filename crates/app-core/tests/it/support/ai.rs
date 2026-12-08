@@ -9,8 +9,8 @@ use std::{
 };
 
 use app_core::{
-    ActivityState, AiProviderInput, App, Field, InputValue, PluginEvent, Submission, Target,
-    ViewKind, ViewNode,
+    ActivityState, AiProviderInput, App, Field, InputValue, PluginEvent, PluginPlace, Submission,
+    Target, ViewKind, ViewNode,
 };
 use local_core::{
     AiContentPart, AiProviderEventStream, AiProviderStreamEvent, AiStopReason, AiStreamer,
@@ -301,9 +301,9 @@ pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFold
     app.set_ai_client(provider.clone());
     plugins::install_and_enable(app, folder.path(), "ai");
     plugins::wait_until(app, "the AI page shows", |app| {
-        app.plugin_view(PAGE).is_some()
+        app.plugin_frame().page(PAGE).cloned().is_some()
     });
-    if let Some(Err(problem)) = app.plugin_view(PAGE) {
+    if let Some(Err(problem)) = app.plugin_frame().page(PAGE).cloned() {
         panic!("the AI page doesn't draw: {problem}");
     }
     open_panel(app);
@@ -314,7 +314,9 @@ pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFold
 /// chats, when it isn't open.
 pub fn open_panel(app: &mut App) {
     let open = app
-        .plugin_view(PAGE)
+        .plugin_frame()
+        .page(PAGE)
+        .cloned()
         .and_then(Result::ok)
         .is_some_and(|view| find(view.root(), "orb-panel").is_some());
     if !open {
@@ -324,7 +326,7 @@ pub fn open_panel(app: &mut App) {
 
 /// The open Orb's side panel, which must show.
 fn side_panel(app: &App) -> Option<ViewNode> {
-    let view = app.plugin_view(PAGE)?.ok()?;
+    let view = app.plugin_frame().page(PAGE).cloned()?.ok()?;
     find(view.root(), "orb-panel").cloned()
 }
 
@@ -338,7 +340,9 @@ pub fn find<'a>(node: &'a ViewNode, id: &str) -> Option<&'a ViewNode> {
 
 /// The page's view, which must draw.
 pub fn page(app: &App) -> app_core::View {
-    app.plugin_view(PAGE)
+    app.plugin_frame()
+        .page(PAGE)
+        .cloned()
         .expect("the AI page shows")
         .expect("the AI page draws")
 }
@@ -479,7 +483,7 @@ pub fn send(app: &mut App, text: &str, provider: &str) {
     let view = page(app);
     find(view.root(), "composer").expect("the message box shows");
     app.send_plugin_event(
-        PAGE,
+        &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Submitted(Submission {
             node: "composer".to_owned(),
             fields: vec![Field {
@@ -518,7 +522,7 @@ pub fn use_provider(app: &mut App, provider: &str) {
         return;
     };
     app.send_plugin_event(
-        PAGE,
+        &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Changed(Field {
             node: "orb-model".to_owned(),
             value: InputValue::Choice(Some(
@@ -531,14 +535,17 @@ pub fn use_provider(app: &mut App, provider: &str) {
 
 /// Press the button `node` on the page.
 pub fn press(app: &mut App, node: &str) {
-    app.send_plugin_event(PAGE, &PluginEvent::Pressed(node.to_owned()));
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     super::settle(app);
 }
 
 /// Open the chat `id` from the default Orb's panel.
 pub fn open_chat(app: &mut App, id: &str) {
     app.send_plugin_event(
-        PAGE,
+        &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Activated(Target {
             node: "chats".to_owned(),
             item: id.to_owned(),
@@ -549,7 +556,10 @@ pub fn open_chat(app: &mut App, id: &str) {
 
 /// Start a new chat from the default Orb's panel.
 pub fn new_chat(app: &mut App) {
-    app.send_plugin_event(PAGE, &PluginEvent::Pressed("new-chat".to_owned()));
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Pressed("new-chat".to_owned()),
+    );
     super::settle(app);
 }
 
@@ -600,7 +610,9 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
     loop {
         super::settle(app);
         let closed = app
-            .plugin_view(PAGE)
+            .plugin_frame()
+            .page(PAGE)
+            .cloned()
             .and_then(Result::ok)
             .is_some_and(|view| {
                 find(view.root(), "orb-pill").is_some() && find(view.root(), "orb-panel").is_none()
@@ -613,7 +625,9 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
         }
         if std::time::Instant::now() >= deadline {
             let shown = app
-                .plugin_view(PAGE)
+                .plugin_frame()
+                .page(PAGE)
+                .cloned()
                 .and_then(Result::ok)
                 .map(|_| (lines(app), buttons(app)));
             panic!("timed out waiting until {what}; the page shows {shown:?}");
@@ -703,7 +717,10 @@ fn find_menu_item(node: &ViewNode, prefix: &str) -> Option<(String, bool)> {
 pub fn choose(app: &mut App, prefix: &str) {
     let (item, enabled) = menu_item(app, prefix).unwrap_or_else(|| panic!("no menu item {prefix}"));
     assert!(enabled, "{prefix} is enabled");
-    app.send_plugin_event(PAGE, &PluginEvent::Chosen(item));
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Chosen(item),
+    );
     super::settle(app);
 }
 
@@ -720,7 +737,7 @@ pub fn name_field(app: &App) -> Option<String> {
 /// Enter in the field does.
 pub fn name_chat(app: &mut App, name: &str) {
     app.send_plugin_event(
-        PAGE,
+        &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Named(app_core::PluginNaming {
             node: "chat-name".to_owned(),
             name: name.to_owned(),

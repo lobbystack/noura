@@ -667,8 +667,9 @@ impl Windows {
         window.state.lock().ui.as_ref().map(NouraUi::menu_bar)
     }
 
-    /// Show the menus the registry lists now, as when a command registered
-    /// or a page moved, and on Windows give each new window the menu bar.
+    /// Show the menus the registry lists now, as when a command registered,
+    /// a page moved or a command became able to act, and on Windows give
+    /// each new window the menu bar.
     fn update_menu_bar(&mut self, ctx: &Context) {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {

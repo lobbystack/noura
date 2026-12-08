@@ -18,15 +18,22 @@ use std::{
         Arc,
         mpsc::{Receiver, Sender, channel},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use local_core::{
-    ConflictResolution, CoreError, ErrorCategory, ObjectPatch, ParsedMarkdown,
-    RawConflictResolveInput, RawRestoreInput, RawSaveInput, RawSaveResult, WorkspaceEngine,
+    CoreError, ErrorCategory, ObjectPatch, ParsedMarkdown, RawSaveInput, RawSaveResult,
+    WorkspaceEngine,
 };
 
 use crate::{AppError, TabId};
+
+mod save;
+
+#[cfg(feature = "test-hooks")]
+pub use save::ReadFor;
+use save::Save;
+pub use save::{SaveEffect, SaveEvent};
 
 /// How long typing must pause before a save starts.
 pub const SAVE_PAUSE: Duration = Duration::from_millis(300);
@@ -263,40 +270,18 @@ pub struct NoteSession {
     /// reported them.
     text: String,
     version: usize,
-    /// When the oldest edit not yet handed to a save happened.
-    first_unsaved: Option<Instant>,
-    last_edit: Option<Instant>,
-    /// The save running now, with the text and version it writes.
-    writing: Option<(usize, String)>,
-    /// Property edits waiting to be written, in order.
-    property_edits: Vec<PropertyEdit>,
-    problem: Option<SaveProblem>,
-    /// After a text save failed, saves wait for the next edit or Try
-    /// again.
-    waiting_for_edit: bool,
-    /// After a property write failed, property writes wait for the next
-    /// edit or Try again. Text typed meanwhile saves on its own schedule.
-    properties_held: bool,
-    /// The next save starts at once, as Mod-S or leaving the note asks.
-    forced: bool,
+    /// Where the note's save stands. Only [`Self::step`] changes it.
+    save: Save,
     sync: Option<NoteSync>,
     /// Discard changes dropped the edits that weren't on disk: the editor
     /// shows this text, the file's, in place of its own.
     reset: Option<String>,
     name_problem: Option<String>,
-    /// The files changed while a save ran: look at the file again once the
-    /// save is in.
-    look_again: bool,
-    conflict: Option<NoteConflict>,
     /// The note's text lives in a document in the collaboration sandbox,
     /// and its file follows the document, so nothing here saves it.
     text_mode: Option<sync_protocol::types::Id>,
     /// Ask once for the note's document, in case the note is in text mode.
     attach: bool,
-    /// Another program deleted the file while the note had unsaved edits:
-    /// saves wait, and Restore writes the note back.
-    deleted: bool,
-    restore_problem: Option<String>,
     /// Whether most lines ended in CRLF and a byte-order mark came first
     /// when Noura last read the file, for Restore.
     uses_crlf: bool,
@@ -309,6 +294,11 @@ impl NoteSession {
         let read = engine
             .read_raw_markdown(relative_path)
             .map_err(|error| open_error(error, relative_path))?;
+        Ok(Self::from_read(relative_path, read))
+    }
+
+    /// The file at `relative_path` as `read` found it.
+    fn from_read(relative_path: &str, read: local_core::RawMarkdownRead) -> Self {
         let mut session = Self {
             relative_path: relative_path.to_owned(),
             base: read.body,
@@ -322,28 +312,17 @@ impl NoteSession {
             managed: None,
             text: String::new(),
             version: 0,
-            first_unsaved: None,
-            last_edit: None,
-            writing: None,
-            property_edits: Vec::new(),
-            problem: None,
-            waiting_for_edit: false,
-            properties_held: false,
-            forced: false,
+            save: Save::default(),
             sync: None,
             reset: None,
             name_problem: None,
-            look_again: false,
-            conflict: None,
             text_mode: None,
             attach: true,
-            deleted: false,
-            restore_problem: None,
             uses_crlf: read.uses_crlf,
             has_bom: read.has_bom,
         };
         session.lay_out();
-        Ok(session)
+        session
     }
 
     /// Show the text Noura last read as the file at its path opens: a
@@ -366,6 +345,9 @@ impl NoteSession {
     }
 
     /// Take `read` as what the file holds now, as [`Self::read`] says.
+    /// This and [`Self::read`] leave the note's save as it is; a save takes
+    /// the file through `take_file` in `save.rs`, which updates the
+    /// conflict review too.
     fn take(&mut self, read: local_core::RawMarkdownRead) -> Option<String> {
         self.uses_crlf = read.uses_crlf;
         self.has_bom = read.has_bom;
@@ -417,9 +399,6 @@ impl NoteSession {
             self.text.insert_str(0, frontmatter);
             self.broken_layout = self.broken.is_some();
             self.source_only = self.broken_layout;
-            if let Some(conflict) = &mut self.conflict {
-                conflict.shown.clone_from(&conflict.file);
-            }
         }
         lost
     }
@@ -533,41 +512,9 @@ impl NoteSession {
         &self.revision
     }
 
-    /// Whether the note has edits that aren't on disk yet, counting a save
-    /// that's still running.
-    pub fn is_unsaved(&self) -> bool {
-        if self.text_mode.is_some() {
-            return self.writing.is_some() || !self.property_edits.is_empty();
-        }
-        self.text != self.body() || self.writing.is_some() || !self.property_edits.is_empty()
-    }
-
     /// The note in text mode, when its text lives in a document.
     pub fn text_mode(&self) -> Option<sync_protocol::types::Id> {
         self.text_mode
-    }
-
-    /// The note's text lives in the document of `rid` from now on.
-    pub(crate) fn enter_text_mode(&mut self, rid: sync_protocol::types::Id) {
-        self.text_mode = Some(rid);
-        self.first_unsaved = None;
-        self.last_edit = None;
-    }
-
-    /// The note's text stopped living in its document, which last held
-    /// `merged`. Text you typed past that is unsaved, and the next save
-    /// meets whatever the file holds now. With `rejoin`, the note goes back
-    /// to its document once that's done.
-    pub(crate) fn leave_text_mode(&mut self, merged: &str, rejoin: bool, now: Instant) {
-        self.text_mode = None;
-        self.attach = rejoin;
-        self.base.truncate(self.body_start);
-        self.base.push_str(merged);
-        if self.text != merged {
-            self.first_unsaved = Some(now);
-            self.last_edit = Some(now);
-            self.save_soon();
-        }
     }
 
     /// Whether the window should ask for the note's document, once.
@@ -587,39 +534,6 @@ impl NoteSession {
     /// The whole file as Noura last read or saved it, line breaks as LF.
     pub(crate) fn loaded_file(&self) -> &str {
         &self.base
-    }
-
-    /// Whether a change in the editor could put this note in text mode: a
-    /// Markdown file whose text the editor holds as the file does.
-    pub(crate) fn may_enter_text_mode(&self) -> bool {
-        self.text_mode.is_none()
-            && !self.text_file
-            && !self.has_bom
-            && !self.uses_crlf
-            && !self.deleted
-            && self.conflict.is_none()
-    }
-
-    /// Whether a save is running.
-    pub fn is_saving(&self) -> bool {
-        self.writing.is_some()
-    }
-
-    /// Why the last save failed, until a save succeeds.
-    pub fn save_problem(&self) -> Option<&SaveProblem> {
-        self.problem.as_ref()
-    }
-
-    /// Another app's edit of the text you typed in, in the same place,
-    /// until you choose a version.
-    pub fn conflict(&self) -> Option<&NoteConflict> {
-        self.conflict.as_ref()
-    }
-
-    /// Whether another program deleted the file while the note had
-    /// unsaved edits. The note keeps its text and offers Restore.
-    pub fn is_deleted(&self) -> bool {
-        self.deleted
     }
 
     /// Why the name field kept the old name, until the next rename.
@@ -647,12 +561,7 @@ impl NoteSession {
         .flatten()
         .collect();
         for (key, value) in &managed.properties {
-            let shown = self
-                .property_edits
-                .iter()
-                .rev()
-                .find(|edit| edit.key == *key)
-                .map_or(value, |edit| &edit.value);
+            let shown = self.save.waiting_value(key).unwrap_or(value);
             let value = PropertyValue::of(shown);
             properties.push(Property {
                 key: key.clone(),
@@ -665,232 +574,6 @@ impl NoteSession {
         Some(properties)
     }
 
-    /// The editor reported its text at buffer version `version`, at `at`.
-    /// Returns whether the text differs from what the session had.
-    pub(crate) fn edited(&mut self, version: usize, text: &str, at: Instant) -> bool {
-        self.version = version;
-        if self.text == text {
-            return false;
-        }
-        text.clone_into(&mut self.text);
-        self.first_unsaved.get_or_insert(at);
-        self.last_edit = Some(at);
-        self.waiting_for_edit = false;
-        self.properties_held = false;
-        true
-    }
-
-    /// Whether a save should start at `now`: once typing paused for
-    /// [`SAVE_PAUSE`], or [`SAVE_AT_LEAST_EVERY`] after the oldest unsaved
-    /// edit, or at once for property edits, Mod-S and leaving the note.
-    /// Never while a save runs, or while a failed save waits for the next
-    /// edit. A failed property write holds back only the property edits.
-    /// While the window waits for the note's document, `awaiting`, a pause
-    /// doesn't save: see [`Self::next_due`].
-    pub(crate) fn is_due(&self, now: Instant, awaiting: bool) -> bool {
-        if self.writing.is_some() || self.waiting_for_edit {
-            return false;
-        }
-        if self.text_mode.is_some() {
-            return !self.property_edits.is_empty() && !self.properties_held;
-        }
-        if self.conflict.is_some() || self.deleted {
-            // Autosave waits for your choice, or for Restore. Try again
-            // still looks, in case the file changed back.
-            return self.forced;
-        }
-        if self.text == self.body() {
-            return !self.property_edits.is_empty() && !self.properties_held;
-        }
-        self.forced || self.next_due(awaiting).is_some_and(|due| due <= now)
-    }
-
-    /// When typing makes the next save due, for a client to wake up then.
-    /// While the window waits for the note's document, `awaiting`, only
-    /// [`SAVE_AT_LEAST_EVERY`] counts: a save that lands first would send
-    /// your edit as a `file` operation, which conflicts with a document
-    /// another device starts at the same time (sync-v2.md §22).
-    pub(crate) fn next_due(&self, awaiting: bool) -> Option<Instant> {
-        if self.writing.is_some()
-            || self.waiting_for_edit
-            || self.conflict.is_some()
-            || self.deleted
-            || self.text_mode.is_some()
-            || self.text == self.body()
-        {
-            return None;
-        }
-        let pause = self.last_edit? + SAVE_PAUSE;
-        let interval = self.first_unsaved? + SAVE_AT_LEAST_EVERY;
-        if awaiting {
-            return Some(interval);
-        }
-        Some(pause.min(interval))
-    }
-
-    /// Make the next save start at once.
-    pub(crate) fn save_soon(&mut self) {
-        self.waiting_for_edit = false;
-        self.properties_held = false;
-        self.forced = true;
-    }
-
-    /// Hand the next write to a worker: the text when it changed, or else
-    /// the waiting property edits.
-    pub(crate) fn start_write(&mut self) -> Option<Write> {
-        if self.writing.is_some() {
-            return None;
-        }
-        if self.text != self.body() {
-            let local = format!("{}{}", &self.base[..self.body_start], self.text);
-            self.writing = Some((self.version, self.text.clone()));
-            self.first_unsaved = None;
-            self.last_edit = None;
-            self.forced = false;
-            return Some(Write::Text(RawSaveInput {
-                relative_path: self.relative_path.clone(),
-                base_revision: self.revision.clone(),
-                base_body: self.base.clone(),
-                local_body: local,
-            }));
-        }
-        if self.property_edits.is_empty() {
-            return None;
-        }
-        // The last edit of each property wins, and the file must still
-        // hold the value the first one replaced.
-        let mut properties = BTreeMap::new();
-        let mut before = BTreeMap::new();
-        for edit in &self.property_edits {
-            properties.insert(edit.key.clone(), edit.value.clone());
-            before
-                .entry(edit.key.clone())
-                .or_insert_with(|| edit.base.clone());
-        }
-        self.writing = Some((self.version, self.text.clone()));
-        self.forced = false;
-        Some(Write::Properties {
-            relative_path: self.relative_path.clone(),
-            before,
-            patch: ObjectPatch {
-                title: None,
-                body: None,
-                properties,
-                remove_properties: Vec::new(),
-                // The write takes the revision of the file as it finds it.
-                expected_revision: String::new(),
-            },
-            count: self.property_edits.len(),
-        })
-    }
-
-    /// Take the result of the write [`Self::start_write`] handed out.
-    /// Returns whether the save merged another app's edit of the text
-    /// with your typing. A change of the properties alone, such as a
-    /// plugin's panel writes, leaves your text as it was.
-    pub(crate) fn finish_write(&mut self, written: Written, now: Instant) -> bool {
-        let Some((version, sent)) = self.writing.take() else {
-            return false;
-        };
-        match written {
-            Written::Text(Ok(RawSaveResult::Saved { current, .. })) => {
-                let sent = in_whole_file(self.take(current), sent);
-                self.saved(version, sent, None);
-            }
-            Written::Text(Ok(RawSaveResult::Merged { current, .. })) => {
-                let sent = in_whole_file(self.take(current), sent);
-                let merged = self.body().to_owned();
-                let other_text = merged != sent;
-                // The editor merges the outside edit in when it shows the
-                // note. Until then the session's text carries it too, so a
-                // save of edits made meanwhile can't take it out again.
-                // Where they overlap, the edits typed meanwhile win, as in
-                // the editor.
-                self.text = if self.text == sent {
-                    merged.clone()
-                } else {
-                    local_core::merge_text(&sent, &self.text, &merged)
-                        .unwrap_or_else(|| std::mem::take(&mut self.text))
-                };
-                self.saved(version, sent, Some(merged));
-                return other_text;
-            }
-            Written::Text(Ok(RawSaveResult::Conflict { current, .. })) => {
-                tracing::info!("an outside edit changed the text a note's typing changed");
-                self.conflicted(current.body, current.revision);
-            }
-            Written::Properties(Ok((count, read))) => {
-                self.property_edits
-                    .drain(..count.min(self.property_edits.len()));
-                let body = self.body().to_owned();
-                let frontmatter = self.take(read);
-                let body = in_whole_file(frontmatter.clone(), body);
-                let sent = in_whole_file(frontmatter, sent);
-                self.problem = None;
-                if self.body() != body {
-                    // The edits went into the file as another program left
-                    // it, with an edit of its text that the editor merges
-                    // in. A property write starts only while the editor's
-                    // text is on disk, so `sent` is the text it replaced.
-                    let merged = self.body().to_owned();
-                    self.text = if self.text == sent {
-                        merged.clone()
-                    } else {
-                        local_core::merge_text(&sent, &self.text, &merged)
-                            .unwrap_or_else(|| std::mem::take(&mut self.text))
-                    };
-                    self.saved(version, sent, Some(merged));
-                }
-            }
-            Written::PropertyChanged(key) => {
-                tracing::warn!("a property edit met an outside edit of the same property");
-                self.property_failed(format!(
-                    "Another program changed \u{201c}{key}\u{201d} while you were editing it."
-                ));
-            }
-            Written::Properties(Err(error)) => {
-                tracing::warn!(code = %error.code, operation = %error.operation, "a property edit didn't save");
-                self.property_failed(save_reason(&error));
-            }
-            Written::Text(Err(error)) if is_gone(&error) => {
-                tracing::warn!(code = %error.code, operation = %error.operation, "a note's file is gone");
-                self.gone(now);
-            }
-            Written::Text(Err(error)) => {
-                tracing::warn!(code = %error.code, operation = %error.operation, "a note didn't save");
-                self.failed(save_reason(&error), now);
-            }
-        }
-        false
-    }
-
-    /// Another app changed the text you typed in: the file holds `file`
-    /// at `revision`. Saves wait until you choose a version. The review
-    /// opens the first time, and stays as you left it when the file
-    /// changes again.
-    fn conflicted(&mut self, file: String, revision: String) {
-        let shown = self.shown_part(&file).to_owned();
-        let reviewing = self
-            .conflict
-            .as_ref()
-            .is_none_or(|conflict| conflict.reviewing);
-        let confirming = self
-            .conflict
-            .as_ref()
-            .and_then(|conflict| conflict.confirming);
-        self.conflict = Some(NoteConflict {
-            file,
-            revision,
-            shown,
-            reviewing,
-            confirming,
-            problem: None,
-        });
-        self.problem = Some(SaveProblem {
-            reason: CONFLICT_REASON.to_owned(),
-        });
-    }
-
     /// The part of `file`, a whole LF text, that the editor shows: after
     /// the frontmatter of a managed note, or all of it.
     fn shown_part<'a>(&self, file: &'a str) -> &'a str {
@@ -898,28 +581,6 @@ impl NoteSession {
             return file;
         }
         local_core::frontmatter_end(file).map_or(file, |end| &file[end..])
-    }
-
-    /// The file holds `sent`, the editor's text at `version`.
-    fn saved(&mut self, version: usize, sent: String, merged: Option<String>) {
-        self.conflict = None;
-        self.deleted = false;
-        self.restore_problem = None;
-        // Property edits still waiting keep the problem until they're
-        // written, so a text save never hides a property edit that can't
-        // go in.
-        if self.property_edits.is_empty() {
-            self.problem = None;
-        }
-        self.sync = Some(NoteSync {
-            saved: (version, sent),
-            merged,
-        });
-        // Edits made while the save ran wait their own turn.
-        if self.text != self.body() && self.first_unsaved.is_none() {
-            self.first_unsaved = self.last_edit;
-        }
-        self.reopen_if_fixed();
     }
 
     /// Show the file as it would open now, once nothing is unsaved. A
@@ -955,93 +616,6 @@ impl NoteSession {
         self.reset = Some(self.text.clone());
     }
 
-    /// Another program deleted the file, or moved a file Noura can't
-    /// follow: the note keeps its text and offers Restore, and saves wait.
-    fn gone(&mut self, now: Instant) {
-        self.deleted = true;
-        self.conflict = None;
-        self.problem = Some(SaveProblem {
-            reason: GONE_REASON.to_owned(),
-        });
-        self.first_unsaved.get_or_insert(now);
-    }
-
-    /// Write the note back where its file was, after another program
-    /// deleted it. Saves run again afterwards. When a file is there again,
-    /// nothing is written.
-    pub(crate) fn restore(&mut self, engine: &WorkspaceEngine) -> Restored {
-        self.restore_problem = None;
-        let body = format!("{}{}", &self.base[..self.body_start], self.text);
-        let restored = match engine.restore_raw_markdown(RawRestoreInput {
-            relative_path: self.relative_path.clone(),
-            body,
-            uses_crlf: self.uses_crlf,
-            has_bom: self.has_bom,
-        }) {
-            Ok(restored) => restored,
-            Err(error) if error.code == "raw_markdown_exists" => return Restored::FileBack,
-            Err(error) => {
-                tracing::warn!(code = %error.code, operation = %error.operation, "a note didn't restore");
-                self.restore_problem = Some(save_reason(&error));
-                return Restored::Failed;
-            }
-        };
-        self.deleted = false;
-        self.problem = None;
-        self.waiting_for_edit = false;
-        self.forced = false;
-        self.first_unsaved = None;
-        self.last_edit = None;
-        self.take(restored);
-        self.sync = Some(NoteSync {
-            saved: (self.version, self.text.clone()),
-            merged: None,
-        });
-        self.reopen_if_fixed();
-        Restored::Written
-    }
-
-    /// Why Restore didn't write the file back, until the next try.
-    pub fn restore_problem(&self) -> Option<&str> {
-        self.restore_problem.as_deref()
-    }
-
-    fn failed(&mut self, reason: String, now: Instant) {
-        self.problem = Some(SaveProblem { reason });
-        self.waiting_for_edit = true;
-        self.first_unsaved.get_or_insert(now);
-    }
-
-    /// A property write failed: the property edits wait for the next edit
-    /// or Try again, and text typed meanwhile keeps its schedule.
-    fn property_failed(&mut self, reason: String) {
-        self.problem = Some(SaveProblem { reason });
-        self.properties_held = true;
-    }
-
-    /// Drop the edits that aren't on disk, leaving the file as it is. The
-    /// editor drops them too, as [`Self::take_reset`] tells it, in case the
-    /// note stays open.
-    pub(crate) fn discard(&mut self) {
-        if let Some(conflict) = self.conflict.take() {
-            // The file holds another app's version now, which the note
-            // shows.
-            self.read(conflict.file, conflict.revision);
-        }
-        if self.text != self.body() {
-            self.text = self.body().to_owned();
-            self.reset = Some(self.text.clone());
-            self.sync = None;
-        }
-        self.property_edits.clear();
-        self.problem = None;
-        self.waiting_for_edit = false;
-        self.properties_held = false;
-        self.forced = false;
-        self.first_unsaved = None;
-        self.last_edit = None;
-    }
-
     pub(crate) fn take_sync(&mut self) -> Option<NoteSync> {
         self.sync.take()
     }
@@ -1050,28 +624,8 @@ impl NoteSession {
         self.reset.take()
     }
 
-    /// Queue `value` for the property `key`, over the value the panel
-    /// shows for it now.
-    pub(crate) fn queue_property(&mut self, key: String, value: serde_json::Value) {
-        let base = match self
-            .property_edits
-            .iter()
-            .rev()
-            .find(|edit| edit.key == key)
-        {
-            Some(earlier) => Some(earlier.value.clone()),
-            None => self
-                .managed
-                .as_ref()
-                .and_then(|managed| managed.properties.get(&key).cloned()),
-        };
-        self.property_edits.push(PropertyEdit { key, value, base });
-        self.waiting_for_edit = false;
-        self.properties_held = false;
-    }
-
     /// Whether the panel edits the property `key` in place.
-    pub(crate) fn has_property(&self, key: &str) -> bool {
+    fn has_property(&self, key: &str) -> bool {
         self.managed
             .as_ref()
             .is_some_and(|managed| managed.edits_in_place() && managed.properties.contains_key(key))
@@ -1080,24 +634,6 @@ impl NoteSession {
 
     pub(crate) fn set_name_problem(&mut self, problem: Option<String>) {
         self.name_problem = problem;
-    }
-
-    /// Read the file again when it changed since Noura read it and the
-    /// note has nothing unsaved, as when another program moved a note over
-    /// it. The editor takes the file's text, as [`Self::take_reset`] tells
-    /// it. Returns whether the note changed.
-    pub(crate) fn reread(&mut self, engine: &WorkspaceEngine) -> bool {
-        if self.is_unsaved() {
-            return false;
-        }
-        let Ok(fresh) = Self::open(engine, &self.relative_path) else {
-            return false;
-        };
-        if fresh.revision == self.revision {
-            return false;
-        }
-        self.replace_with(fresh);
-        true
     }
 
     /// Take `fresh`, the file opened again, in place of this session. The
@@ -1110,209 +646,40 @@ impl NoteSession {
             ..fresh
         };
     }
-
-    /// Follow the file to `relative_path`. A move that turns a plain-text
-    /// or code file into a Markdown file, or the other way, as when the
-    /// name field renames `LICENSE` to `LICENSE.md`, shows the file as its
-    /// new kind once nothing is unsaved, as [`Self::reopen_if_fixed`] says.
-    /// Noura's own renames and moves save first, so that's at once. The
-    /// window asks for the note's document again at its new path.
-    pub(crate) fn moved_to(&mut self, relative_path: &str) {
-        relative_path.clone_into(&mut self.relative_path);
-        self.attach = true;
-        self.reopen_if_fixed();
-    }
-
-    /// Look at the file after the files changed on disk. A note with
-    /// nothing unsaved takes what another app wrote, which the editor shows
-    /// as an outside edit, as [`Self::take_reset`] tells it. A note with
-    /// unsaved edits meets the other app's edit at its next save, and
-    /// learns at once when its file went away or came back.
-    pub(crate) fn file_changed(&mut self, engine: &WorkspaceEngine) -> FileCheck {
-        if self.is_saving() {
-            // The save's result tells whether it met an outside edit made
-            // before it read the file; look again once it's in.
-            self.look_again = true;
-            return FileCheck::Same;
-        }
-        self.look_again = false;
-        if self.text_mode.is_some() {
-            // The editor hears of the file's changes from the document.
-            return FileCheck::Same;
-        }
-        if !self.is_unsaved() {
-            return if self.reread(engine) {
-                FileCheck::Shown
-            } else {
-                FileCheck::Same
-            };
-        }
-        let read = match engine.read_raw_markdown(&self.relative_path) {
-            Ok(read) => read,
-            Err(error) if is_gone(&error) && !self.deleted => {
-                self.gone(Instant::now());
-                return FileCheck::Shown;
-            }
-            Err(_) => return FileCheck::Same,
-        };
-        if self.deleted {
-            // The file came back: its text meets your typing as another
-            // app's edit would.
-            self.deleted = false;
-            self.problem = None;
-            self.restore_problem = None;
-            return FileCheck::Changed;
-        }
-        match &self.conflict {
-            // The review compares an older version of the file: look
-            // again, in case the edits no longer meet.
-            Some(conflict) if read.revision != conflict.revision => FileCheck::Changed,
-            // The next save, due once typing pauses, merges another app's
-            // edit or finds a conflict.
-            _ => FileCheck::Same,
-        }
-    }
-
-    /// Ask for confirmation of `choice`, or take the question back with
-    /// `None`. Returns whether the note has a conflict.
-    pub(crate) fn set_confirming(&mut self, choice: Option<ConflictChoice>) -> bool {
-        let Some(conflict) = &mut self.conflict else {
-            return false;
-        };
-        conflict.confirming = choice;
-        if choice.is_some() {
-            conflict.reviewing = true;
-        }
-        conflict.problem = None;
-        true
-    }
-
-    /// Keep the version you confirmed. Both choices first save the version
-    /// they replace as a recovery snapshot in the workspace's history
-    /// folder: Use my version writes your text over the file, and Use the
-    /// file's version shows the file's text in the note. Saves then run
-    /// again. When the file changed once more meanwhile, the review shows
-    /// its newest version and you choose again.
-    pub(crate) fn resolve(&mut self, engine: &WorkspaceEngine) {
-        let Some(conflict) = &self.conflict else {
-            return;
-        };
-        let Some(choice) = conflict.confirming else {
-            return;
-        };
-        let input = RawConflictResolveInput {
-            relative_path: self.relative_path.clone(),
-            current_revision: conflict.revision.clone(),
-            local_body: self.mine_over(&conflict.file),
-            resolution: match choice {
-                ConflictChoice::Mine => ConflictResolution::ReplaceExternal,
-                ConflictChoice::File => ConflictResolution::UseExternal,
-            },
-        };
-        match engine.resolve_raw_conflict(input) {
-            Ok(resolved) => {
-                self.conflict = None;
-                self.problem = None;
-                self.waiting_for_edit = false;
-                self.forced = false;
-                let lost = self.take(resolved.current).is_some();
-                match choice {
-                    // The file holds your text now. When it holds no
-                    // managed note anymore, the editor shows all of it,
-                    // with the properties another app broke.
-                    ConflictChoice::Mine => {
-                        if lost {
-                            self.text = self.body().to_owned();
-                        }
-                        self.sync = Some(NoteSync {
-                            saved: (self.version, self.text.clone()),
-                            merged: None,
-                        });
-                    }
-                    ConflictChoice::File => {
-                        self.text = self.body().to_owned();
-                        self.reset = Some(self.text.clone());
-                        self.first_unsaved = None;
-                        self.last_edit = None;
-                    }
-                }
-                self.reopen_if_fixed();
-            }
-            Err(error) if error.code == "revision_conflict" => {
-                tracing::info!("the file changed again during conflict review");
-                if let Ok(read) = engine.read_raw_markdown(&self.relative_path) {
-                    self.conflicted(read.body, read.revision);
-                }
-                self.set_confirming(None);
-            }
-            Err(error) => {
-                tracing::warn!(code = %error.code, operation = %error.operation, "a conflict didn't resolve");
-                if let Some(conflict) = &mut self.conflict {
-                    conflict.confirming = None;
-                    conflict.problem = Some(save_reason(&error));
-                }
-            }
-        }
-    }
-
-    /// Your version as the whole file: your text after the frontmatter of
-    /// `file`, the file's version, so a property another app changed
-    /// stays. A file that lost its frontmatter gets the one Noura read.
-    fn mine_over(&self, file: &str) -> String {
-        if self.whole_file {
-            return self.text.clone();
-        }
-        let frontmatter = match local_core::frontmatter_end(file) {
-            Some(end) => &file[..end],
-            None => &self.base[..self.body_start],
-        };
-        format!("{frontmatter}{}", self.text)
-    }
-
-    /// Open or close the conflict review. Closing it drops a choice
-    /// waiting for confirmation.
-    pub(crate) fn set_reviewing(&mut self, reviewing: bool) -> bool {
-        let Some(conflict) = &mut self.conflict else {
-            return false;
-        };
-        conflict.reviewing = reviewing;
-        conflict.confirming = None;
-        true
-    }
-
-    /// Whether the file changed while a save ran, so it needs another look
-    /// now that the save is in.
-    pub(crate) fn take_look_again(&mut self) -> bool {
-        std::mem::take(&mut self.look_again)
-    }
 }
 
-/// What [`NoteSession::restore`] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Restored {
-    /// The note's text is in its file again.
-    Written,
-    /// A file is at the path again, and nothing was written.
-    FileBack,
-    /// The write failed; [`NoteSession::restore_problem`] says why.
-    Failed,
-}
+/// Lets tests drive a note's save through its phases without an app.
+#[cfg(feature = "test-hooks")]
+impl NoteSession {
+    /// The file at `relative_path` as `read` found it, open as a tab would
+    /// open it.
+    pub fn from_read_for_testing(relative_path: &str, read: local_core::RawMarkdownRead) -> Self {
+        Self::from_read(relative_path, read)
+    }
 
-/// What [`NoteSession::file_changed`] found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FileCheck {
-    /// Nothing the note shows changed.
-    Same,
-    /// The note now shows the file's new text, or that the file is gone.
-    Shown,
-    /// The file came back, or changed again during a conflict: a save
-    /// looks at once.
-    Changed,
+    /// [`Self::step`], for tests.
+    pub fn step_for_testing(
+        &mut self,
+        event: SaveEvent<'_>,
+        now: std::time::Instant,
+    ) -> Vec<SaveEffect> {
+        self.step(event, now)
+    }
+
+    /// When typing makes the next save due, for tests.
+    pub fn next_due_for_testing(&self, awaiting: bool) -> Option<std::time::Instant> {
+        self.next_due(awaiting)
+    }
+
+    /// What the editor has to catch up on after a save, for tests.
+    pub fn take_sync_for_testing(&mut self) -> Option<NoteSync> {
+        self.take_sync()
+    }
 }
 
 /// A write a worker carries out for a note.
 #[derive(Debug, Clone)]
-pub(crate) enum Write {
+pub enum Write {
     /// The file's whole new text, merged with outside edits made since
     /// `base_revision`.
     Text(RawSaveInput),
@@ -1330,7 +697,7 @@ pub(crate) enum Write {
 
 /// What a write did.
 #[derive(Debug)]
-pub(crate) enum Written {
+pub enum Written {
     Text(Result<RawSaveResult, CoreError>),
     /// How many property edits went in, and the file as it is now.
     Properties(Result<(usize, local_core::RawMarkdownRead), CoreError>),

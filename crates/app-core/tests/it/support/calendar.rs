@@ -3,7 +3,8 @@
 //! makes, and helpers that read its page and its Inbox section.
 
 use app_core::{
-    App, CalendarMode, Field, InputValue, PluginColor, PluginEvent, Target, ViewKind, ViewNode,
+    App, CalendarMode, Field, InputValue, PluginColor, PluginEvent, PluginPlace, Target, ViewKind,
+    ViewNode,
 };
 
 use super::plugins::{self, PluginFolder};
@@ -27,9 +28,9 @@ pub fn with_calendar(app: &mut App) -> Option<PluginFolder> {
     let folder = folder()?;
     plugins::install_and_enable(app, folder.path(), "calendar");
     plugins::wait_until(app, "the Calendar page shows", |app| {
-        app.plugin_view(PAGE).is_some()
+        app.plugin_frame().page(PAGE).cloned().is_some()
     });
-    if let Some(Err(problem)) = app.plugin_view(PAGE) {
+    if let Some(Err(problem)) = app.plugin_frame().page(PAGE).cloned() {
         panic!("the Calendar page doesn't draw: {problem}");
     }
     Some(folder)
@@ -45,7 +46,9 @@ pub fn find<'a>(node: &'a ViewNode, id: &str) -> Option<&'a ViewNode> {
 
 /// The page's view, which must draw.
 pub fn page(app: &App) -> app_core::View {
-    app.plugin_view(PAGE)
+    app.plugin_frame()
+        .page(PAGE)
+        .cloned()
         .expect("the Calendar page shows")
         .expect("the Calendar page draws")
 }
@@ -110,13 +113,16 @@ pub fn titles(app: &App) -> Vec<String> {
 
 /// Send `event` to the page and wait for the plugin to draw.
 pub fn send(app: &mut App, event: PluginEvent) {
-    app.send_plugin_event(PAGE, &event);
+    app.send_plugin_event(&PluginPlace::Page(PAGE.to_owned()), &event);
     super::settle(app);
 }
 
 /// Press the page's button `node` and wait for the plugin to draw.
 pub fn press(app: &mut App, node: &str) {
-    app.press_plugin_button(PAGE, node);
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     super::settle(app);
 }
 
@@ -183,7 +189,9 @@ fn collect_texts(node: &ViewNode, texts: &mut Vec<String>) {
 
 /// The page's sidebar section, which must draw.
 pub fn sidebar(app: &App) -> app_core::View {
-    app.plugin_sidebar(PAGE)
+    app.plugin_frame()
+        .sidebar(PAGE)
+        .cloned()
         .expect("the Calendar page has a sidebar section")
         .expect("the sidebar section draws")
 }
@@ -215,6 +223,6 @@ pub fn listed(app: &App, list: &str) -> Vec<Listed> {
 
 /// Send `event` to the sidebar section and wait for the plugin to draw.
 pub fn send_sidebar(app: &mut App, event: PluginEvent) {
-    app.send_plugin_sidebar_event(PAGE, &event);
+    app.send_plugin_event(&PluginPlace::Sidebar(PAGE.to_owned()), &event);
     super::settle(app);
 }

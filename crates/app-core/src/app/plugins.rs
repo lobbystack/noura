@@ -6,16 +6,22 @@
 //! beside an object of its own type. Every window shares the session's
 //! plugins service and shows what the plugins it runs add.
 
-use std::{ops::Range, path::PathBuf, sync::mpsc::TryRecvError};
+use std::{
+    ops::Range,
+    path::PathBuf,
+    sync::{Arc, mpsc::TryRecvError},
+};
 
 use jiff::{civil::Date, tz::TimeZone};
 use plugin_host::{Event, Naming, ViewKind, ViewNode, VirtualRow};
 
 use super::{App, Change};
 use crate::{
-    AppError, Grant, NoticeKind, OpenAs, PluginInstall, PluginRow, PluginTool, PluginView,
+    AppError, NoticeKind, OpenAs, PluginFrame, PluginInstall, PluginRow, PluginTool, PluginView,
     SettingsGroup, TabId,
-    plugins::{Opening, SETTINGS_PREFIX, is_plugin_page},
+    plugins::{
+        Opening, PluginAction, PluginInput, PluginSource, SETTINGS_PREFIX, ViewAt, is_plugin_page,
+    },
 };
 
 /// Where a plugin's view shows, for what you type in its name fields.
@@ -54,35 +60,15 @@ impl App {
         self.session.plugins().rows()
     }
 
-    /// Open the install dialog for the plugin in `folder`. The dialog lists
+    /// Open the install dialog for the plugin at `source`. The dialog lists
     /// the capabilities the plugin declares, or says why Noura won't
-    /// install it. None of the plugin's code runs until you approve.
-    pub fn review_plugin_folder(&mut self, folder: PathBuf) {
-        let review = self.session.plugins().review(&folder);
-        self.plugin_install = Some(review);
-        self.plugin_download = None;
-        self.listeners.emit(Change::Plugins);
-    }
-
-    /// Open the install dialog for the plugin in the release archive file
-    /// `archive`, as `noura-plugin package` writes it, as
-    /// [`Self::review_plugin_folder`] does for a folder. Noura compiles the
-    /// component itself and never reads the archive again for new builds.
-    pub fn review_plugin_archive(&mut self, archive: PathBuf) {
-        let review = self.session.plugins().review_archive(&archive);
-        self.plugin_install = Some(review);
-        self.plugin_download = None;
-        self.listeners.emit(Change::Plugins);
-    }
-
-    /// Open the install dialog for the release at `address` on GitHub. An
-    /// address that isn't a release on GitHub is refused with a message,
-    /// and nothing is fetched. Otherwise the dialog shows the release as
+    /// install it. An address that isn't a release on GitHub is refused
+    /// with a message, and nothing is fetched. A release shows as
     /// downloading, then lists what the plugin declares, with a warning
     /// that nobody reviewed it, once [`App::poll`] takes the download.
     /// None of the plugin's code runs until you approve.
-    pub fn review_plugin_release(&mut self, address: &str) {
-        let (review, download) = self.session.plugins().review_release(address);
+    pub fn review_plugin(&mut self, source: PluginSource) {
+        let (review, download) = self.session.plugins().review(&source);
         self.plugin_install = Some(review);
         self.plugin_download = download;
         self.listeners.emit(Change::Plugins);
@@ -115,15 +101,6 @@ impl App {
         }
         self.listeners.emit(Change::Plugins);
         true
-    }
-
-    /// Check GitHub for a release of the plugin `id` newer than the one
-    /// installed. Its row says how the check went; a newer release waits
-    /// there until you install or decline it. Returns whether the check
-    /// started.
-    pub fn check_plugin_update(&mut self, id: &str) -> bool {
-        let started = self.session.plugins().check_update(id);
-        self.plugin_result(started, "Couldn't check for updates")
     }
 
     /// Download plugin releases through `transport` in place of the
@@ -181,80 +158,19 @@ impl App {
     /// that ship with Noura, approved, and update the installed ones to
     /// these builds. A packaged copy of Noura calls this at launch.
     pub fn set_shipped_plugins(&mut self, folder: PathBuf) {
-        self.session.plugins().set_shipped(&folder);
+        self.session.plugins().install_shipped(&folder);
         self.plugins_changed();
     }
 
-    /// Turn the plugin `id` on or off in the open workspace. The
-    /// workspace's manifest lists it as enabled or not once this returns
-    /// `true`; a plugin installed and approved here then runs or stops.
-    pub fn set_plugin_enabled(&mut self, id: &str, enabled: bool) -> bool {
-        let changed = self.session.plugins().set_enabled(id, enabled);
-        match changed {
-            Ok(()) => {
-                self.plugins_changed();
-                true
-            }
-            Err(error) => {
-                let title = if enabled {
-                    "Couldn't turn the plugin on"
-                } else {
-                    "Couldn't turn the plugin off"
-                };
-                self.settings_notice(title, &error.message, NoticeKind::Problem);
-                false
-            }
-        }
-    }
-
-    /// Remove the plugin `id` from this device: its code, its compiled code
-    /// and your approvals. Workspace files stay as they are, the manifest's
-    /// enabled plugins list included, for your other devices.
-    pub fn uninstall_plugin(&mut self, id: &str) -> bool {
-        let removed = self.session.plugins().uninstall(id);
-        self.plugin_result(removed, "Couldn't uninstall the plugin")
-    }
-
-    /// Approve what a new build of the plugin `id` adds, and run that
-    /// build.
-    pub fn approve_plugin_update(&mut self, id: &str) -> bool {
-        let approved = self.session.plugins().approve_update(id);
-        self.plugin_result(approved, "Couldn't run the new build")
-    }
-
-    /// Keep running the installed build of the plugin `id` and drop the
-    /// new build that waits for approval.
-    pub fn decline_plugin_update(&mut self, id: &str) -> bool {
-        let declined = self.session.plugins().decline_update(id);
-        self.plugin_result(declined, "Couldn't keep the installed build")
-    }
-
-    /// Take `grant` away from the plugin `id`: a capability, a network host
-    /// or a command target. The plugin's next call that needs it fails, and
-    /// what it registered under a revoked capability goes.
-    pub fn revoke_plugin_grant(&mut self, id: &str, grant: &Grant) -> bool {
-        let revoked = self.session.plugins().revoke(id, grant);
-        self.plugin_result(revoked, "Couldn't revoke the permission")
-    }
-
-    /// Give the plugin `id` back something it declares that you revoked.
-    pub fn allow_plugin_grant(&mut self, id: &str, grant: &Grant) -> bool {
-        let allowed = self.session.plugins().allow(id, grant);
-        self.plugin_result(allowed, "Couldn't allow the permission")
-    }
-
-    /// Start the plugin `id` again after it failed too often. The
-    /// workspace's enabled plugins list stays as it is.
-    pub fn restart_plugin(&mut self, id: &str) -> bool {
-        let restarted = self.session.plugins().restart(id);
-        self.plugin_result(restarted, "Couldn't start the plugin")
-    }
-
-    fn plugin_result(&mut self, result: Result<(), AppError>, title: &str) -> bool {
+    /// Do `action` to the plugin `id`, as Settings > Plugins asks. Returns
+    /// whether it worked; when it didn't, a notice says why.
+    pub fn act_on_plugin(&mut self, id: &str, action: PluginAction) -> bool {
+        let result = self.session.plugins().act(id, &action);
         self.plugins_changed();
         match result {
             Ok(()) => true,
             Err(error) => {
+                let title = failure_title(&action);
                 self.settings_notice(title, &error.message, NoticeKind::Problem);
                 false
             }
@@ -265,15 +181,15 @@ impl App {
     /// hasn't shown yet. Plugin calls run off the window's thread, so a
     /// slow or broken plugin never holds up a frame.
     pub fn is_plugin_work_pending(&self) -> bool {
-        let plugins = self.session.plugins();
-        self.plugin_download.is_some() || plugins.is_working() || plugins.is_checking()
+        let frame = self.session.plugins().frame();
+        self.plugin_download.is_some() || frame.is_working() || frame.is_checking()
     }
 
-    /// What the plugin page `page_id` shows: the view its plugin drew, or
-    /// why it couldn't be drawn. `None` when no running plugin adds the
-    /// page.
-    pub fn plugin_view(&self, page_id: &str) -> Option<PluginView> {
-        self.session.plugins().view(page_id)
+    /// What the running plugins show, as of their last change: one frame
+    /// that stays as it is while the plugins draw again, so a window can
+    /// draw a whole pass from it. The next frame shows what they drew.
+    pub fn plugin_frame(&self) -> Arc<PluginFrame> {
+        self.session.plugins().frame()
     }
 
     /// Whether the rail page `page_id` is a plugin's.
@@ -299,55 +215,46 @@ impl App {
         self.system.locale()
     }
 
-    /// Press the button `node_id` in the plugin page `page_id`. The plugin
-    /// hears of it on its own thread and draws its views again; the window
-    /// shows them, and open notes take what it wrote, once they arrive.
-    pub fn press_plugin_button(&mut self, page_id: &str, node_id: &str) {
-        self.send_plugin_event(page_id, &Event::Pressed(node_id.to_owned()));
-    }
-
-    /// Tell the plugin behind the page `page_id` about `event` in the
-    /// page's view, such as a selection or a changed input. The plugin
-    /// hears of it on its own thread and draws its views again, and open
-    /// notes take what it wrote once its answer arrives. A date or a date
-    /// and time of the wrong form never reaches it.
-    pub fn send_plugin_event(&mut self, page_id: &str, event: &Event) {
-        self.forget_name_draft(&PluginPlace::Page(page_id.to_owned()), event);
-        self.session.plugins().send_event(page_id, event, self.key);
+    /// Tell the plugin that draws the view at `place` about `event` there,
+    /// such as a press, a selection or a changed input. The plugin hears of
+    /// it on its own thread and draws again, and open notes take what it
+    /// wrote once its answer arrives: at once when they have nothing
+    /// unsaved, and merged with your typing at their next save when they
+    /// have. A date or a date and time of the wrong form never reaches it.
+    pub fn send_plugin_event(&mut self, place: &PluginPlace, event: &Event) {
+        self.forget_name_draft(place, event);
+        let object;
+        let at = match place {
+            PluginPlace::Page(page_id) => ViewAt::Page(page_id),
+            PluginPlace::Sidebar(page_id) => ViewAt::Sidebar(page_id),
+            PluginPlace::Settings(section_id) => ViewAt::Settings(section_id),
+            PluginPlace::Inbox { plugin, section } => ViewAt::Inbox { plugin, section },
+            PluginPlace::Panel(tab) => {
+                let Some(open) = self.panel_object(*tab) else {
+                    return;
+                };
+                object = open;
+                ViewAt::Panel {
+                    object_type: &object.0,
+                    object_id: &object.1,
+                }
+            }
+        };
+        self.session.plugins().send(PluginInput::Event {
+            at,
+            event,
+            window: self.key,
+        });
         self.plugins_changed();
     }
 
-    /// What the section the plugin page `page_id` adds to the sidebar
-    /// shows, while its plugin runs: the view the plugin drew, or why it
-    /// couldn't be drawn. `None` when the page adds no section.
-    pub fn plugin_sidebar(&self, page_id: &str) -> Option<PluginView> {
-        self.session.plugins().sidebar_view(page_id)
-    }
-
-    /// Tell the plugin behind the page `page_id` about `event` in the
-    /// page's sidebar section, as [`Self::send_plugin_event`] does for the
-    /// page's view.
-    pub fn send_plugin_sidebar_event(&mut self, page_id: &str, event: &Event) {
-        self.forget_name_draft(&PluginPlace::Sidebar(page_id.to_owned()), event);
-        self.session
-            .plugins()
-            .send_sidebar_event(page_id, event, self.key);
-        self.plugins_changed();
-    }
-
-    /// Tell the plugin that draws the view at `place` about `event` there.
-    pub fn send_plugin_event_at(&mut self, place: &PluginPlace, event: &Event) {
-        match place {
-            PluginPlace::Page(page_id) => self.send_plugin_event(page_id, event),
-            PluginPlace::Sidebar(page_id) => self.send_plugin_sidebar_event(page_id, event),
-            PluginPlace::Panel(tab) => self.send_panel_event(*tab, event),
-            PluginPlace::Inbox { plugin, section } => {
-                self.send_inbox_event(plugin, section, event);
-            }
-            PluginPlace::Settings(section_id) => {
-                self.send_plugin_settings_event(section_id, event);
-            }
-        }
+    /// The type and ID of the object open in `tab`.
+    fn panel_object(&self, tab: TabId) -> Option<(String, String)> {
+        let session = self.notes.sessions.get(&tab)?;
+        Some((
+            session.object_type()?.to_owned(),
+            session.object_id()?.to_owned(),
+        ))
     }
 
     /// Keep what you typed in the name field `node_id` of the plugin view
@@ -419,6 +326,7 @@ impl App {
         if !self.name_drafts.iter().any(|draft| draft.sent) {
             return;
         }
+        let frame = self.plugin_frame();
         let drafts = std::mem::take(&mut self.name_drafts);
         self.name_drafts = drafts
             .into_iter()
@@ -426,30 +334,26 @@ impl App {
                 if !draft.sent {
                     return Some(draft);
                 }
-                let shows = self
-                    .plugin_view_at(&draft.place)
-                    .and_then(Result::ok)
-                    .is_some_and(|view| shows_name_field(view.root(), &draft.node, &draft.started));
+                let shows = self.shows_name_field(&frame, &draft);
                 draft.sent = false;
                 shows.then_some(draft)
             })
             .collect();
     }
 
-    /// The view at `place`, while its plugin draws one there.
-    fn plugin_view_at(&self, place: &PluginPlace) -> Option<PluginView> {
-        match place {
-            PluginPlace::Page(page_id) => self.plugin_view(page_id),
-            PluginPlace::Sidebar(page_id) => self.plugin_sidebar(page_id),
-            PluginPlace::Panel(tab) => self.plugin_panel(*tab),
-            PluginPlace::Inbox { plugin, section } => self
-                .session
-                .plugins()
-                .inbox_sections()
-                .into_iter()
-                .find(|shown| shown.plugin_id == *plugin && shown.section_id == *section)
-                .map(|shown| shown.content),
-            PluginPlace::Settings(section_id) => self.plugin_settings_view(section_id),
+    /// Whether the view at the draft's place, as `frame` shows it or as
+    /// its plugin drew the panel, still shows its name field as it started.
+    fn shows_name_field(&self, frame: &PluginFrame, draft: &NameDraft) -> bool {
+        let shows = |view: Option<&PluginView>| {
+            view.and_then(|view| view.as_ref().ok())
+                .is_some_and(|view| shows_name_field(view.root(), &draft.node, &draft.started))
+        };
+        match &draft.place {
+            PluginPlace::Page(page_id) => shows(frame.page(page_id)),
+            PluginPlace::Sidebar(page_id) => shows(frame.sidebar(page_id)),
+            PluginPlace::Panel(tab) => shows(self.plugin_panel(*tab).as_ref()),
+            PluginPlace::Inbox { plugin, section } => shows(frame.inbox_section(plugin, section)),
+            PluginPlace::Settings(section_id) => shows(frame.settings(section_id)),
         }
     }
 
@@ -472,7 +376,7 @@ impl App {
                 node: draft.node.clone(),
                 name: name.to_owned(),
             });
-            self.send_plugin_event_at(&draft.place, &event);
+            self.send_plugin_event(&draft.place, &event);
             sent = true;
         }
         sent
@@ -496,52 +400,10 @@ impl App {
         section_id.starts_with(SETTINGS_PREFIX)
     }
 
-    /// What a plugin's page in Settings shows. Noura keeps no setting
-    /// values for the plugin; the plugin keeps them in workspace files.
-    pub fn plugin_settings_view(&self, section_id: &str) -> Option<PluginView> {
-        self.session.plugins().settings_view(section_id)
-    }
-
-    /// Press the button `node_id` on a plugin's page in Settings.
-    pub fn press_plugin_settings_button(&mut self, section_id: &str, node_id: &str) {
-        self.send_plugin_settings_event(section_id, &Event::Pressed(node_id.to_owned()));
-    }
-
-    /// Tell the plugin behind its page `section_id` in Settings about
-    /// `event` there.
-    pub fn send_plugin_settings_event(&mut self, section_id: &str, event: &Event) {
-        self.forget_name_draft(&PluginPlace::Settings(section_id.to_owned()), event);
-        self.session
-            .plugins()
-            .send_settings(section_id, event, self.key);
-        self.plugins_changed();
-    }
-
-    /// Press the button `node_id` in the Inbox section `section_id` of the
-    /// plugin `plugin_id`.
-    pub fn press_inbox_button(&mut self, plugin_id: &str, section_id: &str, node_id: &str) {
-        let event = Event::Pressed(node_id.to_owned());
-        self.send_inbox_event(plugin_id, section_id, &event);
-    }
-
-    /// Tell the plugin `plugin_id` about `event` in its Inbox section
-    /// `section_id`.
-    pub fn send_inbox_event(&mut self, plugin_id: &str, section_id: &str, event: &Event) {
-        let place = PluginPlace::Inbox {
-            plugin: plugin_id.to_owned(),
-            section: section_id.to_owned(),
-        };
-        self.forget_name_draft(&place, event);
-        self.session
-            .plugins()
-            .send_inbox(plugin_id, section_id, event, self.key);
-        self.plugins_changed();
-    }
-
     /// The tools running plugins offer to AI assistants, while each plugin
     /// is on and holds the `tools` capability.
     pub fn plugin_tools(&self) -> Vec<PluginTool> {
-        self.session.plugins().tools()
+        self.plugin_frame().tools().to_vec()
     }
 
     /// Call the tool `name` of the plugin `plugin_id` with JSON
@@ -554,7 +416,7 @@ impl App {
         name: &str,
         arguments: &str,
     ) -> Result<String, AppError> {
-        self.session.call_plugin_tool(plugin_id, name, arguments)
+        self.session.plugins().call_tool(plugin_id, name, arguments)
     }
 
     /// The properties panel the plugin that holds the type of the object
@@ -574,36 +436,6 @@ impl App {
             .filter(|view| !matches!(view, Ok(view) if view.root().children.is_empty()))
     }
 
-    /// Press the button `node_id` in the plugin's properties panel of the
-    /// object open in `tab`. The plugin hears of it on its own thread and
-    /// draws its panel again, and the note takes what the plugin wrote once
-    /// the answer arrives: at once when it has nothing unsaved, and merged
-    /// with your typing at its next save when it has.
-    pub fn press_panel_button(&mut self, tab: TabId, node_id: &str) {
-        self.send_panel_event(tab, &Event::Pressed(node_id.to_owned()));
-    }
-
-    /// Tell the plugin that draws the properties panel of the object open
-    /// in `tab` about `event` in the panel, such as a press, a selection
-    /// or a changed input. Its panel draws again and the note takes what
-    /// it wrote, as after [`Self::press_panel_button`]. A date or a date
-    /// and time of the wrong form never reaches it.
-    pub fn send_panel_event(&mut self, tab: TabId, event: &Event) {
-        self.forget_name_draft(&PluginPlace::Panel(tab), event);
-        let Some(session) = self.notes.sessions.get(&tab) else {
-            return;
-        };
-        let (Some(object_type), Some(object_id)) = (session.object_type(), session.object_id())
-        else {
-            return;
-        };
-        let (object_type, object_id) = (object_type.to_owned(), object_id.to_owned());
-        self.session
-            .plugins()
-            .send_panel(&object_type, &object_id, event, self.key);
-        self.plugins_changed();
-    }
-
     /// Show what changed in the plugins service now, and wake the other
     /// windows to show it too.
     fn plugins_changed(&mut self) {
@@ -615,26 +447,15 @@ impl App {
     /// what the plugins add when it changed. Returns whether anything did.
     pub(super) fn poll_plugins(&mut self) -> bool {
         let downloaded = self.poll_plugin_download();
-        let (version, pages, settings, acts, openings, working, types) = {
-            let mut plugins = self.session.plugins();
-            plugins.poll();
-            (
-                plugins.version(),
-                plugins.pages(),
-                plugins.settings_pages(),
-                plugins.acts(),
-                plugins.take_openings(self.key),
-                plugins.is_working(),
-                plugins.types_generation(),
-            )
-        };
+        let (frame, openings) = self.session.plugins().poll(Some(self.key));
+        let (version, acts, types) = (frame.version(), frame.acts(), frame.types_generation());
         if types != self.types_seen {
             // A plugin registered or released a type: the files of that
             // type are checked against its schema again, or no longer.
             self.types_seen = types;
             self.refresh_tree(None);
         }
-        if !working {
+        if !frame.is_working() {
             self.settle_name_drafts();
             self.names_sent_while_leaving();
         }
@@ -650,9 +471,9 @@ impl App {
             return downloaded || acted || opened;
         }
         self.plugins_seen = version;
-        self.show_plugin_pages(&pages);
+        self.show_plugin_pages(frame.pages());
         self.open_for_plugins(openings);
-        self.show_plugin_settings(&settings);
+        self.show_plugin_settings(frame.settings_pages());
         self.listeners.emit(Change::Plugins);
         self.listeners.emit(Change::Commands);
         self.listeners.emit(Change::Inbox);
@@ -780,6 +601,21 @@ impl App {
         for id in pages {
             self.rail.unregister(&id);
         }
+    }
+}
+
+/// The title of the notice that says why `action` failed.
+fn failure_title(action: &PluginAction) -> &'static str {
+    match action {
+        PluginAction::SetEnabled(true) => "Couldn't turn the plugin on",
+        PluginAction::SetEnabled(false) => "Couldn't turn the plugin off",
+        PluginAction::Uninstall => "Couldn't uninstall the plugin",
+        PluginAction::ApproveUpdate => "Couldn't run the new build",
+        PluginAction::DeclineUpdate => "Couldn't keep the installed build",
+        PluginAction::CheckForUpdate => "Couldn't check for updates",
+        PluginAction::Revoke(_) => "Couldn't revoke the permission",
+        PluginAction::Allow(_) => "Couldn't allow the permission",
+        PluginAction::Restart => "Couldn't start the plugin",
     }
 }
 

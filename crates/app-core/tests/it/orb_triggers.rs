@@ -9,7 +9,7 @@
 use crate::support;
 use std::{sync::Arc, time::Duration};
 
-use app_core::{AiOrbRunStatus, AiOrbStart, AiOrbState, App};
+use app_core::{AiOrbRunStatus, AiOrbStart, AiOrbState, App, PluginEvent, PluginPlace};
 use support::{
     FakeSystem, Fixture, ai,
     orbs::{self, MEETINGS, MEETINGS_FILE, Reply, Scripted},
@@ -249,10 +249,16 @@ fn an_event_starts_its_orbs_once_per_object_but_never_from_an_orbs_own_tool_call
     // The same event from the plugin itself starts Meetings, with the
     // note it names, once for the note as it stands.
     let note = "note_01jd8x3k9q2m7v4c6b1n0p5r9b";
-    app.press_plugin_button("plugin:probe:hello", &format!("emit:ping:{note}"));
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:probe:hello".to_owned()),
+        &PluginEvent::Pressed(format!("emit:ping:{note}")),
+    );
     support::settle(&mut app);
     check(&mut app);
-    app.press_plugin_button("plugin:probe:hello", &format!("emit:ping:{note}"));
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:probe:hello".to_owned()),
+        &PluginEvent::Pressed(format!("emit:ping:{note}")),
+    );
     support::settle(&mut app);
     check(&mut app);
     let runs = orbs::runs(&app, MEETINGS);
@@ -273,14 +279,20 @@ fn an_event_starts_its_orbs_once_per_object_but_never_from_an_orbs_own_tool_call
     let text = std::fs::read_to_string(&plan).unwrap();
     std::fs::write(&plan, text.replace("Friday", "Monday")).unwrap();
     support::settle(&mut app);
-    app.press_plugin_button("plugin:probe:hello", &format!("emit:ping:{note}"));
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:probe:hello".to_owned()),
+        &PluginEvent::Pressed(format!("emit:ping:{note}")),
+    );
     support::settle(&mut app);
     check(&mut app);
     assert_eq!(orbs::runs(&app, MEETINGS).len(), 2);
 
     // An event the manifest doesn't declare is refused.
     let seen = plugins::texts(&app, "plugin:probe:events").unwrap().len();
-    app.press_plugin_button("plugin:probe:hello", "emit:pong");
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:probe:hello".to_owned()),
+        &PluginEvent::Pressed("emit:pong".to_owned()),
+    );
     support::settle(&mut app);
     let refused = plugins::texts(&app, "plugin:probe:events").unwrap()[seen..].to_vec();
     assert!(refused[0].contains("failed"), "{refused:?}");

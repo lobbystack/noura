@@ -10,7 +10,7 @@ use app_core::{App, Area, Key, Platform, Shortcut};
 use editor_egui::keymap;
 use egui::{Modifiers, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable};
-use support::{FakeSystem, create_workspace, harness_for, settle};
+use support::{FakeSystem, create_workspace, harness_for, press_with, settle};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -43,11 +43,6 @@ fn note_text(harness: &Ui) -> String {
         .to_owned()
 }
 
-fn press(harness: &mut Ui, modifiers: Modifiers, key: egui::Key) {
-    harness.key_press_modifiers(modifiers, key);
-    harness.run_steps(3);
-}
-
 #[test]
 fn mod_k_in_a_note_links_the_selection_and_elsewhere_opens_the_palette() {
     let app_data = tempfile::tempdir().unwrap();
@@ -55,8 +50,8 @@ fn mod_k_in_a_note_links_the_selection_and_elsewhere_opens_the_palette() {
     let mut harness = opened_note(app_data.path(), &parent.path().join("Garden"), "docs");
     harness.get_by_role_and_label(Role::Toolbar, "Formatting");
 
-    press(&mut harness, Modifiers::COMMAND, egui::Key::A);
-    press(&mut harness, Modifiers::COMMAND, egui::Key::K);
+    press_with(&mut harness, Modifiers::COMMAND, egui::Key::A);
+    press_with(&mut harness, Modifiers::COMMAND, egui::Key::K);
 
     assert_eq!(note_text(&harness), "[docs]()");
     assert!(
@@ -70,7 +65,7 @@ fn mod_k_in_a_note_links_the_selection_and_elsewhere_opens_the_palette() {
         .get_by_role_and_label(Role::TextInput, "File name")
         .focus();
     harness.run_steps(2);
-    press(&mut harness, Modifiers::COMMAND, egui::Key::K);
+    press_with(&mut harness, Modifiers::COMMAND, egui::Key::K);
     harness.get_by_role_and_label(Role::TextInput, "Search");
 }
 
@@ -84,12 +79,12 @@ fn the_toolbar_and_find_work_on_the_open_note() {
         "one two one\n",
     );
 
-    press(&mut harness, Modifiers::COMMAND, egui::Key::A);
+    press_with(&mut harness, Modifiers::COMMAND, egui::Key::A);
     harness.get_by_label("Numbered list (Ctrl+Shift+7)").click();
     harness.run_steps(3);
     assert_eq!(note_text(&harness), "1. one two one\n");
 
-    press(&mut harness, Modifiers::COMMAND, egui::Key::F);
+    press_with(&mut harness, Modifiers::COMMAND, egui::Key::F);
     harness.get_by_label("Find in note").type_text("one");
     harness.run_steps(3);
     harness.get_by_label("1/2");
@@ -124,8 +119,8 @@ fn the_toolbar_shows_the_platform_s_shortcuts() {
             Platform::MacOs => Modifiers::MAC_CMD | Modifiers::COMMAND,
             Platform::Windows | Platform::Linux => Modifiers::CTRL | Modifiers::COMMAND,
         };
-        press(&mut harness, mod_key, egui::Key::A);
-        press(&mut harness, mod_key, egui::Key::B);
+        press_with(&mut harness, mod_key, egui::Key::A);
+        press_with(&mut harness, mod_key, egui::Key::B);
         assert_eq!(note_text(&harness), "**one**", "{platform:?}");
     }
 }

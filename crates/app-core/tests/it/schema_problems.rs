@@ -5,7 +5,7 @@
 //! the plugin off. Noura leaves the file's bytes alone.
 
 use crate::support;
-use app_core::App;
+use app_core::{App, PluginAction};
 use support::{
     Fixture, plugins, projects,
     tasks::{A, B, C, task_file, with_tasks},
@@ -14,7 +14,7 @@ use support::{
 
 /// Needs attention as (message, the paths its links open).
 fn attention(app: &App) -> Vec<(String, Vec<String>)> {
-    app.inbox()
+    app.inbox(&app.plugin_frame())
         .needs_attention
         .into_iter()
         .map(|item| {
@@ -95,7 +95,7 @@ fn a_property_the_owning_plugin_refuses_shows_in_needs_attention_until_it_is_fix
     assert_eq!(attention(&app)[0].1, [ODD]);
 
     // Turning Projects off leaves its file a generic managed object again.
-    assert!(app.set_plugin_enabled("projects", false));
+    assert!(app.act_on_plugin("projects", PluginAction::SetEnabled(false)));
     plugins::wait_until(&mut app, "the project problem leaves", |app| {
         attention(app).is_empty()
     });

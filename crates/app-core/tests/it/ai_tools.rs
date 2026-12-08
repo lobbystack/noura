@@ -12,7 +12,7 @@
 use crate::support;
 use std::{sync::Arc, time::Duration};
 
-use app_core::{ActivityState, App};
+use app_core::{ActivityState, App, PluginAction, PluginEvent, PluginPlace};
 use local_core::AiToolCall;
 use support::{
     FakeSystem, Fixture,
@@ -25,7 +25,10 @@ use support::{
 fn press(app: &mut App, node: &str) -> Vec<String> {
     let events = "plugin:chatter:events";
     let seen = plugins::texts(app, events).unwrap().len();
-    app.press_plugin_button("plugin:chatter:hello", node);
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:chatter:hello".to_owned()),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     support::settle(app);
     plugins::texts(app, events).unwrap()[seen..].to_vec()
 }
@@ -726,7 +729,11 @@ fn turning_off_a_plugin_mid_answer_ends_the_run_as_interrupted_and_keeps_its_fil
         ai::lines(app).contains(&"md: I added".to_owned())
     });
 
-    assert!(tooled.app.set_plugin_enabled("tasks", false));
+    assert!(
+        tooled
+            .app
+            .act_on_plugin("tasks", PluginAction::SetEnabled(false))
+    );
     support::settle(&mut tooled.app);
 
     let answer = message_with(
@@ -797,7 +804,7 @@ fn turning_off_a_plugin_while_its_call_waits_interrupts_the_call_and_never_runs_
     let prompt = ai::tool_prompt(&mut app);
     assert_eq!(prompt.plugin_id, "echoer");
 
-    assert!(app.set_plugin_enabled("echoer", false));
+    assert!(app.act_on_plugin("echoer", PluginAction::SetEnabled(false)));
     support::settle(&mut app);
 
     let call = message_with(&mut app, &fixture.root, "tool-call", "interrupted");

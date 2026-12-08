@@ -256,14 +256,14 @@ fn hiding_a_calendar_hides_its_entries_in_every_view_and_the_settings_file_keeps
 /// The titles of the Inbox's Next 7 days.
 fn inbox_titles(app: &App) -> Vec<String> {
     let Some(section) = app
-        .inbox()
+        .inbox(&app.plugin_frame())
         .sections
         .into_iter()
         .find(|section| section.plugin_id == "calendar")
     else {
         return Vec::new();
     };
-    let view = section.content.expect("the section draws");
+    let view = std::sync::Arc::unwrap_or_clone(section.content).expect("the section draws");
     let list = find(view.root(), "upcoming").expect("the section lists entries");
     list.children
         .iter()
@@ -560,7 +560,9 @@ fn a_rebuilt_index_shows_the_same_calendars_from_the_files() {
     // The plugin stays installed and on in the app data.
     let mut app = app_on(&fixture);
     wait_until(&mut app, "the calendars show again", |app| {
-        app.plugin_sidebar(calendar::PAGE)
+        app.plugin_frame()
+            .sidebar(calendar::PAGE)
+            .cloned()
             .and_then(Result::ok)
             .is_some_and(|_| !listed(app, "calendars").is_empty())
     });

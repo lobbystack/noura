@@ -2,9 +2,10 @@
 //! and the New workspace form.
 
 use app_core::NoticeKind;
+use editor_egui::node_bounds::set_bounds;
 use egui::{
-    Color32, Frame, Id, Margin, Response, RichText, Sense, Spinner, Stroke, Ui, UiBuilder, Widget,
-    WidgetInfo, accesskit::Role, vec2,
+    Color32, Frame, Id, InnerResponse, Margin, Rect, Response, RichText, Sense, Spinner, Stroke,
+    Ui, UiBuilder, Widget, WidgetInfo, accesskit::Role, vec2,
 };
 
 use crate::{
@@ -12,6 +13,73 @@ use crate::{
     icons::{self, Icon},
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
+
+/// Gives a container's AccessKit node its place on screen, with
+/// [`editor_egui::node_bounds`], which says why egui leaves it without one.
+pub(crate) trait NodeBounds {
+    /// [`Ui::scope_builder`], with the scope's node bounded by the rect its
+    /// contents take.
+    fn bounded_scope<R>(
+        &mut self,
+        builder: UiBuilder,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> InnerResponse<R>;
+
+    /// [`Ui::scope_builder`], with the scope's node bounded by the rect its
+    /// contents return beside their value.
+    fn bounded_scope_by<R>(
+        &mut self,
+        builder: UiBuilder,
+        add_contents: impl FnOnce(&mut Ui) -> (R, Rect),
+    ) -> InnerResponse<R>;
+
+    /// Bounds this `Ui`'s node by `rect`, for a child laid out at a fixed
+    /// rect with [`Ui::new_child`]. Pass the rect the child was given, so
+    /// that a child with nothing in it still has a place.
+    fn set_node_bounds(&self, rect: Rect);
+
+    /// Bounds the node of the egui panel this `Ui` fills by the part of the
+    /// panel that shows. egui creates a panel's node inside `Panel::show`
+    /// and returns no way to reach it, so call this first thing in the
+    /// panel's contents.
+    fn set_panel_bounds(&self);
+}
+
+impl NodeBounds for Ui {
+    fn bounded_scope<R>(
+        &mut self,
+        builder: UiBuilder,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> InnerResponse<R> {
+        editor_egui::node_bounds::bounded_scope(self, builder, add_contents)
+    }
+
+    fn bounded_scope_by<R>(
+        &mut self,
+        builder: UiBuilder,
+        add_contents: impl FnOnce(&mut Ui) -> (R, Rect),
+    ) -> InnerResponse<R> {
+        editor_egui::node_bounds::bounded_scope_by(self, builder, add_contents)
+    }
+
+    fn set_node_bounds(&self, rect: Rect) {
+        set_bounds(self.ctx(), self.unique_id(), rect);
+    }
+
+    fn set_panel_bounds(&self) {
+        if !editor_egui::node_bounds::is_on(self.ctx()) {
+            return;
+        }
+        let panel = self
+            .stack()
+            .iter()
+            .find(|frame| frame.kind().is_some_and(|kind| kind.is_panel()));
+        if let Some(panel) = panel {
+            let shown = panel.max_rect.intersect(self.clip_rect());
+            set_bounds(self.ctx(), panel.unique_id, shown);
+        }
+    }
+}
 
 pub(crate) fn loading(ui: &mut Ui) {
     ui.centered_and_justified(|ui| {
@@ -60,7 +128,7 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
         .anchor(egui::Align2::RIGHT_BOTTOM, [-24.0, -24.0])
         .show(ui.ctx(), |ui| {
             let builder = UiBuilder::new().accessibility_role(role);
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 Frame::new()
                     .fill(palette.popover)
                     .stroke(Stroke::new(1.0, palette.border))
@@ -805,7 +873,7 @@ pub(crate) fn settings_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(title);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         field_label(ui, title);
         settings_card(ui, add);
@@ -1097,10 +1165,68 @@ pub(crate) fn badge(ui: &mut Ui, text: &str) -> Response {
     response
 }
 
+/// Whether a click on `modal`'s backdrop, outside it, asks it to close.
+/// Escape closes the dialogs app-core keeps the state of through
+/// [`app_core::App::escape`] instead; see [`crate::escape`].
+pub(crate) fn clicked_outside<T>(modal: &egui::ModalResponse<T>) -> bool {
+    modal.backdrop_response.clicked() || modal.response.should_close()
+}
+
 /// A legacy dialog: centered over the dimmed window in the legacy
 /// dialog frame.
-pub(crate) fn dialog(ctx: &egui::Context, id: Id) -> egui::Modal {
-    egui::Modal::new(id)
-        .frame(dialog_frame(ctx))
-        .backdrop_color(BACKDROP)
+pub(crate) fn dialog(ctx: &egui::Context, id: Id) -> BoundedModal {
+    BoundedModal::new(id, dialog_frame(ctx), BACKDROP)
+}
+
+/// An egui modal that keeps the ID it was made with, so the dialog node
+/// egui gives it under that ID gets its place on screen: the modal's
+/// frame, without the backdrop.
+pub(crate) struct BoundedModal {
+    modal: egui::Modal,
+    id: Id,
+    frame: Frame,
+}
+
+impl BoundedModal {
+    /// A modal with the ID `id`, drawn in `frame` and centered over a
+    /// backdrop of `backdrop`.
+    pub(crate) fn new(id: Id, frame: Frame, backdrop: Color32) -> Self {
+        let modal = egui::Modal::new(id).frame(frame).backdrop_color(backdrop);
+        Self { modal, id, frame }
+    }
+
+    /// The same modal, placed at `offset` from `align` in the window
+    /// rather than centered.
+    pub(crate) fn anchor(self, align: egui::Align2, offset: egui::Vec2) -> Self {
+        let area = egui::Modal::default_area(self.id).anchor(align, offset);
+        Self {
+            modal: self.modal.area(area),
+            ..self
+        }
+    }
+
+    /// [`egui::Modal::show`], with the modal's node bounded by its frame.
+    pub(crate) fn show<R>(
+        self,
+        ctx: &egui::Context,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> egui::ModalResponse<R> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the one call that bounds the modal's node"
+        )]
+        let shown = self.modal.show(ctx, |ui| {
+            let inner = add_contents(ui);
+            (inner, ui.min_rect())
+        });
+        let (inner, content) = shown.inner;
+        set_bounds(ctx, self.id, self.frame.widget_rect(content));
+        egui::ModalResponse {
+            response: shown.response,
+            backdrop_response: shown.backdrop_response,
+            inner,
+            is_top_modal: shown.is_top_modal,
+            any_popup_open: shown.any_popup_open,
+        }
+    }
 }

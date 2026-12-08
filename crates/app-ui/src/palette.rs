@@ -17,14 +17,14 @@ use std::{sync::Arc, time::Instant};
 
 use app_core::{App, PaletteGroup, PaletteItem, PaletteStatus, Platform, SearchScope};
 use egui::{
-    Align2, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Id, Key, Margin, Modal, Pos2,
-    Rect, RichText, ScrollArea, Sense, TextEdit, TextWrapMode, Ui, UiBuilder, WidgetInfo,
-    WidgetText,
+    Align2, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Id, Key, Margin, Pos2, Rect,
+    RichText, ScrollArea, Sense, TextEdit, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText,
     accesskit::{Action, Role},
     pos2, vec2,
 };
 
 use crate::{
+    common::{BoundedModal, NodeBounds},
     finder, keys,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, radius},
 };
@@ -78,12 +78,12 @@ fn heading(group: PaletteGroup) -> &'static str {
 
 /// The keys search takes: Up and Down move the highlight, Enter acts on
 /// it and Backspace in the empty field removes the filter while the field
-/// has the keyboard, and Escape closes search.
+/// has the keyboard. Escape closes search through
+/// [`App::escape`](app_core::App::escape).
 enum PaletteKey {
     Move(isize),
     Run,
     RemoveFilter,
-    Close,
 }
 
 fn take_keys(ui: &Ui, from_field: bool, filter_removable: bool) -> Vec<PaletteKey> {
@@ -107,7 +107,6 @@ fn take_keys(ui: &Ui, from_field: bool, filter_removable: bool) -> Vec<PaletteKe
                 Key::ArrowUp if from_field => PaletteKey::Move(-1),
                 Key::Enter if from_field => PaletteKey::Run,
                 Key::Backspace if from_field && filter_removable => PaletteKey::RemoveFilter,
-                Key::Escape => PaletteKey::Close,
                 _ => return true,
             };
             taken.push(found);
@@ -134,7 +133,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     view.shown = Some(scope);
 
     let theme = Palette::of(&ctx);
-    let mut close = false;
     let mut run = false;
     let mut clicked = None;
     let mut more = false;
@@ -142,22 +140,18 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     // Center the full palette vertically while anchoring its top edge so the
     // search input never jumps as results shrink while typing.
     let top = ((ctx.content_rect().height() - (LIST_HEIGHT + 72.0)) / 2.0).max(48.0);
-    let area =
-        Modal::default_area(Id::unique("palette")).anchor(Align2::CENTER_TOP, vec2(0.0, top));
-    let modal = Modal::new(Id::unique("palette"))
-        .area(area)
-        .backdrop_color(crate::common::BACKDROP)
-        .frame(
-            crate::common::menu_frame(&ctx)
-                .corner_radius(radius(2.2))
-                .inner_margin(Margin::same(8)),
-        )
+    let id = Id::unique("palette");
+    let frame = crate::common::menu_frame(&ctx)
+        .corner_radius(radius(2.2))
+        .inner_margin(Margin::same(8));
+    let modal = BoundedModal::new(id, frame, crate::common::BACKDROP)
+        .anchor(Align2::CENTER_TOP, vec2(0.0, top))
         .show(&ctx, |ui| {
             ui.set_width(WIDTH);
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
                 .accessibility_label("Search");
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 let mut query = app
                     .palette()
                     .map(|palette| palette.query().to_owned())
@@ -172,7 +166,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                         }
                         PaletteKey::Run => run = true,
                         PaletteKey::RemoveFilter => remove_filter = true,
-                        PaletteKey::Close => close = true,
                     }
                 }
                 let chip = chip(scope).map(|(text, name)| {
@@ -251,9 +244,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                 more = near_end;
             });
         });
-    if modal.should_close() {
-        close = true;
-    }
+    let close = crate::common::clicked_outside(&modal);
 
     if remove_filter {
         app.set_palette_scope(SearchScope::All);
@@ -475,7 +466,7 @@ fn list(
                         let builder = UiBuilder::new()
                             .accessibility_role(Role::ListBox)
                             .accessibility_label(name);
-                        ui.scope_builder(builder, |ui| {
+                        ui.bounded_scope(builder, |ui| {
                             for (index, row) in members {
                                 if let Some(index) =
                                     draw_row(ui, view, theme, *index, row, selected)

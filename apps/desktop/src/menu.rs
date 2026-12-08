@@ -3,7 +3,9 @@
 //! among them, runs the command through the same dispatch as its
 //! shortcut in the window that had focus last; the Edit items act on the
 //! focused text field, as the S6 trial (ticket 04) proved. macOS has one
-//! menu bar for the app, and on Windows every window carries its own.
+//! menu bar for the app, and on Windows every window carries its own. A
+//! command item shows disabled while its command can't act, and follows
+//! the model each time the app updates the menu bar.
 
 use std::collections::HashMap;
 
@@ -221,31 +223,76 @@ fn command_modifiers() -> Modifiers {
     }
 }
 
-/// The choice and shortcut of a model item that becomes a muda item the
-/// app handles, if it is one.
-pub(crate) fn own_item(item: &MenuItem) -> Option<(Choice, String, Option<Shortcut>)> {
+/// A model item that becomes a muda item the app handles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnItem {
+    pub(crate) choice: Choice,
+    pub(crate) label: String,
+    pub(crate) shortcut: Option<Shortcut>,
+    pub(crate) enabled: bool,
+}
+
+/// The muda item the app handles for a model item, if it is one.
+pub(crate) fn own_item(item: &MenuItem) -> Option<OwnItem> {
     match item {
         MenuItem::Command {
             id,
             label,
             shortcut,
-        } => Some((Choice::Command(id.clone()), label.clone(), *shortcut)),
-        MenuItem::System(system) if OWN_ITEMS.contains(system) => Some((
-            Choice::System(*system),
-            system.label().to_owned(),
-            system.shortcut(),
-        )),
+            enabled,
+        } => Some(OwnItem {
+            choice: Choice::Command(id.clone()),
+            label: label.clone(),
+            shortcut: *shortcut,
+            enabled: *enabled,
+        }),
+        MenuItem::System(system) if OWN_ITEMS.contains(system) => Some(OwnItem {
+            choice: Choice::System(*system),
+            label: system.label().to_owned(),
+            shortcut: system.shortcut(),
+            enabled: true,
+        }),
         _ => None,
     }
+}
+
+/// The menu bar with every item enabled, to tell a change of layout from
+/// a change of which items can act.
+fn layout_of(menus: &[app_core::Menu]) -> Vec<app_core::Menu> {
+    let mut menus = menus.to_vec();
+    for item in menus.iter_mut().flat_map(|menu| &mut menu.items) {
+        if let MenuItem::Command { enabled, .. } = item {
+            *enabled = true;
+        }
+    }
+    menus
+}
+
+/// Whether `old` and `new` list the same items in the same places, and
+/// differ at most in which items are enabled.
+pub(crate) fn same_layout(old: &[app_core::Menu], new: &[app_core::Menu]) -> bool {
+    layout_of(old) == layout_of(new)
+}
+
+/// The muda item ID and enabled state of each item the app handles.
+pub(crate) fn enabled_items(menus: &[app_core::Menu]) -> HashMap<String, bool> {
+    menus
+        .iter()
+        .flat_map(|menu| &menu.items)
+        .filter_map(own_item)
+        .map(|item| (item_id(&item.choice), item.enabled))
+        .collect()
 }
 
 /// The menu bar as muda builds it on macOS and Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) mod native {
+    use std::collections::HashMap;
+
     use app_core::{Menu, MenuItem, SystemItem};
     use muda::{IsMenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 
-    use super::{accelerator, item_id, own_item};
+    use super::{accelerator, enabled_items, item_id, own_item, same_layout};
 
     /// The installed menu bar and the model it shows.
     pub(crate) struct NativeMenu {
@@ -293,8 +340,21 @@ pub(crate) mod native {
     impl NativeMenu {
         /// Show `menus` instead, when they changed, as when a command
         /// registers or the rail's pages move.
+        ///
+        /// When only which items can act changed, as when a note opens,
+        /// it enables and disables the items in place.
         pub(crate) fn update(&mut self, menus: &[Menu]) -> muda::Result<()> {
             if self.shown == menus {
+                return Ok(());
+            }
+            if same_layout(&self.shown, menus) {
+                let enabled = enabled_items(menus);
+                set_enabled(&self.menu, &enabled);
+                #[cfg(target_os = "windows")]
+                for (_, menu) in &self.others {
+                    set_enabled(menu, &enabled);
+                }
+                self.shown = menus.to_vec();
                 return Ok(());
             }
             let window_menu = refill(&self.menu, menus)?;
@@ -308,6 +368,30 @@ pub(crate) mod native {
             }
             self.shown = menus.to_vec();
             Ok(())
+        }
+    }
+
+    /// Enable or disable each item of `menu` the app handles, in its
+    /// submenus at any depth, as `enabled` says by muda item ID.
+    pub(super) fn set_enabled(menu: &muda::Menu, enabled: &HashMap<String, bool>) {
+        set_enabled_in(menu.items(), enabled);
+    }
+
+    /// Enable or disable each of `items` the app handles, and each item of
+    /// their submenus at any depth.
+    fn set_enabled_in(items: Vec<MenuItemKind>, enabled: &HashMap<String, bool>) {
+        for item in items {
+            match item {
+                MenuItemKind::Submenu(submenu) => set_enabled_in(submenu.items(), enabled),
+                MenuItemKind::MenuItem(item) => {
+                    if let Some(enabled) = enabled.get(item.id().as_ref())
+                        && item.is_enabled() != *enabled
+                    {
+                        item.set_enabled(*enabled);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -334,7 +418,7 @@ pub(crate) mod native {
                         Box::new(predefined(*system))
                     }
                     _ => {
-                        let Some((choice, label, shortcut)) = own_item(item) else {
+                        let Some(own) = own_item(item) else {
                             continue;
                         };
                         // Every Edit item is a custom item. muda's
@@ -342,10 +426,10 @@ pub(crate) mod native {
                         // doesn't implement, so they'd take the shortcut
                         // and do nothing.
                         Box::new(muda::MenuItem::with_id(
-                            item_id(&choice),
-                            label,
-                            true,
-                            shortcut.as_ref().and_then(accelerator),
+                            item_id(&own.choice),
+                            own.label,
+                            own.enabled,
+                            own.shortcut.as_ref().and_then(accelerator),
                         ))
                     }
                 };
@@ -620,7 +704,7 @@ mod tests {
         let items: Vec<_> = OWN_ITEMS
             .into_iter()
             .filter_map(|item| own_item(&MenuItem::System(item)))
-            .map(|(_, label, shortcut)| (label, shortcut))
+            .map(|item| (item.label, item.shortcut))
             .collect();
         assert_eq!(
             items,
@@ -641,15 +725,80 @@ mod tests {
             id: "test.ping".to_owned(),
             label: "Ping".to_owned(),
             shortcut: Some(Shortcut::command(Key::P).with_shift()),
+            enabled: true,
         };
-        let (choice, label, shortcut) = own_item(&item).unwrap();
-        assert_eq!(choice, Choice::Command("test.ping".to_owned()));
-        assert_eq!(label, "Ping");
+        let own = own_item(&item).unwrap();
+        assert_eq!(own.choice, Choice::Command("test.ping".to_owned()));
+        assert_eq!(own.label, "Ping");
+        assert!(own.enabled);
         assert_eq!(
-            shortcut.as_ref().and_then(accelerator),
+            own.shortcut.as_ref().and_then(accelerator),
             Some(parse("CmdOrCtrl+Shift+P"))
         );
         assert_eq!(own_item(&MenuItem::System(SystemItem::Services)), None);
+    }
+
+    #[test]
+    fn a_command_that_can_t_act_changes_only_its_item_s_enabled_state() {
+        let menu = |enabled| {
+            vec![app_core::Menu {
+                title: "File".to_owned(),
+                items: vec![
+                    MenuItem::Command {
+                        id: "share-link".to_owned(),
+                        label: "Share Link…".to_owned(),
+                        shortcut: None,
+                        enabled,
+                    },
+                    MenuItem::System(SystemItem::Copy),
+                ],
+            }]
+        };
+        assert!(same_layout(&menu(true), &menu(false)));
+        let enabled = enabled_items(&menu(false));
+        assert_eq!(
+            enabled.get(&item_id(&Choice::Command("share-link".to_owned()))),
+            Some(&false)
+        );
+        assert_eq!(
+            enabled.get(&item_id(&Choice::System(SystemItem::Copy))),
+            Some(&true)
+        );
+        let mut renamed = menu(true);
+        renamed[0].title = "Edit".to_owned();
+        assert!(!same_layout(&menu(true), &renamed));
+    }
+
+    /// An item in a submenu of a submenu takes its enabled state in place
+    /// too. muda builds menus only on the main thread on macOS, where a
+    /// test runs on a thread of its own, so the test runs on Windows.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "muda builds menus only on the main thread"
+    )]
+    #[test]
+    fn items_in_nested_submenus_are_enabled_and_disabled_in_place() {
+        let id = |command: &str| item_id(&Choice::Command(command.to_owned()));
+        let item = |command: &str| muda::MenuItem::with_id(id(command), command, true, None);
+        let menu = muda::Menu::new();
+        let file = muda::Submenu::new("File", true);
+        let share = muda::Submenu::new("Share", true);
+        let (new_note, share_link) = (item("new-note"), item("share-link"));
+        share.append(&share_link).unwrap();
+        file.append(&new_note).unwrap();
+        file.append(&share).unwrap();
+        menu.append(&file).unwrap();
+
+        let enabled = HashMap::from([(id("new-note"), true), (id("share-link"), false)]);
+        native::set_enabled(&menu, &enabled);
+        assert!(new_note.is_enabled());
+        assert!(!share_link.is_enabled());
+
+        let enabled = HashMap::from([(id("new-note"), false), (id("share-link"), true)]);
+        native::set_enabled(&menu, &enabled);
+        assert!(!new_note.is_enabled());
+        assert!(share_link.is_enabled());
     }
 
     /// Runs an Edit item and feeds the main window the input it asks

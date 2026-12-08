@@ -7,7 +7,10 @@
 //! when Calendar turns off.
 
 use crate::support;
-use app_core::{App, INBOX_PAGE, InputValue, OpenAs, PluginEvent, Target, ViewKind, ViewNode};
+use app_core::{
+    App, INBOX_PAGE, InputValue, OpenAs, PluginAction, PluginEvent, PluginPlace, Target, ViewKind,
+    ViewNode,
+};
 use support::{
     FakeSystem, Fixture,
     calendar::{self, with_calendar},
@@ -37,11 +40,11 @@ type Line = (String, Option<String>);
 /// What Calendar's section shows, under its title, once it has drawn.
 fn section(app: &App) -> Option<(String, Vec<Line>)> {
     let section = app
-        .inbox()
+        .inbox(&app.plugin_frame())
         .sections
         .into_iter()
         .find(|section| section.plugin_id == "calendar")?;
-    let view = section.content.ok()?;
+    let view = std::sync::Arc::unwrap_or_clone(section.content).ok()?;
     let mut lines = Vec::new();
     collect(view.root(), &mut lines);
     Some((section.title, lines))
@@ -182,9 +185,11 @@ fn an_entry_opens_from_the_section_in_a_tab() {
     };
     wait_until(&mut app, "the section draws", |app| section(app).is_some());
 
-    app.send_inbox_event(
-        "calendar",
-        "next-7-days",
+    app.send_plugin_event(
+        &PluginPlace::Inbox {
+            plugin: "calendar".to_owned(),
+            section: "next-7-days".to_owned(),
+        },
         &PluginEvent::Activated(Target {
             node: "upcoming".to_owned(),
             item: "note_01jbcdefghjkmnpqrstvwxyz0e:date".to_owned(),
@@ -229,17 +234,21 @@ fn a_task_due_today_shows_on_the_calendar_and_in_the_inbox_and_opens() {
 
     app.open_page(calendar::PAGE, OpenAs::Preview);
     wait_until(&mut app, "the calendar shows the task", |app| {
-        matches!(app.plugin_view(calendar::PAGE), Some(Ok(_)))
-            && calendar::titles(app).iter().any(|title| title == "Dentist")
+        matches!(
+            app.plugin_frame().page(calendar::PAGE).cloned(),
+            Some(Ok(_))
+        ) && calendar::titles(app).iter().any(|title| title == "Dentist")
     });
 
     app.open_page(INBOX_PAGE, OpenAs::Preview);
     wait_until(&mut app, "Next 7 days lists the task", |app| {
         section(app).is_some_and(|(_, lines)| lines.iter().any(|(label, _)| label == "Dentist"))
     });
-    app.send_inbox_event(
-        "calendar",
-        "next-7-days",
+    app.send_plugin_event(
+        &PluginPlace::Inbox {
+            plugin: "calendar".to_owned(),
+            section: "next-7-days".to_owned(),
+        },
         &PluginEvent::Activated(Target {
             node: "upcoming".to_owned(),
             item: format!("{id}:due"),
@@ -288,7 +297,7 @@ fn an_empty_week_says_so_and_the_section_leaves_when_calendar_turns_off() {
         ))
     );
 
-    assert!(app.set_plugin_enabled("calendar", false));
+    assert!(app.act_on_plugin("calendar", PluginAction::SetEnabled(false)));
     support::settle(&mut app);
     assert!(section(&app).is_none());
 }

@@ -4,7 +4,10 @@
 //! a pinch at the pointer or by Zoom In, Zoom Out and Actual Size, which
 //! zoom the interface on any other tab.
 
-use crate::support::images::{Ui, drawn, png_at, svg, textures, wait_until, window};
+use crate::support::{
+    images::{Ui, drawn, png_at, svg, textures, window},
+    step_until,
+};
 use app_core::OpenAs;
 use egui::{Event, Key, Modifiers, Vec2, vec2};
 
@@ -28,7 +31,7 @@ fn tab_textures(harness: &Ui, extension: &str) -> Vec<[usize; 2]> {
 fn open_image(harness: &mut Ui, name: &str, size: Vec2, pixels: [usize; 2]) {
     harness.state_mut().app_mut().open_file(name, OpenAs::Kept);
     let extension = name.rsplit_once('.').unwrap().1;
-    wait_until(harness, &format!("{name} draws at {size:?}"), |harness| {
+    step_until(harness, |harness| {
         drawn(harness, name).is_some_and(|rect| (rect.size() - size).length() < 0.5)
             && tab_textures(harness, extension).contains(&pixels)
     });
@@ -74,7 +77,7 @@ fn an_image_drawn_smaller_uploads_only_the_pixels_it_covers() {
         .state_mut()
         .app_mut()
         .open_file("wide.png", OpenAs::Kept);
-    wait_until(&mut harness, "the image fits the tab", |harness| {
+    step_until(&mut harness, |harness| {
         drawn(harness, "wide.png").is_some_and(|rect| rect.width() < 1000.0)
     });
     let rect = drawn(&harness, "wide.png").unwrap();
@@ -83,11 +86,9 @@ fn an_image_drawn_smaller_uploads_only_the_pixels_it_covers() {
         rect.height().round() as usize,
     ];
     // The GPU would skip most of the stripes of a texture of all 1,600.
-    wait_until(
-        &mut harness,
-        "the image uploads at its drawn size",
-        |harness| textures(harness, "noura-viewer") == [pixels],
-    );
+    step_until(&mut harness, |harness| {
+        textures(harness, "noura-viewer") == [pixels]
+    });
 }
 
 #[test]
@@ -108,9 +109,7 @@ fn the_image_tab_fits_then_zooms_and_scrolls_like_preview() {
         .state_mut()
         .app_mut()
         .open_file("map.png", OpenAs::Kept);
-    wait_until(&mut harness, "the image draws", |harness| {
-        drawn(harness, "map.png").is_some()
-    });
+    step_until(&mut harness, |harness| drawn(harness, "map.png").is_some());
     let tab = harness.state().app().active_tab().unwrap().id();
     let fit = drawn(&harness, "map.png").unwrap();
     // It opens fit to the tab, as wide as the tab and centered down it.

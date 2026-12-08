@@ -14,7 +14,7 @@ use app_core::{
     PAGE_GAP, PdfArea, PdfEmbedArea, PdfEmbedState, PdfEmbedViewer, PdfState, PdfTile, PdfView,
     PdfZoom, TILE_HEIGHT, TILE_WIDTH, TabId,
 };
-use support::{Fixture, open_from_tree};
+use support::{Fixture, open_from_tree, wait_until};
 
 /// The bytes of the fixture PDF `name`.
 pub fn pdf(name: &str) -> Vec<u8> {
@@ -68,19 +68,6 @@ fn numbered_pages(count: usize) -> Vec<u8> {
         .bytes(),
     );
     out
-}
-
-/// Poll until `done` holds.
-fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        app.poll();
-        if done(app) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "timed out waiting until {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 fn state(app: &App, tab: TabId) -> PdfState {

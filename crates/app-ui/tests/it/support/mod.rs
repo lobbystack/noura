@@ -2,9 +2,16 @@
 
 #![allow(dead_code, reason = "each test file uses a different subset")]
 
+pub mod files;
 pub mod images;
 pub mod kit;
 pub mod plugins;
+pub mod scenes;
+mod steps;
+mod tree;
+
+pub use steps::{Busy, idle, press, press_with, settle, step_until, wait_until};
+pub use tree::{tree, unplaced};
 
 use std::{
     collections::VecDeque,
@@ -81,15 +88,32 @@ pub fn harness_on(
     system: Arc<FakeSystem>,
     register: impl FnOnce(&mut App),
 ) -> Harness<'static, NouraUi> {
-    let mac = system.platform == Platform::MacOs;
+    let platform = system.platform;
     let mut app = App::launch_with(app_data, system);
     register(&mut app);
+    test_window(app, platform, picker, ())
+}
+
+/// A harness drawing `app` on `platform` as the tests draw it, which
+/// keeps `keep`, such as the folders the app reads, as long as it lives.
+pub fn test_window(
+    app: App,
+    platform: Platform,
+    picker: FakePicker,
+    keep: impl Sized + 'static,
+) -> Harness<'static, NouraUi> {
     let ui = NouraUi::new(app, Box::new(picker));
     let mut builder = builder();
-    if mac {
+    if platform == Platform::MacOs {
         builder = builder.allow_missing_glyphs();
     }
-    builder.build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui)
+    builder.build_ui_state(
+        move |ui, state: &mut NouraUi| {
+            let _ = &keep;
+            state.ui(ui);
+        },
+        ui,
+    )
 }
 
 /// A harness whose app believes it runs on `platform`, after `register`
@@ -107,6 +131,27 @@ pub fn harness_for(
     builder()
         .allow_missing_glyphs()
         .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui)
+}
+
+/// A 1000 by 900 window on `app`, as the Settings tests draw it: it opens
+/// Settings at `section` when given, settles, and names every control it
+/// shows.
+#[track_caller]
+pub fn settings_window(
+    mut app: App,
+    section: Option<&str>,
+    picker: FakePicker,
+) -> Harness<'static, NouraUi> {
+    if let Some(section) = section {
+        app.open_settings_at(section);
+    }
+    let ui = NouraUi::new(app, Box::new(picker));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
+    harness.run();
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    harness
 }
 
 /// Draw `state` across the whole window, as eframe does. kittest's own
@@ -287,19 +332,41 @@ pub fn read_only(folder: &Path, read_only: bool) {
     }
 }
 
-/// Run frames until the app finishes background work and settles.
-pub fn settle(harness: &mut Harness<'static, NouraUi>) {
+/// An app on the workspace `app_data` opens at launch, once it opened.
+pub fn launched(app_data: &Path) -> App {
+    let mut app = App::launch(app_data);
     let deadline = Instant::now() + Duration::from_secs(120);
-    loop {
-        // The spinner keeps repainting while work runs, so step frames
-        // one at a time until it stops.
-        harness.step();
-        if !harness.state().is_busy() {
-            harness.run();
-            return;
-        }
-        assert!(Instant::now() < deadline, "background work never finished");
+    while app.is_busy() || app.workspace().is_none() {
+        app.poll();
+        assert!(Instant::now() < deadline, "the workspace didn't open");
         std::thread::sleep(Duration::from_millis(5));
+    }
+    app
+}
+
+/// Set up the provider Local in the app data, before the harness starts.
+pub fn set_up_provider(app_data: &Path) {
+    launched(app_data)
+        .save_ai_provider(app_core::AiProviderInput {
+            id: None,
+            name: "Local".into(),
+            kind: "ollama".into(),
+            model: "llama3".into(),
+            endpoint: None,
+            enabled: true,
+            key: None,
+            context_window: None,
+        })
+        .unwrap();
+}
+
+/// An MCP probe that answers as told, after a moment.
+pub struct FakeProbe(pub Result<String, String>);
+
+impl app_core::McpProbe for FakeProbe {
+    fn test(&self, _: &Path, _: &[std::ffi::OsString], _: Duration) -> Result<String, String> {
+        std::thread::sleep(Duration::from_millis(50));
+        self.0.clone()
     }
 }
 

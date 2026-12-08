@@ -6,8 +6,8 @@
 
 use super::App;
 use crate::{
-    Change, FilesEntry, FilesListing, FolderStep, OpenAs, files::parent_of, rail::FILES_PAGE,
-    viewers::opens_in_tab,
+    Change, FilesEntry, FilesListing, FolderStep, OpenAs, PluginFrame, files::parent_of,
+    rail::FILES_PAGE, viewers::opens_in_tab,
 };
 
 impl App {
@@ -78,15 +78,16 @@ impl App {
     /// Whether the sidebar shows the file tree: always on the Files page,
     /// for a file's tab and with no tab open, and on another page when the
     /// Files in every sidebar setting is on or the page has no sidebar of
-    /// its own.
-    pub fn sidebar_shows_files(&self) -> bool {
+    /// its own in `frame`.
+    pub fn sidebar_shows_files(&self, frame: &PluginFrame) -> bool {
         let page = self.current_page();
         if page == FILES_PAGE || self.preferences().files_in_every_sidebar {
             return true;
         }
-        let own = self
-            .plugin_sidebar(page)
-            .is_some_and(|view| view.map_or(true, |view| !view.root().children.is_empty()));
+        let own = frame.sidebar(page).is_some_and(|view| {
+            view.as_ref()
+                .map_or(true, |view| !view.root().children.is_empty())
+        });
         !own
     }
 

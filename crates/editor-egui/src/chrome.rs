@@ -532,7 +532,7 @@ impl Editor {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Toolbar)
             .accessibility_label("Formatting");
-        ui.scope_builder(builder, |ui| {
+        crate::node_bounds::bounded_scope(ui, builder, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let style = self.edit.renderer.doc.paragraph_style();
@@ -639,7 +639,7 @@ impl Editor {
         let builder = UiBuilder::new()
             .accessibility_role(Role::Search)
             .accessibility_label("Find and replace");
-        ui.scope_builder(builder, |ui| {
+        crate::node_bounds::bounded_scope(ui, builder, |ui| {
             Frame::new()
                 .inner_margin(Margin::symmetric(4, 2))
                 .show(ui, |ui| {
@@ -853,7 +853,7 @@ impl Editor {
                     let builder = UiBuilder::new()
                         .accessibility_role(Role::Toolbar)
                         .accessibility_label("Selection formatting");
-                    ui.scope_builder(builder, |ui| {
+                    crate::node_bounds::bounded_scope(ui, builder, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             for tool in tools {

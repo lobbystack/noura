@@ -4,14 +4,13 @@
 //! confirmation. A note whose file was deleted offers Restore.
 
 use crate::support;
-use std::time::{Duration, Instant};
 
 use egui::{Event, Key, accesskit::Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness, settle};
+use support::{FakePicker, create_workspace, harness, settle, wait_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -34,17 +33,6 @@ fn opened(app_data: &std::path::Path, folder: &std::path::Path) -> Ui {
         .click();
     harness.run_steps(4);
     harness
-}
-
-/// Run frames, waiting in real time, until `done` holds.
-fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(harness) {
-        assert!(Instant::now() < deadline, "the screen never got there");
-        std::thread::sleep(Duration::from_millis(20));
-        harness.step();
-    }
-    harness.run_steps(4);
 }
 
 fn has(harness: &Ui, role: Role, label: &str) -> bool {

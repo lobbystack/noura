@@ -12,8 +12,12 @@ app-core = { version = "0.4.4", path = "../app-core", features = ["test-hooks"] 
 app-ui = { version = "0.4.4", path = "../app-ui" }
 # app-core's sync test support needs the server, its stores and a proxy.
 axum = { workspace = true, features = ["ws"] }
+# app-ui's test support, which these tests share, draws its scenes with the
+# note editor's text renderer through `wgpu`.
+editor-egui = { version = "0.4.4", path = "../editor-egui" }
 egui = { workspace = true, features = ["default_fonts"] }
-egui_kittest.workspace = true
+egui_kittest = { workspace = true, features = ["wgpu"] }
+egui-wgpu.workspace = true
 futures.workspace = true
 # app-ui's test support, which these tests share, writes PNGs with it.
 image = { version = "0.25.10", default-features = false, features = ["png"] }

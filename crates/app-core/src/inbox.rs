@@ -66,7 +66,8 @@ pub struct InboxSection {
     /// The section's heading, such as "Due today".
     pub title: String,
     /// What the section shows, or why it couldn't load or draw, in words.
-    pub content: Result<View, String>,
+    /// A plugin's section shares its view with the frame it came from.
+    pub content: Arc<Result<View, String>>,
 }
 
 /// A section filled by a provider and what it holds, while its plugin is
@@ -167,7 +168,7 @@ impl Sections {
                     plugin_id: slot.plugin_id.clone(),
                     section_id: slot.plugin_id.clone(),
                     title: slot.title.clone(),
-                    content: slot.content.clone().and_then(|lines| lines_view(&lines)),
+                    content: Arc::new(slot.content.clone().and_then(|lines| lines_view(&lines))),
                 };
                 (place(slot.page_id.as_deref()), section)
             })

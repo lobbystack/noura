@@ -7,6 +7,7 @@ use app_core::{App, SearchHit, SearchState};
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
 use crate::{
+    common::NodeBounds,
     palette::Row,
     theme::{Palette as Theme, SUPPORTING_SIZE},
 };
@@ -85,7 +86,7 @@ pub(crate) fn failure(ui: &mut Ui, app: &App, theme: &Theme) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(&error.message);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.label(
             RichText::new(&error.message)
                 .size(SUPPORTING_SIZE)

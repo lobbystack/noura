@@ -8,6 +8,7 @@ mod ai;
 mod chooser;
 mod common;
 mod dates;
+mod escape;
 mod finder;
 mod folder_sync;
 pub mod fonts;
@@ -49,7 +50,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_core::{App, Appearance, Area, CommandSource, DragOut, Menu, Screen, TabId};
+use app_core::{App, Appearance, Area, CommandSource, DragOut, Layer, Menu, Screen, TabId};
 use egui::{Event, Id, ThemePreference, ViewportId};
 
 pub use common::{take_title_bar_double_click, take_window_menu_request};
@@ -109,6 +110,9 @@ pub struct NouraUi {
     /// The window's own buttons, for a window the system draws no frame
     /// around, as on Linux. `None` leaves the buttons to the system.
     window_controls: Option<WindowControls>,
+    /// What the running plugins show, taken once per draw pass, so every
+    /// plugin view the pass draws shows the same state.
+    plugin_frame: Arc<app_core::PluginFrame>,
 }
 
 impl NouraUi {
@@ -134,6 +138,7 @@ impl NouraUi {
             started: false,
             window: Id::unique(("noura-window", WINDOWS.fetch_add(1, Ordering::Relaxed))),
             window_controls: None,
+            plugin_frame: Arc::default(),
         }
     }
 
@@ -362,10 +367,11 @@ impl NouraUi {
                 .request_repaint_after(next.saturating_duration_since(Instant::now()));
         }
         let screen = self.app.screen().clone();
+        let escape_kept = escape::begin_frame(ui.ctx());
         // Without a workspace, only Quit and Close Window take their keys.
         // While Settings records a shortcut's keys, they go to Settings alone.
         if self.app.recording_shortcut().is_none() {
-            self.dispatch_keys(ui);
+            self.dispatch_keys(ui, escape_kept);
         }
         if self.app.is_closed() {
             // Close Window ran: the desktop stops showing this window.
@@ -385,6 +391,7 @@ impl NouraUi {
             );
             common::title_bar_area(ui, row, "window");
         }
+        self.plugin_frame = self.app.plugin_frame();
         match screen {
             Screen::Loading => common::loading(ui),
             Screen::Chooser { problem } => chooser::show(self, ui, problem.as_deref()),
@@ -395,10 +402,14 @@ impl NouraUi {
             window_controls::resize_from_edges(ui);
         }
         updates::restart_offer(ui, &mut self.app);
+        let pass = plugin_view::Pass {
+            window: self.window,
+            frame: &self.plugin_frame,
+        };
         settings::show(
             ui,
             &mut self.app,
-            self.window,
+            pass,
             &mut self.settings,
             &mut *self.picker,
             self.notes.spell_checker.is_some(),
@@ -443,11 +454,13 @@ impl NouraUi {
         }
     }
 
-    /// Run the commands this frame's key presses stand for, before any
-    /// view sees them. Keys the focused view or text field handles stay
-    /// for it. Keys typed after a shortcut that opens the palette, or
-    /// switches it to another mode, wait for the palette's field.
-    fn dispatch_keys(&mut self, ui: &mut egui::Ui) {
+    /// Run the commands this frame's key presses stand for, and close
+    /// what Escape closes, before any view sees them. Keys the focused
+    /// view or text field handles stay for it, and so does Escape while
+    /// `escape_kept`, as [`escape`] explains. Keys typed after a shortcut
+    /// that opens the palette, or switches it to another mode, wait for
+    /// the palette's field.
+    fn dispatch_keys(&mut self, ui: &mut egui::Ui, escape_kept: bool) {
         let ctx = ui.ctx().clone();
         let typed_ahead = std::mem::take(&mut self.type_ahead);
         let events = ui.input_mut(|input| {
@@ -466,6 +479,13 @@ impl NouraUi {
                     self.type_ahead.push(event);
                 } else {
                     kept.push(event);
+                }
+                continue;
+            }
+            if escape::pressed(&event) {
+                match (!escape_kept).then(|| self.app.escape()).flatten() {
+                    Some(layer) => self.escaped(layer),
+                    None => kept.push(event),
                 }
                 continue;
             }
@@ -498,6 +518,15 @@ impl NouraUi {
             ctx.request_repaint();
         }
         ui.input_mut(|input| input.events = kept);
+    }
+
+    /// After Escape closed `layer`, give the keyboard back to the file
+    /// tree when the trash question or a rename in it closed, as their
+    /// own Cancel does.
+    fn escaped(&mut self, layer: Layer) {
+        if matches!(layer, Layer::Trash | Layer::Rename) {
+            self.tree.refocus();
+        }
     }
 
     fn pick_and_open(&mut self) {

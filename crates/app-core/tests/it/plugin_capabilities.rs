@@ -11,8 +11,9 @@ use crate::support;
 use std::time::{Duration, Instant};
 
 use app_core::{
-    App, CapabilityLine, CommandSource, Grant, PluginTool, SHIPPED_PLUGINS, ShippedProblem,
-    ViewKind, ViewNode, check_shipped_plugins, command_id, settings_section,
+    App, CapabilityLine, CommandSource, Grant, PluginAction, PluginEvent, PluginPlace, PluginTool,
+    SHIPPED_PLUGINS, ShippedProblem, ViewKind, ViewNode, check_shipped_plugins, command_id,
+    settings_section,
 };
 use support::{
     Fixture,
@@ -49,11 +50,12 @@ fn texts_of(node: &ViewNode) -> Vec<String> {
 /// The Inbox's plugin sections as (title, their text lines or why they
 /// couldn't draw).
 fn sections(app: &App) -> Vec<(String, Result<Vec<String>, String>)> {
-    app.inbox()
+    app.inbox(&app.plugin_frame())
         .sections
         .into_iter()
         .map(|section| {
-            let content = section.content.map(|view| texts_of(view.root()));
+            let content =
+                std::sync::Arc::unwrap_or_clone(section.content).map(|view| texts_of(view.root()));
             (section.title, content)
         })
         .collect()
@@ -103,7 +105,10 @@ fn a_plugin_opens_its_page_only_in_the_window_you_acted_in_and_never_while_it_dr
     assert_ne!(app.current_page(), events_page);
     assert_ne!(other.current_page(), events_page);
 
-    app.press_plugin_button("plugin:probe:hello", "open-page:events");
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:probe:hello".to_owned()),
+        &PluginEvent::Pressed("open-page:events".to_owned()),
+    );
     settle(&mut app);
     settle(&mut other);
 
@@ -138,7 +143,7 @@ fn a_plugin_command_shows_in_the_palette_with_its_title_and_runs_in_the_plugin_u
 
     assert_eq!(events(&app), ["command say-hello"]);
 
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     assert!(
         app.commands()
             .iter()
@@ -162,18 +167,24 @@ fn a_plugin_section_draws_in_the_inbox_while_the_plugin_is_on_and_hears_presses(
             Ok(vec!["Section probe is running.".to_owned()])
         )]
     );
-    let section = &app.inbox().sections[0];
+    let section = &app.inbox(&app.plugin_frame()).sections[0];
     assert_eq!(
         (section.plugin_id.as_str(), section.section_id.as_str()),
         ("probe", "probe")
     );
-    app.press_inbox_button("probe", "probe", "press");
+    app.send_plugin_event(
+        &PluginPlace::Inbox {
+            plugin: "probe".to_owned(),
+            section: "probe".to_owned(),
+        },
+        &PluginEvent::Pressed("press".to_owned()),
+    );
     settle(&mut app);
     assert_eq!(events(&app), ["inbox probe pressed press"]);
 
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     assert!(sections(&app).is_empty());
-    assert_eq!(app.inbox().recent.len(), 1);
+    assert_eq!(app.inbox(&app.plugin_frame()).recent.len(), 1);
 }
 
 #[test]
@@ -210,7 +221,7 @@ fn a_section_that_fails_or_runs_past_its_deadline_shows_an_error_in_its_own_plac
         "Probe section".to_owned(),
         Ok(vec!["Section probe is running.".to_owned()])
     )));
-    assert_eq!(app.inbox().recent.len(), 1);
+    assert_eq!(app.inbox(&app.plugin_frame()).recent.len(), 1);
 }
 
 #[test]
@@ -260,17 +271,29 @@ fn a_plugin_page_in_settings_draws_from_nodes_hears_presses_and_noura_stores_no_
         searched.contains(&(section.to_owned(), "Probe settings".to_owned())),
         "{searched:?}"
     );
-    let texts = |app: &App| texts_of(app.plugin_settings_view(section).unwrap().unwrap().root());
+    let texts = |app: &App| {
+        texts_of(
+            app.plugin_frame()
+                .settings(section)
+                .cloned()
+                .unwrap()
+                .unwrap()
+                .root(),
+        )
+    };
     assert_eq!(texts(&app), ["Pressed 0 times"]);
 
-    app.press_plugin_settings_button(section, "count");
+    app.send_plugin_event(
+        &PluginPlace::Settings(section.to_owned()),
+        &PluginEvent::Pressed("count".to_owned()),
+    );
     settle(&mut app);
 
     assert_eq!(texts(&app), ["Pressed 1 times"]);
     assert_eq!(fixture.snapshot(), workspace);
     assert_eq!(plugin_data(), stored);
 
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     assert_eq!(
         app.settings().unwrap().section,
         settings_section::PLUGINS,
@@ -338,7 +361,7 @@ fn plugin_tools_list_while_the_plugin_is_on_and_arguments_that_fail_the_schema_n
     settle(&mut app);
     assert_eq!(events(&app), [r#"tool echo {"text":"hi"}"#]);
 
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     assert!(app.plugin_tools().is_empty());
     assert_eq!(
         app.call_plugin_tool("probe", "echo", r#"{"text":"hi"}"#)
@@ -412,7 +435,10 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
         workspace(&app)
     );
 
-    assert!(app.revoke_plugin_grant("probe", &Grant::Capability("workspace-read".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Capability("workspace-read".into()))
+    ));
     settle(&mut app);
 
     let lines = workspace(&app);
@@ -438,8 +464,11 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
     );
 
     // A host and a target go one at a time.
-    assert!(app.revoke_plugin_grant("probe", &Grant::Host("api.example.com".into())));
-    assert!(app.revoke_plugin_grant("probe", &Grant::Target("tasks".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Host("api.example.com".into()))
+    ));
+    assert!(app.act_on_plugin("probe", PluginAction::Revoke(Grant::Target("tasks".into()))));
     let approved: Vec<Grant> = row(&app)
         .approved
         .into_iter()
@@ -452,18 +481,32 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
     // Revoking a registration capability takes away what the plugin
     // registered under it.
     assert!(!app.plugin_tools().is_empty());
-    assert!(app.revoke_plugin_grant("probe", &Grant::Capability("tools".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Capability("tools".into()))
+    ));
     assert!(app.plugin_tools().is_empty());
-    assert!(app.revoke_plugin_grant("probe", &Grant::Capability("views".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Capability("views".into()))
+    ));
     settle(&mut app);
     assert_eq!(rail_titles(&app), ["Files"]);
-    assert!(app.plugin_view("plugin:probe:workspace").is_none());
+    assert!(
+        app.plugin_frame()
+            .page("plugin:probe:workspace")
+            .cloned()
+            .is_none()
+    );
 
     // The revocations stay on this device, and you can allow one again.
     drop(app);
     let mut app = fixture.app();
     assert_eq!(rail_titles(&app), ["Files"]);
-    assert!(app.allow_plugin_grant("probe", &Grant::Capability("views".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Allow(Grant::Capability("views".into()))
+    ));
     settle(&mut app);
     assert!(rail_titles(&app).contains(&"Workspace".to_owned()));
     assert_eq!(
@@ -534,7 +577,7 @@ fn shipped_plugins_install_approved_and_run_with_no_screen() {
     };
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
 
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
@@ -553,7 +596,7 @@ fn shipped_plugins_install_approved_and_run_with_no_screen() {
     assert_eq!(rail_titles(&app), ["Files", "Hello"]);
 
     // One you uninstall stays uninstalled.
-    assert!(app.uninstall_plugin("hello"));
+    assert!(app.act_on_plugin("hello", PluginAction::Uninstall));
     drop(app);
     let mut app = fixture.app();
     app.set_shipped_plugins(shipped.path().to_owned());
@@ -582,10 +625,13 @@ fn a_shipped_plugin_recorded_from_a_folder_that_moved_updates_from_the_new_build
     };
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     app.set_shipped_plugins(old.path().to_owned());
     settle(&mut app);
-    assert!(app.revoke_plugin_grant("hello", &Grant::Capability("views".into())));
+    assert!(app.act_on_plugin(
+        "hello",
+        PluginAction::Revoke(Grant::Capability("views".into()))
+    ));
     drop(app);
     // The earlier build of Noura is gone, with its plugins folder.
     drop(old);
@@ -622,7 +668,7 @@ fn a_new_shipped_build_that_adds_a_capability_runs_at_once_with_it_approved() {
     };
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
@@ -689,7 +735,7 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
     // You turn on AI yourself.
-    assert!(app.set_plugin_enabled("ai", true));
+    assert!(app.act_on_plugin("ai", PluginAction::SetEnabled(true)));
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
@@ -794,9 +840,15 @@ fn a_plugin_that_loops_allocates_or_panics_fails_alone_and_windows_keep_polling_
     // The press returns at once, and the window keeps polling while the
     // plugin loops on its own thread.
     let pressed = Instant::now();
-    app.press_plugin_button(page, "loop");
+    app.send_plugin_event(
+        &PluginPlace::Page(page.to_owned()),
+        &PluginEvent::Pressed("loop".to_owned()),
+    );
     assert!(pressed.elapsed() < Duration::from_millis(500));
-    app.press_plugin_button(plugins::HELLO_PAGE, "add-one");
+    app.send_plugin_event(
+        &PluginPlace::Page(plugins::HELLO_PAGE.to_owned()),
+        &PluginEvent::Pressed("add-one".to_owned()),
+    );
     let mut slowest = Duration::ZERO;
     poll_until(&mut app, "the hello plugin answers", |app| {
         count(app) == "Count: 1"
@@ -818,14 +870,20 @@ fn a_plugin_that_loops_allocates_or_panics_fails_alone_and_windows_keep_polling_
     let reason = plugins::texts(&app, page).expect_err("the page says why");
     assert!(reason.contains("time limit of 1 second"), "{reason}");
 
-    app.press_plugin_button(page, "allocate");
+    app.send_plugin_event(
+        &PluginPlace::Page(page.to_owned()),
+        &PluginEvent::Pressed("allocate".to_owned()),
+    );
     settle(&mut app);
     let reason = plugins::texts(&app, page).expect_err("the page says why");
     assert!(reason.contains("256 MB"), "{reason}");
     assert_eq!(count(&app), "Count: 1");
 
     // A third failure within a minute stops the plugin for the session.
-    app.press_plugin_button(page, "panic");
+    app.send_plugin_event(
+        &PluginPlace::Page(page.to_owned()),
+        &PluginEvent::Pressed("panic".to_owned()),
+    );
     settle(&mut app);
 
     let row = app
@@ -840,11 +898,14 @@ fn a_plugin_that_loops_allocates_or_panics_fails_alone_and_windows_keep_polling_
         serde_yaml_ng::from_slice(&fixture.read(".noura/workspace.yaml")).unwrap();
     assert!(manifest.enabled_plugins.contains(&"misbehave".to_owned()));
     assert!(!rail_titles(&app).contains(&"Misbehave".to_owned()));
-    app.press_plugin_button(plugins::HELLO_PAGE, "add-one");
+    app.send_plugin_event(
+        &PluginPlace::Page(plugins::HELLO_PAGE.to_owned()),
+        &PluginEvent::Pressed("add-one".to_owned()),
+    );
     settle(&mut app);
     assert_eq!(count(&app), "Count: 2");
 
-    assert!(app.restart_plugin("misbehave"));
+    assert!(app.act_on_plugin("misbehave", PluginAction::Restart));
     settle(&mut app);
 
     assert_eq!(
@@ -881,7 +942,10 @@ fn a_plugin_that_keeps_failing_in_calls_from_another_plugin_shows_as_failed_in_s
     // Only the probe runs jobs of its own: each press calls the misbehave
     // plugin's `loop` command, which runs past its deadline.
     for _ in 0..3 {
-        app.press_plugin_button("plugin:probe:hello", "call:misbehave/loop:");
+        app.send_plugin_event(
+            &PluginPlace::Page("plugin:probe:hello".to_owned()),
+            &PluginEvent::Pressed("call:misbehave/loop:".to_owned()),
+        );
         settle(&mut app);
     }
 

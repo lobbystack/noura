@@ -10,7 +10,9 @@
 use crate::support;
 use std::time::Instant;
 
-use app_core::{Platform, ShortcutStatus, SpeechModelFilter, SpeechModelSection, SpeechModelsPage};
+use app_core::{
+    Platform, PluginAction, ShortcutStatus, SpeechModelFilter, SpeechModelSection, SpeechModelsPage,
+};
 use support::{
     FakeSystem, Fixture,
     plugins::{self, folder_for, wait_until},
@@ -157,7 +159,7 @@ fn settings_lists_a_shortcut_whose_plugin_is_off_and_one_the_system_refused() {
     // with the keys you gave it.
     app.set_shortcut_keys("probe", "paste", Some("Ctrl+Alt+D"))
         .unwrap();
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     support::settle(&mut app);
     assert!(app.global_shortcuts().is_empty());
     let shortcuts = app.speech_shortcuts();
@@ -271,7 +273,7 @@ fn a_shortcut_press_reaches_the_plugin_which_pastes_and_its_menu_shows() {
     });
 
     // Turning the plugin off takes its shortcut and its menu away.
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     support::settle(&mut app);
     assert!(app.global_shortcuts().is_empty());
     assert!(app.tray_menu().is_empty());

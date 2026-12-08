@@ -17,7 +17,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, FakeSystem, create_workspace, harness_with, settle};
+use support::{FakePicker, FakeSystem, create_workspace, harness_with, press, settle, step_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -92,16 +92,6 @@ fn open(harness: &mut Ui, row: &str) {
     harness.run_steps(4);
 }
 
-/// Run frames, waiting in real time, until `done` holds.
-fn wait_until(harness: &mut Ui, what: &str, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !done(harness) {
-        assert!(Instant::now() < deadline, "{what} never happened");
-        std::thread::sleep(Duration::from_millis(10));
-        harness.step();
-    }
-}
-
 fn active(harness: &Ui) -> TabId {
     harness.state().app().active_tab().unwrap().id()
 }
@@ -166,12 +156,6 @@ fn wheel_at(harness: &mut Ui, pos: egui::Pos2, delta: f32, steps: usize) {
     harness.run_steps(4);
 }
 
-/// Press `key` in a frame of its own, then let the pages settle.
-fn press(harness: &mut Ui, key: Key) {
-    harness.key_press(key);
-    harness.run_steps(4);
-}
-
 /// The textures the pages' tiles uploaded: each one's size in pixels.
 fn tile_textures(harness: &Ui) -> Vec<[usize; 2]> {
     let textures = harness.ctx.tex_manager();
@@ -197,7 +181,7 @@ fn a_large_pdf_keeps_the_window_drawing_while_its_pages_render() {
     open(&mut harness, "large.pdf");
     // The page renders on the PDF's own thread, which the test holds: the
     // window keeps drawing frames meanwhile and says the page is coming.
-    wait_until(&mut harness, "the first page says it renders", |harness| {
+    step_until(&mut harness, |harness| {
         harness.query_by_label("Rendering page 1\u{2026}").is_some()
     });
     for _ in 0..20 {
@@ -211,9 +195,7 @@ fn a_large_pdf_keeps_the_window_drawing_while_its_pages_render() {
     assert!(!shows_page(&harness, "Page 1 of 400"));
 
     drop(hold);
-    wait_until(&mut harness, "the page draws", |harness| {
-        shows_page(harness, "Page 1 of 400")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 400"));
 }
 
 #[test]
@@ -228,7 +210,7 @@ fn a_page_that_cant_be_drawn_says_so_in_place_of_the_page() {
     let failing = harness.state().app().fail_pdf_drawing_for_testing();
 
     open(&mut harness, "text.pdf");
-    wait_until(&mut harness, "the page says it can't be drawn", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_label("Noura couldn\u{2019}t draw page 1.")
             .is_some()
@@ -241,9 +223,7 @@ fn a_page_that_cant_be_drawn_says_so_in_place_of_the_page() {
     harness
         .get_by_role_and_label(Role::Button, "Zoom in")
         .click();
-    wait_until(&mut harness, "page 1 draws", |harness| {
-        shows_page(harness, "Page 1 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 3"));
 }
 
 #[test]
@@ -256,9 +236,7 @@ fn the_pages_scroll_with_the_wheel_and_the_keyboard_and_the_toolbar_has_no_page_
         &[("text.pdf", &pdf("text.pdf")), ("Plan.md", b"# Plan\n")],
     );
     open(&mut harness, "text.pdf");
-    wait_until(&mut harness, "the first page draws", |harness| {
-        shows_page(harness, "Page 1 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 3"));
     let tab = active(&harness);
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     // A kept tab stays open beside the next file you open.
@@ -287,9 +265,7 @@ fn the_pages_scroll_with_the_wheel_and_the_keyboard_and_the_toolbar_has_no_page_
     // The wheel scrolls from one page into the next.
     wheel(&mut harness, -300.0, 4);
     assert_eq!(page(&harness), 2);
-    wait_until(&mut harness, "page 2 draws", |harness| {
-        shows_page(harness, "Page 2 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 2 of 3"));
     assert!(pages_shown(&harness).contains(&2));
 
     // With the pages clicked, so no control has the keyboard, the keys
@@ -298,14 +274,12 @@ fn the_pages_scroll_with_the_wheel_and_the_keyboard_and_the_toolbar_has_no_page_
     harness.run_steps(2);
     press(&mut harness, Key::End);
     assert_eq!(page(&harness), 3);
-    wait_until(&mut harness, "page 3 draws", |harness| {
-        shows_page(harness, "Page 3 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 3 of 3"));
     press(&mut harness, Key::Home);
     assert_eq!(page(&harness), 1);
     // Page 1 may have dropped its tiles while page 3 showed, and draws
     // again.
-    wait_until(&mut harness, "page 1 draws at the top", |harness| {
+    step_until(&mut harness, |harness| {
         shows_page_at_top(harness, "Page 1 of 3")
     });
     press(&mut harness, Key::PageDown);
@@ -357,9 +331,7 @@ fn a_search_from_the_field_scrolls_between_matches() {
         &[("text.pdf", &pdf("text.pdf"))],
     );
     open(&mut harness, "text.pdf");
-    wait_until(&mut harness, "the PDF opens", |harness| {
-        shows_page(harness, "Page 1 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 3"));
 
     // The field searches as you type and shows the first match. An Enter
     // before the matches arrive would find none to move to, and one after
@@ -386,15 +358,13 @@ fn a_search_from_the_field_scrolls_between_matches() {
     harness.run_steps(2);
     assert_eq!(page(&harness), 3);
     harness.get_by_label("2 of 3");
-    wait_until(&mut harness, "page 3 draws", |harness| {
-        shows_page(harness, "Page 3 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 3 of 3"));
     harness
         .get_by_role_and_label(Role::Button, "Previous match")
         .click();
     harness.run_steps(2);
     assert_eq!(page(&harness), 1);
-    wait_until(&mut harness, "page 1 draws at the top", |harness| {
+    step_until(&mut harness, |harness| {
         shows_page_at_top(harness, "Page 1 of 3")
     });
 }
@@ -413,9 +383,7 @@ fn search_field(harness: &Ui) -> egui_kittest::Node<'_> {
 
 /// Run frames until the search's status says `status`.
 fn wait_for_status(harness: &mut Ui, status: &str) {
-    wait_until(harness, &format!("the search says {status}"), |harness| {
-        harness.query_by_label(status).is_some()
-    });
+    step_until(harness, |harness| harness.query_by_label(status).is_some());
 }
 
 #[test]
@@ -430,9 +398,7 @@ fn mod_f_gives_the_search_field_the_keyboard_and_selects_what_it_holds() {
             FakeSystem::new(platform),
         );
         open(&mut harness, "text.pdf");
-        wait_until(&mut harness, "the PDF opens", |harness| {
-            shows_page(harness, "Page 1 of 3")
-        });
+        step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 3"));
         let command = command_on(platform);
 
         // From the pages, Mod-F moves the keyboard to the field.
@@ -517,9 +483,7 @@ fn the_pages_mark_every_match_and_the_current_one_apart_at_any_zoom() {
         &[("text.pdf", &pdf("text.pdf"))],
     );
     open(&mut harness, "text.pdf");
-    wait_until(&mut harness, "the PDF opens", |harness| {
-        shows_page(harness, "Page 1 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 3"));
     assert!(marks(&harness).is_empty());
 
     let field = search_field(&harness);
@@ -548,9 +512,7 @@ fn the_pages_mark_every_match_and_the_current_one_apart_at_any_zoom() {
     // other.
     harness.key_press(Key::Enter);
     wait_for_status(&mut harness, "2 of 3");
-    wait_until(&mut harness, "page 3 draws", |harness| {
-        shows_page(harness, "Page 3 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 3 of 3"));
     let page = harness
         .get_by_role_and_label(Role::Image, "Page 3 of 3")
         .rect();
@@ -619,9 +581,7 @@ fn mod_f_leaves_the_keyboard_with_another_text_field() {
         FakeSystem::new(platform),
     );
     open(&mut harness, "text.pdf");
-    wait_until(&mut harness, "the PDF opens", |harness| {
-        shows_page(harness, "Page 1 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 3"));
 
     // F2 on the file's row renames it, in a field of the tree's own.
     harness
@@ -653,7 +613,7 @@ fn mod_f_leaves_a_locked_pdfs_password_field_the_keyboard() {
         FakeSystem::new(platform),
     );
     open(&mut harness, "locked.pdf");
-    wait_until(&mut harness, "the PDF asks for its password", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::PasswordInput, "PDF password")
             .is_some()
@@ -678,7 +638,7 @@ fn mod_f_leaves_a_locked_pdfs_password_field_the_keyboard() {
     harness.event(Event::Text("open sesame".to_owned()));
     harness.key_press(Key::Enter);
     let tab = active(&harness);
-    wait_until(&mut harness, "the PDF opens", |harness| {
+    step_until(&mut harness, |harness| {
         harness.state().app().pdf(tab).unwrap().state() == &PdfState::Ready
     });
 }
@@ -693,9 +653,7 @@ fn the_thumbnails_panel_lists_one_button_per_page_and_scrolls_to_the_page_you_pi
         &[("text.pdf", &pdf("text.pdf"))],
     );
     open(&mut harness, "text.pdf");
-    wait_until(&mut harness, "the PDF opens", |harness| {
-        shows_page(harness, "Page 1 of 3")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 3"));
     assert!(harness.query_by_label("Page thumbnails").is_none());
 
     harness
@@ -709,7 +667,7 @@ fn the_thumbnails_panel_lists_one_button_per_page_and_scrolls_to_the_page_you_pi
     }
     assert!(harness.query_by_label("Go to page 4").is_none());
     let tab = active(&harness);
-    wait_until(&mut harness, "the thumbnails draw", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .state()
             .app()
@@ -724,7 +682,7 @@ fn the_thumbnails_panel_lists_one_button_per_page_and_scrolls_to_the_page_you_pi
         .click();
     harness.run_steps(2);
     assert_eq!(page(&harness), 2);
-    wait_until(&mut harness, "page 2 draws at the top", |harness| {
+    step_until(&mut harness, |harness| {
         shows_page_at_top(harness, "Page 2 of 3")
     });
 }
@@ -766,9 +724,7 @@ fn the_thumbnails_panel_follows_the_page_that_shows_and_leaves_your_own_scroll_a
     );
     open(&mut harness, "large.pdf");
     let tab = active(&harness);
-    wait_until(&mut harness, "the first page draws", |harness| {
-        shows_page(harness, "Page 1 of 400")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 400"));
     harness
         .get_by_role_and_label(Role::Button, "Thumbnails")
         .click();
@@ -778,7 +734,9 @@ fn the_thumbnails_panel_follows_the_page_that_shows_and_leaves_your_own_scroll_a
     // Scrolling the pages to the end brings the last thumbnail into view.
     click_at(&mut harness, egui::pos2(600.0, 400.0));
     harness.run_steps(2);
-    press(&mut harness, Key::End);
+    // The pages' spinners keep repainting, so the window can't settle.
+    harness.key_press(Key::End);
+    harness.run_steps(4);
     assert_eq!(page(&harness), 400);
     assert!(shows_thumbnail(&harness, 400));
     assert!(!shows_thumbnail(&harness, 1));
@@ -840,7 +798,7 @@ fn a_tall_page_draws_a_texture_pixel_for_each_screen_pixel_on_a_2x_screen() {
 
     open(&mut harness, "tall.pdf");
     let tab = active(&harness);
-    wait_until(&mut harness, "what shows draws", |harness| {
+    step_until(&mut harness, |harness| {
         let app = harness.state().app();
         let pdf = app.pdf(tab).unwrap();
         shows_page(harness, "Page 1 of 2")
@@ -882,7 +840,7 @@ fn pdf_and_note(app_data: &Path, folder: &Path) -> (Ui, TabId, TabId) {
     let note = app.active_tab().unwrap().id();
     app.open_file("text.pdf", app_core::OpenAs::Kept);
     let tab = app.active_tab().unwrap().id();
-    wait_until(&mut harness, "the first page draws", |harness| {
+    step_until(&mut harness, |harness| {
         let pdf = harness.state().app().pdf(tab).unwrap();
         shows_page(harness, "Page 1 of 3")
             && pdf.tiles(1).any(|tile| tile.key.density() == pdf.density())
@@ -940,7 +898,7 @@ fn a_pinch_over_the_pages_zooms_them_at_the_pointer() {
 
     // Once the pinch settles, the page draws a texture pixel for each of
     // the screen's at its new size.
-    wait_until(&mut harness, "the new size draws", |harness| {
+    step_until(&mut harness, |harness| {
         let pdf = harness.state().app().pdf(tab).unwrap();
         pdf.settles_in().is_none() && pdf.tiles(1).any(|tile| tile.key.density() == pdf.density())
     });
@@ -1000,7 +958,7 @@ fn the_interface_zoom_leaves_a_pdf_pages_size_on_the_screen_alone() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
     // Until page 1's tiles at 100% draw, its tiles from Fit width stretch
     // to its new size.
-    wait_until(&mut harness, "the page draws at 100%", |harness| {
+    step_until(&mut harness, |harness| {
         let pdf = harness.state().app().pdf(tab).unwrap();
         let mut tiles = pdf.tiles(1).peekable();
         pdf.zoom() == PdfZoom::Scale(1.0)
@@ -1057,15 +1015,15 @@ fn a_long_pdf_draws_only_the_pages_near_the_view() {
     );
     open(&mut harness, "large.pdf");
     let tab = active(&harness);
-    wait_until(&mut harness, "the first page draws", |harness| {
-        shows_page(harness, "Page 1 of 400")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 400"));
 
     click_at(&mut harness, egui::pos2(600.0, 400.0));
     harness.run_steps(2);
-    press(&mut harness, Key::End);
+    // The pages' spinners keep repainting, so the window can't settle.
+    harness.key_press(Key::End);
+    harness.run_steps(4);
     assert_eq!(page(&harness), 400);
-    wait_until(&mut harness, "the last page draws", |harness| {
+    step_until(&mut harness, |harness| {
         shows_page(harness, "Page 400 of 400")
     });
     harness.run_steps(2);
@@ -1090,7 +1048,7 @@ fn a_locked_pdf_asks_for_its_password_and_says_when_its_wrong() {
         &[("locked.pdf", &pdf("locked.pdf"))],
     );
     open(&mut harness, "locked.pdf");
-    wait_until(&mut harness, "the PDF asks for its password", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::PasswordInput, "PDF password")
             .is_some()
@@ -1103,11 +1061,9 @@ fn a_locked_pdf_asks_for_its_password_and_says_when_its_wrong() {
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     field.type_text("sesame");
     harness.key_press(Key::Enter);
-    wait_until(
-        &mut harness,
-        "the PDF says the password is wrong",
-        |harness| harness.query_by_label("Wrong password").is_some(),
-    );
+    step_until(&mut harness, |harness| {
+        harness.query_by_label("Wrong password").is_some()
+    });
 
     // And again after a wrong password, so you can type the next one.
     harness.run_steps(2);
@@ -1119,12 +1075,10 @@ fn a_locked_pdf_asks_for_its_password_and_says_when_its_wrong() {
         .get_by_role_and_label(Role::Button, "Unlock")
         .click();
     let tab = active(&harness);
-    wait_until(&mut harness, "the PDF opens", |harness| {
+    step_until(&mut harness, |harness| {
         harness.state().app().pdf(tab).unwrap().state() == &PdfState::Ready
     });
-    wait_until(&mut harness, "the first page draws", |harness| {
-        shows_page(harness, "Page 1 of 2")
-    });
+    step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 2"));
 }
 
 #[test]
@@ -1137,7 +1091,7 @@ fn the_password_field_takes_the_127_characters_a_pdf_password_can_hold() {
         &[("locked.pdf", &pdf("locked.pdf"))],
     );
     open(&mut harness, "locked.pdf");
-    wait_until(&mut harness, "the PDF asks for its password", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::PasswordInput, "PDF password")
             .is_some()
@@ -1171,7 +1125,7 @@ fn a_pdf_embedded_in_a_note_shows_its_page_and_opens_in_a_tab_at_that_page() {
     open(&mut harness, "Reading");
     let note_tab = active(&harness);
 
-    wait_until(&mut harness, "the embed draws its page", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Button, "Open text.pdf in a tab")
             .is_some()
@@ -1185,7 +1139,7 @@ fn a_pdf_embedded_in_a_note_shows_its_page_and_opens_in_a_tab_at_that_page() {
 
     let tab = active(&harness);
     assert_ne!(tab, note_tab);
-    wait_until(&mut harness, "the PDF opens at page 2", |harness| {
+    step_until(&mut harness, |harness| {
         shows_page_at_top(harness, "Page 2 of 3")
     });
     assert_eq!(page(&harness), 2);
@@ -1227,9 +1181,7 @@ fn a_tall_page_embedded_in_a_note_draws_a_texture_pixel_for_each_screen_pixel_on
     settle(&mut harness);
 
     open(&mut harness, "Saved page");
-    wait_until(&mut harness, "the embed's tiles upload", |harness| {
-        !embed_textures(harness).is_empty()
-    });
+    step_until(&mut harness, |harness| !embed_textures(harness).is_empty());
     harness.run_steps(2);
 
     // The page lays out as wide as an A4 page would in the view, far
@@ -1264,7 +1216,7 @@ fn a_tall_page_embedded_in_a_note_draws_a_texture_pixel_for_each_screen_pixel_on
         .rect();
     assert!(embed.top() < -5000.0, "{embed:?}");
     assert!(embed.bottom() > 0.0, "{embed:?}");
-    wait_until(&mut harness, "the tiles far down upload", |harness| {
+    step_until(&mut harness, |harness| {
         let embed = harness
             .get_by_role_and_label(Role::Image, "tall.pdf")
             .rect();
@@ -1301,22 +1253,18 @@ fn an_embed_of_a_locked_pdf_says_so_and_opens_in_a_tab_that_asks_for_the_passwor
     open(&mut harness, "Reading");
     let note_tab = active(&harness);
 
-    wait_until(
-        &mut harness,
-        "the embed says the PDF is locked",
-        |harness| {
-            harness
-                .query_by_label("Locked PDF. Open it in a tab to unlock it.")
-                .is_some()
-        },
-    );
+    step_until(&mut harness, |harness| {
+        harness
+            .query_by_label("Locked PDF. Open it in a tab to unlock it.")
+            .is_some()
+    });
     harness
         .get_by_role_and_label(Role::Button, "Open locked.pdf in a tab")
         .click();
     harness.run_steps(4);
 
     assert_ne!(active(&harness), note_tab);
-    wait_until(&mut harness, "the tab asks for the password", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::PasswordInput, "PDF password")
             .is_some()
@@ -1368,9 +1316,7 @@ fn a_click_on_a_page_link_in_a_note_opens_the_pdf_at_that_page() {
             "{needle:?}"
         );
         // The PDF opens scrolled to the page's top.
-        wait_until(&mut harness, label, |harness| {
-            shows_page_at_top(harness, label)
-        });
+        step_until(&mut harness, |harness| shows_page_at_top(harness, label));
         assert_eq!(page(&harness), number, "{needle:?}");
         assert_eq!(
             std::fs::read_to_string(folder.join("Reading.md")).unwrap(),
@@ -1394,7 +1340,7 @@ fn an_image_opens_in_a_viewer_labelled_with_its_file_name() {
     harness.run_steps(4);
     open(&mut harness, "cat.png");
 
-    wait_until(&mut harness, "the image draws", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Image, "cat.png")
             .is_some()
@@ -1418,7 +1364,7 @@ fn an_image_too_large_for_a_texture_draws_scaled_down_to_fit() {
 
     for name in ["wide.png", "tall.png"] {
         open(&mut harness, name);
-        wait_until(&mut harness, "the image draws", |harness| {
+        step_until(&mut harness, |harness| {
             harness.query_by_role_and_label(Role::Image, name).is_some()
         });
         let shown = harness.get_by_role_and_label(Role::Image, name).rect();

@@ -282,7 +282,7 @@ impl MdEdit {
         self.renderer.deco_lines.clear();
         self.renderer.touch_targets.clear();
         let render_rect = Rect::from_min_size(rect.min, egui::Vec2::new(rect.width(), height));
-        ui.scope_builder(UiBuilder::new().max_rect(render_rect), |ui| {
+        crate::node_bounds::bounded_scope(ui, UiBuilder::new().max_rect(render_rect), |ui| {
             // Clip the (possibly overflowing) layout to the field.
             if self.renderer.single_line || overflow > 0.0 {
                 ui.set_clip_rect(rect.intersect(ui.clip_rect()));
@@ -853,10 +853,11 @@ impl MdEdit {
                 // Screen readers and tests hear of each collaborator's
                 // cursor as a node at its place.
                 let id = ui.scope_id().with(("remote-cursor", index));
+                let rect = egui::Rect::from_two_pos(top, bottom);
                 let _ = ui.new_child(
                     egui::UiBuilder::new()
                         .scope_id(id)
-                        .max_rect(egui::Rect::from_two_pos(top, bottom))
+                        .max_rect(rect)
                         .accessibility_role(egui::accesskit::Role::Caret)
                         .sense(egui::Sense::empty()),
                 );
@@ -864,6 +865,7 @@ impl MdEdit {
                     node.set_role(egui::accesskit::Role::Caret);
                     node.set_label("A collaborator's cursor");
                 });
+                crate::node_bounds::set_bounds(ui.ctx(), id, rect);
             }
 
             let now = ui.ctx().input(|i| i.time);

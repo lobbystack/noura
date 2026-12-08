@@ -1,26 +1,14 @@
 //! Seam 1: several windows over one workspace session.
 
+use crate::support::settle;
 use std::{
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, channel},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use app_core::{App, Change, OpenAs, Screen, SearchScope, TabId};
 use tempfile::TempDir;
-
-/// Poll until background work finishes.
-fn settle(app: &mut App) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        app.poll();
-        if !app.is_busy() {
-            return;
-        }
-        assert!(Instant::now() < deadline, "background work never finished");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
 
 fn write(root: &Path, relative: &str, bytes: &[u8]) {
     let path = root.join(relative);

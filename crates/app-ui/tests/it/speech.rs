@@ -6,14 +6,10 @@
 //! off and one whose keys the system refused.
 
 use crate::support;
-use app_core::Platform;
+use app_core::{Platform, PluginAction};
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::kittest::{By, NodeT, Queryable};
-use support::{
-    FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, run},
-    plugins, settle,
-};
+use support::{FakePicker, FakeSystem, create_workspace, harness_with, kit::Ui, plugins, settle};
 
 fn labels_in(harness: &Ui, group: &str) -> Vec<String> {
     harness
@@ -55,7 +51,7 @@ fn speech_settings(
     let mut harness = harness_with(app_data, FakePicker::default(), system);
     settle(&mut harness);
     harness.state_mut().app_mut().open_settings_at("speech");
-    run(&mut harness);
+    settle(&mut harness);
     (harness, parent)
 }
 
@@ -71,7 +67,7 @@ fn search(harness: &mut Ui, text: &str) {
     let field = harness.get_by_label("Search models");
     field.focus();
     field.type_text(text);
-    run(harness);
+    settle(harness);
 }
 
 #[test]
@@ -129,7 +125,7 @@ fn another_language_adds_its_column_and_grades() {
         .app_mut()
         .set_speech_language(Some("fr"))
         .unwrap();
-    run(&mut harness);
+    settle(&mut harness);
 
     harness
         .get_by_role_and_label(Role::Group, "For your languages")
@@ -165,13 +161,13 @@ fn search_and_the_filters_narrow_the_table() {
     harness.get_by_label("Search models").focus();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     harness.key_press(egui::Key::Backspace);
-    run(&mut harness);
+    settle(&mut harness);
     assert!(has_section(&harness, "On this computer"));
 
     harness
         .get_by_role_and_label(Role::Button, "Live preview")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(toggled(&harness, Role::Button, "Live preview"));
     let live = rows_in(&harness, "For your languages");
     assert!(!live.is_empty());
@@ -184,7 +180,7 @@ fn search_and_the_filters_narrow_the_table() {
     harness
         .get_by_role_and_label(Role::Button, "Translates")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     // No model both streams and translates.
     harness.get_by_label("No models match");
 }
@@ -206,7 +202,7 @@ fn the_radio_picks_the_model_in_use_and_delete_removes_its_file() {
     harness
         .get_by_role_and_label(Role::RadioButton, "Whisper Small")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(toggled(&harness, Role::RadioButton, "Whisper Small"));
     assert!(!toggled(&harness, Role::RadioButton, "Parakeet Ultra"));
     assert_eq!(rows_in(&harness, "On this computer")[0], "Whisper Small");
@@ -214,7 +210,7 @@ fn the_radio_picks_the_model_in_use_and_delete_removes_its_file() {
     harness
         .get_by_role_and_label(Role::Button, "Delete Whisper Small")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(!small.exists());
     assert!(ultra.exists());
     assert_eq!(rows_in(&harness, "On this computer"), ["Parakeet Ultra"]);
@@ -223,7 +219,7 @@ fn the_radio_picks_the_model_in_use_and_delete_removes_its_file() {
     harness
         .get_by_role_and_label(Role::Button, "Delete Parakeet Ultra")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(!ultra.exists());
     assert!(labels_in(&harness, "On this computer").contains(&"No models yet".to_owned()));
 }
@@ -272,7 +268,7 @@ fn speech_with_a_shortcut(
     let mut harness = harness_with(app_data, FakePicker::default(), system);
     settle(&mut harness);
     harness.state_mut().app_mut().open_settings_at("speech");
-    run(&mut harness);
+    settle(&mut harness);
     Some(harness)
 }
 
@@ -292,7 +288,7 @@ fn click_shortcut(harness: &mut Ui) {
         .get_by_role_and_label(Role::Group, "Shortcuts")
         .get_by_role_and_label(Role::Button, "Dictation")
         .click_accesskit();
-    run(harness);
+    settle(harness);
 }
 
 fn shortcut_lines(harness: &Ui) -> Vec<String> {
@@ -339,7 +335,7 @@ fn a_click_records_the_next_keys_you_press_and_reset_brings_the_plugin_s_back() 
         egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND,
         egui::Key::W,
     );
-    run(&mut harness);
+    settle(&mut harness);
     assert!(
         shortcut_lines(&harness)
             .iter()
@@ -352,7 +348,7 @@ fn a_click_records_the_next_keys_you_press_and_reset_brings_the_plugin_s_back() 
 
     click_shortcut(&mut harness);
     harness.key_press_modifiers(egui::Modifiers::ALT | egui::Modifiers::SHIFT, egui::Key::D);
-    run(&mut harness);
+    settle(&mut harness);
     assert_eq!(
         shortcut_keys(&harness).as_deref(),
         Some("\u{2325}\u{21e7}D")
@@ -366,7 +362,7 @@ fn a_click_records_the_next_keys_you_press_and_reset_brings_the_plugin_s_back() 
     // Escape keeps the keys, and leaves Settings open.
     click_shortcut(&mut harness);
     harness.key_press(egui::Key::Escape);
-    run(&mut harness);
+    settle(&mut harness);
     assert_eq!(
         shortcut_keys(&harness).as_deref(),
         Some("\u{2325}\u{21e7}D")
@@ -381,7 +377,7 @@ fn a_click_records_the_next_keys_you_press_and_reset_brings_the_plugin_s_back() 
         .get_by_role_and_label(Role::Group, "Shortcuts")
         .get_by_role_and_label(Role::Button, "Reset")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     assert_eq!(shortcut_keys(&harness).as_deref(), Some("\u{2325}Space"));
     assert!(
         harness
@@ -403,7 +399,7 @@ fn a_shortcut_whose_plugin_is_off_says_so_and_turns_it_on() {
         .state_mut()
         .app_mut()
         .shortcut_registered("probe", "paste", false);
-    run(&mut harness);
+    settle(&mut harness);
     assert!(
         shortcut_lines(&harness).contains(&"These keys didn't register. Choose others.".to_owned())
     );
@@ -412,10 +408,10 @@ fn a_shortcut_whose_plugin_is_off_says_so_and_turns_it_on() {
         harness
             .state_mut()
             .app_mut()
-            .set_plugin_enabled("probe", false)
+            .act_on_plugin("probe", PluginAction::SetEnabled(false))
     );
     settle(&mut harness);
-    run(&mut harness);
+    settle(&mut harness);
     let shortcuts = harness.get_by_role_and_label(Role::Group, "Shortcuts");
     assert!(
         shortcuts
@@ -432,6 +428,6 @@ fn a_shortcut_whose_plugin_is_off_says_so_and_turns_it_on() {
         .get_by_role_and_label(Role::Button, "Turn on")
         .click_accesskit();
     settle(&mut harness);
-    run(&mut harness);
+    settle(&mut harness);
     assert_eq!(shortcut_keys(&harness).as_deref(), Some("\u{2325}Space"));
 }

@@ -8,6 +8,7 @@ use super::{
     menu::{Look, styled_button},
 };
 use crate::{
+    common::NodeBounds,
     icons,
     theme::{
         BODY_SIZE, LARGE_TITLE_SIZE, PERIOD_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE,
@@ -59,7 +60,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Heading)
         .accessibility_label(label);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         // A page header's row fits its title and the detail under it, so
         // every page's buttons sit at one height.
         let height = if page { 36.0 } else { 20.0 };
@@ -240,7 +241,7 @@ pub(super) fn empty(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     };
     // The title names it, so the group adds no name of its own.
     let builder = UiBuilder::new().accessibility_role(Role::Group);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         let controls = (!node.children.is_empty()).then_some(|ui: &mut Ui| {
             for child in &node.children {
                 if let ViewKind::Button { label } = &child.kind {

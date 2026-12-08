@@ -8,7 +8,7 @@
 //! the disk as soon as the call returns.
 
 use crate::support;
-use app_core::App;
+use app_core::{App, PluginEvent, PluginPlace};
 use serde_json::{Value, json};
 use support::{
     Fixture, index_files,
@@ -42,7 +42,10 @@ fn plugins_on(app: &mut App) -> Option<[PluginFolder; 3]> {
 /// What `plugin`'s command `command` answered the caller with `input`:
 /// the JSON it answered, or the JSON of its refusal.
 fn call(app: &mut App, plugin: &str, command: &str, input: &Value) -> Result<Value, Value> {
-    app.press_plugin_button(CALLER_PAGE, &format!("call:{plugin}/{command}:{input}"));
+    app.send_plugin_event(
+        &PluginPlace::Page(CALLER_PAGE.to_owned()),
+        &PluginEvent::Pressed(format!("call:{plugin}/{command}:{input}")),
+    );
     support::settle(app);
     let lines = plugins::texts(app, CALLER_EVENTS).expect("the events page draws");
     let last = lines.last().expect("the caller heard back");

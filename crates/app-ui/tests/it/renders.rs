@@ -19,289 +19,24 @@
 
 use crate::support;
 use std::{
-    future::Future,
     path::{Path, PathBuf},
-    pin::Pin,
-    sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-use app_core::{
-    App, Platform,
-    ai_client::{
-        AiProviderEventStream, AiProviderStreamEvent, AiStreamer, AiToolCall,
-        ResolvedAiStreamRequest,
-    },
-};
-use app_ui::{NouraUi, WindowControl, WindowControls};
+use app_ui::{WindowControl, WindowControls};
 use egui::{Key, Modifiers, Theme, accesskit::Role};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable},
+use egui_kittest::kittest::{NodeT as _, Queryable};
+use support::{
+    idle, press_with,
+    scenes::{self, Answers, Draw, Scene, Stage, Ui, WINDOW_SIZE as SIZE, open_rail_page, scale},
+    settle, step_until, wait_until,
 };
-use support::{FakePicker, FakeSystem, create_workspace, plugins};
 
-type Ui = Harness<'static, NouraUi>;
-
-/// A plugin Noura ships: its ID, its manifest, and its crate's library
-/// name, which names its built component.
-type Shipped = (&'static str, &'static str, &'static str);
-
-const TASKS: Shipped = (
-    "tasks",
-    include_str!("../../../plugins/tasks/plugin.toml"),
-    "tasks_plugin",
-);
-const CALENDAR: Shipped = (
-    "calendar",
-    include_str!("../../../plugins/calendar/plugin.toml"),
-    "calendar_plugin",
-);
-const PROJECTS: Shipped = (
-    "projects",
-    include_str!("../../../plugins/projects/plugin.toml"),
-    "projects_plugin",
-);
-const AI: Shipped = (
-    "ai",
-    include_str!("../../../plugins/ai/plugin.toml"),
-    "ai_plugin",
-);
-
-const DICTATION: Shipped = (
-    "dictation",
-    include_str!("../../../plugins/dictation/plugin.toml"),
-    "dictation_plugin",
-);
-const TRANSCRIPTION: Shipped = (
-    "transcription",
-    include_str!("../../../plugins/transcription/plugin.toml"),
-    "transcription_plugin",
-);
-
-/// Install each of `shipped` from a folder in `parent` and turn it on in
-/// the workspace `app_data` opens at launch. False, with none installed,
-/// when one of them isn't built.
-fn install(app_data: &Path, parent: &Path, shipped: &[Shipped]) -> bool {
-    install_turned(app_data, parent, shipped, true)
+/// The scene `name` in a window that draws through wgpu in `theme`, or
+/// `None` when a plugin it needs isn't built.
+fn render(name: &str, theme: Theme) -> Option<Scene> {
+    scenes::draw(name, Draw::Window { theme, gpu: true })
 }
-
-/// As [`install`], with each plugin on or off as `on` says.
-fn install_turned(app_data: &Path, parent: &Path, shipped: &[Shipped], on: bool) -> bool {
-    let Some(components) = shipped
-        .iter()
-        .map(|(.., name)| plugins::built(name))
-        .collect::<Option<Vec<_>>>()
-    else {
-        return false;
-    };
-    for ((id, manifest, name), component) in shipped.iter().zip(components) {
-        let place = parent.join(format!("{id}-plugin"));
-        let plugin = plugins::folder(&place, manifest, &format!("{name}.wasm"), &component);
-        plugins::install_turned(app_data, &plugin, id, on);
-    }
-    true
-}
-
-/// The window's size in points.
-const SIZE: [f32; 2] = [1200.0, 780.0];
-
-/// Pixels per point: `NOURA_RENDER_SCALE`, or 2 as on a Retina display.
-fn scale() -> f32 {
-    std::env::var("NOURA_RENDER_SCALE")
-        .ok()
-        .and_then(|scale| scale.parse().ok())
-        .unwrap_or(2.0)
-}
-
-const NOTE: &str = "---\nid: note_01jbcdefghjkmnpqrstvwxyz0a\ntype: note\n\
-created: 2026-11-02T10:00:00Z\nupdated: 2026-11-20T16:30:00Z\n---\n\
-# Website relaunch\n\n\
-The new site goes live with the spring catalogue. This note keeps the plan, \
-the open questions and what we decided in Thursday's review, so anyone joining \
-can catch up in five minutes.\n\n\
-## Goals\n\n\
-- Cut the home page to one clear story and a single call to action\n\
-- Load in under a second on a phone over 4G\n\
-- Move the journal off the old CMS without breaking a single link\n\
-- Give every catalogue photo real alt text\n\n\
-## Timeline\n\n\
-1. Content audit and sitemap, by **November 28**\n\
-2. Design review with the studio\n\
-3. Build, then a week of *quiet* launch\n\n\
-## Open questions\n\n\
-- [x] Who owns the photography budget?\n\
-- [ ] Do we keep the `/shop` redirects?\n\
-- [ ] Which analytics, if any\n\n\
-> Ship the smallest site that tells the story well, then listen.\n\n\
-### Notes from the review\n\n\
-Mara liked the quieter type but asked for more contrast on the captions. \
-Theo will prototype the product grid at two densities so we can compare them \
-side by side before the next review.\n";
-
-fn note(id: char, title: &str, body: &str) -> String {
-    format!(
-        "---\nid: note_01jbcdefghjkmnpqrstvwxyz0{id}\ntype: note\n\
-         created: 2026-11-02T10:00:00Z\nupdated: 2026-11-20T16:30:00Z\n---\n# {title}\n\n{body}\n"
-    )
-}
-
-fn task(id: char, properties: &str, body: &str) -> String {
-    format!(
-        "---\nid: task_01jbcdefghjkmnpqrstvwxyz0{id}\ntype: task\n{properties}\
-         created: 2026-11-01T10:00:00Z\nupdated: 2026-11-01T10:00:00Z\n---\n{body}"
-    )
-}
-
-/// The fixture workspace: a studio's notes, journal, reading list,
-/// projects and tasks.
-fn write_workspace(folder: &Path) {
-    let write = |path: &str, text: &str| {
-        let path = folder.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    };
-    write("Design/Website relaunch.md", NOTE);
-    write(
-        "Design/Type specimens.md",
-        &note('b', "Type specimens", "Sizes, weights and tracking."),
-    );
-    write(
-        "Design/Brand colors.md",
-        &note('c', "Brand colors", "The palette."),
-    );
-    write(
-        "Journal/2026-11-20.md",
-        &note('d', "Thursday", "Review day."),
-    );
-    write("Journal/2026-11-21.md", &note('e', "Friday", "Quiet."));
-    write(
-        "Reading/The shape of design.md",
-        &note('f', "The shape of design", "Frank Chimero."),
-    );
-    write(
-        "Meeting notes.md",
-        &note('g', "Meeting notes", "Weekly sync."),
-    );
-    write(
-        "Ideas.md",
-        "---\nid: note_01jbcdefghjkmnpqrstvwxyz0h\ntype: note\n\
-         created: 2026-11-02T10:00:00Z\nupdated: 2026-11-20T16:30:00Z\n---\n\
-         A note with no heading shows its name above the text.\n\n\
-         - A quieter empty state for the inbox\n\
-         - Keyboard shortcuts on the welcome screen\n",
-    );
-    write(
-        "Projects/Studio admin/Studio admin.md",
-        "---\nid: project_01jbcdefghjkmnpqrstvwxyz0b\ntype: project\nstatus: active\n\
-         created: 2026-09-01T10:00:00Z\nupdated: 2026-11-19T15:00:00Z\n---\n\
-         Invoices, renewals and supplies.\n",
-    );
-    write(
-        "Projects/Spring launch/Spring launch.md",
-        "---\nid: project_01jbcdefghjkmnpqrstvwxyz0a\ntype: project\nstatus: active\n\
-         created: 2026-10-20T10:00:00Z\nupdated: 2026-11-20T16:30:00Z\n---\n\
-         The new website, live with the spring catalogue.\n",
-    );
-    for (id, title, properties, body) in STUDIO_TASKS {
-        write(&format!("Tasks/{title}.md"), &task(id, properties, body));
-    }
-}
-
-/// The studio's tasks: (ID suffix, title, properties, body).
-const STUDIO_TASKS: [(char, &str, &str, &str); 15] = [
-    (
-        'a',
-        "Send the sitemap to the studio",
-        "status: todo\npriority: high\ndue: 2026-11-18\nproject: '[[Spring launch]]'\n",
-        "Final sitemap from the content audit, with the journal's sections.\n",
-    ),
-    (
-        'b',
-        "Book the photographer",
-        "status: todo\npriority: medium\ndue: 2026-11-22\nproject: '[[Spring launch]]'\n",
-        "",
-    ),
-    (
-        'c',
-        "Draft the launch email",
-        "status: todo\npriority: low\ndue: 2026-11-26\nproject: '[[Spring launch]]'\n",
-        "",
-    ),
-    (
-        'd',
-        "Audit the journal links",
-        "status: todo\npriority: medium\nassignee: Mara\ndue: 2026-12-02\nproject: '[[Spring launch]]'\n",
-        "",
-    ),
-    (
-        'e',
-        "Pick an analytics tool",
-        "status: todo\ndue: 2026-11-27\nproject: '[[Spring launch]]'\n",
-        "",
-    ),
-    (
-        'f',
-        "Order sample prints",
-        "status: done\ncompleted: 2026-11-19T15:00:00Z\nproject: '[[Studio admin]]'\n",
-        "",
-    ),
-    (
-        'g',
-        "Prototype the product grid",
-        "status: in-progress\npriority: high\nassignee: Theo\ndue: 2026-11-23\nproject: '[[Spring launch]]'\n",
-        "Three and four columns on the catalogue page, with and without prices \
-         under the photos. Print both for Monday's review.\n",
-    ),
-    (
-        'h',
-        "Raise the contrast on the captions",
-        "status: todo\npriority: medium\nassignee: Mara\ndue: 2026-11-24\nproject: '[[Spring launch]]'\n",
-        "Mara's note from the review: the grey captions fail on the cream background.\n",
-    ),
-    (
-        'j',
-        "Renew the studio domain",
-        "status: todo\npriority: urgent\ndue: 2026-11-25\nproject: '[[Studio admin]]'\n",
-        "",
-    ),
-    (
-        'k',
-        "Write alt text for the catalogue photos",
-        "status: todo\npriority: low\ndue: 2026-11-30\nproject: '[[Spring launch]]'\n",
-        "",
-    ),
-    (
-        'm',
-        "Invoice the November retainer",
-        "status: todo\npriority: medium\ndue: 2026-11-30\nproject: '[[Studio admin]]'\n",
-        "",
-    ),
-    (
-        'n',
-        "Map the old journal URLs to the new ones",
-        "status: todo\npriority: medium\ndue: 2026-12-04\nproject: '[[Spring launch]]'\n",
-        "",
-    ),
-    (
-        'p',
-        "Finish the content audit",
-        "status: done\npriority: high\ncompleted: 2026-11-20T17:00:00Z\nproject: '[[Spring launch]]'\n",
-        "",
-    ),
-    (
-        'q',
-        "Export the brand colors for the developers",
-        "status: done\ncompleted: 2026-11-21T11:00:00Z\n",
-        "",
-    ),
-    (
-        'r',
-        "Back up the photo archive",
-        "status: todo\npriority: low\ndue: 2026-12-01\nproject: '[[Studio admin]]'\n",
-        "",
-    ),
-];
 
 /// Where the renders land.
 fn out_dir() -> PathBuf {
@@ -310,79 +45,6 @@ fn out_dir() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("noura-renders"));
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-/// The buttons a Linux window draws with GNOME's `appmenu:minimize,close`
-/// layout, the one the owner's desktop uses.
-fn linux_controls() -> WindowControls {
-    WindowControls {
-        start: vec![],
-        end: vec![WindowControl::Minimize, WindowControl::Close],
-    }
-}
-
-/// A window drawing `app` through wgpu, edge to edge as eframe draws it,
-/// with the editor's text renderer registered as the desktop app registers
-/// it and the window buttons `controls` lays out.
-fn window(app: App, theme: Theme, controls: Option<WindowControls>) -> Ui {
-    let render_state = egui_kittest::wgpu::create_render_state(
-        egui_kittest::wgpu::default_wgpu_setup(),
-        egui_wgpu::RendererOptions::PREDICTABLE,
-    );
-    let mut fonts = editor_egui::fonts::default_font_database();
-    editor_egui::fonts::prefer_sans(&mut fonts, app_ui::fonts::editor_faces());
-    // The renderer exists before the window's context, so the font
-    // system comes from a context of its own, then moves to the window's.
-    let font_system = editor_egui::register_font_system(&egui::Context::default(), fonts);
-    editor_egui::register_render_callback_resources(
-        &render_state.device,
-        &render_state.queue,
-        render_state.target_format,
-        &mut render_state.renderer.write(),
-        Arc::clone(&font_system),
-        1,
-    );
-    let renderer = egui_kittest::wgpu::WgpuTestRenderer::from_render_state(render_state);
-    let ui = NouraUi::new(app, Box::new(FakePicker::default()));
-    let mut harness = support::builder()
-        .with_size(SIZE)
-        .with_pixels_per_point(scale())
-        .with_render_cursor(false)
-        .with_theme(theme)
-        .renderer(renderer)
-        .with_context_setup(move |ctx| {
-            app_ui::theme::install(ctx);
-            editor_egui::install_font_system(ctx, font_system);
-        })
-        .build_ui_state(support::edge_to_edge, ui);
-    harness.state_mut().set_window_controls(controls);
-    harness.input_mut().system_theme = Some(theme);
-    settle(&mut harness);
-    harness
-}
-
-/// Run frames, waiting in real time for background work and plugins.
-fn settle(harness: &mut Ui) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        harness.step();
-        if !harness.state().is_busy() {
-            break;
-        }
-        assert!(Instant::now() < deadline, "background work never finished");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    harness.run_steps(6);
-}
-
-fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(harness) {
-        assert!(Instant::now() < deadline, "the screen never got there");
-        std::thread::sleep(Duration::from_millis(20));
-        harness.step();
-    }
-    settle(harness);
 }
 
 fn save(harness: &mut Ui, screen: &str, theme: Theme) {
@@ -415,32 +77,18 @@ fn save_title_row(harness: &mut Ui, name: &str, theme: Theme) {
     write_png(&row, &format!("{name}-{theme}"));
 }
 
-fn press(harness: &mut Ui, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    settle(harness);
-}
-
 #[test]
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn the_main_screens_render_in_light_and_dark() {
     for theme in [Theme::Light, Theme::Dark] {
-        let app_data = tempfile::tempdir().unwrap();
-        let app = App::launch_with(app_data.path(), FakeSystem::new(Platform::Linux));
-        let mut harness = window(app, theme, Some(linux_controls()));
-        save(&mut harness, "1-welcome", theme);
+        let mut welcome = render("welcome", theme).unwrap();
+        save(&mut welcome.harness, "1-welcome", theme);
     }
 
     for theme in [Theme::Light, Theme::Dark] {
-        let app_data = tempfile::tempdir().unwrap();
-        let parent = tempfile::tempdir().unwrap();
-        let folder = parent.path().join("Studio");
-        create_workspace(app_data.path(), &folder);
-        write_workspace(&folder);
-        let tasks = install(app_data.path(), parent.path(), &[TASKS]);
-        let system = FakeSystem::new(Platform::Linux);
-        system.set_now("2026-11-22T14:00:00Z");
-        let app = App::launch_with(app_data.path(), system);
-        let mut harness = window(app, theme, Some(linux_controls()));
+        let Some(Scene { mut harness, .. }) = render("studio-plugins", theme) else {
+            return;
+        };
 
         for folder in ["Design", "Journal"] {
             harness
@@ -474,31 +122,24 @@ fn the_main_screens_render_in_light_and_dark() {
             .click_secondary();
         settle(&mut harness);
         save(&mut harness, "3-menu", theme);
-        press(&mut harness, Modifiers::NONE, Key::Escape);
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
+        harness
+            .ctx
+            .all_styles_mut(|style| style.visuals.text_cursor.blink = true);
 
-        press(&mut harness, Modifiers::COMMAND, Key::K);
+        press_with(&mut harness, Modifiers::COMMAND, Key::K);
         save(&mut harness, "4-palette", theme);
-        press(&mut harness, Modifiers::NONE, Key::Escape);
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
 
         harness
             .get_by_role_and_label(Role::Button, "Settings")
             .click();
         settle(&mut harness);
         save(&mut harness, "5-settings", theme);
-        press(&mut harness, Modifiers::NONE, Key::Escape);
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
 
-        if tasks {
-            harness
-                .get_by_role_and_label(Role::Navigation, "Pages")
-                .get_by_role_and_label(Role::Link, "Tasks")
-                .click();
-            wait_until(&mut harness, |harness| {
-                harness
-                    .query_by_role_and_label(Role::ListBox, "Views")
-                    .is_some()
-            });
-            save(&mut harness, "6-tasks", theme);
-        }
+        open_rail_page(&mut harness, "Tasks", Role::ListBox, "Views");
+        save(&mut harness, "6-tasks", theme);
     }
 }
 
@@ -534,31 +175,25 @@ fn pdf_textures(harness: &Ui) -> Vec<(String, [usize; 2])> {
 #[test]
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn a_tall_pdf_page_renders_at_the_screens_density() {
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    let folder = parent.path().join("Reading");
-    create_workspace(app_data.path(), &folder);
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app-core/tests/fixtures/pdf");
-    std::fs::copy(fixture.join("tall.pdf"), folder.join("tall.pdf")).unwrap();
-    let app = App::launch_with(app_data.path(), FakeSystem::new(Platform::Linux));
-    let mut harness = window(app, Theme::Light, Some(linux_controls()));
+    let Scene { mut harness, .. } = render("pdf-tall", Theme::Light).unwrap();
     // The desktop app's GPU limit, past kittest's 2048.
     harness.input_mut().max_texture_side = Some(8192);
 
     harness
         .get_by_role_and_label(Role::TreeItem, "tall.pdf")
         .click();
-    wait_until(&mut harness, |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Image, "Page 1 of 2")
             .is_some()
     });
+    idle(&mut harness);
     // Let every drawing the view asked for arrive.
     for _ in 0..40 {
         std::thread::sleep(Duration::from_millis(50));
         harness.step();
     }
-    settle(&mut harness);
+    idle(&mut harness);
     save(&mut harness, "7-pdf-tall", Theme::Light);
     let page = harness
         .get_by_role_and_label(Role::Image, "Page 1 of 2")
@@ -585,14 +220,15 @@ fn a_tall_pdf_page_renders_at_the_screens_density() {
     let field = harness.get_by_role_and_label(Role::TextInput, "Search PDF");
     field.focus();
     field.type_text("needle");
-    wait_until(&mut harness, |harness| {
+    step_until(&mut harness, |harness| {
         harness.query_by_label("1 of 1").is_some()
     });
+    idle(&mut harness);
     for _ in 0..40 {
         std::thread::sleep(Duration::from_millis(50));
         harness.step();
     }
-    settle(&mut harness);
+    idle(&mut harness);
     save(&mut harness, "7-pdf-tall-needle", Theme::Light);
     let pages = harness
         .get_by_role_and_label(Role::ScrollView, "Pages")
@@ -629,46 +265,43 @@ fn around_marks(harness: &Ui, margin: egui::Vec2) -> egui::Rect {
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn a_pdf_search_marks_its_matches_in_light_and_dark() {
     for theme in [Theme::Light, Theme::Dark] {
-        let app_data = tempfile::tempdir().unwrap();
-        let parent = tempfile::tempdir().unwrap();
-        let folder = parent.path().join("Reading");
-        create_workspace(app_data.path(), &folder);
-        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app-core/tests/fixtures/pdf");
-        std::fs::copy(fixture.join("text.pdf"), folder.join("text.pdf")).unwrap();
-        let app = App::launch_with(app_data.path(), FakeSystem::new(Platform::Linux));
-        let mut harness = window(app, theme, Some(linux_controls()));
+        let Scene { mut harness, .. } = render("pdf-text", theme).unwrap();
         harness
             .get_by_role_and_label(Role::TreeItem, "text.pdf")
             .click();
-        wait_until(&mut harness, |harness| {
+        step_until(&mut harness, |harness| {
             harness
                 .query_by_role_and_label(Role::Image, "Page 1 of 3")
                 .is_some()
         });
+        idle(&mut harness);
         let tab = harness.state().app().active_tab().unwrap().id();
         let drawn = |harness: &mut Ui| {
-            wait_until(harness, |harness| {
+            step_until(harness, |harness| {
                 let pdf = harness.state().app().pdf(tab).unwrap();
                 pdf.settles_in().is_none()
                     && pdf.tiles(3).any(|tile| tile.key.density() == pdf.density())
             });
+            idle(harness);
             for _ in 0..10 {
                 std::thread::sleep(Duration::from_millis(30));
                 harness.step();
             }
-            settle(harness);
+            idle(harness);
         };
         harness.state_mut().app_mut().pdf_actual_size(tab);
         let field = harness.get_by_role_and_label(Role::TextInput, "Search PDF");
         field.focus();
         field.type_text("apple");
-        wait_until(&mut harness, |harness| {
+        step_until(&mut harness, |harness| {
             harness.query_by_label("1 of 3").is_some()
         });
+        idle(&mut harness);
         harness.key_press(Key::Enter);
-        wait_until(&mut harness, |harness| {
+        step_until(&mut harness, |harness| {
             harness.query_by_label("2 of 3").is_some()
         });
+        idle(&mut harness);
         drawn(&mut harness);
         save(&mut harness, "10-pdf-marks-100", theme);
         let line = around_marks(&harness, egui::vec2(40.0, 24.0));
@@ -709,23 +342,7 @@ fn a_pdf_search_marks_its_matches_in_light_and_dark() {
 #[test]
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn a_tall_pdf_page_embedded_in_a_note_renders_at_the_screens_density() {
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    let folder = parent.path().join("Reading");
-    create_workspace(app_data.path(), &folder);
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app-core/tests/fixtures/pdf");
-    std::fs::copy(fixture.join("tall.pdf"), folder.join("tall.pdf")).unwrap();
-    std::fs::write(
-        folder.join("Saved page.md"),
-        note(
-            'a',
-            "Saved page",
-            "The article, as saved.\n\n![[tall.pdf]]\n",
-        ),
-    )
-    .unwrap();
-    let app = App::launch_with(app_data.path(), FakeSystem::new(Platform::Linux));
-    let mut harness = window(app, Theme::Light, Some(linux_controls()));
+    let Scene { mut harness, .. } = render("pdf-tall", Theme::Light).unwrap();
     // The desktop app's GPU limit, past kittest's 2048.
     harness.input_mut().max_texture_side = Some(8192);
 
@@ -830,17 +447,13 @@ fn the_title_bar_row_renders_with_each_button_layout() {
         ),
     ] {
         for theme in [Theme::Light, Theme::Dark] {
-            let app_data = tempfile::tempdir().unwrap();
-            let parent = tempfile::tempdir().unwrap();
-            let folder = parent.path().join("Documents");
-            create_workspace(app_data.path(), &folder);
-            write_workspace(&folder);
-            let app = App::launch_with(app_data.path(), FakeSystem::new(Platform::Linux));
-            let controls = WindowControls {
-                start: start.clone(),
-                end: end.clone(),
-            };
-            let mut harness = window(app, theme, Some(controls));
+            let Scene { mut harness, .. } = render("studio", theme).unwrap();
+            harness
+                .state_mut()
+                .set_window_controls(Some(WindowControls {
+                    start: start.clone(),
+                    end: end.clone(),
+                }));
             harness
                 .get_by_role_and_label(Role::TreeItem, "Ideas")
                 .click();
@@ -856,32 +469,15 @@ fn the_title_bar_row_renders_with_each_button_layout() {
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn the_plugin_page_headers_render() {
     for theme in [Theme::Light, Theme::Dark] {
-        let app_data = tempfile::tempdir().unwrap();
-        let parent = tempfile::tempdir().unwrap();
-        let folder = parent.path().join("Studio");
-        create_workspace(app_data.path(), &folder);
-        write_workspace(&folder);
-        if !install(app_data.path(), parent.path(), &[TASKS, CALENDAR, PROJECTS]) {
+        let Some(Scene { mut harness, .. }) = render("studio-plugins", theme) else {
             return;
-        }
-        let system = FakeSystem::new(Platform::Linux);
-        system.set_now("2026-11-22T14:00:00Z");
-        let app = App::launch_with(app_data.path(), system);
-        let mut harness = window(app, theme, Some(linux_controls()));
+        };
         for (page, ready, name) in [
             ("Calendar", "Today", "calendar-month"),
             ("Tasks", "Filters", "tasks"),
             ("Projects", "New project", "projects"),
         ] {
-            harness
-                .get_by_role_and_label(Role::Navigation, "Pages")
-                .get_by_role_and_label(Role::Link, page)
-                .click();
-            wait_until(&mut harness, |harness| {
-                harness
-                    .query_by_role_and_label(Role::Button, ready)
-                    .is_some()
-            });
+            open_rail_page(&mut harness, page, Role::Button, ready);
             save(&mut harness, name, theme);
             if page == "Calendar" {
                 for mode in ["Week", "Day"] {
@@ -904,151 +500,6 @@ fn the_plugin_page_headers_render() {
     }
 }
 
-/// The calendars of the calendar fixture: (ID, name, color).
-const CALENDARS: [(&str, &str, &str); 4] = [
-    ("calendar_01jbcdefghjkmnpqrstvwxyz0a", "Personal", "purple"),
-    ("calendar_01jbcdefghjkmnpqrstvwxyz0b", "Family", "yellow"),
-    ("calendar_01jbcdefghjkmnpqrstvwxyz0c", "Work", "blue"),
-    ("calendar_01jbcdefghjkmnpqrstvwxyz0d", "Holidays", "red"),
-];
-
-/// The events of the calendar fixture, in Toronto's time in November:
-/// (calendar, title, start, end). A date start makes an all-day event.
-const EVENTS: [(usize, &str, &str, &str); 30] = [
-    (
-        2,
-        "Bring the laptop in",
-        "2026-11-04T09:00",
-        "2026-11-04T09:30",
-    ),
-    (2, "Studio meeting", "2026-11-04T14:00", "2026-11-04T15:00"),
-    (2, "Course sign-up", "2026-11-05T10:00", "2026-11-05T10:30"),
-    (
-        0,
-        "Pottery class sign-up",
-        "2026-11-05T18:00",
-        "2026-11-05T18:30",
-    ),
-    (
-        2,
-        "Finish the Figma mockups",
-        "2026-11-08T13:00",
-        "2026-11-08T16:00",
-    ),
-    (
-        2,
-        "Ideation workshop",
-        "2026-11-10T09:00",
-        "2026-11-10T12:00",
-    ),
-    (3, "Remembrance Day", "2026-11-11", "2026-11-12"),
-    (0, "Coffee with Sam", "2026-11-13T10:00", "2026-11-13T11:00"),
-    (
-        2,
-        "Prepare the interview",
-        "2026-11-16T15:00",
-        "2026-11-16T16:00",
-    ),
-    (
-        0,
-        "Remote management class",
-        "2026-11-19T18:00",
-        "2026-11-19T20:00",
-    ),
-    (2, "Solo work block", "2026-11-20T09:00", "2026-11-20T12:00"),
-    (1, "Brunch at Mom's", "2026-11-22T11:00", "2026-11-22T13:00"),
-    (2, "Interview", "2026-11-23T09:00", "2026-11-23T10:00"),
-    (2, "Design review", "2026-11-23T09:30", "2026-11-23T11:00"),
-    (0, "Dentist", "2026-11-23T12:30", "2026-11-23T13:30"),
-    (
-        0,
-        "Call the plumber",
-        "2026-11-23T15:00",
-        "2026-11-23T15:30",
-    ),
-    (0, "Gym", "2026-11-23T17:30", "2026-11-23T18:30"),
-    (1, "Dinner with Ana", "2026-11-23T19:00", "2026-11-23T21:00"),
-    (1, "Mom's birthday", "2026-11-25", "2026-11-26"),
-    (0, "Cabin trip", "2026-11-26", "2026-11-29"),
-    (
-        2,
-        "Quarterly planning",
-        "2026-11-27T10:00",
-        "2026-11-27T12:00",
-    ),
-    (1, "Dad's party", "2026-11-29", "2026-11-30"),
-    (
-        2,
-        "Final presentation",
-        "2026-12-01T10:00",
-        "2026-12-01T11:00",
-    ),
-    (
-        2,
-        "Project report due",
-        "2026-12-02T17:00",
-        "2026-12-02T17:30",
-    ),
-    (
-        2,
-        "Presentation rehearsal",
-        "2026-12-03T09:00",
-        "2026-12-03T10:00",
-    ),
-    (
-        0,
-        "Pay the hydro bill",
-        "2026-12-03T12:00",
-        "2026-12-03T12:30",
-    ),
-    (1, "Dinner with Dad", "2026-12-04T18:30", "2026-12-04T20:30"),
-    (2, "Team project", "2026-12-05T10:00", "2026-12-05T12:00"),
-    (2, "Typography exam", "2026-12-08T09:00", "2026-12-08T12:00"),
-    (
-        2,
-        "Interaction exam",
-        "2026-12-09T09:00",
-        "2026-12-09T12:00",
-    ),
-];
-
-/// The calendar fixture: four calendars and a month of events, with
-/// all-day and multi-day events and a day with more events than a month's
-/// cell shows, beside the studio's tasks.
-fn write_calendar_workspace(folder: &Path) {
-    write_workspace(folder);
-    let write = |path: &str, text: &str| {
-        let path = folder.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    };
-    for (id, name, color) in CALENDARS {
-        write(
-            &format!("Calendars/{name}.md"),
-            &format!("---\nid: {id}\ntype: calendar\ncolor: {color}\n---\n"),
-        );
-    }
-    for (index, (calendar, title, start, end)) in EVENTS.into_iter().enumerate() {
-        let time = |at: &str| {
-            if at.contains('T') {
-                format!("{at}:00-05:00")
-            } else {
-                at.to_owned()
-            }
-        };
-        write(
-            &format!("Events/{title}.md"),
-            &format!(
-                "---\nid: event_01jbcdefghjkmnpqrstvw{index:05}\ntype: event\n\
-                 calendar: {}\nstart: {}\nend: {}\n---\n",
-                CALENDARS[calendar].0,
-                time(start),
-                time(end)
-            ),
-        );
-    }
-}
-
 /// The Calendar page in month, week and day, in a 1200 by 780 window and
 /// a tall 1000 by 1000 one, in light and dark, named
 /// `calendar-<mode>-<width>x<height>`.
@@ -1056,27 +507,10 @@ fn write_calendar_workspace(folder: &Path) {
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn the_calendar_renders_each_mode_at_two_sizes() {
     for theme in [Theme::Light, Theme::Dark] {
-        let app_data = tempfile::tempdir().unwrap();
-        let parent = tempfile::tempdir().unwrap();
-        let folder = parent.path().join("Studio");
-        create_workspace(app_data.path(), &folder);
-        write_calendar_workspace(&folder);
-        if !install(app_data.path(), parent.path(), &[TASKS, CALENDAR]) {
+        let Some(Scene { mut harness, .. }) = render("studio-calendar", theme) else {
             return;
-        }
-        let system = FakeSystem::new(Platform::Linux);
-        system.set_now("2026-11-22T14:00:00Z");
-        let app = App::launch_with(app_data.path(), system);
-        let mut harness = window(app, theme, Some(linux_controls()));
-        harness
-            .get_by_role_and_label(Role::Navigation, "Pages")
-            .get_by_role_and_label(Role::Link, "Calendar")
-            .click();
-        wait_until(&mut harness, |harness| {
-            harness
-                .query_by_role_and_label(Role::Grid, "Calendar")
-                .is_some()
-        });
+        };
+        open_rail_page(&mut harness, "Calendar", Role::Grid, "Calendar");
         for mode in ["Month", "Week", "Day"] {
             harness
                 .get_by_role_and_label(Role::RadioButton, mode)
@@ -1114,14 +548,17 @@ fn the_calendar_renders_each_mode_at_two_sizes() {
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn the_files_tab_and_the_tab_bar_render() {
     for theme in [Theme::Light, Theme::Dark] {
-        let app_data = tempfile::tempdir().unwrap();
-        let parent = tempfile::tempdir().unwrap();
-        let folder = parent.path().join("Studio");
-        create_workspace(app_data.path(), &folder);
-        write_workspace(&folder);
+        let Scene {
+            mut harness,
+            folder,
+            ..
+        } = render("studio", theme).unwrap();
         std::fs::create_dir_all(folder.join("Archive")).unwrap();
-        let app = App::launch_with(app_data.path(), FakeSystem::new(Platform::Linux));
-        let mut harness = window(app, theme, Some(linux_controls()));
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::TreeItem, "Archive")
+                .is_some()
+        });
 
         let rail = |harness: &mut Ui, page: &str, modifiers: Modifiers| {
             harness
@@ -1199,27 +636,10 @@ fn close_tabs(harness: &mut Ui) {
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn the_calendar_sidebar_renders_with_and_without_files() {
     for theme in [Theme::Light, Theme::Dark] {
-        let app_data = tempfile::tempdir().unwrap();
-        let parent = tempfile::tempdir().unwrap();
-        let folder = parent.path().join("Studio");
-        create_workspace(app_data.path(), &folder);
-        write_calendar_workspace(&folder);
-        if !install(app_data.path(), parent.path(), &[CALENDAR]) {
+        let Some(Scene { mut harness, .. }) = render("studio-calendar", theme) else {
             return;
-        }
-        let system = FakeSystem::new(Platform::Linux);
-        system.set_now("2026-11-22T14:00:00Z");
-        let app = App::launch_with(app_data.path(), system);
-        let mut harness = window(app, theme, Some(linux_controls()));
-        harness
-            .get_by_role_and_label(Role::Navigation, "Pages")
-            .get_by_role_and_label(Role::Link, "Calendar")
-            .click();
-        wait_until(&mut harness, |harness| {
-            harness
-                .query_by_role_and_label(Role::Grid, "Calendar")
-                .is_some()
-        });
+        };
+        open_rail_page(&mut harness, "Calendar", Role::Grid, "Calendar");
         save(&mut harness, "calendar-sidebar", theme);
         // Turn Files in every sidebar on, where Settings has it.
         harness
@@ -1244,15 +664,7 @@ fn the_calendar_sidebar_renders_with_and_without_files() {
 #[test]
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
 fn a_pdf_tab_keeps_its_page_size_across_interface_zooms_and_pinches() {
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    let folder = parent.path().join("Reading");
-    create_workspace(app_data.path(), &folder);
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app-core/tests/fixtures/pdf");
-    std::fs::copy(fixture.join("text.pdf"), folder.join("text.pdf")).unwrap();
-    std::fs::write(folder.join("Plan.md"), note('a', "Plan", "To read.\n")).unwrap();
-    let app = App::launch_with(app_data.path(), FakeSystem::new(Platform::Linux));
-    let mut harness = window(app, Theme::Light, Some(linux_controls()));
+    let Scene { mut harness, .. } = render("pdf-text", Theme::Light).unwrap();
     let app = harness.state_mut().app_mut();
     app.open_file("Plan.md", app_core::OpenAs::Kept);
     let note = app.active_tab().unwrap().id();
@@ -1321,81 +733,6 @@ fn a_pdf_tab_keeps_its_page_size_across_interface_zooms_and_pinches() {
 /// The question the website's AI screenshot asks.
 const QUESTION: &str = "What's left before the website relaunch?";
 
-/// The answer to [`QUESTION`], from the relaunch note and the studio's
-/// tasks.
-const ANSWER: &str = "Going by **Website relaunch** and your tasks, four things \
-stand between you and launch:\n\n\
-1. **Send the sitemap to the studio**, four days late\n\
-2. **Book the photographer**, due today\n\
-3. **Prototype the product grid**, with Theo\n\
-4. **Audit the journal links**, by December 2\n\n\
-I'll add a task to settle the `/shop` redirects and analytics.";
-
-/// What the AI says once it created the task [`ANSWER`] promises.
-const ADDED: &str = "Added **Settle the shop redirects and analytics**, due tomorrow.";
-
-/// A provider that answers with `text` a few words at a time, then asks
-/// to create a task with `task` as its input. Its next answer is
-/// `follow_up`, and later ones say Done.
-struct Answers {
-    text: &'static str,
-    task: serde_json::Value,
-    follow_up: &'static str,
-    requests: std::sync::atomic::AtomicUsize,
-}
-
-impl Answers {
-    fn new(text: &'static str, task: serde_json::Value, follow_up: &'static str) -> Self {
-        Self {
-            text,
-            task,
-            follow_up,
-            requests: std::sync::atomic::AtomicUsize::new(0),
-        }
-    }
-}
-
-impl AiStreamer for Answers {
-    fn stream(
-        &self,
-        _request: ResolvedAiStreamRequest,
-    ) -> Pin<Box<dyn Future<Output = app_core::ai_client::Result<AiProviderEventStream>> + Send + '_>>
-    {
-        let index = self
-            .requests
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let first = index == 0;
-        Box::pin(async move {
-            let text = match index {
-                0 => self.text,
-                1 => self.follow_up,
-                _ => "Done.",
-            };
-            let mut events: Vec<_> = text
-                .split_inclusive(' ')
-                .map(|words| AiProviderStreamEvent::TextDelta(words.to_owned()))
-                .collect();
-            let tool_calls = if first {
-                vec![AiToolCall {
-                    call_id: "call_1".into(),
-                    name: "tasks__create".into(),
-                    arguments: self.task.clone(),
-                }]
-            } else {
-                Vec::new()
-            };
-            events.push(AiProviderStreamEvent::Completed {
-                usage: None,
-                stop_reason: None,
-                tool_calls,
-            });
-            let stream: AiProviderEventStream =
-                Box::pin(futures::stream::iter(events.into_iter().map(Ok)));
-            Ok(stream)
-        })
-    }
-}
-
 /// AppKit's close, minimize and zoom buttons, which it draws over the
 /// window, so the renders lack them: each one's color and its edge's.
 const WINDOW_BUTTON_COLORS: [([u8; 3], [u8; 3]); 3] = [
@@ -1456,92 +793,6 @@ fn save_mac(harness: &mut Ui, name: &str) {
     write_png(&image, name);
 }
 
-/// Open the rail's page `page` and wait until the node `role` labeled
-/// `ready` shows.
-fn open_rail_page(harness: &mut Ui, page: &str, role: Role, ready: &str) {
-    harness
-        .get_by_role_and_label(Role::Navigation, "Pages")
-        .get_by_role_and_label(Role::Link, page)
-        .click();
-    wait_until(harness, |harness| {
-        harness.query_by_role_and_label(role, ready).is_some()
-    });
-}
-
-/// Where the Noura binary sits in a Mac install, which Settings' MCP
-/// configuration names.
-const MAC_PROGRAM: &str = "/Applications/Noura.app/Contents/MacOS/noura";
-
-/// A macOS window in `theme` on the studio's workspace at `folder`, at
-/// 2 pm on Sunday November 22: Tasks, Calendar, Projects and AI on,
-/// Dictation and Transcription installed but off, the AI provider
-/// `answers`, and the MCP server installed. Keep the folders while the
-/// window draws.
-fn website_window(
-    theme: Theme,
-    answers: Answers,
-    folder: &Path,
-) -> (Ui, (tempfile::TempDir, tempfile::TempDir)) {
-    // macOS draws shortcuts such as ⌘K from San Francisco, as the desktop
-    // app does.
-    if let Ok(bytes) = std::fs::read("/System/Library/Fonts/SFNS.ttf") {
-        app_ui::fonts::set_fallback(bytes);
-    }
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    create_workspace(app_data.path(), folder);
-    write_calendar_workspace(folder);
-    assert!(
-        install(
-            app_data.path(),
-            parent.path(),
-            &[TASKS, CALENDAR, PROJECTS, AI]
-        ) && install_turned(
-            app_data.path(),
-            parent.path(),
-            &[DICTATION, TRANSCRIPTION],
-            false
-        ),
-        "build the plugins with crates/plugin-sdk/build-plugins.sh"
-    );
-    crate::ai::set_up_provider(app_data.path());
-    let system = FakeSystem::new(Platform::MacOs);
-    system.set_now("2026-11-22T14:00:00Z");
-    let mut app = App::launch_with(app_data.path(), system);
-    app.set_ai_client(Arc::new(answers));
-    let probe = crate::ai_tools::FakeProbe(Ok("noura 0.4.4".into()));
-    app.set_mcp_server(Ok(MAC_PROGRAM.into()), Arc::new(probe));
-    (window(app, theme, None), (app_data, parent))
-}
-
-/// Open the Design, Journal and Reading folders, and keep three notes open
-/// in tabs, as in a day's work, with Website relaunch showing. The note's
-/// row keeps the keyboard, so the editor shows no caret; focus rings show
-/// only after a key press, and none came yet.
-fn open_relaunch_note(harness: &mut Ui) {
-    for folder in ["Design", "Journal", "Reading"] {
-        harness
-            .get_by_role_and_label(Role::TreeItem, folder)
-            .click();
-        settle(harness);
-    }
-    for note in ["Type specimens", "Meeting notes", "Website relaunch"] {
-        harness
-            .get_by_role_and_label(Role::TreeItem, note)
-            .click_modifiers(Modifiers::COMMAND);
-        settle(harness);
-    }
-    wait_until(harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::MultilineTextInput, "Note text")
-            .is_some()
-    });
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Website relaunch")
-        .focus();
-    settle(harness);
-}
-
 /// Open the Tasks page on the tasks of the project `project`, which don't
 /// repeat its name beside each one.
 fn open_project_tasks(harness: &mut Ui, project: &str) {
@@ -1556,7 +807,7 @@ fn open_project_tasks(harness: &mut Ui, project: &str) {
 /// Open search, type `query`, and wait until it searched the files'
 /// contents.
 fn search_for(harness: &mut Ui, query: &str) {
-    press(harness, Modifiers::COMMAND, Key::K);
+    press_with(harness, Modifiers::COMMAND, Key::K);
     harness
         .get_by_role_and_label(Role::TextInput, "Search")
         .type_text(query);
@@ -1626,20 +877,8 @@ const MESSAGE: &str = "Message Noura";
 #[test]
 #[ignore = "draws the website's screenshots, which needs a GPU"]
 fn website_screens() {
-    let studio = tempfile::tempdir().unwrap();
-    let (mut harness, _folders) = website_window(
-        Theme::Light,
-        Answers::new(
-            ANSWER,
-            serde_json::json!({
-                "title": "Settle the shop redirects and analytics",
-                "properties": { "priority": "high", "due": "2026-11-23" },
-            }),
-            ADDED,
-        ),
-        &studio.path().join("Studio"),
-    );
-    open_relaunch_note(&mut harness);
+    let Scene { mut harness, .. } = render("website-note", Theme::Light)
+        .expect("build the plugins with crates/plugin-sdk/build-plugins.sh");
     save_mac(&mut harness, "files");
 
     open_project_tasks(&mut harness, "Spring launch");
@@ -1681,11 +920,14 @@ fn save_component(harness: &mut Ui, name: &str, theme: Theme, rect: egui::Rect) 
     save_part(harness, &format!("{name}-{}", theme_name(theme)), rect);
 }
 
-/// The rectangle around every node inside `area` that has one, in points.
+/// The rectangle around what draws inside `area`, in points: every node
+/// there that has bounds and no children. A container's bounds can reach
+/// past what it draws, as a message's do below its last line.
 fn around_all_in(harness: &Ui, area: egui::Rect) -> egui::Rect {
     let scale = harness.ctx.pixels_per_point();
     harness
         .query_all(egui_kittest::kittest::By::new())
+        .filter(|node| node.children().next().is_none())
         .filter_map(|node| node.accesskit_node().bounding_box())
         .map(|bounds| {
             egui::Rect::from_min_max(
@@ -1774,8 +1016,9 @@ impl Drop for SharedStudio {
 fn website_parts() {
     for theme in [Theme::Light, Theme::Dark] {
         let studio = SharedStudio::new();
-        let (mut harness, _folders) = website_window(
-            theme,
+        let Scene { mut harness, .. } = scenes::website(
+            Draw::Window { theme, gpu: true },
+            Stage::default().at(studio.path().to_owned()),
             Answers::new(
                 PART_ANSWER,
                 serde_json::json!({
@@ -1784,9 +1027,9 @@ fn website_parts() {
                 }),
                 PART_ADDED,
             ),
-            studio.path(),
-        );
-        open_relaunch_note(&mut harness);
+        )
+        .expect("build the plugins with crates/plugin-sdk/build-plugins.sh");
+        scenes::open_relaunch_note(&mut harness);
         // The sidebar's rows keep 8 points from its edges, and the line
         // under its title row lies 10 above the Files heading.
         let rows = harness.get_by_role_and_label(Role::Tree, "Files").rect();
@@ -1821,10 +1064,7 @@ fn website_parts() {
             found.max + egui::vec2(8.0, 16.0),
         );
         save_component(&mut harness, "palette", theme, palette.expand(PART_MARGIN));
-        press(&mut harness, Modifiers::NONE, Key::Escape);
-        harness
-            .ctx
-            .all_styles_mut(|style| style.visuals.text_cursor.blink = true);
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
 
         open_project_tasks(&mut harness, "Studio admin");
         let list = harness
@@ -1907,7 +1147,7 @@ fn website_parts() {
             .get_by_role_and_label(Role::Button, "External tools")
             .click();
         settle(&mut harness);
-        // The MCP configuration card.
+        // The MCP configuration card, which its group holds edge to edge.
         let mcp = harness
             .get_by_role_and_label(Role::Group, "Configuration")
             .rect();
@@ -1935,6 +1175,6 @@ fn website_parts() {
         );
         harness.set_size(egui::vec2(SIZE[0], SIZE[1]));
         settle(&mut harness);
-        press(&mut harness, Modifiers::NONE, Key::Escape);
+        press_with(&mut harness, Modifiers::NONE, Key::Escape);
     }
 }

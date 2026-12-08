@@ -1,0 +1,4 @@
+disallowed-methods = [
+    { path = "egui::Ui::scope_builder", reason = "use node_bounds::bounded_scope, which gives the scope's AccessKit node its bounds" },
+    { path = "egui::Ui::scope_dyn", reason = "use node_bounds::bounded_scope, which gives the scope's AccessKit node its bounds" },
+]

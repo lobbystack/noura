@@ -32,3 +32,4 @@ This writes the release archive `dist/{{id}}-0.1.0.noura-plugin.zip`, which hold
 - `plugin.toml`: the plugin's ID, name, version, the interface version it's built against, and the capabilities it asks for.
 - `src/plugin.ts`: the plugin. It imports what it calls from `noura:plugin/...` modules and exports an object for each interface it offers Noura.
 - `test/plugin.test.ts`: the test.
+- `vitest.config.ts`: gives each test and hook 30 seconds, since starting the mock host loads the whole plugin.

@@ -4,26 +4,13 @@
 //! system's default app with no tab.
 
 use crate::support;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use app_core::{
     App, CommandSource, IMAGE_EXTENSIONS, IMAGE_ZOOM_STEPS, ImageState, ImageZoom, OpenAs, TabId,
     TreeKey, command_id,
 };
-use support::{Call, FakeSystem, Fixture, open_from_tree};
-
-/// Poll until `done` holds.
-fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        app.poll();
-        if done(app) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "timed out waiting until {what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
+use support::{Call, FakeSystem, Fixture, open_from_tree, wait_until};
 
 /// The bytes the image tab `tab` shows, once it shows them.
 fn shown(app: &App, tab: TabId) -> Option<Vec<u8>> {

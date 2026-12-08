@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-use app_core::{AiOrbRunStatus, AiOrbStart, AiOrbState, App};
+use app_core::{AiOrbRunStatus, AiOrbStart, AiOrbState, App, PluginEvent, PluginPlace};
 use support::{
     FakeSystem, Fixture,
     ai::{self, FakeProvider},
@@ -509,7 +509,10 @@ fn a_plugin_reaches_orbs_through_the_ai_interface() {
     let lines = |app: &App, page: &str| plugins::texts(app, &format!("plugin:probe:{page}"));
     let press = |app: &mut App, node: &str| {
         let seen = lines(app, "events").unwrap().len();
-        app.press_plugin_button("plugin:probe:hello", node);
+        app.send_plugin_event(
+            &PluginPlace::Page("plugin:probe:hello".to_owned()),
+            &PluginEvent::Pressed(node.to_owned()),
+        );
         support::settle(app);
         lines(app, "events").unwrap()[seen..].to_vec()
     };

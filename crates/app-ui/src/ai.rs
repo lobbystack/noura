@@ -10,7 +10,7 @@ use egui::{Frame, Id, Margin, RichText, Stroke, TextEdit, Ui, UiBuilder, accessk
 use zeroize::Zeroizing;
 
 use crate::{
-    common::{Btn, Size, Variant, badge},
+    common::{Btn, NodeBounds, Size, Variant, badge},
     theme::Palette,
 };
 
@@ -247,7 +247,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
             .accessibility_role(Role::Group)
             .accessibility_label(choice.name);
         ui.push_id(("ai-provider", choice.kind), |ui| {
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 // Only a connected provider says so. OpenAI says when your
                 // ChatGPT plan answers in place of a key.
                 let plan = choice.kind == "openai" && chatgpt.signed_in;
@@ -296,7 +296,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("Local or custom");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         let count = (!custom_rows.is_empty()).then(|| format!("{} set up", custom_rows.len()));
         let status = count.as_deref();
         if provider_row(ui, "Local or custom", status, open) {
@@ -356,7 +356,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("ChatGPT plan");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .inner_margin(Margin {
                 left: 8,
@@ -428,7 +428,7 @@ fn plan_notice(ui: &mut Ui, app: &mut App) {
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
                 .accessibility_label(title);
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 ui.set_width(400.0);
                 crate::common::dialog_title(ui, title);
                 ui.add_space(4.0);
@@ -447,6 +447,8 @@ fn plan_notice(ui: &mut Ui, app: &mut App) {
     if manage {
         app.open_chatgpt_usage();
     }
+    // Escape closes this notice, not the Settings under it.
+    crate::escape::keep(ui.ctx(), modal.response.layer_id);
     if done || manage || modal.should_close() {
         app.dismiss_chatgpt_notice();
     }
@@ -465,7 +467,7 @@ fn custom_form(
     let builder = UiBuilder::new()
         .accessibility_role(Role::Form)
         .accessibility_label("Add a local or custom provider");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .inner_margin(Margin {
                 left: 8,
@@ -479,7 +481,7 @@ fn custom_form(
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::RadioGroup)
                     .accessibility_label("Server");
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     crate::common::segmented(
                         ui,
                         &[(false, "Ollama"), (true, "OpenAI-compatible")],
@@ -571,7 +573,7 @@ pub(crate) fn text_field(ui: &mut Ui, label: &str, text: &mut String, secret: bo
 pub(crate) fn alert(ui: &mut Ui, message: &str) {
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new().accessibility_role(Role::Alert);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.label(RichText::new(message).color(palette.destructive));
     });
 }
@@ -637,7 +639,7 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
         let builder = UiBuilder::new()
             .accessibility_role(Role::AlertDialog)
             .accessibility_label(title);
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             ui.set_width(440.0);
             crate::common::dialog_title(ui, title);
             ui.add_space(4.0);
@@ -672,7 +674,7 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
             }
         });
     });
-    if answer.is_none() && modal.should_close() {
+    if answer.is_none() && crate::common::clicked_outside(&modal) {
         answer = Some(false);
     }
     if let Some(allow) = answer {

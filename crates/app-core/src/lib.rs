@@ -34,6 +34,7 @@ mod image_density;
 mod inbox;
 mod items;
 mod keys;
+mod layers;
 mod layout;
 mod link_report;
 mod links;
@@ -91,7 +92,6 @@ pub use app::{
 pub use calendar_grid::{GridDay, GridEntry, Segment, Span, grid_days, lay_out};
 pub use commands::{
     Area, Command, CommandSource, Overlay, ShortcutEntry, ShortcutGroup, command_id,
-    default_shortcuts,
 };
 pub use diagnostics::{LOG_FILE, log_folder};
 pub use error::AppError;
@@ -105,6 +105,7 @@ pub use inbox::{
 };
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
+pub use layers::Layer;
 pub use layout::{
     FILES_SECTION, Layout, SIDE_PANEL_DEFAULT_WIDTH, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH,
     SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,
@@ -162,6 +163,12 @@ pub use notes::{
     ConflictChoice, NoteConflict, NoteSession, NoteSync, Property, PropertyValue,
     SAVE_AT_LEAST_EVERY, SAVE_PAUSE, SaveProblem,
 };
+/// A note's save as events and effects, for tests that drive a
+/// [`NoteSession`] through its phases without an app.
+#[cfg(feature = "test-hooks")]
+pub mod note_save {
+    pub use crate::notes::{ReadFor, SaveEffect, SaveEvent, Write, Written};
+}
 pub use objects::ObjectRef;
 pub use operations::Imported;
 pub use pdf::{
@@ -186,8 +193,8 @@ pub use plugin_host::{
 };
 pub use plugin_inputs::{date_time_fields, date_time_value, date_value};
 pub use plugins::{
-    CapabilityLine, PluginInstall, PluginRow, PluginTool, PluginView, SHIPPED_PLUGINS,
-    ShippedProblem, UpdateCheck, check_shipped_plugins,
+    CapabilityLine, PluginAction, PluginFrame, PluginInstall, PluginRow, PluginSource, PluginTool,
+    PluginView, SHIPPED_PLUGINS, ShippedProblem, UpdateCheck, check_shipped_plugins,
 };
 pub use preferences::{ACTUAL_SIZE, Appearance, LineWidth, Preferences, TextSize, ZOOM_LEVELS};
 pub use problems::Problem;

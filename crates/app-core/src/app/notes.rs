@@ -3,7 +3,7 @@
 //! saves notes before a tab, the window, the workspace or the app closes.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     ops::Range,
     time::{Duration, Instant},
 };
@@ -14,8 +14,8 @@ use crate::{
     files::remap,
     links::NoteLinks,
     notes::{
-        ConflictChoice, FileCheck, Finished, NoteSession, NoteSync, PropertyValue, Restored,
-        SaveProblem, opens_in_editor,
+        ConflictChoice, Finished, NoteSession, NoteSync, PropertyValue, SaveEffect, SaveEvent,
+        SaveProblem, Write, opens_in_editor,
     },
 };
 
@@ -107,7 +107,8 @@ impl App {
         let Some(session) = self.notes.sessions.get_mut(&tab) else {
             return;
         };
-        if session.edited(version, text, at) {
+        let effects = session.step(SaveEvent::Edited { version, text }, at);
+        if has(&effects, |effect| matches!(effect, SaveEffect::Edited)) {
             self.ask_for_document(tab);
             self.keep_tab(tab);
             self.listeners.emit(Change::Note);
@@ -151,11 +152,13 @@ impl App {
         }
         let base = session.loaded_text().to_owned();
         let document = bridge.take_document(session.relative_path(), &base)?;
-        if !session.may_enter_text_mode() {
+        let effects = session.step(SaveEvent::DocumentArrived(document.rid), Instant::now());
+        if has(&effects, |effect| {
+            matches!(effect, SaveEffect::CloseDocument(_))
+        }) {
             bridge.close(document.rid);
             return None;
         }
-        session.enter_text_mode(document.rid);
         Some(document.catch_up(&base, shown))
     }
 
@@ -174,7 +177,13 @@ impl App {
             return false;
         };
         let rejoin = left.why == crate::sync::workspace::text::LeftWhy::Moved;
-        session.leave_text_mode(&left.body, rejoin, Instant::now());
+        session.step(
+            SaveEvent::LeftTextMode {
+                merged: &left.body,
+                rejoin,
+            },
+            Instant::now(),
+        );
         self.check_note_files(&[tab]);
         self.listeners.emit(Change::Note);
         true
@@ -209,16 +218,21 @@ impl App {
     /// Start the saves due at `now`. Clients call this every frame, and
     /// again at [`App::next_note_save`].
     pub fn save_due_notes(&mut self, now: Instant) {
+        if self.workspace.is_none() {
+            return;
+        }
         let bridge = self.text_bridge();
-        let due: Vec<TabId> = self
+        let ticks: Vec<(TabId, bool)> = self
             .notes
             .sessions
             .iter()
-            .filter(|(_, session)| session.is_due(now, awaits_document(bridge.as_deref(), session)))
-            .map(|(tab, _)| *tab)
+            .map(|(tab, session)| (*tab, awaits_document(bridge.as_deref(), session)))
             .collect();
-        for tab in due {
-            self.start_note_write(tab);
+        for (tab, awaiting) in ticks {
+            if let Some(session) = self.notes.sessions.get_mut(&tab) {
+                let effects = session.step(SaveEvent::Tick { awaiting }, now);
+                self.run_note_effects(tab, effects);
+            }
         }
     }
 
@@ -235,7 +249,7 @@ impl App {
     /// Save the note in the tab `tab` now, as Mod-S and Try again do.
     pub fn save_note_now(&mut self, tab: TabId) {
         if let Some(session) = self.notes.sessions.get_mut(&tab) {
-            session.save_soon();
+            session.step(SaveEvent::SaveSoon, Instant::now());
             self.start_note_write(tab);
             self.listeners.emit(Change::Note);
         }
@@ -347,7 +361,7 @@ impl App {
             for tab in next {
                 *started.entry(tab).or_default() += 1;
                 if let Some(session) = self.notes.sessions.get_mut(&tab) {
-                    session.save_soon();
+                    session.step(SaveEvent::SaveSoon, Instant::now());
                 }
                 self.start_note_write(tab);
             }
@@ -356,7 +370,9 @@ impl App {
             }
             let left = deadline.saturating_duration_since(Instant::now());
             match self.notes.results.recv_timeout(left) {
-                Ok(result) => self.finish_note_write(result),
+                Ok(result) => {
+                    self.finish_note_write(result);
+                }
                 Err(_) => {
                     tracing::warn!("a note save didn't finish before the app ended");
                     break;
@@ -394,13 +410,15 @@ impl App {
     /// since Noura read them and the notes have nothing unsaved. Each
     /// editor takes its file's text.
     pub(super) fn reread_notes(&mut self, tabs: &[TabId]) {
-        let Some(workspace) = &self.workspace else {
+        if self.workspace.is_none() {
             return;
-        };
+        }
         let mut changed = false;
         for tab in tabs {
             if let Some(session) = self.notes.sessions.get_mut(tab) {
-                changed |= session.reread(workspace.engine());
+                let effects = session.step(SaveEvent::Reread, Instant::now());
+                let effects = self.run_note_effects(*tab, effects);
+                changed |= has(&effects, |effect| matches!(effect, SaveEffect::Show));
             }
         }
         if changed {
@@ -421,25 +439,21 @@ impl App {
     }
 
     fn check_note_files(&mut self, tabs: &[TabId]) {
-        let Some(engine) = self
-            .workspace
-            .as_deref()
-            .map(crate::Workspace::shared_engine)
-        else {
+        if self.workspace.is_none() {
             return;
-        };
+        }
         let mut shown = false;
         let mut changed = Vec::new();
         for tab in tabs {
             let Some(session) = self.notes.sessions.get_mut(tab) else {
                 continue;
             };
-            match session.file_changed(&engine) {
-                FileCheck::Same => {}
-                FileCheck::Shown => shown = true,
-                FileCheck::Changed => {
-                    session.save_soon();
-                    changed.push(*tab);
+            let effects = session.step(SaveEvent::FilesChanged, Instant::now());
+            for effect in self.run_note_effects(*tab, effects) {
+                match effect {
+                    SaveEffect::Show => shown = true,
+                    SaveEffect::StartWrite => changed.push(*tab),
+                    _ => {}
                 }
             }
         }
@@ -455,7 +469,10 @@ impl App {
     /// Compare does.
     pub fn review_conflict(&mut self, tab: TabId) {
         if let Some(session) = self.notes.sessions.get_mut(&tab)
-            && session.set_reviewing(true)
+            && has(
+                &session.step(SaveEvent::Review(true), Instant::now()),
+                |effect| matches!(effect, SaveEffect::Show),
+            )
         {
             self.listeners.emit(Change::Note);
         }
@@ -465,7 +482,10 @@ impl App {
     /// Saves still wait, and a banner opens the review again.
     pub fn close_conflict_review(&mut self, tab: TabId) {
         if let Some(session) = self.notes.sessions.get_mut(&tab)
-            && session.set_reviewing(false)
+            && has(
+                &session.step(SaveEvent::Review(false), Instant::now()),
+                |effect| matches!(effect, SaveEffect::Show),
+            )
         {
             self.listeners.emit(Change::Note);
         }
@@ -475,7 +495,10 @@ impl App {
     /// Nothing happens until you confirm with [`App::confirm_version`].
     pub fn choose_version(&mut self, tab: TabId, choice: ConflictChoice) {
         if let Some(session) = self.notes.sessions.get_mut(&tab)
-            && session.set_confirming(Some(choice))
+            && has(
+                &session.step(SaveEvent::Choose(Some(choice)), Instant::now()),
+                |effect| matches!(effect, SaveEffect::Show),
+            )
         {
             self.listeners.emit(Change::Note);
         }
@@ -484,7 +507,10 @@ impl App {
     /// Take back the version you chose, and keep reviewing.
     pub fn cancel_version_choice(&mut self, tab: TabId) {
         if let Some(session) = self.notes.sessions.get_mut(&tab)
-            && session.set_confirming(None)
+            && has(
+                &session.step(SaveEvent::Choose(None), Instant::now()),
+                |effect| matches!(effect, SaveEffect::Show),
+            )
         {
             self.listeners.emit(Change::Note);
         }
@@ -494,18 +520,12 @@ impl App {
     /// once a running save attempt is in. The version it replaces goes to
     /// the workspace's history folder first.
     pub fn confirm_version(&mut self, tab: TabId) {
-        if !self.wait_for_note_save(tab) {
+        if !self.wait_for_note_save(tab) || self.workspace.is_none() {
             return;
         }
-        let Some(engine) = self
-            .workspace
-            .as_deref()
-            .map(crate::Workspace::shared_engine)
-        else {
-            return;
-        };
         if let Some(session) = self.notes.sessions.get_mut(&tab) {
-            session.resolve(&engine);
+            let effects = session.step(SaveEvent::Confirm, Instant::now());
+            self.run_note_effects(tab, effects);
             self.listeners.emit(Change::Note);
             self.edited_while_leaving();
         }
@@ -516,26 +536,23 @@ impl App {
     /// file is there again, nothing is replaced: the note's typing meets
     /// that file as another app's edit would.
     pub fn restore_note(&mut self, tab: TabId) {
-        if !self.wait_for_note_save(tab) {
+        if !self.wait_for_note_save(tab) || self.workspace.is_none() {
             return;
         }
-        let Some(engine) = self
-            .workspace
-            .as_deref()
-            .map(crate::Workspace::shared_engine)
-        else {
-            return;
-        };
         let Some(session) = self.notes.sessions.get_mut(&tab) else {
             return;
         };
-        if !session.is_deleted() {
+        // Only a note whose file went away restores.
+        let effects = session.step(SaveEvent::Restore, Instant::now());
+        if effects.is_empty() {
             return;
         }
-        match session.restore(&engine) {
-            Restored::Written => self.refresh_tree(None),
-            Restored::FileBack => self.check_note_files(&[tab]),
-            Restored::Failed => {}
+        for effect in self.run_note_effects(tab, effects) {
+            match effect {
+                SaveEffect::Restored => self.refresh_tree(None),
+                SaveEffect::CheckFile => self.check_note_files(&[tab]),
+                _ => {}
+            }
         }
         self.listeners.emit(Change::Note);
         self.edited_while_leaving();
@@ -553,7 +570,9 @@ impl App {
         {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.notes.results.recv_timeout(left) {
-                Ok(result) => self.finish_note_write(result),
+                Ok(result) => {
+                    self.finish_note_write(result);
+                }
                 Err(_) => return false,
             }
         }
@@ -580,10 +599,13 @@ impl App {
         let Some(json) = value.to_json() else {
             return;
         };
-        if !session.has_property(key) {
+        let effects = session.step(
+            SaveEvent::PropertyEdited { key, value: json },
+            Instant::now(),
+        );
+        if !has(&effects, |effect| matches!(effect, SaveEffect::Edited)) {
             return;
         }
-        session.queue_property(key.to_owned(), json);
         // Like typing, a property edit keeps a preview tab open.
         self.keep_tab(tab);
         self.start_note_write(tab);
@@ -672,7 +694,7 @@ impl App {
             if let Some(session) = self.notes.sessions.get_mut(&tab)
                 && session.is_unsaved()
             {
-                session.save_soon();
+                session.step(SaveEvent::SaveSoon, Instant::now());
                 self.start_note_write(tab);
             }
         }
@@ -705,10 +727,8 @@ impl App {
         else {
             return;
         };
-        if let Some(session) = self.notes.sessions.get_mut(&tab)
-            && !session.is_saving()
-        {
-            session.discard();
+        if let Some(session) = self.notes.sessions.get_mut(&tab) {
+            session.step(SaveEvent::Discard, Instant::now());
         }
         self.listeners.emit(Change::Note);
         self.advance_leaving();
@@ -733,7 +753,7 @@ impl App {
             if let Some(session) = self.notes.sessions.get_mut(&tab)
                 && session.is_unsaved()
             {
-                session.save_soon();
+                session.step(SaveEvent::SaveSoon, Instant::now());
                 self.start_note_write(tab);
             }
         }
@@ -901,7 +921,7 @@ impl App {
                 if let Some(session) = self.notes.sessions.get_mut(&tab)
                     && !session.is_saving()
                 {
-                    session.save_soon();
+                    session.step(SaveEvent::SaveSoon, Instant::now());
                 }
                 self.start_note_write(tab);
             }
@@ -972,43 +992,106 @@ impl App {
 
     /// Hand the next write of the note in `tab` to a worker thread.
     fn start_note_write(&mut self, tab: TabId) {
-        let Some(workspace) = &self.workspace else {
+        if self.workspace.is_none() {
             return;
-        };
-        let engine = workspace.shared_engine();
-        let Some(write) = self
-            .notes
-            .sessions
-            .get_mut(&tab)
-            .and_then(NoteSession::start_write)
+        }
+        if let Some(session) = self.notes.sessions.get_mut(&tab) {
+            let effects = session.step(SaveEvent::StartWrite, Instant::now());
+            self.run_note_effects(tab, effects);
+        }
+    }
+
+    /// Carry out the effects of a step of the note in `tab` that reach the
+    /// workspace: hand a write to a worker thread, and read, restore or
+    /// resolve the note's file, stepping the note with what each found.
+    /// Returns the effects left for the caller, which decides what they
+    /// mean where it stands.
+    fn run_note_effects(&mut self, tab: TabId, effects: Vec<SaveEffect>) -> Vec<SaveEffect> {
+        let Some(engine) = self
+            .workspace
+            .as_deref()
+            .map(crate::Workspace::shared_engine)
         else {
-            return;
+            return effects;
         };
+        let mut effects = VecDeque::from(effects);
+        let mut left = Vec::new();
+        while let Some(effect) = effects.pop_front() {
+            let event = match effect {
+                SaveEffect::Write(write) => {
+                    self.spawn_note_write(tab, write, &engine);
+                    continue;
+                }
+                SaveEffect::Read(why) => {
+                    let Some(session) = self.notes.sessions.get(&tab) else {
+                        break;
+                    };
+                    SaveEvent::Read(why, engine.read_raw_markdown(session.relative_path()))
+                }
+                SaveEffect::Restore(input) => {
+                    SaveEvent::Restored(engine.restore_raw_markdown(input))
+                }
+                SaveEffect::Resolve(choice, input) => {
+                    SaveEvent::Resolved(choice, engine.resolve_raw_conflict(input))
+                }
+                SaveEffect::CloseDocument(rid) => {
+                    if let Some(bridge) = self.text_bridge() {
+                        bridge.close(rid);
+                    }
+                    continue;
+                }
+                effect => {
+                    left.push(effect);
+                    continue;
+                }
+            };
+            let Some(session) = self.notes.sessions.get_mut(&tab) else {
+                break;
+            };
+            effects.extend(session.step(event, Instant::now()));
+        }
+        left
+    }
+
+    /// Run `write` for the note in `tab` on a worker thread.
+    fn spawn_note_write(
+        &mut self,
+        tab: TabId,
+        write: Write,
+        engine: &std::sync::Arc<local_core::WorkspaceEngine>,
+    ) {
         let listeners = self.listeners.clone();
         let spawned = self.notes.spawn(tab, write, engine.clone(), move || {
             listeners.emit(Change::WorkFinished);
         });
         if let Some(write) = spawned {
             // No thread to run it on: write here instead.
-            let written = write.run(&engine);
+            let written = write.run(engine);
             self.finish_note_write(Finished { tab, written });
         }
     }
 
-    fn finish_note_write(&mut self, finished: Finished) {
+    /// Take a finished write. Returns whether the files changed while it
+    /// ran, so the note's file needs another look.
+    fn finish_note_write(&mut self, finished: Finished) -> bool {
         if let (Some(bridge), Some(session)) =
             (self.text_bridge(), self.notes.sessions.get(&finished.tab))
         {
             bridge.ask_again(session.relative_path());
         }
-        let merged = self
-            .notes
-            .sessions
-            .get_mut(&finished.tab)
-            .is_some_and(|session| session.finish_write(finished.written, Instant::now()));
-        if merged {
-            self.merged_notice(finished.tab);
+        let Some(session) = self.notes.sessions.get_mut(&finished.tab) else {
+            return false;
+        };
+        let effects = session.step(SaveEvent::Written(finished.written), Instant::now());
+        let mut look_again = false;
+        for effect in effects {
+            match effect {
+                SaveEffect::Merged => self.merged_notice(finished.tab),
+                SaveEffect::LookAgain => look_again = true,
+                _ => {}
+            }
         }
+        look_again
     }
 
     /// Say that a save merged another app's edit with your typing.
@@ -1038,13 +1121,7 @@ impl App {
         let mut look_again = Vec::new();
         for result in finished {
             let tab = result.tab;
-            self.finish_note_write(result);
-            if self
-                .notes
-                .sessions
-                .get_mut(&tab)
-                .is_some_and(NoteSession::take_look_again)
-            {
+            if self.finish_note_write(result) {
                 look_again.push(tab);
             }
         }
@@ -1099,11 +1176,19 @@ impl App {
                 let Some(session) = self.notes.sessions.get_mut(&tab) else {
                     break;
                 };
-                let Some(write) = session.start_write() else {
+                let write = session
+                    .step(SaveEvent::StartWrite, Instant::now())
+                    .into_iter()
+                    .find_map(|effect| match effect {
+                        SaveEffect::Write(write) => Some(write),
+                        _ => None,
+                    });
+                let Some(write) = write else {
                     break;
                 };
                 let written = write.run(&engine);
-                merged |= session.finish_write(written, Instant::now());
+                let effects = session.step(SaveEvent::Written(written), Instant::now());
+                merged |= has(&effects, |effect| matches!(effect, SaveEffect::Merged));
             }
             if merged {
                 self.merged_notice(tab);
@@ -1181,7 +1266,7 @@ impl App {
             if let Some(session) = self.notes.sessions.get_mut(tab) {
                 if session.relative_path() != path {
                     forget(session.relative_path());
-                    session.moved_to(path);
+                    session.step(SaveEvent::Moved(path), Instant::now());
                 }
                 continue;
             }
@@ -1225,4 +1310,9 @@ fn widen(pending: &Leave, action: Leave) -> Option<Leave> {
 /// sync thread hasn't answered yet.
 fn awaits_document(bridge: Option<&crate::text_bridge::TextBridge>, session: &NoteSession) -> bool {
     bridge.is_some_and(|bridge| bridge.answering(session.relative_path()))
+}
+
+/// Whether `effects` holds one that `wanted` picks.
+fn has(effects: &[SaveEffect], wanted: impl Fn(&SaveEffect) -> bool) -> bool {
+    effects.iter().any(wanted)
 }

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use egui::accesskit::Role;
 use egui::load::{ImagePoll, SizeHint};
 use egui_kittest::{Harness, kittest::Queryable};
-use support::{FakePicker, create_workspace, harness, settle};
+use support::{FakePicker, create_workspace, harness, settle, step_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -52,16 +52,6 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     png.into_inner()
 }
 
-/// Run frames, waiting in real time, until `done` holds.
-fn wait_until(harness: &mut Ui, what: &str, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(harness) {
-        assert!(Instant::now() < deadline, "{what} never happened");
-        std::thread::sleep(Duration::from_millis(20));
-        harness.step();
-    }
-}
-
 #[test]
 fn a_workspace_image_draws_in_the_note() {
     let app_data = tempfile::tempdir().unwrap();
@@ -71,7 +61,7 @@ fn a_workspace_image_draws_in_the_note() {
 
     // While it loads the image takes a 96-pixel box; decoded, it takes
     // its own 4 by 3 pixels.
-    wait_until(&mut harness, "the image drew at its size", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Image, "pic.png")
             .is_some_and(|image| image.rect().width() < 10.0)
@@ -100,9 +90,7 @@ fn an_avif_image_draws_in_the_note() {
     );
 
     // Decoded, the image takes its own 4 by 4 pixels.
-    wait_until(&mut harness, "the AVIF image drew at its size", |harness| {
-        drew_small(harness, "pic.avif")
-    });
+    step_until(&mut harness, |harness| drew_small(harness, "pic.avif"));
 }
 
 #[test]
@@ -128,9 +116,7 @@ fn an_svg_draws_nothing_from_a_file_outside_the_workspace() {
         &[("pic.svg", svg.as_bytes())],
     );
 
-    wait_until(&mut harness, "the SVG drew at its size", |harness| {
-        drew_small(harness, "pic.svg")
-    });
+    step_until(&mut harness, |harness| drew_small(harness, "pic.svg"));
     // egui holds the workspace image's pixels under this address, as the
     // note draws them. Every one is clear: the red square outside the
     // workspace never drew.
@@ -140,7 +126,7 @@ fn an_svg_draws_nothing_from_a_file_outside_the_workspace() {
         maintain_aspect_ratio: false,
     };
     let mut image = None;
-    wait_until(&mut harness, "egui holds the SVG's pixels", |harness| {
+    step_until(&mut harness, |harness| {
         image = match harness
             .ctx
             .try_load_image("bytes://noura-image/pic.svg", drawn)
@@ -168,7 +154,7 @@ fn a_remote_image_waits_for_load_image_and_offers_a_retry_when_it_fails() {
         .click();
     harness.run_steps(2);
 
-    wait_until(&mut harness, "the retry button", |harness| {
+    step_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Button, "Couldn\u{2019}t load image. Try again")
             .is_some()
@@ -185,9 +171,7 @@ fn saving_the_note_leaves_its_images_drawn() {
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
     let mut harness = opened_note(app_data.path(), &folder, "Intro\n\n![[pic.png]]\n");
-    wait_until(&mut harness, "the image drew at its size", |harness| {
-        drew_small(harness, "pic.png")
-    });
+    step_until(&mut harness, |harness| drew_small(harness, "pic.png"));
     let listing = |harness: &Ui| {
         let app = harness.state().app();
         let tab = app.active_tab().expect("a tab is open").id();
@@ -242,7 +226,7 @@ fn two_links_to_one_image_both_draw_it_again_after_it_changes() {
     let folder = parent.path().join("Garden");
     let note = "Intro\n\n![[pic.png]]\n\n![](./pic.png)\n";
     let mut harness = opened_note(app_data.path(), &folder, note);
-    wait_until(&mut harness, "both links drew the image", |harness| {
+    step_until(&mut harness, |harness| {
         drew_small(harness, "pic.png") && drew_small(harness, "./pic.png")
     });
 
@@ -256,12 +240,10 @@ fn two_links_to_one_image_both_draw_it_again_after_it_changes() {
     let before = listing(&harness);
     std::fs::write(folder.join("pic.png"), png(20, 15)).unwrap();
     std::fs::write(folder.join("Later.md"), "Later\n").unwrap();
-    wait_until(&mut harness, "a new listing", |harness| {
-        listing(harness) != before
-    });
+    step_until(&mut harness, |harness| listing(harness) != before);
     let both =
         |harness: &Ui| drew_20_wide(harness, "pic.png") && drew_20_wide(harness, "./pic.png");
-    wait_until(&mut harness, "both links drew the new image", both);
+    step_until(&mut harness, both);
     keeps(&mut harness, "a link drew the old image again", both);
 }
 
@@ -293,24 +275,18 @@ fn an_image_two_tabs_draw_stays_drawn_until_neither_draws_it() {
 
     // Both notes link to the image at the workspace's root.
     choose_from_row_menu(&mut harness, "Plan", "Open in new tab");
-    wait_until(&mut harness, "Plan drew the image", |harness| {
-        drew_small(harness, "pic.png")
-    });
+    step_until(&mut harness, |harness| drew_small(harness, "pic.png"));
     harness
         .get_by_role_and_label(Role::TreeItem, "Notes")
         .click();
     harness.run_steps(4);
     choose_from_row_menu(&mut harness, "Other", "Open in new tab");
-    wait_until(&mut harness, "Other drew the image", |harness| {
-        drew_small(harness, "pic.png")
-    });
+    step_until(&mut harness, |harness| drew_small(harness, "pic.png"));
 
     // An image of the same name lands beside Other, and Other's link leads
     // to it now.
     std::fs::write(folder.join("Notes/pic.png"), png(20, 15)).unwrap();
-    wait_until(&mut harness, "Other drew the image beside it", |harness| {
-        drew_20_wide(harness, "pic.png")
-    });
+    step_until(&mut harness, |harness| drew_20_wide(harness, "pic.png"));
 
     // Plan still draws the image at the root.
     harness.get_by_role_and_label(Role::Tab, "Plan").click();
@@ -353,15 +329,11 @@ fn image_and_textures(harness: &Ui, name: &str) -> Option<(egui::Vec2, Vec<[usiz
 /// Wait until the image labelled `name` draws at `size` points from a
 /// texture of `pixels`.
 fn draws_at(harness: &mut Ui, name: &str, size: egui::Vec2, pixels: [usize; 2]) {
-    crate::support::images::wait_until(
-        harness,
-        &format!("{name} draws at {size:?} from {pixels:?}"),
-        |harness| {
-            image_and_textures(harness, name).is_some_and(|(drawn, textures)| {
-                (drawn - size).length() < 0.5 && textures.contains(&pixels)
-            })
-        },
-    );
+    step_until(harness, |harness| {
+        image_and_textures(harness, name).is_some_and(|(drawn, textures)| {
+            (drawn - size).length() < 0.5 && textures.contains(&pixels)
+        })
+    });
 }
 
 #[test]

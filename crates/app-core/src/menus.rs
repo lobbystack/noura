@@ -1,7 +1,7 @@
 //! The native menu bar as data. The desktop app builds macOS's and
 //! Windows' menus from it and sends each choice back as a command.
 
-use crate::{Command, Key, Platform, Shortcut, commands::command_id};
+use crate::{Command, Key, Platform, Shortcut, commands::command_id::GO_TO_PAGE};
 
 /// The menus a command can name to be listed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -28,6 +28,9 @@ pub enum MenuItem {
         label: String,
         /// The shortcut the menu shows and answers to.
         shortcut: Option<Shortcut>,
+        /// Whether the command can act now. The menu shows the item
+        /// disabled while it can't.
+        enabled: bool,
     },
     Separator,
     /// An item the operating system or the desktop app carries out itself.
@@ -100,13 +103,47 @@ impl SystemItem {
     }
 }
 
+/// A group of kernel commands in the menu bar, between separators. A
+/// kernel command names its group where it's declared, and the group
+/// lists its commands in the order they're declared. Each platform's
+/// layout below puts the groups in its menus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuGroup {
+    /// File: what makes something new.
+    FileNew,
+    /// File: search.
+    FileSearch,
+    /// File: opening and closing tabs and windows.
+    FileTabs,
+    /// View: the sidebar and the side panel.
+    ViewPanels,
+    /// View: zoom.
+    ViewZoom,
+    /// Window: moving between tabs.
+    WindowTabs,
+    /// The app menu on macOS, Help elsewhere.
+    About,
+    /// The app menu on macOS, File elsewhere.
+    Settings,
+    /// The app menu on macOS, File elsewhere.
+    Quit,
+}
+
+/// A command as the menu bar sees it: the kernel's group for it, and
+/// whether it can act now.
+pub(crate) struct Listed<'a> {
+    pub(crate) command: &'a Command,
+    pub(crate) group: Option<MenuGroup>,
+    pub(crate) enabled: bool,
+}
+
 /// A slot in the menu layout.
 enum Slot {
-    Command(&'static str),
+    Kernel(MenuGroup),
     /// The rail's pages, in rail order.
     Pages,
-    /// Registered commands that name this menu and have no slot of their
-    /// own.
+    /// Registered commands that name this menu and belong to no kernel
+    /// group.
     Others(MenuName),
     System(SystemItem),
 }
@@ -114,23 +151,18 @@ enum Slot {
 /// The menu bar on `platform`: today's menus on macOS, and on Windows the
 /// same commands with Settings and Exit under File and About under Help.
 /// About opens Settings on its About section, on both.
-/// Linux shows no menu bar, and gets the Windows layout. Items whose
-/// command isn't registered, the separators around them and menus left
-/// empty drop out.
-pub(crate) fn menu_bar(platform: Platform, commands: &[Command]) -> Vec<Menu> {
-    use Slot::{Command as Item, Others, Pages, System};
+/// Linux shows no menu bar, and gets the Windows layout. Groups and
+/// sections left without items, the separators around them and menus
+/// left empty drop out. A command that can't act now shows disabled.
+pub(crate) fn menu_bar(platform: Platform, commands: &[Listed<'_>]) -> Vec<Menu> {
+    use MenuGroup::*;
+    use Slot::{Kernel, Others, Pages, System};
     use SystemItem::*;
-    use command_id::*;
 
     let file = vec![
-        vec![Item(NEW_NOTE), Item(NEW_FOLDER), Item(NEW_WINDOW)],
-        vec![Item(COMMAND_PALETTE), Item(QUICK_OPEN), Item(SEARCH)],
-        vec![
-            Item(NEW_TAB),
-            Item(CLOSE_TAB),
-            Item(CLOSE_WINDOW),
-            Item(REOPEN_CLOSED_TAB),
-        ],
+        vec![Kernel(FileNew)],
+        vec![Kernel(FileSearch)],
+        vec![Kernel(FileTabs)],
         vec![Others(MenuName::File)],
     ];
     let edit = vec![
@@ -138,14 +170,14 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Command]) -> Vec<Menu> {
         vec![System(Cut), System(Copy), System(Paste), System(SelectAll)],
     ];
     let view = vec![
-        vec![Item(TOGGLE_SIDEBAR), Item(TOGGLE_SIDE_PANEL)],
-        vec![Item(ZOOM_IN), Item(ZOOM_OUT), Item(ZOOM_RESET)],
+        vec![Kernel(ViewPanels)],
+        vec![Kernel(ViewZoom)],
         vec![Pages],
         vec![Others(MenuName::View)],
     ];
     let window = vec![
         vec![System(Minimize), System(Zoom)],
-        vec![Item(NEXT_TAB), Item(PREVIOUS_TAB)],
+        vec![Kernel(WindowTabs)],
         vec![Others(MenuName::Window)],
     ];
     let help = vec![Others(MenuName::Help)];
@@ -157,11 +189,11 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Command]) -> Vec<Menu> {
                 (
                     "Noura",
                     vec![
-                        vec![Item(ABOUT)],
-                        vec![Item(SETTINGS)],
+                        vec![Kernel(About)],
+                        vec![Kernel(Settings)],
                         vec![System(Services)],
                         vec![System(Hide), System(HideOthers), System(ShowAll)],
-                        vec![Item(QUIT)],
+                        vec![Kernel(Quit)],
                     ],
                 ),
                 ("File", file),
@@ -173,29 +205,29 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Command]) -> Vec<Menu> {
         }
         Platform::Windows | Platform::Linux => {
             let mut file = file;
-            file.push(vec![Item(SETTINGS)]);
-            file.push(vec![Item(QUIT)]);
+            file.push(vec![Kernel(Settings)]);
+            file.push(vec![Kernel(Quit)]);
             vec![
                 ("File", file),
                 ("Edit", edit),
                 ("View", view),
                 ("Window", window),
-                ("Help", vec![help, vec![Item(ABOUT)]]),
+                ("Help", vec![help, vec![Kernel(About)]]),
             ]
         }
     };
-    let placed: Vec<&str> = layout
-        .iter()
-        .flat_map(|(_, sections)| sections.iter().flatten())
-        .filter_map(|slot| match slot {
-            Slot::Command(id) => Some(*id),
-            _ => None,
-        })
-        .collect();
-    let item = |command: &Command| MenuItem::Command {
-        id: command.id.clone(),
-        label: command.label.clone(),
-        shortcut: command.shortcuts.first().copied(),
+    let item = |listed: &Listed<'_>| MenuItem::Command {
+        id: listed.command.id.clone(),
+        label: listed.command.label.clone(),
+        shortcut: listed.command.shortcuts.first().copied(),
+        enabled: listed.enabled,
+    };
+    let of = |keep: &dyn Fn(&Listed<'_>) -> bool| -> Vec<MenuItem> {
+        commands
+            .iter()
+            .filter(|listed| keep(listed))
+            .map(item)
+            .collect()
     };
     layout
         .into_iter()
@@ -205,24 +237,11 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Command]) -> Vec<Menu> {
                 let filled: Vec<MenuItem> = section
                     .iter()
                     .flat_map(|slot| match slot {
-                        Slot::Command(id) => commands
-                            .iter()
-                            .filter(|command| command.id == *id)
-                            .map(item)
-                            .collect(),
-                        Slot::Pages => commands
-                            .iter()
-                            .filter(|command| command.id.starts_with(GO_TO_PAGE))
-                            .map(item)
-                            .collect(),
-                        Slot::Others(menu) => commands
-                            .iter()
-                            .filter(|command| {
-                                command.menu == Some(*menu)
-                                    && !placed.contains(&command.id.as_str())
-                            })
-                            .map(item)
-                            .collect(),
+                        Slot::Kernel(group) => of(&|listed| listed.group == Some(*group)),
+                        Slot::Pages => of(&|listed| listed.command.id.starts_with(GO_TO_PAGE)),
+                        Slot::Others(menu) => of(&|listed| {
+                            listed.command.menu == Some(*menu) && listed.group.is_none()
+                        }),
                         Slot::System(system) => vec![MenuItem::System(*system)],
                     })
                     .collect();

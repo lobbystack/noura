@@ -11,8 +11,8 @@ use std::{
 };
 
 use app_core::{
-    App, Area, Command, CommandSource, FILES_PAGE, INBOX_PAGE, Key, KeyPress, Platform, Shortcut,
-    command_id, default_shortcuts,
+    App, Area, Command, CommandSource, FILES_PAGE, INBOX_PAGE, Key, KeyPress, OpenAs, Platform,
+    Shortcut, command_id,
 };
 use support::{FakeSystem, Fixture};
 
@@ -195,8 +195,10 @@ fn with_mod(platform: Platform, key: Key) -> KeyPress {
 fn the_default_keymap_keeps_today_s_keys() {
     use command_id::*;
     for platform in [Platform::MacOs, Platform::Windows, Platform::Linux] {
-        let fixture = Fixture::new(&[]);
-        let app = fixture.app_with(FakeSystem::on(platform));
+        let fixture = Fixture::new(&[("Plan.md", b"plan")]);
+        let mut app = fixture.app_with(FakeSystem::on(platform));
+        // Rename File has a file to rename.
+        app.open_file("Plan.md", OpenAs::Kept);
         let shift = |press: KeyPress| press.with_shift();
         let cases = [
             (with_mod(platform, Key::N), NEW_NOTE),
@@ -222,8 +224,17 @@ fn the_default_keymap_keeps_today_s_keys() {
     }
 
     // The keymap names each kernel command's keys.
+    let fixture = Fixture::new(&[]);
+    let app = fixture.app_with(FakeSystem::on(Platform::MacOs));
+    let commands = app.commands();
+    let keys = |id: &str| {
+        commands
+            .iter()
+            .find(|command| command.id == id)
+            .map(|command| command.shortcuts.clone())
+            .unwrap_or_else(|| panic!("{id} is registered"))
+    };
     let shortcut = Shortcut::command;
-    let keys = |id| default_shortcuts(id, Platform::MacOs);
     assert_eq!(keys(QUICK_OPEN), [shortcut(Key::O)]);
     assert_eq!(keys(SEARCH), [shortcut(Key::F).with_shift()]);
     assert_eq!(keys(ZOOM_IN), [shortcut(Key::Plus), shortcut(Key::Equals)]);
@@ -231,8 +242,6 @@ fn the_default_keymap_keeps_today_s_keys() {
     assert_eq!(keys(ZOOM_RESET), [shortcut(Key::Num0)]);
     assert_eq!(keys(SETTINGS), [shortcut(Key::Comma)]);
     // Find belongs to the open note or PDF, not to the app.
-    let fixture = Fixture::new(&[]);
-    let app = fixture.app_with(FakeSystem::on(Platform::MacOs));
     assert_eq!(command_for(&app, KeyPress::new(Key::F).with_cmd()), None);
 }
 
@@ -485,8 +494,9 @@ fn a_command_for_one_area_runs_only_while_that_area_has_the_keyboard() {
 
 #[test]
 fn keys_an_area_handles_itself_stay_with_it_while_it_has_the_keyboard() {
-    let fixture = Fixture::new(&[]);
-    let app = fixture.app_with(FakeSystem::on(Platform::MacOs));
+    let fixture = Fixture::new(&[("Plan.md", b"plan")]);
+    let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));
+    app.open_file("Plan.md", OpenAs::Kept);
     let f2 = KeyPress::new(Key::F2);
     let rename_file = Some(command_id::RENAME_FILE.to_owned());
 
@@ -797,4 +807,204 @@ fn keys_the_tree_tabs_and_pages_open_things_with_stay_with_them() {
             Some("test.count")
         );
     }
+}
+
+/// The labels search lists with nothing typed: every command that can
+/// act now.
+fn searchable(app: &mut App) -> Vec<String> {
+    if app.palette().is_none() {
+        app.toggle_palette();
+    }
+    app.palette_matches()
+        .into_iter()
+        .map(|command| command.label)
+        .collect()
+}
+
+#[test]
+fn search_leaves_out_share_link_until_a_note_is_open() {
+    let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
+    let mut app = fixture.app();
+    let share = "Share Link…".to_owned();
+
+    assert!(!searchable(&mut app).contains(&share));
+    // Still registered: the shortcuts page and the menus know it.
+    assert!(
+        app.commands()
+            .iter()
+            .any(|command| command.id == command_id::SHARE_LINK)
+    );
+    assert!(!app.run_command(
+        command_id::SHARE_LINK,
+        CommandSource::Palette,
+        Instant::now()
+    ));
+    assert!(!app.share_screen().open);
+
+    app.close_palette();
+    support::open_from_tree(&mut app, "Plan.md");
+    assert!(searchable(&mut app).contains(&share));
+}
+
+#[test]
+fn a_key_whose_command_can_t_act_reaches_the_focused_area() {
+    for platform in [Platform::MacOs, Platform::Windows] {
+        let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
+        let mut app = fixture.app_with(FakeSystem::on(platform));
+        let at = Instant::now();
+        let mod_s = with_mod(platform, Key::S);
+        let back = with_mod(platform, Key::OpenBracket);
+
+        // No note to save, no file to rename, nowhere to go back to.
+        for press in [mod_s, KeyPress::new(Key::F2), back] {
+            assert_eq!(command_for(&app, press), None, "{press:?} on {platform:?}");
+            assert!(!app.press_key(&press, Some(Area::Tabs), at), "{press:?}");
+        }
+
+        support::open_from_tree(&mut app, "Plan.md");
+        assert_eq!(command_for(&app, mod_s).as_deref(), Some(command_id::SAVE));
+        assert_eq!(
+            command_for(&app, KeyPress::new(Key::F2)).as_deref(),
+            Some(command_id::RENAME_FILE)
+        );
+        assert_eq!(
+            command_for(&app, back).as_deref(),
+            Some(command_id::GO_BACK)
+        );
+        assert!(app.press_key(&mod_s, None, at));
+    }
+}
+
+#[test]
+fn the_shortcuts_list_shows_every_kernel_command_with_keys_in_declared_order() {
+    let fixture = Fixture::new(&[]);
+    let app = fixture.app_with(FakeSystem::on(Platform::MacOs));
+    let with_keys: Vec<String> = app
+        .commands()
+        .into_iter()
+        .filter(|command| {
+            !command.shortcuts.is_empty() && !command.id.starts_with(command_id::GO_TO_PAGE)
+        })
+        .map(|command| command.label)
+        .collect();
+    let anywhere: Vec<String> = app
+        .shortcut_groups()
+        .into_iter()
+        .find(|group| group.area == Area::Anywhere)
+        .unwrap()
+        .entries
+        .into_iter()
+        .map(|entry| entry.label)
+        .collect();
+
+    assert_eq!(
+        with_keys,
+        [
+            "New Note",
+            "New Folder",
+            "Search…",
+            "Search File Names…",
+            "Search File Contents…",
+            "Rename File",
+            "Save",
+            "New Tab",
+            "Close Tab",
+            "Close Window",
+            "Reopen Closed Tab",
+            "Next Tab",
+            "Previous Tab",
+            "Back",
+            "Forward",
+            "Toggle Sidebar",
+            "Toggle Side Panel",
+            "Zoom In",
+            "Zoom Out",
+            "Actual Size",
+            "Settings…",
+            "Quit Noura",
+        ]
+    );
+    // Unavailable or not, each shows on the list, in the same order.
+    let listed: Vec<&String> = anywhere
+        .iter()
+        .filter(|label| with_keys.contains(label))
+        .collect();
+    assert_eq!(listed, with_keys.iter().collect::<Vec<_>>());
+}
+
+/// The enabled state of the menu item for the command `id`.
+fn menu_item_enabled(app: &App, id: &str) -> Option<bool> {
+    app.menu_bar()
+        .into_iter()
+        .flat_map(|menu| menu.items)
+        .find_map(|item| match item {
+            app_core::MenuItem::Command {
+                id: item_id,
+                enabled,
+                ..
+            } if item_id == id => Some(enabled),
+            _ => None,
+        })
+}
+
+#[test]
+fn a_menu_item_shows_disabled_while_its_command_can_t_act() {
+    let fixture = Fixture::new(&[("A.md", b"a"), ("B.md", b"b")]);
+    let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));
+    app.open_file("A.md", OpenAs::Kept);
+    app.open_file("B.md", OpenAs::Kept);
+
+    assert_eq!(
+        menu_item_enabled(&app, command_id::REOPEN_CLOSED_TAB),
+        Some(false)
+    );
+    assert_eq!(menu_item_enabled(&app, command_id::CLOSE_TAB), Some(true));
+    let reopen = KeyPress::new(Key::T).with_cmd().with_shift();
+    assert!(!app.press_key(&reopen, None, Instant::now()));
+
+    let titles = |app: &App| -> Vec<String> {
+        app.tabs()
+            .iter()
+            .map(|tab| tab.title().to_owned())
+            .collect()
+    };
+    let before = titles(&app);
+    let tab = app.active_tab().unwrap().id();
+    app.close_tab(tab);
+    assert_eq!(
+        menu_item_enabled(&app, command_id::REOPEN_CLOSED_TAB),
+        Some(true)
+    );
+    assert!(app.press_key(&reopen, None, Instant::now()));
+    assert_eq!(titles(&app), before);
+
+    // Without a workspace, the commands that need one show disabled.
+    let app_data = tempfile::tempdir().unwrap();
+    let chooser = App::launch_with(app_data.path(), FakeSystem::on(Platform::MacOs));
+    for id in [
+        command_id::NEW_NOTE,
+        command_id::NEW_FOLDER,
+        command_id::NEW_WINDOW,
+        command_id::COMMAND_PALETTE,
+        command_id::QUICK_OPEN,
+    ] {
+        assert_eq!(menu_item_enabled(&chooser, id), Some(false), "{id}");
+    }
+    for id in [command_id::SETTINGS, command_id::QUIT, command_id::ZOOM_IN] {
+        assert_eq!(menu_item_enabled(&chooser, id), Some(true), "{id}");
+    }
+}
+
+#[test]
+fn commands_plugins_add_stay_available() {
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));
+    let (command, runs) = counting("test.count", "Count");
+    let command = command
+        .with_shortcuts([Shortcut::command(Key::J)])
+        .in_menu(app_core::MenuName::File);
+    register_counting(&mut app, command, &runs).unwrap();
+
+    assert!(searchable(&mut app).contains(&"Count".to_owned()));
+    assert_eq!(menu_item_enabled(&app, "test.count"), Some(true));
 }

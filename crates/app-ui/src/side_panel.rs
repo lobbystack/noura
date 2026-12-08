@@ -17,7 +17,7 @@ use egui::{
 
 use crate::{
     NouraUi,
-    common::{self, Btn, Size, Variant, muted},
+    common::{self, Btn, NodeBounds, Size, Variant, muted},
     icons,
     tab_bar::BAR_HEIGHT,
     theme::{Palette, SIDEBAR_SIZE, Weight, font, radius},
@@ -186,10 +186,11 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
         .size_range(SIDE_PANEL_MIN_WIDTH..=max_width)
         .frame(Frame::new().fill(palette.background))
         .show(ui, |ui| {
+            ui.set_panel_bounds();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Complementary)
                 .accessibility_label("Side panel");
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 header_bar(state, ui, end_reach);
                 body(state, ui);
@@ -573,20 +574,25 @@ fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
         .accessibility_label("Side panel menu");
-    ui.scope_builder(builder, |ui| {
+    let frame = state.plugin_frame.clone();
+    let pass = crate::plugin_view::Pass {
+        window: state.window,
+        frame: &frame,
+    };
+    ui.bounded_scope(builder, |ui| {
         if let Some(TabContent::Page { page_id, .. }) = active
             && state.app.is_plugin_page(page_id)
-            && state
-                .app
-                .plugin_sidebar(page_id)
-                .is_some_and(|view| view.is_ok_and(|view| !view.root().children.is_empty()))
+            && frame.sidebar(page_id).is_some_and(|view| {
+                view.as_ref()
+                    .is_ok_and(|view| !view.root().children.is_empty())
+            })
         {
             ScrollArea::vertical()
                 .id_salt(("side-panel-plugin-menu", page_id))
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
-                        crate::plugin_view::show_sidebar(ui, &mut state.app, state.window, page_id);
+                        crate::plugin_view::show_sidebar(ui, &mut state.app, pass, page_id);
                     });
                 });
             return;

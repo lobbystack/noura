@@ -253,8 +253,9 @@ impl App {
 
     /// The commands whose label holds the typed words' letters in order,
     /// ignoring case and accents, best match first. With nothing typed,
-    /// every command in registry order. Empty unless search is open
-    /// unfiltered.
+    /// every command in registry order. Commands that can't act now, such
+    /// as Share Link with no note open, stay out. Empty unless search is
+    /// open unfiltered.
     pub fn palette_matches(&self) -> Vec<Command> {
         let Some(palette) = &self.palette else {
             return Vec::new();
@@ -273,6 +274,7 @@ impl App {
         let mut buffer = Vec::new();
         let mut scored: Vec<(u32, Command)> = commands
             .into_iter()
+            .filter(|command| self.is_command_available(&command.id))
             .filter_map(|command| {
                 let label = Utf32Str::new(&command.label, &mut buffer);
                 let score = pattern.score(label, &mut matcher)?;

@@ -20,6 +20,7 @@ use support::{
     plugins::PluginFolder,
     projects::{self, board, project_file, send, with_projects},
     tasks::{A, B, C, H, task_file, with_tasks},
+    wait_until,
 };
 use sync_support::{Server, approve, first_desktop};
 
@@ -50,18 +51,6 @@ struct Window {
     root: PathBuf,
     _plugins: Vec<PluginFolder>,
     _folders: (tempfile::TempDir, tempfile::TempDir),
-}
-
-fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        app.poll();
-        if done(app) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "timed out waiting until {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 /// A window on a folder holding `files`, with Tasks and Projects on, or
@@ -109,7 +98,9 @@ fn wait_for_board(app: &mut App, expected: &[&str]) {
     loop {
         app.poll();
         let drawn = app
-            .plugin_view(projects::PAGE)
+            .plugin_frame()
+            .page(projects::PAGE)
+            .cloned()
             .and_then(Result::ok)
             .is_some();
         if drawn && to_do(app) == expected {

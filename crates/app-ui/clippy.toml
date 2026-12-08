@@ -1,0 +1,5 @@
+disallowed-methods = [
+    { path = "egui::Ui::scope_builder", reason = "use common::NodeBounds::bounded_scope, which gives the scope's AccessKit node its bounds" },
+    { path = "egui::Ui::scope_dyn", reason = "use common::NodeBounds::bounded_scope, which gives the scope's AccessKit node its bounds" },
+    { path = "egui::Modal::show", reason = "use common::BoundedModal or common::dialog, which give the modal's AccessKit node its bounds" },
+]

@@ -107,7 +107,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
             actions.push(ShareAction::Close);
         }
     });
-    if modal.should_close() && !actions.contains(&ShareAction::Close) {
+    if crate::common::clicked_outside(&modal) && !actions.contains(&ShareAction::Close) {
         actions.push(ShareAction::Close);
     }
     for action in actions {

@@ -81,7 +81,7 @@ fn continue_with_chatgpt_signs_in_and_a_message_uses_your_plan() {
     };
     plugins::install_and_enable(&mut app, folder.path(), "ai");
     plugins::wait_until(&mut app, "the AI page shows", |app| {
-        app.plugin_view(ai::PAGE).is_some()
+        app.plugin_frame().page(ai::PAGE).cloned().is_some()
     });
     ai::open_panel(&mut app);
     ai::send(&mut app, "Hello", "chatgpt");

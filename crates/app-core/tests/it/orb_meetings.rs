@@ -10,7 +10,7 @@
 use crate::support;
 use std::{path::Path, sync::Arc, time::Instant};
 
-use app_core::{AiOrbRunStatus, AiOrbStart, App, Field, InputValue, PluginEvent};
+use app_core::{AiOrbRunStatus, AiOrbStart, App, Field, InputValue, PluginEvent, PluginPlace};
 use speech::audio::{FakeAudio, Source};
 use speech::engine::SAMPLE_RATE;
 use support::{
@@ -154,8 +154,8 @@ fn a_finished_transcription_starts_the_meetings_orb_which_creates_tasks_without_
             .iter()
             .any(|items| items.plugin == "transcription")
     });
-    app.send_plugin_settings_event(
-        "plugin-settings:transcription",
+    app.send_plugin_event(
+        &PluginPlace::Settings("plugin-settings:transcription".to_owned()),
         &PluginEvent::Changed(Field {
             node: "system-audio".to_owned(),
             value: InputValue::Checkbox(true),

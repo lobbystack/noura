@@ -20,7 +20,7 @@ use egui::{
 
 use super::{Kit, form};
 use crate::{
-    common::{Btn, Size, Variant},
+    common::{Btn, NodeBounds, Size, Variant},
     icons, markdown,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
@@ -99,6 +99,7 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
         .accessibility_role(Role::Log)
         .accessibility_label(label);
     let mut log = ui.new_child(builder);
+    log.set_node_bounds(rect);
     let empty = body
         .iter()
         .all(|child| matches!(child.kind, ViewKind::Empty { .. }));
@@ -194,7 +195,7 @@ fn messages_area(
         let top = ui.cursor().top();
         // The column has no end of its own: it grows with what it holds.
         let rect = Rect::from_min_size(pos2(left, top), vec2(column, UNBOUNDED));
-        ui.scope_builder(
+        ui.bounded_scope(
             UiBuilder::new()
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min)),
@@ -285,7 +286,7 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Article)
         .accessibility_label(label.as_str());
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.set_width(ui.available_width());
         let align = match author {
             MessageAuthor::You => Align::Max,
@@ -346,7 +347,7 @@ fn bubble(ui: &mut Ui, text: &str, palette: &Palette) {
     // A one-line message is a pill; a longer one keeps the same corners.
     ui.painter().rect_filled(rect, pill(), palette.secondary);
     let inner = Rect::from_min_size(rect.min + padding, text_size);
-    ui.scope_builder(
+    ui.bounded_scope(
         UiBuilder::new()
             .max_rect(inner)
             .layout(Layout::top_down(Align::Min)),
@@ -532,7 +533,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
     let builder = UiBuilder::new()
         .accessibility_role(Role::Form)
         .accessibility_label(parts.label);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .fill(fill)
             .stroke(Stroke::new(1.0, stroke))

@@ -2,10 +2,7 @@
 //! density, SVGs of a declared size, a window at a screen's density, and
 //! where an image draws and the textures egui holds for it.
 
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::path::Path;
 
 use app_core::{App, Platform};
 use app_ui::NouraUi;
@@ -90,16 +87,6 @@ pub fn window(
         .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
     settle(&mut harness);
     harness
-}
-
-/// Run frames, waiting in real time, until `done` holds.
-pub fn wait_until(harness: &mut Ui, what: &str, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !done(harness) {
-        assert!(Instant::now() < deadline, "{what} never happened");
-        std::thread::sleep(Duration::from_millis(10));
-        harness.step();
-    }
 }
 
 /// Where the image labelled `name` draws, once it does.

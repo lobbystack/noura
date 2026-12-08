@@ -10,7 +10,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, FakeSystem, create_workspace, harness_with, settle};
+use support::{FakePicker, FakeSystem, create_workspace, harness_with, press, settle};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -53,11 +53,6 @@ fn row<'a>(harness: &'a Ui, name: &'a str) -> egui_kittest::Node<'a> {
 
 fn focus_row(harness: &mut Ui, name: &str) {
     row(harness, name).focus();
-    harness.run();
-}
-
-fn press(harness: &mut Ui, key: Key) {
-    harness.key_press(key);
     harness.run();
 }
 

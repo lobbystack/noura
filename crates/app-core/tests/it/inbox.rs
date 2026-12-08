@@ -34,7 +34,7 @@ fn the_greeting_follows_the_time_of_day() {
         .into_iter()
         .map(|hour| {
             system.set_hour(hour);
-            (hour, app.inbox().greeting)
+            (hour, app.inbox(&app.plugin_frame()).greeting)
         })
         .collect();
 
@@ -55,7 +55,7 @@ fn the_greeting_follows_the_time_of_day() {
 
 /// The Recent list's titles, top to bottom.
 fn recent(app: &App) -> Vec<String> {
-    app.inbox()
+    app.inbox(&app.plugin_frame())
         .recent
         .iter()
         .map(|note| note.title.clone())
@@ -100,7 +100,7 @@ fn recent_lists_the_five_notes_changed_last_newest_first() {
         ["Saturday", "Friday", "Thursday", "Wednesday", "Tuesday"]
     );
     let paths: Vec<String> = app
-        .inbox()
+        .inbox(&app.plugin_frame())
         .recent
         .iter()
         .map(|note| note.relative_path.clone())
@@ -125,7 +125,7 @@ fn notes_that_share_a_title_in_recent_are_marked_to_show_their_paths() {
     let app = fixture.app();
 
     let marked: Vec<(String, String, bool)> = app
-        .inbox()
+        .inbox(&app.plugin_frame())
         .recent
         .into_iter()
         .map(|note| (note.title, note.relative_path, note.shares_title))
@@ -179,7 +179,7 @@ fn a_file_noura_cannot_read_links_to_the_file_manager() {
             vec![reveal],
         )]
     );
-    let link = app.inbox().needs_attention[0].links[0].clone();
+    let link = app.inbox(&app.plugin_frame()).needs_attention[0].links[0].clone();
     app.follow_link(&link, app_core::OpenAs::Preview);
     assert_eq!(system.calls(), [support::Call::Reveal(locked.clone())]);
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -207,7 +207,7 @@ fn a_folder_noura_cannot_open_links_to_the_file_manager() {
     let shown = attention(&app);
     let tabs_before = app.tabs().len();
     let link = app
-        .inbox()
+        .inbox(&app.plugin_frame())
         .needs_attention
         .first()
         .map(|item| item.links[0].clone());
@@ -308,7 +308,7 @@ fn wait_until(app: &mut App, changes: &Receiver<Change>, what: &str, done: impl 
 
 /// The paths Needs attention links to.
 fn attention_paths(app: &App) -> Vec<String> {
-    app.inbox()
+    app.inbox(&app.plugin_frame())
         .needs_attention
         .into_iter()
         .flat_map(|item| item.links)
@@ -336,7 +336,7 @@ fn the_inbox_follows_changes_other_apps_make_with_no_refresh() {
         attention_paths(app) == ["Plan.md"]
     });
     assert_eq!(
-        app.inbox().needs_attention[0].message,
+        app.inbox(&app.plugin_frame()).needs_attention[0].message,
         "Noura can't read the properties at the top of Plan.md."
     );
 
@@ -360,11 +360,11 @@ fn showing(lines: &[&str]) -> Arc<dyn InboxSectionProvider> {
 
 /// The plugin sections as (title, the lines of text they show).
 fn sections(app: &App) -> Vec<(String, Result<Vec<String>, String>)> {
-    app.inbox()
+    app.inbox(&app.plugin_frame())
         .sections
         .into_iter()
         .map(|section| {
-            let lines = section.content.map(|view| {
+            let lines = std::sync::Arc::unwrap_or_clone(section.content).map(|view| {
                 view.root()
                     .children
                     .iter()
@@ -528,7 +528,7 @@ type Link = (String, String, LinkAction);
 
 /// Needs attention as (message, links).
 fn attention(app: &App) -> Vec<(String, Vec<Link>)> {
-    app.inbox()
+    app.inbox(&app.plugin_frame())
         .needs_attention
         .into_iter()
         .map(|item| {

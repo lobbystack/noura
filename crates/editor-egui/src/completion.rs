@@ -192,7 +192,7 @@ impl Editor {
                     let builder = UiBuilder::new()
                         .accessibility_role(Role::ListBox)
                         .accessibility_label("Link suggestions");
-                    ui.scope_builder(builder, |ui| {
+                    crate::node_bounds::bounded_scope(ui, builder, |ui| {
                         ui.set_min_width(240.0);
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for (index, suggestion) in found.iter().enumerate() {

@@ -9,7 +9,7 @@ use egui::{
 use app_core::{App, UpdateStatus};
 
 use crate::{
-    common::{Btn, Variant, description, primary_button},
+    common::{Btn, NodeBounds, Variant, description, primary_button},
     theme::{Palette, radius},
 };
 
@@ -89,7 +89,7 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
             _ => None,
         };
         let builder = UiBuilder::new().accessibility_role(Role::Status);
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             if let Some(text) = text {
                 description(ui, &text);
             }
@@ -119,7 +119,7 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App) {
         .anchor(Align2::RIGHT_BOTTOM, [-16.0, -16.0])
         .show(ui.ctx(), |ui| {
             let builder = UiBuilder::new().accessibility_role(Role::Status);
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 Frame::popup(ui.style())
                     .fill(palette.popover)
                     .inner_margin(Margin::same(12))
@@ -144,7 +144,7 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App) {
 
 fn alert(ui: &mut Ui, text: &str, palette: &Palette) {
     let builder = UiBuilder::new().accessibility_role(Role::Alert);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.label(RichText::new(text).color(palette.destructive));
     });
 }

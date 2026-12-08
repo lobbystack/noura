@@ -1,0 +1,341 @@
+//! The plugins service's interface: the one lock around [`Plugins`], and
+//! the frame windows draw from.
+//!
+//! Each method takes the lock for one operation and lets it go before it
+//! returns, so no caller holds the lock across another call, and none
+//! can call into the service while it holds it. A method that changed
+//! what the plugins show makes a new [`PluginFrame`] before it lets the
+//! lock go, so a frame is never older than the last change. Reading the
+//! frame takes only the frame's own lock, but [`PluginService::poll`],
+//! which each window calls before it draws, takes the service's lock, so
+//! it waits for an install or a review that compiles a plugin.
+//!
+//! The lock comes before the frame's own lock, and nothing that holds the
+//! frame's lock takes another.
+
+use std::{
+    collections::BTreeMap,
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::Receiver},
+};
+
+use plugin_host::{Event, Grant, KernelEvent, ObjectTypes, VirtualRow};
+
+use super::{Opening, PluginFrame, PluginInstall, PluginRow, PluginView, Plugins};
+use crate::{AppError, GlobalShortcut, Workspace, session::WindowKey};
+
+/// Something you ask of an installed plugin from Settings > Plugins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginAction {
+    /// Turn it on or off in the open workspace: its manifest's enabled
+    /// plugins list changes, then a plugin installed and approved here
+    /// runs or stops.
+    SetEnabled(bool),
+    /// Remove it from this device: its code, its compiled code and your
+    /// approvals. Workspace files stay as they are, the manifest's enabled
+    /// plugins list included, for your other devices.
+    Uninstall,
+    /// Approve what a new build adds, and run that build.
+    ApproveUpdate,
+    /// Keep running the installed build and drop the new build that waits
+    /// for approval.
+    DeclineUpdate,
+    /// Check GitHub for a release newer than the one installed. Its row
+    /// says how the check went; a newer release waits there until you
+    /// install or decline it.
+    CheckForUpdate,
+    /// Take this away from it: a capability, a network host or a command
+    /// target. Its next call that needs it fails, and what it registered
+    /// under a revoked capability goes.
+    Revoke(Grant),
+    /// Give it back something it declares that you revoked.
+    Allow(Grant),
+    /// Start it again after it failed too often. The workspace's enabled
+    /// plugins list stays as it is.
+    Restart,
+}
+
+/// Where a plugin to install comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginSource {
+    /// A plugin folder, which Noura watches for new builds.
+    Folder(PathBuf),
+    /// A release archive file, as `noura-plugin package` writes it. Noura
+    /// compiles the component itself and never reads the archive again.
+    Archive(PathBuf),
+    /// The address of a release on GitHub.
+    Release(String),
+}
+
+/// A place a running plugin drew a view in, by the IDs the kernel gives it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ViewAt<'a> {
+    /// The rail page with this ID.
+    Page(&'a str),
+    /// The sidebar section of the rail page with this ID.
+    Sidebar(&'a str),
+    /// A plugin's page in Settings, by its section ID.
+    Settings(&'a str),
+    /// A plugin's Inbox section.
+    Inbox { plugin: &'a str, section: &'a str },
+    /// The properties panel of an object of a plugin's type.
+    Panel {
+        object_type: &'a str,
+        object_id: &'a str,
+    },
+}
+
+/// Something you did that a running plugin hears of on its own thread.
+pub(crate) enum PluginInput<'a> {
+    /// `event` in the view at `at`, in the window `window`. An input value
+    /// of the wrong form, such as a date that isn't `YYYY-MM-DD`, never
+    /// reaches the plugin.
+    Event {
+        at: ViewAt<'a>,
+        event: &'a Event,
+        window: WindowKey,
+    },
+    /// The palette command `id`, run in the window `window`.
+    Command { id: &'a str, window: WindowKey },
+    /// A kernel event for the plugin `plugin`, or for every running plugin
+    /// that holds its capability when `plugin` is empty.
+    Kernel { plugin: &'a str, event: KernelEvent },
+}
+
+/// The shortcuts of the plugins installed here.
+pub(crate) struct Shortcuts {
+    /// The ones the running plugins declare and you approved, with the
+    /// keys they answer to now.
+    pub(crate) running: Vec<GlobalShortcut>,
+    /// The ones of the plugins installed here that are off in the open
+    /// workspace, with the keys you gave each: what turning the plugin on
+    /// would register.
+    pub(crate) idle: Vec<GlobalShortcut>,
+    /// The name people see of each plugin above, by ID.
+    pub(crate) names: BTreeMap<String, String>,
+}
+
+impl Shortcuts {
+    /// The name people see of the plugin `id`.
+    pub(crate) fn name(&self, id: &str) -> String {
+        self.names.get(id).cloned().unwrap_or_else(|| id.to_owned())
+    }
+}
+
+/// The plugins service every window shares, or the one an AI tool outside
+/// Noura runs.
+pub(crate) struct PluginService {
+    plugins: Mutex<Plugins>,
+    frame: Mutex<Arc<PluginFrame>>,
+}
+
+impl PluginService {
+    pub(crate) fn new(plugins: Plugins) -> Self {
+        let frame = Arc::new(plugins.frame());
+        Self {
+            plugins: Mutex::new(plugins),
+            frame: Mutex::new(frame),
+        }
+    }
+
+    /// Run `operation` under the lock, and make a new frame when it
+    /// changed what the plugins show.
+    fn with<R>(&self, operation: impl FnOnce(&mut Plugins) -> R) -> R {
+        let mut plugins = lock(&self.plugins);
+        let result = operation(&mut plugins);
+        let stamp = plugins.stamp();
+        let mut frame = lock(&self.frame);
+        if frame.stamp() != stamp {
+            *frame = Arc::new(plugins.frame());
+        }
+        result
+    }
+
+    /// What the running plugins show, as of the last change.
+    pub(crate) fn frame(&self) -> Arc<PluginFrame> {
+        lock(&self.frame).clone()
+    }
+
+    /// The rows of the Plugins page: every plugin installed here or
+    /// enabled in the open workspace, by ID. They read the workspace's
+    /// manifest now, so they show an outside edit of its enabled list.
+    pub(crate) fn rows(&self) -> Vec<PluginRow> {
+        self.with(Plugins::rows)
+    }
+
+    /// The shortcuts of the plugins installed here. They read the
+    /// workspace's manifest and the keys you gave each now.
+    pub(crate) fn shortcuts(&self) -> Shortcuts {
+        self.with(|plugins| plugins.shortcuts())
+    }
+
+    /// The object types running plugins hold, with their schemas, and the
+    /// name people see of each plugin that holds one, by plugin ID.
+    pub(crate) fn type_owners(&self) -> (ObjectTypes, BTreeMap<String, String>) {
+        self.with(|plugins| plugins.type_owners())
+    }
+
+    /// The rows in `range` of the virtual list `node` in the plugin page
+    /// `page_id`, each `None` until the plugin returns it. The plugin
+    /// fetches the rows it hasn't returned yet on its own thread.
+    pub(crate) fn virtual_rows(
+        &self,
+        page_id: &str,
+        node: &str,
+        range: Range<u32>,
+    ) -> Result<Vec<Option<VirtualRow>>, String> {
+        self.with(|plugins| plugins.virtual_rows(page_id, node, range))
+    }
+
+    /// The properties panel of the object `object_id` of type
+    /// `object_type`, whose file has the revision `revision`, as the
+    /// running plugin that holds the type draws it. `None` when no running
+    /// plugin holds the type. Until the plugin answers, the panel it drew
+    /// last shows, or an empty one.
+    pub(crate) fn panel(
+        &self,
+        object_type: &str,
+        object_id: &str,
+        revision: &str,
+    ) -> Option<PluginView> {
+        self.with(|plugins| plugins.panel(object_type, object_id, revision))
+    }
+
+    /// Do `action` to the plugin `id`.
+    pub(crate) fn act(&self, id: &str, action: &PluginAction) -> Result<(), AppError> {
+        self.with(|plugins| match action {
+            PluginAction::SetEnabled(enabled) => plugins.set_enabled(id, *enabled),
+            PluginAction::Uninstall => plugins.uninstall(id),
+            PluginAction::ApproveUpdate => plugins.approve_update(id),
+            PluginAction::DeclineUpdate => plugins.decline_update(id),
+            PluginAction::CheckForUpdate => plugins.check_update(id),
+            PluginAction::Revoke(grant) => plugins.revoke(id, grant),
+            PluginAction::Allow(grant) => plugins.allow(id, grant),
+            PluginAction::Restart => plugins.restart(id),
+        })
+    }
+
+    /// Read the plugin at `source` for the install dialog, without running
+    /// any of its code. A release on GitHub downloads on a thread of its
+    /// own: the dialog says it is downloading, and the receiver gets the
+    /// dialog to show once the download is read and compiled.
+    pub(crate) fn review(
+        &self,
+        source: &PluginSource,
+    ) -> (PluginInstall, Option<Receiver<PluginInstall>>) {
+        self.with(|plugins| match source {
+            PluginSource::Folder(folder) => (plugins.review(folder), None),
+            PluginSource::Archive(archive) => (plugins.review_archive(archive), None),
+            PluginSource::Release(address) => plugins.review_release(address),
+        })
+    }
+
+    /// Install the plugin the dialog shows, approving every capability it
+    /// lists. A plugin the open workspace enables starts at once.
+    pub(crate) fn install(&self, install: &PluginInstall) -> Result<(), AppError> {
+        self.with(|plugins| plugins.install(install))
+    }
+
+    /// Install and keep current the plugins in `folder`, the ones that
+    /// ship with Noura.
+    pub(crate) fn install_shipped(&self, folder: &Path) {
+        self.with(|plugins| plugins.set_shipped(folder));
+    }
+
+    /// Run the plugins `workspace` enables that this device installed and
+    /// approved, after stopping the ones another workspace ran.
+    pub(crate) fn open_workspace(&self, workspace: Option<Arc<Workspace>>) {
+        self.with(|plugins| plugins.open_workspace(workspace));
+    }
+
+    /// The files changed, as the listing `listing` shows: each running
+    /// plugin draws again, once per listing.
+    pub(crate) fn files_changed(&self, listing: u64) {
+        self.with(|plugins| plugins.files_changed(listing));
+    }
+
+    /// Hand a running plugin `input`. Returns whether a running plugin
+    /// took it: for a command, whether one offers it.
+    pub(crate) fn send(&self, input: PluginInput<'_>) -> bool {
+        self.with(|plugins| match input {
+            PluginInput::Event { at, event, window } => plugins.event(at, event, window),
+            PluginInput::Command { id, window } => plugins.run_command(id, window),
+            PluginInput::Kernel { plugin, event } => plugins.kernel_event(plugin, event),
+        })
+    }
+
+    /// Take new builds, finished checks and the running plugins' answers,
+    /// and hand them the kernel's queued events. Returns the frame that
+    /// shows it, and what running plugins asked the window `window` to
+    /// show, oldest first.
+    pub(crate) fn poll(&self, window: Option<WindowKey>) -> (Arc<PluginFrame>, Vec<Opening>) {
+        let openings = self.with(|plugins| {
+            plugins.poll();
+            window
+                .map(|window| plugins.take_openings(window))
+                .unwrap_or_default()
+        });
+        (self.frame(), openings)
+    }
+
+    /// Note `window` as the one you used last, which takes what kernel
+    /// events open.
+    pub(crate) fn window_used(&self, window: WindowKey) {
+        self.with(|plugins| plugins.window_used(window));
+    }
+
+    /// Forget what running plugins asked the window `window` to show, as
+    /// when it closes.
+    pub(crate) fn window_closed(&self, window: WindowKey) {
+        self.with(|plugins| plugins.forget_openings(window));
+    }
+
+    /// Call the tool `name` of the running plugin `plugin` with JSON
+    /// `arguments`, and wait for its answer. Arguments that don't match
+    /// the tool's schema never reach the plugin. The tool runs without the
+    /// lock, and the plugin draws again after, which wakes every window.
+    pub(crate) fn call_tool(
+        &self,
+        plugin: &str,
+        name: &str,
+        arguments: &str,
+    ) -> Result<String, AppError> {
+        let call = self.with(|plugins| plugins.tool_call(plugin, name, arguments))?;
+        let answer = call.run();
+        let wake = self.with(|plugins| {
+            plugins.redraw(call.plugin_id());
+            plugins.wake.clone()
+        });
+        // Woken windows call back into the service, so they wake once its
+        // lock is free.
+        if let Some(wake) = wake {
+            wake();
+        }
+        answer
+    }
+
+    /// Call a tool for an AI tool outside Noura, once the plugin is still
+    /// on in the workspace's manifest and still holds the `tools`
+    /// capability on this device. The tool runs without the lock.
+    pub(crate) fn agent_call_tool(
+        &self,
+        plugin: &str,
+        name: &str,
+        arguments: &str,
+    ) -> Result<String, AppError> {
+        let call = self.with(|plugins| plugins.agent_tool_call(plugin, name, arguments))?;
+        call.run()
+    }
+
+    /// Send release downloads through `transport` in place of the
+    /// network, as tests do with a stand-in for GitHub.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_release_transport(&self, transport: Arc<dyn local_core::WebTransport>) {
+        self.with(|plugins| plugins.set_release_transport(transport));
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
