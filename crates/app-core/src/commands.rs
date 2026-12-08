@@ -1,7 +1,9 @@
-//! The command registry and the default keymap. The palette, the key
+//! The command registry, and the shape of the kernel's command
+//! declarations, which carry the default keymap. The palette, the key
 //! handling, the native menus and the shortcuts page all read the
 //! registry, so a command registered here shows up in each of them with
-//! the same label and keys.
+//! the same label and keys, and is left out or disabled in each while it
+//! can't act.
 
 use std::{
     collections::HashMap,
@@ -11,6 +13,7 @@ use std::{
 
 use crate::{
     App, AppError, FILES_PAGE, Key, KeyPress, MenuName, Page, Platform, Shortcut, SystemItem,
+    menus::MenuGroup,
 };
 
 /// The IDs of the kernel's commands.
@@ -198,100 +201,93 @@ impl Command {
     }
 }
 
-/// The default keymap on `platform`: the keys of each kernel command, the
-/// first one first.
-pub fn default_shortcuts(id: &str, platform: Platform) -> Vec<Shortcut> {
-    use command_id::*;
-    let command = Shortcut::command;
-    let mac = platform == Platform::MacOs;
-    match id {
-        NEW_NOTE => vec![command(Key::N)],
-        NEW_FOLDER => vec![command(Key::N).with_shift()],
-        QUICK_OPEN => vec![command(Key::O)],
-        SEARCH => vec![command(Key::F).with_shift()],
-        COMMAND_PALETTE => vec![command(Key::K)],
-        RENAME_FILE => vec![Shortcut::new(Key::F2)],
-        SAVE => vec![command(Key::S)],
-        NEW_TAB => vec![command(Key::T)],
-        CLOSE_TAB => vec![command(Key::W)],
-        REOPEN_CLOSED_TAB => vec![command(Key::T).with_shift()],
-        CLOSE_WINDOW => vec![command(Key::W).with_shift()],
-        // Chrome's keys: ⌥⌘→ on macOS, Ctrl+Page Down elsewhere.
-        NEXT_TAB => vec![
-            command(Key::CloseBracket).with_shift(),
-            Shortcut::ctrl(Key::Tab),
-            if mac {
-                command(Key::ArrowRight).with_alt()
-            } else {
-                Shortcut::ctrl(Key::PageDown)
-            },
-        ],
-        PREVIOUS_TAB => vec![
-            command(Key::OpenBracket).with_shift(),
-            Shortcut::ctrl(Key::Tab).with_shift(),
-            if mac {
-                command(Key::ArrowLeft).with_alt()
-            } else {
-                Shortcut::ctrl(Key::PageUp)
-            },
-        ],
-        GO_BACK => {
-            if mac {
-                vec![command(Key::OpenBracket)]
-            } else {
-                vec![
-                    command(Key::OpenBracket),
-                    Shortcut::new(Key::ArrowLeft).with_alt(),
-                ]
-            }
+/// Whether a command can act now. One that can't stays out of search,
+/// shows disabled in the menus, and leaves its keys to the focused area.
+pub(crate) type When = fn(&App) -> bool;
+
+/// One kernel command, declared once with every fact about it: its ID,
+/// label, what it runs, its default keys on each platform, its group in
+/// the menu bar and when it can act. The registry derives the keymap, the
+/// shortcuts list, search's commands and the kernel's menu items from
+/// these declarations, in the order they're declared.
+#[derive(Clone, Copy)]
+pub(crate) struct KernelCommand {
+    pub(crate) id: &'static str,
+    label: &'static str,
+    label_on: Option<fn(Platform) -> &'static str>,
+    pub(crate) run: fn(&mut App),
+    keys: fn(Platform) -> Vec<Shortcut>,
+    pub(crate) menu: Option<MenuGroup>,
+    pub(crate) when: When,
+    pub(crate) keys_without_workspace: bool,
+}
+
+impl KernelCommand {
+    /// A command that is always available, with no keys and no menu item.
+    pub(crate) const fn new(id: &'static str, label: &'static str, run: fn(&mut App)) -> Self {
+        Self {
+            id,
+            label,
+            label_on: None,
+            run,
+            keys: no_keys,
+            menu: None,
+            when: always,
+            keys_without_workspace: false,
         }
-        GO_FORWARD => {
-            if mac {
-                vec![command(Key::CloseBracket)]
-            } else {
-                vec![
-                    command(Key::CloseBracket),
-                    Shortcut::new(Key::ArrowRight).with_alt(),
-                ]
-            }
+    }
+
+    /// The same command with a label that depends on the platform.
+    pub(crate) const fn label_on(self, label: fn(Platform) -> &'static str) -> Self {
+        Self {
+            label_on: Some(label),
+            ..self
         }
-        TOGGLE_SIDEBAR => vec![command(Key::Backslash)],
-        TOGGLE_SIDE_PANEL => vec![command(Key::Backslash).with_alt()],
-        ZOOM_IN => vec![command(Key::Plus), command(Key::Equals)],
-        ZOOM_OUT => vec![command(Key::Minus)],
-        ZOOM_RESET => vec![command(Key::Num0)],
-        SETTINGS => vec![command(Key::Comma)],
-        QUIT => vec![command(Key::Q)],
-        _ => Vec::new(),
+    }
+
+    /// The same command with these default keys on each platform, the
+    /// one menus show first.
+    pub(crate) const fn keys(self, keys: fn(Platform) -> Vec<Shortcut>) -> Self {
+        Self { keys, ..self }
+    }
+
+    /// The same command, listed in the menu bar in `group`, after the
+    /// commands declared before it in that group.
+    pub(crate) const fn menu(self, group: MenuGroup) -> Self {
+        Self {
+            menu: Some(group),
+            ..self
+        }
+    }
+
+    /// The same command, available only while `when` holds.
+    pub(crate) const fn when(self, when: When) -> Self {
+        Self { when, ..self }
+    }
+
+    /// The same command, whose keys work while no workspace is open, as
+    /// on the chooser.
+    pub(crate) const fn keys_without_workspace(self) -> Self {
+        Self {
+            keys_without_workspace: true,
+            ..self
+        }
+    }
+
+    /// The command as lists show it on `platform`.
+    pub(crate) fn command(&self, platform: Platform) -> Command {
+        let label = self.label_on.map_or(self.label, |label| label(platform));
+        Command::new(self.id, label, Area::Anywhere).with_shortcuts((self.keys)(platform))
     }
 }
 
-/// The kernel commands the default keymap names, in the order lists show
-/// them.
-const KEYMAP_ORDER: [&str; 22] = [
-    command_id::NEW_NOTE,
-    command_id::NEW_FOLDER,
-    command_id::COMMAND_PALETTE,
-    command_id::QUICK_OPEN,
-    command_id::SEARCH,
-    command_id::RENAME_FILE,
-    command_id::SAVE,
-    command_id::NEW_TAB,
-    command_id::CLOSE_TAB,
-    command_id::REOPEN_CLOSED_TAB,
-    command_id::CLOSE_WINDOW,
-    command_id::NEXT_TAB,
-    command_id::PREVIOUS_TAB,
-    command_id::GO_BACK,
-    command_id::GO_FORWARD,
-    command_id::TOGGLE_SIDEBAR,
-    command_id::TOGGLE_SIDE_PANEL,
-    command_id::ZOOM_IN,
-    command_id::ZOOM_OUT,
-    command_id::ZOOM_RESET,
-    command_id::SETTINGS,
-    command_id::QUIT,
-];
+fn no_keys(_: Platform) -> Vec<Shortcut> {
+    Vec::new()
+}
+
+fn always(_: &App) -> bool {
+    true
+}
 
 const PLATFORMS: [Platform; 3] = [Platform::MacOs, Platform::Windows, Platform::Linux];
 
@@ -349,35 +345,22 @@ fn kept_keys() -> impl Iterator<Item = Shortcut> {
         .chain([Shortcut::command(Key::F)])
 }
 
-/// Whether `shortcut` belongs, on some platform, to the default keymap
-/// under another ID, to a page or a tab, or to the keys no command takes.
-fn reserved(shortcut: &Shortcut, id: &str) -> bool {
-    let keymap = KEYMAP_ORDER
-        .iter()
-        .filter(|kernel| **kernel != id)
-        .flat_map(|kernel| {
-            PLATFORMS
-                .into_iter()
-                .flat_map(|platform| default_shortcuts(kernel, platform))
-        });
-    let pages = Key::DIGITS[1..]
-        .iter()
-        .flat_map(|key| PLATFORMS.map(|platform| page_key(*key, platform)));
-    let tabs = tab_shortcuts().map(|(_, shortcut)| shortcut);
-    keymap
-        .chain(pages)
-        .chain(tabs)
-        .chain(kept_keys())
-        .any(|taken| taken.conflicts_with(shortcut))
-}
-
 /// What a command does when it runs.
 pub(crate) type Run = Arc<dyn Fn(&mut App) + Send + Sync>;
+
+/// A registered command: what lists show, what it runs, and the kernel's
+/// declaration when it is one of the kernel's commands.
+#[derive(Clone)]
+struct Entry {
+    command: Command,
+    run: Run,
+    kernel: Option<KernelCommand>,
+}
 
 /// The registered commands, in the order they registered.
 #[derive(Default)]
 pub(crate) struct Registry {
-    commands: Vec<(Command, Run)>,
+    commands: Vec<Entry>,
     recent: RecentRuns,
 }
 
@@ -390,15 +373,35 @@ impl Registry {
         }
     }
 
+    /// Add a kernel command, with its keys on `platform`. Fails as
+    /// [`Registry::register`] does.
+    pub(crate) fn register_kernel(
+        &mut self,
+        kernel: KernelCommand,
+        platform: Platform,
+    ) -> Result<(), AppError> {
+        let run = kernel.run;
+        self.add(kernel.command(platform), Arc::new(run), Some(kernel))
+    }
+
     /// Add a command. Fails when its ID is taken, or one of its keys
     /// belongs to another command or to the default keymap.
     pub(crate) fn register(&mut self, command: Command, run: Run) -> Result<(), AppError> {
+        self.add(command, run, None)
+    }
+
+    fn add(
+        &mut self,
+        command: Command,
+        run: Run,
+        kernel: Option<KernelCommand>,
+    ) -> Result<(), AppError> {
         let taken = command.id.starts_with(command_id::GO_TO_PAGE)
             || command.id.starts_with(command_id::GO_TO_TAB)
             || self
                 .commands
                 .iter()
-                .any(|(other, _)| other.id == command.id);
+                .any(|other| other.command.id == command.id);
         if taken {
             return Err(AppError::new(
                 "command_exists",
@@ -406,13 +409,14 @@ impl Registry {
             ));
         }
         for shortcut in &command.shortcuts {
-            let in_use = self.commands.iter().any(|(other, _)| {
+            let in_use = self.commands.iter().any(|other| {
                 other
+                    .command
                     .shortcuts
                     .iter()
                     .any(|theirs| theirs.conflicts_with(shortcut))
             });
-            if in_use || reserved(shortcut, &command.id) {
+            if in_use || self.reserved(shortcut) {
                 return Err(AppError::new(
                     "shortcut_taken",
                     format!(
@@ -422,8 +426,64 @@ impl Registry {
                 ));
             }
         }
-        self.commands.push((command, run));
+        self.commands.push(Entry {
+            command,
+            run,
+            kernel,
+        });
         Ok(())
+    }
+
+    /// Whether `shortcut` belongs, on some platform, to a registered
+    /// kernel command's default keys, to a page or a tab, or to the keys
+    /// no command takes. The kernel's commands register first, so each
+    /// one is checked against the ones declared before it.
+    fn reserved(&self, shortcut: &Shortcut) -> bool {
+        let keymap = self
+            .commands
+            .iter()
+            .filter_map(|entry| entry.kernel)
+            .flat_map(|kernel| {
+                PLATFORMS
+                    .into_iter()
+                    .flat_map(move |platform| (kernel.keys)(platform))
+            });
+        let pages = Key::DIGITS[1..]
+            .iter()
+            .flat_map(|key| PLATFORMS.map(|platform| page_key(*key, platform)));
+        let tabs = tab_shortcuts().map(|(_, shortcut)| shortcut);
+        keymap
+            .chain(pages)
+            .chain(tabs)
+            .chain(kept_keys())
+            .any(|taken| taken.conflicts_with(shortcut))
+    }
+
+    /// The kernel's declaration of the command `id`, when it is one of
+    /// the kernel's commands.
+    fn kernel(&self, id: &str) -> Option<&KernelCommand> {
+        self.commands
+            .iter()
+            .find(|entry| entry.command.id == id)
+            .and_then(|entry| entry.kernel.as_ref())
+    }
+
+    /// Whether the command `id` can act in `app` now. Commands that
+    /// plugins and pages add always can.
+    pub(crate) fn is_available(&self, id: &str, app: &App) -> bool {
+        self.kernel(id).is_none_or(|kernel| (kernel.when)(app))
+    }
+
+    /// Whether the keys of the command `id` work while no workspace is
+    /// open.
+    pub(crate) fn keys_without_workspace(&self, id: &str) -> bool {
+        self.kernel(id)
+            .is_some_and(|kernel| kernel.keys_without_workspace)
+    }
+
+    /// The menu group the kernel declared for the command `id`.
+    pub(crate) fn menu_group(&self, id: &str) -> Option<MenuGroup> {
+        self.kernel(id).and_then(|kernel| kernel.menu)
     }
 
     /// Every command: the registered ones, then one per rail page, with
@@ -432,7 +492,7 @@ impl Registry {
         let mut commands: Vec<Command> = self
             .commands
             .iter()
-            .map(|(command, _)| command.clone())
+            .map(|entry| entry.command.clone())
             .collect();
         let shortcuts = page_shortcuts(pages, platform);
         for ((page_id, shortcut), page) in shortcuts.into_iter().zip(pages) {
@@ -469,8 +529,8 @@ impl Registry {
         }
         self.commands
             .iter()
-            .find(|(command, _)| command.id == id)
-            .map(|(_, run)| run.clone())
+            .find(|entry| entry.command.id == id)
+            .map(|entry| entry.run.clone())
     }
 
     /// The command a key press runs on `platform` while `focus` has the

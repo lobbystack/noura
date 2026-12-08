@@ -483,7 +483,7 @@ impl App {
     /// come back at the next launch. Returns `None` when no workspace is
     /// open, or while one is opening.
     pub fn new_window(&mut self) -> Option<App> {
-        if self.is_closed() || self.workspace.is_none() || self.pending.is_some() {
+        if !self.can_open_new_window() {
             return None;
         }
         let expanded_folders = self
@@ -542,6 +542,12 @@ impl App {
             .clone_from(&self.third_party_licenses);
         window.restore_view(stored);
         window
+    }
+
+    /// Whether [`App::new_window`] can open another window now: a
+    /// workspace is open and this window is too.
+    fn can_open_new_window(&self) -> bool {
+        !self.is_closed() && self.workspace.is_some() && self.pending.is_none()
     }
 
     /// Close this window once its notes are saved, as Close Window and

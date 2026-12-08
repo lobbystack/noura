@@ -3,7 +3,8 @@
 //! among them, runs the command through the same dispatch as its
 //! shortcut in the window that had focus last; the Edit items act on the
 //! focused text field, as the S6 trial (ticket 04) proved. macOS has one
-//! menu bar for the app, and on Windows every window carries its own.
+//! menu bar for the app, and on Windows every window carries its own. A
+//! command item shows disabled while its command can't act.
 
 use std::collections::HashMap;
 
@@ -221,20 +222,35 @@ fn command_modifiers() -> Modifiers {
     }
 }
 
-/// The choice and shortcut of a model item that becomes a muda item the
-/// app handles, if it is one.
-pub(crate) fn own_item(item: &MenuItem) -> Option<(Choice, String, Option<Shortcut>)> {
+/// A model item that becomes a muda item the app handles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnItem {
+    pub(crate) choice: Choice,
+    pub(crate) label: String,
+    pub(crate) shortcut: Option<Shortcut>,
+    pub(crate) enabled: bool,
+}
+
+/// The muda item the app handles for a model item, if it is one.
+pub(crate) fn own_item(item: &MenuItem) -> Option<OwnItem> {
     match item {
         MenuItem::Command {
             id,
             label,
             shortcut,
-        } => Some((Choice::Command(id.clone()), label.clone(), *shortcut)),
-        MenuItem::System(system) if OWN_ITEMS.contains(system) => Some((
-            Choice::System(*system),
-            system.label().to_owned(),
-            system.shortcut(),
-        )),
+            enabled,
+        } => Some(OwnItem {
+            choice: Choice::Command(id.clone()),
+            label: label.clone(),
+            shortcut: *shortcut,
+            enabled: *enabled,
+        }),
+        MenuItem::System(system) if OWN_ITEMS.contains(system) => Some(OwnItem {
+            choice: Choice::System(*system),
+            label: system.label().to_owned(),
+            shortcut: system.shortcut(),
+            enabled: true,
+        }),
         _ => None,
     }
 }
@@ -334,7 +350,7 @@ pub(crate) mod native {
                         Box::new(predefined(*system))
                     }
                     _ => {
-                        let Some((choice, label, shortcut)) = own_item(item) else {
+                        let Some(own) = own_item(item) else {
                             continue;
                         };
                         // Every Edit item is a custom item. muda's
@@ -342,10 +358,10 @@ pub(crate) mod native {
                         // doesn't implement, so they'd take the shortcut
                         // and do nothing.
                         Box::new(muda::MenuItem::with_id(
-                            item_id(&choice),
-                            label,
-                            true,
-                            shortcut.as_ref().and_then(accelerator),
+                            item_id(&own.choice),
+                            own.label,
+                            own.enabled,
+                            own.shortcut.as_ref().and_then(accelerator),
                         ))
                     }
                 };
@@ -620,7 +636,7 @@ mod tests {
         let items: Vec<_> = OWN_ITEMS
             .into_iter()
             .filter_map(|item| own_item(&MenuItem::System(item)))
-            .map(|(_, label, shortcut)| (label, shortcut))
+            .map(|item| (item.label, item.shortcut))
             .collect();
         assert_eq!(
             items,
@@ -641,12 +657,14 @@ mod tests {
             id: "test.ping".to_owned(),
             label: "Ping".to_owned(),
             shortcut: Some(Shortcut::command(Key::P).with_shift()),
+            enabled: true,
         };
-        let (choice, label, shortcut) = own_item(&item).unwrap();
-        assert_eq!(choice, Choice::Command("test.ping".to_owned()));
-        assert_eq!(label, "Ping");
+        let own = own_item(&item).unwrap();
+        assert_eq!(own.choice, Choice::Command("test.ping".to_owned()));
+        assert_eq!(own.label, "Ping");
+        assert!(own.enabled);
         assert_eq!(
-            shortcut.as_ref().and_then(accelerator),
+            own.shortcut.as_ref().and_then(accelerator),
             Some(parse("CmdOrCtrl+Shift+P"))
         );
         assert_eq!(own_item(&MenuItem::System(SystemItem::Services)), None);

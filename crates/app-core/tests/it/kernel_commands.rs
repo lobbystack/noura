@@ -16,6 +16,14 @@ fn run(app: &mut App, id: &str) {
     );
 }
 
+/// Run the command `id`, which can't act now, and check that nothing ran.
+fn runs_nothing(app: &mut App, id: &str) {
+    assert!(
+        !app.run_command(id, CommandSource::Palette, Instant::now()),
+        "{id} ran"
+    );
+}
+
 fn active(app: &App) -> Option<String> {
     app.active_tab().map(|tab| tab.title().to_owned())
 }
@@ -294,7 +302,7 @@ fn rename_file_does_nothing_without_an_open_file() {
     let fixture = Fixture::new(&[("Plan.md", b"plan")]);
     let mut app = fixture.app();
 
-    run(&mut app, command_id::RENAME_FILE);
+    runs_nothing(&mut app, command_id::RENAME_FILE);
 
     assert_eq!(app.renaming(), None);
 }
@@ -345,7 +353,7 @@ fn new_window_does_nothing_without_a_workspace() {
     let app_data = tempfile::tempdir().unwrap();
     let mut app = App::launch(app_data.path());
 
-    run(&mut app, command_id::NEW_WINDOW);
+    runs_nothing(&mut app, command_id::NEW_WINDOW);
 
     assert!(app.take_opened_windows().is_empty());
 }
@@ -472,8 +480,8 @@ fn commands_that_need_a_workspace_do_nothing_without_one() {
     let app_data = tempfile::tempdir().unwrap();
     let mut app = App::launch(app_data.path());
 
-    run(&mut app, command_id::NEW_NOTE);
-    run(&mut app, command_id::COMMAND_PALETTE);
+    runs_nothing(&mut app, command_id::NEW_NOTE);
+    runs_nothing(&mut app, command_id::COMMAND_PALETTE);
 
     assert_eq!(app.palette(), None);
     assert!(app.tabs().is_empty());
