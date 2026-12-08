@@ -4,7 +4,8 @@
 //! shortcut in the window that had focus last; the Edit items act on the
 //! focused text field, as the S6 trial (ticket 04) proved. macOS has one
 //! menu bar for the app, and on Windows every window carries its own. A
-//! command item shows disabled while its command can't act.
+//! command item shows disabled while its command can't act, and follows
+//! the model each time the app updates the menu bar.
 
 use std::collections::HashMap;
 
@@ -255,13 +256,43 @@ pub(crate) fn own_item(item: &MenuItem) -> Option<OwnItem> {
     }
 }
 
+/// The menu bar with every item enabled, to tell a change of layout from
+/// a change of which items can act.
+fn layout_of(menus: &[app_core::Menu]) -> Vec<app_core::Menu> {
+    let mut menus = menus.to_vec();
+    for item in menus.iter_mut().flat_map(|menu| &mut menu.items) {
+        if let MenuItem::Command { enabled, .. } = item {
+            *enabled = true;
+        }
+    }
+    menus
+}
+
+/// Whether `old` and `new` list the same items in the same places, and
+/// differ at most in which items are enabled.
+pub(crate) fn same_layout(old: &[app_core::Menu], new: &[app_core::Menu]) -> bool {
+    layout_of(old) == layout_of(new)
+}
+
+/// The muda item ID and enabled state of each item the app handles.
+pub(crate) fn enabled_items(menus: &[app_core::Menu]) -> HashMap<String, bool> {
+    menus
+        .iter()
+        .flat_map(|menu| &menu.items)
+        .filter_map(own_item)
+        .map(|item| (item_id(&item.choice), item.enabled))
+        .collect()
+}
+
 /// The menu bar as muda builds it on macOS and Windows.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) mod native {
+    use std::collections::HashMap;
+
     use app_core::{Menu, MenuItem, SystemItem};
     use muda::{IsMenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 
-    use super::{accelerator, item_id, own_item};
+    use super::{accelerator, enabled_items, item_id, own_item, same_layout};
 
     /// The installed menu bar and the model it shows.
     pub(crate) struct NativeMenu {
@@ -309,8 +340,20 @@ pub(crate) mod native {
     impl NativeMenu {
         /// Show `menus` instead, when they changed, as when a command
         /// registers or the rail's pages move.
+        /// When only which items can act changed, as when a note opens,
+        /// it enables and disables the items in place.
         pub(crate) fn update(&mut self, menus: &[Menu]) -> muda::Result<()> {
             if self.shown == menus {
+                return Ok(());
+            }
+            if same_layout(&self.shown, menus) {
+                let enabled = enabled_items(menus);
+                set_enabled(&self.menu, &enabled);
+                #[cfg(target_os = "windows")]
+                for (_, menu) in &self.others {
+                    set_enabled(menu, &enabled);
+                }
+                self.shown = menus.to_vec();
                 return Ok(());
             }
             let window_menu = refill(&self.menu, menus)?;
@@ -324,6 +367,24 @@ pub(crate) mod native {
             }
             self.shown = menus.to_vec();
             Ok(())
+        }
+    }
+
+    /// Enable or disable each item of `menu` the app handles, as
+    /// `enabled` says by muda item ID.
+    fn set_enabled(menu: &muda::Menu, enabled: &HashMap<String, bool>) {
+        for submenu in menu.items() {
+            let MenuItemKind::Submenu(submenu) = submenu else {
+                continue;
+            };
+            for item in submenu.items() {
+                if let MenuItemKind::MenuItem(item) = item
+                    && let Some(enabled) = enabled.get(item.id().as_ref())
+                    && item.is_enabled() != *enabled
+                {
+                    item.set_enabled(*enabled);
+                }
+            }
         }
     }
 
@@ -668,6 +729,37 @@ mod tests {
             Some(parse("CmdOrCtrl+Shift+P"))
         );
         assert_eq!(own_item(&MenuItem::System(SystemItem::Services)), None);
+    }
+
+    #[test]
+    fn a_command_that_can_t_act_changes_only_its_item_s_enabled_state() {
+        let menu = |enabled| {
+            vec![app_core::Menu {
+                title: "File".to_owned(),
+                items: vec![
+                    MenuItem::Command {
+                        id: "share-link".to_owned(),
+                        label: "Share Link…".to_owned(),
+                        shortcut: None,
+                        enabled,
+                    },
+                    MenuItem::System(SystemItem::Copy),
+                ],
+            }]
+        };
+        assert!(same_layout(&menu(true), &menu(false)));
+        let enabled = enabled_items(&menu(false));
+        assert_eq!(
+            enabled.get(&item_id(&Choice::Command("share-link".to_owned()))),
+            Some(&false)
+        );
+        assert_eq!(
+            enabled.get(&item_id(&Choice::System(SystemItem::Copy))),
+            Some(&true)
+        );
+        let mut renamed = menu(true);
+        renamed[0].title = "Edit".to_owned();
+        assert!(!same_layout(&menu(true), &renamed));
     }
 
     /// Runs an Edit item and feeds the main window the input it asks
