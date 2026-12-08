@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS file_links(
 );
 CREATE INDEX IF NOT EXISTS file_links_name ON file_links(name);
 CREATE INDEX IF NOT EXISTS file_links_source ON file_links(source_file_id);
+CREATE TABLE IF NOT EXISTS file_aliases(
+  source_file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  alias TEXT NOT NULL, alias_lower TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS file_aliases_lower ON file_aliases(alias_lower);
+CREATE INDEX IF NOT EXISTS file_aliases_source ON file_aliases(source_file_id);
 CREATE TABLE IF NOT EXISTS plugin_state(plugin_id TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY(plugin_id,key));
 CREATE TABLE IF NOT EXISTS reconciliation_runs(id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, changed_files INTEGER NOT NULL DEFAULT 0, diagnostic TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS object_fts USING fts5(stable_id UNINDEXED, relative_path, filename, title, body, metadata, tokenize='unicode61 remove_diacritics 2');
@@ -64,13 +70,14 @@ CREATE VIRTUAL TABLE IF NOT EXISTS object_fts USING fts5(stable_id UNINDEXED, re
 
 /// Every row the index derives from workspace files.
 const CLEAR_FILES: &str = "DELETE FROM object_fts; DELETE FROM object_tags; DELETE FROM file_links; \
-     DELETE FROM object_links; DELETE FROM object_properties; DELETE FROM objects; \
-     DELETE FROM files;";
+     DELETE FROM file_aliases; DELETE FROM object_links; DELETE FROM object_properties; \
+     DELETE FROM objects; DELETE FROM files;";
 
 /// The version of what the index derives from each file. Version 2 adds
 /// tags, the frontmatter of notes without an ID, and paths without `.md`
-/// for search. Version 3 adds each file's `[[…]]` links.
-const INDEX_VERSION: i64 = 3;
+/// for search. Version 3 adds each file's `[[…]]` links. Version 4 adds
+/// each file's aliases.
+const INDEX_VERSION: i64 = 4;
 
 /// An index from an older version lacks rows this version reads, and a
 /// walk reads again only the files that changed, so the index forgets
@@ -926,6 +933,56 @@ impl IndexStore {
             .collect())
     }
 
+    /// Every alias a file's `aliases` property gives it, with the file's
+    /// path, in path order and then in the order the property lists them.
+    pub(crate) fn aliases(&self) -> Result<Vec<(String, String)>> {
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT a.alias,f.relative_path FROM file_aliases a \
+                 JOIN files f ON f.id=a.source_file_id ORDER BY f.relative_path,a.rowid",
+            )
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        let rows = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| CoreError::index(error, "links_read"))
+    }
+
+    /// The paths of the Markdown files other than `except` whose body
+    /// holds the words of one of `names`, one after another, in path
+    /// order and at most `limit` of them. Search reads each name as plain
+    /// text, so no character in it acts as query syntax. A file found
+    /// here may still not mention the name as a whole word: callers read
+    /// the file to be sure.
+    pub(crate) fn mention_candidates(
+        &self,
+        names: &[String],
+        except: &str,
+        limit: usize,
+    ) -> Result<Vec<String>> {
+        let phrases: Vec<String> = names.iter().filter_map(|name| phrase(name)).collect();
+        if phrases.is_empty() {
+            return Ok(Vec::new());
+        }
+        let query = format!("body : ({})", phrases.join(" OR "));
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT f.relative_path FROM object_fts fts JOIN files f ON f.id=fts.rowid \
+                 WHERE object_fts MATCH ?1 AND f.relative_path<>?2 \
+                 ORDER BY f.relative_path LIMIT ?3",
+            )
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = statement
+            .query_map(params![query, except, limit], |row| row.get(0))
+            .map_err(|error| CoreError::index(error, "links_read"))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| CoreError::index(error, "links_read"))
+    }
+
     pub fn diagnostics(&self) -> Result<Vec<crate::Diagnostic>> {
         let mut values = Vec::new();
         let mut malformed = self
@@ -1143,6 +1200,22 @@ impl PlainTextQuery {
     }
 }
 
+/// `text` as one full-text phrase that matches its words one after
+/// another, every character read as text, or `None` when it holds no
+/// letter or digit to match.
+fn phrase(text: &str) -> Option<String> {
+    let words: Vec<&str> = text
+        // A NUL or another control character would end or break the
+        // expression, so it separates words like a space.
+        .split(|character: char| character.is_whitespace() || character.is_control())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words
+        .iter()
+        .any(|word| word.chars().any(char::is_alphanumeric))
+        .then(|| format!("\"{}\"", words.join(" ").replace('"', "\"\"")))
+}
+
 /// The targets of the `[[…]]` links a parsed file holds, in its body and
 /// in its properties, each once.
 fn file_link_targets(parsed: &ParsedMarkdown) -> std::collections::BTreeSet<String> {
@@ -1229,13 +1302,27 @@ fn upsert_markdown_tx(
             params![file_id, target, name],
         )?;
     }
-    let tags = match parsed {
-        ParsedMarkdown::Managed(object) => tags(object.properties.get("tags")),
-        ParsedMarkdown::Unmanaged {
-            frontmatter: Some(properties),
-            ..
-        } => tags(properties.get("tags")),
-        ParsedMarkdown::Unmanaged { .. } | ParsedMarkdown::Malformed { .. } => Default::default(),
+    run(
+        "DELETE FROM file_aliases WHERE source_file_id=?1",
+        params![file_id],
+    )?;
+    let properties = match parsed {
+        ParsedMarkdown::Managed(object) => Some(&object.properties),
+        ParsedMarkdown::Unmanaged { frontmatter, .. } => frontmatter.as_ref(),
+        ParsedMarkdown::Malformed { .. } => None,
+    };
+    for alias in properties
+        .map(workspace_format::links::aliases)
+        .unwrap_or_default()
+    {
+        run(
+            "INSERT INTO file_aliases(source_file_id,alias,alias_lower) VALUES(?1,?2,?3)",
+            params![file_id, alias, alias.to_lowercase()],
+        )?;
+    }
+    let tags = match properties {
+        Some(properties) => tags(properties.get("tags")),
+        None => Default::default(),
     };
     for tag in tags {
         run(
@@ -1547,6 +1634,91 @@ mod tests {
             "Plan"
         );
         assert_eq!(around_match(""), "");
+    }
+
+    fn upsert(index: &mut IndexStore, path: &str, text: &str) {
+        let bytes = text.as_bytes();
+        index
+            .upsert_markdown(path, bytes, 1, &parse_markdown(path, bytes))
+            .unwrap();
+    }
+
+    #[test]
+    fn an_index_from_version_3_forgets_its_files_so_the_next_walk_reads_aliases() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.sqlite");
+        let mut index = IndexStore::open(&path).unwrap();
+        upsert(
+            &mut index,
+            "Garden.md",
+            "---\naliases: [Plot]\n---\nBody.\n",
+        );
+        assert_eq!(
+            index.aliases().unwrap(),
+            [("Plot".to_owned(), "Garden.md".to_owned())]
+        );
+        // Version 3 had no aliases table and recorded no version 4.
+        index
+            .connection
+            .execute_batch(
+                "DROP TABLE file_aliases; DELETE FROM schema_migrations WHERE version=4;",
+            )
+            .unwrap();
+        drop(index);
+
+        let mut index = IndexStore::open(&path).unwrap();
+        assert_eq!(index.file_count().unwrap(), 0);
+        assert!(index.aliases().unwrap().is_empty());
+        upsert(
+            &mut index,
+            "Garden.md",
+            "---\naliases: [Plot]\n---\nBody.\n",
+        );
+        assert_eq!(index.aliases().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn aliases_follow_each_upsert_and_malformed_frontmatter_has_none() {
+        let mut index = IndexStore::in_memory().unwrap();
+        upsert(&mut index, "A.md", "---\naliases: [One, one, Two]\n---\n");
+        upsert(&mut index, "B.md", "---\naliases: [Three\n---\n");
+        upsert(&mut index, "A.md", "---\naliases: Four\n---\n");
+        assert_eq!(
+            index.aliases().unwrap(),
+            [("Four".to_owned(), "A.md".to_owned())]
+        );
+        index.clear().unwrap();
+        assert!(index.aliases().unwrap().is_empty());
+    }
+
+    #[test]
+    fn mention_candidates_read_names_as_plain_text() {
+        let mut index = IndexStore::in_memory().unwrap();
+        upsert(&mut index, "A.md", "Near goals or not draft.\n");
+        upsert(&mut index, "B.md", "---\ntitle: goals\n---\nGarden.\n");
+        upsert(&mut index, "C.md", "Nothing.\n");
+        for name in [
+            "NEAR(goals) OR NOT -draft^",
+            "\"goals\" *",
+            "body : Garden",
+            "a\0b",
+            "***",
+            "",
+        ] {
+            index
+                .mention_candidates(&[name.to_owned()], "", 10)
+                .unwrap();
+        }
+        let found = |names: &[&str], except: &str| {
+            let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+            index.mention_candidates(&names, except, 10).unwrap()
+        };
+        assert_eq!(found(&["near(goals) or not -draft^"], ""), ["A.md"]);
+        assert_eq!(found(&["garden", "goals"], ""), ["A.md", "B.md"]);
+        assert_eq!(found(&["garden", "goals"], "B.md"), ["A.md"]);
+        // Only the body counts, not the frontmatter.
+        assert_eq!(found(&["title goals"], ""), Vec::<String>::new());
+        assert!(found(&["***"], "").is_empty());
     }
 
     #[test]

@@ -997,6 +997,13 @@ fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// The title a link names the file at `path` by, as in `[[Plan]]`: a
+/// Markdown file's name without `.md`, any other file's whole name, as in
+/// `Report.pdf`.
+pub fn link_title(path: &str) -> &str {
+    title_of(path)
+}
+
 /// A file's title as links name it: a Markdown file's name without `.md`,
 /// any other file's whole name.
 fn title_of(path: &str) -> &str {

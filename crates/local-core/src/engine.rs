@@ -73,6 +73,9 @@ pub use drafts::{
     ManagedConflictResolveInput, ManagedDraftInput, ManagedDraftResult, ResolveConflictInput,
 };
 pub use import::ImportResult;
+pub use links::{
+    Backlink, LinkMention, LinkPlace, MAX_UNLINKED_MENTION_SOURCES, OutgoingLink, UnlinkedMention,
+};
 pub use manifest::ManifestUpdateInput;
 pub use objects::{CreateObjectInput, ObjectPatch};
 pub use raw_markdown::{

@@ -1,0 +1,566 @@
+//! Backlinks with their links, outgoing links, aliases and unlinked
+//! mentions: the index finds the files, and the engine reads each one, so
+//! every range points into the bytes on disk at the revision it reports.
+
+use std::path::Path;
+
+use local_core::{Backlink, LinkMention, LinkPlace, UnlinkedMention, WorkspaceEngine};
+use tempfile::TempDir;
+
+const GARDEN: &str = "project_01j00000000000000000000001";
+const TASK: &str = "task_01j00000000000000000000002";
+
+struct Fixture {
+    root: TempDir,
+    app_data: TempDir,
+    engine: Option<WorkspaceEngine>,
+}
+
+impl Fixture {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        for (path, text) in files {
+            write(root.path(), path, text.as_bytes());
+        }
+        let engine = WorkspaceEngine::create_with_app_data(root.path(), app_data.path()).unwrap();
+        engine.reconcile().unwrap();
+        Self {
+            root,
+            app_data,
+            engine: Some(engine),
+        }
+    }
+
+    fn engine(&self) -> &WorkspaceEngine {
+        self.engine.as_ref().unwrap()
+    }
+
+    fn read(&self, path: &str) -> Vec<u8> {
+        std::fs::read(self.root.path().join(path)).unwrap()
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        write(self.root.path(), path, text.as_bytes());
+    }
+
+    /// Close the engine, delete every file of its index, and open the
+    /// workspace again, as after you delete `index.sqlite`.
+    fn delete_index_and_reopen(&mut self) {
+        let index = self.engine().index_path().to_owned();
+        drop(self.engine.take());
+        let folder = index.parent().unwrap();
+        let name = index.file_name().unwrap().to_str().unwrap().to_owned();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_name().to_str().unwrap().starts_with(&name) {
+                std::fs::remove_file(entry.path()).unwrap();
+            }
+        }
+        assert!(!index.exists());
+        let engine =
+            WorkspaceEngine::open_with_app_data(self.root.path(), self.app_data.path()).unwrap();
+        engine.reconcile().unwrap();
+        self.engine = Some(engine);
+    }
+}
+
+fn write(root: &Path, path: &str, bytes: &[u8]) {
+    let path = root.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
+fn project(id: &str) -> String {
+    format!(
+        "---\nid: {id}\ntype: project\naliases: [Backyard, Plot]\n---\nOverview of [[Garden]].\n"
+    )
+}
+
+fn task(id: &str) -> String {
+    format!(
+        "---\nid: {id}\ntype: task\nstatus: todo\nproject: '[[Garden]]'\nrelated: ['[[Garden#Beds]]', '[[Plan]]']\n---\nSee [[Garden]].\n"
+    )
+}
+
+const PLAN: &str = "Start with [[Garden#Beds|the beds]], then ![[Garden]].\n\
+                    `[[Garden]]` stays.\n```\n[[Garden]]\n```\nThe garden needs [[Soil]].\n";
+
+fn workspace() -> Fixture {
+    Fixture::new(&[
+        ("Projects/Garden/Garden.md", &project(GARDEN)),
+        ("Tasks/Weed.md", &task(TASK)),
+        ("Notes/Plan.md", PLAN),
+        ("Notes/Other.md", "Nothing about it.\n"),
+    ])
+}
+
+/// Each mention's text in the file, or its property's name.
+fn shown(fixture: &Fixture, backlinks: &[Backlink]) -> Vec<(String, Vec<String>)> {
+    backlinks
+        .iter()
+        .map(|backlink| {
+            let bytes = fixture.read(&backlink.source);
+            assert_eq!(
+                backlink.revision,
+                workspace_format::revision(&bytes),
+                "{}",
+                backlink.source
+            );
+            let mentions = backlink
+                .mentions
+                .iter()
+                .map(|mention| match mention {
+                    LinkMention {
+                        place: LinkPlace::Body,
+                        range: Some(range),
+                    } => String::from_utf8(bytes[range.clone()].to_vec()).unwrap(),
+                    LinkMention {
+                        place: LinkPlace::Property(name),
+                        range: None,
+                    } => format!("property {name}"),
+                    other => panic!("unexpected mention {other:?}"),
+                })
+                .collect();
+            (backlink.source.clone(), mentions)
+        })
+        .collect()
+}
+
+fn pairs(found: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+    found
+        .iter()
+        .map(|(source, mentions)| {
+            (
+                (*source).to_owned(),
+                mentions.iter().map(|text| (*text).to_owned()).collect(),
+            )
+        })
+        .collect()
+}
+
+fn mentions(fixture: &Fixture, found: &[UnlinkedMention]) -> Vec<(String, String)> {
+    found
+        .iter()
+        .map(|mention| {
+            let bytes = fixture.read(&mention.source);
+            assert_eq!(mention.revision, workspace_format::revision(&bytes));
+            assert_eq!(&bytes[mention.range.clone()], mention.text.as_bytes());
+            (mention.source.clone(), mention.text.clone())
+        })
+        .collect()
+}
+
+#[test]
+fn backlinks_report_each_link_in_bodies_and_properties_but_not_in_code_or_the_file_itself() {
+    let fixture = workspace();
+    let found = fixture
+        .engine()
+        .backlink_details("Projects/Garden/Garden.md")
+        .unwrap();
+    assert_eq!(
+        shown(&fixture, &found),
+        pairs(&[
+            (
+                "Notes/Plan.md",
+                &["[[Garden#Beds|the beds]]", "![[Garden]]"]
+            ),
+            (
+                "Tasks/Weed.md",
+                &["[[Garden]]", "property project", "property related"]
+            ),
+        ])
+    );
+    assert!(
+        fixture
+            .engine()
+            .backlink_details("Notes/Other.md")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn ranges_count_the_byte_order_mark_and_crlf_line_breaks() {
+    let fixture = Fixture::new(&[
+        ("Garden.md", "Garden.\n"),
+        (
+            "Notes/Windows.md",
+            "\u{feff}---\r\ntitle: '[[Garden]]'\r\n---\r\nÉté: [[Garden]]\r\n",
+        ),
+    ]);
+    let found = fixture.engine().backlink_details("Garden.md").unwrap();
+    assert_eq!(
+        shown(&fixture, &found),
+        pairs(&[("Notes/Windows.md", &["[[Garden]]", "property title"])])
+    );
+}
+
+#[test]
+fn a_rebuilt_index_finds_the_same_links_aliases_and_mentions() {
+    let mut fixture = workspace();
+    let garden = "Projects/Garden/Garden.md";
+    let before = (
+        fixture.engine().backlink_details(garden).unwrap(),
+        fixture.engine().outgoing_links("Tasks/Weed.md").unwrap(),
+        fixture.engine().link_aliases().unwrap(),
+        fixture.engine().unlinked_mentions(garden).unwrap(),
+    );
+    assert!(!before.0.is_empty() && !before.2.is_empty() && !before.3.is_empty());
+
+    fixture.delete_index_and_reopen();
+
+    let after = (
+        fixture.engine().backlink_details(garden).unwrap(),
+        fixture.engine().outgoing_links("Tasks/Weed.md").unwrap(),
+        fixture.engine().link_aliases().unwrap(),
+        fixture.engine().unlinked_mentions(garden).unwrap(),
+    );
+    assert_eq!(after, before);
+
+    fixture.engine().rebuild_index().unwrap();
+    assert_eq!(fixture.engine().backlink_details(garden).unwrap(), before.0);
+}
+
+#[test]
+fn external_edits_change_backlinks_and_a_stale_index_reports_only_what_files_hold() {
+    let fixture = workspace();
+    let garden = "Projects/Garden/Garden.md";
+    fixture.write("Notes/New.md", "A new link to [[garden]].\n");
+    fixture.engine().reconcile().unwrap();
+    let sources = |fixture: &Fixture| -> Vec<String> {
+        fixture
+            .engine()
+            .backlink_details(garden)
+            .unwrap()
+            .into_iter()
+            .map(|backlink| backlink.source)
+            .collect()
+    };
+    assert_eq!(
+        sources(&fixture),
+        ["Notes/New.md", "Notes/Plan.md", "Tasks/Weed.md"]
+    );
+
+    // Another app removes the link and moves the rest of the text; the
+    // index hasn't seen the edit yet.
+    fixture.write("Notes/Plan.md", "No links now.\n");
+    fixture.write("Notes/New.md", "Moved: x [[Garden]].\n");
+    let found = fixture.engine().backlink_details(garden).unwrap();
+    assert_eq!(
+        shown(&fixture, &found),
+        pairs(&[
+            ("Notes/New.md", &["[[Garden]]"]),
+            (
+                "Tasks/Weed.md",
+                &["[[Garden]]", "property project", "property related"]
+            ),
+        ])
+    );
+
+    fixture.engine().reconcile().unwrap();
+    assert_eq!(sources(&fixture), ["Notes/New.md", "Tasks/Weed.md"]);
+}
+
+#[test]
+fn backlinks_follow_moves_and_renames() {
+    let fixture = workspace();
+    fixture
+        .engine()
+        .move_file("Notes/Plan.md", "Archive/Plan.md")
+        .unwrap();
+    let revision = fixture.engine().read_object(GARDEN).unwrap().revision;
+    fixture
+        .engine()
+        .move_object(GARDEN, "Projects/Garden/Orchard.md", &revision)
+        .unwrap();
+
+    let found = fixture
+        .engine()
+        .backlink_details("Projects/Garden/Orchard.md")
+        .unwrap();
+    assert_eq!(
+        shown(&fixture, &found),
+        pairs(&[
+            (
+                "Archive/Plan.md",
+                &["[[Orchard#Beds|the beds]]", "![[Orchard]]"]
+            ),
+            (
+                "Tasks/Weed.md",
+                &["[[Orchard]]", "property project", "property related"]
+            ),
+        ])
+    );
+    assert!(
+        fixture
+            .engine()
+            .backlink_details("Projects/Garden/Garden.md")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn two_files_sharing_a_title_each_get_their_own_backlinks() {
+    let fixture = Fixture::new(&[
+        ("Home/Plan.md", "Home plan.\n"),
+        ("Work/Plan.md", "Work plan.\n"),
+        ("Work/Notes.md", "[[Plan]] here is the work plan.\n"),
+        ("Index.md", "[[Home/Plan]] and [[Work/Plan]]\n"),
+    ]);
+    let work = fixture.engine().backlink_details("Work/Plan.md").unwrap();
+    assert_eq!(
+        shown(&fixture, &work),
+        pairs(&[
+            ("Index.md", &["[[Work/Plan]]"]),
+            ("Work/Notes.md", &["[[Plan]]"]),
+        ])
+    );
+    let home = fixture.engine().backlink_details("Home/Plan.md").unwrap();
+    assert_eq!(
+        shown(&fixture, &home),
+        pairs(&[("Index.md", &["[[Home/Plan]]"])])
+    );
+}
+
+#[test]
+fn a_pdf_has_backlinks_and_outgoing_links_lead_to_it() {
+    let fixture = Fixture::new(&[
+        ("Files/Report.pdf", "%PDF-1.4\n"),
+        (
+            "Files/Summary.md",
+            "Read ![[Report.pdf#page=2]] and [[Missing]].\n",
+        ),
+        ("Notes/Elsewhere.md", "See [[Files/Report.pdf]].\n"),
+    ]);
+    let found = fixture
+        .engine()
+        .backlink_details("Files/Report.pdf")
+        .unwrap();
+    assert_eq!(
+        shown(&fixture, &found),
+        pairs(&[
+            ("Files/Summary.md", &["![[Report.pdf#page=2]]"]),
+            ("Notes/Elsewhere.md", &["[[Files/Report.pdf]]"]),
+        ])
+    );
+
+    let links = fixture.engine().outgoing_links("Files/Summary.md").unwrap();
+    let summary: Vec<_> = links
+        .iter()
+        .map(|link| {
+            (
+                link.target.as_str(),
+                link.fragment.as_deref(),
+                link.resolved.as_deref(),
+                link.embed,
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("Report.pdf", Some("page=2"), Some("Files/Report.pdf"), true),
+            ("Missing", None, None, false),
+        ]
+    );
+    assert!(
+        fixture
+            .engine()
+            .outgoing_links("Files/Report.pdf")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn outgoing_links_come_in_file_order_body_first() {
+    let fixture = workspace();
+    let links = fixture.engine().outgoing_links("Tasks/Weed.md").unwrap();
+    let bytes = fixture.read("Tasks/Weed.md");
+    let summary: Vec<_> = links
+        .iter()
+        .map(|link| {
+            (
+                link.target.as_str(),
+                link.fragment.as_deref(),
+                link.resolved.as_deref(),
+                link.place.clone(),
+                link.range
+                    .clone()
+                    .map(|range| String::from_utf8(bytes[range].to_vec()).unwrap()),
+            )
+        })
+        .collect();
+    let garden = Some("Projects/Garden/Garden.md");
+    assert_eq!(
+        summary,
+        [
+            (
+                "Garden",
+                None,
+                garden,
+                LinkPlace::Body,
+                Some("[[Garden]]".to_owned())
+            ),
+            (
+                "Garden",
+                None,
+                garden,
+                LinkPlace::Property("project".into()),
+                None
+            ),
+            (
+                "Garden",
+                Some("Beds"),
+                garden,
+                LinkPlace::Property("related".into()),
+                None
+            ),
+            (
+                "Plan",
+                None,
+                Some("Notes/Plan.md"),
+                LinkPlace::Property("related".into()),
+                None
+            ),
+        ]
+    );
+    // The file's link to itself counts as an outgoing link.
+    let own = fixture
+        .engine()
+        .outgoing_links("Projects/Garden/Garden.md")
+        .unwrap();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].resolved, garden.map(str::to_owned));
+    assert!(
+        fixture
+            .engine()
+            .outgoing_links("../outside.md")
+            .is_err_and(|error| error.code == "unsafe_path")
+    );
+}
+
+#[test]
+fn aliases_come_from_frontmatter_and_follow_edits() {
+    let mut fixture = Fixture::new(&[
+        (
+            "Garden.md",
+            &format!(
+                "---\nid: {GARDEN}\ntype: project\naliases: [Backyard, ' backyard ', Plot]\n---\n"
+            ),
+        ),
+        ("Plain.md", "---\naliases: Kitchen\n---\nBody.\n"),
+        ("Broken.md", "---\naliases: [Oops\n---\nBody.\n"),
+        ("None.md", "No frontmatter.\n"),
+    ]);
+    let pairs =
+        |fixture: &Fixture| -> Vec<(String, String)> { fixture.engine().link_aliases().unwrap() };
+    let owned = |found: &[(&str, &str)]| -> Vec<(String, String)> {
+        found
+            .iter()
+            .map(|(alias, path)| ((*alias).to_owned(), (*path).to_owned()))
+            .collect()
+    };
+    assert_eq!(
+        pairs(&fixture),
+        owned(&[
+            ("Backyard", "Garden.md"),
+            ("Plot", "Garden.md"),
+            ("Kitchen", "Plain.md"),
+        ])
+    );
+
+    fixture.write("Plain.md", "---\naliases: [Pantry, Larder]\n---\nBody.\n");
+    fixture.write("Broken.md", "---\naliases: [Fixed]\n---\nBody.\n");
+    fixture.engine().reconcile().unwrap();
+    let edited = owned(&[
+        ("Fixed", "Broken.md"),
+        ("Backyard", "Garden.md"),
+        ("Plot", "Garden.md"),
+        ("Pantry", "Plain.md"),
+        ("Larder", "Plain.md"),
+    ]);
+    assert_eq!(pairs(&fixture), edited);
+
+    fixture.delete_index_and_reopen();
+    assert_eq!(pairs(&fixture), edited);
+
+    // An alias doesn't change where a link leads.
+    assert_eq!(
+        fixture.engine().resolve_link(None, "[[Backyard]]").unwrap(),
+        None
+    );
+}
+
+#[test]
+fn unlinked_mentions_skip_links_code_frontmatter_and_the_file_itself() {
+    let fixture = workspace();
+    fixture.write(
+        "Notes/Diary.md",
+        "---\ntitle: Garden\n---\nThe GARDEN grew. [[Garden]] and `garden` and\n\
+         ```\ngarden\n```\nmy backyard, the plot, gardening, https://garden.example #garden\n",
+    );
+    fixture.write("Notes/Unicode.md", "Été au garden-party, plot\u{e9}.\n");
+    fixture.engine().reconcile().unwrap();
+
+    let found = fixture
+        .engine()
+        .unlinked_mentions("Projects/Garden/Garden.md")
+        .unwrap();
+    let owned = |found: &[(&str, &str)]| -> Vec<(String, String)> {
+        found
+            .iter()
+            .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
+            .collect()
+    };
+    assert_eq!(
+        mentions(&fixture, &found),
+        owned(&[
+            ("Notes/Diary.md", "GARDEN"),
+            ("Notes/Diary.md", "backyard"),
+            ("Notes/Diary.md", "plot"),
+            ("Notes/Plan.md", "garden"),
+            ("Notes/Unicode.md", "garden"),
+        ])
+    );
+    assert!(
+        fixture
+            .engine()
+            .unlinked_mentions("Notes/Missing.md")
+            .is_err_and(|error| error.code == "link_target_missing")
+    );
+}
+
+#[test]
+fn unlinked_mentions_ignore_case_in_any_script_and_read_names_as_plain_text() {
+    let fixture = Fixture::new(&[
+        ("Été.md", "Summer.\n"),
+        ("NEAR(goals) OR NOT -draft^.md", "Plan.\n"),
+        (
+            "Notes/A.md",
+            "ÉTÉ was long. Our near(goals) or not -draft^ are set.\n",
+        ),
+        ("Notes/B.md", "Goals near or not draft, l'été.\n"),
+    ]);
+    let summer = fixture.engine().unlinked_mentions("Été.md").unwrap();
+    assert_eq!(
+        mentions(&fixture, &summer),
+        [
+            ("Notes/A.md".to_owned(), "ÉTÉ".to_owned()),
+            ("Notes/B.md".to_owned(), "été".to_owned()),
+        ]
+    );
+    let goals = fixture
+        .engine()
+        .unlinked_mentions("NEAR(goals) OR NOT -draft^.md")
+        .unwrap();
+    assert_eq!(
+        mentions(&fixture, &goals),
+        [(
+            "Notes/A.md".to_owned(),
+            "near(goals) or not -draft^".to_owned()
+        )]
+    );
+}
