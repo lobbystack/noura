@@ -843,7 +843,7 @@ pub(crate) fn page_icon(page_id: &str) -> icons::Icon {
         icons::PROJECTS
     } else if page_id.contains(":ai:") {
         icons::AI
-    } else if page_id.contains(":links:") {
+    } else if page_id == "plugin:links:links" {
         icons::LINK
     } else {
         icons::FILE

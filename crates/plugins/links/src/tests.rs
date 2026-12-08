@@ -22,8 +22,8 @@ struct Fake {
     /// What `link-mention` fails with, if it fails.
     link_error: RefCell<Option<Error>>,
     unlinked_calls: Cell<usize>,
-    linked: RefCell<Vec<(String, (u64, u64), String, String)>>,
-    opened: RefCell<Vec<(String, Option<(u64, u64)>)>>,
+    linked: RefCell<Vec<(String, (u32, u32), String, String)>>,
+    opened: RefCell<Vec<(String, Option<(u32, u32)>)>>,
 }
 
 impl Host for Fake {
@@ -71,7 +71,7 @@ impl Host for Fake {
     }
 }
 
-fn range(start: u64, end: u64) -> TextRange {
+fn range(start: u32, end: u32) -> TextRange {
     TextRange { start, end }
 }
 
@@ -83,7 +83,7 @@ fn snippet(before: &str, highlight: &str, after: &str) -> Option<Snippet> {
     })
 }
 
-fn body_link(start: u64, end: u64, before: &str, after: &str) -> IncomingLink {
+fn body_link(start: u32, end: u32, before: &str, after: &str) -> IncomingLink {
     IncomingLink {
         place: LinkPlace::Body,
         range: Some(range(start, end)),

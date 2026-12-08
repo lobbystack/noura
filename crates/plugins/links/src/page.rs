@@ -59,12 +59,12 @@ pub(crate) enum Action {
     /// Open the file, with the text between the offsets selected.
     Open {
         path: String,
-        range: Option<(u64, u64)>,
+        range: Option<(u32, u32)>,
     },
     /// Turn the mention between the offsets into a link to `target`.
     Link {
         source: String,
-        range: (u64, u64),
+        range: (u32, u32),
         revision: String,
         target: String,
     },
@@ -187,7 +187,7 @@ fn snippet_text(snippet: &Snippet) -> String {
     format!("{}{}{}", snippet.before, snippet.highlight, snippet.after)
 }
 
-fn pair(range: TextRange) -> (u64, u64) {
+fn pair(range: TextRange) -> (u32, u32) {
     (range.start, range.end)
 }
 

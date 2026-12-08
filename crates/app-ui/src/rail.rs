@@ -94,7 +94,8 @@ fn page_icon(page_id: &str) -> Option<icons::Icon> {
         _ if shipped("calendar") => icons::CALENDAR,
         _ if shipped("projects") => icons::PROJECTS,
         _ if shipped("ai") => icons::AI,
-        _ if shipped("links") => icons::LINK,
+        // Exactly, since a test plugin has a page with the ID `links` too.
+        "plugin:links:links" => icons::LINK,
         _ => return None,
     })
 }
