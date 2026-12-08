@@ -442,9 +442,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Tree)
         .accessibility_label("Files");
-    let (tree_id, output) = ui
-        .bounded_scope(builder, |ui| {
-            let tree_id = ui.unique_id();
+    // The tree's bounds are the rows in view.
+    let output = ui
+        .bounded_scope_by(builder, |ui| {
             if drop_target.as_deref() == Some("") {
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
                     node.set_description(DROP_TARGET);
@@ -474,15 +474,14 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
                     row_ui(ui, row, away(row));
                 }
             });
-            (tree_id, output)
+            let area = output.inner_rect;
+            (output, area)
         })
         .inner;
     view.offset = output.state.clamped_offset().y;
     view.drawn = drawn;
     let area = output.inner_rect;
     view.area = Some(area);
-    // The tree's bounds are the rows in view.
-    crate::common::set_bounds(ui.ctx(), tree_id, area);
     if drop_target.as_deref() == Some("") {
         ui.painter().rect_stroke(
             area,

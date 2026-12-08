@@ -2,6 +2,7 @@
 //! and the New workspace form.
 
 use app_core::NoticeKind;
+use editor_egui::node_bounds::set_bounds;
 use egui::{
     Color32, Frame, Id, InnerResponse, Margin, Rect, Response, RichText, Sense, Spinner, Stroke,
     Ui, UiBuilder, Widget, WidgetInfo, accesskit::Role, vec2,
@@ -13,8 +14,6 @@ use crate::{
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
 
-pub(crate) use editor_egui::node_bounds::set_bounds;
-
 /// Gives a container's AccessKit node its place on screen, with
 /// [`editor_egui::node_bounds`], which says why egui leaves it without one.
 pub(crate) trait NodeBounds {
@@ -24,6 +23,14 @@ pub(crate) trait NodeBounds {
         &mut self,
         builder: UiBuilder,
         add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> InnerResponse<R>;
+
+    /// [`Ui::scope_builder`], with the scope's node bounded by the rect its
+    /// contents return beside their value.
+    fn bounded_scope_by<R>(
+        &mut self,
+        builder: UiBuilder,
+        add_contents: impl FnOnce(&mut Ui) -> (R, Rect),
     ) -> InnerResponse<R>;
 
     /// Bounds this `Ui`'s node by `rect`, for a child laid out at a fixed
@@ -45,6 +52,14 @@ impl NodeBounds for Ui {
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> InnerResponse<R> {
         editor_egui::node_bounds::bounded_scope(self, builder, add_contents)
+    }
+
+    fn bounded_scope_by<R>(
+        &mut self,
+        builder: UiBuilder,
+        add_contents: impl FnOnce(&mut Ui) -> (R, Rect),
+    ) -> InnerResponse<R> {
+        editor_egui::node_bounds::bounded_scope_by(self, builder, add_contents)
     }
 
     fn set_node_bounds(&self, rect: Rect) {

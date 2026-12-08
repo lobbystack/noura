@@ -16,13 +16,38 @@ pub fn bounded_scope<R>(
     builder: UiBuilder,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<R> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the one call that bounds the scope's node"
-    )]
-    let inner = ui.scope_builder(builder, add_contents);
+    let inner = scope(ui, builder, add_contents);
     set_bounds(ui.ctx(), inner.response.id, inner.response.rect);
     inner
+}
+
+/// [`Ui::scope_builder`], with the scope's node bounded by the rect its
+/// contents return beside their value, for a scope whose node shows less
+/// than the rect it takes, such as the part of a scroll area in view.
+pub fn bounded_scope_by<R>(
+    ui: &mut Ui,
+    builder: UiBuilder,
+    add_contents: impl FnOnce(&mut Ui) -> (R, Rect),
+) -> InnerResponse<R> {
+    let InnerResponse {
+        inner: (inner, rect),
+        response,
+    } = scope(ui, builder, add_contents);
+    set_bounds(ui.ctx(), response.id, rect);
+    InnerResponse::new(inner, response)
+}
+
+/// [`Ui::scope_builder`], which only the functions above call.
+fn scope<R>(
+    ui: &mut Ui,
+    builder: UiBuilder,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one call that the bounded scopes wrap"
+    )]
+    ui.scope_builder(builder, add_contents)
 }
 
 /// Sets the bounds of the node `id` to `rect`, in points as egui's widgets

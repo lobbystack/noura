@@ -288,7 +288,8 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
     let builder = UiBuilder::new()
         .accessibility_role(Role::TabList)
         .accessibility_label("Tabs");
-    let tab_list = ui.bounded_scope(builder, |ui| {
+    // The list's bounds are the part of the row that shows.
+    ui.bounded_scope_by(builder, |ui| {
         // A mouse wheel moves the tabs sideways, as the bar scrolls no
         // other way.
         ui.style_mut().always_scroll_the_only_direction = true;
@@ -377,10 +378,8 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                     }
                 });
             });
-        scrolled.inner_rect
+        ((), scrolled.inner_rect)
     });
-    // The list's bounds are the part of the row that shows.
-    crate::common::set_bounds(ui.ctx(), tab_list.response.id, tab_list.inner);
     let new_tab_left = if overflows {
         end - LIST_WIDTH - NEW_TAB_WIDTH
     } else {
