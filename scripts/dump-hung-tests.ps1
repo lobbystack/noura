@@ -34,7 +34,10 @@ while ($true) {
         }
         foreach ($test in $tests) {
             if ($dumped.ContainsKey($test.Id)) { continue }
-            $age = (Get-Date) - $test.StartTime
+            # A test that ended since the listing has no start time.
+            $started = $test.StartTime
+            if (-not $started) { continue }
+            $age = (Get-Date) - $started
             if ($age.TotalSeconds -lt $AfterSeconds) { continue }
             $dumped[$test.Id] = $true
             $command = (Get-CimInstance Win32_Process -Filter "ProcessId = $($test.Id)").CommandLine
