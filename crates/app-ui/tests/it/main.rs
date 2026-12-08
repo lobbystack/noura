@@ -30,6 +30,7 @@ mod note_links;
 mod note_text_mode;
 mod note_typing;
 mod orbs;
+mod pdf_text_selection;
 mod plugin_boards;
 mod plugin_calendars;
 mod plugin_capabilities;

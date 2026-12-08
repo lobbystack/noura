@@ -8,18 +8,18 @@
 //! over the pages, or Command and the scroll wheel, zooms them at the
 //! pointer.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Instant};
 
 use app_core::{
     App, PAGE_GAP, PdfArea, PdfHighlight, PdfPicture, PdfState, PdfTileKey, PdfView,
     THUMBNAIL_MAX_HEIGHT, THUMBNAIL_WIDTH, TabId,
 };
 use egui::{
-    Align, Button, Color32, ColorImage, EventFilter, Frame, Id, Key, Layout, Margin, Modifiers,
-    Panel, Pos2, Rect, RichText, ScrollArea, Sense, Spinner, Stroke, StrokeKind, TextEdit,
-    TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role,
-    emath::GuiRounding, load::SizedTexture, pos2, text_edit::TextEditState,
-    text_selection::CCursorRange, vec2,
+    Align, Button, Color32, ColorImage, CursorIcon, Event, EventFilter, Frame, Id, Key, Layout,
+    Margin, Modifiers, Panel, PointerButton, Popup, Pos2, Rect, RichText, ScrollArea, Sense,
+    Spinner, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
+    WidgetInfo, accesskit::Role, emath::GuiRounding, load::SizedTexture, pos2,
+    text_edit::TextEditState, text_selection::CCursorRange, vec2,
 };
 use zeroize::Zeroize;
 
@@ -116,6 +116,13 @@ enum Action {
     /// A pinch zoomed the pages by this factor, at this place in the view.
     Pinch(f32, [f32; 2]),
     Thumbnail(usize, f32),
+    /// A press on the pages at this place in them, with Shift or without.
+    Press([f32; 2], bool),
+    /// A drag from the press to this place in the pages.
+    Drag([f32; 2]),
+    SelectAll,
+    ClearSelection,
+    Copy,
 }
 
 /// Draw the PDF tab `tab`. Returns `false` when the tab shows no PDF.
@@ -211,6 +218,11 @@ fn apply(ui: &Ui, app: &mut App, view: &mut PdfTab, window: Id, tab: TabId, acti
         Action::Thumbnail(page, pixels_per_point) => {
             app.want_pdf_thumbnail(tab, page, pixels_per_point);
         }
+        Action::Press(at, extend) => app.pdf_press(tab, at, extend, Instant::now()),
+        Action::Drag(at) => app.pdf_drag(tab, at),
+        Action::SelectAll => app.pdf_select_all(tab),
+        Action::ClearSelection => app.pdf_clear_selection(tab),
+        Action::Copy => app.copy_pdf_selection(tab),
     }
 }
 
@@ -601,6 +613,60 @@ fn key_scroll(ui: &Ui, pages: Id, shown: f32) -> Option<KeyScroll> {
     })
 }
 
+/// What the keys pressed this frame do to the selected text, while the
+/// pages `pages` or nothing has the keyboard: Mod-A selects every page's
+/// text, and with text selected, Mod-C or the Edit menu's Copy copies it
+/// and Escape selects nothing. Takes the keys and events it uses.
+fn selection_keys(ui: &Ui, pages: Id, selected: bool, actions: &mut Vec<Action>) {
+    if ui.memory(|memory| memory.focused().is_some_and(|focused| focused != pages)) {
+        return;
+    }
+    ui.input_mut(|input| {
+        if input.consume_key(Modifiers::COMMAND, Key::A) {
+            actions.push(Action::SelectAll);
+        }
+        if !selected {
+            return;
+        }
+        let copy_event = input
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::Copy));
+        input.events.retain(|event| !matches!(event, Event::Copy));
+        if input.consume_key(Modifiers::COMMAND, Key::C) || copy_event {
+            actions.push(Action::Copy);
+        }
+        if input.consume_key(Modifiers::NONE, Key::Escape) {
+            actions.push(Action::ClearSelection);
+        }
+    });
+}
+
+/// How near the top or bottom of the view a drag that selects text
+/// scrolls the pages, in points, and how fast at most, in points a second.
+const EDGE: f32 = 32.0;
+const EDGE_SPEED: f32 = 1200.0;
+
+/// While a drag that selects text is within [`EDGE`] of the top or bottom
+/// of the view `shown`, or past it, scroll the pages that way, faster the
+/// nearer the edge. `ui` is the scrolling pages'.
+fn scroll_near_edges(ui: &Ui, shown: Rect, pointer: Pos2) {
+    let depth = if pointer.y < shown.top() + EDGE {
+        shown.top() + EDGE - pointer.y
+    } else if pointer.y > shown.bottom() - EDGE {
+        shown.bottom() - EDGE - pointer.y
+    } else {
+        return;
+    };
+    let speed = EDGE_SPEED * (depth.abs() / EDGE).min(1.0);
+    let dt = ui.input(|input| input.stable_dt).min(0.1);
+    ui.scroll_with_delta_animation(
+        vec2(0.0, depth.signum() * speed * dt),
+        egui::style::ScrollAnimation::none(),
+    );
+    ui.ctx().request_repaint();
+}
+
 /// The pages one under the other in a scroll area, as `app-core` lays
 /// them out. Only the pages that show draw. Each page draws its tiles at
 /// one of their pixels to each of the screen's, over tiles drawn for an
@@ -620,6 +686,7 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
             },
         );
     });
+    selection_keys(ui, pages_id, pdf.has_selection(), actions);
     let jump = pdf.jump().filter(|jump| jump.seq != view.jumped);
     let mut offset = view.offset;
     if let Some(jump) = jump {
@@ -645,7 +712,7 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
     }
     let output = area.show_viewport(ui, |ui, viewport| {
         ui.set_min_size(vec2(width, height));
-        let surface = ui.interact(ui.clip_rect(), pages_id, Sense::click());
+        let surface = ui.interact(ui.clip_rect(), pages_id, Sense::click_and_drag());
         surface.widget_info(|| {
             let mut info = WidgetInfo::new(Role::ScrollView);
             info.label = Some("Pages".to_owned());
@@ -655,6 +722,7 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
             surface.request_focus();
         }
         let origin = ui.max_rect().min;
+        select(ui, pdf, &surface, origin, actions);
         for page in pdf.pages_between(viewport.min.y, viewport.max.y) {
             draw_page(ui, pdf, view, origin, page, pixels_per_point);
         }
@@ -686,6 +754,65 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
     // The tiles at the new size are asked for once the pinch settles.
     if let Some(after) = pdf.settles_in() {
         ui.ctx().request_repaint_after(after);
+    }
+}
+
+/// Select text with the pointer on the pages `surface`, whose layout
+/// starts at `origin`: a press starts a selection, or extends it with
+/// Shift, a drag moves its end and scrolls the pages near the view's top
+/// and bottom, and the right button offers Copy while text is selected.
+/// The pointer shows an I-beam over text.
+fn select(
+    ui: &Ui,
+    pdf: &PdfView,
+    surface: &egui::Response,
+    origin: Pos2,
+    actions: &mut Vec<Action>,
+) {
+    let place = |pos: Pos2| {
+        let at = pos - origin;
+        [at.x, at.y]
+    };
+    // A press and its release can come in one frame, as a quick click's,
+    // which leaves the pointer no press origin.
+    let (pressed, shift, pointer) = ui.input(|input| {
+        let pressed = input.events.iter().find_map(|event| match event {
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                ..
+            } => Some(*pos),
+            _ => None,
+        });
+        (pressed, input.modifiers.shift, input.pointer.latest_pos())
+    });
+    if let Some(pos) = pressed
+        && (surface.hovered() || surface.is_pointer_button_down_on())
+    {
+        surface.request_focus();
+        actions.push(Action::Press(place(pos), shift));
+    }
+    let dragging = surface.dragged_by(PointerButton::Primary);
+    if dragging && let Some(pos) = pointer {
+        actions.push(Action::Drag(place(pos)));
+        scroll_near_edges(ui, ui.clip_rect(), pos);
+    }
+    let over_text = surface
+        .hover_pos()
+        .is_some_and(|pos| pdf.over_text(place(pos)));
+    if dragging || over_text {
+        ui.ctx().set_cursor_icon(CursorIcon::Text);
+    }
+    if pdf.has_selection() {
+        Popup::context_menu(surface)
+            .style(crate::theme::menu_style)
+            .show(|ui| {
+                if ui.button("Copy").clicked() {
+                    actions.push(Action::Copy);
+                    ui.close();
+                }
+            });
     }
 }
 
@@ -761,6 +888,20 @@ fn draw_page(
         };
         painter.rect_filled(*place, 1.0, fill);
     }
+    // The selected text, over the page's pixels like the matches.
+    let selection = ui.visuals().selection.bg_fill;
+    let selected: Vec<Rect> = pdf
+        .selection_rects(page)
+        .into_iter()
+        .map(|[left, top, width, height]| {
+            Rect::from_min_size(corner + vec2(left, top), vec2(width, height))
+        })
+        .collect();
+    for place in &selected {
+        if clip.intersects(*place) {
+            painter.rect_filled(*place, 0.0, selection);
+        }
+    }
     painter.rect_stroke(
         rect,
         0.0,
@@ -780,6 +921,21 @@ fn draw_page(
         let current = mark.current;
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_selected(current));
+    }
+    // The selected text on the page, for screen readers.
+    if let (Some(around), Some(text)) = (
+        selected.iter().copied().reduce(Rect::union),
+        pdf.selected_text_on(page),
+    ) {
+        let id = ui.scope_id().with(("pdf-selection", page));
+        let response = ui.interact(around.intersect(rect), id, Sense::hover());
+        response.widget_info(|| {
+            let mut info = WidgetInfo::new(Role::Mark);
+            info.label = Some("Selection".to_owned());
+            info
+        });
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.set_value(text));
     }
     if drawn {
         response.widget_info(|| {
