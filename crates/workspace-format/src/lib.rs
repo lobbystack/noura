@@ -414,6 +414,37 @@ pub fn frontmatter_end(text: &str) -> Option<usize> {
         .map(|index| index + 4 + "\n---\n".len())
 }
 
+/// Where the body of a Markdown file's whole `text` starts, as a byte
+/// offset into `text`: past a leading byte-order mark and past the
+/// frontmatter that [`parse_markdown`] reads, with LF or CRLF line
+/// breaks. `0`, or `3` after a byte-order mark, when the text has no
+/// complete frontmatter.
+pub fn body_start(text: &str) -> usize {
+    let bom = if text.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    let rest = &text[bom..];
+    let opening = if rest.starts_with("---\n") {
+        4
+    } else if rest.starts_with("---\r\n") {
+        5
+    } else {
+        return bom;
+    };
+    // As in `frontmatter_end`, the closing line can't come right after
+    // the opening one: an empty line or a YAML line stands between them.
+    let mut offset = opening;
+    for (index, line) in rest[opening..].split_inclusive('\n').enumerate() {
+        offset += line.len();
+        if index > 0 && (line == "---\n" || line == "---\r\n") {
+            return bom + offset;
+        }
+    }
+    bom
+}
+
 /// Reads a run of carriage returns right before a line feed as one line
 /// break, for the body. Reading only CRLF as LF would leave `\r\n` of a
 /// `\r\r\n` in the body. The serializer writes that back as it is, and the
