@@ -240,6 +240,26 @@ fn a_new_project_keeps_its_overview_typed_across_saves_and_a_status_change() {
         assert_eq!(body(&fixture), typed);
     }
 
+    // The plugin writes the status against the file's revision as its page
+    // last drew it, and the page draws again only once the watch thread
+    // lists the last save. Wait until it shows the overview as that save
+    // left it: a change against the revision before it is refused, as one
+    // against another app's edit would be.
+    switch_tab(&mut app, "files");
+    let saved = body(&fixture).trim().to_owned();
+    support::plugins::wait_until(&mut app, "the page shows the saved overview", |app| {
+        app.plugin_frame()
+            .page(projects::PAGE)
+            .cloned()
+            .and_then(Result::ok)
+            .is_some_and(|view| {
+                matches!(
+                    find(view.root(), "overview-body").map(|node| &node.kind),
+                    Some(ViewKind::Markdown(shown)) if *shown == saved
+                )
+            })
+    });
+
     // Far enough ahead that no save starts on its own before the change.
     let later = Instant::now() + Duration::from_secs(600);
     typed.push_str("\n- dig");
