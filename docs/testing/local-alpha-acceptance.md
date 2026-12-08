@@ -76,6 +76,7 @@ Use this runbook for contributor and release review of the desktop Local Alpha. 
 3. Call `tasks.create` with the project ID and a date in the visible Calendar range.
 4. Confirm the open desktop app updates Tasks, Projects, Calendar, Inbox, and search without a reload.
 5. Inspect both task files and confirm the MCP results match their Markdown bytes.
+6. Call `links.backlinks`, `links.outgoing` and `links.unlinked` with the path of `Vegetable garden.md` from the links checks. Confirm each result matches the Links page.
 
 ## Verify disposable-index recovery
 
