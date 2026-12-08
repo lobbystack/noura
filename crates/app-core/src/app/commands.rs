@@ -15,9 +15,9 @@ use crate::{
 };
 
 /// The kernel's commands, each declared once with its label, what it
-/// runs, its default keys, its menu group and when it can act. The
-/// shortcuts list and search show them in this order, and so does each
-/// menu group.
+/// runs, its default keys, its menu group, when it can act and what it
+/// does while an overlay covers the window. The shortcuts list and search
+/// show them in this order, and so does each menu group.
 fn kernel_commands() -> [KernelCommand; 26] {
     use command_id::*;
     [
@@ -34,22 +34,26 @@ fn kernel_commands() -> [KernelCommand; 26] {
         .menu(MenuGroup::FileNew)
         .when(App::has_workspace),
         // Open, search closes from its key with or without a workspace.
+        // Over search, search's own keys switch its filter or close it.
         KernelCommand::new(COMMAND_PALETTE, "Search…", App::toggle_palette)
             .keys(|_| vec![Shortcut::command(Key::K)])
             .menu(MenuGroup::FileSearch)
-            .when(|app| app.has_workspace() || app.palette.is_some()),
+            .when(|app| app.has_workspace() || app.palette.is_some())
+            .runs_under(Overlay::Palette),
         KernelCommand::new(QUICK_OPEN, "Search File Names…", |app| {
             app.open_palette(SearchScope::Names);
         })
         .keys(|_| vec![Shortcut::command(Key::O)])
         .menu(MenuGroup::FileSearch)
-        .when(App::has_workspace),
+        .when(App::has_workspace)
+        .runs_under(Overlay::Palette),
         KernelCommand::new(SEARCH, "Search File Contents…", |app| {
             app.open_palette(SearchScope::Contents);
         })
         .keys(|_| vec![Shortcut::command(Key::F).with_shift()])
         .menu(MenuGroup::FileSearch)
-        .when(App::has_workspace),
+        .when(App::has_workspace)
+        .runs_under(Overlay::Palette),
         KernelCommand::new(RENAME_FILE, "Rename File", App::rename_open_file)
             .keys(|_| vec![Shortcut::new(Key::F2)])
             .when(|app| app.document().is_some()),
@@ -68,14 +72,18 @@ fn kernel_commands() -> [KernelCommand; 26] {
         // With no tab to close, Close Tab closes the window.
         KernelCommand::new(CLOSE_TAB, "Close Tab", App::close_active_tab)
             .keys(|_| vec![Shortcut::command(Key::W)])
-            .menu(MenuGroup::FileTabs),
+            .menu(MenuGroup::FileTabs)
+            .closes_overlay(),
         KernelCommand::new(NEW_WINDOW, "New Window", App::open_new_window)
             .menu(MenuGroup::FileNew)
-            .when(App::can_open_new_window),
+            .when(App::can_open_new_window)
+            .runs_under_any_overlay(),
         KernelCommand::new(CLOSE_WINDOW, "Close Window", App::close_window)
             .keys(|_| vec![Shortcut::command(Key::W).with_shift()])
             .menu(MenuGroup::FileTabs)
-            .keys_without_workspace(),
+            .keys_without_workspace()
+            .runs_under(Overlay::Palette)
+            .runs_under(Overlay::Settings),
         KernelCommand::new(
             REOPEN_CLOSED_TAB,
             "Reopen Closed Tab",
@@ -142,28 +150,35 @@ fn kernel_commands() -> [KernelCommand; 26] {
         KernelCommand::new(ZOOM_IN, "Zoom In", |app| app.zoom_view(Zoom::In))
             .keys(|_| vec![Shortcut::command(Key::Plus), Shortcut::command(Key::Equals)])
             .menu(MenuGroup::ViewZoom)
-            .keys_without_workspace(),
+            .keys_without_workspace()
+            .runs_under_any_overlay(),
         KernelCommand::new(ZOOM_OUT, "Zoom Out", |app| app.zoom_view(Zoom::Out))
             .keys(|_| vec![Shortcut::command(Key::Minus)])
             .menu(MenuGroup::ViewZoom)
-            .keys_without_workspace(),
+            .keys_without_workspace()
+            .runs_under_any_overlay(),
         KernelCommand::new(ZOOM_RESET, "Actual Size", |app| {
             app.zoom_view(Zoom::ActualSize);
         })
         .keys(|_| vec![Shortcut::command(Key::Num0)])
         .menu(MenuGroup::ViewZoom)
-        .keys_without_workspace(),
+        .keys_without_workspace()
+        .runs_under_any_overlay(),
+        // Over Settings, these show a section of it.
         KernelCommand::new(SETTINGS, "Settings…", App::open_settings)
             .keys(|_| vec![Shortcut::command(Key::Comma)])
             .menu(MenuGroup::Settings)
-            .keys_without_workspace(),
+            .keys_without_workspace()
+            .runs_under(Overlay::Settings),
         KernelCommand::new(ABOUT, "About Noura", |app| {
             app.open_settings_at(settings_section::ABOUT);
         })
-        .menu(MenuGroup::About),
+        .menu(MenuGroup::About)
+        .runs_under(Overlay::Settings),
         KernelCommand::new(KEYBOARD_SHORTCUTS, "Keyboard Shortcuts", |app| {
             app.open_settings_at(settings_section::SHORTCUTS);
-        }),
+        })
+        .runs_under(Overlay::Settings),
         KernelCommand::new(QUIT, "Quit", App::request_quit)
             .label_on(|platform| match platform {
                 Platform::MacOs => "Quit Noura",
@@ -172,7 +187,8 @@ fn kernel_commands() -> [KernelCommand; 26] {
             })
             .keys(|_| vec![Shortcut::command(Key::Q)])
             .menu(MenuGroup::Quit)
-            .keys_without_workspace(),
+            .keys_without_workspace()
+            .runs_under_any_overlay(),
     ]
 }
 
@@ -260,7 +276,7 @@ impl App {
         if !self.registry.is_new_run(id, source, at) {
             return false;
         }
-        match covered.map(|overlay| overlay.takes(id)) {
+        match covered.map(|overlay| self.registry.under_overlay(id, overlay)) {
             None | Some(Covered::Runs) => {
                 run(self);
                 true

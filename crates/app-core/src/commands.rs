@@ -138,23 +138,45 @@ pub(crate) enum Covered {
     Waits,
 }
 
-impl Overlay {
-    /// What the command `id` does while this overlay covers the window.
-    pub(crate) fn takes(self, id: &str) -> Covered {
-        use command_id::*;
-        // Quit, zoom and another window don't act on what's covered.
-        if [QUIT, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, NEW_WINDOW].contains(&id) {
-            return Covered::Runs;
+/// What a kernel command does under each overlay, as its declaration
+/// says. A command waits under every overlay unless it says otherwise.
+#[derive(Clone, Copy)]
+struct UnderOverlays {
+    palette: Covered,
+    settings: Covered,
+    dialog: Covered,
+}
+
+impl UnderOverlays {
+    const WAITS: Self = Self {
+        palette: Covered::Waits,
+        settings: Covered::Waits,
+        dialog: Covered::Waits,
+    };
+
+    /// The same, doing `covered` under `overlay`.
+    const fn with(self, overlay: Overlay, covered: Covered) -> Self {
+        match overlay {
+            Overlay::Palette => Self {
+                palette: covered,
+                ..self
+            },
+            Overlay::Settings => Self {
+                settings: covered,
+                ..self
+            },
+            Overlay::Dialog => Self {
+                dialog: covered,
+                ..self
+            },
         }
-        match self {
-            Self::Dialog => Covered::Waits,
-            _ if id == CLOSE_TAB => Covered::Closes,
-            _ if id == CLOSE_WINDOW => Covered::Runs,
-            // Search's own keys switch its filter or close it.
-            Self::Palette if [COMMAND_PALETTE, QUICK_OPEN, SEARCH].contains(&id) => Covered::Runs,
-            // These show a section of Settings.
-            Self::Settings if [SETTINGS, ABOUT, KEYBOARD_SHORTCUTS].contains(&id) => Covered::Runs,
-            Self::Palette | Self::Settings => Covered::Waits,
+    }
+
+    fn under(self, overlay: Overlay) -> Covered {
+        match overlay {
+            Overlay::Palette => self.palette,
+            Overlay::Settings => self.settings,
+            Overlay::Dialog => self.dialog,
         }
     }
 }
@@ -221,10 +243,12 @@ pub(crate) struct KernelCommand {
     pub(crate) menu: Option<MenuGroup>,
     pub(crate) when: When,
     pub(crate) keys_without_workspace: bool,
+    under_overlays: UnderOverlays,
 }
 
 impl KernelCommand {
-    /// A command that is always available, with no keys and no menu item.
+    /// A command that is always available, with no keys and no menu item,
+    /// and waits while an overlay covers the window.
     pub(crate) const fn new(id: &'static str, label: &'static str, run: fn(&mut App)) -> Self {
         Self {
             id,
@@ -235,6 +259,7 @@ impl KernelCommand {
             menu: None,
             when: always,
             keys_without_workspace: false,
+            under_overlays: UnderOverlays::WAITS,
         }
     }
 
@@ -271,6 +296,35 @@ impl KernelCommand {
     pub(crate) const fn keys_without_workspace(self) -> Self {
         Self {
             keys_without_workspace: true,
+            ..self
+        }
+    }
+
+    /// The same command, which runs while `overlay` covers the window, as
+    /// search's own keys do over search.
+    pub(crate) const fn runs_under(self, overlay: Overlay) -> Self {
+        Self {
+            under_overlays: self.under_overlays.with(overlay, Covered::Runs),
+            ..self
+        }
+    }
+
+    /// The same command, which runs under every overlay, a dialog
+    /// included, since it acts on nothing an overlay covers, as Quit does.
+    pub(crate) const fn runs_under_any_overlay(self) -> Self {
+        self.runs_under(Overlay::Palette)
+            .runs_under(Overlay::Settings)
+            .runs_under(Overlay::Dialog)
+    }
+
+    /// The same command, which closes search or Settings while one covers
+    /// the window, as Close Tab does. It waits while a dialog asks.
+    pub(crate) const fn closes_overlay(self) -> Self {
+        Self {
+            under_overlays: self
+                .under_overlays
+                .with(Overlay::Palette, Covered::Closes)
+                .with(Overlay::Settings, Covered::Closes),
             ..self
         }
     }
@@ -480,6 +534,14 @@ impl Registry {
     pub(crate) fn keys_without_workspace(&self, id: &str) -> bool {
         self.kernel(id)
             .is_some_and(|kernel| kernel.keys_without_workspace)
+    }
+
+    /// What the command `id` does while `overlay` covers the window, as
+    /// its declaration says. Commands that plugins and pages add wait.
+    pub(crate) fn under_overlay(&self, id: &str, overlay: Overlay) -> Covered {
+        self.kernel(id).map_or(Covered::Waits, |kernel| {
+            kernel.under_overlays.under(overlay)
+        })
     }
 
     /// The menu group the kernel declared for the command `id`.
