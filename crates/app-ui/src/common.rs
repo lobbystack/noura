@@ -67,6 +67,9 @@ impl NodeBounds for Ui {
     }
 
     fn set_panel_bounds(&self) {
+        if !editor_egui::node_bounds::is_on(self.ctx()) {
+            return;
+        }
         let panel = self
             .stack()
             .iter()

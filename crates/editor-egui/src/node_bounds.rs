@@ -50,6 +50,13 @@ fn scope<R>(
     ui.scope_builder(builder, add_contents)
 }
 
+/// Whether this pass builds the AccessKit tree. egui 0.37 has no call that
+/// says so, but it adds the tree's root node at the start of each pass
+/// only while AccessKit is on.
+pub fn is_on(ctx: &Context) -> bool {
+    ctx.has_accesskit_node(egui::accesskit_root_id())
+}
+
 /// Sets the bounds of the node `id` to `rect`, in points as egui's widgets
 /// set theirs, for a node whose place differs from the rect its `Ui` took.
 pub fn set_bounds(ctx: &Context, id: Id, rect: Rect) {
