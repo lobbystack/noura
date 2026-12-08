@@ -13,9 +13,14 @@ use support::{
 
 /// A workspace with one note, open with the file tree showing.
 fn opened(app_data: &std::path::Path, folder: &std::path::Path) -> Ui {
+    opened_on(app_data, folder, Platform::current())
+}
+
+/// [`opened`] with `platform`'s keys.
+fn opened_on(app_data: &std::path::Path, folder: &std::path::Path, platform: Platform) -> Ui {
     create_workspace(app_data, folder);
     std::fs::write(folder.join("Todo.md"), b"x").unwrap();
-    let system = FakeSystem::new(Platform::current());
+    let system = FakeSystem::new(platform);
     let mut harness = harness_on(app_data, FakePicker::default(), system, |_| {});
     settle(&mut harness);
     harness
@@ -25,33 +30,47 @@ fn shows(harness: &Ui, role: Role, label: &str) -> bool {
     harness.query_by_role_and_label(role, label).is_some()
 }
 
+/// The tree renames on Return on macOS, as in Finder, and on F2 on
+/// Windows and Linux, where Enter opens the row.
 #[test]
 fn escape_while_renaming_in_the_tree_keeps_the_old_name_and_the_row_keeps_the_keyboard() {
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    let folder = parent.path().join("Garden");
-    let mut harness = opened(app_data.path(), &folder);
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Todo")
-        .focus();
-    settle(&mut harness);
-    press(&mut harness, Key::Enter);
-    assert!(shows(&harness, Role::TextInput, "New name for Todo"));
-    harness.event(Event::Text("Done".to_owned()));
-    settle(&mut harness);
-
-    press(&mut harness, Key::Escape);
-
-    assert!(!shows(&harness, Role::TextInput, "New name for Todo"));
-    assert!(harness.state().app().renaming().is_none());
-    assert!(folder.join("Todo.md").exists());
-    assert!(!folder.join("Done.md").exists());
-    assert!(
+    for (platform, rename) in [
+        (Platform::MacOs, Key::Enter),
+        (Platform::Windows, Key::F2),
+        (Platform::Linux, Key::F2),
+    ] {
+        let app_data = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let folder = parent.path().join("Garden");
+        let mut harness = opened_on(app_data.path(), &folder, platform);
         harness
             .get_by_role_and_label(Role::TreeItem, "Todo")
-            .is_focused(),
-        "the row has the keyboard again"
-    );
+            .focus();
+        settle(&mut harness);
+        press(&mut harness, rename);
+        assert!(
+            shows(&harness, Role::TextInput, "New name for Todo"),
+            "{rename:?} starts a rename on {platform:?}"
+        );
+        harness.event(Event::Text("Done".to_owned()));
+        settle(&mut harness);
+
+        press(&mut harness, Key::Escape);
+
+        assert!(
+            !shows(&harness, Role::TextInput, "New name for Todo"),
+            "{platform:?}"
+        );
+        assert!(harness.state().app().renaming().is_none(), "{platform:?}");
+        assert!(folder.join("Todo.md").exists(), "{platform:?}");
+        assert!(!folder.join("Done.md").exists(), "{platform:?}");
+        assert!(
+            harness
+                .get_by_role_and_label(Role::TreeItem, "Todo")
+                .is_focused(),
+            "the row has the keyboard again on {platform:?}"
+        );
+    }
 }
 
 #[test]
