@@ -8,7 +8,9 @@
 use crate::support;
 use std::time::{Duration, Instant};
 
-use app_core::{Field, InputValue, PluginEvent, SAVE_PAUSE, Target, ViewKind};
+use app_core::{
+    Field, InputValue, PluginAction, PluginEvent, PluginPlace, SAVE_PAUSE, Target, ViewKind,
+};
 use support::{
     FakeSystem, Fixture, note, open_from_tree,
     projects::{
@@ -201,7 +203,10 @@ fn opening_a_task_or_a_note_from_the_project_opens_it_in_the_editor() {
     // From the overview note's inspector, Open project jumps back to the Projects page.
     let tab = open_from_tree(&mut app, "projects/Garden/Garden.md");
     projects::panel_with(&mut app, tab, "open-project");
-    app.press_panel_button(tab, "open-project");
+    app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("open-project".to_owned()),
+    );
     support::settle(&mut app);
     assert_eq!(app.active_tab().unwrap().title(), "Projects");
 }
@@ -234,6 +239,26 @@ fn a_new_project_keeps_its_overview_typed_across_saves_and_a_status_change() {
         settle_saves(&mut app);
         assert_eq!(body(&fixture), typed);
     }
+
+    // The plugin writes the status against the file's revision as its page
+    // last drew it, and the page draws again only once the watch thread
+    // lists the last save. Wait until it shows the overview as that save
+    // left it: a change against the revision before it is refused, as one
+    // against another app's edit would be.
+    switch_tab(&mut app, "files");
+    let saved = body(&fixture).trim().to_owned();
+    support::plugins::wait_until(&mut app, "the page shows the saved overview", |app| {
+        app.plugin_frame()
+            .page(projects::PAGE)
+            .cloned()
+            .and_then(Result::ok)
+            .is_some_and(|view| {
+                matches!(
+                    find(view.root(), "overview-body").map(|node| &node.kind),
+                    Some(ViewKind::Markdown(shown)) if *shown == saved
+                )
+            })
+    });
 
     // Far enough ahead that no save starts on its own before the change.
     let later = Instant::now() + Duration::from_secs(600);
@@ -414,13 +439,19 @@ fn deleting_a_project_asks_first_then_trashes_only_its_file() {
         Some("The project file moves to the trash. Its tasks stay where they are.")
     );
     assert_eq!(fixture.snapshot(), before);
-    app.press_plugin_button(projects::PAGE, "delete-cancel");
+    app.send_plugin_event(
+        &PluginPlace::Page(projects::PAGE.to_owned()),
+        &PluginEvent::Pressed("delete-cancel".to_owned()),
+    );
     support::settle(&mut app);
     assert!(find(projects::page(&app).root(), "delete-warning").is_none());
     assert_eq!(fixture.snapshot(), before);
 
     send(&mut app, PluginEvent::Chosen("delete".to_owned()));
-    app.press_plugin_button(projects::PAGE, "delete-confirm");
+    app.send_plugin_event(
+        &PluginPlace::Page(projects::PAGE.to_owned()),
+        &PluginEvent::Pressed("delete-confirm".to_owned()),
+    );
     support::settle(&mut app);
 
     assert!(!fixture.exists("projects/Garden/Garden.md"));
@@ -444,7 +475,10 @@ fn with_tasks_off_a_project_opens_with_its_status_and_overview_and_says_tasks_is
     let (Some(_tasks), Some(_projects)) = (with_tasks(&mut app), with_projects(&mut app)) else {
         return;
     };
-    assert!(app.set_plugin_enabled("tasks", false), "Tasks turns off");
+    assert!(
+        app.act_on_plugin("tasks", PluginAction::SetEnabled(false)),
+        "Tasks turns off"
+    );
     support::settle(&mut app);
 
     // Board tab says Tasks is off, while the status picker still works.
@@ -485,9 +519,14 @@ fn with_tasks_off_a_project_opens_with_its_status_and_overview_and_says_tasks_is
 
     // Turned on again, Tasks shows the project's board and counts once more.
     switch_tab(&mut app, "board");
-    assert!(app.set_plugin_enabled("tasks", true), "Tasks turns on");
+    assert!(
+        app.act_on_plugin("tasks", PluginAction::SetEnabled(true)),
+        "Tasks turns on"
+    );
     support::plugins::wait_until(&mut app, "the board and the counts come back", |app| {
-        app.plugin_view(projects::PAGE)
+        app.plugin_frame()
+            .page(projects::PAGE)
+            .cloned()
             .and_then(Result::ok)
             .is_some_and(|view| find(view.root(), "board").is_some())
             && listed(app)[0].1.as_deref() == Some("3")

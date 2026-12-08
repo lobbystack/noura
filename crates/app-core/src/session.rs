@@ -24,9 +24,10 @@ use crate::{
     ai::{Ai, ToolBox},
     app::{Change, Listeners},
     links::LinkFiles,
-    plugins::{Plugins, SystemClock},
+    plugins::{PluginService, Plugins, SystemClock},
     problems,
     remote_images::RemoteImages,
+    speech_kernel::SpeechKernel,
     view_state::{StoredView, StoredWindow, ViewStore},
     watch::{Rescans, Snapshot, Update, Watch},
 };
@@ -38,26 +39,39 @@ const MOVES_KEPT: usize = 256;
 
 /// The tools of the session's running plugins, for AI runs. It holds the
 /// session weakly, so the AI service it lives in doesn't keep the session.
+/// It reads them from the plugins' frame, so an AI run never waits for the
+/// plugins service's lock to list them.
 struct SessionTools(Weak<Session>);
 
 impl ToolBox for SessionTools {
     fn tools(&self) -> Vec<PluginTool> {
         self.0
             .upgrade()
-            .map(|session| session.plugins().tools())
+            .map(|session| session.plugins.frame().tools().to_vec())
             .unwrap_or_default()
     }
 
     fn plugin_name(&self, id: &str) -> Option<String> {
-        self.0.upgrade()?.plugins().plugin_name(id)
+        let frame = self.0.upgrade()?.plugins.frame();
+        frame.plugin_name(id).map(str::to_owned)
     }
 
     fn call(&self, plugin: &str, name: &str, arguments: &str) -> Result<String, AppError> {
         self.0
             .upgrade()
             .ok_or_else(|| AppError::new("app_closed", "Noura closed before the tool ran."))?
-            .call_plugin_tool(plugin, name, arguments)
+            .plugins
+            .call_tool(plugin, name, arguments)
     }
+}
+
+/// What a session starts with besides its app data, system and rescans.
+struct Services {
+    writes: PendingWrites,
+    updates: Updates,
+    plugins: PluginService,
+    speech: Arc<SpeechKernel>,
+    ai: Arc<Ai>,
 }
 
 /// A window's identity for this session.
@@ -92,9 +106,13 @@ pub(crate) struct Session {
     /// The remote images notes asked for, which every window shares.
     pub(crate) remote_images: Arc<RemoteImages>,
     state: Mutex<State>,
-    /// Held apart from `state`, so a plugin call never blocks a window
-    /// that only reads the session.
-    plugins: Mutex<Plugins>,
+    /// Locked apart from `state`, so a plugin call never blocks a window
+    /// that only reads the session. It takes its lock for one operation
+    /// at a time, and never while `state`'s is held.
+    plugins: PluginService,
+    /// Speech, shortcuts, paste and the menu bar, which the plugins that
+    /// hold them reach and Settings shows.
+    pub(crate) speech: Arc<SpeechKernel>,
     /// The sync account every window's account screens show.
     account: Mutex<Arc<dyn crate::account::AccountBackend>>,
     /// The open workspace's sync, which Settings shows.
@@ -243,15 +261,22 @@ impl Session {
             plugins.set_ai(ai.clone());
             // Speech records, transcribes and pastes with the system's
             // devices, and wakes every window as text arrives.
-            let speech = crate::speech_kernel::SpeechKernel::new(app_data, system.speech_devices());
+            let speech = SpeechKernel::new(app_data, system.speech_devices());
             let woken = session.clone();
             speech.set_wake(Arc::new(move || {
                 if let Some(session) = woken.upgrade() {
                     session.wake_all();
                 }
             }));
-            plugins.set_speech(speech);
-            Self::with(app_data, system, rescans, writes, updates, plugins, ai)
+            plugins.set_speech(speech.clone());
+            let services = Services {
+                writes,
+                updates,
+                plugins: PluginService::new(plugins),
+                speech,
+                ai,
+            };
+            Self::with(app_data, system, rescans, services)
         })
     }
 
@@ -259,11 +284,15 @@ impl Session {
         app_data: &Path,
         system: Arc<dyn System>,
         rescans: Rescans,
-        writes: PendingWrites,
-        updates: Updates,
-        plugins: Plugins,
-        ai: Arc<Ai>,
+        services: Services,
     ) -> Self {
+        let Services {
+            writes,
+            updates,
+            plugins,
+            speech,
+            ai,
+        } = services;
         Self {
             app_data: app_data.to_owned(),
             service: Arc::new(WorkspaceService::with_system(app_data, system.clone())),
@@ -294,7 +323,8 @@ impl Session {
                 departure: None,
                 departures: 0,
             }),
-            plugins: Mutex::new(plugins),
+            plugins,
+            speech,
             account: Mutex::new(Arc::new(crate::account::NoAccount::default())),
             folder_sync: Mutex::new(Arc::new(crate::folder_sync::NoFolderSync::default())),
             shares: Mutex::new(Arc::new(crate::shares::NoShares::default())),
@@ -400,27 +430,10 @@ impl Session {
             .unwrap_or_else(|error| error.into_inner()) = backend;
     }
 
-    /// The plugins service every window shares.
-    pub(crate) fn plugins(&self) -> MutexGuard<'_, Plugins> {
-        self.plugins
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-    }
-
-    /// Call the tool `name` of the running plugin `plugin` with JSON
-    /// `arguments`, and wait for its answer. Arguments that don't match the
-    /// tool's schema never reach the plugin. The plugin draws again after.
-    pub(crate) fn call_plugin_tool(
-        &self,
-        plugin: &str,
-        name: &str,
-        arguments: &str,
-    ) -> Result<String, AppError> {
-        let call = self.plugins().tool_call(plugin, name, arguments)?;
-        let answer = call.run();
-        self.plugins().redraw(call.plugin_id());
-        self.wake_all();
-        answer
+    /// The plugins service every window shares. Each of its calls takes
+    /// its lock and lets it go before it returns.
+    pub(crate) fn plugins(&self) -> &PluginService {
+        &self.plugins
     }
 
     /// Wake every open window to apply a change, such as a plugin's new
@@ -595,7 +608,7 @@ impl Session {
     ) -> Vec<Problem> {
         // The plugins stay locked only while their types are copied, so
         // the index read never holds up a window.
-        let (types, names) = self.plugins().type_owners();
+        let (types, names) = self.plugins.type_owners();
         problems::with_schema(listed, problems::schema(engine, &types, &names))
     }
 

@@ -120,3 +120,19 @@ fn lines_off_screen_still_read_and_hold_the_caret() {
     place_caret(&mut harness, graphemes_before);
     assert_eq!(selection(&harness), (line_250, line_250));
 }
+
+#[test]
+fn node_bounds_knows_whether_the_pass_builds_the_tree() {
+    let ctx = egui::Context::default();
+    let is_on = || {
+        let mut on = false;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            on = editor_egui::node_bounds::is_on(ui.ctx());
+        });
+        output.textures_delta.clear();
+        on
+    };
+    assert!(!is_on());
+    ctx.enable_accesskit();
+    assert!(is_on());
+}

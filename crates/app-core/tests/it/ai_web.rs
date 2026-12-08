@@ -17,7 +17,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 
 use app_core::web_client::{WebAccessFuture, WebAccessProvider, WebClient};
-use app_core::{App, ViewKind, ViewNode};
+use app_core::{App, PluginEvent, PluginPlace, ViewKind, ViewNode};
 use local_core::{AiToolCall, BraveSearch, TransportRequest, TransportResponse, WebTransport};
 use serde_json::{Value, json};
 use support::{
@@ -391,7 +391,10 @@ fn a_model_that_gives_each_turns_calls_the_same_ids_gets_each_answered() {
 fn press(app: &mut App, plugin: &str, node: &str) -> Vec<String> {
     let events = format!("plugin:{plugin}:events");
     let seen = plugins::texts(app, &events).unwrap().len();
-    app.press_plugin_button(&format!("plugin:{plugin}:hello"), node);
+    app.send_plugin_event(
+        &PluginPlace::Page(format!("plugin:{plugin}:hello")),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     support::settle(app);
     plugins::texts(app, &events).unwrap()[seen..].to_vec()
 }

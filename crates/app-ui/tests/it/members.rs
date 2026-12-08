@@ -51,17 +51,10 @@ impl MembersBackend for FakeMembers {
 }
 
 fn harness(app_data: &std::path::Path, members: Arc<FakeMembers>) -> Harness<'static, NouraUi> {
-    let mut app = App::launch(app_data);
+    let app = App::launch(app_data);
     app.set_members_backend(members);
-    app.open_settings_at(settings_section::MEMBERS);
-    let ui = NouraUi::new(app, Box::new(FakePicker::default()));
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 900.0])
-        .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
-    harness.run();
-    // Every screen these tests show opens through here.
-    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-    harness
+    let section = Some(settings_section::MEMBERS);
+    support::settings_window(app, section, FakePicker::default())
 }
 
 const BEN: Id = Id([2; 16]);

@@ -7,19 +7,15 @@
 //! prompt.
 
 use crate::support;
-use std::time::{Duration, Instant};
 
 use egui::accesskit::Role;
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness, plugins, settle};
+use support::{FakePicker, create_workspace, files, harness, plugins, settle, wait_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
-
-const TASKS: &str = include_str!("../../../plugins/tasks/plugin.toml");
-const TRANSCRIPTION: &str = include_str!("../../../plugins/transcription/plugin.toml");
 
 const STANDUP: &str = "---\nid: transcription_01jbcdefghjkmnpqrstvwxyz0a\ntype: transcription\n\
                        start: 2026-11-16T09:00:00-05:00\nend: 2026-11-16T09:20:00-05:00\n\
@@ -35,34 +31,14 @@ const EMPTY: &str = "---\nid: transcription_01jbcdefghjkmnpqrstvwxyz0d\ntype: tr
                      attendees: []\ncreated: 2026-11-16T14:00:00Z\nupdated: 2026-11-16T14:00:00Z\n\
                      ---\nAgenda.\n";
 
-/// Run frames, waiting in real time for the plugins' answers, until
-/// `done` holds.
-fn wait_until(harness: &mut Ui, what: &str, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !done(harness) {
-        assert!(
-            Instant::now() < deadline,
-            "the screen never showed {what}: {:?}",
-            harness
-                .query_by_role_and_label(Role::Group, "Properties")
-                .map(|_| panel(harness))
-        );
-        std::thread::sleep(Duration::from_millis(20));
-        harness.step();
-    }
-    harness.run_steps(4);
-}
-
 struct Opened {
     harness: Ui,
-    _folders: [tempfile::TempDir; 4],
+    _folders: (tempfile::TempDir, tempfile::TempDir),
 }
 
 /// A workspace with Standup, its Transcript and a task it created, and
 /// the Tasks and Transcription plugins on. `None` when they aren't built.
 fn opened() -> Option<Opened> {
-    let tasks = plugins::built("tasks_plugin")?;
-    let transcription = plugins::built("transcription_plugin")?;
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
@@ -73,30 +49,19 @@ fn opened() -> Option<Opened> {
         ("Meetings/Retro/Retro.md", EMPTY),
         ("Tasks/Send the notes.md", TASK),
     ] {
-        let path = folder.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
+        files::write(&folder, path, text);
     }
     // The recommended model, Parakeet Ultra, is on this computer.
     let models = app_data.path().join("speech/models");
     std::fs::create_dir_all(&models).unwrap();
     std::fs::write(models.join("parakeet-ultra-Q8_0.gguf"), b"GGUF").unwrap();
-    let tasks_parent = tempfile::tempdir().unwrap();
-    let transcription_parent = tempfile::tempdir().unwrap();
-    let tasks = plugins::folder(tasks_parent.path(), TASKS, "tasks_plugin.wasm", &tasks);
-    let transcription = plugins::folder(
-        transcription_parent.path(),
-        TRANSCRIPTION,
-        "transcription_plugin.wasm",
-        &transcription,
-    );
-    plugins::install_and_enable(app_data.path(), &tasks, "tasks");
-    plugins::install_and_enable(app_data.path(), &transcription, "transcription");
+    let shipped = [plugins::TASKS, plugins::TRANSCRIPTION];
+    plugins::install_shipped(app_data.path(), parent.path(), &shipped, true)?;
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);
     Some(Opened {
         harness,
-        _folders: [app_data, parent, tasks_parent, transcription_parent],
+        _folders: (app_data, parent),
     })
 }
 
@@ -105,7 +70,7 @@ fn open(harness: &mut Ui, path: &str) {
         .state_mut()
         .app_mut()
         .open_file(path, app_core::OpenAs::Kept);
-    wait_until(harness, "the Transcription panel", |harness| {
+    wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Group, "Properties")
             .is_some_and(|panel| {
@@ -142,7 +107,7 @@ fn the_panel_shows_the_summary_the_tasks_and_the_project_picker() {
     };
     let harness = &mut opened.harness;
     open(harness, "Meetings/Standup/Standup.md");
-    wait_until(harness, "the task", |harness| {
+    wait_until(harness, |harness| {
         has(&panel(harness), "ListBoxOption: Send the notes")
     });
     let shown = panel(harness);
@@ -171,18 +136,14 @@ fn start_records_and_shows_stop_and_the_timer() {
     };
     let harness = &mut opened.harness;
     open(harness, "Meetings/Retro/Retro.md");
-    wait_until(harness, "Start", |harness| {
-        has(&panel(harness), "Button: Start")
-    });
+    wait_until(harness, |harness| has(&panel(harness), "Button: Start"));
     // A pointer click, which once reached the editor's toolbar under
     // the panel and made the note a checklist.
     harness
         .get_by_role_and_label(Role::Group, "Properties")
         .get_by_role_and_label(Role::Button, "Start")
         .click();
-    wait_until(harness, "Stop", |harness| {
-        has(&panel(harness), "Button: Stop")
-    });
+    wait_until(harness, |harness| has(&panel(harness), "Button: Stop"));
     let shown = panel(harness);
     assert!(has(&shown, "Label: 00:00:00"), "{shown:?}");
     assert!(!has(&shown, "Button: Start"), "{shown:?}");
@@ -199,9 +160,7 @@ fn start_records_and_shows_stop_and_the_timer() {
         .get_by_role_and_label(Role::Button, "Stop")
         .click_accesskit();
     // Nothing was said, so the Transcription waits for another recording.
-    wait_until(harness, "Start again", |harness| {
-        has(&panel(harness), "Button: Start")
-    });
+    wait_until(harness, |harness| has(&panel(harness), "Button: Start"));
 }
 
 #[test]
@@ -214,7 +173,7 @@ fn the_settings_page_holds_each_setting() {
         .state_mut()
         .app_mut()
         .open_settings_at("plugin-settings:transcription");
-    wait_until(harness, "the settings page", |harness| {
+    wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Button, "Save prompt")
             .is_some()
@@ -268,13 +227,13 @@ fn clicking_the_transcript_in_the_tree_shows_it_in_the_editor() {
             .click();
         harness.run_steps(4);
     }
-    wait_until(harness, "the Transcript's row", |harness| {
+    wait_until(harness, |harness| {
         rows(harness).iter().any(|row| row == "Transcript")
     });
     harness
         .get_by_role_and_label(Role::TreeItem, "Transcript")
         .click();
-    wait_until(harness, "the Transcript", |harness| {
+    wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::TextInput, "File name")
             .is_some_and(|name| name.accesskit_node().value().as_deref() == Some("Transcript"))

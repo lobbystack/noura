@@ -84,7 +84,7 @@ fn search_finds_files_whose_name_holds_the_letters_in_order() {
     assert!(matches(&mut app, "xyz").is_empty());
     // Blank, it matches nothing and lists the recent notes instead.
     let recent: Vec<String> = app
-        .inbox()
+        .inbox(&app.plugin_frame())
         .recent
         .into_iter()
         .map(|note| note.relative_path)

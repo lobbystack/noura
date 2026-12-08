@@ -6,7 +6,7 @@ use app_core::App;
 use egui::{Frame, Key, Margin, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 
 use crate::{
-    common::{Btn, Size},
+    common::{Btn, NodeBounds, Size},
     icons,
     theme::{BODY_SIZE, Palette, pill},
 };
@@ -74,7 +74,7 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
     });
     if let Some(problem) = &list.problem {
         let builder = UiBuilder::new().accessibility_role(Role::Alert);
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             ui.label(RichText::new(problem).color(palette.destructive));
         });
     }

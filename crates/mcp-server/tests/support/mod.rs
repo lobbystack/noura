@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_core::{AgentWorkspace, App, WorkspaceService};
+use app_core::{AgentWorkspace, App, PluginAction, PluginSource, WorkspaceService};
 use noura_mcp::NouraMcp;
 use rmcp::{
     ClientHandler, RoleClient, ServiceExt,
@@ -166,12 +166,15 @@ pub fn plugin_folder(manifest: &str, entry: &str, library: &str) -> Option<tempf
 /// Install the plugin in `folder` in the app, approving everything it
 /// declares, and turn it on in the workspace.
 pub fn install_and_enable(app: &mut App, folder: &Path, id: &str) {
-    app.review_plugin_folder(folder.to_owned());
+    app.review_plugin(PluginSource::Folder(folder.to_owned()));
     let review = app.plugin_install().expect("the install dialog opens");
     assert_eq!(review.problem, None, "the folder is refused");
     assert!(app.approve_plugin_install(), "the plugin installs");
     settle(app);
-    assert!(app.set_plugin_enabled(id, true), "{id} turns on");
+    assert!(
+        app.act_on_plugin(id, PluginAction::SetEnabled(true)),
+        "{id} turns on"
+    );
     settle(app);
 }
 

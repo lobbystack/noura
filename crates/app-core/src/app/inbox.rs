@@ -5,13 +5,14 @@ use std::sync::Arc;
 
 use super::{App, Change};
 use crate::{
-    FileLink, Inbox, InboxSectionProvider, LinkAction, OpenAs,
+    FileLink, Inbox, InboxSectionProvider, LinkAction, OpenAs, PluginFrame,
     inbox::{Attention, RecentNote, greeting},
 };
 
 impl App {
-    /// What the Inbox shows now.
-    pub fn inbox(&self) -> Inbox {
+    /// What the Inbox shows now, with the plugins' sections as `frame`
+    /// shows them.
+    pub fn inbox(&self, frame: &PluginFrame) -> Inbox {
         let platform = self.platform();
         Inbox {
             greeting: greeting(self.system.local_hour()),
@@ -20,10 +21,9 @@ impl App {
                 .iter()
                 .map(|problem| Attention::of(problem, platform))
                 .collect(),
-            sections: self.inbox_sections.ordered(
-                &self.rail.ordered(),
-                self.session.plugins().inbox_sections(),
-            ),
+            sections: self
+                .inbox_sections
+                .ordered(&self.rail.ordered(), frame.inbox_sections()),
             recent: RecentNote::list(&self.recent),
         }
     }

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::App;
+use crate::NoteSession;
 use crate::account::{AccountAction, AccountBackend, AccountScreen, Id};
 use crate::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncScreen};
 use crate::members::{MembersAction, MembersBackend, MembersScreen};
@@ -130,14 +131,26 @@ impl App {
         self.session.shares().act(note);
     }
 
+    /// Whether Share Link has a note to share: a Markdown note Noura
+    /// could read, in the active tab.
+    pub(super) fn can_share_open_note(&self) -> bool {
+        self.active_markdown_note().is_some()
+    }
+
+    /// The note in the active tab, when it's a Markdown note Noura could
+    /// read.
+    fn active_markdown_note(&self) -> Option<&NoteSession> {
+        let note = self.note(self.active_tab()?.id())?;
+        note.relative_path()
+            .to_ascii_lowercase()
+            .ends_with(".md")
+            .then_some(note)
+    }
+
     /// The Open action of the note in the active tab, when it's a Markdown
     /// note Noura could read.
     fn active_note_for_sharing(&self) -> Option<ShareAction> {
-        let tab = self.active_tab()?.id();
-        let note = self.note(tab)?;
-        if !note.relative_path().to_ascii_lowercase().ends_with(".md") {
-            return None;
-        }
+        let note = self.active_markdown_note()?;
         Some(ShareAction::Open {
             path: note.relative_path().to_owned(),
             name: note.name(),

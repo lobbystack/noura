@@ -32,6 +32,7 @@ use egui::{
 };
 
 use super::{Kit, drag, menu};
+use crate::common::NodeBounds;
 use crate::theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, radius};
 
 /// The height of a row and of a table's header.
@@ -330,7 +331,7 @@ pub(super) fn list(ui: &mut Ui, node: &ViewNode, options: &ListOptions, kit: &mu
     let builder = UiBuilder::new()
         .accessibility_role(Role::ListBox)
         .accessibility_label(options.label);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         let kind = if options.reorder {
             Kind::Reorder
         } else {
@@ -364,7 +365,7 @@ pub(super) fn virtual_list(ui: &mut Ui, node: &ViewNode, label: &str, count: u32
     let builder = UiBuilder::new()
         .accessibility_role(Role::ListBox)
         .accessibility_label(label);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         let source = Source::Fetched {
             count: count as usize,
         };
@@ -379,7 +380,7 @@ pub(super) fn table(ui: &mut Ui, node: &ViewNode, label: &str, columns: &[Column
     let builder = UiBuilder::new()
         .accessibility_role(Role::Table)
         .accessibility_label(label);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         header(ui, node, columns, kit);
         rows(
@@ -397,7 +398,7 @@ pub(super) fn table(ui: &mut Ui, node: &ViewNode, label: &str, columns: &[Column
 fn header(ui: &mut Ui, table: &ViewNode, columns: &[Column], kit: &mut Kit) {
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new().accessibility_role(Role::Row);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         let (_, area) = ui.allocate_space(vec2(ui.available_width(), ROW_HEIGHT));
         ui.painter().line_segment(
             [area.left_bottom(), area.right_bottom()],
@@ -914,7 +915,7 @@ fn unavailable(ui: &mut Ui, area: Rect, reason: &str) {
     let builder = UiBuilder::new()
         .max_rect(rect)
         .accessibility_role(Role::Alert);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.label(egui::RichText::new(reason).color(palette.destructive));
     });
 }
@@ -935,6 +936,7 @@ fn cells(ui: &mut Ui, rect: Rect, row_id: Id, row: &Row, columns: &[Column], pal
             .accessibility_role(Role::Cell)
             .accessibility_label(cell.as_str());
         let cell_ui = ui.new_child(builder);
+        cell_ui.set_node_bounds(cell_rect);
         if cell_ui.is_rect_visible(cell_rect) {
             let galley = text(&cell_ui, cell, width - 16.0, BODY_SIZE);
             let at = Align2::LEFT_CENTER.anchor_size(

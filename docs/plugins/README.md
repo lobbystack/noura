@@ -36,7 +36,7 @@ The project holds:
 - `plugin.toml`: the manifest.
 - `src/plugin.ts`: the plugin, a page that counts the files in your workspace and the times you press its button.
 - `test/plugin.test.ts`: its test, which runs the built plugin against the mock host.
-- `package.json` and `tsconfig.json`, which set up the kit, TypeScript and Vitest.
+- `package.json`, `tsconfig.json` and `vitest.config.ts`, which set up the kit, TypeScript and Vitest.
 
 ## Use the kit from this repository
 

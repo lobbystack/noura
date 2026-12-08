@@ -9,7 +9,7 @@
 //! declares before any of its code runs, and warns that nobody reviewed a
 //! plugin from GitHub; its keyboard starts on Cancel.
 
-use app_core::{App, CapabilityLine, Grant, PluginRow, UpdateCheck};
+use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, PluginSource, UpdateCheck};
 use egui::{
     Align, Frame, Id, Key, Layout, Margin, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
     accesskit::Role,
@@ -20,7 +20,7 @@ const UNREVIEWED: &str = "Nobody reviewed this plugin. Install it only if you tr
 
 use crate::{
     FolderPicker,
-    common::{Btn, Size, Variant, description, muted, settings_card, settings_group},
+    common::{Btn, NodeBounds, Size, Variant, description, muted, settings_card, settings_group},
     icons,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius},
 };
@@ -72,10 +72,10 @@ fn plugin_icon(row: &PluginRow) -> icons::Icon {
     }
 }
 
-/// What plugin details pages keep between frames: the window salt for
-/// plugin settings views, AI providers, Brave Search, and Speech models.
+/// What plugin details pages keep between frames: what plugin settings
+/// views draw with, AI providers, Brave Search, and Speech models.
 pub(crate) struct PluginPages<'a> {
-    pub(crate) window: Id,
+    pub(crate) pass: crate::plugin_view::Pass<'a>,
     pub(crate) ai: &'a mut crate::ai::AiSettingsView,
     pub(crate) web: &'a mut crate::web_search::WebSettingsView,
     pub(crate) speech: &'a mut crate::speech::SpeechSettingsView,
@@ -112,7 +112,7 @@ pub(crate) fn section(
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new().accessibility_role(Role::List);
     let mut open = None;
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (index, row) in rows.iter().enumerate() {
             if index > 0 {
@@ -122,7 +122,7 @@ pub(crate) fn section(
             }
             let builder = UiBuilder::new().accessibility_role(Role::ListItem);
             ui.push_id(("plugin-row", &row.id), |ui| {
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     if list_row(ui, app, row, workspace_open) {
                         open = Some(row.id.clone());
                     }
@@ -207,7 +207,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
     });
     ui.add_space(16.0);
     if enabled != row.enabled {
-        app.set_plugin_enabled(&row.id, enabled);
+        app.act_on_plugin(&row.id, PluginAction::SetEnabled(enabled));
     }
     open
 }
@@ -258,7 +258,7 @@ fn details_page(
         });
     });
     if enabled != row.enabled {
-        app.set_plugin_enabled(&row.id, enabled);
+        app.act_on_plugin(&row.id, PluginAction::SetEnabled(enabled));
     }
     ui.add_space(20.0);
     ui.separator();
@@ -266,9 +266,9 @@ fn details_page(
 
     // The plugin's own Settings page, when enabled and declared.
     let plugin_section = format!("plugin-settings:{}", row.id);
-    if row.enabled && app.plugin_settings_view(&plugin_section).is_some() {
+    if row.enabled && pages.pass.frame.settings(&plugin_section).is_some() {
         settings_card(ui, |ui| {
-            crate::plugin_view::show_settings(ui, app, pages.window, &plugin_section);
+            crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
         });
         ui.add_space(24.0);
     }
@@ -307,7 +307,7 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
         pick = Btn::new("Install from folder\u{2026}").show(ui).clicked();
     });
     if pick && let Some(folder) = picker.pick_folder("Choose a plugin folder") {
-        app.review_plugin_folder(folder);
+        app.review_plugin(PluginSource::Folder(folder));
     }
     let mut download = false;
     group(ui, "Install from GitHub", |ui| {
@@ -328,19 +328,8 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
         });
     });
     if download {
-        app.review_plugin_release(address);
+        app.review_plugin(PluginSource::Release(address.to_owned()));
     }
-}
-
-/// What you asked for in a plugin's row.
-enum RowAction {
-    Revoke(Grant),
-    Allow(Grant),
-    ApproveUpdate,
-    DeclineUpdate,
-    CheckForUpdates,
-    Restart,
-    Uninstall,
 }
 
 /// One plugin's details: its permissions in structured rows, then its
@@ -351,7 +340,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
         .accessibility_role(Role::Group)
         .accessibility_label(&row.name);
     ui.push_id(("plugin-row", &row.id), |ui| {
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
                 if let Some(problem) = &row.problem {
@@ -360,21 +349,21 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                 }
                 if row.failed {
                     if Btn::new("Start again").show(ui).clicked() {
-                        action = Some(RowAction::Restart);
+                        action = Some(PluginAction::Restart);
                     }
                     ui.add_space(16.0);
                 }
                 if !row.approved.is_empty() {
                     settings_group(ui, "Permissions", |ui| {
                         if let Some(grant) = grant_lines(ui, &row.approved, "Revoke") {
-                            action = Some(RowAction::Revoke(grant));
+                            action = Some(PluginAction::Revoke(grant));
                         }
                     });
                 }
                 if !row.revoked.is_empty() {
                     settings_group(ui, "Revoked permissions", |ui| {
                         if let Some(grant) = grant_lines(ui, &row.revoked, "Allow") {
-                            action = Some(RowAction::Allow(grant));
+                            action = Some(PluginAction::Allow(grant));
                         }
                     });
                 }
@@ -392,10 +381,10 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                 .show(ui)
                                 .clicked()
                             {
-                                action = Some(RowAction::ApproveUpdate);
+                                action = Some(PluginAction::ApproveUpdate);
                             }
                             if Btn::new("Keep current").size(Size::Sm).show(ui).clicked() {
-                                action = Some(RowAction::DeclineUpdate);
+                                action = Some(PluginAction::DeclineUpdate);
                             }
                         });
                     });
@@ -427,7 +416,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                     .show(ui)
                                     .clicked()
                             {
-                                action = Some(RowAction::Uninstall);
+                                action = Some(PluginAction::Uninstall);
                             }
                             let checking = row.update_check == Some(UpdateCheck::Checking);
                             if row.installed
@@ -438,7 +427,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                     .show(ui)
                                     .clicked()
                             {
-                                action = Some(RowAction::CheckForUpdates);
+                                action = Some(PluginAction::CheckForUpdate);
                             }
                         });
                     });
@@ -446,29 +435,8 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
             });
         });
     });
-    match action {
-        Some(RowAction::Revoke(grant)) => {
-            app.revoke_plugin_grant(&row.id, &grant);
-        }
-        Some(RowAction::Allow(grant)) => {
-            app.allow_plugin_grant(&row.id, &grant);
-        }
-        Some(RowAction::ApproveUpdate) => {
-            app.approve_plugin_update(&row.id);
-        }
-        Some(RowAction::DeclineUpdate) => {
-            app.decline_plugin_update(&row.id);
-        }
-        Some(RowAction::CheckForUpdates) => {
-            app.check_plugin_update(&row.id);
-        }
-        Some(RowAction::Restart) => {
-            app.restart_plugin(&row.id);
-        }
-        Some(RowAction::Uninstall) => {
-            app.uninstall_plugin(&row.id);
-        }
-        None => {}
+    if let Some(action) = action {
+        app.act_on_plugin(&row.id, action);
     }
 }
 
@@ -523,7 +491,7 @@ fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str) -> Option<Gran
 /// Where checking GitHub for a newer release of `row`'s plugin stands, and
 /// a newer release that waits, with only what it adds. Returns what you
 /// pressed.
-fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<RowAction> {
+fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<PluginAction> {
     match &row.update_check {
         Some(UpdateCheck::Checking) => {
             ui.horizontal(|ui| {
@@ -559,14 +527,14 @@ fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<RowAction> {
                 .show(ui)
                 .clicked()
             {
-                action = Some(RowAction::ApproveUpdate);
+                action = Some(PluginAction::ApproveUpdate);
             }
             let keep = match &row.version {
                 Some(version) => format!("Keep version {version}"),
                 None => "Keep current".to_owned(),
             };
             if Btn::new(&keep).size(Size::Sm).show(ui).clicked() {
-                action = Some(RowAction::DeclineUpdate);
+                action = Some(PluginAction::DeclineUpdate);
             }
         });
     });
@@ -594,7 +562,7 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
                 .accessibility_label("Install plugin");
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 ui.set_width(420.0);
                 let title = match &install.problem {
                     Some(_) => "Noura can't install this plugin".to_owned(),
@@ -642,7 +610,7 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
         });
     if approve {
         app.approve_plugin_install();
-    } else if cancel || modal.should_close() {
+    } else if cancel || crate::common::clicked_outside(&modal) {
         app.cancel_plugin_install();
     }
 }
@@ -703,7 +671,7 @@ fn alert(ui: &mut Ui, text: &str) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(text);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.label(RichText::new(text).color(palette.destructive));
     });
 }

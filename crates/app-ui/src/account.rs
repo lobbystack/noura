@@ -15,7 +15,7 @@ use app_core::sync::recovery::KIT_WARNING;
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
 use crate::FolderPicker;
-use crate::common::{Btn, Size, Variant, description, primary_button};
+use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
 use crate::theme::{Palette, TITLE_SIZE};
 
 /// What the section remembers between frames.
@@ -48,7 +48,7 @@ fn alert(ui: &mut Ui, text: &str) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(text);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.label(RichText::new(text).color(palette.destructive));
     });
 }

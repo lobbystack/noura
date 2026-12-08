@@ -3,13 +3,13 @@
 
 use app_core::{FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, TabContent, TabPlace};
 use egui::{
-    Button, CentralPanel, CornerRadius, Frame, Id, Margin, Modal, Panel, RichText, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, accesskit::Role, pos2, vec2,
+    Button, CentralPanel, CornerRadius, Frame, Id, Margin, Panel, RichText, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
 use crate::{
     NouraUi,
-    common::{self, Btn, Size, Variant, muted},
+    common::{self, Btn, NodeBounds, Size, Variant, muted},
     inbox, rail,
     tab_bar::{self, BAR_HEIGHT},
     theme::{Palette, TITLE_SIZE, radius},
@@ -57,7 +57,10 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
         .resizable(false)
         .exact_size(rail::width(state.app.platform(), ui.ctx().zoom_factor()))
         .frame(Frame::new().fill(palette.sidebar))
-        .show(ui, |ui| rail::show(ui, &mut state.app));
+        .show(ui, |ui| {
+            ui.set_panel_bounds();
+            rail::show(ui, &mut state.app);
+        });
     if state.app.layout().sidebar_shown {
         sidebar(state, ui);
     }
@@ -80,6 +83,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
                 .inner_margin(Margin::symmetric(TAB_BAR_MARGIN, 0)),
         )
         .show(ui, |ui| {
+            ui.set_panel_bounds();
             // The bar is the title bar row: its empty part moves the
             // window.
             let rect = ui.max_rect().expand2(vec2(f32::from(TAB_BAR_MARGIN), 0.0));
@@ -149,6 +153,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
                 .inner_margin(Margin::same(margin)),
         )
         .show(ui, |ui| {
+            ui.set_panel_bounds();
             common::notice(state, ui);
             content(state, ui);
         });
@@ -165,28 +170,26 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
     let question = question.clone();
     let mut confirm = false;
     let mut cancel = false;
-    let modal = Modal::new(Id::unique("trash-folder"))
-        .frame(common::dialog_frame(ui.ctx()))
-        .backdrop_color(common::BACKDROP)
-        .show(ui.ctx(), |ui| {
-            ui.set_width(400.0);
-            ui.spacing_mut().item_spacing.y = 6.0;
-            common::dialog_title(ui, &question.title);
-            common::description(ui, &question.message);
-            let pressed = common::dialog_footer(
-                ui,
-                vec![
-                    Btn::new("Cancel"),
-                    Btn::new("Move to Trash").variant(Variant::Destructive),
-                ],
-            );
-            cancel = pressed[0].clicked();
-            confirm = pressed[1].clicked();
-        });
+    let id = Id::unique("trash-folder");
+    let modal = common::dialog(ui.ctx(), id).show(ui.ctx(), |ui| {
+        ui.set_width(400.0);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        common::dialog_title(ui, &question.title);
+        common::description(ui, &question.message);
+        let pressed = common::dialog_footer(
+            ui,
+            vec![
+                Btn::new("Cancel"),
+                Btn::new("Move to Trash").variant(Variant::Destructive),
+            ],
+        );
+        cancel = pressed[0].clicked();
+        confirm = pressed[1].clicked();
+    });
     if confirm {
         state.app.confirm_trash();
         state.tree.refocus();
-    } else if cancel || modal.should_close() {
+    } else if cancel || common::clicked_outside(&modal) {
         state.app.cancel_trash();
         state.tree.refocus();
     }
@@ -202,6 +205,7 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
         .size_range(SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH)
         .frame(Frame::new().fill(palette.sidebar))
         .show(ui, |ui| {
+            ui.set_panel_bounds();
             // The header: the switcher in the title bar row, over a line.
             let header = egui::Rect::from_min_size(
                 ui.max_rect().min,
@@ -243,7 +247,7 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
             sidebar_toggle_button(&mut toggle_ui, &mut state.app);
             ui.add_space(common::TITLE_BAR_HEIGHT);
             Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
-                let files = state.app.sidebar_shows_files();
+                let files = state.app.sidebar_shows_files(&state.plugin_frame);
                 plugin_section(state, ui, files);
                 if files {
                     tree::show(ui, &mut state.app, &mut state.tree);
@@ -333,13 +337,18 @@ fn plugin_section(state: &mut NouraUi, ui: &mut Ui, files: bool) {
     };
     // A page without a section of its own leaves the file tree where it
     // is on every other page.
-    let empty = state
-        .app
-        .plugin_sidebar(&page_id)
-        .is_none_or(|view| view.is_ok_and(|view| view.root().children.is_empty()));
+    let frame = state.plugin_frame.clone();
+    let empty = frame.sidebar(&page_id).is_none_or(|view| {
+        view.as_ref()
+            .is_ok_and(|view| view.root().children.is_empty())
+    });
     if empty {
         return;
     }
+    let pass = crate::plugin_view::Pass {
+        window: state.window,
+        frame: &frame,
+    };
     let height = if files {
         ui.available_height() / 2.0
     } else {
@@ -350,7 +359,7 @@ fn plugin_section(state: &mut NouraUi, ui: &mut Ui, files: bool) {
         .max_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            crate::plugin_view::show_sidebar(ui, &mut state.app, state.window, &page_id)
+            crate::plugin_view::show_sidebar(ui, &mut state.app, pass, &page_id)
         })
         .inner;
     if drawn && files {
@@ -488,6 +497,11 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui) {
 /// What a tab shows that no viewer draws: a file's name and path, the
 /// Inbox, or a page's title and its plugin's view.
 fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox: bool) {
+    let frame = state.plugin_frame.clone();
+    let pass = crate::plugin_view::Pass {
+        window: state.window,
+        frame: &frame,
+    };
     match content {
         TabContent::File { file, .. } => {
             ui.label(RichText::new(&file.name).font(crate::theme::font(
@@ -497,11 +511,11 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
             )));
             muted(ui, &file.relative_path);
         }
-        TabContent::Page { .. } if is_inbox => inbox::show(ui, &mut state.app, state.window),
+        TabContent::Page { .. } if is_inbox => inbox::show(ui, &mut state.app, pass),
         TabContent::Page { title, page_id } => {
             // A plugin page that draws its own heading gets no other.
             let plugin = state.app.is_plugin_page(page_id);
-            if !(plugin && crate::plugin_view::has_page_heading(&state.app, page_id)) {
+            if !(plugin && crate::plugin_view::has_page_heading(&frame, page_id)) {
                 ui.label(RichText::new(title).font(crate::theme::font(
                     ui.ctx(),
                     TITLE_SIZE,
@@ -510,7 +524,7 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
                 ui.add_space(8.0);
             }
             if plugin {
-                crate::plugin_view::show(ui, &mut state.app, state.window, page_id);
+                crate::plugin_view::show(ui, &mut state.app, pass, page_id);
             }
         }
     }
@@ -529,17 +543,22 @@ fn content(state: &mut NouraUi, ui: &mut Ui) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Region)
         .accessibility_label("Document");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         let Some((id, content, place)) = active else {
             // With every tab closed, Files' empty state shows the Inbox.
             state.shown_tab = None;
+            let frame = state.plugin_frame.clone();
+            let pass = crate::plugin_view::Pass {
+                window: state.window,
+                frame: &frame,
+            };
             ScrollArea::vertical()
                 .id_salt("empty-inbox")
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     Frame::new()
                         .inner_margin(Margin::same(24))
-                        .show(ui, |ui| inbox::show(ui, &mut state.app, state.window));
+                        .show(ui, |ui| inbox::show(ui, &mut state.app, pass));
                 });
             return;
         };
@@ -595,7 +614,7 @@ pub(crate) fn render_tab_content(
     let margin = match content {
         TabContent::Page { page_id, .. }
             if state.app.is_plugin_page(page_id)
-                && crate::plugin_view::has_page_heading(&state.app, page_id) =>
+                && crate::plugin_view::has_page_heading(&state.plugin_frame, page_id) =>
         {
             Margin {
                 left: 24,

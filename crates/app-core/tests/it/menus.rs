@@ -212,6 +212,7 @@ fn menu_items_carry_the_command_s_id_and_first_shortcut() {
         id: command_id::QUIT.to_owned(),
         label: "Quit Noura".to_owned(),
         shortcut: Some(Shortcut::command(Key::Q)),
+        enabled: true,
     };
     assert!(
         menus
@@ -265,6 +266,7 @@ fn a_command_added_to_the_registry_appears_in_the_menu_it_names() {
             id: "test.ping".to_owned(),
             label: "Ping".to_owned(),
             shortcut: Some(Shortcut::command(Key::P).with_shift()),
+            enabled: true,
         })
     );
 

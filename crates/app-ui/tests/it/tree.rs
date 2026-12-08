@@ -9,7 +9,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, FakeSystem, create_workspace, harness, harness_on, settle};
+use support::{FakePicker, FakeSystem, create_workspace, harness, harness_on, press, settle};
 
 /// A workspace with two folders and two notes, opened at launch.
 fn opened(
@@ -59,11 +59,6 @@ fn focused(harness: &Harness<'static, app_ui::NouraUi>) -> String {
         .find(|node| node.is_focused())
         .and_then(|node| node.accesskit_node().label())
         .unwrap_or_default()
-}
-
-fn press(harness: &mut Harness<'static, app_ui::NouraUi>, key: Key) {
-    harness.key_press(key);
-    harness.run();
 }
 
 #[test]

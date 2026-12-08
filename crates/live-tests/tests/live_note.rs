@@ -4,6 +4,7 @@
 //! other desktop's editor and file, or open the link as a browser would.
 
 #[path = "../../app-ui/tests/it/support/mod.rs"]
+#[allow(unused_imports, reason = "these tests use a few of app-ui's helpers")]
 mod support;
 
 #[path = "../../app-core/tests/it/sync_support/mod.rs"]

@@ -18,8 +18,8 @@ use app_core::{
     EditableStyle, Field, InputValue, PickerOption, PluginColor, PluginEvent, PluginIcon, ViewNode,
 };
 use egui::{
-    Align2, Color32, FontId, Frame, Key, Margin, Popup, PopupCloseBehavior, PopupKind, Rect,
-    Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
+    Align2, Color32, FontId, Frame, Key, Margin, Modifiers, Popup, PopupCloseBehavior, PopupKind,
+    Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
     accesskit::{HasPopup, Role},
     pos2, vec2,
 };
@@ -159,9 +159,11 @@ pub(super) fn editable(
     }
     let escaped = ui.input(|input| input.key_pressed(Key::Escape));
     if response.lost_focus() {
-        // Escape puts the text back, so it doesn't also close the popover
-        // around it.
-        kit.escape_taken |= escaped;
+        // Escape puts the text back, and the field takes the key, so it
+        // doesn't also close the popover around it.
+        if escaped {
+            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        }
         let sent = match style {
             _ if escaped && style != EditableStyle::Add => {
                 draft.text = value.to_owned();

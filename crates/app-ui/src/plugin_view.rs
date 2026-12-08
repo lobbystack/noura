@@ -26,11 +26,13 @@ mod rows;
 
 use std::ops::Range;
 
-use app_core::{App, PluginEvent, PluginPlace, PluginView, TabId, ViewKind, ViewNode, VirtualRow};
+use app_core::{
+    App, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, ViewKind, ViewNode, VirtualRow,
+};
 use egui::{Frame, Id, Margin, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
 use crate::{
-    common::muted,
+    common::{NodeBounds, muted},
     markdown,
     theme::{Palette, radius},
 };
@@ -93,7 +95,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
                     // A pane is narrow, so its nodes stack, one per row,
                     // apart from a run of buttons and pickers.
                     ui.push_id(&child.id, |ui| {
-                        ui.scope_builder(builder, |ui| {
+                        ui.bounded_scope(builder, |ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
                             children(ui, &child.children, kit);
                         });
@@ -181,9 +183,6 @@ struct Kit<'a> {
     /// A popup of a control drawn since this was last cleared was open
     /// when the control started drawing, such as a date picker's month.
     popup_open: bool,
-    /// Escape put back the text of an editable text drawn since this was
-    /// last cleared, so it closes nothing else.
-    escape_taken: bool,
     /// The node being drawn sits in a popover, where a heading is its
     /// title.
     in_popover: bool,
@@ -238,28 +237,32 @@ impl Place<'_> {
     }
 }
 
+/// What a window draws plugin views with in one draw pass: its ID salt
+/// and the plugins' frame it took for the pass, so every plugin view in
+/// the pass shows the same state.
+#[derive(Clone, Copy)]
+pub(crate) struct Pass<'a> {
+    /// The window's salt for IDs.
+    pub(crate) window: Id,
+    pub(crate) frame: &'a PluginFrame,
+}
+
 /// The section the plugin page `page_id` adds to the sidebar, when it
-/// adds one, in the window whose ID salt is `window`. Returns whether it
-/// drew one.
-pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, window: Id, page_id: &str) -> bool {
-    let Some(view) = app.plugin_sidebar(page_id) else {
+/// adds one. Returns whether it drew one.
+pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) -> bool {
+    let Some(view) = pass.frame.sidebar(page_id) else {
         return false;
     };
-    let (events, link) = draw(ui, app, window, Place::Sidebar(page_id), &view);
-    for event in &events {
-        app.send_plugin_sidebar_event(page_id, event);
-    }
-    if let Some(url) = link {
-        app.open_link(&url);
-    }
+    show_view(ui, app, pass.window, Place::Sidebar(page_id), view);
     true
 }
 
 /// Whether the plugin page `page_id` starts with a page heading of its
 /// own, or a pill that stands in for one.
-pub(crate) fn has_page_heading(app: &App, page_id: &str) -> bool {
-    app.plugin_view(page_id)
-        .and_then(|view| view.ok())
+pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
+    frame
+        .page(page_id)
+        .and_then(|view| view.as_ref().ok())
         .is_some_and(|view| {
             view.root().children.first().is_some_and(|child| {
                 matches!(
@@ -273,32 +276,20 @@ pub(crate) fn has_page_heading(app: &App, page_id: &str) -> bool {
         })
 }
 
-/// The plugin page `page_id` in the window whose ID salt is `window`.
-pub(crate) fn show(ui: &mut Ui, app: &mut App, window: Id, page_id: &str) {
-    let Some(view) = app.plugin_view(page_id) else {
+/// The plugin page `page_id`.
+pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str) {
+    let Some(view) = pass.frame.page(page_id) else {
         muted(ui, "Its plugin isn't running.");
         return;
     };
-    let (events, link) = draw(ui, app, window, Place::Page(page_id), &view);
-    for event in &events {
-        app.send_plugin_event(page_id, event);
-    }
-    if let Some(url) = link {
-        app.open_link(&url);
-    }
+    show_view(ui, app, pass.window, Place::Page(page_id), view);
 }
 
 /// The properties panel a plugin draws beside the body of an object of its
 /// own type, in the note screen's panel slot of the window whose ID salt
 /// is `window`. Events go back to the plugin by node ID.
 pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &PluginView) {
-    let (events, link) = draw(ui, app, window, Place::Panel(tab), view);
-    for event in &events {
-        app.send_panel_event(tab, event);
-    }
-    if let Some(url) = link {
-        app.open_link(&url);
-    }
+    show_view(ui, app, window, Place::Panel(tab), view);
 }
 
 /// A plugin's section in the Inbox, in the window whose ID salt is
@@ -310,25 +301,26 @@ pub(crate) fn show_section(
     (plugin, section): (&str, &str),
     view: &PluginView,
 ) {
-    let (events, link) = draw(ui, app, window, Place::Section(plugin, section), view);
-    for event in &events {
-        app.send_inbox_event(plugin, section, event);
-    }
-    if let Some(url) = link {
-        app.open_link(&url);
-    }
+    show_view(ui, app, window, Place::Section(plugin, section), view);
 }
 
-/// A plugin's page in Settings, by its section ID, in the window whose ID
-/// salt is `window`. Events go back to the plugin by node ID.
-pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, window: Id, section_id: &str) {
-    let Some(view) = app.plugin_settings_view(section_id) else {
+/// A plugin's page in Settings, by its section ID. Events go back to the
+/// plugin by node ID.
+pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, pass: Pass, section_id: &str) {
+    let Some(view) = pass.frame.settings(section_id) else {
         muted(ui, "Its plugin isn't running.");
         return;
     };
-    let (events, link) = draw(ui, app, window, Place::Settings(section_id), &view);
+    show_view(ui, app, pass.window, Place::Settings(section_id), view);
+}
+
+/// Draw `view` at `place`, then hand what happened in it to its plugin,
+/// oldest first, and open the link clicked.
+fn show_view(ui: &mut Ui, app: &mut App, window: Id, place: Place, view: &PluginView) {
+    let (events, link) = draw(ui, app, window, place, view);
+    let shown = place.plugin_place();
     for event in &events {
-        app.send_plugin_settings_event(section_id, event);
+        app.send_plugin_event(&shown, event);
     }
     if let Some(url) = link {
         app.open_link(&url);
@@ -366,7 +358,6 @@ fn draw(
         side: false,
         anchors: Vec::new(),
         popup_open: false,
-        escape_taken: false,
         in_popover: false,
     };
     let mut popovers = Vec::new();
@@ -394,7 +385,7 @@ fn problem(ui: &mut Ui, reason: &str) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(reason);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
@@ -418,7 +409,7 @@ fn boxed(ui: &mut Ui, role: Role, label: Option<&str>, add: impl FnOnce(&mut Ui)
         builder = builder.accessibility_label(label);
     }
     let palette = Palette::of(ui.ctx());
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
@@ -522,7 +513,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 if let Some(label) = label.as_deref() {
                     builder = builder.accessibility_label(label);
                 }
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     ui.set_width(ui.available_width());
                     let side =
                         node.children

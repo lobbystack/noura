@@ -8,7 +8,7 @@ use egui::{CentralPanel, RichText, Sense, Ui, WidgetInfo, accesskit::Role, vec2}
 
 use crate::{
     NouraUi,
-    common::{self, Btn, Size, Variant},
+    common::{self, Btn, NodeBounds, Size, Variant},
     icons,
     theme::{BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
 };
@@ -17,6 +17,7 @@ const WIDTH: f32 = 512.0 - 96.0;
 
 pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
     CentralPanel::default().show(ui, |ui| {
+        ui.set_panel_bounds();
         let width = ui.available_width().min(WIDTH);
         let side = (ui.available_width() - width) / 2.0;
         ui.add_space((ui.available_height() * 0.15).min(120.0));

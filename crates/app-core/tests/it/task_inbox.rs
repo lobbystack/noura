@@ -7,7 +7,9 @@
 //! date. Turning Tasks off takes the section away and leaves the files.
 
 use crate::support;
-use app_core::{Field, InputValue, OpenAs, PluginCheck, PluginEvent, Submission, Target, ViewKind};
+use app_core::{
+    Field, InputValue, OpenAs, PluginAction, PluginCheck, PluginEvent, Submission, Target, ViewKind,
+};
 use support::{
     FakeSystem, Fixture,
     tasks::{
@@ -114,7 +116,7 @@ fn turning_tasks_off_takes_due_today_away_and_leaves_every_task_file() {
     assert!(inbox_section(&app).is_some());
     let before = fixture.snapshot();
 
-    assert!(app.set_plugin_enabled("tasks", false));
+    assert!(app.act_on_plugin("tasks", PluginAction::SetEnabled(false)));
     support::settle(&mut app);
 
     assert!(inbox_section(&app).is_none());

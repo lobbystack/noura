@@ -5,21 +5,16 @@
 //! Orb this device's app data.
 
 use crate::support;
-use std::{
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::path::PathBuf;
 
 use app_core::{AiEffort, Platform};
 use egui::{Key, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, open_page, press, run},
-    plugins, settle,
+    kit::{Ui, open_page},
+    plugins, press, settle, wait_until,
 };
-
-const MANIFEST: &str = include_str!("../../../plugins/ai/plugin.toml");
 
 struct Opened {
     harness: Ui,
@@ -32,13 +27,11 @@ struct Opened {
 /// A workspace with the AI plugin on, the providers Local and Claude set
 /// up, opened on the AI page.
 fn opened() -> Option<Opened> {
-    let component = plugins::built("ai_plugin")?;
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("Garden");
     create_workspace(app_data.path(), &root);
-    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
-    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    plugins::install_shipped(app_data.path(), parent.path(), &[plugins::AI], true)?;
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
@@ -79,24 +72,6 @@ fn opened() -> Option<Opened> {
     })
 }
 
-/// Run frames until `done` holds, for up to 20 seconds.
-fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(harness) {
-        assert!(
-            Instant::now() < deadline,
-            "timed out; the window shows {:?}",
-            harness
-                .query_all(By::new().role(Role::Label))
-                .filter_map(|node| node.accesskit_node().value())
-                .collect::<Vec<_>>()
-        );
-        std::thread::sleep(Duration::from_millis(10));
-        harness.step();
-    }
-    run(harness);
-}
-
 /// The labels of the Orbs the sidebar lists, each with how it stands.
 fn orbs(harness: &Ui) -> Vec<String> {
     harness
@@ -129,11 +104,11 @@ fn pick(harness: &mut Ui, menu: &str, option: &str) {
         .get_by_role_and_label(Role::Complementary, "Meetings")
         .get_by_role_and_label(Role::ComboBox, menu)
         .click();
-    run(harness);
+    settle(harness);
     harness
         .get_by_role_and_label(Role::MenuItem, option)
         .click();
-    run(harness);
+    settle(harness);
 }
 
 #[test]
@@ -147,11 +122,11 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
     harness
         .get_by_role_and_label(Role::Button, "New Orb")
         .click();
-    run(harness);
+    settle(harness);
     let field = harness.get_by_role_and_label(Role::TextInput, "Orb name");
     assert!(field.is_focused());
     field.type_text("Meetings");
-    run(harness);
+    settle(harness);
     press(harness, Key::Enter);
     wait_until(harness, |harness| orbs(harness) == ["Noura", "Meetings"]);
 
@@ -183,7 +158,7 @@ fn new_orb_names_an_orb_and_the_sidebar_lists_each_with_how_it_stands() {
         .get_by_role_and_label(Role::ListBox, "Orbs")
         .get_by_role_and_label(Role::ListBoxOption, "Noura")
         .click();
-    run(harness);
+    settle(harness);
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, "Message Noura")
@@ -201,7 +176,7 @@ fn the_pill_with_the_orbs_name_opens_and_closes_its_side_panel() {
     assert!(harness.query_by_role(Role::Complementary).is_none());
 
     harness.get_by_role_and_label(Role::Button, "Noura").click();
-    run(harness);
+    settle(harness);
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Complementary, "Noura")
@@ -221,7 +196,7 @@ fn the_pill_with_the_orbs_name_opens_and_closes_its_side_panel() {
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
     harness.get_by_role_and_label(Role::Button, "Noura").click();
-    run(harness);
+    settle(harness);
     wait_until(harness, |harness| {
         harness.query_by_role(Role::Complementary).is_none()
     });
@@ -245,11 +220,11 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
         .get_by_role_and_label(Role::ListBox, "Orbs")
         .get_by_role_and_label(Role::ListBoxOption, "Meetings")
         .click();
-    run(harness);
+    settle(harness);
     harness
         .get_by_role_and_label(Role::Button, "Meetings")
         .click();
-    run(harness);
+    settle(harness);
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::Complementary, "Meetings")

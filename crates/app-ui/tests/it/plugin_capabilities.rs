@@ -7,6 +7,7 @@
 use crate::support;
 use std::path::Path;
 
+use app_core::{PluginEvent, PluginPlace};
 use egui::{Key, accesskit::Role};
 use egui_kittest::{
     Harness,
@@ -134,10 +135,10 @@ fn a_plugin_that_kept_failing_shows_as_failed_with_a_button_that_starts_it_again
         install_and_enable(app_data, &folder, "misbehave");
     });
     for _ in 0..3 {
-        harness
-            .state_mut()
-            .app_mut()
-            .press_plugin_button("plugin:misbehave:misbehave", "panic");
+        harness.state_mut().app_mut().send_plugin_event(
+            &PluginPlace::Page("plugin:misbehave:misbehave".to_owned()),
+            &PluginEvent::Pressed("panic".to_owned()),
+        );
         settle(&mut harness);
     }
     open_settings_section(&mut harness, "Plugins");

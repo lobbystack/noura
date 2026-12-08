@@ -2,7 +2,7 @@
 //! its page runs the object call a pressed node ID names, as the plugin's
 //! crate documentation lists them.
 
-use app_core::App;
+use app_core::{App, PluginAction, PluginEvent, PluginPlace};
 
 use super::plugins::{self, PluginFolder};
 
@@ -43,7 +43,7 @@ pub struct Answer {
 pub fn with_recipes(app: &mut App) -> Option<PluginFolder> {
     let folder = PluginFolder::recipes("recipes")?;
     plugins::install(app, folder.path());
-    assert!(app.set_plugin_enabled("recipes", true));
+    assert!(app.act_on_plugin("recipes", PluginAction::SetEnabled(true)));
     super::settle(app);
     assert!(
         app.plugins()
@@ -58,7 +58,10 @@ pub fn with_recipes(app: &mut App) -> Option<PluginFolder> {
 /// Run `call` on the recipes page, wait for the plugin to answer on its
 /// thread, and return the answer's lines.
 pub fn call(app: &mut App, call: &str) -> Vec<String> {
-    app.press_plugin_button(PAGE, call);
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Pressed(call.to_owned()),
+    );
     super::settle(app);
     plugins::texts(app, PAGE).expect("the page draws")
 }

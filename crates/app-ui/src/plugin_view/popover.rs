@@ -6,9 +6,11 @@
 //!
 //! Escape or a press outside it sends `cancelled` naming it, ahead of what
 //! the press does, so a click on another entry closes this popover before
-//! it selects that entry. A press on the anchor keeps it open. Escape that
-//! puts back an editable text's value closes nothing, and neither Escape
-//! nor a press does while a picker or a menu inside the popover is open.
+//! it selects that entry. A press on the anchor keeps it open. Escape
+//! reaches it only when nothing over the window took it, as
+//! [`crate::escape`] orders, and Escape that a text field in it takes,
+//! putting back its text, closes nothing. Neither Escape nor a press does
+//! while a picker or a menu inside the popover is open.
 //! A press outside first sends the text you typed in an editable text, as
 //! leaving the text would.
 //!
@@ -22,6 +24,7 @@ use egui::{
 };
 
 use super::{Kit, children, edit};
+use crate::common::NodeBounds;
 use crate::theme::{Palette, radius};
 
 /// The popover's width.
@@ -171,7 +174,6 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         .gamma_multiply(if dark { 0.16 } else { 0.1 });
 
     kit.popup_open = false;
-    kit.escape_taken = false;
     let depth = std::mem::replace(&mut kit.depth, 1);
     kit.in_popover = true;
     let shown = Area::new(id)
@@ -182,7 +184,7 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
                 .accessibility_label(label.as_str());
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 Frame::new()
                     .fill(palette.popover)
                     .stroke(Stroke::new(1.0, border))
@@ -219,10 +221,10 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     }
 
     // Leave the popover open while something inside it, such as a
-    // picker's menu, takes the press or the key first.
+    // picker's menu, takes the press or the key first. A text field in it
+    // consumes the Escape it takes.
     let inner_popup = kit.popup_open;
-    let escaped =
-        !inner_popup && !kit.escape_taken && ctx.input(|input| input.key_pressed(Key::Escape));
+    let escaped = !inner_popup && ctx.input(|input| input.key_pressed(Key::Escape));
     let pressed = ctx.input(|input| {
         input
             .pointer

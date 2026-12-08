@@ -11,7 +11,9 @@ use egui::{
 };
 
 use crate::{
-    icons, plugin_view,
+    common::NodeBounds,
+    icons,
+    plugin_view::{self, Pass},
     theme::{
         BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, radius, text as themed_text,
     },
@@ -30,9 +32,10 @@ enum Follow {
     Note(String, OpenAs),
 }
 
-/// The Inbox in the window whose ID salt is `window`.
-pub(crate) fn show(ui: &mut Ui, app: &mut App, window: Id) {
-    let inbox = app.inbox();
+/// The Inbox, with the plugins' sections as `pass` shows them.
+pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
+    let window = pass.window;
+    let inbox = app.inbox(pass.frame);
     // The greeting changes with the hour.
     ui.ctx().request_repaint_after(Duration::from_secs(60));
     let available = ui.available_rect_before_wrap();
@@ -45,7 +48,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, window: Id) {
         .max_rect(column)
         .layout(Layout::top_down(Align::Min));
     let follow = ui
-        .scope_builder(builder, |ui| page(ui, app, window, &inbox))
+        .bounded_scope(builder, |ui| page(ui, app, window, &inbox))
         .inner;
     match follow {
         Some(Follow::Link(link, how)) => app.follow_link(&link, how),
@@ -128,7 +131,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
     let list = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label("Needs attention");
-    ui.scope_builder(list, |ui| {
+    ui.bounded_scope(list, |ui| {
         rows(ui, |ui| {
             for (index, item) in inbox.needs_attention.iter().enumerate() {
                 if index > 0 {
@@ -137,7 +140,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
                 let row = UiBuilder::new()
                     .accessibility_role(Role::ListItem)
                     .accessibility_label(item.message.clone());
-                ui.scope_builder(row, |ui| {
+                ui.bounded_scope(row, |ui| {
                     ui.add(Label::new(RichText::new(&item.message).size(BODY_SIZE)).wrap());
                     ui.horizontal_wrapped(|ui| {
                         for link in &item.links {
@@ -162,7 +165,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
 fn plugin_section(ui: &mut Ui, app: &mut App, window: Id, section: &InboxSection) {
     // A section that draws its own heading, with its icon and buttons,
     // gets no other.
-    let own_heading = section.content.as_ref().is_ok_and(|view| {
+    let own_heading = section.content.as_ref().as_ref().is_ok_and(|view| {
         view.root()
             .children
             .iter()
@@ -174,6 +177,7 @@ fn plugin_section(ui: &mut Ui, app: &mut App, window: Id, section: &InboxSection
     }
     let empty = section
         .content
+        .as_ref()
         .as_ref()
         .is_ok_and(|view| view.root().children.is_empty());
     if empty {

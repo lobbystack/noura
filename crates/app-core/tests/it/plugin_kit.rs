@@ -8,8 +8,8 @@ use crate::support;
 use std::ops::Range;
 
 use app_core::{
-    App, Field, InputValue, PluginEvent, Submission, VirtualRow, date_time_fields, date_time_value,
-    date_value,
+    App, Field, InputValue, PluginAction, PluginEvent, PluginPlace, Submission, VirtualRow,
+    date_time_fields, date_time_value, date_value,
 };
 use support::{
     Fixture,
@@ -33,7 +33,7 @@ fn with_kit() -> Option<(Fixture, App, PluginFolder)> {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("kit", true));
+    assert!(app.act_on_plugin("kit", PluginAction::SetEnabled(true)));
     settle(&mut app);
     Some((fixture, app, folder))
 }
@@ -41,13 +41,16 @@ fn with_kit() -> Option<(Fixture, App, PluginFolder)> {
 /// Send `event` on `page` and wait for the plugin to answer on its
 /// thread.
 fn send(app: &mut App, page: &str, event: &PluginEvent) {
-    app.send_plugin_event(page, event);
+    app.send_plugin_event(&PluginPlace::Page(page.to_owned()), event);
     settle(app);
 }
 
 /// Press `node` on `page` and wait for the plugin to draw again.
 fn press(app: &mut App, page: &str, node: &str) {
-    app.press_plugin_button(page, node);
+    app.send_plugin_event(
+        &PluginPlace::Page(page.to_owned()),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     settle(app);
 }
 

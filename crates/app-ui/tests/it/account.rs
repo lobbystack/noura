@@ -71,15 +71,9 @@ fn harness_with(
     account: Arc<FakeAccount>,
     picker: FakePicker,
 ) -> Harness<'static, NouraUi> {
-    let mut app = App::launch(app_data);
+    let app = App::launch(app_data);
     app.set_account_backend(account);
-    app.open_settings_at(settings_section::SYNC_ACCOUNT);
-    let ui = NouraUi::new(app, Box::new(picker));
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 900.0])
-        .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
-    harness.run();
-    harness
+    support::settings_window(app, Some(settings_section::SYNC_ACCOUNT), picker)
 }
 
 fn signed_in(view: SignedInView) -> AccountScreen {

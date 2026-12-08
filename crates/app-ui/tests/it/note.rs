@@ -4,14 +4,14 @@
 //! couldn't save offers its three choices.
 
 use crate::support;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness, settle};
+use support::{FakePicker, create_workspace, harness, settle, wait_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -47,17 +47,6 @@ fn open_plan(harness: &mut Ui) {
     harness
         .get_by_role_and_label(Role::TreeItem, "Plan")
         .click();
-    harness.run_steps(4);
-}
-
-/// Run frames, waiting in real time, until `done` holds.
-fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(harness) {
-        assert!(Instant::now() < deadline, "the screen never got there");
-        std::thread::sleep(Duration::from_millis(20));
-        harness.step();
-    }
     harness.run_steps(4);
 }
 

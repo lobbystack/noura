@@ -20,6 +20,7 @@ use egui::{
 };
 
 use crate::{
+    common::NodeBounds,
     icons,
     theme::{Palette, SIDEBAR_SIZE, SUPPORTING_SIZE, radius},
 };
@@ -318,12 +319,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
         }
         follow_rename(app, view);
     }
-    if app.tree().is_some_and(|tree| tree.dragging().is_some())
-        && ui.input(|input| input.key_pressed(Key::Escape))
-    {
-        app.cancel_tree_drag();
-    }
-
     let open_path = app.document().map(|file| file.relative_path.clone());
     let platform = app.platform();
     let problem = app.renaming().and_then(|rename| rename.problem.clone());
@@ -447,9 +442,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Tree)
         .accessibility_label("Files");
-    let (tree_id, output) = ui
-        .scope_builder(builder, |ui| {
-            let tree_id = ui.unique_id();
+    // The tree's bounds are the rows in view.
+    let output = ui
+        .bounded_scope_by(builder, |ui| {
             if drop_target.as_deref() == Some("") {
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
                     node.set_description(DROP_TARGET);
@@ -479,22 +474,14 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
                     row_ui(ui, row, away(row));
                 }
             });
-            (tree_id, output)
+            let area = output.inner_rect;
+            (output, area)
         })
         .inner;
     view.offset = output.state.clamped_offset().y;
     view.drawn = drawn;
     let area = output.inner_rect;
     view.area = Some(area);
-    // The tree's bounds are the rows in view.
-    ui.ctx().accesskit_node_builder(tree_id, |node| {
-        node.set_bounds(egui::accesskit::Rect {
-            x0: area.min.x.into(),
-            y0: area.min.y.into(),
-            x1: area.max.x.into(),
-            y1: area.max.y.into(),
-        });
-    });
     if drop_target.as_deref() == Some("") {
         ui.painter().rect_stroke(
             area,
@@ -964,6 +951,9 @@ fn rename_field(
     if !response.lost_focus() {
         return None;
     }
+    // `App::escape` cancels the rename before the field draws. Escape
+    // reaches the field only while a popup kept it from app-core, and
+    // still keeps the old name.
     let (escape, enter) = ui.input(|input| {
         (
             input.key_pressed(Key::Escape),

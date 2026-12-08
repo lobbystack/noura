@@ -24,7 +24,7 @@ use egui::{
 use zeroize::Zeroize;
 
 use crate::{
-    common::{muted, primary_button},
+    common::{NodeBounds, muted, primary_button},
     theme::{Palette, radius},
 };
 
@@ -248,7 +248,7 @@ fn password_form(
         ui.add_space(8.0);
         if wrong {
             let builder = UiBuilder::new().accessibility_role(Role::Alert);
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 ui.label(RichText::new("Wrong password").color(palette.destructive));
             });
             ui.add_space(4.0);
@@ -324,7 +324,7 @@ fn toolbar(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &m
         .accessibility_role(Role::Toolbar)
         .accessibility_label("PDF navigation");
     // Each group wraps to the next row whole when the tab is narrow.
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add(Button::selectable(pdf.thumbnails_shown(), "Thumbnails"))
@@ -403,7 +403,7 @@ fn search(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mu
     };
     if !status.is_empty() {
         let builder = UiBuilder::new().accessibility_role(Role::Status);
-        ui.scope_builder(builder, |ui| muted(ui, &status));
+        ui.bounded_scope(builder, |ui| muted(ui, &status));
     }
 }
 
@@ -489,10 +489,11 @@ fn thumbnails(
         .exact_size(THUMBNAILS_WIDTH)
         .frame(Frame::new().inner_margin(Margin::symmetric(4, 0)))
         .show(ui, |ui| {
+            ui.set_panel_bounds();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::List)
                 .accessibility_label("Page thumbnails");
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 let mut area = ScrollArea::vertical()
                     .id_salt(("pdf-thumbnails", tab))
                     .auto_shrink(false);
@@ -796,7 +797,7 @@ fn draw_page(
         .max_rect(shows)
         .layout(Layout::top_down(Align::Center))
         .accessibility_role(Role::Status);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.add_space((shows.height() / 3.0).min(120.0));
         let text = if pdf.page_failed(page) {
             format!("Noura couldn\u{2019}t draw page {page}.")

@@ -5,120 +5,200 @@ use std::{sync::Arc, time::Instant};
 
 use super::{App, Change, SearchScope};
 use crate::{
-    Area, Command, CommandSource, KeyPress, Menu, MenuName, Overlay, Platform, ShortcutEntry,
-    ShortcutGroup, Tab,
-    commands::{Covered, Run, area_keys, command_id, default_shortcuts},
+    Area, Command, CommandSource, Key, KeyPress, Layer, Menu, Overlay, Platform, Shortcut,
+    ShortcutEntry, ShortcutGroup, Tab,
+    commands::{Covered, KernelCommand, area_keys, command_id},
     layout::FILES_SECTION,
-    menus,
-    plugins::COMMAND_PREFIX,
+    menus::{self, Listed, MenuGroup},
+    plugins::{COMMAND_PREFIX, PluginInput},
     settings::settings_section,
 };
 
-/// The commands whose keys work while no workspace is open, as on the
-/// chooser: the ones that don't need a workspace.
-const WITHOUT_WORKSPACE: [&str; 6] = [
-    command_id::QUIT,
-    command_id::CLOSE_WINDOW,
-    command_id::ZOOM_IN,
-    command_id::ZOOM_OUT,
-    command_id::ZOOM_RESET,
-    command_id::SETTINGS,
-];
+/// The kernel's commands, each declared once with its label, what it
+/// runs, its default keys, its menu group, when it can act and what it
+/// does while an overlay covers the window. The shortcuts list and search
+/// show them in this order, and so does each menu group.
+fn kernel_commands() -> [KernelCommand; 26] {
+    use command_id::*;
+    [
+        KernelCommand::new(NEW_NOTE, "New Note", |app| app.new_note(None))
+            .keys(|_| vec![Shortcut::command(Key::N)])
+            .menu(MenuGroup::FileNew)
+            .when(App::has_workspace),
+        // The new folder opens for naming in the tree.
+        KernelCommand::new(NEW_FOLDER, "New Folder", |app| {
+            app.show_files_section();
+            app.new_folder(None);
+        })
+        .keys(|_| vec![Shortcut::command(Key::N).with_shift()])
+        .menu(MenuGroup::FileNew)
+        .when(App::has_workspace),
+        // Open, search closes from its key with or without a workspace.
+        // Over search, search's own keys switch its filter or close it.
+        KernelCommand::new(COMMAND_PALETTE, "Search…", App::toggle_palette)
+            .keys(|_| vec![Shortcut::command(Key::K)])
+            .menu(MenuGroup::FileSearch)
+            .when(|app| app.has_workspace() || app.palette.is_some())
+            .runs_under(Overlay::Palette),
+        KernelCommand::new(QUICK_OPEN, "Search File Names…", |app| {
+            app.open_palette(SearchScope::Names);
+        })
+        .keys(|_| vec![Shortcut::command(Key::O)])
+        .menu(MenuGroup::FileSearch)
+        .when(App::has_workspace)
+        .runs_under(Overlay::Palette),
+        KernelCommand::new(SEARCH, "Search File Contents…", |app| {
+            app.open_palette(SearchScope::Contents);
+        })
+        .keys(|_| vec![Shortcut::command(Key::F).with_shift()])
+        .menu(MenuGroup::FileSearch)
+        .when(App::has_workspace)
+        .runs_under(Overlay::Palette),
+        KernelCommand::new(RENAME_FILE, "Rename File", App::rename_open_file)
+            .keys(|_| vec![Shortcut::new(Key::F2)])
+            .when(|app| app.document().is_some()),
+        KernelCommand::new(SHARE_LINK, "Share Link…", App::share_open_note)
+            .when(App::can_share_open_note),
+        KernelCommand::new(SAVE, "Save", App::save_active_note)
+            .keys(|_| vec![Shortcut::command(Key::S)])
+            .when(|app| {
+                app.tabs
+                    .active()
+                    .is_some_and(|tab| app.note(tab.id()).is_some())
+            }),
+        KernelCommand::new(NEW_TAB, "New Tab", App::new_tab)
+            .keys(|_| vec![Shortcut::command(Key::T)])
+            .menu(MenuGroup::FileTabs),
+        // With no tab to close, Close Tab closes the window.
+        KernelCommand::new(CLOSE_TAB, "Close Tab", App::close_active_tab)
+            .keys(|_| vec![Shortcut::command(Key::W)])
+            .menu(MenuGroup::FileTabs)
+            .closes_overlay(),
+        KernelCommand::new(NEW_WINDOW, "New Window", App::open_new_window)
+            .menu(MenuGroup::FileNew)
+            .when(App::can_open_new_window)
+            .runs_under_any_overlay(),
+        KernelCommand::new(CLOSE_WINDOW, "Close Window", App::close_window)
+            .keys(|_| vec![Shortcut::command(Key::W).with_shift()])
+            .menu(MenuGroup::FileTabs)
+            .keys_without_workspace()
+            .runs_under(Overlay::Palette)
+            .runs_under(Overlay::Settings),
+        KernelCommand::new(
+            REOPEN_CLOSED_TAB,
+            "Reopen Closed Tab",
+            App::reopen_closed_tab,
+        )
+        .keys(|_| vec![Shortcut::command(Key::T).with_shift()])
+        .menu(MenuGroup::FileTabs)
+        .when(App::can_reopen_closed_tab),
+        // Chrome's keys: ⌥⌘→ on macOS, Ctrl+Page Down elsewhere.
+        KernelCommand::new(NEXT_TAB, "Next Tab", |app| app.cycle_tab(1))
+            .keys(|platform| {
+                vec![
+                    Shortcut::command(Key::CloseBracket).with_shift(),
+                    Shortcut::ctrl(Key::Tab),
+                    match platform {
+                        Platform::MacOs => Shortcut::command(Key::ArrowRight).with_alt(),
+                        _ => Shortcut::ctrl(Key::PageDown),
+                    },
+                ]
+            })
+            .menu(MenuGroup::WindowTabs)
+            .when(App::has_tabs),
+        KernelCommand::new(PREVIOUS_TAB, "Previous Tab", |app| app.cycle_tab(-1))
+            .keys(|platform| {
+                vec![
+                    Shortcut::command(Key::OpenBracket).with_shift(),
+                    Shortcut::ctrl(Key::Tab).with_shift(),
+                    match platform {
+                        Platform::MacOs => Shortcut::command(Key::ArrowLeft).with_alt(),
+                        _ => Shortcut::ctrl(Key::PageUp),
+                    },
+                ]
+            })
+            .menu(MenuGroup::WindowTabs)
+            .when(App::has_tabs),
+        KernelCommand::new(GO_BACK, "Back", App::go_back)
+            .keys(|platform| match platform {
+                Platform::MacOs => vec![Shortcut::command(Key::OpenBracket)],
+                _ => vec![
+                    Shortcut::command(Key::OpenBracket),
+                    Shortcut::new(Key::ArrowLeft).with_alt(),
+                ],
+            })
+            .when(App::can_go_back),
+        KernelCommand::new(GO_FORWARD, "Forward", App::go_forward)
+            .keys(|platform| match platform {
+                Platform::MacOs => vec![Shortcut::command(Key::CloseBracket)],
+                _ => vec![
+                    Shortcut::command(Key::CloseBracket),
+                    Shortcut::new(Key::ArrowRight).with_alt(),
+                ],
+            })
+            .when(App::can_go_forward),
+        KernelCommand::new(TOGGLE_SIDEBAR, "Toggle Sidebar", App::toggle_sidebar)
+            .keys(|_| vec![Shortcut::command(Key::Backslash)])
+            .menu(MenuGroup::ViewPanels),
+        KernelCommand::new(
+            TOGGLE_SIDE_PANEL,
+            "Toggle Side Panel",
+            App::toggle_side_panel,
+        )
+        .keys(|_| vec![Shortcut::command(Key::Backslash).with_alt()])
+        .menu(MenuGroup::ViewPanels),
+        KernelCommand::new(ZOOM_IN, "Zoom In", |app| app.zoom_view(Zoom::In))
+            .keys(|_| vec![Shortcut::command(Key::Plus), Shortcut::command(Key::Equals)])
+            .menu(MenuGroup::ViewZoom)
+            .keys_without_workspace()
+            .runs_under_any_overlay(),
+        KernelCommand::new(ZOOM_OUT, "Zoom Out", |app| app.zoom_view(Zoom::Out))
+            .keys(|_| vec![Shortcut::command(Key::Minus)])
+            .menu(MenuGroup::ViewZoom)
+            .keys_without_workspace()
+            .runs_under_any_overlay(),
+        KernelCommand::new(ZOOM_RESET, "Actual Size", |app| {
+            app.zoom_view(Zoom::ActualSize);
+        })
+        .keys(|_| vec![Shortcut::command(Key::Num0)])
+        .menu(MenuGroup::ViewZoom)
+        .keys_without_workspace()
+        .runs_under_any_overlay(),
+        // Over Settings, these show a section of it.
+        KernelCommand::new(SETTINGS, "Settings…", App::open_settings)
+            .keys(|_| vec![Shortcut::command(Key::Comma)])
+            .menu(MenuGroup::Settings)
+            .keys_without_workspace()
+            .runs_under(Overlay::Settings),
+        KernelCommand::new(ABOUT, "About Noura", |app| {
+            app.open_settings_at(settings_section::ABOUT);
+        })
+        .menu(MenuGroup::About)
+        .runs_under(Overlay::Settings),
+        KernelCommand::new(KEYBOARD_SHORTCUTS, "Keyboard Shortcuts", |app| {
+            app.open_settings_at(settings_section::SHORTCUTS);
+        })
+        .runs_under(Overlay::Settings),
+        KernelCommand::new(QUIT, "Quit", App::request_quit)
+            .label_on(|platform| match platform {
+                Platform::MacOs => "Quit Noura",
+                Platform::Windows => "Exit",
+                Platform::Linux => "Quit",
+            })
+            .keys(|_| vec![Shortcut::command(Key::Q)])
+            .menu(MenuGroup::Quit)
+            .keys_without_workspace()
+            .runs_under_any_overlay(),
+    ]
+}
 
 impl App {
     /// Register the kernel's commands, with the default keymap's keys.
     pub(super) fn register_kernel_commands(&mut self) {
-        use command_id::*;
-        let quit = match self.platform() {
-            Platform::MacOs => "Quit Noura",
-            Platform::Windows => "Exit",
-            Platform::Linux => "Quit",
-        };
-        let kernel: [(&str, &str, Run); 26] = [
-            (NEW_NOTE, "New Note", Arc::new(|app| app.new_note(None))),
-            (
-                NEW_FOLDER,
-                "New Folder",
-                Arc::new(|app| {
-                    // The new folder opens for naming in the tree.
-                    app.show_files_section();
-                    app.new_folder(None);
-                }),
-            ),
-            (COMMAND_PALETTE, "Search…", Arc::new(App::toggle_palette)),
-            (
-                QUICK_OPEN,
-                "Search File Names…",
-                Arc::new(|app| app.open_palette(SearchScope::Names)),
-            ),
-            (
-                SEARCH,
-                "Search File Contents…",
-                Arc::new(|app| app.open_palette(SearchScope::Contents)),
-            ),
-            (RENAME_FILE, "Rename File", Arc::new(App::rename_open_file)),
-            (SHARE_LINK, "Share Link…", Arc::new(App::share_open_note)),
-            (SAVE, "Save", Arc::new(App::save_active_note)),
-            (NEW_TAB, "New Tab", Arc::new(App::new_tab)),
-            (CLOSE_TAB, "Close Tab", Arc::new(App::close_active_tab)),
-            (
-                REOPEN_CLOSED_TAB,
-                "Reopen Closed Tab",
-                Arc::new(App::reopen_closed_tab),
-            ),
-            (NEW_WINDOW, "New Window", Arc::new(App::open_new_window)),
-            (CLOSE_WINDOW, "Close Window", Arc::new(App::close_window)),
-            (NEXT_TAB, "Next Tab", Arc::new(|app| app.cycle_tab(1))),
-            (
-                PREVIOUS_TAB,
-                "Previous Tab",
-                Arc::new(|app| app.cycle_tab(-1)),
-            ),
-            (GO_BACK, "Back", Arc::new(App::go_back)),
-            (GO_FORWARD, "Forward", Arc::new(App::go_forward)),
-            (
-                TOGGLE_SIDEBAR,
-                "Toggle Sidebar",
-                Arc::new(App::toggle_sidebar),
-            ),
-            (
-                TOGGLE_SIDE_PANEL,
-                "Toggle Side Panel",
-                Arc::new(App::toggle_side_panel),
-            ),
-            (ZOOM_IN, "Zoom In", Arc::new(|app| app.zoom_view(Zoom::In))),
-            (
-                ZOOM_OUT,
-                "Zoom Out",
-                Arc::new(|app| app.zoom_view(Zoom::Out)),
-            ),
-            (
-                ZOOM_RESET,
-                "Actual Size",
-                Arc::new(|app| app.zoom_view(Zoom::ActualSize)),
-            ),
-            (SETTINGS, "Settings…", Arc::new(App::open_settings)),
-            (
-                ABOUT,
-                "About Noura",
-                Arc::new(|app| app.open_settings_at(settings_section::ABOUT)),
-            ),
-            (
-                KEYBOARD_SHORTCUTS,
-                "Keyboard Shortcuts",
-                Arc::new(|app| app.open_settings_at(settings_section::SHORTCUTS)),
-            ),
-            (QUIT, quit, Arc::new(App::request_quit)),
-        ];
         let platform = self.platform();
-        for (id, label, run) in kernel {
-            let mut command = Command::new(id, label, Area::Anywhere)
-                .with_shortcuts(default_shortcuts(id, platform));
-            if id == NEW_WINDOW {
-                command = command.in_menu(MenuName::File);
-            }
-            if let Err(error) = self.registry.register(command, run) {
-                tracing::error!(id, %error.code, "a kernel command didn't register");
+        for kernel in kernel_commands() {
+            if let Err(error) = self.registry.register_kernel(kernel, platform) {
+                tracing::error!(id = kernel.id, %error.code, "a kernel command didn't register");
             }
         }
     }
@@ -128,12 +208,12 @@ impl App {
     /// plugins add, which have no shortcuts.
     pub fn commands(&self) -> Vec<Command> {
         let mut commands = self.registry.list(&self.rail.ordered(), self.platform());
+        let frame = self.session.plugins().frame();
         commands.extend(
-            self.session
-                .plugins()
+            frame
                 .commands()
-                .into_iter()
-                .map(|(id, title)| Command::new(&id, &title, Area::Anywhere)),
+                .iter()
+                .map(|(id, title)| Command::new(id, title, Area::Anywhere)),
         );
         commands
     }
@@ -152,8 +232,11 @@ impl App {
     }
 
     /// Run the command `id`, chosen at `at` from `source`. Returns whether
-    /// it ran: nothing runs for an unknown ID, or for the second report of
-    /// a key press that the menu and the window both report.
+    /// it ran: nothing runs for an unknown ID, for a command that can't
+    /// act now, or for the second report of a key press that the menu and
+    /// the window both report. A key or a menu item on a window that hid
+    /// as the last one shows it first, even when the command then can't
+    /// act.
     pub fn run_command(&mut self, id: &str, source: CommandSource, at: Instant) -> bool {
         // A key or a menu item reaches what covers the window first. The
         // palette and buttons can't be used while something covers them.
@@ -170,6 +253,9 @@ impl App {
                 return true;
             }
         }
+        if !self.is_command_available(id) {
+            return false;
+        }
         let covered = from_keys.then(|| self.overlay()).flatten();
         if id.starts_with(COMMAND_PREFIX) {
             if covered.is_some() {
@@ -177,7 +263,10 @@ impl App {
             }
             // The plugin runs it on its own thread and draws its views
             // again; the window shows them once they arrive.
-            let ran = self.session.plugins().run_command(id, self.key);
+            let ran = self.session.plugins().send(PluginInput::Command {
+                id,
+                window: self.key,
+            });
             if ran {
                 self.session.wake_all();
             }
@@ -189,7 +278,7 @@ impl App {
         if !self.registry.is_new_run(id, source, at) {
             return false;
         }
-        match covered.map(|overlay| overlay.takes(id)) {
+        match covered.map(|overlay| self.registry.under_overlay(id, overlay)) {
             None | Some(Covered::Runs) => {
                 run(self);
                 true
@@ -202,30 +291,12 @@ impl App {
         }
     }
 
-    /// What covers the window now, the one on top: a dialog that asks
-    /// something, search or Settings. Keys and menu items that act on the
-    /// window's tabs and files don't reach past it.
+    /// What covers the window now, the one on top of [`App::layers`]
+    /// that is an overlay: a dialog that asks something, search or
+    /// Settings. Keys and menu items that act on the window's tabs and
+    /// files don't reach past it.
     pub fn overlay(&self) -> Option<Overlay> {
-        let asking = self.unsaved_prompt().is_some()
-            || self.share_screen().open
-            || self.ai_tool_prompt().is_some()
-            || self.plugin_install.is_some();
-        if asking {
-            return Some(Overlay::Dialog);
-        }
-        if self.palette.is_some() {
-            return Some(Overlay::Palette);
-        }
-        if self.settings.is_some() {
-            return Some(Overlay::Settings);
-        }
-        let reviewing = self
-            .tabs
-            .active()
-            .and_then(|tab| self.note(tab.id()))
-            .and_then(|note| note.conflict())
-            .is_some_and(|conflict| conflict.is_reviewing());
-        (self.pending_trash.is_some() || reviewing).then_some(Overlay::Dialog)
+        self.layers().into_iter().find_map(Layer::overlay)
     }
 
     /// Close search or Settings, as Close Tab does while it covers the
@@ -243,18 +314,29 @@ impl App {
     /// area handles itself, as the shortcuts list shows them, stay with
     /// it. While a text field or a note's text has the keyboard
     /// ([`Area::Writing`], [`Area::Note`]), so do the keys it types and
-    /// edits with. While no workspace is open, only
-    /// Quit and Close Window take their keys.
+    /// edits with. While no workspace is open, only the commands that
+    /// work on the chooser, such as Quit and Close Window, take their
+    /// keys. A command that can't act now leaves its keys to the focused
+    /// area too.
     pub fn command_for_key(&self, press: &KeyPress, focus: Option<Area>) -> Option<String> {
         let id = self
             .registry
             .for_key(press, self.platform(), focus, &self.rail.ordered())?;
-        (self.workspace.is_some() || WITHOUT_WORKSPACE.contains(&id.as_str())).then_some(id)
+        let reaches = self.workspace.is_some() || self.registry.keys_without_workspace(&id);
+        (reaches && self.is_command_available(&id)).then_some(id)
+    }
+
+    /// Whether the command `id` can act now. A kernel command that can't,
+    /// such as Share Link with no note open, stays out of search, shows
+    /// disabled in the menus, and doesn't run.
+    pub(crate) fn is_command_available(&self, id: &str) -> bool {
+        self.registry.is_available(id, self)
     }
 
     /// Run the command a key press at `at` stands for. Returns whether a
     /// command took the key, even when it was the second report of one
-    /// press and didn't run again.
+    /// press and didn't run again. A key whose command can't act now
+    /// isn't taken, so it reaches the focused area.
     pub fn press_key(&mut self, press: &KeyPress, focus: Option<Area>, at: Instant) -> bool {
         match self.command_for_key(press, focus) {
             Some(id) => {
@@ -266,8 +348,18 @@ impl App {
     }
 
     /// The menu bar on this platform, built from the registered commands.
+    /// A kernel command that can't act now shows disabled.
     pub fn menu_bar(&self) -> Vec<Menu> {
-        menus::menu_bar(self.platform(), &self.commands())
+        let commands = self.commands();
+        let listed: Vec<Listed<'_>> = commands
+            .iter()
+            .map(|command| Listed {
+                command,
+                group: self.registry.menu_group(&command.id),
+                enabled: self.is_command_available(&command.id),
+            })
+            .collect();
+        menus::menu_bar(self.platform(), &listed)
     }
 
     /// Every shortcut by area: the commands' keys, then the keys each
@@ -371,6 +463,16 @@ impl App {
         if let Some(id) = self.tabs.active().map(Tab::id) {
             self.close_tab(id);
         }
+    }
+
+    /// Whether a workspace is open.
+    fn has_workspace(&self) -> bool {
+        self.workspace.is_some()
+    }
+
+    /// Whether the window has a tab open.
+    fn has_tabs(&self) -> bool {
+        !self.tabs.list().is_empty()
     }
 
     /// Start renaming the open file in the file tree, showing the tree

@@ -17,7 +17,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{create_workspace, harness_for, settle};
+use support::{create_workspace, harness_for, press_with, settle};
 
 /// A workspace with two notes, opened at launch on `platform` after
 /// `register` runs.
@@ -53,11 +53,6 @@ fn palette_open(harness: &Harness<'static, NouraUi>) -> bool {
         .is_some()
 }
 
-fn press(harness: &mut Harness<'static, NouraUi>, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    harness.run();
-}
-
 fn tree_row<'a>(harness: &'a Harness<'static, NouraUi>, name: &'a str) -> egui_kittest::Node<'a> {
     harness.get_by_role_and_label(Role::TreeItem, name)
 }
@@ -78,12 +73,12 @@ fn mod_k_opens_search_with_recent_notes_and_commands_with_their_shortcuts() {
         );
         assert!(!palette_open(&harness));
 
-        press(&mut harness, Modifiers::COMMAND, Key::K);
+        press_with(&mut harness, Modifiers::COMMAND, Key::K);
 
         assert!(palette_open(&harness), "{platform:?}");
         let app = harness.state().app();
         let first: Vec<String> = app
-            .inbox()
+            .inbox(&app.plugin_frame())
             .recent
             .into_iter()
             .map(|note| note.title)
@@ -134,7 +129,7 @@ fn typing_filters_commands_and_enter_runs_the_highlighted_one() {
         Platform::Windows,
         |_| {},
     );
-    press(&mut harness, Modifiers::COMMAND, Key::K);
+    press_with(&mut harness, Modifiers::COMMAND, Key::K);
     assert!(
         harness
             .get_by_role_and_label(Role::TextInput, "Search")
@@ -145,34 +140,22 @@ fn typing_filters_commands_and_enter_runs_the_highlighted_one() {
         .get_by_role_and_label(Role::TextInput, "Search")
         .type_text("tab");
     harness.run();
+    // Reopen Closed Tab stays out while no tab was closed.
     assert_eq!(
         listed(&harness),
-        [
-            "New Tab",
-            "Close Tab",
-            "Reopen Closed Tab",
-            "Next Tab",
-            "Previous Tab"
-        ]
+        ["New Tab", "Close Tab", "Next Tab", "Previous Tab"]
     );
     assert_eq!(
         row(&harness, "New Tab").accesskit_node().is_selected(),
         Some(true)
     );
 
-    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    press_with(&mut harness, Modifiers::NONE, Key::ArrowDown);
     assert_eq!(
         row(&harness, "Close Tab").accesskit_node().is_selected(),
         Some(true)
     );
-    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
-    assert_eq!(
-        row(&harness, "Reopen Closed Tab")
-            .accesskit_node()
-            .is_selected(),
-        Some(true)
-    );
-    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    press_with(&mut harness, Modifiers::NONE, Key::ArrowDown);
     assert_eq!(
         row(&harness, "Next Tab").accesskit_node().is_selected(),
         Some(true)
@@ -193,7 +176,7 @@ fn typing_filters_commands_and_enter_runs_the_highlighted_one() {
         .app_mut()
         .open_file("Plan.md", app_core::OpenAs::Kept);
     harness.run();
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
 
     assert!(!palette_open(&harness));
     let active = harness
@@ -208,7 +191,7 @@ fn typing_filters_commands_and_enter_runs_the_highlighted_one() {
     // tree.
     tree_row(&harness, "Plan").focus();
     harness.run();
-    press(&mut harness, Modifiers::COMMAND, Key::K);
+    press_with(&mut harness, Modifiers::COMMAND, Key::K);
     harness
         .get_by_role_and_label(Role::TextInput, "Search")
         .type_text("zzz");
@@ -300,7 +283,7 @@ fn keys_typed_right_after_mod_k_land_in_search_and_escape_returns_focus() {
     let current = harness.state().app().tree().unwrap().focused();
     assert_eq!(current, Some(0), "the tree stayed on Ideas");
 
-    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press_with(&mut harness, Modifiers::NONE, Key::Escape);
 
     assert!(!palette_open(&harness));
     assert!(tree_row(&harness, "Ideas").is_focused());
@@ -327,7 +310,7 @@ fn a_key_the_focused_text_field_handles_runs_no_command() {
     );
     tree_row(&harness, "Ideas").focus();
     harness.run();
-    press(&mut harness, Modifiers::ALT, Key::Backspace);
+    press_with(&mut harness, Modifiers::ALT, Key::Backspace);
     assert_eq!(
         runs.load(Ordering::SeqCst),
         1,
@@ -335,13 +318,13 @@ fn a_key_the_focused_text_field_handles_runs_no_command() {
     );
 
     // F2 in the tree renames its row.
-    press(&mut harness, Modifiers::NONE, Key::F2);
+    press_with(&mut harness, Modifiers::NONE, Key::F2);
     let field = harness.get_by_label("New name for Ideas");
     assert!(field.is_focused());
     field.type_text("Big plans");
     harness.run();
     // In the rename field, Alt-Backspace deletes a word.
-    press(&mut harness, Modifiers::ALT, Key::Backspace);
+    press_with(&mut harness, Modifiers::ALT, Key::Backspace);
     assert_eq!(runs.load(Ordering::SeqCst), 1);
     assert_eq!(
         harness
@@ -351,7 +334,7 @@ fn a_key_the_focused_text_field_handles_runs_no_command() {
         Some("Big ")
     );
     // F2 in a text field keeps typing there.
-    press(&mut harness, Modifiers::NONE, Key::F2);
+    press_with(&mut harness, Modifiers::NONE, Key::F2);
     assert!(harness.get_by_label("New name for Ideas").is_focused());
 }
 
@@ -373,7 +356,7 @@ fn on_linux_every_shortcut_runs_from_the_window() {
             .map(|tab| tab.title().to_owned())
     };
 
-    press(&mut harness, ctrl, Key::N);
+    press_with(&mut harness, ctrl, Key::N);
     let note = active(&harness).expect("Ctrl+N opens a new note");
     tree_row(&harness, "Ideas").click();
     harness.run();
@@ -381,63 +364,63 @@ fn on_linux_every_shortcut_runs_from_the_window() {
     harness.run();
     assert_eq!(active(&harness).as_deref(), Some("Ideas"));
 
-    press(&mut harness, Modifiers::CTRL, Key::Tab);
+    press_with(&mut harness, Modifiers::CTRL, Key::Tab);
     assert_eq!(active(&harness).as_deref(), Some(note.as_str()));
-    press(&mut harness, Modifiers::CTRL | Modifiers::SHIFT, Key::Tab);
+    press_with(&mut harness, Modifiers::CTRL | Modifiers::SHIFT, Key::Tab);
     assert_eq!(active(&harness).as_deref(), Some("Ideas"));
-    press(&mut harness, shift, Key::CloseCurlyBracket);
+    press_with(&mut harness, shift, Key::CloseCurlyBracket);
     assert_eq!(active(&harness).as_deref(), Some(note.as_str()));
-    press(&mut harness, shift, Key::OpenCurlyBracket);
+    press_with(&mut harness, shift, Key::OpenCurlyBracket);
     assert_eq!(active(&harness).as_deref(), Some("Ideas"));
 
-    press(&mut harness, ctrl, Key::W);
+    press_with(&mut harness, ctrl, Key::W);
     assert_eq!(active(&harness).as_deref(), Some(note.as_str()));
 
     // Alt and a number show a rail page.
-    press(&mut harness, Modifiers::ALT, Key::Num2);
+    press_with(&mut harness, Modifiers::ALT, Key::Num2);
     assert_eq!(harness.state().app().current_page(), "test-page");
     // Files opens its own tab, in the page's preview tab.
-    press(&mut harness, Modifiers::ALT, Key::Num1);
+    press_with(&mut harness, Modifiers::ALT, Key::Num1);
     assert_eq!(harness.state().app().current_page(), app_core::FILES_PAGE);
     assert_eq!(active(&harness).as_deref(), Some("Files"));
-    press(&mut harness, Modifiers::CTRL, Key::Tab);
+    press_with(&mut harness, Modifiers::CTRL, Key::Tab);
     assert_eq!(active(&harness).as_deref(), Some(note.as_str()));
     // Ctrl and a number show a tab by its place, Ctrl+9 the last one, and
     // Ctrl+Page Up and Page Down the tab before or after, as in Chrome.
-    press(&mut harness, ctrl, Key::Num9);
+    press_with(&mut harness, ctrl, Key::Num9);
     assert_eq!(active(&harness).as_deref(), Some("Files"));
-    press(&mut harness, ctrl, Key::Num1);
+    press_with(&mut harness, ctrl, Key::Num1);
     assert_eq!(active(&harness).as_deref(), Some(note.as_str()));
-    press(&mut harness, ctrl, Key::PageDown);
+    press_with(&mut harness, ctrl, Key::PageDown);
     assert_eq!(active(&harness).as_deref(), Some("Files"));
-    press(&mut harness, ctrl, Key::PageUp);
+    press_with(&mut harness, ctrl, Key::PageUp);
     assert_eq!(active(&harness).as_deref(), Some(note.as_str()));
 
-    press(&mut harness, ctrl, Key::Backslash);
+    press_with(&mut harness, ctrl, Key::Backslash);
     assert!(!harness.state().app().layout().sidebar_shown);
-    press(&mut harness, ctrl, Key::Backslash);
+    press_with(&mut harness, ctrl, Key::Backslash);
     assert!(harness.state().app().layout().sidebar_shown);
 
     // The open note's text has the keyboard, so F2 moves to its name.
-    press(&mut harness, Modifiers::NONE, Key::F2);
+    press_with(&mut harness, Modifiers::NONE, Key::F2);
     assert!(
         harness
             .get_by_role_and_label(Role::TextInput, "File name")
             .is_focused(),
         "F2 renames the open file"
     );
-    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press_with(&mut harness, Modifiers::NONE, Key::Escape);
 
-    press(&mut harness, shift, Key::N);
+    press_with(&mut harness, shift, Key::N);
     assert!(
         folder.join("Untitled").is_dir(),
         "Ctrl+Shift+N makes a folder"
     );
-    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press_with(&mut harness, Modifiers::NONE, Key::Escape);
 
-    press(&mut harness, ctrl, Key::K);
+    press_with(&mut harness, ctrl, Key::K);
     assert!(palette_open(&harness));
-    press(&mut harness, ctrl, Key::K);
+    press_with(&mut harness, ctrl, Key::K);
     assert!(!palette_open(&harness));
 
     // Ctrl+Q quits, which closes the main window and ends the app, even
@@ -445,18 +428,18 @@ fn on_linux_every_shortcut_runs_from_the_window() {
     // window's commands.
     tree_row(&harness, "Ideas").focus();
     harness.run();
-    press(&mut harness, Modifiers::NONE, Key::F2);
+    press_with(&mut harness, Modifiers::NONE, Key::F2);
     assert!(harness.ctx.text_edit_focused());
     harness.event(key_down(Key::Q, ctrl));
     harness.step();
     assert!(closes_the_main_window(&harness));
     assert!(harness.state().is_quitting());
-    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press_with(&mut harness, Modifiers::NONE, Key::Escape);
 
     // Ctrl+Shift+W closes the window, which the desktop then stops
     // showing.
     assert!(!harness.state().is_closed());
-    press(&mut harness, shift, Key::W);
+    press_with(&mut harness, shift, Key::W);
     assert!(harness.state().is_closed());
 }
 
@@ -518,12 +501,12 @@ fn the_shortcuts_page_lists_every_shortcut_by_area() {
         Platform::Windows,
         |_| {},
     );
-    press(&mut harness, Modifiers::COMMAND, Key::K);
+    press_with(&mut harness, Modifiers::COMMAND, Key::K);
     harness
         .get_by_role_and_label(Role::TextInput, "Search")
         .type_text("keyboard");
     harness.run();
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
 
     for area in ["Anywhere", "File tree", "Tabs", "Pages", "Writing", "Notes"] {
         let list = harness.get_by_role_and_label(Role::List, area);
@@ -606,7 +589,7 @@ fn a_test_command_shows_in_search_and_the_shortcuts_page() {
         },
     );
 
-    press(&mut harness, Modifiers::COMMAND, Key::K);
+    press_with(&mut harness, Modifiers::COMMAND, Key::K);
     harness
         .get_by_role_and_label(Role::TextInput, "Search")
         .type_text("ping");
@@ -618,7 +601,7 @@ fn a_test_command_shows_in_search_and_the_shortcuts_page() {
             .keyboard_shortcut(),
         Some("Ctrl+Shift+P")
     );
-    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press_with(&mut harness, Modifiers::NONE, Key::Escape);
 
     harness
         .state_mut()

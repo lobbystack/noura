@@ -7,7 +7,7 @@
 use crate::support;
 use std::time::{Duration, Instant};
 
-use app_core::{AgentWorkspace, Grant, PluginTool};
+use app_core::{AgentWorkspace, Grant, PluginAction, PluginTool};
 use serde_json::{Value, json};
 use support::{
     Fixture, note,
@@ -91,7 +91,10 @@ fn only_enabled_plugins_approved_for_tools_offer_them_and_calls_stop_once_they_a
     );
 
     // You revoke the tools capability in the app: the next call stops.
-    assert!(app.revoke_plugin_grant("probe", &Grant::Capability("tools".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Capability("tools".into()))
+    ));
     assert_eq!(
         agent
             .call_plugin_tool("probe", "echo", r#"{"text":"hi"}"#)
@@ -99,7 +102,10 @@ fn only_enabled_plugins_approved_for_tools_offer_them_and_calls_stop_once_they_a
             .code,
         "plugin_tools_revoked"
     );
-    assert!(app.allow_plugin_grant("probe", &Grant::Capability("tools".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Allow(Grant::Capability("tools".into()))
+    ));
     assert!(
         agent
             .call_plugin_tool("probe", "echo", r#"{"text":"hi"}"#)
@@ -108,7 +114,7 @@ fn only_enabled_plugins_approved_for_tools_offer_them_and_calls_stop_once_they_a
 
     // The app turns the plugin off: calls stop, and a new agent doesn't
     // list it.
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     let turned_off = agent
         .call_plugin_tool("probe", "echo", r#"{"text":"hi"}"#)
         .unwrap_err();
@@ -134,7 +140,10 @@ fn a_plugin_whose_tools_this_device_took_back_offers_none_to_a_new_agent() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install_and_enable(&mut app, folder.path(), "probe");
-    assert!(app.revoke_plugin_grant("probe", &Grant::Capability("tools".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Capability("tools".into()))
+    ));
 
     let agent = agent(&fixture);
 

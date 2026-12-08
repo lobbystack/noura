@@ -5,33 +5,22 @@
 
 use crate::support;
 use std::{
-    ffi::OsString,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use app_core::{McpProbe, Platform};
+use app_core::Platform;
 use egui::accesskit::Role;
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, FakeSystem, create_workspace, harness_on, settle};
+use support::{FakePicker, FakeProbe, FakeSystem, create_workspace, harness_on, settle};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
 const PROGRAM: &str = "/Applications/Noura.app/Contents/MacOS/noura";
-
-/// A probe that answers as told, after a moment.
-pub(crate) struct FakeProbe(pub(crate) Result<String, String>);
-
-impl McpProbe for FakeProbe {
-    fn test(&self, _: &Path, _: &[OsString], _: Duration) -> Result<String, String> {
-        std::thread::sleep(Duration::from_millis(50));
-        self.0.clone()
-    }
-}
 
 struct Opened {
     harness: Ui,
@@ -121,6 +110,28 @@ fn the_section_shows_the_configuration_a_copy_button_and_a_warning() {
     );
     harness.get_by_role(Role::Status);
     harness.get_by_label("Configuration copied");
+}
+
+/// A screen reader can locate the configuration's group, around its Copy
+/// button, and every other node the section shows.
+#[test]
+fn the_configuration_group_has_bounds_around_its_copy_button() {
+    let Opened {
+        harness, _folders, ..
+    } = opened(PROGRAM.into(), Ok("noura 0.2.0"));
+
+    let group = harness.get_by_role_and_label(Role::Group, "Configuration");
+    assert!(
+        group.accesskit_node().bounding_box().is_some(),
+        "the Configuration group has no bounds"
+    );
+    let copy = group.get_by_role_and_label(Role::Button, "Copy").rect();
+    assert!(
+        group.rect().contains_rect(copy),
+        "{:?} doesn't hold Copy at {copy:?}",
+        group.rect()
+    );
+    assert_eq!(support::unplaced(&harness), Vec::<String>::new());
 }
 
 #[test]

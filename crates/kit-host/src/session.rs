@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use app_core::{App, NoSystem, PluginRow, WorkspaceService};
+use app_core::{
+    App, NoSystem, PluginAction, PluginPlace, PluginRow, PluginSource, WorkspaceService,
+};
 use serde_json::{Value, json};
 
 use crate::json as convert;
@@ -41,12 +43,12 @@ impl Session {
         let answer = match op {
             "install" => {
                 let folder = PathBuf::from(text(request, "folder")?);
-                self.app.review_plugin_folder(folder);
+                self.app.review_plugin(PluginSource::Folder(folder));
                 self.approve()?
             }
             "installArchive" => {
                 let archive = PathBuf::from(text(request, "archive")?);
-                self.app.review_plugin_archive(archive);
+                self.app.review_plugin(PluginSource::Archive(archive));
                 self.approve()?
             }
             "plugin" => {
@@ -63,7 +65,12 @@ impl Session {
                     .collect();
                 Value::Array(pages)
             }
-            "view" => match self.app.plugin_view(text(request, "page")?) {
+            "view" => match self
+                .app
+                .plugin_frame()
+                .page(text(request, "page")?)
+                .cloned()
+            {
                 None => Value::Null,
                 Some(Ok(view)) => json!({ "view": convert::view_node(view.root()) }),
                 Some(Err(problem)) => json!({ "problem": problem }),
@@ -71,7 +78,8 @@ impl Session {
             "event" => {
                 let page = text(request, "page")?.to_owned();
                 let event = convert::event(request.get("event").unwrap_or(&Value::Null))?;
-                self.app.send_plugin_event(&page, &event);
+                self.app
+                    .send_plugin_event(&PluginPlace::Page(page.to_owned()), &event);
                 settle(&mut self.app)?;
                 Value::Null
             }
@@ -138,7 +146,10 @@ impl Session {
             self.app.cancel_plugin_install();
             return Ok(json!({ "problem": problem }));
         }
-        if !self.app.set_plugin_enabled(&review.id, true) {
+        if !self
+            .app
+            .act_on_plugin(&review.id, PluginAction::SetEnabled(true))
+        {
             return Ok(json!({ "problem": "The plugin didn't turn on." }));
         }
         settle(&mut self.app)?;

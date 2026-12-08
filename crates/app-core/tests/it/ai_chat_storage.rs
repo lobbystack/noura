@@ -10,7 +10,7 @@ use std::{
     sync::Arc,
 };
 
-use app_core::App;
+use app_core::{App, PluginEvent, PluginPlace};
 use support::{
     FakeSystem, Fixture,
     ai::{self, FakeProvider},
@@ -470,7 +470,10 @@ fn the_plugin_holding_the_chat_types_writes_no_chat_through_objects() {
     plugins::install_and_enable(&mut app, folder.path(), "ai");
     let page = "plugin:ai:recipes";
     let call = |app: &mut App, call: &str| {
-        app.press_plugin_button(page, call);
+        app.send_plugin_event(
+            &PluginPlace::Page(page.to_owned()),
+            &PluginEvent::Pressed(call.to_owned()),
+        );
         support::settle(app);
         plugins::texts(app, page).expect("the page draws")
     };
@@ -771,7 +774,10 @@ fn a_plugin_can_name_no_chat_outside_the_workspace() {
 fn press(app: &mut App, node: &str) -> Vec<String> {
     let events = "plugin:chatter:events";
     let seen = plugins::texts(app, events).unwrap().len();
-    app.press_plugin_button("plugin:chatter:hello", node);
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:chatter:hello".to_owned()),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     support::settle(app);
     plugins::texts(app, events).unwrap()[seen..].to_vec()
 }

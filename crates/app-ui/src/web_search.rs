@@ -8,7 +8,9 @@ use zeroize::Zeroizing;
 
 use crate::{
     ai::{alert, text_field},
-    common::{Btn, Size, Variant, description, field_label, primary_button, settings_card},
+    common::{
+        Btn, NodeBounds, Size, Variant, description, field_label, primary_button, settings_card,
+    },
 };
 
 /// What the Web search section remembers between frames.
@@ -34,7 +36,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
         .accessibility_role(Role::Group)
         .accessibility_label("Brave Search key");
     let mut changed = None;
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         settings_card(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             field_label(ui, "Brave Search key");

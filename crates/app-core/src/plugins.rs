@@ -21,10 +21,16 @@
 //! loops, allocates past its memory cap or crashes never holds up a
 //! window: its views, commands, Inbox sections, Settings page and tools
 //! update when its answers arrive, through [`Plugins::poll`].
+//!
+//! [`PluginService`] is the interface the rest of Noura calls: it holds the
+//! service behind its lock, takes the lock for one operation at a time,
+//! and keeps the [`PluginFrame`] windows draw from.
 
+mod frame;
 pub(crate) mod navigation;
 mod reader;
 mod reload;
+mod service;
 mod worker;
 
 use std::{
@@ -51,9 +57,12 @@ use serde::{Deserialize, Serialize};
 use crate::{
     AppError, Workspace, ai::Ai, plugin_objects::ObjectStore, session::WindowKey, store::JsonStore,
 };
+pub use frame::PluginFrame;
 use navigation::{Navigator, Openings};
 pub(crate) use navigation::{Opening, SystemClock};
 use reload::{Reload, Watcher};
+pub use service::{PluginAction, PluginSource};
+pub(crate) use service::{PluginInput, PluginService, Shortcuts, ViewAt};
 use worker::{Doing, Job, Outcome, Registrations, RowsFetched, ToolEntry, Worker};
 
 /// Where the plugin host keeps installed plugins and their compiled code,
@@ -374,7 +383,8 @@ pub(crate) struct PluginSection {
     /// The plugin's first rail page, whose place the section takes among
     /// the Inbox's sections.
     pub(crate) page_id: Option<String>,
-    pub(crate) content: PluginView,
+    /// The view, shared with the frame it came from.
+    pub(crate) content: Arc<PluginView>,
 }
 
 /// This device's record of an installed plugin.
@@ -473,7 +483,8 @@ struct Running {
     outstanding: usize,
     redraw_queued: Arc<AtomicBool>,
     registrations: Registrations,
-    views: BTreeMap<Surface, PluginView>,
+    /// The views it drew last, which frames share.
+    views: BTreeMap<Surface, Arc<PluginView>>,
     /// It failed too often and stopped for this session.
     failed: bool,
     /// The properties panels it drew, by object ID.
@@ -593,7 +604,10 @@ pub(crate) struct Plugins {
     network: Arc<HostRequests>,
     /// The object types the running plugins registered.
     types: ObjectTypes,
-    /// See [`Plugins::acts`].
+    /// How many times a running plugin ran code that may have written
+    /// files: it handled an event, or ran a command for the palette,
+    /// another plugin or a tool. Each window's open notes look at their
+    /// files when this changes.
     acts: u64,
     running: BTreeMap<String, Running>,
     generations: u64,
@@ -703,70 +717,64 @@ impl Plugins {
         self.speech = Some(speech);
     }
 
-    pub(crate) fn speech(&self) -> Option<&Arc<crate::speech_kernel::SpeechKernel>> {
-        self.speech.as_ref()
-    }
-
-    /// The shortcuts the running plugins declare and you approved, with
-    /// the keys they answer to now.
-    pub(crate) fn global_shortcuts(&self) -> Vec<crate::GlobalShortcut> {
-        let Some(kernel) = &self.speech else {
-            return Vec::new();
+    /// The shortcuts the running plugins declare and you approved, then
+    /// those of the plugins installed here that are off in the open
+    /// workspace, each with the keys it answers to now.
+    fn shortcuts(&self) -> Shortcuts {
+        let mut shortcuts = Shortcuts {
+            running: Vec::new(),
+            idle: Vec::new(),
+            names: BTreeMap::new(),
         };
-        self.running
+        let Some(kernel) = &self.speech else {
+            return shortcuts;
+        };
+        let declared = |id: &String, record: &Record| {
+            crate::speech_kernel::approved_shortcuts(&record.approved)
+                .into_iter()
+                .map(|shortcut| crate::GlobalShortcut {
+                    plugin: id.clone(),
+                    keys: kernel
+                        .speech
+                        .shortcut_keys(id, &shortcut.id, shortcut.keys_here()),
+                    declared: shortcut.keys_here().to_owned(),
+                    id: shortcut.id,
+                    title: shortcut.title,
+                })
+                .collect::<Vec<_>>()
+        };
+        shortcuts.running = self
+            .running
             .iter()
             .filter(|(_, running)| !running.failed)
             .filter_map(|(id, _)| Some((id, self.records.plugins.get(id)?)))
-            .flat_map(|(id, record)| {
-                crate::speech_kernel::approved_shortcuts(&record.approved)
-                    .into_iter()
-                    .map(|shortcut| crate::GlobalShortcut {
-                        plugin: id.clone(),
-                        keys: kernel
-                            .speech
-                            .shortcut_keys(id, &shortcut.id, shortcut.keys_here()),
-                        declared: shortcut.keys_here().to_owned(),
-                        id: shortcut.id,
-                        title: shortcut.title,
-                    })
-            })
-            .collect()
-    }
-
-    /// The shortcuts of the plugins installed here that are off in the
-    /// open workspace, with the keys you gave each: what turning the
-    /// plugin on would register.
-    pub(crate) fn idle_shortcuts(&self) -> Vec<crate::GlobalShortcut> {
-        let Some(kernel) = &self.speech else {
-            return Vec::new();
-        };
-        if self.workspace.is_none() {
-            return Vec::new();
+            .flat_map(|(id, record)| declared(id, record))
+            .collect();
+        // The plugins that are off, while a workspace is open.
+        if self.workspace.is_some() {
+            let enabled = self.enabled();
+            shortcuts.idle = self
+                .records
+                .plugins
+                .iter()
+                .filter(|(id, _)| !enabled.contains(id))
+                .flat_map(|(id, record)| declared(id, record))
+                .collect();
         }
-        let enabled = self.enabled();
-        self.records
-            .plugins
+        shortcuts.names = shortcuts
+            .running
             .iter()
-            .filter(|(id, _)| !enabled.contains(id))
-            .flat_map(|(id, record)| {
-                crate::speech_kernel::approved_shortcuts(&record.approved)
-                    .into_iter()
-                    .map(|shortcut| crate::GlobalShortcut {
-                        plugin: id.clone(),
-                        keys: kernel
-                            .speech
-                            .shortcut_keys(id, &shortcut.id, shortcut.keys_here()),
-                        declared: shortcut.keys_here().to_owned(),
-                        id: shortcut.id,
-                        title: shortcut.title,
-                    })
-            })
-            .collect()
+            .chain(&shortcuts.idle)
+            .map(|shortcut| (shortcut.plugin.clone(), self.shown_name(&shortcut.plugin)))
+            .collect();
+        shortcuts
     }
 
     /// The name of the plugin `id`, as its manifest gives it, or its ID.
-    pub(crate) fn shown_name(&self, id: &str) -> String {
-        self.plugin_name(id)
+    fn shown_name(&self, id: &str) -> String {
+        self.manifests
+            .get(id)
+            .map(|manifest| manifest.name.clone())
             .or_else(|| {
                 SHIPPED_PLUGINS
                     .iter()
@@ -788,7 +796,8 @@ impl Plugins {
 
     /// Hand the kernel event `event` to the plugin `id`, or to every
     /// running plugin that holds its capability when `id` is empty.
-    pub(crate) fn kernel_event(&mut self, id: &str, event: plugin_host::KernelEvent) {
+    /// Returns whether one took it.
+    fn kernel_event(&mut self, id: &str, event: plugin_host::KernelEvent) -> bool {
         use plugin_host::KernelEvent;
         let capability = match &event {
             KernelEvent::ShortcutPressed(_) | KernelEvent::ShortcutReleased(_) => {
@@ -803,12 +812,15 @@ impl Plugins {
         } else {
             vec![id.to_owned()]
         };
+        let mut taken = false;
         for target in targets {
             if self.holds(&target, capability) {
                 self.acts += 1;
                 self.send(&target, Job::Kernel(event.clone()));
+                taken = true;
             }
         }
+        taken
     }
 
     pub(crate) fn set_wake(&mut self, wake: Wake) {
@@ -818,7 +830,7 @@ impl Plugins {
     /// Send release downloads through `transport` in place of the
     /// network, as tests do with a stand-in for GitHub.
     #[cfg(feature = "test-hooks")]
-    pub(crate) fn set_release_transport(&mut self, transport: Arc<dyn local_core::WebTransport>) {
+    fn set_release_transport(&mut self, transport: Arc<dyn local_core::WebTransport>) {
         self.releases = Arc::new(Releases::with_transport(transport));
     }
 
@@ -829,7 +841,7 @@ impl Plugins {
 
     /// Take what running plugins asked the window `window` to show,
     /// oldest first.
-    pub(crate) fn take_openings(&mut self, window: WindowKey) -> Vec<Opening> {
+    fn take_openings(&mut self, window: WindowKey) -> Vec<Opening> {
         // The first window to ask, until you use one.
         let last_used = *self.last_window.get_or_insert(window) == window;
         let mut openings = self
@@ -850,7 +862,7 @@ impl Plugins {
 
     /// Forget what running plugins asked the window `window` to show, as
     /// when it closes.
-    pub(crate) fn forget_openings(&mut self, window: WindowKey) {
+    fn forget_openings(&mut self, window: WindowKey) {
         let mut openings = self
             .openings
             .lock()
@@ -863,17 +875,13 @@ impl Plugins {
     }
 
     /// Note `window` as the one you used last.
-    pub(crate) fn window_used(&mut self, window: WindowKey) {
+    fn window_used(&mut self, window: WindowKey) {
         self.last_window = Some(window);
-    }
-
-    pub(crate) fn version(&self) -> u64 {
-        self.version
     }
 
     /// The object types running plugins hold, with their schemas, and the
     /// name people see of each plugin that holds one, by plugin ID.
-    pub(crate) fn type_owners(&self) -> (ObjectTypes, BTreeMap<String, String>) {
+    fn type_owners(&self) -> (ObjectTypes, BTreeMap<String, String>) {
         let names = self
             .types
             .held()
@@ -889,25 +897,18 @@ impl Plugins {
         (self.types.clone(), names)
     }
 
-    /// Counts the times running plugins registered or released an object
-    /// type, so a window can check the workspace's files against their
-    /// schemas again.
-    pub(crate) fn types_generation(&self) -> u64 {
-        self.types.generation()
-    }
-
     fn changed(&mut self) {
         self.version += 1;
     }
 
     /// Whether a running plugin has calls whose answers haven't been
     /// taken yet.
-    pub(crate) fn is_working(&self) -> bool {
+    fn is_working(&self) -> bool {
         self.running.values().any(|running| running.outstanding > 0)
     }
 
     /// Whether a check for a newer release runs.
-    pub(crate) fn is_checking(&self) -> bool {
+    fn is_checking(&self) -> bool {
         self.update_checks
             .values()
             .any(|check| *check == UpdateCheck::Checking)
@@ -991,7 +992,7 @@ impl Plugins {
 
     /// The rows of the Plugins page: every plugin installed here or
     /// enabled in the open workspace, by ID.
-    pub(crate) fn rows(&mut self) -> Vec<PluginRow> {
+    fn rows(&mut self) -> Vec<PluginRow> {
         if !self.records.plugins.is_empty()
             && let Err(error) = self.host()
         {
@@ -1061,7 +1062,7 @@ impl Plugins {
 
     /// Run the plugins `workspace` enables that this device installed and
     /// approved, after stopping the ones another workspace ran.
-    pub(crate) fn open_workspace(&mut self, workspace: Option<Arc<Workspace>>) {
+    fn open_workspace(&mut self, workspace: Option<Arc<Workspace>>) {
         let ids: Vec<String> = self.running.keys().cloned().collect();
         for id in ids {
             self.stop(&id);
@@ -1225,7 +1226,7 @@ impl Plugins {
 
     /// Read the plugin folder `folder` for the install dialog, without
     /// running any of its code.
-    pub(crate) fn review(&mut self, folder: &Path) -> PluginInstall {
+    fn review(&mut self, folder: &Path) -> PluginInstall {
         let shown = folder.to_string_lossy().into_owned();
         let Some(path) = folder.to_str() else {
             return PluginInstall::refused(shown, false, AppError::unsupported_path().message);
@@ -1243,7 +1244,7 @@ impl Plugins {
     /// Read the release archive file `archive`, as `noura-plugin package`
     /// writes it, for the install dialog, without running any of its code.
     /// It goes through the same checks as a release downloaded from GitHub.
-    pub(crate) fn review_archive(&mut self, archive: &Path) -> PluginInstall {
+    fn review_archive(&mut self, archive: &Path) -> PluginInstall {
         let shown = archive.to_string_lossy().into_owned();
         let Some(path) = archive.to_str() else {
             return PluginInstall::refused(shown, false, AppError::unsupported_path().message);
@@ -1267,7 +1268,7 @@ impl Plugins {
     /// once, and nothing is fetched. Otherwise the dialog says the release
     /// is downloading, and the receiver gets the dialog to show once the
     /// download is read and compiled. None of the plugin's code runs.
-    pub(crate) fn review_release(
+    fn review_release(
         &mut self,
         address: &str,
     ) -> (PluginInstall, Option<Receiver<PluginInstall>>) {
@@ -1320,7 +1321,7 @@ impl Plugins {
 
     /// Install the plugin the dialog shows, approving every capability it
     /// lists. A plugin the open workspace enables starts at once.
-    pub(crate) fn install(&mut self, install: &PluginInstall) -> Result<(), AppError> {
+    fn install(&mut self, install: &PluginInstall) -> Result<(), AppError> {
         let Some(candidate) = &install.candidate else {
             return Err(AppError::new(
                 "plugin_refused",
@@ -1379,7 +1380,7 @@ impl Plugins {
 
     /// Turn the plugin `id` on or off in the open workspace: rewrite the
     /// manifest's enabled plugins list, then start or stop the plugin.
-    pub(crate) fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), AppError> {
+    fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), AppError> {
         // Sync turns on and off from its own section, never as a plugin.
         if workspace_format::is_kernel_module_id(id) {
             return Err(AppError::new("plugin_not_found", "That isn't a plugin."));
@@ -1414,7 +1415,7 @@ impl Plugins {
     /// Remove the plugin `id` from this device: its code, its compiled
     /// code and its approvals. The workspace's enabled list stays, for
     /// your other devices.
-    pub(crate) fn uninstall(&mut self, id: &str) -> Result<(), AppError> {
+    fn uninstall(&mut self, id: &str) -> Result<(), AppError> {
         let host = self.host()?;
         self.stop(id);
         if let Some(ai) = &self.ai {
@@ -1436,7 +1437,7 @@ impl Plugins {
     /// Approve what a waiting build adds, install it and run it. When the
     /// install fails, the installed build and your approvals stay as they
     /// were.
-    pub(crate) fn approve_update(&mut self, id: &str) -> Result<(), AppError> {
+    fn approve_update(&mut self, id: &str) -> Result<(), AppError> {
         let Some(offer) = self.updates.get(id).cloned() else {
             return Err(no_update());
         };
@@ -1467,7 +1468,7 @@ impl Plugins {
     /// Keep the installed build of the plugin `id` and drop the waiting
     /// one. Its folder offers a build again once it changes, and Check for
     /// updates offers a release again.
-    pub(crate) fn decline_update(&mut self, id: &str) -> Result<(), AppError> {
+    fn decline_update(&mut self, id: &str) -> Result<(), AppError> {
         if self.updates.remove(id).is_none() {
             return Err(no_update());
         }
@@ -1479,7 +1480,7 @@ impl Plugins {
     /// the installed one. The plugin's row says how it went once
     /// [`Self::poll`] takes the answer; a newer release waits there for
     /// you.
-    pub(crate) fn check_update(&mut self, id: &str) -> Result<(), AppError> {
+    fn check_update(&mut self, id: &str) -> Result<(), AppError> {
         let Some(record) = self.records.plugins.get(id) else {
             return Err(AppError::new(
                 "plugin_not_installed",
@@ -1594,12 +1595,12 @@ impl Plugins {
 
     /// Take `grant` away from the plugin `id`. Its next call sees the
     /// change, and what it registered under a revoked capability goes.
-    pub(crate) fn revoke(&mut self, id: &str, grant: &Grant) -> Result<(), AppError> {
+    fn revoke(&mut self, id: &str, grant: &Grant) -> Result<(), AppError> {
         self.change_approval(id, |approved, _| Capability::revoke(approved, grant))
     }
 
     /// Give the plugin `id` back something it declares that you revoked.
-    pub(crate) fn allow(&mut self, id: &str, grant: &Grant) -> Result<(), AppError> {
+    fn allow(&mut self, id: &str, grant: &Grant) -> Result<(), AppError> {
         self.change_approval(id, |approved, declared| {
             let wanted = declared
                 .iter()
@@ -1676,7 +1677,7 @@ impl Plugins {
 
     /// Start the plugin `id` again after it failed too often, for this
     /// session.
-    pub(crate) fn restart(&mut self, id: &str) -> Result<(), AppError> {
+    fn restart(&mut self, id: &str) -> Result<(), AppError> {
         let Some(running) = self.running.get_mut(id) else {
             return Err(AppError::new(
                 "plugin_not_running",
@@ -1697,7 +1698,7 @@ impl Plugins {
     /// installed build declares replaces it at once, and so does a build
     /// of a plugin that ships with Noura, with what it adds approved. Any
     /// other waits for your approval while the old build keeps running.
-    pub(crate) fn poll(&mut self) {
+    fn poll(&mut self) {
         while let Ok(reload) = self.reloads.try_recv() {
             // The plugin was watched in another folder since, or not at
             // all: what this watcher read is no longer news.
@@ -1750,7 +1751,9 @@ impl Plugins {
             .unwrap_or_default();
         for (plugin, event) in queued {
             match event {
-                Some(event) => self.kernel_event(&plugin, event),
+                Some(event) => {
+                    self.kernel_event(&plugin, event);
+                }
                 // Every plugin that holds `speech` draws again, as after
                 // a model download.
                 None if plugin.is_empty() => {
@@ -1813,7 +1816,10 @@ impl Plugins {
             running.registrations = registrations;
         }
         if let Some(views) = outcome.views {
-            running.views = views;
+            running.views = views
+                .into_iter()
+                .map(|(surface, view)| (surface, Arc::new(view)))
+                .collect();
             // Virtual lists ask for their rows again.
             for rows in running.rows.values_mut() {
                 rows.again();
@@ -1868,7 +1874,7 @@ impl Plugins {
             // plugin draws it again.
             Some((Some(surface), message)) => {
                 if running.views.contains_key(&surface) {
-                    running.views.insert(surface, Err(message));
+                    running.views.insert(surface, Arc::new(Err(message)));
                 }
             }
             Some((None, message)) => {
@@ -1980,71 +1986,59 @@ impl Plugins {
         self.running.iter().filter(|(_, running)| !running.failed)
     }
 
-    /// Every page the running plugins add to the rail, as (rail page ID,
-    /// title), by plugin.
-    pub(crate) fn pages(&self) -> Vec<(String, String)> {
-        self.drawing()
-            .flat_map(|(id, running)| {
-                running
-                    .registrations
-                    .pages
-                    .iter()
-                    .map(move |page| (page_id(id, &page.id), page.title.clone()))
-            })
-            .collect()
-    }
-
-    /// The view of the rail page `page_id`, when a running plugin adds it.
-    pub(crate) fn view(&self, page_id: &str) -> Option<PluginView> {
-        let (plugin, page) = split_page_id(page_id)?;
-        self.view_at(plugin, &Surface::Page(page.to_owned()))
-    }
-
-    fn view_at(&self, plugin: &str, surface: &Surface) -> Option<PluginView> {
-        self.running
-            .get(plugin)
-            .filter(|running| !running.failed)?
-            .views
-            .get(surface)
-            .cloned()
-    }
-
     /// Tell the plugin `plugin` about `event` in the view at `surface`,
     /// which you did in the window `origin`, and draw its views again once
     /// it has heard. An input value of the wrong form, such as a date that
-    /// isn't `YYYY-MM-DD`, never reaches the plugin.
-    fn event_at(&mut self, plugin: &str, surface: Surface, event: &Event, origin: WindowKey) {
+    /// isn't `YYYY-MM-DD`, never reaches the plugin. Returns whether it
+    /// went.
+    fn event_at(
+        &mut self,
+        plugin: &str,
+        surface: Surface,
+        event: &Event,
+        origin: WindowKey,
+    ) -> bool {
         let shown = self
             .running
             .get(plugin)
             .is_some_and(|running| running.views.contains_key(&surface));
-        if shown && well_formed_event(event) {
+        let sent = shown && well_formed_event(event);
+        if sent {
             self.send(plugin, Job::Event(surface, event.clone(), Some(origin)));
         }
+        sent
     }
 
-    /// Tell the plugin behind the rail page `page_id` about `event` there.
-    pub(crate) fn send_event(&mut self, page_id: &str, event: &Event, origin: WindowKey) {
-        if let Some((plugin, page)) = split_page_id(page_id) {
-            let (plugin, page) = (plugin.to_owned(), page.to_owned());
-            self.event_at(&plugin, Surface::Page(page), event, origin);
-        }
-    }
-
-    /// The section the rail page `page_id` adds to the sidebar, when its
-    /// plugin runs and drew one.
-    pub(crate) fn sidebar_view(&self, page_id: &str) -> Option<PluginView> {
-        let (plugin, page) = split_page_id(page_id)?;
-        self.view_at(plugin, &Surface::Sidebar(page.to_owned()))
-    }
-
-    /// Tell the plugin behind the rail page `page_id` about `event` in the
-    /// page's sidebar section.
-    pub(crate) fn send_sidebar_event(&mut self, page_id: &str, event: &Event, origin: WindowKey) {
-        if let Some((plugin, page)) = split_page_id(page_id) {
-            let (plugin, page) = (plugin.to_owned(), page.to_owned());
-            self.event_at(&plugin, Surface::Sidebar(page), event, origin);
-        }
+    /// Tell the plugin that draws the view at `at` about `event` there,
+    /// which you did in the window `origin`. Returns whether it went.
+    fn event(&mut self, at: ViewAt<'_>, event: &Event, origin: WindowKey) -> bool {
+        let (plugin, surface) = match at {
+            ViewAt::Page(page_id) | ViewAt::Sidebar(page_id) => {
+                let Some((plugin, page)) = split_page_id(page_id) else {
+                    return false;
+                };
+                let page = page.to_owned();
+                let surface = match at {
+                    ViewAt::Page(_) => Surface::Page(page),
+                    _ => Surface::Sidebar(page),
+                };
+                (plugin.to_owned(), surface)
+            }
+            ViewAt::Settings(section_id) => {
+                let Some(plugin) = section_id.strip_prefix(SETTINGS_PREFIX) else {
+                    return false;
+                };
+                (plugin.to_owned(), Surface::Settings)
+            }
+            ViewAt::Inbox { plugin, section } => {
+                (plugin.to_owned(), Surface::InboxSection(section.to_owned()))
+            }
+            ViewAt::Panel {
+                object_type,
+                object_id,
+            } => return self.panel_event(object_type, object_id, event, origin),
+        };
+        self.event_at(&plugin, surface, event, origin)
     }
 
     /// The rows in `range` of the virtual list `node` in the plugin page
@@ -2052,7 +2046,7 @@ impl Plugins {
     /// fetches rows it hasn't returned yet on its own thread, in batches of
     /// [`ROW_BATCH`], once each until the page draws again. A row whose ID
     /// repeats one fetched before breaks the list's rules.
-    pub(crate) fn virtual_rows(
+    fn virtual_rows(
         &mut self,
         page_id: &str,
         node: &str,
@@ -2065,7 +2059,11 @@ impl Plugins {
             .get_mut(plugin)
             .filter(|running| !running.failed)
             .ok_or_else(gone)?;
-        let total = match running.views.get(&Surface::Page(page.to_owned())) {
+        let total = match running
+            .views
+            .get(&Surface::Page(page.to_owned()))
+            .map(Arc::as_ref)
+        {
             Some(Ok(view)) => virtual_list_rows(view.root(), node),
             _ => None,
         }
@@ -2101,24 +2099,9 @@ impl Plugins {
         Ok(shown)
     }
 
-    /// The commands the running plugins add to the command palette, as
-    /// (command ID, title).
-    pub(crate) fn commands(&self) -> Vec<(String, String)> {
-        self.drawing()
-            .flat_map(|(id, running)| {
-                running.registrations.commands.iter().map(move |command| {
-                    (
-                        format!("{COMMAND_PREFIX}{id}:{}", command.id),
-                        command.title.clone(),
-                    )
-                })
-            })
-            .collect()
-    }
-
     /// Run the palette command `command_id`, which you ran in the window
     /// `origin`. Returns whether a running plugin offers it.
-    pub(crate) fn run_command(&mut self, command_id: &str, origin: WindowKey) -> bool {
+    fn run_command(&mut self, command_id: &str, origin: WindowKey) -> bool {
         let Some((plugin, command)) = command_id
             .strip_prefix(COMMAND_PREFIX)
             .and_then(|rest| rest.split_once(':'))
@@ -2140,54 +2123,11 @@ impl Plugins {
         offered
     }
 
-    /// The running plugins' Inbox sections, by plugin.
-    pub(crate) fn inbox_sections(&self) -> Vec<PluginSection> {
-        self.drawing()
-            .flat_map(|(id, running)| {
-                let page_id = running
-                    .registrations
-                    .pages
-                    .first()
-                    .map(|page| page_id(id, &page.id));
-                running
-                    .registrations
-                    .sections
-                    .iter()
-                    .filter_map(move |section| {
-                        let content = running
-                            .views
-                            .get(&Surface::InboxSection(section.id.clone()))?
-                            .clone();
-                        Some(PluginSection {
-                            plugin_id: id.clone(),
-                            section_id: section.id.clone(),
-                            title: section.title.clone(),
-                            page_id: page_id.clone(),
-                            content,
-                        })
-                    })
-            })
-            .collect()
-    }
-
-    /// Tell the plugin `plugin` about `event` in its Inbox section
-    /// `section`.
-    pub(crate) fn send_inbox(
-        &mut self,
-        plugin: &str,
-        section: &str,
-        event: &Event,
-        origin: WindowKey,
-    ) {
-        let surface = Surface::InboxSection(section.to_owned());
-        self.event_at(plugin, surface, event, origin);
-    }
-
     /// The files changed, as the listing `listing` shows: each running
     /// plugin draws its views again, once per listing, and its properties
     /// panels the next time they show, since a panel may show other files
     /// than its object's, as a project's shows its tasks.
-    pub(crate) fn files_changed(&mut self, listing: u64) {
+    fn files_changed(&mut self, listing: u64) {
         if listing <= self.listing_drawn {
             return;
         }
@@ -2219,67 +2159,10 @@ impl Plugins {
         }
     }
 
-    /// The running plugins' pages in Settings, as (section ID, title).
-    pub(crate) fn settings_pages(&self) -> Vec<(String, String)> {
-        self.drawing()
-            .filter_map(|(id, running)| {
-                let title = running.registrations.settings.clone()?;
-                running
-                    .views
-                    .contains_key(&Surface::Settings)
-                    .then(|| (format!("{SETTINGS_PREFIX}{id}"), title))
-            })
-            .collect()
-    }
-
-    /// The view of a plugin's page in Settings.
-    pub(crate) fn settings_view(&self, section_id: &str) -> Option<PluginView> {
-        let plugin = section_id.strip_prefix(SETTINGS_PREFIX)?;
-        self.view_at(plugin, &Surface::Settings)
-    }
-
-    /// Tell the plugin behind its page `section_id` in Settings about
-    /// `event` there.
-    pub(crate) fn send_settings(&mut self, section_id: &str, event: &Event, origin: WindowKey) {
-        if let Some(plugin) = section_id.strip_prefix(SETTINGS_PREFIX) {
-            let plugin = plugin.to_owned();
-            self.event_at(&plugin, Surface::Settings, event, origin);
-        }
-    }
-
-    /// The tools the running plugins offer.
-    pub(crate) fn tools(&self) -> Vec<PluginTool> {
-        self.drawing()
-            .flat_map(|(id, running)| {
-                running
-                    .registrations
-                    .tools
-                    .iter()
-                    .map(move |tool| PluginTool {
-                        plugin_id: id.clone(),
-                        name: tool.name.clone(),
-                        description: tool.description.clone(),
-                        input_schema: tool.input_schema.clone(),
-                        read_only: tool.read_only,
-                    })
-            })
-            .collect()
-    }
-
-    /// The name of the installed plugin `id`, as its manifest gives it.
-    pub(crate) fn plugin_name(&self, id: &str) -> Option<String> {
-        self.manifests.get(id).map(|manifest| manifest.name.clone())
-    }
-
     /// A call to the tool `name` of the plugin `plugin`, once `arguments`
     /// match its schema. A call that doesn't match never reaches the
     /// plugin.
-    pub(crate) fn tool_call(
-        &self,
-        plugin: &str,
-        name: &str,
-        arguments: &str,
-    ) -> Result<ToolCall, AppError> {
+    fn tool_call(&self, plugin: &str, name: &str, arguments: &str) -> Result<ToolCall, AppError> {
         let found = self.drawing().find_map(|(id, running)| {
             (id == plugin).then_some(running).and_then(|running| {
                 let tool: &ToolEntry = running
@@ -2333,7 +2216,7 @@ impl Plugins {
     /// have changed since this service started it. A plugin turned off
     /// since stops here, and one whose approvals changed runs with what
     /// you approve now.
-    pub(crate) fn agent_tool_call(
+    fn agent_tool_call(
         &mut self,
         plugin: &str,
         name: &str,
@@ -2389,7 +2272,7 @@ impl Plugins {
     }
 
     /// Draw the plugin `id`'s views again, as after another caller ran it.
-    pub(crate) fn redraw(&mut self, id: &str) {
+    fn redraw(&mut self, id: &str) {
         self.acts += 1;
         self.send(id, Job::Redraw);
     }
@@ -2402,7 +2285,7 @@ impl Plugins {
     /// an earlier build of Noura, updates from this one: what it adds is
     /// approved, and what you revoked stays revoked. One that fails is
     /// noted on the Plugins page and tried again at the next launch.
-    pub(crate) fn set_shipped(&mut self, folder: &Path) {
+    fn set_shipped(&mut self, folder: &Path) {
         if self.agent {
             return;
         }
@@ -2487,12 +2370,7 @@ impl Plugins {
     /// plugin holds the type, so the kernel's panel shows. The plugin draws
     /// on its own thread: until it answers, the panel it drew last shows,
     /// or an empty one.
-    pub(crate) fn panel(
-        &mut self,
-        object_type: &str,
-        object_id: &str,
-        revision: &str,
-    ) -> Option<PluginView> {
+    fn panel(&mut self, object_type: &str, object_id: &str, revision: &str) -> Option<PluginView> {
         let owner = self.types.owner(object_type)?;
         let running = self
             .running
@@ -2517,29 +2395,23 @@ impl Plugins {
     /// Tell the plugin that holds `object_type` about `event` in the
     /// properties panel of the object `object_id`. It draws the panel and
     /// its views again once it has heard. An input value of the wrong form
-    /// never reaches the plugin.
-    pub(crate) fn send_panel(
+    /// never reaches the plugin. Returns whether it went.
+    fn panel_event(
         &mut self,
         object_type: &str,
         object_id: &str,
         event: &Event,
         origin: WindowKey,
-    ) {
+    ) -> bool {
         let Some(owner) = self.types.owner(object_type) else {
-            return;
+            return false;
         };
-        if self.running.contains_key(&owner) && well_formed_event(event) {
+        let sent = self.running.contains_key(&owner) && well_formed_event(event);
+        if sent {
             let job = Job::PanelEvent(object_id.to_owned(), event.clone(), Some(origin));
             self.send(&owner, job);
         }
-    }
-
-    /// How many times a running plugin ran code that may have written
-    /// files: it handled an event, or ran a command for the palette,
-    /// another plugin or a tool. Each window's open notes look at their
-    /// files when this changes.
-    pub(crate) fn acts(&self) -> u64 {
-        self.acts
+        sent
     }
 }
 

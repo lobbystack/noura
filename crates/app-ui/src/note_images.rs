@@ -29,6 +29,8 @@ use egui::{
     Vec2, pos2, vec2,
 };
 
+use crate::common::NodeBounds;
+
 /// What a note's view and the embeds in its editor share about the PDFs
 /// the note embeds.
 #[derive(Default)]
@@ -360,7 +362,7 @@ impl WorkspaceImages {
                 rect.right_bottom() - vec2(size.x + 20.0, 8.0),
             );
             if text.is_positive() {
-                ui.scope_builder(
+                ui.bounded_scope(
                     egui::UiBuilder::new()
                         .id_salt(("locked", url))
                         .max_rect(text)

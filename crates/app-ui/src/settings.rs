@@ -7,14 +7,15 @@ use app_core::{
     VERSION, settings_section,
 };
 use egui::{
-    Color32, CornerRadius, Frame, Id, Margin, Modal, Rect, RichText, ScrollArea, Sense, Shadow,
-    Stroke, TextEdit, Ui, UiBuilder, accesskit::Role, pos2, vec2,
+    Color32, CornerRadius, Frame, Id, Margin, Rect, RichText, ScrollArea, Sense, Shadow, Stroke,
+    TextEdit, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
 use crate::{
-    FolderPicker, common,
-    common::{Btn, Size, Variant, description, field_label},
+    FolderPicker,
+    common::{self, BoundedModal, Btn, NodeBounds, Size, Variant, description, field_label},
     icons::{self, Icon},
+    plugin_view::Pass,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
 };
 
@@ -77,13 +78,13 @@ fn section_description(id: &str) -> Option<&'static str> {
     }
 }
 
-/// Draw Settings while it is open in the window whose ID salt is
-/// `window`. Once it closes, the keyboard goes back where it was, or to
-/// the rail's Settings button when nothing had it.
+/// Draw Settings while it is open, with plugin pages from `pass`. Once it
+/// closes, the keyboard goes back where it was, or to the rail's Settings
+/// button when nothing had it.
 pub(crate) fn show(
     ui: &mut Ui,
     app: &mut App,
-    window: Id,
+    pass: Pass,
     view: &mut SettingsView,
     picker: &mut dyn FolderPicker,
     spelling: bool,
@@ -127,79 +128,77 @@ pub(crate) fn show(
             spread: 0,
             color: Color32::from_black_alpha(26),
         });
-    let modal = Modal::new(Id::unique("settings"))
-        .frame(frame)
-        .backdrop_color(Color32::from_black_alpha(77))
-        .show(ui.ctx(), |ui| {
-            let builder = UiBuilder::new()
-                .accessibility_role(Role::Dialog)
-                .accessibility_label("Settings");
-            ui.scope_builder(builder, |ui| {
-                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                let nav_rect = Rect::from_min_size(rect.min, vec2(NAV_WIDTH, rect.height()));
-                let content_rect = Rect::from_min_max(pos2(nav_rect.right(), rect.top()), rect.max);
-                // The list's side of the sheet, with its own fill and a
-                // border on its right.
-                ui.painter().rect_filled(
-                    nav_rect,
-                    CornerRadius {
-                        nw: 24,
-                        sw: 24,
-                        ne: 0,
-                        se: 0,
-                    },
-                    palette.sidebar,
-                );
-                ui.painter().vline(
-                    nav_rect.right(),
-                    nav_rect.y_range(),
-                    Stroke::new(1.0, palette.border),
-                );
-                let mut nav_ui = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(nav_rect.shrink(16.0))
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
-                nav(&mut nav_ui, app, &settings, opened);
-                let mut content_ui = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(content_rect)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
-                ScrollArea::vertical()
-                    .id_salt(("settings-content", &settings.section))
-                    .auto_shrink(false)
-                    .show(&mut content_ui, |ui| {
-                        let width = (ui.available_width() - 80.0).min(CONTENT_WIDTH);
-                        let side = ((ui.available_width() - width) / 2.0).max(40.0);
-                        // The section's title shares the baseline of the
-                        // sheet's own title across the sidebar.
-                        Frame::new()
-                            .inner_margin(Margin {
-                                left: side as i8,
-                                right: side as i8,
-                                top: 24,
-                                bottom: 40,
-                            })
-                            .show(ui, |ui| {
-                                ui.set_width(width);
-                                content(ui, app, window, &settings, view, picker, spelling);
-                            });
-                    });
-                // The close button sits over the sheet's top right corner.
-                let close_rect = Rect::from_min_size(
-                    pos2(rect.right() - 16.0 - 28.0, rect.top() + 16.0),
-                    vec2(28.0, 28.0),
-                );
-                let mut close_ui = ui.new_child(UiBuilder::new().max_rect(close_rect));
-                close = Btn::icon_only(icons::CLOSE, "Close")
-                    .size(Size::Sm)
-                    .fill(palette.secondary)
-                    .show(&mut close_ui)
-                    .clicked();
-            });
+    let id = Id::unique("settings");
+    let modal = BoundedModal::new(id, frame, Color32::from_black_alpha(77)).show(ui.ctx(), |ui| {
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Dialog)
+            .accessibility_label("Settings");
+        ui.bounded_scope(builder, |ui| {
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let nav_rect = Rect::from_min_size(rect.min, vec2(NAV_WIDTH, rect.height()));
+            let content_rect = Rect::from_min_max(pos2(nav_rect.right(), rect.top()), rect.max);
+            // The list's side of the sheet, with its own fill and a
+            // border on its right.
+            ui.painter().rect_filled(
+                nav_rect,
+                CornerRadius {
+                    nw: 24,
+                    sw: 24,
+                    ne: 0,
+                    se: 0,
+                },
+                palette.sidebar,
+            );
+            ui.painter().vline(
+                nav_rect.right(),
+                nav_rect.y_range(),
+                Stroke::new(1.0, palette.border),
+            );
+            let mut nav_ui = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(nav_rect.shrink(16.0))
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            nav(&mut nav_ui, app, &settings, opened);
+            let mut content_ui = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(content_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            ScrollArea::vertical()
+                .id_salt(("settings-content", &settings.section))
+                .auto_shrink(false)
+                .show(&mut content_ui, |ui| {
+                    let width = (ui.available_width() - 80.0).min(CONTENT_WIDTH);
+                    let side = ((ui.available_width() - width) / 2.0).max(40.0);
+                    // The section's title shares the baseline of the
+                    // sheet's own title across the sidebar.
+                    Frame::new()
+                        .inner_margin(Margin {
+                            left: side as i8,
+                            right: side as i8,
+                            top: 24,
+                            bottom: 40,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(width);
+                            content(ui, app, pass, &settings, view, picker, spelling);
+                        });
+                });
+            // The close button sits over the sheet's top right corner.
+            let close_rect = Rect::from_min_size(
+                pos2(rect.right() - 16.0 - 28.0, rect.top() + 16.0),
+                vec2(28.0, 28.0),
+            );
+            let mut close_ui = ui.new_child(UiBuilder::new().max_rect(close_rect));
+            close = Btn::icon_only(icons::CLOSE, "Close")
+                .size(Size::Sm)
+                .fill(palette.secondary)
+                .show(&mut close_ui)
+                .clicked();
         });
-    if close || modal.should_close() {
+    });
+    if close || crate::common::clicked_outside(&modal) {
         app.close_settings();
     }
 }
@@ -237,12 +236,12 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
         .id_salt("settings-sections")
         .auto_shrink(false)
         .show(ui, |ui| {
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let groups = app.matching_settings_sections();
                 if groups.is_empty() {
                     let builder = UiBuilder::new().accessibility_role(Role::Status);
-                    ui.scope_builder(builder, |ui| {
+                    ui.bounded_scope(builder, |ui| {
                         ui.horizontal(|ui| {
                             ui.add_space(8.0);
                             ui.label(
@@ -260,7 +259,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                     let builder = UiBuilder::new()
                         .accessibility_role(Role::Group)
                         .accessibility_label(group.title());
-                    ui.scope_builder(builder, |ui| {
+                    ui.bounded_scope(builder, |ui| {
                         ui.horizontal(|ui| {
                             ui.set_height(16.0);
                             ui.add_space(8.0);
@@ -308,7 +307,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
 fn content(
     ui: &mut Ui,
     app: &mut App,
-    window: Id,
+    pass: Pass,
     settings: &Settings,
     view: &mut SettingsView,
     picker: &mut dyn FolderPicker,
@@ -350,7 +349,7 @@ fn content(
         settings_section::WORKSPACE => workspace(ui, app, view),
         settings_section::PLUGINS => {
             let mut pages = crate::plugins::PluginPages {
-                window,
+                pass,
                 ai: &mut view.ai,
                 web: &mut view.web,
                 speech: &mut view.speech,
@@ -365,7 +364,7 @@ fn content(
         settings_section::IGNORED_FILES => ignored_files(ui, app, view),
         settings_section::ABOUT => about(ui, app),
         settings_section::AI_TOOLS => ai_tools(ui, app),
-        id if app.is_plugin_settings(id) => crate::plugin_view::show_settings(ui, app, window, id),
+        id if app.is_plugin_settings(id) => crate::plugin_view::show_settings(ui, app, pass, id),
         // Sections that later areas register draw themselves later.
         _ => {}
     }
@@ -382,7 +381,7 @@ fn notice(ui: &mut Ui, settings: &Settings) {
         NoticeKind::Done => (Role::Status, palette.foreground),
     };
     let builder = UiBuilder::new().accessibility_role(role);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.8))
@@ -407,7 +406,7 @@ fn field(ui: &mut Ui, title: &str, role: Role, add: impl FnOnce(&mut Ui)) {
     let builder = UiBuilder::new()
         .accessibility_role(role)
         .accessibility_label(title);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = 10.0;
         field_label(ui, title);
         add(ui);
@@ -437,7 +436,7 @@ fn switch_field(
             if let Some(problem) = problem {
                 let palette = Palette::of(ui.ctx());
                 let builder = UiBuilder::new().accessibility_role(Role::Alert);
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     ui.label(RichText::new(problem).color(palette.destructive));
                 });
             }
@@ -456,7 +455,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
         let builder = UiBuilder::new()
             .accessibility_role(Role::RadioGroup)
             .accessibility_label("Appearance");
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             let options: Vec<_> = Appearance::ALL
                 .into_iter()
                 .map(|choice| {
@@ -626,7 +625,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("Configuration");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         common::settings_card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
@@ -666,7 +665,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                 }
                 Err(problem) => {
                     let builder = UiBuilder::new().accessibility_role(Role::Alert);
-                    ui.scope_builder(builder, |ui| {
+                    ui.bounded_scope(builder, |ui| {
                         ui.label(RichText::new(problem).color(palette.destructive));
                     });
                 }
@@ -699,7 +698,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                     ),
                 };
                 let builder = UiBuilder::new().accessibility_role(role);
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     ui.label(RichText::new(text).size(BODY_SIZE).color(color));
                 });
             });
@@ -718,7 +717,7 @@ fn about_row(ui: &mut Ui, label: &str, value: impl FnOnce(&mut Ui)) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(label);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = 20.0;
             ui.label(RichText::new(label).size(BODY_SIZE));
@@ -757,7 +756,7 @@ fn about(ui: &mut Ui, app: &mut App) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label("Links");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         for link in &ABOUT_LINKS {
             if common::link_item(ui, link.title, link.url).clicked() {
                 opened = Some(link);
