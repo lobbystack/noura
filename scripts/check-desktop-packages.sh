@@ -102,7 +102,7 @@ check() {
     echo "::error::$name doesn't ship THIRD_PARTY_LICENSES.html."
     exit 1
   fi
-  grep -q "^Plugins: AI, Calendar, Dictation, Projects, Tasks, Transcription$" <<<"$report" || {
+  grep -q "^Plugins: AI, Calendar, Dictation, Links, Projects, Tasks, Transcription$" <<<"$report" || {
     echo "::error::$name doesn't ship every plugin that comes with Noura."
     exit 1
   }
