@@ -145,3 +145,37 @@ fn a_wikilink_in_a_table_cell_takes_its_label_after_an_escaped_pipe() {
     );
     assert_eq!(doc.selection_open_target().as_deref(), Some("target"));
 }
+
+#[test]
+fn outside_a_table_an_escaped_pipe_keeps_its_backslash_in_the_target() {
+    let text = "see [[target\\|the label]] here\n";
+    let mut doc = MdDoc::new(text);
+    doc.link_resolver = Box::new(TwoNotes);
+    let constructs = doc.constructs();
+
+    // comrak reads the whole of it as the URL; the workspace format reads
+    // `target\` before the `|`, so the editor asks about `target\|the label`.
+    let link = constructs
+        .iter()
+        .find(|construct| construct.kind == ConstructKind::WikiLink)
+        .expect("the paragraph holds a wikilink");
+    let target = link.link.as_ref().expect("a wikilink names a target");
+    assert_eq!(
+        (target.target.as_str(), target.exists),
+        ("target\\|the label", false)
+    );
+
+    let at = text.find("label").unwrap();
+    doc.apply(
+        [editor_core::input::Event::Select {
+            region: editor_core::input::Region::Location(editor_core::input::Location::Grapheme(
+                Grapheme(at),
+            )),
+        }],
+        &editor_core::input::NoLayout,
+    );
+    assert_eq!(
+        doc.selection_open_target().as_deref(),
+        Some("target\\|the label")
+    );
+}

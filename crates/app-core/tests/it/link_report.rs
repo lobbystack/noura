@@ -3,7 +3,10 @@
 //! with what they lead to, and unlinked mentions with theirs.
 
 use crate::support;
-use app_core::{IncomingLink, LinkingFile, MentioningFile, OutgoingLink, Snippet};
+use app_core::{App, IncomingLink, LinkingFile, MentioningFile, OutgoingLink, Snippet};
+use editor_core::MdDoc;
+use editor_core::constructs::ConstructKind;
+use editor_core::resolvers::{LinkResolver, LinkState, ResolvedLink};
 use support::{Fixture, note};
 
 const GARDEN_ID: &str = "01jbcdefghjkmnpqrstvwxyz0h";
@@ -95,6 +98,97 @@ fn a_labeled_link_in_a_table_cell_is_a_backlink() {
     let outgoing = workspace.outgoing_links("Table.md").unwrap();
     assert_eq!(outgoing[0].target, "Garden");
     assert_eq!(outgoing[0].path.as_deref(), Some("Garden.md"));
+}
+
+/// The editor's link lookups, answered by the note's links as the app
+/// answers them.
+struct EditorLinks(app_core::NoteLinks);
+
+impl LinkResolver for EditorLinks {
+    fn resolve_link(&self, url: &str) -> Option<ResolvedLink> {
+        self.0.resolve(url).map(ResolvedLink::File)
+    }
+
+    fn resolve_wikilink(&self, title: &str) -> Option<String> {
+        self.0.resolve(title)
+    }
+
+    fn link_state(&self, url: &str) -> LinkState {
+        self.wikilink_state(url)
+    }
+
+    fn wikilink_state(&self, title: &str) -> LinkState {
+        if self.0.leads_somewhere(title) {
+            LinkState::Normal
+        } else {
+            LinkState::Broken {
+                message: "missing".into(),
+            }
+        }
+    }
+}
+
+/// Where the editor says each wikilink in `text` leads, written in the
+/// note at `source`, and whether it draws as a link that leads there.
+fn editor_wikilinks(app: &mut App, source: &str, text: &str) -> Vec<(String, bool)> {
+    let tab = support::open_from_tree(app, source);
+    let mut doc = MdDoc::new(text);
+    doc.link_resolver = Box::new(EditorLinks(app.note_links(tab).unwrap()));
+    doc.constructs()
+        .into_iter()
+        .filter(|construct| construct.kind == ConstructKind::WikiLink)
+        .map(|construct| {
+            let link = construct.link.unwrap();
+            (link.target, link.exists)
+        })
+        .collect()
+}
+
+#[test]
+fn an_escaped_pipe_outside_a_table_leads_where_the_editor_says() {
+    let text = "See [[Garden\\|garden]] here.\n\n| Bed |\n| - |\n| [[Garden\\|the garden]] |\n";
+    let fixture = Fixture::new(&[("Garden.md", b"Beds.\n"), ("Plan.md", text.as_bytes())]);
+    let mut app = fixture.app();
+    {
+        let workspace = app.workspace().unwrap();
+
+        // In the paragraph the `|` separates the label, and the `\` before it
+        // stays in the target, so the link leads nowhere: no `Garden\` file.
+        let outgoing = workspace.outgoing_links("Plan.md").unwrap();
+        let parts: Vec<_> = outgoing
+            .iter()
+            .map(|link| (link.target.as_str(), link.path.as_deref()))
+            .collect();
+        assert_eq!(parts, [("Garden\\", None), ("Garden", Some("Garden.md"))]);
+        let backlinks = workspace.backlinks("Garden.md").unwrap();
+        let link = "[[Garden\\|the garden]]";
+        let at = text.find(link).unwrap();
+        assert_eq!(backlinks.len(), 1);
+        let ranges: Vec<_> = backlinks[0]
+            .links
+            .iter()
+            .map(|link| link.range.clone())
+            .collect();
+        assert_eq!(ranges, [Some(at..at + link.len())]);
+        // Neither link holds a mention of Garden.
+        assert!(
+            workspace
+                .unlinked_mentions("Garden.md")
+                .unwrap()
+                .files
+                .is_empty()
+        );
+    }
+
+    // The editor draws the paragraph's link as broken and the table's as a
+    // link to Garden.
+    assert_eq!(
+        editor_wikilinks(&mut app, "Plan.md", text),
+        [
+            ("Garden\\|garden".to_owned(), false),
+            ("Garden".to_owned(), true)
+        ]
+    );
 }
 
 #[test]

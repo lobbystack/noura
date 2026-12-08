@@ -7,7 +7,7 @@ use crate::input::{Event, Location, Region};
 use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::{Format, Layout};
 use crate::{MdEdit, MdRender};
-use editor_core::links::node_link_url;
+use editor_core::links::{node_link_url, wikilink_target};
 
 pub use crate::resolvers::LinkState;
 
@@ -98,7 +98,7 @@ impl<'ast> MdRender {
         let parent_base = ui.scope_id();
         for node in root.descendants() {
             let (url, is_wikilink) = match &node.data.borrow().value {
-                NodeValue::WikiLink(nwl) => (nwl.url.clone(), true),
+                NodeValue::WikiLink(nwl) => (wikilink_target(&nwl.url), true),
                 NodeValue::Link(nl) | NodeValue::Image(nl) => (nl.url.clone(), false),
                 _ => continue,
             };

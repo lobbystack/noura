@@ -47,6 +47,18 @@ pub fn node_link_url(node: &AstNode<'_>) -> String {
     }
 }
 
+/// A wikilink's target as the workspace format reads it, from the URL
+/// comrak gives the link. comrak reads `\|` outside a table cell as an
+/// escaped `|` in the URL and drops the `\`, but the format reads `|` as
+/// the label separator there and keeps the `\` in the target, so
+/// `[[Garden\|garden]]` in a paragraph leads to `Garden\`, as the
+/// workspace's backlinks say. A `|` in the URL can only come from `\|`:
+/// comrak ends the URL at any other, and in a table cell it reads the
+/// `\|` as the separator. This puts the `\` back.
+pub fn wikilink_target(url: &str) -> String {
+    url.replace('|', "\\|")
+}
+
 impl<'ast> MdDoc {
     pub fn link_is_auto(&self, node: &'ast AstNode<'ast>, url: &str) -> bool {
         self.infix_range(node)
@@ -295,7 +307,7 @@ impl<'ast> MdDoc {
         for node in root.descendants() {
             let (url, wikilink) = match &node.data.borrow().value {
                 NodeValue::Link(l) | NodeValue::Image(l) => (l.url.clone(), false),
-                NodeValue::WikiLink(nwl) => (nwl.url.clone(), true),
+                NodeValue::WikiLink(nwl) => (wikilink_target(&nwl.url), true),
                 _ => continue,
             };
             if !url.is_empty() && self.node_range(node).intersects(&selection, true) {

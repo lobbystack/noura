@@ -56,7 +56,9 @@ impl LinkTargets {
 
     /// The file that a link to `target`, written in the file at `source`,
     /// leads to. `target` is what stands between `[[` and `]]`, with or
-    /// without a heading after `#` or a label after `|` or `\|`.
+    /// without a heading after `#` or a label after `|`. A `\` before the
+    /// `|` belongs to the target: only a link in a table row writes `\|`
+    /// before its label, and [`body_links`] leaves that `\` out.
     pub fn resolve(&self, source: &str, target: &str) -> Option<String> {
         let path = link_path(target);
         if path.is_empty() || has_scheme(&path) {
@@ -130,24 +132,27 @@ impl LinkTargets {
 /// A link's place in a body, as byte ranges of the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BodyLink {
-    /// The target, between `[[` and the `#`, `^`, `|`, `\|` or `]]` after
-    /// it, without the spaces around it.
+    /// The target, between `[[` and the `#`, `^`, `|` or `]]` after it,
+    /// without the spaces around it. In a table row, a `\` before the `|`
+    /// isn't part of it.
     pub target: Range<usize>,
     /// The whole link, from `[[`, or from the `!` of an embed, through
     /// `]]`.
     pub whole: Range<usize>,
     /// Whether the link is an embed, `![[…]]`.
     pub embed: bool,
-    /// The heading or block after the target, up to `|`, `\|` or `]]`, without
+    /// The heading or block after the target, up to `|` or `]]`, without
     /// the spaces around it: `Beds` in `[[Garden#Beds]]`, `^tip` in
     /// `[[Garden#^tip]]`. After `#`, the `#` isn't part of it. A target
     /// that ends at `^`, as in `[[Garden^tip]]`, gives `^tip`. `None` when
     /// the link names no heading or block.
     pub fragment: Option<Range<usize>>,
     /// The label after the first `|`, without the spaces around it, or
-    /// `None` without one. A link in a table row writes `\|` instead, as
-    /// in `[[Garden\|garden]]`, so the `|` doesn't split the cell; the
-    /// backslash belongs to neither the target nor the fragment.
+    /// `None` without one. A link in a table row, as [`in_table`] finds
+    /// it, writes `\|` instead, as in `[[Garden\|garden]]`, so the `|`
+    /// doesn't split the cell; there the backslash belongs to neither the
+    /// target nor the fragment. Anywhere else the backslash is part of
+    /// the target or the fragment before the `|`.
     pub label: Option<Range<usize>>,
 }
 
@@ -157,8 +162,9 @@ pub struct BodyLink {
 /// [`crate::body_start`], or links in properties count as body links.
 pub fn body_links(text: &str) -> Vec<BodyLink> {
     let mut links = Vec::new();
-    for (start, line) in prose_lines(text, 0) {
-        line_links(line, start, &mut links);
+    let lines = prose_lines(text, 0);
+    for (&(start, line), row) in lines.iter().zip(table_rows(&lines)) {
+        line_links(line, start, row, &mut links);
     }
     links
 }
@@ -202,8 +208,9 @@ fn prose_lines(text: &str, from: usize) -> Vec<(usize, &str)> {
     lines
 }
 
-/// The links on one line that starts at byte `start` of the text.
-fn line_links(line: &str, start: usize, links: &mut Vec<BodyLink>) {
+/// The links on one line that starts at byte `start` of the text, which
+/// is a table row when `row` is true.
+fn line_links(line: &str, start: usize, row: bool, links: &mut Vec<BodyLink>) {
     let bytes = line.as_bytes();
     let mut index = 0;
     // The byte a backslash escaped last, so `\![[…]]` is no embed.
@@ -235,9 +242,9 @@ fn line_links(line: &str, start: usize, links: &mut Vec<BodyLink>) {
                     index += 2;
                     continue;
                 }
-                let separator = label_separator(inner);
+                let separator = label_separator(inner, row);
                 let head = separator.map_or(inner.len(), |(at, _)| at);
-                let target_length = target_end(inner);
+                let target_length = target_end(inner, row);
                 let target = &inner[..target_length];
                 let leading = target.len() - target.trim_start().len();
                 let trimmed = target.trim();
@@ -302,11 +309,12 @@ pub fn rewrite_body_links(
 }
 
 /// Where the label separator stands in what a link holds between `[[` and
-/// `]]`: the first `|`, or the `\` right before it, with where the label
-/// starts after it. `None` without a label.
-fn label_separator(inner: &str) -> Option<(usize, usize)> {
+/// `]]`, with where the label starts after it: the first `|`, or in a
+/// table row, when `row` is true, the `\` right before it. `None` without
+/// a label.
+fn label_separator(inner: &str, row: bool) -> Option<(usize, usize)> {
     let pipe = inner.find('|')?;
-    let at = if inner[..pipe].ends_with('\\') {
+    let at = if row && inner[..pipe].ends_with('\\') {
         pipe - 1
     } else {
         pipe
@@ -315,10 +323,10 @@ fn label_separator(inner: &str) -> Option<(usize, usize)> {
 }
 
 /// Where the target ends in what a link holds between `[[` and `]]`: at
-/// the first `#` or `^` before the label, at the label's `|` or `\|`, or
-/// at the end.
-fn target_end(inner: &str) -> usize {
-    let head = label_separator(inner).map_or(inner.len(), |(at, _)| at);
+/// the first `#` or `^` before the label, at the label's separator, as
+/// [`label_separator`] finds it, or at the end.
+fn target_end(inner: &str, row: bool) -> usize {
+    let head = label_separator(inner, row).map_or(inner.len(), |(at, _)| at);
     inner[..head].find(['#', '^']).unwrap_or(head)
 }
 
@@ -330,7 +338,7 @@ pub fn property_link(value: &str) -> Option<&str> {
     if inner.contains("[[") || inner.contains("]]") {
         return None;
     }
-    let target = inner[..target_end(inner)].trim();
+    let target = inner[..target_end(inner, false)].trim();
     (!target.is_empty()).then_some(target)
 }
 
@@ -419,9 +427,10 @@ pub fn names_of(path: &str) -> Vec<String> {
 }
 
 /// A link's target without its heading, its label or its block, with
-/// `%20` and the like decoded and the spaces around it trimmed.
+/// `%20` and the like decoded and the spaces around it trimmed. The label
+/// starts at the first `|`, and a `\` before it stays.
 pub fn link_path(target: &str) -> String {
-    let raw = target[..target_end(target)].trim();
+    let raw = target[..target_end(target, false)].trim();
     percent_decode(raw).unwrap_or_else(|| raw.to_owned())
 }
 
@@ -729,50 +738,54 @@ fn plain_heading(text: &str) -> String {
 /// as in `[[Garden\|garden]]`, so the `|` doesn't split the cell.
 pub fn in_table(text: &str, offset: usize) -> bool {
     let lines = prose_lines(text, crate::body_start(text));
-    let content = |index: usize| line_content(lines[index].1);
-    let Some(at) = lines
+    lines
         .iter()
         .position(|&(start, line)| start <= offset && offset <= start + line_content(line).len())
-    else {
-        return false;
-    };
+        .is_some_and(|at| table_rows(&lines)[at])
+}
+
+/// Whether each of `lines`, as [`prose_lines`] gives them, is a table row
+/// as [`in_table`] describes it, in one pass.
+fn table_rows(lines: &[(usize, &str)]) -> Vec<bool> {
+    let content = |index: usize| line_content(lines[index].1);
     let filled = |index: usize| !content(index).trim().is_empty();
-    // Whether the line after `index` follows it, with no fence between.
-    let joined = |index: usize| lines[index].0 + lines[index].1.len() == lines[index + 1].0;
-    if !filled(at) {
-        return false;
-    }
-    let mut first = at;
-    while first > 0 && joined(first - 1) && filled(first - 1) {
-        first -= 1;
-    }
-    let mut last = at;
-    while last + 1 < lines.len() && joined(last) && filled(last + 1) {
-        last += 1;
-    }
-    // Each table in the run, in order, until one holds the line or starts
-    // after it.
-    let mut delimiter = first + 1;
-    while delimiter <= last && delimiter <= at + 1 {
-        if !is_table_start(content(delimiter - 1), content(delimiter)) {
-            delimiter += 1;
+    // Whether the line `index` follows the one before it in the same run
+    // of filled lines, with no fence between.
+    let continues = |index: usize| {
+        index > 0
+            && filled(index)
+            && lines[index - 1].0 + lines[index - 1].1.len() == lines[index].0
+    };
+    let mut rows = vec![false; lines.len()];
+    let mut index = 0;
+    while index < lines.len() {
+        let opens = index + 1 < lines.len()
+            && filled(index)
+            && continues(index + 1)
+            && is_table_start(content(index), content(index + 1));
+        if !opens {
+            index += 1;
             continue;
         }
-        let end = (delimiter + 1..=last)
-            .find(|&index| {
-                let line = content(index);
-                atx_heading(line).is_some()
-                    || line.trim_start().starts_with('>')
-                    || is_list_item(line)
-            })
-            .unwrap_or(last + 1);
-        if delimiter - 1 <= at && at < end {
-            return true;
+        rows[index] = true;
+        rows[index + 1] = true;
+        index += 2;
+        while index < lines.len() && continues(index) {
+            let line = content(index);
+            if atx_heading(line).is_some()
+                || line.trim_start().starts_with('>')
+                || is_list_item(line)
+            {
+                // The line that ends the table can't be the next one's
+                // header.
+                index += 1;
+                break;
+            }
+            rows[index] = true;
+            index += 1;
         }
-        // The line that ended the table can't be the next one's header.
-        delimiter = end + 2;
     }
-    false
+    rows
 }
 
 /// Whether `header` and `delimiter`, one after the other, open a GFM table.
@@ -1222,8 +1235,9 @@ mod tests {
     }
 
     #[test]
-    fn an_escaped_pipe_separates_the_label_as_tables_need() {
-        let text = "| [[Garden\\|garden]] | [[Plan#Steps\\|steps]] |\n";
+    fn an_escaped_pipe_separates_the_label_in_a_table_row_only() {
+        let text = "| [[Garden\\|garden]] | [[Plan#Steps\\|steps]] |\n|---|---|\n\n\
+                    See [[Garden\\|garden]] and [[Plan#Steps\\|steps]].\n";
         let found = body_links(text);
         let parts: Vec<_> = found
             .iter()
@@ -1240,14 +1254,18 @@ mod tests {
             [
                 ("Garden", None, Some("garden")),
                 ("Plan", Some("Steps"), Some("steps")),
+                ("Garden\\", None, Some("garden")),
+                ("Plan", Some("Steps\\"), Some("steps")),
             ]
         );
-        assert_eq!(property_link("[[Garden\\|G]]"), Some("Garden"));
-        assert_eq!(link_path("Garden\\|garden"), "Garden");
+        // Without a table row around it, the `\` stays before the `|`.
+        assert_eq!(property_link("[[Garden\\|G]]"), Some("Garden\\"));
+        assert_eq!(link_path("Garden\\|garden"), "Garden\\");
         assert_eq!(link_name("Plan#Steps\\|steps"), "plan.md");
         let targets = LinkTargets::new(["Garden.md"]);
+        assert_eq!(targets.resolve("x.md", "Garden\\|garden"), None);
         assert_eq!(
-            targets.resolve("x.md", "Garden\\|garden").as_deref(),
+            targets.resolve("x.md", "Garden|garden").as_deref(),
             Some("Garden.md")
         );
     }

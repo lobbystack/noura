@@ -12,7 +12,9 @@ impl<'ast> MdRender {
         range: (Grapheme, Grapheme),
     ) {
         let url = match &node.data.borrow().value {
-            comrak::nodes::NodeValue::WikiLink(nwl) => nwl.url.clone(),
+            comrak::nodes::NodeValue::WikiLink(nwl) => {
+                editor_core::links::wikilink_target(&nwl.url)
+            }
             _ => String::new(),
         };
         let parent = node.parent().unwrap();
