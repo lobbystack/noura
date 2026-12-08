@@ -14,6 +14,12 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Link**: A reference from one file to another by its title, written `[[Title]]` in a body or a property. Noura keeps it pointing at the same file when that file moves or gets a new title. _Avoid_: wikilink, reference ID
 
+**Backlink**: A link to a file from another file, as the file it leads to sees it. The Links page lists the backlinks of the note you're viewing. _Avoid_: inbound link, linked mention, reference
+
+**Alias**: Another name for a file, listed in its `aliases` property. Typing `[[` offers aliases, and unlinked mentions match them. A link still names the file by its title, with the alias as its label. _Avoid_: nickname, synonym
+
+**Unlinked mention**: Text in another file that names a file by its title or an alias without linking to it. _Avoid_: mention, suggestion
+
 ### Orbs
 
 **Orb**: A named AI agent that lives in the workspace as a file, with your instructions, the tools it runs without asking, its memory and its triggers. _Avoid_: agent, bot, assistant

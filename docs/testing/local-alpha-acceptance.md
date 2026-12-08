@@ -53,6 +53,17 @@ Use this runbook for contributor and release review of the desktop Local Alpha. 
 5. Repeat the conflict, choose the external resolution, and confirm the external version becomes canonical.
 6. Put Noura in the background, make another external edit, and return to it. Confirm focus recovery refreshes every projection.
 
+## Verify links and backlinks
+
+1. Create notes named `Garden` and `Seeds`. In `Garden`, add a `## Raised beds` heading and a line that ends with ` ^tip`. In `Seeds`, write `[[Garden]]`, `[[Garden#Raised beds]]`, `[[Garden#^tip]]` and the plain word `garden`.
+2. Click each link in `Seeds`. Confirm the first opens `Garden` at the top, the second selects the `Raised beds` heading, and the third selects the line that ends with `^tip`.
+3. Open `Garden`, then open the Links page from the side panel's **+** menu. Confirm **Backlinks** lists `Seeds` with the line around each link, and that clicking a row opens `Seeds` with that link selected.
+4. Confirm **Unlinked mentions** lists the plain word `garden`. Choose **Link**, then confirm `Seeds.md` holds `[[Garden|garden]]` and every other byte stays the same.
+5. Add `aliases: [Backyard]` to the frontmatter of `Garden`. In `Seeds`, type `[[Back` and pick the suggestion. Confirm Noura inserts `[[Garden|Backyard]]`.
+6. Add `![[Garden#Raised beds]]` to `Seeds`. Confirm the embed shows that section and nothing after the next heading of the same level.
+7. Rename `Garden` to `Vegetable garden` in Finder or Explorer. Confirm the links in `Seeds` follow the rename and the Links page still lists `Seeds`.
+8. In `Seeds`, write `[[Compost]]` and click it. Confirm the notice offers **Create**, and that **Create** makes `Compost.md` beside `Seeds.md` and opens it.
+
 ## Verify Model Context Protocol mutations
 
 1. Connect an MCP client to:
@@ -79,7 +90,7 @@ Use this runbook for contributor and release review of the desktop Local Alpha. 
    On other platforms, locate the index in Noura’s operating system application-data directory. Match the workspace ID before deleting any index.
 
 4. Delete only that workspace's `index.sqlite`, then reopen Noura and the disposable workspace.
-5. Confirm notes, tasks, projects, IDs, paths, bodies, search results, Calendar results, and project boards match the recorded state. Calendar may return to Month because its view preference is disposable.
+5. Confirm notes, tasks, projects, IDs, paths, bodies, search results, Calendar results, project boards, and the backlinks on the Links page match the recorded state. Calendar may return to Month because its view preference is disposable.
 
 ## Record the results
 
@@ -96,5 +107,10 @@ Record one result for every row. Resolve failures before handoff.
 | External-edit refresh        | Pass / Fail |                   |
 | Local conflict resolution    | Pass / Fail |                   |
 | External conflict resolution | Pass / Fail |                   |
+| Heading and block links      | Pass / Fail |                   |
+| Backlinks                    | Pass / Fail |                   |
+| Unlinked mentions            | Pass / Fail |                   |
+| Aliases and section embeds   | Pass / Fail |                   |
+| Create from a link           | Pass / Fail |                   |
 | MCP mutation refresh         | Pass / Fail |                   |
 | Deleted-index recovery       | Pass / Fail |                   |
