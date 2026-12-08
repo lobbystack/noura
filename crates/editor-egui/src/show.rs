@@ -853,10 +853,11 @@ impl MdEdit {
                 // Screen readers and tests hear of each collaborator's
                 // cursor as a node at its place.
                 let id = ui.scope_id().with(("remote-cursor", index));
+                let rect = egui::Rect::from_two_pos(top, bottom);
                 let _ = ui.new_child(
                     egui::UiBuilder::new()
                         .scope_id(id)
-                        .max_rect(egui::Rect::from_two_pos(top, bottom))
+                        .max_rect(rect)
                         .accessibility_role(egui::accesskit::Role::Caret)
                         .sense(egui::Sense::empty()),
                 );
@@ -864,6 +865,7 @@ impl MdEdit {
                     node.set_role(egui::accesskit::Role::Caret);
                     node.set_label("A collaborator's cursor");
                 });
+                crate::accesskit::set_bounds(ui.ctx(), id, rect);
             }
 
             let now = ui.ctx().input(|i| i.time);

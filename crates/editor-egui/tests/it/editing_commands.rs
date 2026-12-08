@@ -408,6 +408,40 @@ fn replace_and_replace_all_change_the_matches() {
     assert_eq!(text(&harness), "cow dog cat dog cat\n");
 }
 
+/// Asserts that the node `role` labeled `label` has bounds, so a screen
+/// reader can locate it, and that they hold its control labeled `control`.
+#[track_caller]
+fn assert_bounds_hold(harness: &EditorHarness, role: Role, label: &str, control: &str) {
+    let node = harness.get_by_role_and_label(role, label);
+    assert!(
+        node.accesskit_node().bounding_box().is_some(),
+        "{label} has no bounds"
+    );
+    let inside = node.get_by_label(control).rect();
+    assert!(
+        node.rect().contains_rect(inside),
+        "{label} at {:?} doesn't hold {control} at {inside:?}",
+        node.rect()
+    );
+}
+
+#[test]
+fn the_toolbars_and_the_find_bar_have_bounds_around_their_controls() {
+    let mut harness = harness("beta alpha beta\n");
+    assert_bounds_hold(&harness, Role::Toolbar, "Formatting", "Bold (Ctrl+B)");
+
+    select(&mut harness, 0, 4);
+    assert_bounds_hold(
+        &harness,
+        Role::Toolbar,
+        "Selection formatting",
+        "Bold selection",
+    );
+
+    press(&mut harness, Modifiers::COMMAND, Key::F);
+    assert_bounds_hold(&harness, Role::Search, "Find and replace", "Find in note");
+}
+
 #[test]
 fn every_toolbar_button_is_one_height_on_one_line_whatever_its_glyph() {
     let harness = harness("Some text\n");
