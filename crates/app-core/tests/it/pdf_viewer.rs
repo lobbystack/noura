@@ -544,6 +544,43 @@ fn close(actual: f32, expected: f32, within: f32) -> bool {
 }
 
 #[test]
+fn a_search_ignores_accents_and_reads_a_word_a_hyphen_breaks_at_a_line_end_whole() {
+    // Two 24-point lines on baselines 92 and 122 points down: "Le café
+    // est prêt pour l'exam-" and "ple suivant.", in the Windows encoding.
+    let content = "BT /F1 24 Tf 72 700 Td (Le caf\\351 est pr\\352t pour l'exam-) Tj \
+                   0 -30 Td (ple suivant.) Tj ET";
+    let bytes = crate::pdf_links::build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+         /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+            .to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_owned(),
+        crate::pdf_links::stream(content),
+    ]);
+    let fixture = Fixture::new(&[("accents.pdf", &bytes)]);
+    let mut app = fixture.app();
+    let tab = open_ready(&mut app, "accents.pdf");
+
+    for query in ["cafe", "CAFÉ", "pret", "prêt"] {
+        search(&mut app, tab, query);
+        assert_eq!(view(&app, tab).search().matches.len(), 1, "{query}");
+    }
+    search(&mut app, tab, "example");
+    let found = &view(&app, tab).search().matches;
+    assert_eq!(found.len(), 1);
+    // "exam" ends the first line and "ple" starts the second.
+    let rects = &found[0].rects;
+    assert_eq!(rects.len(), 2, "{rects:?}");
+    assert!(close(rects[0][1], 72.8, 0.5), "{rects:?}");
+    assert!(close(rects[1][1], 102.8, 0.5), "{rects:?}");
+    assert!(close(rects[1][0], 72.0, 0.5), "{rects:?}");
+    search(&mut app, tab, "exam-");
+    assert!(view(&app, tab).search().matches.is_empty());
+}
+
+#[test]
 fn a_match_covers_its_text_and_the_tab_marks_it_at_any_zoom() {
     let fixture = Fixture::new(&[("text.pdf", &pdf("text.pdf"))]);
     let mut app = fixture.app();

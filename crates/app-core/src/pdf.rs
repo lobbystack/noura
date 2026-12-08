@@ -43,6 +43,7 @@ use hayro::{
     vello_cpu::{self, Pixmap, RenderContext, color::palette::css::WHITE},
 };
 use local_core::WorkspaceEngine;
+use unicode_normalization::char::{decompose_compatible, is_combining_mark};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -2874,29 +2875,50 @@ pub(crate) struct Line {
     pub(crate) boxes: Vec<[f32; 4]>,
 }
 
-/// Text folded for search: lowercase, one character for each of the
-/// text's, with every run of spaces and line breaks one space.
+/// Text folded for search, as pdf.js folds it: lowercase, without
+/// accents, ligatures and other compatibility forms spelled out, soft
+/// hyphens left out, and every run of spaces and line breaks one space.
+/// So `é` finds `e` and `e` finds `é`.
 fn fold(text: &str) -> Vec<char> {
     fold_indexed(text).into_iter().map(|(ch, _)| ch).collect()
 }
 
 /// [`fold`], with each folded character's place among the characters of
-/// `text`. A run of spaces folds to its first.
+/// `text`. A run of spaces folds to its first, and a character that folds
+/// to several, as `ﬁ` does, gives each its place.
 fn fold_indexed(text: &str) -> Vec<(char, usize)> {
     let mut folded: Vec<(char, usize)> = Vec::with_capacity(text.len());
-    for (index, ch) in text.chars().enumerate() {
+    let mut push = |ch: char, index: usize| {
         if ch.is_whitespace() {
             if folded.last().is_some_and(|(last, _)| *last != ' ') {
                 folded.push((' ', index));
             }
-        } else {
-            folded.push((ch.to_lowercase().next().unwrap_or(ch), index));
+        } else if !is_combining_mark(ch) && ch != SOFT_HYPHEN {
+            folded.push((ch, index));
         }
+    };
+    for (index, ch) in text.chars().enumerate() {
+        decompose_compatible(ch, |part| {
+            for lower in part.to_lowercase() {
+                // Lowercasing can add a mark, as İ's dot.
+                decompose_compatible(lower, |part| push(part, index));
+            }
+        });
     }
     while folded.last().is_some_and(|(last, _)| *last == ' ') {
         folded.pop();
     }
     folded
+}
+
+const SOFT_HYPHEN: char = '\u{ad}';
+
+/// Whether `line` ends a word that goes on on the next line: a letter,
+/// then a hyphen.
+fn ends_in_hyphen(line: &str) -> bool {
+    let mut end = line.trim_end().chars().rev();
+    matches!(end.next(), Some('-' | '\u{2010}' | SOFT_HYPHEN))
+        && end.next().is_some_and(char::is_alphabetic)
 }
 
 /// The rectangles that cover the characters at `places` of `lines`, each
@@ -2934,14 +2956,27 @@ fn find(lines: &[Line], needle: &[char], page: usize) -> Vec<PdfMatch> {
     }
     // The page's text folded, and the line and character each folded
     // character comes from. The space between two lines comes from none.
+    // A word a hyphen breaks at the end of a line reads whole, as pdf.js
+    // reads it: the hyphen and the line break go.
     let mut folded = Vec::new();
     let mut places = Vec::new();
+    let mut hyphenated = false;
     for (index, line) in lines.iter().enumerate() {
         let text = fold_indexed(&line.text);
         if text.is_empty() {
             continue;
         }
-        if !folded.is_empty() {
+        let joins = hyphenated && text.first().is_some_and(|(ch, _)| ch.is_alphabetic());
+        if joins {
+            // A soft hyphen folded to nothing already.
+            if folded
+                .last()
+                .is_some_and(|ch| matches!(ch, '-' | '\u{2010}'))
+            {
+                folded.pop();
+                places.pop();
+            }
+        } else if !folded.is_empty() {
             folded.push(' ');
             places.push((index, None));
         }
@@ -2949,6 +2984,7 @@ fn find(lines: &[Line], needle: &[char], page: usize) -> Vec<PdfMatch> {
             folded.push(ch);
             places.push((index, Some(at)));
         }
+        hyphenated = ends_in_hyphen(&line.text);
     }
     let mut found = Vec::new();
     let mut start = 0;
@@ -3507,6 +3543,59 @@ mod tests {
             boxes: Vec::new(),
         }];
         assert!(find(&bare, &fold("quick"), 1)[0].rects.is_empty());
+    }
+
+    #[test]
+    fn a_search_ignores_accents_and_spells_out_ligatures_both_ways() {
+        let lines = [
+            line("Le café du coin", 60.0),
+            line("Cafe e\u{301}tudiant ﬁn", 76.0),
+        ];
+        // Both spellings of "café" find both, the second with its accent
+        // as a mark after the "e".
+        for query in ["cafe", "CAFÉ", "Cafe\u{301}"] {
+            assert_eq!(find(&lines, &fold(query), 1).len(), 2, "{query}");
+        }
+        let found = find(&lines, &fold("etudiant"), 1);
+        assert_eq!(found.len(), 1);
+        // "étudiant" is characters 5 to 13, its mark included.
+        assert_eq!(found[0].rects, [[50.0, 76.0, 90.0, 12.0]]);
+        // "ﬁn" reads as "fin", and "ﬁ" covers both of its letters.
+        let found = find(&lines, &fold("fin"), 1);
+        assert_eq!(found[0].rects, [[150.0, 76.0, 20.0, 12.0]]);
+        // İ loses its dot, and Œ, a letter of its own, stays one.
+        assert_eq!(
+            fold("İSTANBUL ŒUVRE"),
+            "istanbul œuvre".chars().collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_word_a_hyphen_breaks_at_the_end_of_a_line_reads_whole() {
+        let lines = [
+            line("an exam-", 60.0),
+            line("ple and a well-", 76.0),
+            line("- listed item, tea\u{ad}", 92.0),
+            line("pot", 108.0),
+        ];
+        let found = find(&lines, &fold("example"), 1);
+        assert_eq!(found.len(), 1);
+        // "exam" on the first line and "ple" on the second, without the
+        // hyphen.
+        assert_eq!(
+            found[0].rects,
+            [[30.0, 60.0, 40.0, 12.0], [0.0, 76.0, 30.0, 12.0]]
+        );
+        assert!(find(&lines, &fold("exam ple"), 1).is_empty());
+        assert!(find(&lines, &fold("exam-"), 1).is_empty());
+        // A hyphen before a line that starts with no letter stays, and the
+        // line break reads as a space.
+        assert_eq!(find(&lines, &fold("well- -"), 1).len(), 1);
+        // A soft hyphen at the end of a line joins too, and one inside a
+        // line reads as nothing.
+        assert_eq!(find(&lines, &fold("teapot"), 1).len(), 1);
+        let soft = [line("co\u{ad}operate", 60.0)];
+        assert_eq!(find(&soft, &fold("cooperate"), 1).len(), 1);
     }
 
     #[test]
