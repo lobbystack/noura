@@ -122,9 +122,8 @@ A property whose value doesn't fit its object type's schema.
 #### <a id="text_range"></a>`record text-range`
 
 A stretch of a Markdown file's text, as byte offsets from `start` up
-to, not including, `end`. The text is the whole file as Noura's editor
-holds it: frontmatter included, without a byte-order mark, and with LF
-for each CRLF.
+to, not including, `end`. The text is the whole file, frontmatter
+included, without a byte-order mark and with LF for each CRLF.
 
 ##### Record Fields
 

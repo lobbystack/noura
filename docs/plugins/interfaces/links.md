@@ -133,7 +133,7 @@ export const view: ViewExports = {
 
 ## Notes
 
-- A range is a pair of byte offsets into the file's text as Noura's editor holds it: frontmatter included, without a byte-order mark, and with LF for each CRLF. Pass the ranges and revisions you read back unchanged.
+- A range is a pair of byte offsets into the whole file, frontmatter included, without a byte-order mark and with LF for each CRLF. Pass the ranges and revisions you read back unchanged.
 - `unlinkedMentions` lists at most 200 files. Text in code, in links and in the file itself doesn't count as a mention.
 - After a link, the file's revision changes, so read its mentions again before you link another one in it. Noura draws the plugin's views again after the event, and `render` reads them then.
 - The mock host finds links and mentions in plain Markdown as Noura does, with simpler rules for code, URLs and tags. Its `linkMention` writes only to the files you seed. Set `host.activeFile`, or pass `activeFile` to `createMockHost`, to choose the note you're looking at.
