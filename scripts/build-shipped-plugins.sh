@@ -11,7 +11,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-plugins=(ai calendar dictation projects tasks transcription)
+plugins=(ai calendar dictation links projects tasks transcription)
 out=apps/desktop/packaging/plugins
 
 packages=()

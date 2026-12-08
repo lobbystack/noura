@@ -20,6 +20,7 @@ mod folder_sync;
 mod ignored_files;
 mod image_tab;
 mod inbox;
+mod links_page;
 mod members;
 mod note;
 mod note_editing;

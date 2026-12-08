@@ -1,6 +1,6 @@
 # Plugin runtime architecture
 
-Noura's tasks, projects, calendar and AI features are first-party plugins. They build to WebAssembly components against the same `noura:plugin` interface as third-party plugins, and they run under the same capability checks. This page describes how the desktop app loads and checks them. To write a plugin, read the [TypeScript author guide](../plugins/README.md) or the [Rust author guide](../plugins/rust.md).
+Noura's tasks, projects, calendar, links and AI features are first-party plugins. They build to WebAssembly components against the same `noura:plugin` interface as third-party plugins, and they run under the same capability checks. This page describes how the desktop app loads and checks them. To write a plugin, read the [TypeScript author guide](../plugins/README.md) or the [Rust author guide](../plugins/rust.md).
 
 ```text
 crates/app-ui        draws plugin views with the widget kit
@@ -23,7 +23,7 @@ Each call runs under these limits:
 - **Imports**: only `noura:plugin` interfaces. WASI imports trap, so a plugin gets no filesystem or sockets of its own.
 - **Failures**: a failed call restarts the plugin's store, and three failures in a short window stop the plugin until Noura restarts
 
-`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The six plugins that ship with Noura, `ai`, `calendar`, `dictation`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability.
+`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The seven plugins that ship with Noura, `ai`, `calendar`, `dictation`, `links`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability.
 
 ## Turn plugins on and off
 
