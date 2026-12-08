@@ -920,11 +920,14 @@ fn save_component(harness: &mut Ui, name: &str, theme: Theme, rect: egui::Rect) 
     save_part(harness, &format!("{name}-{}", theme_name(theme)), rect);
 }
 
-/// The rectangle around every node inside `area` that has one, in points.
+/// The rectangle around what draws inside `area`, in points: every node
+/// there that has bounds and no children. A container's bounds can reach
+/// past what it draws, as a message's do below its last line.
 fn around_all_in(harness: &Ui, area: egui::Rect) -> egui::Rect {
     let scale = harness.ctx.pixels_per_point();
     harness
         .query_all(egui_kittest::kittest::By::new())
+        .filter(|node| node.children().next().is_none())
         .filter_map(|node| node.accesskit_node().bounding_box())
         .map(|bounds| {
             egui::Rect::from_min_max(
