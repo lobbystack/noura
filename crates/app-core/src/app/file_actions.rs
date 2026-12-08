@@ -560,6 +560,7 @@ impl App {
             title: title.to_owned(),
             message,
             remove_recent: None,
+            create_note: None,
             kind: NoticeKind::Done,
         });
         self.listeners.emit(Change::Notice);

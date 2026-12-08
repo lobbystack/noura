@@ -1,8 +1,9 @@
 //! Links in the open note, through the window: a click on a drawn link
 //! opens its target under the preview-tab rules, a click on visible link
 //! source places the caret, Cmd-click, Ctrl-click and a middle-click open
-//! a new tab, Alt-Enter follows the link at the caret, and typing `[[`
-//! lists the workspace's files. Tab state comes from `app-core`.
+//! a new tab, Alt-Enter follows the link at the caret, typing `[[` lists
+//! the workspace's files, and a link that leads nowhere offers Create.
+//! Tab state comes from `app-core`.
 
 use crate::support;
 use std::path::Path;
@@ -663,5 +664,48 @@ fn the_list_takes_its_keys_only_with_no_modifier_held() {
             ("Other".to_owned(), true),
             ("Plan".to_owned(), false),
         ]
+    );
+}
+
+/// A click on a link to a note the workspace doesn't hold says so and
+/// writes nothing. The notice's Create button makes the note beside the
+/// linking note and opens it.
+#[test]
+fn a_link_that_leads_nowhere_offers_create_and_create_opens_the_new_note() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::create_dir_all(folder.join("Docs")).unwrap();
+    std::fs::write(folder.join("Docs/Plan.md"), "See [[New idea]] soon.\n").unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Docs")
+        .click();
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+
+    let pos = point_at(&harness, "New idea", 1);
+    click_at(&mut harness, pos, PointerButton::Primary, Modifiers::NONE);
+
+    harness.get_by_label("Couldn't open the link");
+    harness.get_by_label("\u{201c}New idea\u{201d} isn't in this workspace yet.");
+    assert!(!folder.join("Docs/New idea.md").exists());
+    harness
+        .get_by_role_and_label(Role::Button, "Create")
+        .click();
+    harness.run_steps(4);
+
+    assert!(folder.join("Docs/New idea.md").exists());
+    assert_eq!(active(&harness).as_deref(), Some("New idea"));
+    assert!(harness.query_by_label("Couldn't open the link").is_none());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Create")
+            .is_none()
     );
 }

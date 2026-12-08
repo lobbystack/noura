@@ -590,6 +590,55 @@ fn folder_of(path: &str) -> &str {
     path.rfind('/').map_or("", |cut| &path[..cut])
 }
 
+/// Where Noura creates the note a link to `target`, written in the note
+/// at `source`, names when it leads nowhere: a bare title in `source`'s
+/// folder, and a path with folders, or one that starts with `/`, from the
+/// top of the workspace, as Noura writes path links. A `#heading`, a
+/// `|label` and a `^block` part don't count. `None` when the link names
+/// no Markdown note: another extension, a scheme, a name the file tree
+/// refuses, or a path that leaves the workspace or enters a folder Noura
+/// keeps for itself.
+pub(crate) fn new_note_path(source: &str, target: &str) -> Option<String> {
+    let path = workspace_format::links::link_path(target);
+    if is_external_link(&path) {
+        return None;
+    }
+    let (from_top, path) = match path.strip_prefix('/') {
+        Some(rest) => (true, rest),
+        None => (false, path.as_str()),
+    };
+    let (folders, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let title = match name.strip_suffix(".md") {
+        Some(title) => title,
+        None if has_extension(name) => return None,
+        None => name,
+    };
+    crate::operations::name_problem(title).ok()?;
+    if !folders.is_empty() {
+        for folder in folders.split('/') {
+            crate::operations::name_problem(folder).ok()?;
+        }
+    }
+    let folder = if from_top || !folders.is_empty() {
+        folders
+    } else {
+        folder_of(source)
+    };
+    let relative = crate::operations::join(folder, &format!("{title}.md"));
+    workspace_format::validate_managed_object_path(&relative).ok()?;
+    Some(relative)
+}
+
+/// Whether the file name `name` ends in an extension, up to 8 letters and
+/// digits after its last dot, as links read one: `Report.pdf` has one,
+/// `v1.2 notes` doesn't.
+fn has_extension(name: &str) -> bool {
+    name.rfind('.').is_some_and(|dot| {
+        let extension = &name[dot + 1..];
+        (1..=8).contains(&extension.len()) && extension.chars().all(|ch| ch.is_ascii_alphanumeric())
+    })
+}
+
 fn has_scheme(path: &str) -> bool {
     let Some(colon) = path.find(':') else {
         return false;

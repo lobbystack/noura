@@ -42,7 +42,7 @@ pub(crate) fn muted(ui: &mut Ui, text: &str) -> Response {
 
 /// The current notice, if any, as the legacy toast in the window's
 /// bottom right corner: its icon, title and message, with Remove from
-/// recents when the notice offers it, and Dismiss.
+/// recents or Create when the notice offers it, and Dismiss.
 pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
     let Some(notice) = state.app.notice().cloned() else {
         return;
@@ -107,6 +107,16 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                             .clicked()
                                     {
                                         state.app.remove_recent(workspace_id);
+                                    }
+                                    if notice.create_note.is_some()
+                                        && Btn::new("Create")
+                                            .variant(Variant::Default)
+                                            .size(Size::Sm)
+                                            .enabled(!busy)
+                                            .show(ui)
+                                            .clicked()
+                                    {
+                                        state.app.create_linked_note();
                                     }
                                     if Btn::new("Dismiss")
                                         .variant(Variant::Ghost)

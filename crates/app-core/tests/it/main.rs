@@ -62,6 +62,7 @@ mod note_links;
 mod note_storage;
 mod note_windows;
 mod notes;
+mod opening_at;
 mod orb_meetings;
 mod orb_runs;
 mod orb_settings;

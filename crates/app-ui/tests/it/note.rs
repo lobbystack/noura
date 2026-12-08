@@ -470,6 +470,65 @@ fn try_again_opens_a_file_that_couldn_t_open_before() {
     harness.get_by_role_and_label(Role::Document, "Note text");
 }
 
+/// The note's selection in its characters, where it starts and where the
+/// caret is, as the editor reports it to assistive technology.
+fn selection(harness: &Ui) -> (usize, usize) {
+    let note = harness.get_by_role_and_label(Role::MultilineTextInput, "Note text");
+    let selection = note
+        .accesskit_node()
+        .data()
+        .text_selection()
+        .expect("the note reports its selection");
+    let offset = |position: egui::accesskit::TextPosition| {
+        let mut before = 0;
+        for run in note.children() {
+            let run = run.accesskit_node();
+            if run.locate().0 == position.node {
+                return before + position.character_index;
+            }
+            before += run.data().character_lengths().len();
+        }
+        panic!("no text run holds the position");
+    };
+    (offset(selection.anchor), offset(selection.focus))
+}
+
+/// A backlink opens its note at the mention: the editor selects it, in
+/// the text after the note's frontmatter, both when the note opens and
+/// when its tab is open already.
+#[test]
+fn a_note_opened_at_a_range_selects_it_in_the_editor() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
+    let in_file = |needle: &str| {
+        let start = NOTE.find(needle).unwrap();
+        start..start + needle.len()
+    };
+    let body = &NOTE[NOTE.find("# Heading").unwrap()..];
+    let in_text = |needle: &str| {
+        let start = body[..body.find(needle).unwrap()].chars().count();
+        (start, start + needle.chars().count())
+    };
+
+    harness.state_mut().app_mut().open_file_at(
+        "Docs/Plan.md",
+        in_file("Some"),
+        app_core::OpenAs::Kept,
+    );
+    harness.run_steps(4);
+    assert_eq!(selection(&harness), in_text("Some"));
+
+    harness.state_mut().app_mut().open_file_at(
+        "Docs/Plan.md",
+        in_file("Heading"),
+        app_core::OpenAs::Preview,
+    );
+    harness.run_steps(4);
+    assert_eq!(selection(&harness), in_text("Heading"));
+    assert_eq!(harness.state().app().tabs().len(), 1);
+}
+
 mod failed_saves {
     use support::read_only;
 

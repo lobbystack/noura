@@ -427,6 +427,7 @@ impl App {
             title: title.to_owned(),
             message: message.to_owned(),
             remove_recent: None,
+            create_note: None,
             kind,
         };
         match &mut self.settings {

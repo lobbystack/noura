@@ -79,9 +79,9 @@ pub use ai::{
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
 };
 pub use app::{
-    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, NameDraft, Notice, NoticeKind,
-    Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question, Rename,
-    Screen, SearchScope, UnsavedPrompt,
+    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, NameDraft, Notice,
+    NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
+    Rename, Screen, SearchScope, UnsavedPrompt,
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
