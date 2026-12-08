@@ -3,14 +3,15 @@
 //! keeps its own types, and a type stays with the first running plugin
 //! that registers it. Object calls reach the service only for the calling
 //! plugin's own types, and cross with their revisions, schema problems and
-//! structured errors.
+//! structured errors. While a plugin draws its views, each object list it
+//! reads answers the rest of the draw until the workspace changes.
 
 use crate::support;
 use std::sync::Arc;
 
 use plugin_host::{
     Capability, Event, ObjectRecord, ObjectTypes, PluginError, PropertyProblem, RunningPlugin,
-    ServiceError, Services, TypeError, WorkspacePath,
+    ServiceError, Services, Surface, TypeError, WorkspacePath,
 };
 use support::plugins::{self, FakeObjects};
 
@@ -544,4 +545,83 @@ fn the_properties_panel_draws_from_the_objects_file_and_its_button_writes_with_t
             format!(r#"update {RECIPE_ID} rev-1 {{"vegetarian":true}}"#),
         ]
     );
+}
+
+/// Draw the recipes plugin's `pages` in one pass, and return the text each
+/// one shows.
+fn drawn(instance: &RunningPlugin, pages: &[&str]) -> Vec<Vec<String>> {
+    let surfaces: Vec<Surface> = pages
+        .iter()
+        .map(|page| Surface::Page((*page).to_owned()))
+        .collect();
+    instance
+        .render_surfaces(&surfaces)
+        .into_iter()
+        .map(|drawn| plugins::texts(&drawn.expect("the view draws")))
+        .collect()
+}
+
+/// The recipes plugin running with its types registered, over `objects`
+/// holding one recipe.
+fn counting(objects: &Arc<FakeObjects>) -> Option<(Arc<RunningPlugin>, [tempfile::TempDir; 2])> {
+    objects.objects.lock().unwrap().push(recipe());
+    let running = recipes("recipes", &TYPES_AND_VIEWS, &ObjectTypes::new(), objects)?;
+    running.0.register_object_types().unwrap();
+    Some(running)
+}
+
+#[test]
+fn a_draw_reads_each_object_list_once_while_the_workspace_stays_the_same() {
+    let objects = Arc::new(FakeObjects::versioned());
+    let Some((instance, _folders)) = counting(&objects) else {
+        return;
+    };
+
+    assert_eq!(
+        drawn(&instance, &["count", "count", "count"]),
+        vec![vec!["1 recipes".to_owned()]; 3]
+    );
+    assert_eq!(objects.calls(), ["list recipe"]);
+}
+
+#[test]
+fn a_write_during_a_draw_has_the_next_view_read_the_list_again() {
+    let objects = Arc::new(FakeObjects::versioned());
+    let Some((instance, _folders)) = counting(&objects) else {
+        return;
+    };
+
+    let views = drawn(&instance, &["count", "add", "count"]);
+
+    assert_eq!(views[0], ["1 recipes"]);
+    assert_eq!(views[2], ["2 recipes"]);
+    assert_eq!(
+        objects.calls(),
+        ["list recipe", "create recipe Added", "list recipe"]
+    );
+}
+
+#[test]
+fn each_draw_reads_its_lists_again() {
+    let objects = Arc::new(FakeObjects::versioned());
+    let Some((instance, _folders)) = counting(&objects) else {
+        return;
+    };
+
+    drawn(&instance, &["count"]);
+    drawn(&instance, &["count"]);
+
+    assert_eq!(objects.calls(), ["list recipe", "list recipe"]);
+}
+
+#[test]
+fn a_service_without_a_version_has_every_view_read_its_list() {
+    let objects = Arc::new(FakeObjects::default());
+    let Some((instance, _folders)) = counting(&objects) else {
+        return;
+    };
+
+    drawn(&instance, &["count", "count"]);
+
+    assert_eq!(objects.calls(), ["list recipe", "list recipe"]);
 }

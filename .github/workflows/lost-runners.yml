@@ -6,9 +6,16 @@ name: Lost runners
 # Of the 193 Windows jobs CI ran from 2026-11-01 to 2026-11-23, 2 ended this
 # way, both a few minutes into a cargo build and before any test started.
 #
-# When every failed job of a CI run lost its runner, this workflow runs those
-# jobs again, once. A run with another failure stays failed, as does a run
-# that a newer run of the same branch replaced.
+# A job can also wait for a runner that never comes. When hosted macOS arm64
+# runners run short, GitHub cancels the queued job with "The job was not
+# acquired by Runner of type hosted even after multiple attempts". Release
+# 0.4.4's CI lost three macOS jobs this way on 2026-12-07.
+#
+# When every failed or cancelled job of a CI run lost its runner, this
+# workflow runs those jobs again, once. "CI passed" fails whenever another job
+# does, so it doesn't count, and runs again with them. A run with another
+# failure stays failed, as does a run that a newer run of the same branch
+# replaced.
 on:
   workflow_run:
     workflows: [CI]
@@ -31,15 +38,16 @@ jobs:
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           EVENT: ${{ github.event.workflow_run.event }}
         run: |
-          failed="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion == "failure") | .id')"
+          ended="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")
+              | select(.name != "CI passed") | .id')"
           lost=0
-          for job in $failed; do
+          for job in $ended; do
             messages="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"
-            if grep -q '^The hosted runner lost communication with the server' <<<"$messages"; then
+            if grep -qE '^(The hosted runner lost communication with the server|The job was not acquired by Runner of type hosted)' <<<"$messages"; then
               lost=$((lost + 1))
             else
-              echo "Job $job failed on its own, so run $RUN stays failed."
+              echo "Job $job ended on its own, so run $RUN stays failed."
               exit 0
             fi
           done

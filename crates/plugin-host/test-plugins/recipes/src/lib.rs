@@ -22,6 +22,10 @@
 //! as a JSON string. A deleted one comes back as `deleted` and its ID, and
 //! an error as `error`, its kind and what it holds.
 //!
+//! Asked to draw the page `count`, it lists its recipes and shows how many
+//! there are. Asked to draw `add`, it creates a recipe named Added and
+//! shows its ID. Neither page is in its rail.
+//!
 //! It also offers other plugins the command `run`, which runs the call
 //! its input names and answers with the answer's lines.
 //!
@@ -56,8 +60,24 @@ impl Plugin for Recipes {
         }]
     }
 
-    fn render(_page: String) -> Vec<Node> {
+    fn render(page: String) -> Vec<Node> {
         let mut view = View::panel("root", Some("Recipes"));
+        match page.as_str() {
+            "count" => {
+                let shown = match objects::list("recipe") {
+                    Ok(recipes) => format!("{} recipes", recipes.len()),
+                    Err(error) => describe(&error),
+                };
+                view.text(View::ROOT, "count", &shown);
+                return view.into_nodes();
+            }
+            "add" => {
+                let shown = run("create|recipe|Added|-|{}|");
+                view.text(View::ROOT, "added", &shown.join(" "));
+                return view.into_nodes();
+            }
+            _ => {}
+        }
         let answer = ANSWER.lock().unwrap();
         let Some(answer) = answer.as_ref() else {
             view.text(View::ROOT, "line-0", "No calls yet.");

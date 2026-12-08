@@ -215,6 +215,14 @@ pub trait WorkspaceObjects: Send + Sync {
     /// Every object of `object_type`, read from their files.
     fn list(&self, object_type: &str) -> Result<Vec<ObjectRecord>, ServiceError>;
 
+    /// A number that changes whenever a file in the workspace may have
+    /// changed. While it stays the same, [`Self::list`] gives the same
+    /// answer, so a plugin drawing its views reads each list once. `None`,
+    /// the default, has the host read every list it's asked for.
+    fn version(&self) -> Option<u64> {
+        None
+    }
+
     fn update(
         &self,
         id: &str,

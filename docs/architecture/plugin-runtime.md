@@ -41,6 +41,32 @@ You approve each capability, network host and command target when you install a 
 
 `plugin-host` checks the grant on every import a plugin calls and before Noura calls one of the plugin's exports. A call without a grant fails with `capability-not-declared` and names the capability. The `objects` interface also reaches only the object types the plugin registered.
 
+## Kernel or plugin
+
+A new feature starts as a plugin, and moves into the kernel only for what the sandbox can't give a plugin. Take the first lane that fits:
+
+1. **A plugin on today's interfaces**: the `noura:plugin` interfaces already offer what the feature needs. Tasks, Projects and Calendar sit here.
+2. **A plugin on a wider interface**: the kernel already holds the data or the service, but no interface reaches it. Add a call to the WIT under `crates/plugin-sdk/wit`, behind a capability, and keep the feature in a plugin. Noura added the `events` interface this way, so Transcription can start Orbs.
+3. **A kernel engine behind a capability**: the work needs something the sandbox can't give a plugin. Put that engine in the kernel and keep the feature in a plugin that calls it through a new capability. Speech set the pattern: `crates/speech` records audio and runs the models, while Dictation and Transcription decide what to do with the text.
+4. **A kernel feature**: only the parts the glossary lists under Kernel. Adding to that list takes a new architecture decision record.
+
+The sandbox can't give a plugin these six things:
+
+- Hardware or the operating system: the microphone, system audio, the GPU, global shortcuts, pasting into other apps, the menu bar and system notifications
+- Native libraries, such as `transcribe-cpp`
+- More than 1 second of its own work per call, or work that goes on between calls
+- Secrets, or a limit the plugin mustn't lift for itself, such as the provider keys in `local-core`, the host checks `local-core` makes on each web request, and the Orb triggers only `app-core` starts
+- State that belongs to the device rather than a workspace, or that must answer while the plugin is off in the open workspace
+- A place inside a frame or a keystroke, since Noura calls each plugin on its own thread and a window draws from the plugin's last views
+
+An engine in lane 3 follows three rules:
+
+- It lives in a crate with no UI dependency, as `crates/speech` does, and `app-core` serves plugins from it.
+- Its capability suits any plugin, and third-party plugins get it under the same approval as Noura's own.
+- The plugin keeps the product decisions: what to record, what to write to the workspace and what to show.
+
+The plugins that ship with Noura run in the same sandbox and reach the kernel through the same capabilities. When a feature needs native code, that code goes into a kernel engine, so no plugin runs a sidecar process of its own.
+
 ## Storage contract
 
 Durable plugin data lives in workspace files. A plugin writes objects through the `objects` interface as Markdown files with a stable ID, frontmatter checked against the type's schema, and revision-checked durable writes. Plugins can't write under `.noura`, `.git`, `node_modules` or `target`. A plugin keeps its settings in workspace files too.
@@ -49,7 +75,7 @@ The index still has a `plugin_state` table for disposable cache state, but no pl
 
 ## UI contributions
 
-Plugins describe their UI as a tree of nodes, and `crates/app-ui` draws the nodes with the widget kit and the theme's tokens. Through the `view` interface a plugin adds pages to the rail and a sidebar section above the file tree. Through `settings`, `inbox`, `object-types` and `commands` it adds a Settings page, Inbox sections, a properties panel and palette commands. `plugin-host` checks each tree before Noura draws it, with at most 10,000 nodes and 64 levels.
+Plugins describe their UI as a tree of nodes, and `crates/app-ui` draws the nodes with the widget kit and the theme's tokens. Through the `view` interface a plugin adds pages to the rail and a sidebar section above the file tree. Through `settings`, `inbox`, `object-types` and `commands` it adds a Settings page, Inbox sections, a properties panel and palette commands. `plugin-host` checks each tree before Noura draws it, with at most 10,000 nodes and 64 levels. Noura draws all of a plugin's views in one pass, and an object list the plugin reads in that pass answers its other views until a file in the workspace changes.
 
 The `navigation` interface opens pages and objects only in answer to something you did.
 

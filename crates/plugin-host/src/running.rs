@@ -20,7 +20,7 @@ use wasmtime::component::Component;
 use crate::{
     Capability, Command, Event, InboxSection, KernelEvent, Limits, Node, Page, PluginError,
     PluginManifest, Services, Tool, VirtualRow,
-    instance::{CallError, Grants, Owner, PluginInstance, Registration},
+    instance::{CallError, Grants, Lists, Owner, PluginInstance, Registration},
     object_types::next_instance,
     runtime::EpochTicker,
 };
@@ -283,12 +283,28 @@ impl RunningPlugin {
 
     /// The nodes of the view at `surface`.
     pub fn render_surface(&self, surface: &Surface) -> Result<Vec<Node>, PluginError> {
-        self.call(|instance| match surface {
-            Surface::Page(page) => instance.render(page),
-            Surface::Sidebar(page) => instance.render_sidebar(page),
-            Surface::InboxSection(section) => instance.render_inbox_section(section),
-            Surface::Settings => instance.render_settings(),
-        })
+        self.call(|instance| render_surface(instance, surface))
+    }
+
+    /// The nodes of the views at `surfaces`, in order, drawn as one pass:
+    /// no other call into the plugin runs between them, and each object
+    /// list the plugin reads answers every view of the pass until the
+    /// workspace changes. Each view is a call of its own, with its own
+    /// deadline.
+    pub fn render_surfaces(&self, surfaces: &[Surface]) -> Vec<Result<Vec<Node>, PluginError>> {
+        let mut slot = self.slot.lock();
+        let mut lists = Lists::default();
+        surfaces
+            .iter()
+            .map(|surface| {
+                self.run(&mut slot, vec![self.manifest.id.clone()], |instance| {
+                    instance.lend_lists(std::mem::take(&mut lists));
+                    let drawn = render_surface(instance, surface);
+                    lists = instance.take_lists();
+                    drawn
+                })
+            })
+            .collect()
     }
 
     /// Tell the plugin about `event` in the view at `surface`.
@@ -396,6 +412,18 @@ impl RunningPlugin {
 impl Drop for RunningPlugin {
     fn drop(&mut self) {
         self.services.types.release(self.token);
+    }
+}
+
+fn render_surface(
+    instance: &mut PluginInstance,
+    surface: &Surface,
+) -> Result<Vec<Node>, PluginError> {
+    match surface {
+        Surface::Page(page) => instance.render(page),
+        Surface::Sidebar(page) => instance.render_sidebar(page),
+        Surface::InboxSection(section) => instance.render_inbox_section(section),
+        Surface::Settings => instance.render_settings(),
     }
 }
 
