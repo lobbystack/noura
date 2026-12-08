@@ -4,7 +4,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 
-import { inTemporaryFolder, run, succeed } from './support/kit.js';
+import template from '../packages/create-plugin/template/vitest.config.js';
+import { KIT, inTemporaryFolder, run, succeed } from './support/kit.js';
 import { RealHost, type ViewAnswer, texts } from './support/real-host.js';
 
 function shown(answer: ViewAnswer): string[] {
@@ -50,11 +51,18 @@ test('the project holds a manifest, the typed interfaces, an example and its tes
 		);
 		expect(tsconfig.compilerOptions.types).toContain('@noura/plugin-types');
 		expect(tsconfig.include).toContain('vitest.config.ts');
-		// Vitest's default of 5 s is too short to start the mock host on a
-		// slow machine.
+		// The project's Vitest configuration is the template's, whose
+		// timeouts leave room to start the mock host on a slow machine:
+		// Vitest's default of 5 s doesn't.
 		const vitest = await readFile(join(project, 'vitest.config.ts'), 'utf8');
-		expect(vitest).toContain('testTimeout: 30_000');
-		expect(vitest).toContain('hookTimeout: 30_000');
+		expect(vitest).toBe(
+			await readFile(
+				join(KIT, 'packages/create-plugin/template/vitest.config.ts'),
+				'utf8',
+			),
+		);
+		expect(template.test?.testTimeout).toBeGreaterThanOrEqual(30_000);
+		expect(template.test?.hookTimeout).toBeGreaterThanOrEqual(30_000);
 	});
 });
 

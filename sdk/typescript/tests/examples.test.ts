@@ -126,7 +126,7 @@ describe('each page’s example', () => {
 			join(EXAMPLES, 'tsconfig.json'),
 			JSON.stringify({
 				extends: '../packages/create-plugin/template/tsconfig.json',
-				include: ['*/src', '*/test'],
+				include: ['*/src', '*/test', '*/vitest.config.ts'],
 			}),
 		);
 		host = await RealHost.start({
