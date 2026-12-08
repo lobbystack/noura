@@ -634,7 +634,7 @@ impl App {
             return;
         }
         self.closed = true;
-        self.session.plugins().forget_openings(self.key);
+        self.session.plugins().window_closed(self.key);
         self.session.close(self.key);
         self.release();
         self.listeners.emit(Change::Window);

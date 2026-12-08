@@ -10,7 +10,7 @@ use crate::{
     commands::{Covered, KernelCommand, area_keys, command_id},
     layout::FILES_SECTION,
     menus::{self, Listed, MenuGroup},
-    plugins::COMMAND_PREFIX,
+    plugins::{COMMAND_PREFIX, PluginInput},
     settings::settings_section,
 };
 
@@ -192,12 +192,12 @@ impl App {
     /// plugins add, which have no shortcuts.
     pub fn commands(&self) -> Vec<Command> {
         let mut commands = self.registry.list(&self.rail.ordered(), self.platform());
+        let frame = self.session.plugins().frame();
         commands.extend(
-            self.session
-                .plugins()
+            frame
                 .commands()
-                .into_iter()
-                .map(|(id, title)| Command::new(&id, &title, Area::Anywhere)),
+                .iter()
+                .map(|(id, title)| Command::new(id, title, Area::Anywhere)),
         );
         commands
     }
@@ -245,7 +245,10 @@ impl App {
             }
             // The plugin runs it on its own thread and draws its views
             // again; the window shows them once they arrive.
-            let ran = self.session.plugins().run_command(id, self.key);
+            let ran = self.session.plugins().send(PluginInput::Command {
+                id,
+                window: self.key,
+            });
             if ran {
                 self.session.wake_all();
             }

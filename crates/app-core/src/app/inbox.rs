@@ -22,7 +22,7 @@ impl App {
                 .collect(),
             sections: self.inbox_sections.ordered(
                 &self.rail.ordered(),
-                self.session.plugins().inbox_sections(),
+                self.session.plugins().frame().inbox_sections(),
             ),
             recent: RecentNote::list(&self.recent),
         }

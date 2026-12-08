@@ -8,13 +8,13 @@
 
 use std::{
     path::Path,
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Condvar, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
 use crate::{
     AppError, NoSystem, PluginTool, System, Workspace, WorkspaceService,
-    plugins::{Plugins, SystemClock},
+    plugins::{PluginService, Plugins, SystemClock},
     watch::{Rescans, Snapshot, Watch},
 };
 
@@ -27,7 +27,7 @@ const PLUGIN_START_WAIT: Duration = Duration::from_secs(30);
 /// which reach disk before they return.
 pub struct AgentWorkspace {
     workspace: Arc<Workspace>,
-    plugins: Arc<Mutex<Plugins>>,
+    plugins: Arc<PluginService>,
     /// Set once the plugins finished starting, so their tools are known.
     started: Arc<Started>,
     /// Keeps the index in step with the folder while the app isn't
@@ -109,7 +109,7 @@ impl AgentWorkspace {
         };
         let mut plugins = Plugins::for_agent(app_data);
         plugins.set_clock(Arc::new(SystemClock(system)));
-        let plugins = Arc::new(Mutex::new(plugins));
+        let plugins = Arc::new(PluginService::new(plugins));
         let started = Arc::new(Started::default());
         let start = {
             let (plugins, started, workspace) =
@@ -145,7 +145,7 @@ impl AgentWorkspace {
     /// device. Waits for the plugins to finish starting.
     pub fn plugin_tools(&self) -> Vec<PluginTool> {
         self.started.wait();
-        self.plugins().tools()
+        self.plugins.frame().tools().to_vec()
     }
 
     /// Whether the plugins finished starting, so [`Self::plugin_tools`]
@@ -168,28 +168,20 @@ impl AgentWorkspace {
         arguments: &str,
     ) -> Result<String, AppError> {
         self.started.wait();
-        let call = self.plugins().agent_tool_call(plugin_id, name, arguments)?;
-        call.run()
-    }
-
-    fn plugins(&self) -> MutexGuard<'_, Plugins> {
-        lock(&self.plugins)
+        self.plugins.agent_call_tool(plugin_id, name, arguments)
     }
 }
 
 /// Start the plugins `workspace` enables, and wait up to
-/// [`PLUGIN_START_WAIT`] for them to say what they offer. The lock is
-/// taken a moment at a time while they answer.
-fn start_plugins(plugins: &Mutex<Plugins>, workspace: Arc<Workspace>) {
-    lock(plugins).open_workspace(Some(workspace));
+/// [`PLUGIN_START_WAIT`] for them to say what they offer. The service's
+/// lock is taken a moment at a time while they answer.
+fn start_plugins(plugins: &PluginService, workspace: Arc<Workspace>) {
+    plugins.open_workspace(Some(workspace));
     let deadline = Instant::now() + PLUGIN_START_WAIT;
     loop {
-        {
-            let mut plugins = lock(plugins);
-            plugins.poll();
-            if !plugins.is_working() {
-                return;
-            }
+        let (frame, _) = plugins.poll(None);
+        if !frame.is_working() {
+            return;
         }
         if Instant::now() >= deadline {
             tracing::warn!("a plugin didn't say what it offers in time");
@@ -197,8 +189,4 @@ fn start_plugins(plugins: &Mutex<Plugins>, workspace: Arc<Workspace>) {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-}
-
-fn lock(plugins: &Mutex<Plugins>) -> MutexGuard<'_, Plugins> {
-    plugins.lock().unwrap_or_else(PoisonError::into_inner)
 }

@@ -10,8 +10,8 @@ use std::time::Instant;
 use plugin_host::{KernelEvent, ShortcutEvent};
 
 use super::App;
-use crate::speech_kernel::SpeechKernel;
 use crate::{AppError, GlobalShortcut, Key, KeyPress, MenuBarItems, Platform, Shortcut};
+use crate::{plugins::PluginInput, speech_kernel::SpeechKernel};
 
 /// A model as Settings > Speech lists it.
 #[derive(Debug, Clone, PartialEq)]
@@ -193,7 +193,7 @@ pub const SPEECH_LANGUAGES: [(&str, &str); 25] = [
 
 impl App {
     fn speech_kernel(&self) -> Option<Arc<SpeechKernel>> {
-        self.session.plugins().speech().cloned()
+        Some(self.session.speech.clone())
     }
 
     /// Counts the changes to downloads, models and menu bar entries, so a
@@ -328,7 +328,7 @@ impl App {
     /// The shortcuts of the plugins running in the open workspace, which
     /// the desktop app registers with the system.
     pub fn global_shortcuts(&self) -> Vec<GlobalShortcut> {
-        self.session.plugins().global_shortcuts()
+        self.session.plugins().shortcuts().running
     }
 
     /// The shortcuts Settings > Speech lists: those of the running
@@ -338,9 +338,9 @@ impl App {
         let Some(kernel) = self.speech_kernel() else {
             return Vec::new();
         };
-        let plugins = self.session.plugins();
+        let shortcuts = self.session.plugins().shortcuts();
         let row = |shortcut: GlobalShortcut, status: ShortcutStatus| SpeechShortcut {
-            plugin_name: plugins.shown_name(&shortcut.plugin),
+            plugin_name: shortcuts.name(&shortcut.plugin),
             plugin: shortcut.plugin,
             id: shortcut.id,
             title: shortcut.title,
@@ -348,16 +348,17 @@ impl App {
             declared: shortcut.declared,
             status,
         };
-        let running = plugins.global_shortcuts().into_iter().map(|shortcut| {
+        let running = shortcuts.running.iter().cloned().map(|shortcut| {
             let status = match kernel.registered(&shortcut.plugin, &shortcut.id) {
                 Some(false) => ShortcutStatus::Refused,
                 _ => ShortcutStatus::On,
             };
             row(shortcut, status)
         });
-        let idle = plugins
-            .idle_shortcuts()
-            .into_iter()
+        let idle = shortcuts
+            .idle
+            .iter()
+            .cloned()
             .map(|shortcut| row(shortcut, ShortcutStatus::PluginOff));
         running.chain(idle).collect()
     }
@@ -414,10 +415,8 @@ impl App {
         if !holds_a_modifier(keys) {
             return Err(invalid_keys(platform));
         }
-        let others = self
-            .global_shortcuts()
-            .into_iter()
-            .chain(self.session.plugins().idle_shortcuts());
+        let shortcuts = self.session.plugins().shortcuts();
+        let others = shortcuts.running.into_iter().chain(shortcuts.idle);
         for other in others {
             if (other.plugin != shortcut.plugin || other.id != shortcut.id) && other.keys == keys {
                 return Err(AppError::new(
@@ -521,7 +520,9 @@ impl App {
         } else {
             KernelEvent::ShortcutReleased(event)
         };
-        self.session.plugins().kernel_event(plugin, event);
+        self.session
+            .plugins()
+            .send(PluginInput::Kernel { plugin, event });
     }
 
     /// Hand the running plugins what the kernel queued for them, such as a
@@ -529,7 +530,7 @@ impl App {
     /// window that draws polls, and a window under the app you dictate
     /// into draws nothing, so the desktop calls this in every pass.
     pub fn deliver_plugin_events(&mut self) {
-        self.session.plugins().poll();
+        self.session.plugins().poll(None);
     }
 
     /// The menu bar entries of the running plugins.
@@ -540,9 +541,10 @@ impl App {
 
     /// You chose `plugin`'s entry `id` in the tray or menu bar extra.
     pub fn choose_menu_item(&mut self, plugin: &str, id: &str) {
+        let event = KernelEvent::MenuItemChosen(id.to_owned());
         self.session
             .plugins()
-            .kernel_event(plugin, KernelEvent::MenuItemChosen(id.to_owned()));
+            .send(PluginInput::Kernel { plugin, event });
     }
 
     /// Where the models live on this computer.
