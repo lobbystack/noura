@@ -340,6 +340,7 @@ pub(crate) mod native {
     impl NativeMenu {
         /// Show `menus` instead, when they changed, as when a command
         /// registers or the rail's pages move.
+        ///
         /// When only which items can act changed, as when a note opens,
         /// it enables and disables the items in place.
         pub(crate) fn update(&mut self, menus: &[Menu]) -> muda::Result<()> {
@@ -370,20 +371,26 @@ pub(crate) mod native {
         }
     }
 
-    /// Enable or disable each item of `menu` the app handles, as
-    /// `enabled` says by muda item ID.
-    fn set_enabled(menu: &muda::Menu, enabled: &HashMap<String, bool>) {
-        for submenu in menu.items() {
-            let MenuItemKind::Submenu(submenu) = submenu else {
-                continue;
-            };
-            for item in submenu.items() {
-                if let MenuItemKind::MenuItem(item) = item
-                    && let Some(enabled) = enabled.get(item.id().as_ref())
-                    && item.is_enabled() != *enabled
-                {
-                    item.set_enabled(*enabled);
+    /// Enable or disable each item of `menu` the app handles, in its
+    /// submenus at any depth, as `enabled` says by muda item ID.
+    pub(super) fn set_enabled(menu: &muda::Menu, enabled: &HashMap<String, bool>) {
+        set_enabled_in(menu.items(), enabled);
+    }
+
+    /// Enable or disable each of `items` the app handles, and each item of
+    /// their submenus at any depth.
+    fn set_enabled_in(items: Vec<MenuItemKind>, enabled: &HashMap<String, bool>) {
+        for item in items {
+            match item {
+                MenuItemKind::Submenu(submenu) => set_enabled_in(submenu.items(), enabled),
+                MenuItemKind::MenuItem(item) => {
+                    if let Some(enabled) = enabled.get(item.id().as_ref())
+                        && item.is_enabled() != *enabled
+                    {
+                        item.set_enabled(*enabled);
+                    }
                 }
+                _ => {}
             }
         }
     }
@@ -760,6 +767,38 @@ mod tests {
         let mut renamed = menu(true);
         renamed[0].title = "Edit".to_owned();
         assert!(!same_layout(&menu(true), &renamed));
+    }
+
+    /// An item in a submenu of a submenu takes its enabled state in place
+    /// too. muda builds menus only on the main thread on macOS, where a
+    /// test runs on a thread of its own, so the test runs on Windows.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "muda builds menus only on the main thread"
+    )]
+    #[test]
+    fn items_in_nested_submenus_are_enabled_and_disabled_in_place() {
+        let id = |command: &str| item_id(&Choice::Command(command.to_owned()));
+        let item = |command: &str| muda::MenuItem::with_id(id(command), command, true, None);
+        let menu = muda::Menu::new();
+        let file = muda::Submenu::new("File", true);
+        let share = muda::Submenu::new("Share", true);
+        let (new_note, share_link) = (item("new-note"), item("share-link"));
+        share.append(&share_link).unwrap();
+        file.append(&new_note).unwrap();
+        file.append(&share).unwrap();
+        menu.append(&file).unwrap();
+
+        let enabled = HashMap::from([(id("new-note"), true), (id("share-link"), false)]);
+        native::set_enabled(&menu, &enabled);
+        assert!(new_note.is_enabled());
+        assert!(!share_link.is_enabled());
+
+        let enabled = HashMap::from([(id("new-note"), false), (id("share-link"), true)]);
+        native::set_enabled(&menu, &enabled);
+        assert!(!new_note.is_enabled());
+        assert!(share_link.is_enabled());
     }
 
     /// Runs an Edit item and feeds the main window the input it asks
