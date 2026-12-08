@@ -16,6 +16,10 @@ pub fn bounded_scope<R>(
     builder: UiBuilder,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<R> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one call that bounds the scope's node"
+    )]
     let inner = ui.scope_builder(builder, add_contents);
     set_bounds(ui.ctx(), inner.response.id, inner.response.rect);
     inner

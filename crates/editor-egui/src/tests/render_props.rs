@@ -212,7 +212,7 @@ pub(super) fn render_frame<T>(
             r.fragments.clear();
             r.bounds.wrap_lines.clear();
             r.text_areas.clear();
-            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+            crate::node_bounds::bounded_scope(ui, UiBuilder::new().max_rect(rect), |ui| {
                 r.show_block(ui, root, Pos2::ZERO);
             });
             out = Some((f.take().expect("render_frame body runs once"))(r));

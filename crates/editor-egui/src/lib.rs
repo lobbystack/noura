@@ -801,9 +801,10 @@ impl Editor {
         }
         let rest = ui.available_rect_before_wrap();
         self.chrome.text_rect = Some(rest);
-        let resp = ui
-            .scope_builder(UiBuilder::new().max_rect(rest), |ui| self.show_text(ui))
-            .inner;
+        let resp = crate::node_bounds::bounded_scope(ui, UiBuilder::new().max_rect(rest), |ui| {
+            self.show_text(ui)
+        })
+        .inner;
         self.update_completion(resp.text_updated);
         self.show_completion(&ctx);
         self.show_selection_toolbar(&ctx);
@@ -1064,8 +1065,10 @@ impl Editor {
                 let touch_scroll = self.edit.renderer.touch_mode;
                 let content_x = canvas_rect.min.x
                     + ((canvas_rect.width() - self.edit.renderer.width) / 2.0).max(0.0);
-                let pre = ui
-                    .scope_builder(UiBuilder::new().max_rect(canvas_rect), |ui| {
+                let pre = crate::node_bounds::bounded_scope(
+                    ui,
+                    UiBuilder::new().max_rect(canvas_rect),
+                    |ui| {
                         ui.set_clip_rect(canvas_rect);
                         // Editor background, bounded to the viewport (see the
                         // `fill(TRANSPARENT)` note on the Frame). First shape in
@@ -1289,8 +1292,9 @@ impl Editor {
                         self.edit.detect_touch_reorder(ui, false);
                         self.edit.handle_block_drag(ui, root);
                         pre
-                    })
-                    .inner;
+                    },
+                )
+                .inner;
                 self.edit.renderer.fragments.sort_by_key(|f| f.source_range);
                 // Neighbor rows above the visible window paint after
                 // visible rows, so wrap-lines lose their natural source
