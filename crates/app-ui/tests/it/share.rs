@@ -47,14 +47,7 @@ impl ShareBackend for FakeShares {
 fn harness(app_data: &std::path::Path, shares: Arc<FakeShares>) -> Harness<'static, NouraUi> {
     let app = App::launch(app_data);
     app.set_share_backend(shares);
-    let ui = NouraUi::new(app, Box::new(FakePicker::default()));
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 900.0])
-        .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
-    harness.run();
-    // Every screen these tests show opens through here.
-    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-    harness
+    support::settings_window(app, None, FakePicker::default())
 }
 
 #[test]

@@ -49,17 +49,10 @@ impl FolderSyncBackend for FakeSync {
 }
 
 fn harness(app_data: &std::path::Path, sync: Arc<FakeSync>) -> Harness<'static, NouraUi> {
-    let mut app = App::launch(app_data);
+    let app = App::launch(app_data);
     app.set_folder_sync_backend(sync);
-    app.open_settings_at(settings_section::SYNC);
-    let ui = NouraUi::new(app, Box::new(FakePicker::default()));
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 900.0])
-        .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
-    harness.run();
-    // Every screen these tests show opens through here.
-    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-    harness
+    let section = Some(settings_section::SYNC);
+    support::settings_window(app, section, FakePicker::default())
 }
 
 #[test]

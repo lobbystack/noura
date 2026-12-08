@@ -133,6 +133,27 @@ pub fn harness_for(
         .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui)
 }
 
+/// A 1000 by 900 window on `app`, as the Settings tests draw it: it opens
+/// Settings at `section` when given, settles, and names every control it
+/// shows.
+#[track_caller]
+pub fn settings_window(
+    mut app: App,
+    section: Option<&str>,
+    picker: FakePicker,
+) -> Harness<'static, NouraUi> {
+    if let Some(section) = section {
+        app.open_settings_at(section);
+    }
+    let ui = NouraUi::new(app, Box::new(picker));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
+    harness.run();
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    harness
+}
+
 /// Draw `state` across the whole window, as eframe does. kittest's own
 /// root keeps an 8-point margin around the app.
 pub fn edge_to_edge(ui: &mut egui::Ui, state: &mut NouraUi) {
