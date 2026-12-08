@@ -10,6 +10,11 @@
 //! its `body`: frontmatter included, without a byte-order mark, with LF for
 //! each CRLF.
 
+#![allow(
+    clippy::result_large_err,
+    reason = "the plugin service maps local-core's structured CoreError, as local-core returns it"
+)]
+
 use std::ops::Range;
 
 use local_core::{CoreError, ErrorCategory, LinkPlace, WorkspaceEngine};
@@ -636,7 +641,8 @@ mod tests {
     #[test]
     fn a_range_off_the_text_gives_no_snippet() {
         assert_eq!(snippet("short", 2..9), None);
-        assert_eq!(snippet("short", 4..2), None);
+        let backwards = Range { start: 4, end: 2 };
+        assert_eq!(snippet("short", backwards), None);
         // Inside a character.
         assert_eq!(snippet("é", 1..2), None);
     }
