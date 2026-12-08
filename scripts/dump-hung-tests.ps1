@@ -26,20 +26,26 @@ if (-not $cdb) {
 
 $dumped = @{}
 while ($true) {
-    $tests = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        $_.Path -and $_.Path.StartsWith($Deps, [StringComparison]::OrdinalIgnoreCase)
-    }
-    foreach ($test in $tests) {
-        if ($dumped.ContainsKey($test.Id)) { continue }
-        $age = (Get-Date) - $test.StartTime
-        if ($age.TotalSeconds -lt $AfterSeconds) { continue }
-        $dumped[$test.Id] = $true
-        $command = (Get-CimInstance Win32_Process -Filter "ProcessId = $($test.Id)").CommandLine
-        $file = Join-Path $Out "$($test.Id).txt"
-        "Process $($test.Id), running for $([int]$age.TotalSeconds) s: $command" | Out-File $file
-        # -pv attaches without taking over the process, and qd detaches.
-        & $cdb -pv -p $test.Id -y $Deps -lines -c '.lines -e; ~*kn 100; qd' 2>&1 |
-            Out-File -Append $file
+    # The window is hidden, so a failure goes to the log, and the watch
+    # goes on.
+    try {
+        $tests = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+            $_.Path -and $_.Path.StartsWith($Deps, [StringComparison]::OrdinalIgnoreCase)
+        }
+        foreach ($test in $tests) {
+            if ($dumped.ContainsKey($test.Id)) { continue }
+            $age = (Get-Date) - $test.StartTime
+            if ($age.TotalSeconds -lt $AfterSeconds) { continue }
+            $dumped[$test.Id] = $true
+            $command = (Get-CimInstance Win32_Process -Filter "ProcessId = $($test.Id)").CommandLine
+            $file = Join-Path $Out "$($test.Id).txt"
+            "Process $($test.Id), running for $([int]$age.TotalSeconds) s: $command" | Out-File $file
+            # -pv attaches without taking over the process, and qd detaches.
+            & $cdb -pv -p $test.Id -y $Deps -lines -c '.lines -e; ~*kn 100; qd' 2>&1 |
+                Out-File -Append $file
+        }
+    } catch {
+        "$(Get-Date -Format o) $_" | Out-File -Append $log
     }
     Start-Sleep -Seconds 10
 }
