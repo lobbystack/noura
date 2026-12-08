@@ -1,20 +1,24 @@
 //! Plugins' reads of the open workspace, through `local-core`.
 
-use std::{path::Path, sync::Arc};
+use std::{ops::Range, path::Path, sync::Arc};
 
 use local_core::{CoreError, ParsedMarkdown, WorkspaceEntryKind, WorkspaceObject, parse_markdown};
 use plugin_host::{
-    Entry, EntryKind, FileRead, Listed, ObjectRead, ServiceError, WorkspacePath, WorkspaceReads,
+    Backlink, Entry, EntryKind, FileRead, IncomingLink, LinkPlace, Listed, MentioningFile,
+    ObjectRead, OutgoingLink, ServiceError, Snippet, TextRange, UnlinkedMention, WorkspacePath,
+    WorkspaceReads,
 };
 
-use crate::Workspace;
+use super::active_file::ActiveFileReads;
+use crate::{Workspace, link_report};
 
 /// The largest file a plugin may read.
 const MAX_READ_BYTES: u64 = 16 << 20;
 
 /// Reads the open workspace for plugins through `local-core`, which keeps
-/// every path inside the workspace.
-pub(super) struct WorkspaceReader(pub(super) Arc<Workspace>);
+/// every path inside the workspace, and the links around a file through
+/// [`link_report`].
+pub(super) struct WorkspaceReader(pub(super) Arc<Workspace>, pub(super) ActiveFileReads);
 
 impl WorkspaceReads for WorkspaceReader {
     fn list_entries(&self) -> Result<Vec<Listed>, ServiceError> {
@@ -111,6 +115,99 @@ impl WorkspaceReads for WorkspaceReader {
             Err(ServiceError::NotFound(_)) => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    fn backlinks(&self, path: &WorkspacePath) -> Result<Vec<Backlink>, ServiceError> {
+        let files = link_report::backlinks(self.0.engine(), path.as_str())
+            .map_err(|error| service_error(&error, path.as_str()))?;
+        Ok(files
+            .into_iter()
+            .map(|file| Backlink {
+                path: file.path,
+                title: file.title,
+                revision: file.revision,
+                links: file
+                    .links
+                    .into_iter()
+                    .map(|link| IncomingLink {
+                        place: place(link.place),
+                        range: link.range.map(text_range),
+                        snippet: link.snippet.map(snippet),
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+
+    fn outgoing_links(&self, path: &WorkspacePath) -> Result<Vec<OutgoingLink>, ServiceError> {
+        let links = link_report::outgoing_links(self.0.engine(), path.as_str())
+            .map_err(|error| service_error(&error, path.as_str()))?;
+        Ok(links
+            .into_iter()
+            .map(|link| OutgoingLink {
+                target: link.target,
+                fragment: link.fragment,
+                path: link.path,
+                title: link.title,
+                embed: link.embed,
+                place: place(link.place),
+                range: link.range.map(text_range),
+            })
+            .collect())
+    }
+
+    fn unlinked_mentions(&self, path: &WorkspacePath) -> Result<Vec<MentioningFile>, ServiceError> {
+        let files = link_report::unlinked_mentions(self.0.engine(), path.as_str())
+            .map_err(|error| service_error(&error, path.as_str()))?;
+        Ok(files
+            .into_iter()
+            .map(|file| MentioningFile {
+                path: file.path,
+                title: file.title,
+                revision: file.revision,
+                mentions: file
+                    .mentions
+                    .into_iter()
+                    .map(|mention| UnlinkedMention {
+                        range: text_range(mention.range),
+                        text: mention.text,
+                        snippet: mention.snippet.map(snippet),
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+
+    fn active_file(&self) -> Result<Option<WorkspacePath>, ServiceError> {
+        self.1
+            .read()
+            .map(|path| WorkspacePath::new(&path).map_err(|_| ServiceError::UnsupportedPath))
+            .transpose()
+    }
+}
+
+fn place(place: local_core::LinkPlace) -> LinkPlace {
+    match place {
+        local_core::LinkPlace::Body => LinkPlace::Body,
+        local_core::LinkPlace::Property(name) => LinkPlace::Property(name),
+    }
+}
+
+/// A range as it crosses the boundary. Plugins read files of at most
+/// 16 MB, so an offset past `u32::MAX` never reaches one.
+fn text_range(range: Range<usize>) -> TextRange {
+    let offset = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+    TextRange {
+        start: offset(range.start),
+        end: offset(range.end),
+    }
+}
+
+fn snippet(snippet: link_report::Snippet) -> Snippet {
+    Snippet {
+        before: snippet.before,
+        highlight: snippet.highlight,
+        after: snippet.after,
     }
 }
 

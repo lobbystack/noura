@@ -615,8 +615,10 @@ impl App {
     /// what the plugins add when it changed. Returns whether anything did.
     pub(super) fn poll_plugins(&mut self) -> bool {
         let downloaded = self.poll_plugin_download();
+        let shown_file = self.shown_file();
         let (version, pages, settings, acts, openings, working, types) = {
             let mut plugins = self.session.plugins();
+            plugins.set_active_file(self.key, shown_file);
             plugins.poll();
             (
                 plugins.version(),
@@ -659,9 +661,35 @@ impl App {
         true
     }
 
+    /// The workspace path of the file you're looking at in this window, as
+    /// plugins read it: the file of the main pane's tab you activated last
+    /// that still shows one, or its last file tab when you activated none
+    /// of those. A page's tab leaves it as it was.
+    fn shown_file(&mut self) -> Option<String> {
+        if let Some(id) = self
+            .tabs
+            .active()
+            .filter(|tab| tab.file().is_some())
+            .map(crate::Tab::id)
+            && self.file_tabs_seen.last() != Some(&id)
+        {
+            self.file_tabs_seen.retain(|seen| *seen != id);
+            self.file_tabs_seen.push(id);
+        }
+        let tabs = &self.tabs;
+        self.file_tabs_seen
+            .retain(|id| tabs.get(*id).is_some_and(|tab| tab.file().is_some()));
+        self.file_tabs_seen
+            .last()
+            .and_then(|id| tabs.get(*id))
+            .or_else(|| tabs.list().iter().rev().find(|tab| tab.file().is_some()))
+            .and_then(crate::Tab::file)
+            .map(|file| file.relative_path.clone())
+    }
+
     /// Do what running plugins asked of this window, oldest first: show
-    /// objects, pages once they are in the rail, and Settings, and move
-    /// objects to the trash. An object Noura can't find says so; a page the plugin
+    /// objects and files, pages once they are in the rail, in a tab or the
+    /// side panel, and Settings, and move objects to the trash. An object Noura can't find says so; a page the plugin
     /// doesn't add is passed over.
     fn open_for_plugins(&mut self, openings: Vec<Opening>) {
         if self.closed || self.is_leaving_window() {
@@ -673,6 +701,15 @@ impl App {
                 Opening::Page(page_id) => {
                     if self.rail.page(&page_id).is_some() {
                         self.open_page(&page_id, OpenAs::Preview);
+                    }
+                }
+                Opening::File { path, range, how } => match range {
+                    Some(range) => self.open_file_at(&path, range, how),
+                    None => self.open_file(&path, how),
+                },
+                Opening::SidePage(page_id) => {
+                    if self.rail.page(&page_id).is_some() {
+                        self.open_page_in_side_panel(&page_id);
                     }
                 }
                 Opening::Trash(id) => self.trash_object(&id),

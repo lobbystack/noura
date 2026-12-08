@@ -294,6 +294,10 @@ pub struct App {
     tabs: Tabs,
     /// Tabs open in the right side panel, using disjoint tab IDs (`1 << 32`+).
     side_tabs: Tabs,
+    /// The main pane's file tabs in the order you activated them, the
+    /// latest last, for the file plugins read as the one you're looking
+    /// at.
+    file_tabs_seen: Vec<crate::TabId>,
     rail: Rail,
     layout: Layout,
     layouts: LayoutStore,
@@ -444,6 +448,7 @@ impl App {
             files_listing: None,
             tabs: Tabs::default(),
             side_tabs: Tabs::with_start_id(1 << 32),
+            file_tabs_seen: Vec::new(),
             rail: Rail::default(),
             layout: Layout::default(),
             layouts: LayoutStore::new(&session.app_data),
@@ -667,6 +672,7 @@ impl App {
         self.viewers.clear();
         self.tabs = Tabs::default();
         self.side_tabs = Tabs::with_start_id(1 << 32);
+        self.file_tabs_seen.clear();
         self.leaving = None;
         self.plugin_install = None;
         self.plugin_download = None;

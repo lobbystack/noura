@@ -3,6 +3,7 @@
 //! exports. [`crate::RunningPlugin`] starts a new store after a call fails.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -13,11 +14,11 @@ use wasmtime::component::{Component, HasSelf, Linker, LinkerInstance, ResourceTy
 use wasmtime::{Engine, Store, UpdateDeadline};
 
 use crate::{
-    AiChats, Capability, ClockReading, DeviceClock, EntryKind, Limits, Listed, MenuBarService,
-    Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead, ObjectRecord,
-    ObjectTypes, PasteService, PluginEvents, PropertyProblem, Router, SERVICE_WRITTEN_TYPES,
-    ServiceError, ShortcutService, SpeechService, TypeError, WorkspaceObjects, WorkspacePath,
-    WorkspaceReads,
+    AiChats, Capability, ClockReading, DeviceClock, EntryKind, Limits, Listed, MentionLinker,
+    MenuBarService, Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead,
+    ObjectRecord, ObjectTypes, PasteService, PluginEvents, PropertyProblem, Router,
+    SERVICE_WRITTEN_TYPES, ServiceError, ShortcutService, SpeechService, TypeError,
+    WorkspaceObjects, WorkspacePath, WorkspaceReads,
     object_types::type_of_id,
     runtime::{EpochTicker, Failure, StoreLimiter, deadline_ticks},
 };
@@ -65,6 +66,7 @@ pub use bindings::noura::plugin::speech::{
     Segment as SpeechSegment, Source as SpeechSource,
 };
 pub(crate) use bindings::noura::plugin::types::Error as CallError;
+pub use bindings::noura::plugin::types::TextRange;
 pub use bindings::noura::plugin::ui::{
     Activity, ActivityState, Avatar, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
     Column, ColumnPress, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
@@ -72,8 +74,11 @@ pub use bindings::noura::plugin::ui::{
     Move, NameField, Naming, Node, NodeKind, Picker, PickerOption, Pill, Popover, SidePanel,
     SortOrder, Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
+pub use bindings::noura::plugin::workspace::{
+    Backlink, IncomingLink, LinkPlace, MentioningFile, OutgoingLink, Snippet, UnlinkedMention,
+};
 use bindings::noura::plugin::{
-    ai, clock, command_calls, events, global_shortcuts, menu_bar, navigation, network,
+    ai, clock, command_calls, events, global_shortcuts, links, menu_bar, navigation, network,
     notifications, objects, paste, speech, types, workspace,
 };
 
@@ -166,6 +171,8 @@ pub struct Services {
     pub notifications: Option<Arc<dyn NotificationService>>,
     /// The plugin's events, which start Orbs' triggers, for `events`.
     pub events: Option<Arc<dyn PluginEvents>>,
+    /// Turns mentions of a file into links to it, for `link-mentions`.
+    pub links: Option<Arc<dyn MentionLinker>>,
 }
 
 /// How long the current call has run.
@@ -454,6 +461,72 @@ impl workspace::Host for HostState {
         let object =
             self.with_workspace(|workspace| workspace.resolve_link(&link, from.as_ref()))?;
         Ok(object.map(object_of))
+    }
+
+    fn backlinks(&mut self, path: String) -> Result<Vec<workspace::Backlink>, types::Error> {
+        self.workspace()?;
+        let path = WorkspacePath::new(&path).map_err(wit_error)?;
+        self.with_workspace(|workspace| workspace.backlinks(&path))
+    }
+
+    fn outgoing_links(
+        &mut self,
+        path: String,
+    ) -> Result<Vec<workspace::OutgoingLink>, types::Error> {
+        self.workspace()?;
+        let path = WorkspacePath::new(&path).map_err(wit_error)?;
+        self.with_workspace(|workspace| workspace.outgoing_links(&path))
+    }
+
+    fn unlinked_mentions(
+        &mut self,
+        path: String,
+    ) -> Result<Vec<workspace::MentioningFile>, types::Error> {
+        self.workspace()?;
+        let path = WorkspacePath::new(&path).map_err(wit_error)?;
+        self.with_workspace(|workspace| workspace.unlinked_mentions(&path))
+    }
+
+    /// Needs `views` too: it says what you're looking at, which only a
+    /// plugin that shows something to you needs.
+    fn active_file(&mut self) -> Result<Option<String>, types::Error> {
+        self.workspace()?;
+        if !self.holds("views") {
+            return Err(types::Error::CapabilityNotDeclared("views".to_owned()));
+        }
+        let path = self.with_workspace(|workspace| workspace.active_file())?;
+        Ok(path.map(|path| path.as_str().to_owned()))
+    }
+}
+
+impl links::Host for HostState {
+    fn link_mention(
+        &mut self,
+        source: String,
+        range: types::TextRange,
+        expected_revision: String,
+        target: String,
+    ) -> Result<String, types::Error> {
+        let service = self.service("link-mentions", |services| services.links.clone())?;
+        let source = WorkspacePath::new(&source).map_err(wit_error)?;
+        let target = WorkspacePath::new(&target).map_err(wit_error)?;
+        let range = byte_range(&range)?;
+        // Writing the file waits on the disk, which the deadline doesn't
+        // count.
+        self.waiting(|_| service.link_mention(&source, range, &expected_revision, &target))
+            .map_err(wit_error)
+    }
+}
+
+/// A text range as the services take it, or why it isn't one.
+fn byte_range(range: &types::TextRange) -> Result<Range<usize>, types::Error> {
+    let (start, end) = (range.start as usize, range.end as usize);
+    if start <= end {
+        Ok(start..end)
+    } else {
+        Err(types::Error::Failed(
+            "A text range must end at or after its start.".to_owned(),
+        ))
     }
 }
 
@@ -788,6 +861,26 @@ impl navigation::Host for HostState {
 
     fn open_page(&mut self, page: String) -> Result<(), types::Error> {
         self.navigation()?.open_page(&page).map_err(wit_error)
+    }
+
+    fn open_file(
+        &mut self,
+        path: String,
+        range: Option<types::TextRange>,
+        placement: navigation::Placement,
+    ) -> Result<(), types::Error> {
+        self.navigation()?;
+        let path = WorkspacePath::new(&path).map_err(wit_error)?;
+        let range = range.as_ref().map(byte_range).transpose()?;
+        self.navigation()?
+            .open_file(&path, range, placement)
+            .map_err(wit_error)
+    }
+
+    fn open_page_in_side_panel(&mut self, page: String) -> Result<(), types::Error> {
+        self.navigation()?
+            .open_page_in_side_panel(&page)
+            .map_err(wit_error)
     }
 
     fn open_settings(&mut self, section: navigation::SettingsSection) -> Result<(), types::Error> {

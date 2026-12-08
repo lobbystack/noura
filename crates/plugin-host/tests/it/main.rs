@@ -14,6 +14,7 @@ mod dictation_plugin;
 mod install;
 mod interface_versions;
 mod limits;
+mod links;
 mod manifest;
 mod network;
 mod object_types;

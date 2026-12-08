@@ -16,6 +16,10 @@ A function whose WIT result can fail returns its value or throws. The thrown err
 
 The [reference](../reference/noura-plugin-0.1.0.md) describes each case.
 
+## Ranges of text
+
+`text-range` holds a stretch of a Markdown file's text as two byte offsets, `start` and `end`, which it doesn't include. The text is the whole file as Noura's editor holds it: frontmatter included, without a byte-order mark, and with LF for each CRLF. The [`workspace`](workspace.md) interface reports links and mentions with ranges, and [`links`](links.md) and [`navigation`](navigation.md) take them back.
+
 ## Example
 
 This plugin adds a page that shows the first line of `Today.md`, or says why it can't. Its manifest declares `workspace-read` and `views`:

@@ -26,16 +26,26 @@ import {
 } from 'noura:plugin/ai@0.1.0';
 import { call as callCommand } from 'noura:plugin/command-calls@0.1.0';
 import { now } from 'noura:plugin/clock@0.1.0';
-import { openPage } from 'noura:plugin/navigation@0.1.0';
+import { linkMention } from 'noura:plugin/links@0.1.0';
+import {
+	openFile,
+	openPage,
+	openPageInSidePanel,
+} from 'noura:plugin/navigation@0.1.0';
 import { fetch } from 'noura:plugin/network@0.1.0';
 import { create, list, update } from 'noura:plugin/objects@0.1.0';
 import type { Event, Node, NodeKind } from 'noura:plugin/ui@0.1.0';
+import type { TextRange } from 'noura:plugin/types@0.1.0';
 import {
 	type Object as WorkspaceObject,
+	activeFile,
+	backlinks,
 	listEntries,
+	outgoingLinks,
 	readFile,
 	readObject,
 	readObjectAt,
+	unlinkedMentions,
 } from 'noura:plugin/workspace@0.1.0';
 
 /** The note that `Shared/Kept.md` holds, and no other file. */
@@ -62,6 +72,31 @@ const RECIPE = {
 function summary(object: WorkspaceObject) {
 	const { id, objectType, title, path, body, properties } = object;
 	return { id, objectType, title, path, body, properties };
+}
+
+/** A range as a pair, as the tests write it. */
+function span(range: TextRange | undefined) {
+	return range && [range.start, range.end];
+}
+
+/** Turn the first mention of `Garden.md` into a link, and read the file it was in. */
+function linkFirstMention() {
+	const [file] = unlinkedMentions('Garden.md');
+	const mention = file?.mentions[0];
+	if (!file || !mention) {
+		return 'nothing to link';
+	}
+	const revision = linkMention(
+		file.path,
+		mention.range,
+		file.revision,
+		'Garden.md',
+	);
+	const read = readFile(file.path);
+	return {
+		revision: revision === read.revision,
+		text: new TextDecoder().decode(read.bytes),
+	};
 }
 
 /** What each call does, with a summary of its answer that is the same on any host. */
@@ -132,6 +167,45 @@ const CALLS: Record<string, () => unknown> = {
 	},
 	now: () => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(now().instant),
 	'open-page': () => openPage('probe'),
+	'open-file': () => openFile('Plan.md', { start: 0, end: 4 }, 'new-tab'),
+	'open-file-outside': () => openFile('../Plan.md', undefined, 'preview'),
+	'open-side-page': () => openPageInSidePanel('probe'),
+	// Revisions differ in form from host to host, so they stay out.
+	backlinks: () =>
+		backlinks('Garden.md').map(({ path, title, links }) => ({
+			path,
+			title,
+			links: links.map((link) => ({ ...link, range: span(link.range) })),
+		})),
+	'backlinks-missing': () => backlinks('Gone.md'),
+	'backlinks-outside': () => backlinks('../Garden.md'),
+	outgoing: () =>
+		outgoingLinks('Notes/Plan.md').map((link) => ({
+			...link,
+			range: span(link.range),
+		})),
+	unlinked: () =>
+		unlinkedMentions('Garden.md').map(({ path, title, mentions }) => ({
+			path,
+			title,
+			mentions: mentions.map((mention) => ({
+				...mention,
+				range: span(mention.range),
+			})),
+		})),
+	'active-file': () => activeFile(),
+	'link-mention': () => linkFirstMention(),
+	'link-mention-stale': () => {
+		const [file] = unlinkedMentions('Garden.md');
+		const mention = file?.mentions[0];
+		return (
+			file &&
+			mention &&
+			linkMention(file.path, mention.range, 'stale', 'Garden.md')
+		);
+	},
+	'link-mention-backwards': () =>
+		linkMention('Diary.md', { start: 9, end: 2 }, 'stale', 'Garden.md'),
 	// Noura gives plugins no console: what they write there goes nowhere.
 	console: () => console.log('The probe wrote to the console.'),
 	'ai-providers': () => providers(),
@@ -198,10 +272,12 @@ function node(id: string, kind: NodeKind, children: number[] = []): Node {
 export const view: ViewExports = {
 	pages: () => [{ id: 'probe', title: 'Probe' }],
 	render: () => [
-		node('root', { tag: 'panel', val: 'Probe' }, [1, 2, 3]),
+		node('root', { tag: 'panel', val: 'Probe' }, [1, 2, 3, 4, 5]),
 		node('last', { tag: 'text', val: last }),
 		node('read-file', { tag: 'button', val: 'Read a file' }),
 		node('open-page', { tag: 'button', val: 'Open this page' }),
+		node('open-file', { tag: 'button', val: 'Open a file' }),
+		node('open-side-page', { tag: 'button', val: 'Open this page beside' }),
 	],
 	handleEvent(_page: string, event: Event) {
 		if (event.tag === 'pressed') {
