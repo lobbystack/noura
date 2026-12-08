@@ -936,20 +936,6 @@ fn around_all_in(harness: &Ui, area: egui::Rect) -> egui::Rect {
         .fold(egui::Rect::NOTHING, egui::Rect::union)
 }
 
-/// The rectangle around every node under `node` that has one, in points.
-fn around_descendants(harness: &Ui, node: &egui_kittest::Node<'_>) -> egui::Rect {
-    let scale = harness.ctx.pixels_per_point();
-    node.children_recursive()
-        .filter_map(|node| node.accesskit_node().bounding_box())
-        .map(|bounds| {
-            egui::Rect::from_min_max(
-                egui::pos2(bounds.x0 as f32, bounds.y0 as f32) / scale,
-                egui::pos2(bounds.x1 as f32, bounds.y1 as f32) / scale,
-            )
-        })
-        .fold(egui::Rect::NOTHING, egui::Rect::union)
-}
-
 /// The rectangle around the nodes `role` labeled with each of `labels`.
 fn around(harness: &Ui, role: Role, labels: &[&str]) -> egui::Rect {
     labels
@@ -1158,10 +1144,10 @@ fn website_parts() {
             .get_by_role_and_label(Role::Button, "External tools")
             .click();
         settle(&mut harness);
-        // The MCP configuration card, which holds its contents 16 points
-        // in. Its group names it but has no bounds of its own.
-        let configuration = harness.get_by_role_and_label(Role::Group, "Configuration");
-        let mcp = around_descendants(&harness, &configuration).expand(16.0);
+        // The MCP configuration card, which its group holds edge to edge.
+        let mcp = harness
+            .get_by_role_and_label(Role::Group, "Configuration")
+            .rect();
         save_component(&mut harness, "mcp", theme, mcp.expand(PART_MARGIN));
         // Plugins again, in a window narrow enough that each switch sits
         // close to its plugin's name, as on a phone.
