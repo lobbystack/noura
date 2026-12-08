@@ -18,7 +18,8 @@ use std::{
 };
 
 use app_core::{
-    App, Field, InputValue, Platform, PluginEvent, SpeechDevices, System, TabId, ViewKind, ViewNode,
+    App, Field, InputValue, Platform, PluginEvent, PluginPlace, SpeechDevices, System, TabId,
+    ViewKind, ViewNode,
 };
 use local_core::{
     AiContentPart, AiProviderEventStream, AiProviderStreamEvent, AiStopReason, AiStreamer,
@@ -197,8 +198,8 @@ impl Kit {
     }
 
     fn settings(&mut self, node: &str, value: InputValue) {
-        self.app.send_plugin_settings_event(
-            SETTINGS,
+        self.app.send_plugin_event(
+            &PluginPlace::Settings(SETTINGS.to_owned()),
             &PluginEvent::Changed(Field {
                 node: node.to_owned(),
                 value,
@@ -456,7 +457,10 @@ fn a_recording_becomes_a_transcript_a_summary_below_your_notes_and_tasks() {
     // panel draws. A press the plugin ignores draws it again.
     let deadline = std::time::Instant::now() + Duration::from_secs(60);
     loop {
-        kit.app.press_panel_button(tab, "draw-again");
+        kit.app.send_plugin_event(
+            &PluginPlace::Panel(tab),
+            &PluginEvent::Pressed("draw-again".to_owned()),
+        );
         support::settle(&mut kit.app);
         let live = kit
             .app
@@ -559,7 +563,10 @@ fn a_recording_becomes_a_transcript_a_summary_below_your_notes_and_tasks() {
     assert!(!shown.contains(&"[Start]".to_owned()));
 
     // One click puts the Transcription in Garden's folder.
-    kit.app.press_panel_button(tab, "use-project");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("use-project".to_owned()),
+    );
     let moved = format!("Projects/Garden/{TITLE}/{TITLE}.md");
     let moved_transcript = format!("Projects/Garden/{TITLE}/Transcript.md");
     wait_until(&mut kit.app, "the Transcription moves to Garden", |_| {
@@ -572,7 +579,10 @@ fn a_recording_becomes_a_transcript_a_summary_below_your_notes_and_tasks() {
     let before = kit.body(&moved);
     let tab = support::open_from_tree(&mut kit.app, &moved);
     panel(&mut kit.app, tab, "summarize");
-    kit.app.press_panel_button(tab, "summarize");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("summarize".to_owned()),
+    );
     wait_until(&mut kit.app, "the Summary is asked for again", |_| {
         kit.provider.asked.lock().unwrap().len() == 4
     });
@@ -620,7 +630,10 @@ fn without_a_provider_the_transcript_stays_and_summarize_reads_your_edits() {
         .save_ai_provider(support::ai::provider("Local", "ollama", "llama3", None))
         .unwrap();
     support::settle(&mut kit.app);
-    kit.app.press_panel_button(tab, "summarize");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("summarize".to_owned()),
+    );
     kit.wait_for(NOTE, "## Summary");
     let asked = kit.provider.asked.lock().unwrap().clone();
     assert!(
@@ -661,8 +674,8 @@ fn the_settings_pick_the_provider_the_prompt_and_the_folder_and_tasks_get_the_pr
         .unwrap();
     kit.settings("provider", InputValue::Choice(Some(other.clone())));
     kit.settings("folder", InputValue::Choice(Some("meetings".into())));
-    kit.app.send_plugin_settings_event(
-        SETTINGS,
+    kit.app.send_plugin_event(
+        &PluginPlace::Settings(SETTINGS.to_owned()),
         &PluginEvent::Submitted(app_core::Submission {
             node: "prompt-form".into(),
             fields: vec![Field {
@@ -686,8 +699,8 @@ fn the_settings_pick_the_provider_the_prompt_and_the_folder_and_tasks_get_the_pr
     // With Transcriptions kept in Meetings, a project stays a link.
     let tab = support::open_from_tree(&mut kit.app, "Meetings/Standup/Standup.md");
     panel(&mut kit.app, tab, "summarize");
-    kit.app.send_panel_event(
-        tab,
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
         &PluginEvent::Changed(Field {
             node: "project".into(),
             value: InputValue::Choice(Some("project_01jbcdefghjkmnpqrstvwxyz0h".into())),
@@ -695,7 +708,10 @@ fn the_settings_pick_the_provider_the_prompt_and_the_folder_and_tasks_get_the_pr
     );
     kit.wait_for("Meetings/Standup/Standup.md", "project: '[[Garden]]'");
 
-    kit.app.press_panel_button(tab, "summarize");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("summarize".to_owned()),
+    );
     kit.wait_for("Meetings/Standup/Standup.md", "## Summary");
     let asked = kit.provider.asked.lock().unwrap().clone();
     assert_eq!(asked[0].provider, other);
@@ -726,8 +742,8 @@ fn the_settings_pick_the_provider_the_prompt_and_the_folder_and_tasks_get_the_pr
     // With Transcriptions in their project's folder, picking one moves it.
     kit.settings("folder", InputValue::Choice(Some("project".into())));
     for choice in ["none", "project_01jbcdefghjkmnpqrstvwxyz0h"] {
-        kit.app.send_panel_event(
-            tab,
+        kit.app.send_plugin_event(
+            &PluginPlace::Panel(tab),
             &PluginEvent::Changed(Field {
                 node: "project".into(),
                 value: InputValue::Choice(Some(choice.into())),
@@ -775,8 +791,8 @@ fn the_attendees_you_name_become_the_assignees_of_the_tasks_the_ai_finds() {
 
     let tab = support::open_from_tree(&mut kit.app, "Meetings/Launch/Launch.md");
     panel(&mut kit.app, tab, "attendees");
-    kit.app.send_panel_event(
-        tab,
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
         &PluginEvent::Submitted(app_core::Submission {
             node: "attendees-form".into(),
             fields: vec![Field {
@@ -795,7 +811,10 @@ fn the_attendees_you_name_become_the_assignees_of_the_tasks_the_ai_finds() {
             })
     });
 
-    kit.app.press_panel_button(tab, "summarize");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("summarize".to_owned()),
+    );
     wait_until(&mut kit.app, "the tasks exist", |_| {
         tasks(&kit.fixture).len() == 3
     });
@@ -950,7 +969,10 @@ fn the_panel_starts_a_transcription_you_made_and_the_menu_starts_a_new_one() {
     let tab = support::open_from_tree(&mut kit.app, "Meetings/Standup/Standup.md");
     let shown = panel(&mut kit.app, tab, "start");
     assert!(shown.contains(&"[Start]".to_owned()), "{shown:?}");
-    kit.app.press_panel_button(tab, "start");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("start".to_owned()),
+    );
     kit.wait_for(
         "Meetings/Standup/Standup.md",
         "start: 2026-11-16T09:00:00-05:00",
@@ -975,7 +997,10 @@ fn the_panel_starts_a_transcription_you_made_and_the_menu_starts_a_new_one() {
     support::settle(&mut kit.app);
     assert!(!kit.fixture.exists(NOTE));
     kit.speak();
-    kit.app.press_panel_button(tab, "stop");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("stop".to_owned()),
+    );
     // The Transcript goes beside it, made when it had none.
     kit.wait_for("Meetings/Standup/Transcript.md", "**Me** · 00:00:01");
     assert!(
@@ -1135,7 +1160,10 @@ fn a_recording_that_hears_no_speech_says_so_after_stop() {
     );
     // Stop from the panel, whose press must keep the problem the
     // recording leaves.
-    kit.app.press_panel_button(tab, "stop");
+    kit.app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("stop".to_owned()),
+    );
     assert_eq!(
         problem(&mut kit.app, tab),
         "Noura heard no speech. Check your microphone and try again."

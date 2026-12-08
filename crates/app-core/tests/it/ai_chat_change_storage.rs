@@ -9,7 +9,7 @@
 use crate::support;
 use std::{path::Path, sync::Arc};
 
-use app_core::App;
+use app_core::{App, PluginEvent, PluginPlace};
 use local_core::AiToolCall;
 use support::{
     FakeSystem, Fixture,
@@ -169,7 +169,10 @@ fn with_probe(
 fn press(app: &mut App, node: &str) -> Vec<String> {
     let events = "plugin:chatter:events";
     let seen = plugins::texts(app, events).unwrap().len();
-    app.press_plugin_button("plugin:chatter:hello", node);
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:chatter:hello".to_owned()),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     support::settle(app);
     plugins::texts(app, events).unwrap()[seen..].to_vec()
 }

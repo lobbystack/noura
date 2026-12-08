@@ -11,8 +11,9 @@ use crate::support;
 use std::time::{Duration, Instant};
 
 use app_core::{
-    App, CapabilityLine, CommandSource, Grant, PluginAction, PluginTool, SHIPPED_PLUGINS,
-    ShippedProblem, ViewKind, ViewNode, check_shipped_plugins, command_id, settings_section,
+    App, CapabilityLine, CommandSource, Grant, PluginAction, PluginEvent, PluginPlace, PluginTool,
+    SHIPPED_PLUGINS, ShippedProblem, ViewKind, ViewNode, check_shipped_plugins, command_id,
+    settings_section,
 };
 use support::{
     Fixture,
@@ -103,7 +104,10 @@ fn a_plugin_opens_its_page_only_in_the_window_you_acted_in_and_never_while_it_dr
     assert_ne!(app.current_page(), events_page);
     assert_ne!(other.current_page(), events_page);
 
-    app.press_plugin_button("plugin:probe:hello", "open-page:events");
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:probe:hello".to_owned()),
+        &PluginEvent::Pressed("open-page:events".to_owned()),
+    );
     settle(&mut app);
     settle(&mut other);
 
@@ -167,7 +171,13 @@ fn a_plugin_section_draws_in_the_inbox_while_the_plugin_is_on_and_hears_presses(
         (section.plugin_id.as_str(), section.section_id.as_str()),
         ("probe", "probe")
     );
-    app.press_inbox_button("probe", "probe", "press");
+    app.send_plugin_event(
+        &PluginPlace::Inbox {
+            plugin: "probe".to_owned(),
+            section: "probe".to_owned(),
+        },
+        &PluginEvent::Pressed("press".to_owned()),
+    );
     settle(&mut app);
     assert_eq!(events(&app), ["inbox probe pressed press"]);
 
@@ -263,7 +273,10 @@ fn a_plugin_page_in_settings_draws_from_nodes_hears_presses_and_noura_stores_no_
     let texts = |app: &App| texts_of(app.plugin_settings_view(section).unwrap().unwrap().root());
     assert_eq!(texts(&app), ["Pressed 0 times"]);
 
-    app.press_plugin_settings_button(section, "count");
+    app.send_plugin_event(
+        &PluginPlace::Settings(section.to_owned()),
+        &PluginEvent::Pressed("count".to_owned()),
+    );
     settle(&mut app);
 
     assert_eq!(texts(&app), ["Pressed 1 times"]);
@@ -812,9 +825,15 @@ fn a_plugin_that_loops_allocates_or_panics_fails_alone_and_windows_keep_polling_
     // The press returns at once, and the window keeps polling while the
     // plugin loops on its own thread.
     let pressed = Instant::now();
-    app.press_plugin_button(page, "loop");
+    app.send_plugin_event(
+        &PluginPlace::Page(page.to_owned()),
+        &PluginEvent::Pressed("loop".to_owned()),
+    );
     assert!(pressed.elapsed() < Duration::from_millis(500));
-    app.press_plugin_button(plugins::HELLO_PAGE, "add-one");
+    app.send_plugin_event(
+        &PluginPlace::Page(plugins::HELLO_PAGE.to_owned()),
+        &PluginEvent::Pressed("add-one".to_owned()),
+    );
     let mut slowest = Duration::ZERO;
     poll_until(&mut app, "the hello plugin answers", |app| {
         count(app) == "Count: 1"
@@ -836,14 +855,20 @@ fn a_plugin_that_loops_allocates_or_panics_fails_alone_and_windows_keep_polling_
     let reason = plugins::texts(&app, page).expect_err("the page says why");
     assert!(reason.contains("time limit of 1 second"), "{reason}");
 
-    app.press_plugin_button(page, "allocate");
+    app.send_plugin_event(
+        &PluginPlace::Page(page.to_owned()),
+        &PluginEvent::Pressed("allocate".to_owned()),
+    );
     settle(&mut app);
     let reason = plugins::texts(&app, page).expect_err("the page says why");
     assert!(reason.contains("256 MB"), "{reason}");
     assert_eq!(count(&app), "Count: 1");
 
     // A third failure within a minute stops the plugin for the session.
-    app.press_plugin_button(page, "panic");
+    app.send_plugin_event(
+        &PluginPlace::Page(page.to_owned()),
+        &PluginEvent::Pressed("panic".to_owned()),
+    );
     settle(&mut app);
 
     let row = app
@@ -858,7 +883,10 @@ fn a_plugin_that_loops_allocates_or_panics_fails_alone_and_windows_keep_polling_
         serde_yaml_ng::from_slice(&fixture.read(".noura/workspace.yaml")).unwrap();
     assert!(manifest.enabled_plugins.contains(&"misbehave".to_owned()));
     assert!(!rail_titles(&app).contains(&"Misbehave".to_owned()));
-    app.press_plugin_button(plugins::HELLO_PAGE, "add-one");
+    app.send_plugin_event(
+        &PluginPlace::Page(plugins::HELLO_PAGE.to_owned()),
+        &PluginEvent::Pressed("add-one".to_owned()),
+    );
     settle(&mut app);
     assert_eq!(count(&app), "Count: 2");
 
@@ -899,7 +927,10 @@ fn a_plugin_that_keeps_failing_in_calls_from_another_plugin_shows_as_failed_in_s
     // Only the probe runs jobs of its own: each press calls the misbehave
     // plugin's `loop` command, which runs past its deadline.
     for _ in 0..3 {
-        app.press_plugin_button("plugin:probe:hello", "call:misbehave/loop:");
+        app.send_plugin_event(
+            &PluginPlace::Page("plugin:probe:hello".to_owned()),
+            &PluginEvent::Pressed("call:misbehave/loop:".to_owned()),
+        );
         settle(&mut app);
     }
 

@@ -12,7 +12,7 @@
 use crate::support;
 use std::{sync::Arc, time::Duration};
 
-use app_core::{ActivityState, App, PluginAction};
+use app_core::{ActivityState, App, PluginAction, PluginEvent, PluginPlace};
 use local_core::AiToolCall;
 use support::{
     FakeSystem, Fixture,
@@ -25,7 +25,10 @@ use support::{
 fn press(app: &mut App, node: &str) -> Vec<String> {
     let events = "plugin:chatter:events";
     let seen = plugins::texts(app, events).unwrap().len();
-    app.press_plugin_button("plugin:chatter:hello", node);
+    app.send_plugin_event(
+        &PluginPlace::Page("plugin:chatter:hello".to_owned()),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     support::settle(app);
     plugins::texts(app, events).unwrap()[seen..].to_vec()
 }

@@ -4,7 +4,8 @@
 //! project's note inspector panel.
 
 use app_core::{
-    App, Field, InputValue, PluginEvent, PluginNaming, TabId, Target, ViewKind, ViewNode,
+    App, Field, InputValue, PluginEvent, PluginNaming, PluginPlace, TabId, Target, ViewKind,
+    ViewNode,
 };
 
 use super::{
@@ -113,13 +114,13 @@ pub fn text_of(root: &ViewNode, id: &str) -> Option<String> {
 
 /// Send `event` to the page and wait for the plugin to draw.
 pub fn send(app: &mut App, event: PluginEvent) {
-    app.send_plugin_event(PAGE, &event);
+    app.send_plugin_event(&PluginPlace::Page(PAGE.to_owned()), &event);
     super::settle(app);
 }
 
 /// Send `event` to the sidebar and wait for the plugin to draw.
 pub fn send_sidebar(app: &mut App, event: PluginEvent) {
-    app.send_plugin_sidebar_event(PAGE, &event);
+    app.send_plugin_event(&PluginPlace::Sidebar(PAGE.to_owned()), &event);
     super::settle(app);
 }
 
@@ -159,7 +160,10 @@ pub fn name_new_project(app: &mut App, name: &str) {
             }),
         );
     } else {
-        app.press_plugin_button(PAGE, "new-project");
+        app.send_plugin_event(
+            &PluginPlace::Page(PAGE.to_owned()),
+            &PluginEvent::Pressed("new-project".to_owned()),
+        );
         super::settle(app);
         send(
             app,
@@ -192,7 +196,7 @@ pub fn panel(app: &App, tab: TabId) -> app_core::View {
 /// Send `event` to the panel of the project open in `tab` and wait for the
 /// plugin to draw.
 pub fn send_panel(app: &mut App, tab: TabId, event: PluginEvent) {
-    app.send_panel_event(tab, &event);
+    app.send_plugin_event(&PluginPlace::Panel(tab), &event);
     super::settle(app);
 }
 

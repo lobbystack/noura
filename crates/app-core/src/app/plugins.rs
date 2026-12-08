@@ -222,22 +222,6 @@ impl App {
         self.system.locale()
     }
 
-    /// Press the button `node_id` in the plugin page `page_id`. The plugin
-    /// hears of it on its own thread and draws its views again; the window
-    /// shows them, and open notes take what it wrote, once they arrive.
-    pub fn press_plugin_button(&mut self, page_id: &str, node_id: &str) {
-        self.send_plugin_event(page_id, &Event::Pressed(node_id.to_owned()));
-    }
-
-    /// Tell the plugin behind the page `page_id` about `event` in the
-    /// page's view, such as a selection or a changed input. The plugin
-    /// hears of it on its own thread and draws its views again, and open
-    /// notes take what it wrote once its answer arrives. A date or a date
-    /// and time of the wrong form never reaches it.
-    pub fn send_plugin_event(&mut self, page_id: &str, event: &Event) {
-        self.send_plugin_event_at(&PluginPlace::Page(page_id.to_owned()), event);
-    }
-
     /// What the section the plugin page `page_id` adds to the sidebar
     /// shows, while its plugin runs: the view the plugin drew, or why it
     /// couldn't be drawn. `None` when the page adds no section.
@@ -245,18 +229,13 @@ impl App {
         self.plugin_frame().sidebar(page_id).cloned()
     }
 
-    /// Tell the plugin behind the page `page_id` about `event` in the
-    /// page's sidebar section, as [`Self::send_plugin_event`] does for the
-    /// page's view.
-    pub fn send_plugin_sidebar_event(&mut self, page_id: &str, event: &Event) {
-        self.send_plugin_event_at(&PluginPlace::Sidebar(page_id.to_owned()), event);
-    }
-
-    /// Tell the plugin that draws the view at `place` about `event` there.
-    /// The plugin hears of it on its own thread and draws again, and open
-    /// notes take what it wrote once its answer arrives. A date or a date
-    /// and time of the wrong form never reaches it.
-    pub fn send_plugin_event_at(&mut self, place: &PluginPlace, event: &Event) {
+    /// Tell the plugin that draws the view at `place` about `event` there,
+    /// such as a press, a selection or a changed input. The plugin hears of
+    /// it on its own thread and draws again, and open notes take what it
+    /// wrote once its answer arrives: at once when they have nothing
+    /// unsaved, and merged with your typing at their next save when they
+    /// have. A date or a date and time of the wrong form never reaches it.
+    pub fn send_plugin_event(&mut self, place: &PluginPlace, event: &Event) {
         self.forget_name_draft(place, event);
         let object;
         let at = match place {
@@ -410,7 +389,7 @@ impl App {
                 node: draft.node.clone(),
                 name: name.to_owned(),
             });
-            self.send_plugin_event_at(&draft.place, &event);
+            self.send_plugin_event(&draft.place, &event);
             sent = true;
         }
         sent
@@ -438,34 +417,6 @@ impl App {
     /// values for the plugin; the plugin keeps them in workspace files.
     pub fn plugin_settings_view(&self, section_id: &str) -> Option<PluginView> {
         self.plugin_frame().settings(section_id).cloned()
-    }
-
-    /// Press the button `node_id` on a plugin's page in Settings.
-    pub fn press_plugin_settings_button(&mut self, section_id: &str, node_id: &str) {
-        self.send_plugin_settings_event(section_id, &Event::Pressed(node_id.to_owned()));
-    }
-
-    /// Tell the plugin behind its page `section_id` in Settings about
-    /// `event` there.
-    pub fn send_plugin_settings_event(&mut self, section_id: &str, event: &Event) {
-        self.send_plugin_event_at(&PluginPlace::Settings(section_id.to_owned()), event);
-    }
-
-    /// Press the button `node_id` in the Inbox section `section_id` of the
-    /// plugin `plugin_id`.
-    pub fn press_inbox_button(&mut self, plugin_id: &str, section_id: &str, node_id: &str) {
-        let event = Event::Pressed(node_id.to_owned());
-        self.send_inbox_event(plugin_id, section_id, &event);
-    }
-
-    /// Tell the plugin `plugin_id` about `event` in its Inbox section
-    /// `section_id`.
-    pub fn send_inbox_event(&mut self, plugin_id: &str, section_id: &str, event: &Event) {
-        let place = PluginPlace::Inbox {
-            plugin: plugin_id.to_owned(),
-            section: section_id.to_owned(),
-        };
-        self.send_plugin_event_at(&place, event);
     }
 
     /// The tools running plugins offer to AI assistants, while each plugin
@@ -502,24 +453,6 @@ impl App {
             // A panel with nothing in its root shows nothing beside the
             // body, as before the plugin's first answer.
             .filter(|view| !matches!(view, Ok(view) if view.root().children.is_empty()))
-    }
-
-    /// Press the button `node_id` in the plugin's properties panel of the
-    /// object open in `tab`. The plugin hears of it on its own thread and
-    /// draws its panel again, and the note takes what the plugin wrote once
-    /// the answer arrives: at once when it has nothing unsaved, and merged
-    /// with your typing at its next save when it has.
-    pub fn press_panel_button(&mut self, tab: TabId, node_id: &str) {
-        self.send_panel_event(tab, &Event::Pressed(node_id.to_owned()));
-    }
-
-    /// Tell the plugin that draws the properties panel of the object open
-    /// in `tab` about `event` in the panel, such as a press, a selection
-    /// or a changed input. Its panel draws again and the note takes what
-    /// it wrote, as after [`Self::press_panel_button`]. A date or a date
-    /// and time of the wrong form never reaches it.
-    pub fn send_panel_event(&mut self, tab: TabId, event: &Event) {
-        self.send_plugin_event_at(&PluginPlace::Panel(tab), event);
     }
 
     /// Show what changed in the plugins service now, and wake the other

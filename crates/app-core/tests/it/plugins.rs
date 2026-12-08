@@ -5,7 +5,8 @@
 
 use crate::support;
 use app_core::{
-    App, CapabilityLine, Grant, OpenAs, PluginAction, PluginRow, PluginSource, settings_section,
+    App, CapabilityLine, Grant, OpenAs, PluginAction, PluginEvent, PluginPlace, PluginRow,
+    PluginSource, settings_section,
 };
 use support::{
     Fixture,
@@ -276,8 +277,14 @@ fn a_button_press_reaches_the_plugin_and_its_page_redraws() {
     assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
 
-    app.press_plugin_button(HELLO_PAGE, "add-one");
-    app.press_plugin_button(HELLO_PAGE, "add-one");
+    app.send_plugin_event(
+        &PluginPlace::Page(HELLO_PAGE.to_owned()),
+        &PluginEvent::Pressed("add-one".to_owned()),
+    );
+    app.send_plugin_event(
+        &PluginPlace::Page(HELLO_PAGE.to_owned()),
+        &PluginEvent::Pressed("add-one".to_owned()),
+    );
     settle(&mut app);
 
     assert_eq!(

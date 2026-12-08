@@ -5,7 +5,7 @@
 //! write an object of another type.
 
 use crate::support;
-use app_core::App;
+use app_core::{App, PluginEvent, PluginPlace};
 use support::{
     Fixture, note,
     plugins::{self, PluginFolder},
@@ -34,7 +34,10 @@ fn caller(app: &mut App) -> Option<PluginFolder> {
 /// What the Tasks command `command` answered the caller with `input`: the
 /// JSON it answered, or the JSON of its refusal.
 fn call(app: &mut App, command: &str, input: &str) -> Result<serde_json::Value, serde_json::Value> {
-    app.press_plugin_button(CALLER_PAGE, &format!("call:tasks/{command}:{input}"));
+    app.send_plugin_event(
+        &PluginPlace::Page(CALLER_PAGE.to_owned()),
+        &PluginEvent::Pressed(format!("call:tasks/{command}:{input}")),
+    );
     support::settle(app);
     let lines = plugins::texts(app, CALLER_EVENTS).expect("the events page draws");
     let last = lines.last().expect("the caller heard back");
@@ -306,9 +309,9 @@ fn a_plugin_that_doesnt_name_tasks_as_a_target_is_denied() {
     plugins::install_and_enable(&mut app, folder.path(), "caller");
     let before = fixture.snapshot();
 
-    app.press_plugin_button(
-        CALLER_PAGE,
-        r#"call:tasks/create:{"title":"Rake the leaves"}"#,
+    app.send_plugin_event(
+        &PluginPlace::Page(CALLER_PAGE.to_owned()),
+        &PluginEvent::Pressed(r#"call:tasks/create:{"title":"Rake the leaves"}"#.to_owned()),
     );
     support::settle(&mut app);
 

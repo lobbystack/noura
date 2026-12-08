@@ -8,7 +8,7 @@
 use crate::support;
 use std::time::Instant;
 
-use app_core::{App, PluginAction, TabId, ViewKind, ViewNode};
+use app_core::{App, PluginAction, PluginEvent, PluginPlace, TabId, ViewKind, ViewNode};
 #[cfg(unix)]
 use app_core::{Change, SearchQuery};
 #[cfg(unix)]
@@ -136,7 +136,10 @@ fn a_plugin_cant_write_notes_or_another_plugins_objects_and_their_files_keep_the
         format!("delete|{}|{}", soup.id, soup.revision),
         "create|recipe|Stew|-|{}|Body".to_owned(),
     ] {
-        app.press_plugin_button(second_page, &attempt);
+        app.send_plugin_event(
+            &PluginPlace::Page(second_page.to_owned()),
+            &PluginEvent::Pressed(attempt.to_owned()),
+        );
         support::settle(&mut app);
         assert_eq!(
             plugins::texts(&app, second_page).unwrap(),
@@ -441,7 +444,10 @@ fn a_property_changed_from_the_panel_and_unsaved_typing_both_reach_the_file() {
     app.edit_note(tab, 1, &text, Instant::now());
     assert!(app.note(tab).unwrap().is_unsaved());
 
-    app.press_panel_button(tab, "vegetarian");
+    app.send_plugin_event(
+        &PluginPlace::Panel(tab),
+        &PluginEvent::Pressed("vegetarian".to_owned()),
+    );
     support::settle(&mut app);
 
     assert_eq!(

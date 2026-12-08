@@ -8,7 +8,8 @@
 
 use crate::support;
 use app_core::{
-    App, INBOX_PAGE, InputValue, OpenAs, PluginAction, PluginEvent, Target, ViewKind, ViewNode,
+    App, INBOX_PAGE, InputValue, OpenAs, PluginAction, PluginEvent, PluginPlace, Target, ViewKind,
+    ViewNode,
 };
 use support::{
     FakeSystem, Fixture,
@@ -184,9 +185,11 @@ fn an_entry_opens_from_the_section_in_a_tab() {
     };
     wait_until(&mut app, "the section draws", |app| section(app).is_some());
 
-    app.send_inbox_event(
-        "calendar",
-        "next-7-days",
+    app.send_plugin_event(
+        &PluginPlace::Inbox {
+            plugin: "calendar".to_owned(),
+            section: "next-7-days".to_owned(),
+        },
         &PluginEvent::Activated(Target {
             node: "upcoming".to_owned(),
             item: "note_01jbcdefghjkmnpqrstvwxyz0e:date".to_owned(),
@@ -239,9 +242,11 @@ fn a_task_due_today_shows_on_the_calendar_and_in_the_inbox_and_opens() {
     wait_until(&mut app, "Next 7 days lists the task", |app| {
         section(app).is_some_and(|(_, lines)| lines.iter().any(|(label, _)| label == "Dentist"))
     });
-    app.send_inbox_event(
-        "calendar",
-        "next-7-days",
+    app.send_plugin_event(
+        &PluginPlace::Inbox {
+            plugin: "calendar".to_owned(),
+            section: "next-7-days".to_owned(),
+        },
         &PluginEvent::Activated(Target {
             node: "upcoming".to_owned(),
             item: format!("{id}:due"),

@@ -244,7 +244,7 @@ pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, window: Id, page_id: &str
     };
     let (events, link) = draw(ui, app, window, Place::Sidebar(page_id), &view);
     for event in &events {
-        app.send_plugin_sidebar_event(page_id, event);
+        app.send_plugin_event(&PluginPlace::Sidebar(page_id.to_owned()), event);
     }
     if let Some(url) = link {
         app.open_link(&url);
@@ -278,7 +278,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, window: Id, page_id: &str) {
     };
     let (events, link) = draw(ui, app, window, Place::Page(page_id), &view);
     for event in &events {
-        app.send_plugin_event(page_id, event);
+        app.send_plugin_event(&PluginPlace::Page(page_id.to_owned()), event);
     }
     if let Some(url) = link {
         app.open_link(&url);
@@ -291,7 +291,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, window: Id, page_id: &str) {
 pub(crate) fn show_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &PluginView) {
     let (events, link) = draw(ui, app, window, Place::Panel(tab), view);
     for event in &events {
-        app.send_panel_event(tab, event);
+        app.send_plugin_event(&PluginPlace::Panel(tab), event);
     }
     if let Some(url) = link {
         app.open_link(&url);
@@ -309,7 +309,13 @@ pub(crate) fn show_section(
 ) {
     let (events, link) = draw(ui, app, window, Place::Section(plugin, section), view);
     for event in &events {
-        app.send_inbox_event(plugin, section, event);
+        app.send_plugin_event(
+            &PluginPlace::Inbox {
+                plugin: plugin.to_owned(),
+                section: section.to_owned(),
+            },
+            event,
+        );
     }
     if let Some(url) = link {
         app.open_link(&url);
@@ -325,7 +331,7 @@ pub(crate) fn show_settings(ui: &mut Ui, app: &mut App, window: Id, section_id: 
     };
     let (events, link) = draw(ui, app, window, Place::Settings(section_id), &view);
     for event in &events {
-        app.send_plugin_settings_event(section_id, event);
+        app.send_plugin_event(&PluginPlace::Settings(section_id.to_owned()), event);
     }
     if let Some(url) = link {
         app.open_link(&url);

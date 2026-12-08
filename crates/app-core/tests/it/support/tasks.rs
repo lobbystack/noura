@@ -2,7 +2,7 @@
 //! ships with the build that `crates/plugin-sdk/build-plugins.sh` makes,
 //! and helpers that read its page, its sidebar section and its panels.
 
-use app_core::{App, PluginEvent, Target, ViewKind, ViewNode};
+use app_core::{App, PluginEvent, PluginPlace, Target, ViewKind, ViewNode};
 
 use super::plugins::{self, PluginFolder};
 
@@ -238,8 +238,8 @@ fn collect_lists(node: &ViewNode, lists: &mut Vec<SidebarList>) {
 /// Pick the sidebar item `item` of the list `list`, as one click or one
 /// arrow key does, and wait for the plugin to draw.
 pub fn choose(app: &mut App, list: &str, item: &str) {
-    app.send_plugin_sidebar_event(
-        PAGE,
+    app.send_plugin_event(
+        &PluginPlace::Sidebar(PAGE.to_owned()),
         &PluginEvent::Selected(Target {
             node: list.to_owned(),
             item: item.to_owned(),
@@ -255,7 +255,7 @@ pub fn show_filters(app: &mut App) {
 
 /// Send `event` to the page and wait for the plugin to draw.
 pub fn send(app: &mut App, event: PluginEvent) {
-    app.send_plugin_event(PAGE, &event);
+    app.send_plugin_event(&PluginPlace::Page(PAGE.to_owned()), &event);
     super::settle(app);
 }
 
@@ -339,7 +339,13 @@ pub fn due_text(app: &App, id: &str) -> Option<String> {
 
 /// Send `event` to the Due today section and wait for the plugin to draw.
 pub fn send_due(app: &mut App, event: PluginEvent) {
-    app.send_inbox_event("tasks", SECTION, &event);
+    app.send_plugin_event(
+        &PluginPlace::Inbox {
+            plugin: "tasks".to_owned(),
+            section: SECTION.to_owned(),
+        },
+        &event,
+    );
     super::settle(app);
 }
 

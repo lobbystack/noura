@@ -12,7 +12,9 @@ use std::{
 };
 
 use app_core::sync::workspace::presence::SelectionRange;
-use app_core::{App, ConflictChoice, OpenAs, Platform, PluginView, TabId};
+use app_core::{
+    App, ConflictChoice, OpenAs, Platform, PluginEvent, PluginPlace, PluginView, TabId,
+};
 use editor_egui::{Editor, MdConfig, RemoteCursor, SpellChecker};
 use egui::{
     Color32, Event, Frame, Id, Key, Margin, Modifiers, Panel, RichText, ScrollArea, Stroke,
@@ -500,7 +502,10 @@ fn inline_action_row(
         });
     });
     if pressed {
-        app.press_panel_button(tab, node_id);
+        app.send_plugin_event(
+            &PluginPlace::Panel(tab),
+            &PluginEvent::Pressed(node_id.to_owned()),
+        );
     }
     ui.add_space(6.0);
 }
@@ -631,7 +636,10 @@ fn header(
         }
     });
     if open_clicked && let Some((node_id, _)) = inline_action {
-        app.press_panel_button(tab, node_id);
+        app.send_plugin_event(
+            &PluginPlace::Panel(tab),
+            &PluginEvent::Pressed(node_id.to_owned()),
+        );
     }
     ui.add_space(8.0);
 }

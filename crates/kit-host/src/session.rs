@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use app_core::{App, NoSystem, PluginAction, PluginRow, PluginSource, WorkspaceService};
+use app_core::{
+    App, NoSystem, PluginAction, PluginPlace, PluginRow, PluginSource, WorkspaceService,
+};
 use serde_json::{Value, json};
 
 use crate::json as convert;
@@ -71,7 +73,8 @@ impl Session {
             "event" => {
                 let page = text(request, "page")?.to_owned();
                 let event = convert::event(request.get("event").unwrap_or(&Value::Null))?;
-                self.app.send_plugin_event(&page, &event);
+                self.app
+                    .send_plugin_event(&PluginPlace::Page(page.to_owned()), &event);
                 settle(&mut self.app)?;
                 Value::Null
             }

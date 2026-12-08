@@ -7,7 +7,7 @@
 //! stale revision refuses the move, and Add task names a task first.
 
 use crate::support;
-use app_core::{App, PluginEvent, PluginMove, PluginNaming, ViewKind};
+use app_core::{App, PluginEvent, PluginMove, PluginNaming, PluginPlace, ViewKind};
 use support::{
     Fixture, index_files,
     projects::{self, board, project_file, send, text_of, with_projects},
@@ -348,7 +348,10 @@ fn add_task_names_a_task_first_and_creates_it_in_the_project_through_tasks() {
     };
     let before = fixture.snapshot();
 
-    app.press_plugin_button(projects::PAGE, "add-task");
+    app.send_plugin_event(
+        &PluginPlace::Page(projects::PAGE.to_owned()),
+        &PluginEvent::Pressed("add-task".to_owned()),
+    );
     support::settle(&mut app);
     assert!(name_field_shows(&app));
     // Escape creates nothing.
@@ -356,7 +359,10 @@ fn add_task_names_a_task_first_and_creates_it_in_the_project_through_tasks() {
     assert!(!name_field_shows(&app));
     assert_eq!(fixture.snapshot(), before);
 
-    app.press_plugin_button(projects::PAGE, "add-task");
+    app.send_plugin_event(
+        &PluginPlace::Page(projects::PAGE.to_owned()),
+        &PluginEvent::Pressed("add-task".to_owned()),
+    );
     support::settle(&mut app);
     send(
         &mut app,

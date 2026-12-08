@@ -9,8 +9,8 @@ use std::{
 };
 
 use app_core::{
-    ActivityState, AiProviderInput, App, Field, InputValue, PluginEvent, Submission, Target,
-    ViewKind, ViewNode,
+    ActivityState, AiProviderInput, App, Field, InputValue, PluginEvent, PluginPlace, Submission,
+    Target, ViewKind, ViewNode,
 };
 use local_core::{
     AiContentPart, AiProviderEventStream, AiProviderStreamEvent, AiStopReason, AiStreamer,
@@ -479,7 +479,7 @@ pub fn send(app: &mut App, text: &str, provider: &str) {
     let view = page(app);
     find(view.root(), "composer").expect("the message box shows");
     app.send_plugin_event(
-        PAGE,
+        &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Submitted(Submission {
             node: "composer".to_owned(),
             fields: vec![Field {
@@ -518,7 +518,7 @@ pub fn use_provider(app: &mut App, provider: &str) {
         return;
     };
     app.send_plugin_event(
-        PAGE,
+        &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Changed(Field {
             node: "orb-model".to_owned(),
             value: InputValue::Choice(Some(
@@ -531,14 +531,17 @@ pub fn use_provider(app: &mut App, provider: &str) {
 
 /// Press the button `node` on the page.
 pub fn press(app: &mut App, node: &str) {
-    app.send_plugin_event(PAGE, &PluginEvent::Pressed(node.to_owned()));
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     super::settle(app);
 }
 
 /// Open the chat `id` from the default Orb's panel.
 pub fn open_chat(app: &mut App, id: &str) {
     app.send_plugin_event(
-        PAGE,
+        &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Activated(Target {
             node: "chats".to_owned(),
             item: id.to_owned(),
@@ -549,7 +552,10 @@ pub fn open_chat(app: &mut App, id: &str) {
 
 /// Start a new chat from the default Orb's panel.
 pub fn new_chat(app: &mut App) {
-    app.send_plugin_event(PAGE, &PluginEvent::Pressed("new-chat".to_owned()));
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Pressed("new-chat".to_owned()),
+    );
     super::settle(app);
 }
 
@@ -703,7 +709,10 @@ fn find_menu_item(node: &ViewNode, prefix: &str) -> Option<(String, bool)> {
 pub fn choose(app: &mut App, prefix: &str) {
     let (item, enabled) = menu_item(app, prefix).unwrap_or_else(|| panic!("no menu item {prefix}"));
     assert!(enabled, "{prefix} is enabled");
-    app.send_plugin_event(PAGE, &PluginEvent::Chosen(item));
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Chosen(item),
+    );
     super::settle(app);
 }
 
@@ -720,7 +729,7 @@ pub fn name_field(app: &App) -> Option<String> {
 /// Enter in the field does.
 pub fn name_chat(app: &mut App, name: &str) {
     app.send_plugin_event(
-        PAGE,
+        &PluginPlace::Page(PAGE.to_owned()),
         &PluginEvent::Named(app_core::PluginNaming {
             node: "chat-name".to_owned(),
             name: name.to_owned(),

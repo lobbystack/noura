@@ -3,7 +3,8 @@
 //! makes, and helpers that read its page and its Inbox section.
 
 use app_core::{
-    App, CalendarMode, Field, InputValue, PluginColor, PluginEvent, Target, ViewKind, ViewNode,
+    App, CalendarMode, Field, InputValue, PluginColor, PluginEvent, PluginPlace, Target, ViewKind,
+    ViewNode,
 };
 
 use super::plugins::{self, PluginFolder};
@@ -110,13 +111,16 @@ pub fn titles(app: &App) -> Vec<String> {
 
 /// Send `event` to the page and wait for the plugin to draw.
 pub fn send(app: &mut App, event: PluginEvent) {
-    app.send_plugin_event(PAGE, &event);
+    app.send_plugin_event(&PluginPlace::Page(PAGE.to_owned()), &event);
     super::settle(app);
 }
 
 /// Press the page's button `node` and wait for the plugin to draw.
 pub fn press(app: &mut App, node: &str) {
-    app.press_plugin_button(PAGE, node);
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Pressed(node.to_owned()),
+    );
     super::settle(app);
 }
 
@@ -215,6 +219,6 @@ pub fn listed(app: &App, list: &str) -> Vec<Listed> {
 
 /// Send `event` to the sidebar section and wait for the plugin to draw.
 pub fn send_sidebar(app: &mut App, event: PluginEvent) {
-    app.send_plugin_sidebar_event(PAGE, &event);
+    app.send_plugin_event(&PluginPlace::Sidebar(PAGE.to_owned()), &event);
     super::settle(app);
 }

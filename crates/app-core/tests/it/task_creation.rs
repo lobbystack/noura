@@ -7,7 +7,7 @@
 //! under the field.
 
 use crate::support;
-use app_core::OpenAs;
+use app_core::{OpenAs, PluginEvent, PluginPlace};
 use support::{
     Fixture,
     tasks::{
@@ -38,7 +38,10 @@ fn new_task_readies_the_add_field_and_writes_nothing_until_you_name_the_task() {
     support::settle(&mut app);
     let before = fixture.snapshot();
 
-    app.press_plugin_button(PAGE, "new-task");
+    app.send_plugin_event(
+        &PluginPlace::Page(PAGE.to_owned()),
+        &PluginEvent::Pressed("new-task".to_owned()),
+    );
     support::settle(&mut app);
 
     assert!(add_focused(&app));

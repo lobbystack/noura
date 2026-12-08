@@ -5,7 +5,7 @@
 use crate::support;
 use std::time::{Duration, Instant};
 
-use app_core::{ColumnPress, PluginEvent};
+use app_core::{ColumnPress, PluginEvent, PluginPlace};
 use egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase,
     accesskit::{Role, SortDirection, Toggled},
@@ -499,10 +499,10 @@ fn a_redraw_with_the_same_node_ids_keeps_selection_focus_and_scroll() {
     let mut opened = opened(&kit);
     let harness = &mut opened.harness;
     let redraw = |harness: &mut Ui, page: &str| {
-        harness
-            .state_mut()
-            .app_mut()
-            .send_plugin_event(page, &PluginEvent::Pressed("redraw".into()));
+        harness.state_mut().app_mut().send_plugin_event(
+            &PluginPlace::Page(page.to_owned()),
+            &PluginEvent::Pressed("redraw".into()),
+        );
         run(harness);
         assert_eq!(last_event(harness), "pressed redraw");
     };
@@ -519,7 +519,7 @@ fn a_redraw_with_the_same_node_ids_keeps_selection_focus_and_scroll() {
     row(harness, "Bean").click();
     run(harness);
     harness.state_mut().app_mut().send_plugin_event(
-        "plugin:kit:table",
+        &PluginPlace::Page("plugin:kit:table".to_owned()),
         &PluginEvent::Sorted(ColumnPress {
             node: "plants".into(),
             column: "sown".into(),
@@ -778,10 +778,10 @@ fn a_virtual_lists_selection_follows_its_row_when_rows_come_in_above_it() {
     run(harness);
     assert_eq!(last_event(harness), "selected seed-2 in seeds");
 
-    harness
-        .state_mut()
-        .app_mut()
-        .send_plugin_event("plugin:kit:seeds", &PluginEvent::Pressed("insert".into()));
+    harness.state_mut().app_mut().send_plugin_event(
+        &PluginPlace::Page("plugin:kit:seeds".to_owned()),
+        &PluginEvent::Pressed("insert".into()),
+    );
     run(harness);
     assert_eq!(last_event(harness), "pressed insert");
     // Seed 2 moved from the second row to the fifth.
