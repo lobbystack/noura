@@ -342,6 +342,32 @@ fn picking_a_file_in_a_table_keeps_the_escaped_pipe() {
 }
 
 #[test]
+fn picking_an_alias_in_a_table_escapes_its_pipe() {
+    const HEAD: &str = "| a | b |\n| - | - |\n";
+    // (row, caret, row after, caret after)
+    for (row, caret, expected, after) in [
+        // Typed, with the next cell after it.
+        ("| [[ga | y |", 6, r"| [[Garden\|Backyard]] | y |", 22),
+        // Inside a closed link.
+        ("| [[ga]] | y |", 5, r"| [[Garden\|Backyard]] | y |", 22),
+    ] {
+        let mut doc = MdDoc::new(&format!("{HEAD}{row}\n"));
+        caret_at(&mut doc, HEAD.len() + caret);
+        assert!(query(&mut doc).is_some(), "{row:?}");
+        pick(&mut doc, "Garden|Backyard");
+        assert_eq!(doc.text(), format!("{HEAD}{expected}\n"), "{row:?}");
+        let after = g(HEAD.len() + after);
+        assert_eq!(doc.selection(), (after, after), "{row:?}");
+    }
+
+    // Outside a table the pipe stays bare.
+    let mut doc = MdDoc::new("");
+    type_text(&mut doc, "See [[ga");
+    pick(&mut doc, "Garden|Backyard");
+    assert_eq!(doc.text(), "See [[Garden|Backyard]]");
+}
+
+#[test]
 fn picking_a_file_keeps_markup_after_the_target() {
     // (text, caret, text after): a backtick or `*` may open code or
     // emphasis that the `]]` belongs to, so the pick replaces only what's
