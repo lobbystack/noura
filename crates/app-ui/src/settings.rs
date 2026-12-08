@@ -15,6 +15,7 @@ use crate::{
     FolderPicker, common,
     common::{Btn, Size, Variant, description, field_label},
     icons::{self, Icon},
+    plugin_view::Pass,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
 };
 
@@ -77,13 +78,13 @@ fn section_description(id: &str) -> Option<&'static str> {
     }
 }
 
-/// Draw Settings while it is open in the window whose ID salt is
-/// `window`. Once it closes, the keyboard goes back where it was, or to
-/// the rail's Settings button when nothing had it.
+/// Draw Settings while it is open, with plugin pages from `pass`. Once it
+/// closes, the keyboard goes back where it was, or to the rail's Settings
+/// button when nothing had it.
 pub(crate) fn show(
     ui: &mut Ui,
     app: &mut App,
-    window: Id,
+    pass: Pass,
     view: &mut SettingsView,
     picker: &mut dyn FolderPicker,
     spelling: bool,
@@ -183,7 +184,7 @@ pub(crate) fn show(
                             })
                             .show(ui, |ui| {
                                 ui.set_width(width);
-                                content(ui, app, window, &settings, view, picker, spelling);
+                                content(ui, app, pass, &settings, view, picker, spelling);
                             });
                     });
                 // The close button sits over the sheet's top right corner.
@@ -308,7 +309,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
 fn content(
     ui: &mut Ui,
     app: &mut App,
-    window: Id,
+    pass: Pass,
     settings: &Settings,
     view: &mut SettingsView,
     picker: &mut dyn FolderPicker,
@@ -350,7 +351,7 @@ fn content(
         settings_section::WORKSPACE => workspace(ui, app, view),
         settings_section::PLUGINS => {
             let mut pages = crate::plugins::PluginPages {
-                window,
+                pass,
                 ai: &mut view.ai,
                 web: &mut view.web,
                 speech: &mut view.speech,
@@ -365,7 +366,7 @@ fn content(
         settings_section::IGNORED_FILES => ignored_files(ui, app, view),
         settings_section::ABOUT => about(ui, app),
         settings_section::AI_TOOLS => ai_tools(ui, app),
-        id if app.is_plugin_settings(id) => crate::plugin_view::show_settings(ui, app, window, id),
+        id if app.is_plugin_settings(id) => crate::plugin_view::show_settings(ui, app, pass, id),
         // Sections that later areas register draw themselves later.
         _ => {}
     }

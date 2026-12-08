@@ -110,6 +110,9 @@ pub struct NouraUi {
     /// The window's own buttons, for a window the system draws no frame
     /// around, as on Linux. `None` leaves the buttons to the system.
     window_controls: Option<WindowControls>,
+    /// What the running plugins show, taken once per draw pass, so every
+    /// plugin view the pass draws shows the same state.
+    plugin_frame: Arc<app_core::PluginFrame>,
 }
 
 impl NouraUi {
@@ -135,6 +138,7 @@ impl NouraUi {
             started: false,
             window: Id::unique(("noura-window", WINDOWS.fetch_add(1, Ordering::Relaxed))),
             window_controls: None,
+            plugin_frame: Arc::default(),
         }
     }
 
@@ -387,6 +391,8 @@ impl NouraUi {
             );
             common::title_bar_area(ui, row, "window");
         }
+        self.plugin_frame = self.app.plugin_frame();
+        let frame = self.plugin_frame.clone();
         match screen {
             Screen::Loading => common::loading(ui),
             Screen::Chooser { problem } => chooser::show(self, ui, problem.as_deref()),
@@ -397,10 +403,14 @@ impl NouraUi {
             window_controls::resize_from_edges(ui);
         }
         updates::restart_offer(ui, &mut self.app);
+        let pass = plugin_view::Pass {
+            window: self.window,
+            frame: &frame,
+        };
         settings::show(
             ui,
             &mut self.app,
-            self.window,
+            pass,
             &mut self.settings,
             &mut *self.picker,
             self.notes.spell_checker.is_some(),

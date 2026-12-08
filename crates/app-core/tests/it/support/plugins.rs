@@ -141,7 +141,11 @@ pub fn install(app: &mut App, folder: &Path) {
 /// The text of each text node in a plugin page's view, top to bottom, or
 /// the error drawn in its place.
 pub fn texts(app: &App, page: &str) -> Result<Vec<String>, String> {
-    let view = app.plugin_view(page).expect("the page has a view")?;
+    let view = app
+        .plugin_frame()
+        .page(page)
+        .cloned()
+        .expect("the page has a view")?;
     let mut texts = Vec::new();
     collect(view.root(), &mut texts);
     Ok(texts)

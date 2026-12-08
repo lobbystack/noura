@@ -202,7 +202,7 @@ fn seen(app: &mut App) -> Seen {
         search,
         problems: app.problems().to_vec(),
         recent: app
-            .inbox()
+            .inbox(&app.plugin_frame())
             .recent
             .into_iter()
             .map(|note| note.relative_path)

@@ -383,7 +383,8 @@ pub(crate) struct PluginSection {
     /// The plugin's first rail page, whose place the section takes among
     /// the Inbox's sections.
     pub(crate) page_id: Option<String>,
-    pub(crate) content: PluginView,
+    /// The view, shared with the frame it came from.
+    pub(crate) content: Arc<PluginView>,
 }
 
 /// This device's record of an installed plugin.

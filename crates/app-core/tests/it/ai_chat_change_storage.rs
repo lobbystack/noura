@@ -301,7 +301,10 @@ fn renames_and_retention_changes_pass_the_storage_matrix() {
     }
     let mut app = fixture.app_with(system);
     plugins::wait_until(&mut app, "the probe draws", |app| {
-        app.plugin_view("plugin:chatter:events").is_some()
+        app.plugin_frame()
+            .page("plugin:chatter:events")
+            .cloned()
+            .is_some()
     });
     let read = press(&mut app, &format!("ai:read-chat:{chat}"));
     assert!(
@@ -375,7 +378,10 @@ fn renames_and_retention_changes_land_on_the_current_file_past_a_stale_index() {
 
     let mut app = fixture.app_with(system);
     plugins::wait_until(&mut app, "the probe draws", |app| {
-        app.plugin_view("plugin:chatter:events").is_some()
+        app.plugin_frame()
+            .page("plugin:chatter:events")
+            .cloned()
+            .is_some()
     });
     let read = press(&mut app, &format!("ai:read-chat:{chat}"));
     assert!(
@@ -512,7 +518,10 @@ fn renames_and_retention_changes_reach_the_disk_while_the_index_refuses_writes()
     }
     let mut app = fixture.app_with(system);
     plugins::wait_until(&mut app, "the probe draws", |app| {
-        app.plugin_view("plugin:chatter:events").is_some()
+        app.plugin_frame()
+            .page("plugin:chatter:events")
+            .cloned()
+            .is_some()
     });
     let read = press(&mut app, &format!("ai:read-chat:{chat}"));
     assert_eq!(read[0], changed[0]);

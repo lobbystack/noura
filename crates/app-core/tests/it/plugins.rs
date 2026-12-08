@@ -323,7 +323,7 @@ fn turning_a_plugin_off_stops_it_and_removes_its_page_leaving_every_other_file_a
     assert_eq!(manifest_apart_from_enabled(&fixture), manifest);
     assert_eq!(other_noura_files(&fixture), noura);
     assert_eq!(rail_titles(&app), ["Files"]);
-    assert!(app.plugin_view(HELLO_PAGE).is_none());
+    assert!(app.plugin_frame().page(HELLO_PAGE).cloned().is_none());
     assert_eq!(app.tabs().len(), 1, "{:?}", app.tabs());
     assert_eq!(app.tabs()[0].page_id(), Some(app_core::FILES_PAGE));
     let rows = app.plugins();
@@ -382,7 +382,7 @@ fn a_fresh_device_shows_the_plugin_enabled_but_not_installed_and_runs_none_of_it
         }
     );
     assert_eq!(rail_titles(&app), ["Files"]);
-    assert!(app.plugin_view(HELLO_PAGE).is_none());
+    assert!(app.plugin_frame().page(HELLO_PAGE).cloned().is_none());
     assert_eq!(
         plugins::files_under(&fresh.path().join("plugins")),
         Vec::<String>::new()
@@ -900,7 +900,7 @@ fn an_unreadable_approvals_file_runs_no_plugin_and_the_plugin_installs_again() {
     let mut app = fixture.app();
 
     assert_eq!(rail_titles(&app), ["Files"]);
-    assert!(app.plugin_view(HELLO_PAGE).is_none());
+    assert!(app.plugin_frame().page(HELLO_PAGE).cloned().is_none());
     let rows = app.plugins();
     assert!(!row(&rows, "hello").installed && row(&rows, "hello").enabled);
     // The folder it came from installs it again, in place of the copy

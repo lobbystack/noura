@@ -35,9 +35,9 @@ pub fn with_tasks(app: &mut App) -> Option<PluginFolder> {
     let folder = folder()?;
     plugins::install_and_enable(app, folder.path(), "tasks");
     plugins::wait_until(app, "the Tasks page shows", |app| {
-        app.plugin_view(PAGE).is_some()
+        app.plugin_frame().page(PAGE).cloned().is_some()
     });
-    if let Some(Err(problem)) = app.plugin_view(PAGE) {
+    if let Some(Err(problem)) = app.plugin_frame().page(PAGE).cloned() {
         panic!("the Tasks page doesn't draw: {problem}");
     }
     Some(folder)
@@ -82,7 +82,9 @@ pub fn find<'a>(node: &'a ViewNode, id: &str) -> Option<&'a ViewNode> {
 
 /// The page's view, which must draw.
 pub fn page(app: &App) -> app_core::View {
-    app.plugin_view(PAGE)
+    app.plugin_frame()
+        .page(PAGE)
+        .cloned()
         .expect("the Tasks page shows")
         .expect("the Tasks page draws")
 }
@@ -205,7 +207,9 @@ pub struct SidebarList {
 
 pub fn sidebar(app: &App) -> Vec<SidebarList> {
     let view = app
-        .plugin_sidebar(PAGE)
+        .plugin_frame()
+        .sidebar(PAGE)
+        .cloned()
         .expect("the Tasks page has a sidebar section")
         .expect("the sidebar section draws");
     let mut lists = Vec::new();
@@ -275,7 +279,7 @@ pub const SECTION: &str = "due-today";
 
 /// The Tasks plugin's Inbox section, while the plugin runs.
 pub fn inbox_section(app: &App) -> Option<app_core::InboxSection> {
-    app.inbox()
+    app.inbox(&app.plugin_frame())
         .sections
         .into_iter()
         .find(|section| section.plugin_id == "tasks" && section.section_id == SECTION)
@@ -283,10 +287,8 @@ pub fn inbox_section(app: &App) -> Option<app_core::InboxSection> {
 
 /// The Due today section's view, which must draw.
 pub fn due_view(app: &App) -> app_core::View {
-    inbox_section(app)
-        .expect("the Inbox shows Due today")
-        .content
-        .expect("Due today draws")
+    let section = inbox_section(app).expect("the Inbox shows Due today");
+    std::sync::Arc::unwrap_or_clone(section.content).expect("Due today draws")
 }
 
 /// The tasks Due today shows, top to bottom.
@@ -377,7 +379,7 @@ pub fn select_in_pane(app: &mut App, id: &str) {
 /// The right pane's picker or date picker `field`: what it holds, and a
 /// picker's options, once the pane shows it.
 pub fn pane_input(app: &App, field: &str) -> Option<(app_core::InputValue, Vec<app_core::Choice>)> {
-    let view = app.plugin_view(PAGE)?.ok()?;
+    let view = app.plugin_frame().page(PAGE).cloned()?.ok()?;
     match &find(view.root(), &format!("{PANE}{field}"))?.kind {
         ViewKind::Picker {
             options, chosen, ..
@@ -403,7 +405,7 @@ pub fn pane_input(app: &App, field: &str) -> Option<(app_core::InputValue, Vec<a
 
 /// The right pane's text `node`, such as its notice.
 pub fn pane_text(app: &App, node: &str) -> Option<String> {
-    let view = app.plugin_view(PAGE)?.ok()?;
+    let view = app.plugin_frame().page(PAGE).cloned()?.ok()?;
     match &find(view.root(), &format!("{PANE}{node}"))?.kind {
         ViewKind::Text(text) => Some(text.clone()),
         _ => None,

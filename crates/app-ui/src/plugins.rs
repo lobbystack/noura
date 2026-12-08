@@ -72,10 +72,10 @@ fn plugin_icon(row: &PluginRow) -> icons::Icon {
     }
 }
 
-/// What plugin details pages keep between frames: the window salt for
-/// plugin settings views, AI providers, Brave Search, and Speech models.
+/// What plugin details pages keep between frames: what plugin settings
+/// views draw with, AI providers, Brave Search, and Speech models.
 pub(crate) struct PluginPages<'a> {
-    pub(crate) window: Id,
+    pub(crate) pass: crate::plugin_view::Pass<'a>,
     pub(crate) ai: &'a mut crate::ai::AiSettingsView,
     pub(crate) web: &'a mut crate::web_search::WebSettingsView,
     pub(crate) speech: &'a mut crate::speech::SpeechSettingsView,
@@ -266,9 +266,9 @@ fn details_page(
 
     // The plugin's own Settings page, when enabled and declared.
     let plugin_section = format!("plugin-settings:{}", row.id);
-    if row.enabled && app.plugin_settings_view(&plugin_section).is_some() {
+    if row.enabled && pages.pass.frame.settings(&plugin_section).is_some() {
         settings_card(ui, |ui| {
-            crate::plugin_view::show_settings(ui, app, pages.window, &plugin_section);
+            crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
         });
         ui.add_space(24.0);
     }

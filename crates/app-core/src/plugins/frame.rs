@@ -110,12 +110,14 @@ impl PluginFrame {
         self.views.get(plugin)?.get(surface).map(Arc::as_ref)
     }
 
-    /// The running plugins' Inbox sections, by plugin.
+    /// The running plugins' Inbox sections, by plugin. Their views are
+    /// shared with this frame.
     pub(crate) fn inbox_sections(&self) -> Vec<PluginSection> {
         self.sections
             .iter()
             .filter_map(|section| {
-                let content = self.inbox_section(&section.plugin_id, &section.section_id)?;
+                let surface = Surface::InboxSection(section.section_id.clone());
+                let content = self.views.get(&section.plugin_id)?.get(&surface)?;
                 Some(PluginSection {
                     plugin_id: section.plugin_id.clone(),
                     section_id: section.section_id.clone(),

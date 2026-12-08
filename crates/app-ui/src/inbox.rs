@@ -11,7 +11,8 @@ use egui::{
 };
 
 use crate::{
-    icons, plugin_view,
+    icons,
+    plugin_view::{self, Pass},
     theme::{
         BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, Weight, radius, text as themed_text,
     },
@@ -30,9 +31,10 @@ enum Follow {
     Note(String, OpenAs),
 }
 
-/// The Inbox in the window whose ID salt is `window`.
-pub(crate) fn show(ui: &mut Ui, app: &mut App, window: Id) {
-    let inbox = app.inbox();
+/// The Inbox, with the plugins' sections as `pass` shows them.
+pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
+    let window = pass.window;
+    let inbox = app.inbox(pass.frame);
     // The greeting changes with the hour.
     ui.ctx().request_repaint_after(Duration::from_secs(60));
     let available = ui.available_rect_before_wrap();
@@ -162,7 +164,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
 fn plugin_section(ui: &mut Ui, app: &mut App, window: Id, section: &InboxSection) {
     // A section that draws its own heading, with its icon and buttons,
     // gets no other.
-    let own_heading = section.content.as_ref().is_ok_and(|view| {
+    let own_heading = section.content.as_ref().as_ref().is_ok_and(|view| {
         view.root()
             .children
             .iter()
@@ -174,6 +176,7 @@ fn plugin_section(ui: &mut Ui, app: &mut App, window: Id, section: &InboxSection
     }
     let empty = section
         .content
+        .as_ref()
         .as_ref()
         .is_ok_and(|view| view.root().children.is_empty());
     if empty {

@@ -1,6 +1,7 @@
-//! A window reads what the running plugins show from one frame. A frame
-//! stays as it is while the plugins draw again on their threads, and the
-//! next frame shows what they drew. Asking a plugin for a change goes
+//! A window reads what the running plugins show from one frame, the
+//! Inbox's plugin sections included. A frame stays as it is while the
+//! plugins draw again on their threads, and the next frame shows what they
+//! drew. Asking a plugin for a change goes
 //! through one entry point, and a change that fails says why in one
 //! notice.
 
@@ -30,9 +31,36 @@ fn a_window_reads_a_plugin_s_rail_page_view_and_sidebar_from_one_frame() {
     );
     assert!(matches!(frame.page(PAGE), Some(Ok(_))));
     assert!(matches!(frame.sidebar(PAGE), Some(Ok(_))));
-    // The window's own readers draw from the same frame.
-    assert_eq!(app.plugin_view(PAGE).as_ref(), frame.page(PAGE));
-    assert_eq!(app.plugin_sidebar(PAGE).as_ref(), frame.sidebar(PAGE));
+}
+
+#[test]
+fn the_inbox_shares_its_plugin_sections_with_the_frame_a_window_draws_with() {
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    let Some(_folder) = with_tasks(&mut app) else {
+        return;
+    };
+    support::plugins::wait_until(&mut app, "the Inbox shows a Tasks section", |app| {
+        let frame = app.plugin_frame();
+        app.inbox(&frame)
+            .sections
+            .iter()
+            .any(|section| section.plugin_id == "tasks")
+    });
+
+    let frame = app.plugin_frame();
+    let inbox = app.inbox(&frame);
+    for section in inbox
+        .sections
+        .iter()
+        .filter(|section| section.plugin_id == "tasks")
+    {
+        let drawn = frame
+            .inbox_section("tasks", &section.section_id)
+            .expect("the frame holds the section");
+        // The Inbox holds the frame's view, not a copy of it.
+        assert!(std::ptr::eq(section.content.as_ref(), drawn));
+    }
 }
 
 #[test]

@@ -301,9 +301,9 @@ pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFold
     app.set_ai_client(provider.clone());
     plugins::install_and_enable(app, folder.path(), "ai");
     plugins::wait_until(app, "the AI page shows", |app| {
-        app.plugin_view(PAGE).is_some()
+        app.plugin_frame().page(PAGE).cloned().is_some()
     });
-    if let Some(Err(problem)) = app.plugin_view(PAGE) {
+    if let Some(Err(problem)) = app.plugin_frame().page(PAGE).cloned() {
         panic!("the AI page doesn't draw: {problem}");
     }
     open_panel(app);
@@ -314,7 +314,9 @@ pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFold
 /// chats, when it isn't open.
 pub fn open_panel(app: &mut App) {
     let open = app
-        .plugin_view(PAGE)
+        .plugin_frame()
+        .page(PAGE)
+        .cloned()
         .and_then(Result::ok)
         .is_some_and(|view| find(view.root(), "orb-panel").is_some());
     if !open {
@@ -324,7 +326,7 @@ pub fn open_panel(app: &mut App) {
 
 /// The open Orb's side panel, which must show.
 fn side_panel(app: &App) -> Option<ViewNode> {
-    let view = app.plugin_view(PAGE)?.ok()?;
+    let view = app.plugin_frame().page(PAGE).cloned()?.ok()?;
     find(view.root(), "orb-panel").cloned()
 }
 
@@ -338,7 +340,9 @@ pub fn find<'a>(node: &'a ViewNode, id: &str) -> Option<&'a ViewNode> {
 
 /// The page's view, which must draw.
 pub fn page(app: &App) -> app_core::View {
-    app.plugin_view(PAGE)
+    app.plugin_frame()
+        .page(PAGE)
+        .cloned()
         .expect("the AI page shows")
         .expect("the AI page draws")
 }
@@ -606,7 +610,9 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
     loop {
         super::settle(app);
         let closed = app
-            .plugin_view(PAGE)
+            .plugin_frame()
+            .page(PAGE)
+            .cloned()
             .and_then(Result::ok)
             .is_some_and(|view| {
                 find(view.root(), "orb-pill").is_some() && find(view.root(), "orb-panel").is_none()
@@ -619,7 +625,9 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
         }
         if std::time::Instant::now() >= deadline {
             let shown = app
-                .plugin_view(PAGE)
+                .plugin_frame()
+                .page(PAGE)
+                .cloned()
                 .and_then(Result::ok)
                 .map(|_| (lines(app), buttons(app)));
             panic!("timed out waiting until {what}; the page shows {shown:?}");

@@ -40,11 +40,11 @@ type Line = (String, Option<String>);
 /// What Calendar's section shows, under its title, once it has drawn.
 fn section(app: &App) -> Option<(String, Vec<Line>)> {
     let section = app
-        .inbox()
+        .inbox(&app.plugin_frame())
         .sections
         .into_iter()
         .find(|section| section.plugin_id == "calendar")?;
-    let view = section.content.ok()?;
+    let view = std::sync::Arc::unwrap_or_clone(section.content).ok()?;
     let mut lines = Vec::new();
     collect(view.root(), &mut lines);
     Some((section.title, lines))
@@ -234,8 +234,10 @@ fn a_task_due_today_shows_on_the_calendar_and_in_the_inbox_and_opens() {
 
     app.open_page(calendar::PAGE, OpenAs::Preview);
     wait_until(&mut app, "the calendar shows the task", |app| {
-        matches!(app.plugin_view(calendar::PAGE), Some(Ok(_)))
-            && calendar::titles(app).iter().any(|title| title == "Dentist")
+        matches!(
+            app.plugin_frame().page(calendar::PAGE).cloned(),
+            Some(Ok(_))
+        ) && calendar::titles(app).iter().any(|title| title == "Dentist")
     });
 
     app.open_page(INBOX_PAGE, OpenAs::Preview);

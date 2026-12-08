@@ -504,7 +504,9 @@ fn with_tasks_off_a_project_opens_with_its_status_and_overview_and_says_tasks_is
         "Tasks turns on"
     );
     support::plugins::wait_until(&mut app, "the board and the counts come back", |app| {
-        app.plugin_view(projects::PAGE)
+        app.plugin_frame()
+            .page(projects::PAGE)
+            .cloned()
             .and_then(Result::ok)
             .is_some_and(|view| find(view.root(), "board").is_some())
             && listed(app)[0].1.as_deref() == Some("3")

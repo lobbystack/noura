@@ -14,7 +14,7 @@ use support::{
 
 /// Needs attention as (message, the paths its links open).
 fn attention(app: &App) -> Vec<(String, Vec<String>)> {
-    app.inbox()
+    app.inbox(&app.plugin_frame())
         .needs_attention
         .into_iter()
         .map(|item| {

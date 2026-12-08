@@ -321,7 +321,7 @@ fn closing_every_tab_falls_back_to_files() {
     assert_eq!(active(&app).as_deref(), Some("Files"));
     assert_eq!(titles(&app), ["Files"]);
     assert_eq!(app.current_page(), app_core::FILES_PAGE);
-    assert!(app.sidebar_shows_files());
+    assert!(app.sidebar_shows_files(&app.plugin_frame()));
 
     // Closing the lone Files tab leaves it open.
     app.close_tab(tab_id(&app, "Files"));

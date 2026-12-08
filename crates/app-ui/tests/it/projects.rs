@@ -115,11 +115,15 @@ fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
             harness
                 .state()
                 .app()
-                .plugin_view("plugin:projects:projects"),
+                .plugin_frame()
+                .page("plugin:projects:projects")
+                .cloned(),
             harness
                 .state()
                 .app()
-                .plugin_sidebar("plugin:projects:projects"),
+                .plugin_frame()
+                .sidebar("plugin:projects:projects")
+                .cloned(),
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
         harness.step();

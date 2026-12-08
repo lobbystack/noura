@@ -185,13 +185,6 @@ impl App {
         self.plugin_download.is_some() || frame.is_working() || frame.is_checking()
     }
 
-    /// What the plugin page `page_id` shows: the view its plugin drew, or
-    /// why it couldn't be drawn. `None` when no running plugin adds the
-    /// page.
-    pub fn plugin_view(&self, page_id: &str) -> Option<PluginView> {
-        self.plugin_frame().page(page_id).cloned()
-    }
-
     /// What the running plugins show, as of their last change: one frame
     /// that stays as it is while the plugins draw again, so a window can
     /// draw a whole pass from it. The next frame shows what they drew.
@@ -220,13 +213,6 @@ impl App {
     /// computer says.
     pub fn locale(&self) -> Option<String> {
         self.system.locale()
-    }
-
-    /// What the section the plugin page `page_id` adds to the sidebar
-    /// shows, while its plugin runs: the view the plugin drew, or why it
-    /// couldn't be drawn. `None` when the page adds no section.
-    pub fn plugin_sidebar(&self, page_id: &str) -> Option<PluginView> {
-        self.plugin_frame().sidebar(page_id).cloned()
     }
 
     /// Tell the plugin that draws the view at `place` about `event` there,
@@ -340,6 +326,7 @@ impl App {
         if !self.name_drafts.iter().any(|draft| draft.sent) {
             return;
         }
+        let frame = self.plugin_frame();
         let drafts = std::mem::take(&mut self.name_drafts);
         self.name_drafts = drafts
             .into_iter()
@@ -347,26 +334,26 @@ impl App {
                 if !draft.sent {
                     return Some(draft);
                 }
-                let shows = self
-                    .plugin_view_at(&draft.place)
-                    .and_then(Result::ok)
-                    .is_some_and(|view| shows_name_field(view.root(), &draft.node, &draft.started));
+                let shows = self.shows_name_field(&frame, &draft);
                 draft.sent = false;
                 shows.then_some(draft)
             })
             .collect();
     }
 
-    /// The view at `place`, while its plugin draws one there.
-    fn plugin_view_at(&self, place: &PluginPlace) -> Option<PluginView> {
-        match place {
-            PluginPlace::Page(page_id) => self.plugin_view(page_id),
-            PluginPlace::Sidebar(page_id) => self.plugin_sidebar(page_id),
-            PluginPlace::Panel(tab) => self.plugin_panel(*tab),
-            PluginPlace::Inbox { plugin, section } => {
-                self.plugin_frame().inbox_section(plugin, section).cloned()
-            }
-            PluginPlace::Settings(section_id) => self.plugin_settings_view(section_id),
+    /// Whether the view at the draft's place, as `frame` shows it or as
+    /// its plugin drew the panel, still shows its name field as it started.
+    fn shows_name_field(&self, frame: &PluginFrame, draft: &NameDraft) -> bool {
+        let shows = |view: Option<&PluginView>| {
+            view.and_then(|view| view.as_ref().ok())
+                .is_some_and(|view| shows_name_field(view.root(), &draft.node, &draft.started))
+        };
+        match &draft.place {
+            PluginPlace::Page(page_id) => shows(frame.page(page_id)),
+            PluginPlace::Sidebar(page_id) => shows(frame.sidebar(page_id)),
+            PluginPlace::Panel(tab) => shows(self.plugin_panel(*tab).as_ref()),
+            PluginPlace::Inbox { plugin, section } => shows(frame.inbox_section(plugin, section)),
+            PluginPlace::Settings(section_id) => shows(frame.settings(section_id)),
         }
     }
 
@@ -411,12 +398,6 @@ impl App {
     /// Whether the Settings section `section_id` is a plugin's page.
     pub fn is_plugin_settings(&self, section_id: &str) -> bool {
         section_id.starts_with(SETTINGS_PREFIX)
-    }
-
-    /// What a plugin's page in Settings shows. Noura keeps no setting
-    /// values for the plugin; the plugin keeps them in workspace files.
-    pub fn plugin_settings_view(&self, section_id: &str) -> Option<PluginView> {
-        self.plugin_frame().settings(section_id).cloned()
     }
 
     /// The tools running plugins offer to AI assistants, while each plugin

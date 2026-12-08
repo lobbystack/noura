@@ -109,7 +109,9 @@ fn wait_for_board(app: &mut App, expected: &[&str]) {
     loop {
         app.poll();
         let drawn = app
-            .plugin_view(projects::PAGE)
+            .plugin_frame()
+            .page(projects::PAGE)
+            .cloned()
             .and_then(Result::ok)
             .is_some();
         if drawn && to_do(app) == expected {

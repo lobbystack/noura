@@ -65,7 +65,12 @@ impl Session {
                     .collect();
                 Value::Array(pages)
             }
-            "view" => match self.app.plugin_view(text(request, "page")?) {
+            "view" => match self
+                .app
+                .plugin_frame()
+                .page(text(request, "page")?)
+                .cloned()
+            {
                 None => Value::Null,
                 Some(Ok(view)) => json!({ "view": convert::view_node(view.root()) }),
                 Some(Err(problem)) => json!({ "problem": problem }),

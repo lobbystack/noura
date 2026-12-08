@@ -83,7 +83,7 @@ fn mod_k_opens_search_with_recent_notes_and_commands_with_their_shortcuts() {
         assert!(palette_open(&harness), "{platform:?}");
         let app = harness.state().app();
         let first: Vec<String> = app
-            .inbox()
+            .inbox(&app.plugin_frame())
             .recent
             .into_iter()
             .map(|note| note.title)

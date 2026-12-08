@@ -243,7 +243,7 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
             sidebar_toggle_button(&mut toggle_ui, &mut state.app);
             ui.add_space(common::TITLE_BAR_HEIGHT);
             Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
-                let files = state.app.sidebar_shows_files();
+                let files = state.app.sidebar_shows_files(&state.plugin_frame);
                 plugin_section(state, ui, files);
                 if files {
                     tree::show(ui, &mut state.app, &mut state.tree);
@@ -333,13 +333,18 @@ fn plugin_section(state: &mut NouraUi, ui: &mut Ui, files: bool) {
     };
     // A page without a section of its own leaves the file tree where it
     // is on every other page.
-    let empty = state
-        .app
-        .plugin_sidebar(&page_id)
-        .is_none_or(|view| view.is_ok_and(|view| view.root().children.is_empty()));
+    let frame = state.plugin_frame.clone();
+    let empty = frame.sidebar(&page_id).is_none_or(|view| {
+        view.as_ref()
+            .is_ok_and(|view| view.root().children.is_empty())
+    });
     if empty {
         return;
     }
+    let pass = crate::plugin_view::Pass {
+        window: state.window,
+        frame: &frame,
+    };
     let height = if files {
         ui.available_height() / 2.0
     } else {
@@ -350,7 +355,7 @@ fn plugin_section(state: &mut NouraUi, ui: &mut Ui, files: bool) {
         .max_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            crate::plugin_view::show_sidebar(ui, &mut state.app, state.window, &page_id)
+            crate::plugin_view::show_sidebar(ui, &mut state.app, pass, &page_id)
         })
         .inner;
     if drawn && files {
@@ -488,6 +493,11 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui) {
 /// What a tab shows that no viewer draws: a file's name and path, the
 /// Inbox, or a page's title and its plugin's view.
 fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox: bool) {
+    let frame = state.plugin_frame.clone();
+    let pass = crate::plugin_view::Pass {
+        window: state.window,
+        frame: &frame,
+    };
     match content {
         TabContent::File { file, .. } => {
             ui.label(RichText::new(&file.name).font(crate::theme::font(
@@ -497,11 +507,11 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
             )));
             muted(ui, &file.relative_path);
         }
-        TabContent::Page { .. } if is_inbox => inbox::show(ui, &mut state.app, state.window),
+        TabContent::Page { .. } if is_inbox => inbox::show(ui, &mut state.app, pass),
         TabContent::Page { title, page_id } => {
             // A plugin page that draws its own heading gets no other.
             let plugin = state.app.is_plugin_page(page_id);
-            if !(plugin && crate::plugin_view::has_page_heading(&state.app, page_id)) {
+            if !(plugin && crate::plugin_view::has_page_heading(&frame, page_id)) {
                 ui.label(RichText::new(title).font(crate::theme::font(
                     ui.ctx(),
                     TITLE_SIZE,
@@ -510,7 +520,7 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
                 ui.add_space(8.0);
             }
             if plugin {
-                crate::plugin_view::show(ui, &mut state.app, state.window, page_id);
+                crate::plugin_view::show(ui, &mut state.app, pass, page_id);
             }
         }
     }
@@ -533,13 +543,18 @@ fn content(state: &mut NouraUi, ui: &mut Ui) {
         let Some((id, content, place)) = active else {
             // With every tab closed, Files' empty state shows the Inbox.
             state.shown_tab = None;
+            let frame = state.plugin_frame.clone();
+            let pass = crate::plugin_view::Pass {
+                window: state.window,
+                frame: &frame,
+            };
             ScrollArea::vertical()
                 .id_salt("empty-inbox")
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     Frame::new()
                         .inner_margin(Margin::same(24))
-                        .show(ui, |ui| inbox::show(ui, &mut state.app, state.window));
+                        .show(ui, |ui| inbox::show(ui, &mut state.app, pass));
                 });
             return;
         };
@@ -595,7 +610,7 @@ pub(crate) fn render_tab_content(
     let margin = match content {
         TabContent::Page { page_id, .. }
             if state.app.is_plugin_page(page_id)
-                && crate::plugin_view::has_page_heading(&state.app, page_id) =>
+                && crate::plugin_view::has_page_heading(&state.plugin_frame, page_id) =>
         {
             Margin {
                 left: 24,

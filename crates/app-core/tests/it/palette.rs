@@ -56,7 +56,7 @@ fn with_nothing_typed_search_lists_the_recent_notes_and_a_few_commands() {
     let app = opened(&fixture);
 
     let recent: Vec<String> = app
-        .inbox()
+        .inbox(&app.plugin_frame())
         .recent
         .into_iter()
         .map(|note| note.relative_path)

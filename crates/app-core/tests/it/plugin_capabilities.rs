@@ -50,11 +50,12 @@ fn texts_of(node: &ViewNode) -> Vec<String> {
 /// The Inbox's plugin sections as (title, their text lines or why they
 /// couldn't draw).
 fn sections(app: &App) -> Vec<(String, Result<Vec<String>, String>)> {
-    app.inbox()
+    app.inbox(&app.plugin_frame())
         .sections
         .into_iter()
         .map(|section| {
-            let content = section.content.map(|view| texts_of(view.root()));
+            let content =
+                std::sync::Arc::unwrap_or_clone(section.content).map(|view| texts_of(view.root()));
             (section.title, content)
         })
         .collect()
@@ -166,7 +167,7 @@ fn a_plugin_section_draws_in_the_inbox_while_the_plugin_is_on_and_hears_presses(
             Ok(vec!["Section probe is running.".to_owned()])
         )]
     );
-    let section = &app.inbox().sections[0];
+    let section = &app.inbox(&app.plugin_frame()).sections[0];
     assert_eq!(
         (section.plugin_id.as_str(), section.section_id.as_str()),
         ("probe", "probe")
@@ -183,7 +184,7 @@ fn a_plugin_section_draws_in_the_inbox_while_the_plugin_is_on_and_hears_presses(
 
     assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     assert!(sections(&app).is_empty());
-    assert_eq!(app.inbox().recent.len(), 1);
+    assert_eq!(app.inbox(&app.plugin_frame()).recent.len(), 1);
 }
 
 #[test]
@@ -220,7 +221,7 @@ fn a_section_that_fails_or_runs_past_its_deadline_shows_an_error_in_its_own_plac
         "Probe section".to_owned(),
         Ok(vec!["Section probe is running.".to_owned()])
     )));
-    assert_eq!(app.inbox().recent.len(), 1);
+    assert_eq!(app.inbox(&app.plugin_frame()).recent.len(), 1);
 }
 
 #[test]
@@ -270,7 +271,16 @@ fn a_plugin_page_in_settings_draws_from_nodes_hears_presses_and_noura_stores_no_
         searched.contains(&(section.to_owned(), "Probe settings".to_owned())),
         "{searched:?}"
     );
-    let texts = |app: &App| texts_of(app.plugin_settings_view(section).unwrap().unwrap().root());
+    let texts = |app: &App| {
+        texts_of(
+            app.plugin_frame()
+                .settings(section)
+                .cloned()
+                .unwrap()
+                .unwrap()
+                .root(),
+        )
+    };
     assert_eq!(texts(&app), ["Pressed 0 times"]);
 
     app.send_plugin_event(
@@ -482,7 +492,12 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
     ));
     settle(&mut app);
     assert_eq!(rail_titles(&app), ["Files"]);
-    assert!(app.plugin_view("plugin:probe:workspace").is_none());
+    assert!(
+        app.plugin_frame()
+            .page("plugin:probe:workspace")
+            .cloned()
+            .is_none()
+    );
 
     // The revocations stay on this device, and you can allow one again.
     drop(app);

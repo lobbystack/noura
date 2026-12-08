@@ -237,7 +237,9 @@ fn an_empty_thread_shows_one_line_and_the_message_box_with_no_icon_or_provider()
     let view = harness
         .state()
         .app()
-        .plugin_view("plugin:ai:ai")
+        .plugin_frame()
+        .page("plugin:ai:ai")
+        .cloned()
         .expect("the page shows")
         .expect("the page draws");
     let empty = find_kind(view.root(), &|kind| matches!(kind, ViewKind::Empty { .. }))

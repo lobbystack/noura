@@ -32,12 +32,12 @@ pub fn with_projects(app: &mut App) -> Option<PluginFolder> {
     let folder = folder()?;
     plugins::install_and_enable(app, folder.path(), "projects");
     plugins::wait_until(app, "the Projects page shows", |app| {
-        app.plugin_view(PAGE).is_some()
+        app.plugin_frame().page(PAGE).cloned().is_some()
     });
-    if let Some(Err(problem)) = app.plugin_view(PAGE) {
+    if let Some(Err(problem)) = app.plugin_frame().page(PAGE).cloned() {
         panic!("the Projects page doesn't draw: {problem}");
     }
-    if let Some(Err(problem)) = app.plugin_sidebar(PAGE) {
+    if let Some(Err(problem)) = app.plugin_frame().sidebar(PAGE).cloned() {
         panic!("the Projects sidebar doesn't draw: {problem}");
     }
     Some(folder)
@@ -54,7 +54,9 @@ pub fn project_file(suffix: &str, properties: &str, body: &str) -> Vec<u8> {
 
 /// The page's view, which must draw.
 pub fn page(app: &App) -> app_core::View {
-    app.plugin_view(PAGE)
+    app.plugin_frame()
+        .page(PAGE)
+        .cloned()
         .expect("the Projects page shows")
         .expect("the Projects page draws")
 }
@@ -62,7 +64,9 @@ pub fn page(app: &App) -> app_core::View {
 /// The Projects page once it shows `node`.
 pub fn page_with(app: &mut App, node: &str) -> app_core::View {
     plugins::wait_until(app, &format!("the Projects page shows {node}"), |app| {
-        app.plugin_view(PAGE)
+        app.plugin_frame()
+            .page(PAGE)
+            .cloned()
             .and_then(Result::ok)
             .is_some_and(|view| find(view.root(), node).is_some())
     });
@@ -71,7 +75,9 @@ pub fn page_with(app: &mut App, node: &str) -> app_core::View {
 
 /// The Projects sidebar view, which must draw.
 pub fn sidebar(app: &App) -> app_core::View {
-    app.plugin_sidebar(PAGE)
+    app.plugin_frame()
+        .sidebar(PAGE)
+        .cloned()
         .expect("the Projects sidebar shows")
         .expect("the Projects sidebar draws")
 }
@@ -95,7 +101,12 @@ pub fn items(root: &ViewNode, list: &str) -> Vec<(String, String, Option<String>
 
 /// The projects the sidebar lists, as (label, detail).
 pub fn listed(app: &App) -> Vec<(String, Option<String>)> {
-    let Some(view) = app.plugin_sidebar(PAGE).and_then(Result::ok) else {
+    let Some(view) = app
+        .plugin_frame()
+        .sidebar(PAGE)
+        .cloned()
+        .and_then(Result::ok)
+    else {
         return Vec::new();
     };
     items(view.root(), "sidebar-projects")
@@ -150,7 +161,7 @@ pub fn switch_tab(app: &mut App, tab: &str) {
 /// Uses the sidebar button when projects already exist, or the page header
 /// button on the empty Projects page.
 pub fn name_new_project(app: &mut App, name: &str) {
-    if app.plugin_sidebar(PAGE).is_some() {
+    if app.plugin_frame().sidebar(PAGE).cloned().is_some() {
         send_sidebar(app, PluginEvent::Pressed("sidebar-new-project".to_owned()));
         send_sidebar(
             app,

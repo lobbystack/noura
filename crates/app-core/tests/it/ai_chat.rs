@@ -287,7 +287,7 @@ fn chats_come_back_after_a_relaunch_and_continue_with_another_provider() {
     let provider = FakeProvider::new();
     app.set_ai_client(provider.clone());
     ai::wait_until(&mut app, "the AI page shows", |app| {
-        app.plugin_view(ai::PAGE).is_some()
+        app.plugin_frame().page(ai::PAGE).cloned().is_some()
     });
     ai::wait_until(&mut app, "the chat is listed", |app| {
         ai::chat_titles(app) == ["First question"]

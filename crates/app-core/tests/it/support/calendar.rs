@@ -28,9 +28,9 @@ pub fn with_calendar(app: &mut App) -> Option<PluginFolder> {
     let folder = folder()?;
     plugins::install_and_enable(app, folder.path(), "calendar");
     plugins::wait_until(app, "the Calendar page shows", |app| {
-        app.plugin_view(PAGE).is_some()
+        app.plugin_frame().page(PAGE).cloned().is_some()
     });
-    if let Some(Err(problem)) = app.plugin_view(PAGE) {
+    if let Some(Err(problem)) = app.plugin_frame().page(PAGE).cloned() {
         panic!("the Calendar page doesn't draw: {problem}");
     }
     Some(folder)
@@ -46,7 +46,9 @@ pub fn find<'a>(node: &'a ViewNode, id: &str) -> Option<&'a ViewNode> {
 
 /// The page's view, which must draw.
 pub fn page(app: &App) -> app_core::View {
-    app.plugin_view(PAGE)
+    app.plugin_frame()
+        .page(PAGE)
+        .cloned()
         .expect("the Calendar page shows")
         .expect("the Calendar page draws")
 }
@@ -187,7 +189,9 @@ fn collect_texts(node: &ViewNode, texts: &mut Vec<String>) {
 
 /// The page's sidebar section, which must draw.
 pub fn sidebar(app: &App) -> app_core::View {
-    app.plugin_sidebar(PAGE)
+    app.plugin_frame()
+        .sidebar(PAGE)
+        .cloned()
         .expect("the Calendar page has a sidebar section")
         .expect("the sidebar section draws")
 }

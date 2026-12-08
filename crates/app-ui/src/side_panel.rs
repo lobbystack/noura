@@ -573,20 +573,25 @@ fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
         .accessibility_label("Side panel menu");
+    let frame = state.plugin_frame.clone();
+    let pass = crate::plugin_view::Pass {
+        window: state.window,
+        frame: &frame,
+    };
     ui.scope_builder(builder, |ui| {
         if let Some(TabContent::Page { page_id, .. }) = active
             && state.app.is_plugin_page(page_id)
-            && state
-                .app
-                .plugin_sidebar(page_id)
-                .is_some_and(|view| view.is_ok_and(|view| !view.root().children.is_empty()))
+            && frame.sidebar(page_id).is_some_and(|view| {
+                view.as_ref()
+                    .is_ok_and(|view| !view.root().children.is_empty())
+            })
         {
             ScrollArea::vertical()
                 .id_salt(("side-panel-plugin-menu", page_id))
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
-                        crate::plugin_view::show_sidebar(ui, &mut state.app, state.window, page_id);
+                        crate::plugin_view::show_sidebar(ui, &mut state.app, pass, page_id);
                     });
                 });
             return;
