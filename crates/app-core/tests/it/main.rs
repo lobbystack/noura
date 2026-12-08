@@ -52,6 +52,7 @@ mod layout;
 mod link_report;
 mod link_suggestions;
 mod links_by_title;
+mod links_page;
 mod mcp_settings;
 mod members_screens;
 mod menus;
