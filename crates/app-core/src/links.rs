@@ -569,6 +569,21 @@ pub(crate) fn link_path(target: &str) -> String {
     percent_decode(raw).unwrap_or_else(|| raw.to_owned())
 }
 
+/// The heading or block that `target` names after its path, without a
+/// `|label`: `Beds` in `Garden#Beds`, `Spring#Tasks` in
+/// `Garden#Spring#Tasks`, and `^tip` in `Garden#^tip` and `Garden^tip`.
+/// `None` when it names neither.
+pub(crate) fn link_fragment(target: &str) -> Option<&str> {
+    let target = target.split('|').next().unwrap_or_default();
+    let at = target.find(['#', '^'])?;
+    let fragment = match target.as_bytes()[at] {
+        b'#' => &target[at + 1..],
+        _ => &target[at..],
+    }
+    .trim();
+    (!fragment.is_empty()).then_some(fragment)
+}
+
 fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
@@ -698,7 +713,24 @@ pub(crate) fn resolve_link_path(source: &str, target: &str, files: &LinkIndex) -
 
 #[cfg(test)]
 mod tests {
-    use super::{is_external_link, is_remote_image, link_path};
+    use super::{is_external_link, is_remote_image, link_fragment, link_path};
+
+    #[test]
+    fn a_fragment_is_the_heading_or_block_after_the_path() {
+        for (target, fragment) in [
+            ("Garden#Beds", Some("Beds")),
+            ("Garden#Spring#Tasks", Some("Spring#Tasks")),
+            ("Garden#^tip", Some("^tip")),
+            ("Garden^tip", Some("^tip")),
+            ("#Beds", Some("Beds")),
+            ("Garden # Beds |the beds", Some("Beds")),
+            ("Garden|a #label", None),
+            ("Garden#", None),
+            ("Garden", None),
+        ] {
+            assert_eq!(link_fragment(target), fragment, "{target:?}");
+        }
+    }
 
     #[test]
     fn web_addresses_and_other_schemes_lead_out_of_the_workspace() {

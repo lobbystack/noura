@@ -1,5 +1,6 @@
 //! Links in the open note, through the window: a click on a drawn link
-//! opens its target under the preview-tab rules, a click on visible link
+//! opens its target under the preview-tab rules, at the heading it names,
+//! a click on visible link
 //! source places the caret, Cmd-click, Ctrl-click and a middle-click open
 //! a new tab, Alt-Enter follows the link at the caret, typing `[[` lists
 //! the workspace's files, and a link that leads nowhere offers Create.
@@ -144,22 +145,30 @@ fn listed(harness: &Ui) -> Vec<(String, bool)> {
 /// The caret's offset in the note's characters, as the editor reports it
 /// to assistive technology.
 fn caret(harness: &Ui) -> usize {
+    selection(harness).1
+}
+
+/// The note's selection in its characters, where it starts and where the
+/// caret is, as the editor reports it to assistive technology.
+fn selection(harness: &Ui) -> (usize, usize) {
     let note = harness.get_by_role_and_label(Role::MultilineTextInput, "Note text");
-    let focus = note
+    let selection = note
         .accesskit_node()
         .data()
         .text_selection()
-        .expect("the note reports its selection")
-        .focus;
-    let mut before = 0;
-    for run in note.children() {
-        let run = run.accesskit_node();
-        if run.locate().0 == focus.node {
-            return before + focus.character_index;
+        .expect("the note reports its selection");
+    let offset = |position: egui::accesskit::TextPosition| {
+        let mut before = 0;
+        for run in note.children() {
+            let run = run.accesskit_node();
+            if run.locate().0 == position.node {
+                return before + position.character_index;
+            }
+            before += run.data().character_lengths().len();
         }
-        before += run.data().character_lengths().len();
-    }
-    panic!("no text run holds the caret");
+        panic!("no text run holds the position");
+    };
+    (offset(selection.anchor), offset(selection.focus))
 }
 
 #[test]
@@ -178,6 +187,32 @@ fn a_click_on_a_drawn_link_opens_its_target_in_the_preview_tab() {
 
         assert_eq!(tabs(&harness), [(target.to_owned(), true)], "{needle:?}");
     }
+}
+
+/// A link to a heading opens its note with the heading selected, as the
+/// editor reports it.
+#[test]
+fn a_click_on_a_link_to_a_heading_selects_the_heading_in_the_opened_note() {
+    const OTHER: &str = "# Other\n\nIntro.\n\n## Beds\nSoil.\n";
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(folder.join("Plan.md"), "See [[Other#Beds]] soon.\n").unwrap();
+    std::fs::write(folder.join("Other.md"), OTHER).unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+
+    let pos = point_at(&harness, "Other", 1);
+    click_at(&mut harness, pos, PointerButton::Primary, Modifiers::NONE);
+
+    assert_eq!(tabs(&harness), [("Other".to_owned(), true)]);
+    let start = OTHER.find("## Beds").unwrap();
+    assert_eq!(selection(&harness), (start, start + "## Beds".len()));
 }
 
 #[test]
