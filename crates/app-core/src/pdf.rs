@@ -36,7 +36,11 @@ use hayro::{
         InterpreterCache, InterpreterSettings, SoftMask, TransformExt,
         font::{Glyph, GlyphRun},
         hayro_cmap::BfString,
-        hayro_syntax::{DecryptionError, LoadPdfError, Pdf, page::Page},
+        hayro_syntax::{
+            DecryptionError, LoadPdfError, Pdf,
+            object::{Dict, Name, Stream},
+            page::Page,
+        },
         interpret_page,
     },
     kurbo::{Affine, BezPath, Point, Rect},
@@ -107,6 +111,17 @@ pub const MAX_TILE_BYTES: usize = 256 * 1024 * 1024;
 
 /// The most tiles a tab asks its thread for at once.
 pub(crate) const MAX_ASKED_TILES: usize = 256;
+
+/// The share of a tab's density at which a page that shows with nothing
+/// drawn for it draws first, whole and blurred, before its sharp tiles.
+/// A scanned page draws so in about a quarter of the time.
+pub(crate) const PREVIEW_SHARE: f32 = 0.25;
+
+/// How many pixels an image must hold for its page to draw a preview
+/// first. A page of text and lines takes about as long to draw blurred as
+/// sharp, so it draws sharp at once; a page that shows a large image, as
+/// a scan does, draws blurred in a fraction of the time.
+const PREVIEW_IMAGE_PIXELS: u64 = 1_000_000;
 
 /// The most thumbnails a tab keeps.
 pub const MAX_THUMBNAILS: usize = 240;
@@ -995,6 +1010,34 @@ impl PdfView {
         (scale * pixels_per_point).min(largest).max(0.01)
     }
 
+    /// The pixels per point a page draws at first, blurred, while its
+    /// sharp tiles draw.
+    fn preview_density(&self) -> f32 {
+        self.density() * PREVIEW_SHARE
+    }
+
+    /// Every tile of the page `page` at the preview density: one for most
+    /// pages.
+    fn preview_keys(&self, page: usize) -> Vec<PdfTileKey> {
+        let Some(size) = self.page_size(page) else {
+            return Vec::new();
+        };
+        let density = self.preview_density();
+        let [width, height] = page_pixels(size, density);
+        (0..height.div_ceil(TILE_HEIGHT))
+            .flat_map(|row| {
+                (0..width.div_ceil(TILE_WIDTH))
+                    .map(move |column| PdfTileKey::new(page, density, column, row))
+            })
+            .collect()
+    }
+
+    /// Whether the tab keeps tiles drawn at the density `density`, as bits:
+    /// its own, or its preview's.
+    fn takes_density(&self, density: u32) -> bool {
+        density == self.density().to_bits() || density == self.preview_density().to_bits()
+    }
+
     /// Where the tile `key` lays out, in points from the top-left corner
     /// of the pages, at the zoom. `None` past its page.
     fn key_zone(&self, key: &PdfTileKey) -> Option<Zone> {
@@ -1207,6 +1250,10 @@ pub(crate) enum Request {
     /// Draw these tiles, most wanted first, in place of those asked for
     /// before.
     Tiles(Vec<PdfTileKey>),
+    /// Draw these previews of whole pages, each beside the next tiles, in
+    /// place of those asked for before, or say a page draws fast enough
+    /// without.
+    Previews(Vec<PdfTileKey>),
     Thumbnail {
         page: usize,
         density: f32,
@@ -1240,6 +1287,9 @@ pub(crate) enum Answer {
     Tile(PdfTile),
     /// The tile couldn't be drawn.
     TileFailed(PdfTileKey),
+    /// The preview isn't worth drawing: its page draws sharp about as
+    /// fast.
+    PreviewSkipped(PdfTileKey),
     Thumbnail(PdfPicture),
     Searched {
         generation: u64,
@@ -1273,6 +1323,9 @@ pub(crate) struct PdfSession {
     answers: Receiver<Answer>,
     /// The tiles in the newest list the thread took that it hasn't drawn.
     asked: HashSet<PdfTileKey>,
+    /// That list, the most wanted first, for tests.
+    #[cfg(feature = "test-hooks")]
+    asked_order: Vec<PdfTileKey>,
     asked_thumbnails: HashSet<usize>,
     /// When the thumbnails panel last wanted each thumbnail, as a count of
     /// wants.
@@ -1328,6 +1381,8 @@ impl PdfSession {
             requests,
             answers,
             asked: HashSet::new(),
+            #[cfg(feature = "test-hooks")]
+            asked_order: Vec::new(),
             asked_thumbnails: HashSet::new(),
             thumbnail_wants: HashMap::new(),
             wants: 0,
@@ -1494,7 +1549,7 @@ impl PdfSession {
                         .key_zone(&tile.key)
                         .is_some_and(|zone| Zone::around(&area, KEEP_AHEAD).overlaps(&zone))
                 });
-                if near && tile.key.density == self.view.density().to_bits() {
+                if near && self.view.takes_density(tile.key.density) {
                     self.view.undrawn.remove(&tile.key);
                     self.view.tile_bytes += tile.picture.rgba.len();
                     if let Some(old) = self.view.tiles.insert(tile.key, tile) {
@@ -1502,9 +1557,11 @@ impl PdfSession {
                     }
                 }
             }
-            Answer::TileFailed(key) => {
+            // A skipped preview isn't asked for again, as a tile that
+            // couldn't be drawn isn't.
+            Answer::TileFailed(key) | Answer::PreviewSkipped(key) => {
                 self.asked.remove(&key);
-                if key.density == self.view.density().to_bits() {
+                if self.view.takes_density(key.density) {
                     self.view.undrawn.insert(key);
                 }
             }
@@ -1691,10 +1748,15 @@ impl PdfSession {
         self.set_zoom(PdfZoom::FitWidth)
     }
 
-    /// The tiles asked for that the thread hasn't drawn yet.
+    /// The tiles asked for that the thread hasn't drawn yet, the most
+    /// wanted first.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn asked_for_testing(&self) -> Vec<PdfTileKey> {
-        self.asked.iter().copied().collect()
+        self.asked_order
+            .iter()
+            .filter(|key| self.asked.contains(key))
+            .copied()
+            .collect()
     }
 
     /// Show the pages at their own size.
@@ -1725,6 +1787,7 @@ impl PdfSession {
         self.view.pinched = Some(Instant::now());
         // The thread stops drawing tiles for the old size.
         if !self.asked.is_empty() {
+            self.send(Request::Previews(Vec::new()));
             self.send(Request::Tiles(Vec::new()));
             self.asked.clear();
         }
@@ -1856,7 +1919,7 @@ impl PdfSession {
             .undrawn
             .iter()
             .filter(|key| {
-                key.density != density
+                !view.takes_density(key.density)
                     || !view.key_zone(key).is_some_and(|zone| keep.overlaps(&zone))
             })
             .copied()
@@ -1893,6 +1956,16 @@ impl PdfSession {
             return;
         }
         let view = &self.view;
+        // A page that shows with nothing drawn for it draws whole at the
+        // preview density first, which shows something real in a fraction
+        // of the time its sharp tiles take.
+        let previews: Vec<PdfTileKey> = view
+            .pages_between(shown.top, shown.bottom)
+            .filter(|page| view.tiles(*page).next().is_none())
+            .flat_map(|page| view.preview_keys(page))
+            .filter(|key| !view.undrawn.contains(key))
+            .take(MAX_ASKED_TILES)
+            .collect();
         let mut wanted: Vec<(bool, f32, PdfTileKey)> = Vec::new();
         for page in view.pages_between(ahead.top, ahead.bottom) {
             for key in view.tiles_over(page, &ahead) {
@@ -1914,11 +1987,16 @@ impl PdfSession {
         }
         wanted.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         wanted.truncate(MAX_ASKED_TILES);
-        let keys: HashSet<PdfTileKey> = wanted.iter().map(|(_, _, key)| *key).collect();
+        let tiles: Vec<PdfTileKey> = wanted.into_iter().map(|(_, _, key)| key).collect();
+        let keys: HashSet<PdfTileKey> = previews.iter().chain(&tiles).copied().collect();
         if keys != self.asked {
-            self.send(Request::Tiles(
-                wanted.into_iter().map(|(_, _, key)| key).collect(),
-            ));
+            #[cfg(feature = "test-hooks")]
+            {
+                self.asked_order.clone_from(&previews);
+                self.asked_order.extend(&tiles);
+            }
+            self.send(Request::Previews(previews));
+            self.send(Request::Tiles(tiles));
             self.asked = keys;
         }
     }
@@ -2379,6 +2457,7 @@ pub(crate) fn start_worker(
         requests: receive_requests,
         pending: Vec::new(),
         tiles: VecDeque::new(),
+        previews: VecDeque::new(),
         answers: send_answers,
         wake: wake.clone(),
         gate: gate.clone(),
@@ -2409,6 +2488,8 @@ struct Worker {
     pending: Vec<Request>,
     /// The tiles to draw, most wanted first.
     tiles: VecDeque<PdfTileKey>,
+    /// The previews to draw before the tiles.
+    previews: VecDeque<PdfTileKey>,
     answers: Sender<Answer>,
     wake: Arc<dyn Fn() + Send + Sync>,
     gate: RenderGate,
@@ -2480,12 +2561,19 @@ impl Worker {
         self.engine.file_version(&self.path).ok()
     }
 
-    /// Take `request` in: a list of tiles replaces the one before it.
+    /// Take `request` in: a list of tiles or previews replaces the one
+    /// before it.
     fn receive(&mut self, request: Request) {
         match request {
             Request::Tiles(tiles) => self.tiles = tiles.into(),
+            Request::Previews(previews) => self.previews = previews.into(),
             request => self.pending.push(request),
         }
+    }
+
+    /// Whether any tile or preview waits to be drawn.
+    fn has_tiles(&self) -> bool {
+        !self.tiles.is_empty() || !self.previews.is_empty()
     }
 
     /// Take the requests waiting in the channel. `false` once the session
@@ -2507,7 +2595,7 @@ impl Worker {
         if !self.take_waiting() {
             return None;
         }
-        while self.pending.is_empty() && self.tiles.is_empty() {
+        while self.pending.is_empty() && !self.has_tiles() {
             let request = self.requests.recv().ok()?;
             self.receive(request);
             if !self.take_waiting() {
@@ -2529,24 +2617,65 @@ impl Worker {
         }
         let rank = |request: &Request| match request {
             Request::Unlock(_) | Request::Check | Request::Retry | Request::Moved(_) => 0,
-            Request::Tiles(_) => 1,
+            Request::Tiles(_) | Request::Previews(_) => 1,
             Request::Text(_) | Request::Links(_) => 2,
             Request::Search { .. } => 3,
             Request::Thumbnail { .. } => 4,
         };
         let first = (0..self.pending.len()).min_by_key(|index| rank(&self.pending[*index]));
         match first {
-            Some(index) if rank(&self.pending[index]) == 0 || self.tiles.is_empty() => {
+            Some(index) if rank(&self.pending[index]) == 0 || !self.has_tiles() => {
                 Some(Job::Request(self.pending.remove(index)))
             }
             _ => Some(Job::Tiles),
         }
     }
 
+    /// Draw the next pass of tiles, and beside it, on a thread of its own,
+    /// the next preview waiting. A page whose preview isn't worth drawing
+    /// says so instead. Blurred, a scanned page often shows well before
+    /// its sharp tiles, and drawn beside them, it leaves them as fast as
+    /// alone.
+    fn draw_tiles<'a>(&mut self, pdf: &'a Pdf, cache: &RenderCache<'a>) {
+        let Some(preview) = self.previews.pop_front() else {
+            self.draw_pass(pdf, cache);
+            return;
+        };
+        let page = preview
+            .page
+            .checked_sub(1)
+            .and_then(|index| pdf.pages().get(index));
+        let worth = page.is_some_and(|page| {
+            std::panic::catch_unwind(AssertUnwindSafe(|| draws_large_image(page))).unwrap_or(false)
+        });
+        if !worth {
+            self.answer(Answer::PreviewSkipped(preview));
+            return;
+        }
+        let answers = self.answers.clone();
+        let wake = self.wake.clone();
+        let gate = self.gate.clone();
+        std::thread::scope(|scope| {
+            let spawned = std::thread::Builder::new()
+                .name("pdf-preview".into())
+                .spawn_scoped(scope, move || {
+                    let answer = draw_preview(pdf, preview, &gate);
+                    if answers.send(answer).is_ok() {
+                        wake();
+                    }
+                });
+            if spawned.is_err() {
+                tracing::warn!("could not start a PDF preview thread");
+                self.answer(Answer::PreviewSkipped(preview));
+            }
+            self.draw_pass(pdf, cache);
+        });
+    }
+
     /// Draw the most wanted tile, with the wanted tiles above and below it
     /// in its column, up to [`TILES_PER_PASS`], in one pass over the page,
     /// and answer with each tile or that it couldn't be drawn.
-    fn draw_tiles<'a>(&mut self, pdf: &'a Pdf, cache: &RenderCache<'a>) {
+    fn draw_pass<'a>(&mut self, pdf: &'a Pdf, cache: &RenderCache<'a>) {
         let Some(first) = self.tiles.pop_front() else {
             return;
         };
@@ -2616,7 +2745,10 @@ impl Worker {
         loop {
             match self.next() {
                 None => return Next::Stop,
-                Some(Job::Tiles) => self.tiles.clear(),
+                Some(Job::Tiles) => {
+                    self.tiles.clear();
+                    self.previews.clear();
+                }
                 Some(Job::Request(Request::Unlock(password))) => return Next::Read(Some(password)),
                 Some(Job::Request(Request::Retry)) => return Next::Read(None),
                 Some(Job::Request(Request::Check)) if self.changed(stamp) => {
@@ -2733,7 +2865,7 @@ impl Worker {
                         }
                         // The pages in view draw, and the text you select
                         // comes, before the search goes on.
-                        while !self.tiles.is_empty() {
+                        while self.has_tiles() {
                             self.draw_tiles(pdf, &cache);
                             if !self.take_waiting() {
                                 return Next::Stop;
@@ -2819,6 +2951,55 @@ fn side_scale(side: f32, density: f32) -> f32 {
     } else {
         density.min(MAX_SIDE / side)
     }
+}
+
+/// Draw the preview `key`, a whole page of `pdf`, with a cache of its own,
+/// once `gate` lets it: the answer to send.
+fn draw_preview(pdf: &Pdf, key: PdfTileKey, gate: &RenderGate) -> Answer {
+    let page = key
+        .page
+        .checked_sub(1)
+        .and_then(|index| pdf.pages().get(index));
+    gate.wait();
+    let cache = RenderCache::new();
+    let drawn = page
+        .filter(|_| !gate.failing())
+        .and_then(|page| draw_rows(page, &cache, &[key]))
+        .and_then(|tiles| tiles.into_iter().next());
+    match drawn {
+        Some(tile) => Answer::Tile(tile),
+        None => {
+            tracing::warn!("a PDF page's preview couldn't be drawn");
+            Answer::TileFailed(key)
+        }
+    }
+}
+
+/// Whether `page` shows an image of at least [`PREVIEW_IMAGE_PIXELS`],
+/// directly or in a form it draws, as a scanned page does.
+fn draws_large_image(page: &Page<'_>) -> bool {
+    fn holds(x_objects: &Dict<'_>, depth: usize) -> bool {
+        x_objects.keys().take(64).any(|name| {
+            let Some(stream) = x_objects.get::<Stream<'_>>(name.as_ref()) else {
+                return false;
+            };
+            let dict = stream.dict();
+            match dict.get::<Name<'_>>(b"Subtype").as_deref() {
+                Some(b"Image") => {
+                    let side = |key: &[u8]| u64::from(dict.get::<u32>(key).unwrap_or(0));
+                    side(b"Width") * side(b"Height") >= PREVIEW_IMAGE_PIXELS
+                }
+                // A form inside a form, but no deeper, which a form that
+                // draws itself would make endless.
+                Some(b"Form") if depth < 2 => dict
+                    .get::<Dict<'_>>(b"Resources")
+                    .and_then(|resources| resources.get::<Dict<'_>>(b"XObject"))
+                    .is_some_and(|inner| holds(&inner, depth + 1)),
+                _ => false,
+            }
+        })
+    }
+    holds(&page.resources().x_objects, 0)
 }
 
 /// Draw `page`, number `number`, whole at `density` pixels per point, or

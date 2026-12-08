@@ -354,7 +354,7 @@ impl EmbeddedPdf {
                         }
                     }
                 }
-                Ok(Answer::TileFailed(key)) => {
+                Ok(Answer::TileFailed(key) | Answer::PreviewSkipped(key)) => {
                     self.drawing.remove(&key);
                     self.undrawn.insert(key);
                 }

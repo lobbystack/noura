@@ -202,16 +202,131 @@ fn a_page_renders_off_the_callers_thread_at_the_size_the_view_asks_for() {
     }
 
     drop(hold);
-    wait_until(&mut app, "the page renders", |app| {
-        view(app, tab).tiles(1).next().is_some()
-    });
-    let tile = view(&app, tab).tiles(1).next().unwrap();
+    // A blurred preview draws first; then the sharp tile.
+    let sharp = |app: &App| {
+        view(app, tab)
+            .tiles(1)
+            .find(|tile| tile.key.density() == view(app, tab).density())
+            .cloned()
+    };
+    wait_until(&mut app, "the page renders", |app| sharp(app).is_some());
+    let tile = sharp(&app).unwrap();
     assert_eq!((tile.key.page, tile.x, tile.y), (1, 0, 0));
     // Fit width: 306 points for a 612-point page is half size, at two
     // pixels a point.
     assert_eq!(tile.key.density(), 1.0);
     assert_eq!((tile.picture.width, tile.picture.height), (612, 792));
     assert_eq!(tile.picture.rgba.len(), 612 * 792 * 4);
+}
+
+/// One Letter page that shows a gray image 1,200 pixels square across
+/// all of it, as a scan does.
+fn scanned() -> Vec<u8> {
+    let content = "q 612 0 0 792 0 0 cm /Im1 Do Q";
+    crate::pdf_links::build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+         /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>"
+            .to_owned(),
+        format!(
+            "<< /Type /XObject /Subtype /Image /Width 1200 /Height 1200 \
+             /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1440000 >>\nstream\n{}\nendstream",
+            "A".repeat(1_440_000)
+        ),
+        crate::pdf_links::stream(content),
+    ])
+}
+
+/// Show `tab`'s top 400 points until page 1 has only sharp tiles, two of
+/// them, and the thread answered every tile and preview the tab asked for,
+/// and return whether a preview showed for page 1 on the way. The preview
+/// draws beside the sharp tiles, so it can come after them.
+fn until_sharp(app: &mut App, tab: TabId) -> bool {
+    let mut previewed = false;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        app.poll();
+        // Before the client shows the pages again, which lets a preview
+        // the sharp tiles cover go.
+        let pdf = view(app, tab);
+        let density = pdf.density();
+        previewed |= pdf.tiles(1).any(|tile| tile.key.density() == density / 4.0);
+        if pdf.tiles(1).all(|tile| tile.key.density() == density)
+            && pdf.tiles(1).count() == 2
+            && app.pdf_tiles_asked_for_testing(tab).is_empty()
+        {
+            return previewed;
+        }
+        show(app, tab, 0.0, 400.0);
+        assert!(Instant::now() < deadline, "the sharp tiles never took over");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_page_that_shows_a_large_image_draws_blurred_first_then_sharp() {
+    let fixture = Fixture::new(&[("scan.pdf", &scanned()), ("text.pdf", &pdf("text.pdf"))]);
+    let mut app = fixture.app();
+    for (name, previews) in [("scan.pdf", true), ("text.pdf", false)] {
+        let tab = open_ready(&mut app, name);
+        // Page 1 at its own size on a screen with two pixels a point:
+        // 1,224 by 1,584 pixels, two tiles.
+        app.size_pdf(tab, 612.0, 2.0, 1.0);
+        app.pdf_actual_size(tab);
+        let hold = app.hold_pdf_rendering_for_testing();
+        show(&mut app, tab, 0.0, 400.0);
+
+        // The tab asks for page 1 whole at a quarter of its density
+        // first, before its sharp tiles.
+        let asked = app.pdf_tiles_asked_for_testing(tab);
+        let preview = asked[0];
+        assert_eq!((preview.page, preview.density()), (1, 0.5), "{asked:?}");
+        assert!(
+            asked[1..].iter().all(|key| key.density() == 2.0),
+            "{asked:?}"
+        );
+        drop(hold);
+
+        // A scanned page shows its preview until the sharp tiles cover
+        // what shows; a page of text draws sharp at once.
+        assert_eq!(until_sharp(&mut app, tab), previews, "{name}");
+        // Either way, the tab doesn't ask for the preview again.
+        for _ in 0..5 {
+            app.poll();
+            show(&mut app, tab, 0.0, 400.0);
+            assert!(
+                app.pdf_tiles_asked_for_testing(tab)
+                    .iter()
+                    .all(|key| *key != preview),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_preview_that_cant_be_drawn_is_asked_for_once() {
+    let fixture = Fixture::new(&[("scan.pdf", &scanned())]);
+    let mut app = fixture.app();
+    let tab = open_ready(&mut app, "scan.pdf");
+    app.size_pdf(tab, 612.0, 2.0, 1.0);
+    let _failing = app.fail_pdf_drawing_for_testing();
+    show(&mut app, tab, 0.0, 400.0);
+    wait_until(&mut app, "the page fails", |app| {
+        view(app, tab).page_failed(1)
+    });
+    wait_until(&mut app, "the thread answered every tile", |app| {
+        app.pdf_tiles_asked_for_testing(tab).is_empty()
+    });
+    // Neither the preview nor the sharp tiles are asked for again while
+    // the view stays.
+    for _ in 0..20 {
+        app.poll();
+        show(&mut app, tab, 0.0, 400.0);
+        assert!(app.pdf_tiles_asked_for_testing(tab).is_empty());
+        std::thread::sleep(Duration::from_millis(2));
+    }
 }
 
 #[test]
