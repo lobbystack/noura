@@ -93,6 +93,39 @@ fn write_node(
     }
 }
 
+/// The nodes under the window's root that have no bounds, so a screen
+/// reader can't locate them, each as its role and its label in quotes.
+///
+/// Two kinds of node may go without bounds, and this leaves them out:
+///
+/// - A `GenericContainer`, the plain container egui makes for each row,
+///   column, frame and scroll area. Screen readers skip it and read its
+///   children in its place.
+/// - A note's text run without character positions, which holds lines the
+///   editor didn't lay out because they're out of view. The editor still
+///   reports their text, so that a selection anywhere in the note resolves,
+///   but has no place to give it.
+pub fn unplaced<S>(harness: &Harness<'static, S>) -> Vec<String> {
+    harness
+        .root()
+        .children_recursive()
+        .map(|node| node.accesskit_node())
+        .filter(|node| node.data().bounds().is_none())
+        .filter(|node| match node.role() {
+            Role::GenericContainer => false,
+            Role::TextRun => node.data().character_positions().is_some(),
+            _ => true,
+        })
+        .map(|node| {
+            let role = node.role();
+            match node.label().filter(|label| !label.is_empty()) {
+                Some(label) => format!("{role:?} {label:?}"),
+                None => format!("{role:?}"),
+            }
+        })
+        .collect()
+}
+
 /// `number` to three decimals, without trailing zeros.
 fn round(number: f64) -> String {
     let text = format!("{number:.3}");

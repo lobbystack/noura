@@ -14,7 +14,7 @@
 
 use crate::support::{
     scenes::{self, Draw, Scene},
-    tree,
+    tree, unplaced,
 };
 use egui::Theme;
 
@@ -56,9 +56,11 @@ fn list() {
 }
 
 /// Each scene builds and settles as the tests draw it, so `snap` can draw
-/// it too, and names every control it shows.
+/// it too, names every control it shows, and places every node a screen
+/// reader would name or move to.
 #[test]
-fn every_scene_builds_and_names_its_controls() {
+fn every_scene_builds_names_and_places_its_nodes() {
+    let mut unplaced_nodes = Vec::new();
     for (name, _) in scenes::names() {
         let Some(scene) = scenes::build(name) else {
             continue;
@@ -68,5 +70,9 @@ fn every_scene_builds_and_names_its_controls() {
             Vec::<String>::new(),
             "{name}"
         );
+        for node in unplaced(&scene.harness) {
+            unplaced_nodes.push(format!("{name}: {node}"));
+        }
     }
+    assert_eq!(unplaced_nodes, Vec::<String>::new());
 }

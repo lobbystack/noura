@@ -112,6 +112,28 @@ fn the_section_shows_the_configuration_a_copy_button_and_a_warning() {
     harness.get_by_label("Configuration copied");
 }
 
+/// A screen reader can locate the configuration's group, around its Copy
+/// button, and every other node the section shows.
+#[test]
+fn the_configuration_group_has_bounds_around_its_copy_button() {
+    let Opened {
+        harness, _folders, ..
+    } = opened(PROGRAM.into(), Ok("noura 0.2.0"));
+
+    let group = harness.get_by_role_and_label(Role::Group, "Configuration");
+    assert!(
+        group.accesskit_node().bounding_box().is_some(),
+        "the Configuration group has no bounds"
+    );
+    let copy = group.get_by_role_and_label(Role::Button, "Copy").rect();
+    assert!(
+        group.rect().contains_rect(copy),
+        "{:?} doesn't hold Copy at {copy:?}",
+        group.rect()
+    );
+    assert_eq!(support::unplaced(&harness), Vec::<String>::new());
+}
+
 #[test]
 fn test_connection_says_when_the_server_answers() {
     let Opened {

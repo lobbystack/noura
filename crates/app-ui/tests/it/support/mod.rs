@@ -11,7 +11,7 @@ mod steps;
 mod tree;
 
 pub use steps::{Busy, idle, press, press_with, settle, step_until, wait_until};
-pub use tree::tree;
+pub use tree::{tree, unplaced};
 
 use std::{
     collections::VecDeque,
