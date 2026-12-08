@@ -254,3 +254,36 @@ fn no_plugin_takes_the_id_of_nouras_own_tools() {
     assert_eq!(code, InstallErrorCode::InvalidManifest);
     assert!(refused.contains("names Noura's own tools"), "{refused}");
 }
+
+#[test]
+fn link_mentions_is_a_capability_of_its_own() {
+    let manifest = read_with(
+        "linker",
+        "[[capabilities]]\nname = \"workspace-read\"\n\n[[capabilities]]\nname = \"link-mentions\"\n",
+    )
+    .unwrap();
+    assert_eq!(
+        manifest.capabilities,
+        [Capability::WorkspaceRead, Capability::LinkMentions]
+    );
+    assert_eq!(manifest.capabilities[1].name(), "link-mentions");
+    assert_eq!(
+        manifest.capabilities[1].grants(),
+        [(
+            plugin_host::Grant::Capability("link-mentions".to_owned()),
+            "Turn mentions in your notes into links.".to_owned()
+        )]
+    );
+    // An update that asks for it waits for you.
+    assert_eq!(
+        Capability::added(&[Capability::WorkspaceRead], &manifest.capabilities),
+        [Capability::LinkMentions]
+    );
+    let (code, refused) = read_with(
+        "linker",
+        "[[capabilities]]\nname = \"link-mentions\"\nhosts = [\"example.com\"]\n",
+    )
+    .unwrap_err();
+    assert_eq!(code, InstallErrorCode::InvalidManifest);
+    assert!(refused.contains("doesn't take hosts"), "{refused}");
+}

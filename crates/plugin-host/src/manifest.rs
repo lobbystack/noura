@@ -106,6 +106,9 @@ pub enum Capability {
     MenuBarItems,
     /// Show notifications in the system's notification center.
     Notifications,
+    /// Turn text in Markdown files that names another file into links to
+    /// it, which writes to files the plugin doesn't own.
+    LinkMentions,
     /// Tell Noura when these events happen, so the Orbs whose triggers
     /// name them start.
     Events {
@@ -210,6 +213,7 @@ impl Capability {
             Self::Paste => "paste",
             Self::MenuBarItems => "menu-bar-items",
             Self::Notifications => "notifications",
+            Self::LinkMentions => "link-mentions",
             Self::Events { .. } => "events",
         }
     }
@@ -284,6 +288,7 @@ impl Capability {
             Self::Paste => whole("Paste text into the app you're typing in."),
             Self::MenuBarItems => whole("Add items to Noura's menu bar menu."),
             Self::Notifications => whole("Show notifications."),
+            Self::LinkMentions => whole("Turn mentions in your notes into links."),
             Self::Events { events } => {
                 let titles: Vec<&str> = events.iter().map(|event| event.title.as_str()).collect();
                 whole(&format!(
@@ -922,6 +927,7 @@ impl RawCapability {
             "paste" => Ok(Capability::Paste),
             "menu-bar-items" => Ok(Capability::MenuBarItems),
             "notifications" => Ok(Capability::Notifications),
+            "link-mentions" => Ok(Capability::LinkMentions),
             "global-shortcuts" => Ok(Capability::GlobalShortcuts {
                 shortcuts: self.shortcuts(text)?,
             }),

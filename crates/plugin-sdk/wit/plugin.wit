@@ -63,11 +63,20 @@ interface types {
     // Something already has the path the write asked for. Holds the path.
     already-exists(string),
   }
+
+  // A stretch of a Markdown file's text, as byte offsets from `start` up
+  // to, not including, `end`. The text is the whole file as Noura's editor
+  // holds it: frontmatter included, without a byte-order mark, and with LF
+  // for each CRLF.
+  record text-range {
+    start: u64,
+    end: u64,
+  }
 }
 
 // Reads the open workspace. Needs the `workspace-read` capability.
 interface workspace {
-  use types.{error};
+  use types.{error, text-range};
 
   enum entry-kind {
     file,
@@ -142,6 +151,144 @@ interface workspace {
   // then from the top, then by title anywhere, preferring that file's
   // folder and then the shortest path.
   resolve-link: func(link: string, %from: option<string>) -> result<option<object>, error>;
+
+  // Where a link stands in a file.
+  variant link-place {
+    // The body, after the frontmatter.
+    body,
+    // The frontmatter property with this name, which holds the link alone
+    // or in a list.
+    property(string),
+  }
+
+  // The text around a link or a mention: its line without a list, quote
+  // or heading marker, joined to the rest of its paragraph when the line
+  // is short, and cut at words to about 160 characters. A side Noura cut
+  // starts or ends with `…`.
+  record snippet {
+    before: string,
+    // The link or the mention, as written.
+    highlight: string,
+    after: string,
+  }
+
+  // A link to the file you asked about.
+  record incoming-link {
+    place: link-place,
+    // The whole link, from `[[`, or the `!` of an embed, through `]]`.
+    // None for a link in a property.
+    range: option<text-range>,
+    // None for a link in a property, and for a file that kept changing
+    // while Noura read it.
+    snippet: option<snippet>,
+  }
+
+  // A Markdown file that links to the file you asked about.
+  record backlink {
+    // The workspace-relative path.
+    path: string,
+    // The file's name without `.md`, as the file tree shows it.
+    title: string,
+    // The revision of the file's bytes, whose text the ranges count in.
+    revision: string,
+    // Its links to the file: those in its body in order, then those in
+    // its properties by property name.
+    links: list<incoming-link>,
+  }
+
+  // A link the file you asked about holds.
+  record outgoing-link {
+    // The target as written, between `[[` and the `#`, `^`, `|` or `]]`
+    // after it, such as `Garden` in `[[Garden#Beds|the beds]]`.
+    target: string,
+    // The heading or block after the target, such as `Beds`.
+    fragment: option<string>,
+    // The workspace-relative path of the file the link leads to, or none
+    // when no file matches it.
+    path: option<string>,
+    // The name to show: the title of the file the link leads to, as the
+    // file tree shows it, or the target as written.
+    title: string,
+    // Whether the link is an embed, `![[…]]`.
+    embed: bool,
+    place: link-place,
+    // The whole link. None for a link in a property.
+    range: option<text-range>,
+  }
+
+  // Text that names the file you asked about without a link: its title,
+  // or an alias its `aliases` property gives it.
+  record unlinked-mention {
+    range: text-range,
+    // The text as written.
+    text: string,
+    // None for a file that kept changing while Noura read it.
+    snippet: option<snippet>,
+  }
+
+  // A Markdown file whose body names the file you asked about without a
+  // link.
+  record mentioning-file {
+    // The workspace-relative path.
+    path: string,
+    // The file's name without `.md`, as the file tree shows it.
+    title: string,
+    // The revision of the file's bytes, which `link-mention` carries.
+    revision: string,
+    // Its mentions, in order.
+    mentions: list<unlinked-mention>,
+  }
+
+  // The Markdown files that link to the file at a workspace-relative
+  // path, by path. The file may be of any kind, such as a PDF. Noura
+  // reads each linking file, so its links and revision are what's on disk
+  // now. Links in code and a file's links to itself don't count. Fails
+  // with `not-found` when no file is at the path.
+  backlinks: func(path: string) -> result<list<backlink>, error>;
+
+  // The links the Markdown file at a workspace-relative path holds: those
+  // in its body in order, then those in its properties by property name.
+  // Links in code don't count, and a file of another kind holds none.
+  // Fails with `not-found` when no file is at the path.
+  outgoing-links: func(path: string) -> result<list<outgoing-link>, error>;
+
+  // The Markdown files whose bodies name the file at a workspace-relative
+  // path without a link, by path, at most 200 of them. Text in code, in
+  // links and in the file itself doesn't count. Fails with `not-found`
+  // when no file is at the path.
+  unlinked-mentions: func(path: string) -> result<list<mentioning-file>, error>;
+
+  // The workspace-relative path of the file you're looking at: the file
+  // in the main pane's tab you activated last, in the window you used
+  // last. None when that window has no file open, or no window is open.
+  // A page's tab, such as the plugin's own, doesn't change it. Needs the
+  // `views` capability too. When the plugin reads it while Noura draws
+  // its views, Noura draws them again each time the path changes, as when
+  // you switch tabs or rename the file.
+  active-file: func() -> result<option<string>, error>;
+}
+
+// Turns mentions of a file in your notes into links to it. Needs the
+// `link-mentions` capability, since it writes to Markdown files the
+// plugin doesn't own.
+interface links {
+  use types.{error, text-range};
+
+  // Turn the mention at `range` in the Markdown file at `source`, as
+  // `unlinked-mentions` reported it, into a link to the file at `target`,
+  // and return the file's new revision. Noura writes the link it writes
+  // for `target` from `source`, such as `[[Garden]]`, with the mention as
+  // its label when the two differ, such as `[[Garden|garden]]`. The rest
+  // of the file keeps its bytes, its line endings and byte-order mark
+  // included, and the file is on disk before the call returns.
+  //
+  // Nothing is written when the call fails: with `revision-conflict`,
+  // holding `source`, when the file no longer holds `expected-revision`;
+  // with `not-found` when no file is at `source` or `target`; and with
+  // `failed` when the text at `range` no longer names `target`, when
+  // `source` is `target` or isn't Markdown, or when no link to `target`
+  // can take the text's place.
+  link-mention: func(source: string, range: text-range, expected-revision: string, target: string) -> result<string, error>;
 }
 
 // Requests to the HTTPS hosts the manifest's `network` capability lists.
@@ -222,7 +369,7 @@ interface clock {
 // palette. Any other call gets `failed`. A call that answers a kernel
 // event, such as a shortcut press, acts in the window you used last.
 interface navigation {
-  use types.{error};
+  use types.{error, text-range};
 
   // Where an object opens.
   enum placement {
@@ -240,6 +387,18 @@ interface navigation {
 
   // Show the plugin's own page with this ID.
   open-page: func(page: string) -> result<_, error>;
+
+  // Open the file at a workspace-relative path, as a click on a link to
+  // it does: a note, a text file, a PDF or an image in a tab as
+  // `placement` says, and any other file in the system's default app.
+  // With `range`, Noura selects that text in a note and scrolls to it,
+  // even when its tab was open already. A path where no file is shows a
+  // notice in the window.
+  open-file: func(path: string, range: option<text-range>, placement: placement) -> result<_, error>;
+
+  // Show the plugin's own page with this ID in the side panel, at the
+  // right of the window, beside the tab you're in.
+  open-page-in-side-panel: func(page: string) -> result<_, error>;
 
   // A section of Settings a plugin may open.
   enum settings-section {
@@ -2184,6 +2343,7 @@ interface kernel-events {
 
 world plugin {
   import workspace;
+  import links;
   import objects;
   import network;
   import command-calls;

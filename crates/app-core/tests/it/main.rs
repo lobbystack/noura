@@ -78,6 +78,7 @@ mod palette;
 mod pdf_viewer;
 mod plugin_capabilities;
 mod plugin_kit;
+mod plugin_links;
 mod plugin_object_storage;
 mod plugin_objects;
 mod plugin_releases;
