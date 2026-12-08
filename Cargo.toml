@@ -43,7 +43,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.4.4"
+version = "0.4.5"
 edition = "2024"
 license = "MIT"
 rust-version = "1.99"
@@ -331,4 +331,72 @@ opt-level = 2
 [profile.dev.package.wasmtime-internal-cranelift]
 opt-level = 2
 [profile.dev.package.pulley-interpreter]
+opt-level = 2
+
+# PDF tabs and embeds draw their pages with hayro and vello_cpu. Unoptimized,
+# page 1 of a paper took 1.2 seconds to draw and a scanned page 11, against
+# 14 and 136 milliseconds optimized, so the renderer, its parsers, font and
+# image decoders, and the conversion of a drawn tile into an egui texture
+# build optimized too.
+[profile.dev.package.hayro]
+opt-level = 2
+[profile.dev.package.hayro-syntax]
+opt-level = 2
+[profile.dev.package.hayro-interpret]
+opt-level = 2
+[profile.dev.package.hayro-cmap]
+opt-level = 2
+[profile.dev.package.hayro-postscript]
+opt-level = 2
+[profile.dev.package.hayro-ccitt]
+opt-level = 2
+[profile.dev.package.hayro-jbig2]
+opt-level = 2
+[profile.dev.package.hayro-jpeg2000]
+opt-level = 2
+[profile.dev.package.vello_cpu]
+opt-level = 2
+[profile.dev.package.vello_common]
+opt-level = 2
+[profile.dev.package.fearless_simd]
+opt-level = 2
+[profile.dev.package.kurbo]
+opt-level = 2
+[profile.dev.package.peniko]
+opt-level = 2
+[profile.dev.package.color]
+opt-level = 2
+[profile.dev.package.skrifa]
+opt-level = 2
+[profile.dev.package.read-fonts]
+opt-level = 2
+[profile.dev.package.font-types]
+opt-level = 2
+[profile.dev.package.zune-jpeg]
+opt-level = 2
+[profile.dev.package.zune-core]
+opt-level = 2
+[profile.dev.package.pic-scale]
+opt-level = 2
+[profile.dev.package.moxcms]
+opt-level = 2
+[profile.dev.package.pxfm]
+opt-level = 2
+[profile.dev.package.flate2]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+[profile.dev.package.zlib-rs]
+opt-level = 2
+[profile.dev.package.simd-adler32]
+opt-level = 2
+[profile.dev.package.adler2]
+opt-level = 2
+[profile.dev.package.weezl]
+opt-level = 2
+[profile.dev.package.fax]
+opt-level = 2
+[profile.dev.package.epaint]
+opt-level = 2
+[profile.dev.package.ecolor]
 opt-level = 2

@@ -8,7 +8,7 @@ use std::{
     thread::JoinHandle,
 };
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::store::JsonStore;
@@ -20,7 +20,7 @@ const VERSION: u64 = 2;
 /// and the rail order they share. Anything Noura can't read comes back
 /// empty, and windows and tabs it can't read drop out one by one: view
 /// state is a convenience, never workspace data.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Saved", into = "Saved")]
 pub(crate) struct StoredView {
     pub(crate) windows: Vec<StoredWindow>,
@@ -30,7 +30,7 @@ pub(crate) struct StoredView {
 }
 
 /// One window's saved view state.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct StoredWindow {
     pub(crate) tabs: Vec<StoredTab>,
     /// The index of the active tab in `tabs`.
@@ -42,7 +42,7 @@ pub(crate) struct StoredWindow {
 }
 
 /// One saved tab: a file by workspace-relative path, or a rail page.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StoredTab {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -54,6 +54,14 @@ pub(crate) struct StoredTab {
     pub(crate) page: Option<String>,
     #[serde(default)]
     pub(crate) preview: bool,
+    /// Where a PDF tab was in its PDF. A value Noura can't read drops
+    /// only itself, and the tab opens at the PDF's start.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient"
+    )]
+    pub(crate) pdf: Option<StoredPdfPlace>,
 }
 
 impl StoredTab {
@@ -64,12 +72,36 @@ impl StoredTab {
             object_id: None,
             page: Some(page_id.to_owned()),
             preview,
+            pdf: None,
         }
     }
 }
 
+/// Where a PDF tab was: the page at the top of its view, from 1, how far
+/// down that page the view's top was, in the page's own points, and its
+/// zoom as a scale of the page's own size, or none for Fit width.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StoredPdfPlace {
+    pub(crate) page: usize,
+    #[serde(default)]
+    pub(crate) down: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) zoom: Option<f32>,
+}
+
+/// The value at hand as a `T`, or `None` when it isn't one.
+fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
 /// A tab you closed, and its place among the tabs when it closed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct StoredClosedTab {
     #[serde(flatten)]
     pub(crate) tab: StoredTab,

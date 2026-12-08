@@ -1327,7 +1327,9 @@ impl Drop for App {
     fn drop(&mut self) {
         self.stop_recording_shortcut();
         // Quitting drops every window without closing it, so each one's
-        // tabs stay saved for the next launch.
+        // tabs stay saved for the next launch, with where each PDF tab is
+        // as it quits.
+        self.save_view();
         self.session.leave(self.key);
         // A background thread that wakes the windows holds the session for
         // a moment. Once the last window goes, wait for it, so the session

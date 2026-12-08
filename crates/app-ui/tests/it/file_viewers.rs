@@ -101,17 +101,28 @@ fn page(harness: &Ui) -> usize {
     app.pdf(active(harness)).unwrap().page()
 }
 
-/// The drawn page labelled `label` shows.
+/// The drawn page labelled `label` shows: a page whose pixels haven't
+/// come yet reads as busy.
 fn shows_page(harness: &Ui, label: &str) -> bool {
     harness
         .query_by_role_and_label(Role::Image, label)
-        .is_some()
+        .is_some_and(|page| !page.accesskit_node().data().is_busy())
+}
+
+/// The page labelled `label` shows blank, its pixels still coming.
+fn shows_blank_page(harness: &Ui, label: &str) -> bool {
+    harness
+        .query_by_role_and_label(Role::Image, label)
+        .is_some_and(|page| page.accesskit_node().data().is_busy())
 }
 
 /// The drawn page labelled `label` shows with its top a gap below the top
 /// of the pages' view, under the toolbar.
 fn shows_page_at_top(harness: &Ui, label: &str) -> bool {
-    let Some(page) = harness.query_by_role_and_label(Role::Image, label) else {
+    let Some(page) = harness
+        .query_by_role_and_label(Role::Image, label)
+        .filter(|page| !page.accesskit_node().data().is_busy())
+    else {
         return false;
     };
     let view = harness
@@ -180,10 +191,12 @@ fn a_large_pdf_keeps_the_window_drawing_while_its_pages_render() {
 
     open(&mut harness, "large.pdf");
     // The page renders on the PDF's own thread, which the test holds: the
-    // window keeps drawing frames meanwhile and says the page is coming.
+    // window keeps drawing frames meanwhile and shows the page white, with
+    // no words or spinner, reading as busy.
     step_until(&mut harness, |harness| {
-        harness.query_by_label("Rendering page 1\u{2026}").is_some()
+        shows_blank_page(harness, "Page 1 of 400")
     });
+    assert!(harness.query_by_role(Role::ProgressIndicator).is_none());
     for _ in 0..20 {
         let started = Instant::now();
         harness.step();
@@ -196,6 +209,33 @@ fn a_large_pdf_keeps_the_window_drawing_while_its_pages_render() {
 
     drop(hold);
     step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 400"));
+}
+
+#[test]
+fn a_pdf_goes_from_the_click_to_its_page_without_saying_its_opening() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let mut harness = workspace(
+        app_data.path(),
+        &parent.path().join("Garden"),
+        &[("text.pdf", &pdf("text.pdf"))],
+    );
+    harness
+        .get_by_role_and_label(Role::TreeItem, "text.pdf")
+        .click();
+    // Frame by frame from the click: the tab stays blank while the PDF
+    // opens, then shows page 1 white, then drawn, and never says it's
+    // opening or shows a spinner.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        harness.step();
+        assert!(harness.query_by_label("Opening the PDF\u{2026}").is_none());
+        assert!(harness.query_by_role(Role::ProgressIndicator).is_none());
+        if shows_page(&harness, "Page 1 of 3") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "page 1 never showed");
+    }
 }
 
 #[test]
@@ -215,8 +255,8 @@ fn a_page_that_cant_be_drawn_says_so_in_place_of_the_page() {
             .query_by_label("Noura couldn\u{2019}t draw page 1.")
             .is_some()
     });
-    assert!(harness.query_by_label("Rendering page 1\u{2026}").is_none());
     assert!(!shows_page(&harness, "Page 1 of 3"));
+    assert!(!shows_blank_page(&harness, "Page 1 of 3"));
 
     // Another zoom asks for its drawing again.
     drop(failing);
@@ -227,7 +267,7 @@ fn a_page_that_cant_be_drawn_says_so_in_place_of_the_page() {
 }
 
 #[test]
-fn the_pages_scroll_with_the_wheel_and_the_keyboard_and_the_toolbar_has_no_page_switcher() {
+fn the_pages_scroll_with_the_wheel_and_the_keyboard() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let mut harness = workspace(
@@ -244,6 +284,8 @@ fn the_pages_scroll_with_the_wheel_and_the_keyboard_and_the_toolbar_has_no_page_
     harness.get_by_role_and_label(Role::Toolbar, "PDF navigation");
     for label in [
         "Thumbnails",
+        "Previous page",
+        "Next page",
         "Zoom out",
         "Zoom in",
         "Fit width",
@@ -252,15 +294,6 @@ fn the_pages_scroll_with_the_wheel_and_the_keyboard_and_the_toolbar_has_no_page_
     ] {
         harness.get_by_role_and_label(Role::Button, label);
     }
-    for label in ["Previous page", "Next page"] {
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Button, label)
-                .is_none()
-        );
-    }
-    assert!(harness.query_by_label("Page number").is_none());
-    assert!(harness.query_by_label("of 3").is_none());
 
     // The wheel scrolls from one page into the next.
     wheel(&mut harness, -300.0, 4);
@@ -367,6 +400,111 @@ fn a_search_from_the_field_scrolls_between_matches() {
     step_until(&mut harness, |harness| {
         shows_page_at_top(harness, "Page 1 of 3")
     });
+}
+
+fn page_field(harness: &Ui) -> egui_kittest::Node<'_> {
+    harness.get_by_role_and_label(Role::TextInput, "Page number")
+}
+
+fn page_button_enabled(harness: &Ui, label: &str) -> bool {
+    !harness
+        .get_by_role_and_label(Role::Button, label)
+        .accesskit_node()
+        .is_disabled()
+}
+
+#[test]
+fn the_page_field_follows_the_top_of_the_view_and_goes_to_the_page_you_type() {
+    for platform in [Platform::MacOs, Platform::Linux] {
+        let app_data = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let mut harness = workspace_on(
+            app_data.path(),
+            &parent.path().join("Garden"),
+            &[("text.pdf", &pdf("text.pdf"))],
+            FakeSystem::new(platform),
+        );
+        open(&mut harness, "text.pdf");
+        step_until(&mut harness, |harness| shows_page(harness, "Page 1 of 3"));
+        assert_eq!(page_field(&harness).value().as_deref(), Some("1"));
+        harness.get_by_label("of 3");
+        assert!(!page_button_enabled(&harness, "Previous page"));
+        assert!(page_button_enabled(&harness, "Next page"));
+
+        // Next page brings page 2's top to the top of the view.
+        harness
+            .get_by_role_and_label(Role::Button, "Next page")
+            .click();
+        harness.run_steps(2);
+        step_until(&mut harness, |harness| {
+            shows_page_at_top(harness, "Page 2 of 3")
+        });
+        assert_eq!(page_field(&harness).value().as_deref(), Some("2"));
+        assert!(page_button_enabled(&harness, "Previous page"));
+
+        // With the pages clicked, ⌥↓ goes on a page and ⌥↑ back.
+        click_at(&mut harness, egui::pos2(600.0, 400.0));
+        harness.run_steps(2);
+        harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+        harness.run_steps(2);
+        step_until(&mut harness, |harness| {
+            shows_page_at_top(harness, "Page 3 of 3")
+        });
+        assert_eq!(page_field(&harness).value().as_deref(), Some("3"));
+        assert!(!page_button_enabled(&harness, "Next page"));
+        harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+        harness.run_steps(2);
+        step_until(&mut harness, |harness| {
+            shows_page_at_top(harness, "Page 2 of 3")
+        });
+
+        // ⌥⌘G gives the field the keyboard with its number selected, so a
+        // number typed and Enter go there.
+        let command = command_on(platform);
+        harness.key_press_modifiers(command | Modifiers::ALT, Key::G);
+        harness.run_steps(2);
+        assert!(page_field(&harness).is_focused(), "{platform:?}");
+        harness.event(Event::Text("1".to_owned()));
+        harness.run_steps(2);
+        assert_eq!(page_field(&harness).value().as_deref(), Some("1"));
+        harness.key_press(Key::Enter);
+        harness.run_steps(2);
+        step_until(&mut harness, |harness| {
+            shows_page_at_top(harness, "Page 1 of 3")
+        });
+        assert!(!page_field(&harness).is_focused());
+
+        // A page past the end goes to the last; a word goes nowhere and
+        // the field shows the page again.
+        page_field(&harness).focus();
+        harness.run_steps(2);
+        harness.key_press_modifiers(command, Key::A);
+        harness.event(Event::Text("99".to_owned()));
+        harness.key_press(Key::Enter);
+        harness.run_steps(2);
+        step_until(&mut harness, |harness| {
+            page_field(harness).value().as_deref() == Some("3")
+        });
+        page_field(&harness).focus();
+        harness.run_steps(2);
+        harness.key_press_modifiers(command, Key::A);
+        harness.event(Event::Text("two".to_owned()));
+        harness.key_press(Key::Enter);
+        harness.run_steps(4);
+        assert_eq!(page_field(&harness).value().as_deref(), Some("3"));
+
+        // Scrolling moves the number with the page at the top.
+        click_at(&mut harness, egui::pos2(600.0, 400.0));
+        harness.run_steps(2);
+        press(&mut harness, Key::Home);
+        step_until(&mut harness, |harness| {
+            page_field(harness).value().as_deref() == Some("1")
+        });
+        wheel(&mut harness, -300.0, 4);
+        step_until(&mut harness, |harness| {
+            page_field(harness).value().as_deref() == Some("2")
+        });
+    }
 }
 
 /// Mod on `platform`: ⌘ on macOS, Ctrl elsewhere.

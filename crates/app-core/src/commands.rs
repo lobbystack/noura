@@ -862,6 +862,17 @@ pub(crate) fn area_keys(platform: Platform) -> Vec<(Area, &'static str, Vec<Shor
     keys.extend(note_keys(platform));
     // `app-ui`'s PDF tab takes Mod-F, which no command does.
     keys.push((Area::Pdf, "Find in the PDF", vec![Shortcut::command(F)]));
+    // And ⌥↓, ⌥↑ and ⌥⌘G, as Preview has them.
+    keys.push((
+        Area::Pdf,
+        "Go to the next or previous page",
+        vec![key(ArrowDown).with_alt(), key(ArrowUp).with_alt()],
+    ));
+    keys.push((
+        Area::Pdf,
+        "Go to a page",
+        vec![Shortcut::command(G).with_alt()],
+    ));
     // A text field answers to the Edit menu's keys, and to Ctrl-Y for
     // Redo outside macOS.
     for item in SystemItem::EDIT {

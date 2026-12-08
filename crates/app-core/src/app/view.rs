@@ -4,7 +4,7 @@
 //! `App::poll_listing`, after another window's or the watch thread's.
 //! Both make the tabs follow their files and save the open folders.
 
-use std::{ops::Range, time::Instant};
+use std::{collections::HashMap, ops::Range, time::Instant};
 
 use local_core::ChangeCounts;
 
@@ -17,7 +17,7 @@ use crate::{
     notes::NoteSession,
     rail::FILES_PAGE,
     tabs::{ClosedTab, Followed, HistoryDirection, Restored, TabContent},
-    view_state::{StoredClosedTab, StoredWindow},
+    view_state::{StoredClosedTab, StoredPdfPlace, StoredWindow},
     viewers::opens_in_tab,
     watch::Snapshot,
 };
@@ -970,11 +970,32 @@ impl App {
 
     /// Hand this window's view state to the session, which saves it with
     /// the other windows' when `write` says so.
-    fn keep_view(&mut self, write: bool) {
+    pub(super) fn keep_view(&mut self, write: bool) {
         if self.workspace.is_none() || self.closed {
             return;
         }
-        let (tabs, active) = self.tabs.stored();
+        let (mut tabs, active) = self.tabs.stored();
+        // Where each PDF tab is in its PDF.
+        for stored in &mut tabs {
+            let Some(path) = &stored.file else {
+                continue;
+            };
+            stored.pdf = self
+                .tabs
+                .list()
+                .iter()
+                .find(|tab| tab.file().is_some_and(|file| &file.relative_path == path))
+                .and_then(|tab| self.viewers.pdfs.get(&tab.id()))
+                .and_then(crate::pdf::PdfSession::place)
+                .map(|place| StoredPdfPlace {
+                    page: place.page,
+                    down: place.down,
+                    zoom: match place.zoom {
+                        crate::PdfZoom::Scale(scale) => Some(scale),
+                        crate::PdfZoom::FitWidth => None,
+                    },
+                });
+        }
         let expanded_folders = self
             .tree
             .as_ref()
@@ -1014,6 +1035,8 @@ impl App {
         if let Some(tree) = &mut self.tree {
             tree.expand_folders(stored.expanded_folders.iter().map(String::as_str));
         }
+        // Where each PDF tab was, by the path it opens at.
+        let mut places: HashMap<String, StoredPdfPlace> = HashMap::new();
         let restored = stored
             .tabs
             .into_iter()
@@ -1021,9 +1044,15 @@ impl App {
                 // A managed note moved while Noura was closed comes back at
                 // its new path, and a file that opens in no tab stays
                 // closed.
-                (Some(path), None) => self
-                    .file_tab(&path, tab.object_id.as_deref())
-                    .map_or(Restored::Gone, |file| Restored::Open(file, tab.preview)),
+                (Some(path), None) => {
+                    self.file_tab(&path, tab.object_id.as_deref())
+                        .map_or(Restored::Gone, |file| {
+                            if let (Some(place), TabContent::File { file, .. }) = (tab.pdf, &file) {
+                                places.insert(file.relative_path.clone(), place);
+                            }
+                            Restored::Open(file, tab.preview)
+                        })
+                }
                 (None, Some(page_id)) if !page_id.is_empty() => {
                     let page_id = if page_id == "inbox" {
                         FILES_PAGE.to_owned()
@@ -1065,6 +1094,18 @@ impl App {
         );
         self.sync_notes();
         self.sync_viewers();
+        for tab in self.tabs.list() {
+            let place = tab.file().and_then(|file| places.get(&file.relative_path));
+            if let (Some(place), Some(session)) = (place, self.viewers.pdfs.get_mut(&tab.id())) {
+                session.restore_place(crate::pdf::PdfPlace {
+                    page: place.page,
+                    down: place.down,
+                    zoom: place
+                        .zoom
+                        .map_or(crate::PdfZoom::FitWidth, crate::PdfZoom::Scale),
+                });
+            }
+        }
         // The session saves this window with the others from now on.
         self.keep_view(false);
     }
