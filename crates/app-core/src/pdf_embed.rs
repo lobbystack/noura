@@ -354,11 +354,17 @@ impl EmbeddedPdf {
                         }
                     }
                 }
-                Ok(Answer::TileFailed(key)) => {
+                Ok(Answer::TileFailed(key) | Answer::PreviewSkipped(key)) => {
                     self.drawing.remove(&key);
                     self.undrawn.insert(key);
                 }
-                Ok(Answer::Thumbnail(_) | Answer::Searched { .. }) => {}
+                Ok(
+                    Answer::Thumbnail(_)
+                    | Answer::Searched { .. }
+                    | Answer::Text { .. }
+                    | Answer::Links { .. }
+                    | Answer::Outline(_),
+                ) => {}
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     running = false;

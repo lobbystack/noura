@@ -1,8 +1,10 @@
 //! PDF files in tabs and in notes. hayro parses a PDF, unlocks it with its
 //! password and draws its pages; a device of Noura's own collects the text
-//! of each page for search. Each PDF tab has a thread of its own that holds
-//! the parsed document, so opening, drawing, searching and unlocking never
-//! hold up the thread that draws the window. Bytes come through
+//! of each page for search and selection, and `pdf_links` reads each
+//! page's links, which a click follows. Each PDF tab has a thread of its
+//! own that holds the parsed document, so opening, drawing, searching,
+//! reading text and unlocking never hold up the thread that draws the
+//! window. Bytes come through
 //! `local-core`'s checks. Noura logs, saves and shows a password nowhere,
 //! and wipes its own copy once hayro has tried it. Copies that hayro makes
 //! while it tries one, or that a client's text field leaves behind, are
@@ -34,16 +36,28 @@ use hayro::{
         InterpreterCache, InterpreterSettings, SoftMask, TransformExt,
         font::{Glyph, GlyphRun},
         hayro_cmap::BfString,
-        hayro_syntax::{DecryptionError, LoadPdfError, Pdf, page::Page},
+        hayro_syntax::{
+            DecryptionError, LoadPdfError, Pdf,
+            object::{Dict, Name, Stream},
+            page::Page,
+        },
         interpret_page,
     },
     kurbo::{Affine, BezPath, Point, Rect},
     vello_cpu::{self, Pixmap, RenderContext, color::palette::css::WHITE},
 };
 use local_core::WorkspaceEngine;
+use unicode_normalization::char::{decompose_compatible, is_combining_mark};
 use zeroize::Zeroizing;
 
-use crate::{AppError, error::Access};
+use crate::{
+    AppError,
+    error::Access,
+    pdf_links::{
+        Destinations, PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfPageStep,
+    },
+    pdf_selection::{self, Caret, Unit},
+};
 
 /// The largest PDF Noura opens, in bytes. hayro reads the whole file.
 pub const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
@@ -97,6 +111,17 @@ pub const MAX_TILE_BYTES: usize = 256 * 1024 * 1024;
 
 /// The most tiles a tab asks its thread for at once.
 pub(crate) const MAX_ASKED_TILES: usize = 256;
+
+/// The share of a tab's density at which a page that shows with nothing
+/// drawn for it draws first, whole and blurred, before its sharp tiles.
+/// A scanned page draws so in about a quarter of the time.
+pub(crate) const PREVIEW_SHARE: f32 = 0.25;
+
+/// How many pixels an image must hold for its page to draw a preview
+/// first. A page of text and lines takes about as long to draw blurred as
+/// sharp, so it draws sharp at once; a page that shows a large image, as
+/// a scan does, draws blurred in a fraction of the time.
+const PREVIEW_IMAGE_PIXELS: u64 = 1_000_000;
 
 /// The most thumbnails a tab keeps.
 pub const MAX_THUMBNAILS: usize = 240;
@@ -278,6 +303,16 @@ pub struct PdfJump {
     pub left: Option<f32>,
 }
 
+/// Where a PDF tab is, as its view state keeps it across launches: the
+/// page at the top of the view, from 1, how far down that page the view's
+/// top is, in the page's own points, and the zoom.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PdfPlace {
+    pub(crate) page: usize,
+    pub(crate) down: f32,
+    pub(crate) zoom: PdfZoom,
+}
+
 /// A place in a tab's pages for a jump to bring into view.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Anchor {
@@ -396,6 +431,8 @@ pub struct PdfSearch {
 pub struct PdfView {
     path: String,
     state: PdfState,
+    /// When the PDF last started opening or unlocking.
+    waiting_since: Instant,
     /// Each page's size in points, as it draws, rotation included.
     pages: Vec<[f32; 2]>,
     /// The heights of the pages before each page, added up, and of every
@@ -404,6 +441,8 @@ pub struct PdfView {
     /// The widest page's width, in points.
     widest: f32,
     page: usize,
+    /// The page at the top of the view, from 1.
+    top_page: usize,
     zoom: PdfZoom,
     /// How wide the tab draws its pages at most, in points, as its client
     /// said.
@@ -431,6 +470,72 @@ pub struct PdfView {
     /// that shows until you scroll away from there, as when the end of
     /// the pages keeps a short last page from reaching the view's top.
     landed: Option<f32>,
+    /// The text of the pages the PDF's thread read so far, by page.
+    texts: HashMap<usize, Arc<Vec<Line>>>,
+    /// The text you selected, from where you started to where you went.
+    selection: Option<Selection>,
+    /// The links of the pages the PDF's thread read so far, by page.
+    links: HashMap<usize, Arc<Vec<PdfLink>>>,
+    /// The PDF's outline, once the thread read it.
+    outline: Arc<Vec<PdfOutlineItem>>,
+    outline_shown: bool,
+    /// The outline's entries whose entries show under them.
+    outline_open: HashSet<usize>,
+}
+
+/// An entry of a PDF's outline that shows in its panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PdfOutlineRow {
+    /// Its index in [`PdfView::outline`].
+    pub index: usize,
+    /// Whether the entries under it show, or `None` when it has none.
+    pub expanded: Option<bool>,
+}
+
+/// Selected text: from the caret where you started selecting to the one
+/// you moved to, which may come before it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Selection {
+    anchor: Caret,
+    focus: Caret,
+}
+
+impl Selection {
+    /// The text from `anchor` to `focus`, or `None` when they meet.
+    fn new(anchor: Caret, focus: Caret) -> Option<Self> {
+        (anchor != focus).then_some(Self { anchor, focus })
+    }
+
+    /// The selection's first caret and its last.
+    fn ordered(&self) -> (Caret, Caret) {
+        (self.anchor.min(self.focus), self.anchor.max(self.focus))
+    }
+}
+
+/// How long after a press another press counts as the next click of a
+/// double- or triple-click.
+const MULTI_CLICK: Duration = Duration::from_millis(500);
+
+/// How far from a press, in the client's points, another press counts as
+/// the next click of a double- or triple-click.
+const MULTI_CLICK_SLOP: f32 = 4.0;
+
+/// A selection you're making by dragging: what the press selected, which
+/// the selection always holds, and how far each move reaches.
+#[derive(Debug, Clone, Copy)]
+struct Gesture {
+    anchor: (Caret, Caret),
+    unit: Unit,
+}
+
+/// A press on a page: where on the page, in its own points, how many
+/// clicks in a row it made, and whether it extends the selection.
+#[derive(Debug, Clone, Copy)]
+struct Press {
+    page: usize,
+    at: [f32; 2],
+    clicks: u8,
+    extend: bool,
 }
 
 impl PdfView {
@@ -438,10 +543,12 @@ impl PdfView {
         Self {
             path: path.to_owned(),
             state: PdfState::Opening,
+            waiting_since: Instant::now(),
             pages: Vec::new(),
             heights: vec![0.0],
             widest: 0.0,
             page: 1,
+            top_page: 1,
             zoom: PdfZoom::FitWidth,
             width: None,
             pixels_per_point: 1.0,
@@ -456,6 +563,12 @@ impl PdfView {
             search: PdfSearch::default(),
             jump: None,
             landed: None,
+            texts: HashMap::new(),
+            selection: None,
+            links: HashMap::new(),
+            outline: Arc::default(),
+            outline_shown: false,
+            outline_open: HashSet::new(),
         }
     }
 
@@ -480,6 +593,14 @@ impl PdfView {
         &self.state
     }
 
+    /// How long the PDF has been opening, or unlocking with a password,
+    /// while it is. Most PDFs open within a frame or two, so a client
+    /// shows that it's waiting only once this grows.
+    pub fn waiting_for(&self) -> Option<Duration> {
+        matches!(self.state, PdfState::Opening | PdfState::Unlocking)
+            .then(|| self.waiting_since.elapsed())
+    }
+
     /// How many pages the PDF has, once it's open.
     pub fn page_count(&self) -> usize {
         self.pages.len()
@@ -489,6 +610,15 @@ impl PdfView {
     /// the one you last went to until you scroll.
     pub fn page(&self) -> usize {
         self.page
+    }
+
+    /// The page at the top of the view, from 1, as the toolbar shows it: the
+    /// one whose top, or the gap above it, the view's top lies on or past.
+    /// After you go to a page or a link's destination, that page until you
+    /// scroll, as when the end of the pages keeps the last from reaching
+    /// the view's top.
+    pub fn page_at_top(&self) -> usize {
+        self.top_page
     }
 
     /// The size of the page `page` in points, across then down, as it
@@ -702,6 +832,41 @@ impl PdfView {
         self.thumbnails_shown
     }
 
+    /// The PDF's outline, its table of contents, entry by entry in reading
+    /// order: empty while the thread reads it, and for a PDF without one.
+    pub fn outline(&self) -> &[PdfOutlineItem] {
+        &self.outline
+    }
+
+    /// Whether the outline panel shows, which it does only for a PDF with
+    /// an outline.
+    pub fn outline_shown(&self) -> bool {
+        self.outline_shown && !self.outline.is_empty()
+    }
+
+    /// The outline's entries that show: those under no collapsed entry.
+    pub fn outline_rows(&self) -> Vec<PdfOutlineRow> {
+        let mut rows = Vec::new();
+        // The depth of the collapsed entry whose entries are hidden.
+        let mut hidden_below: Option<usize> = None;
+        for (index, item) in self.outline.iter().enumerate() {
+            match hidden_below {
+                Some(depth) if item.depth > depth => continue,
+                _ => hidden_below = None,
+            }
+            let has_children = self
+                .outline
+                .get(index + 1)
+                .is_some_and(|next| next.depth > item.depth);
+            let expanded = has_children.then(|| self.outline_open.contains(&index));
+            if expanded == Some(false) {
+                hidden_below = Some(item.depth);
+            }
+            rows.push(PdfOutlineRow { index, expanded });
+        }
+        rows
+    }
+
     /// The pages the thumbnails panel lists, one each.
     pub fn thumbnail_pages(&self) -> impl Iterator<Item = usize> + use<> {
         1..=self.pages.len()
@@ -738,6 +903,114 @@ impl PdfView {
             .collect()
     }
 
+    /// Whether any text is selected.
+    pub fn has_selection(&self) -> bool {
+        self.selection.is_some()
+    }
+
+    /// Where the selected text lies on the page `page`, one rectangle for
+    /// each line: left, top, width and height in the client's points from
+    /// the top-left corner of the page as it lays out at the zoom.
+    pub fn selection_rects(&self, page: usize) -> Vec<[f32; 4]> {
+        let (Some(selection), Some(lines)) = (self.selection, self.texts.get(&page)) else {
+            return Vec::new();
+        };
+        let (start, end) = selection.ordered();
+        let scale = self.scale();
+        pdf_selection::rects(lines, page, start, end)
+            .into_iter()
+            .map(|rect| rect.map(|side| side * scale))
+            .collect()
+    }
+
+    /// The selected text, line by line, or `None` when nothing is
+    /// selected or the text of a page it runs across is still being read.
+    pub fn selected_text(&self) -> Option<String> {
+        let (start, end) = self.selection?.ordered();
+        let last = end.page.min(self.pages.len());
+        let mut pieces = Vec::new();
+        for page in start.page..=last {
+            pieces.extend(pdf_selection::pieces(
+                self.texts.get(&page)?,
+                page,
+                start,
+                end,
+            ));
+        }
+        Some(pieces.join("\n"))
+    }
+
+    /// The selected text on the page `page`, line by line, or `None` when
+    /// none of it is there.
+    pub fn selected_text_on(&self, page: usize) -> Option<String> {
+        let (start, end) = self.selection?.ordered();
+        let pieces = pdf_selection::pieces(self.texts.get(&page)?, page, start, end);
+        (!pieces.is_empty()).then(|| pieces.join("\n"))
+    }
+
+    /// Whether the point `at`, in points from the top-left corner of the
+    /// laid-out pages, lies over a page's text.
+    pub fn over_text(&self, at: [f32; 2]) -> bool {
+        self.locate(at).is_some_and(|(page, point)| {
+            self.texts
+                .get(&page)
+                .is_some_and(|lines| pdf_selection::over_text(lines, point))
+        })
+    }
+
+    /// The links on the page `page`, once the PDF's thread read them, in
+    /// the order the page lists them. Their rectangles are in the page's
+    /// own points; the client scales them by [`Self::scale`].
+    pub fn links(&self, page: usize) -> &[PdfLink] {
+        self.links.get(&page).map_or(&[], |links| links.as_slice())
+    }
+
+    /// The link at the point `at`, in points from the top-left corner of
+    /// the laid-out pages: the one the page lists last, which lies over
+    /// the others.
+    pub fn link_at(&self, at: [f32; 2]) -> Option<&PdfLink> {
+        let (page, point) = self.locate(at)?;
+        let [width, height] = self.page_size(page)?;
+        if !(0.0..=width).contains(&point[0]) || !(0.0..=height).contains(&point[1]) {
+            return None;
+        }
+        self.links(page)
+            .iter()
+            .rev()
+            .find(|link| link.contains(point))
+    }
+
+    /// The page nearest the point `at`, in points from the top-left corner
+    /// of the laid-out pages, and the point in that page's own points from
+    /// its top-left corner.
+    fn locate(&self, at: [f32; 2]) -> Option<(usize, [f32; 2])> {
+        if self.pages.is_empty() || !at.iter().all(|side| side.is_finite()) {
+            return None;
+        }
+        let page = self.page_at(at[1]);
+        let scale = f64::from(self.scale());
+        let across = (f64::from(at[0]) - f64::from(self.page_left(page))) / scale;
+        let down = (f64::from(at[1]) - self.page_top(page)) / scale;
+        Some((page, [across as f32, down as f32]))
+    }
+
+    /// Where the tab is, once its PDF is open, shows and made its last
+    /// jump. The place on the page is rounded to a tenth of a point.
+    pub(crate) fn place(&self) -> Option<PdfPlace> {
+        if self.state != PdfState::Ready || self.jump.is_some() {
+            return None;
+        }
+        let area = self.area?;
+        let page = self.top_page.clamp(1, self.pages.len().max(1));
+        let down = (f64::from(area.top) - self.page_top(page)) / f64::from(self.scale());
+        let down = ((down.max(0.0) * 10.0).round() / 10.0) as f32;
+        Some(PdfPlace {
+            page,
+            down: if down.is_finite() { down } else { 0.0 },
+            zoom: self.zoom,
+        })
+    }
+
     /// The pixels per point the thumbnail of the page `page` draws at on
     /// a screen with `pixels_per_point`: [`THUMBNAIL_WIDTH`] wide, or
     /// [`THUMBNAIL_MAX_HEIGHT`] tall for a tall page, within [`MAX_SIDE`].
@@ -746,6 +1019,34 @@ impl PdfView {
         let scale = (THUMBNAIL_WIDTH / width.max(1.0)).min(THUMBNAIL_MAX_HEIGHT / height.max(1.0));
         let largest = MAX_SIDE / width.max(height).max(1.0);
         (scale * pixels_per_point).min(largest).max(0.01)
+    }
+
+    /// The pixels per point a page draws at first, blurred, while its
+    /// sharp tiles draw.
+    fn preview_density(&self) -> f32 {
+        self.density() * PREVIEW_SHARE
+    }
+
+    /// Every tile of the page `page` at the preview density: one for most
+    /// pages.
+    fn preview_keys(&self, page: usize) -> Vec<PdfTileKey> {
+        let Some(size) = self.page_size(page) else {
+            return Vec::new();
+        };
+        let density = self.preview_density();
+        let [width, height] = page_pixels(size, density);
+        (0..height.div_ceil(TILE_HEIGHT))
+            .flat_map(|row| {
+                (0..width.div_ceil(TILE_WIDTH))
+                    .map(move |column| PdfTileKey::new(page, density, column, row))
+            })
+            .collect()
+    }
+
+    /// Whether the tab keeps tiles drawn at the density `density`, as bits:
+    /// its own, or its preview's.
+    fn takes_density(&self, density: u32) -> bool {
+        density == self.density().to_bits() || density == self.preview_density().to_bits()
     }
 
     /// Where the tile `key` lays out, in points from the top-left corner
@@ -960,6 +1261,10 @@ pub(crate) enum Request {
     /// Draw these tiles, most wanted first, in place of those asked for
     /// before.
     Tiles(Vec<PdfTileKey>),
+    /// Draw these previews of whole pages, each beside the next tiles, in
+    /// place of those asked for before, or say a page draws fast enough
+    /// without.
+    Previews(Vec<PdfTileKey>),
     Thumbnail {
         page: usize,
         density: f32,
@@ -968,6 +1273,10 @@ pub(crate) enum Request {
         generation: u64,
         query: String,
     },
+    /// Read the text of this page, from 1.
+    Text(usize),
+    /// Read the links of this page, from 1.
+    Links(usize),
     /// The files changed: read the PDF again if it did.
     Check,
     /// Try to read a PDF that couldn't open again.
@@ -989,11 +1298,26 @@ pub(crate) enum Answer {
     Tile(PdfTile),
     /// The tile couldn't be drawn.
     TileFailed(PdfTileKey),
+    /// The preview isn't worth drawing: its page draws sharp about as
+    /// fast.
+    PreviewSkipped(PdfTileKey),
     Thumbnail(PdfPicture),
     Searched {
         generation: u64,
         matches: Vec<PdfMatch>,
     },
+    /// The text of the page `page`, from 1, line by line.
+    Text {
+        page: usize,
+        lines: Arc<Vec<Line>>,
+    },
+    /// The links of the page `page`, from 1.
+    Links {
+        page: usize,
+        links: Arc<Vec<PdfLink>>,
+    },
+    /// The PDF's outline.
+    Outline(Arc<Vec<PdfOutlineItem>>),
 }
 
 /// Counts the pictures drawn so far.
@@ -1010,6 +1334,9 @@ pub(crate) struct PdfSession {
     answers: Receiver<Answer>,
     /// The tiles in the newest list the thread took that it hasn't drawn.
     asked: HashSet<PdfTileKey>,
+    /// That list, the most wanted first, for tests.
+    #[cfg(feature = "test-hooks")]
+    asked_order: Vec<PdfTileKey>,
     asked_thumbnails: HashSet<usize>,
     /// When the thumbnails panel last wanted each thumbnail, as a count of
     /// wants.
@@ -1020,6 +1347,30 @@ pub(crate) struct PdfSession {
     jumps: u64,
     /// The page a link asked for before the page count was known.
     pending_page: Option<Option<u32>>,
+    /// The place the tab had when Noura last quit, for once the PDF
+    /// opens.
+    pending_place: Option<PdfPlace>,
+    /// The place [`Self::take_place_change`] last reported.
+    reported_place: Option<PdfPlace>,
+    /// The pages whose text the thread is reading.
+    asked_texts: HashSet<usize>,
+    /// The selection you're making by dragging, since you pressed.
+    gesture: Option<Gesture>,
+    /// The last press on the pages: when, where, and how many clicks in a
+    /// row it made.
+    last_press: Option<(Instant, [f32; 2], u8)>,
+    /// A press, and the newest place a drag reached, on pages whose text
+    /// the thread is still reading. They take effect once it's read.
+    waiting_press: Option<Press>,
+    waiting_drag: Option<(usize, [f32; 2])>,
+    /// Copy asked for the selection before the thread read the text of
+    /// every page it runs across.
+    copy_pending: bool,
+    /// The pages whose links the thread is reading.
+    asked_links: HashSet<usize>,
+    /// Where the link the last press landed on leads, for the click it
+    /// may end as.
+    pressed_link: Option<PdfLinkTarget>,
     /// What another thread needs, should this one stop.
     engine: Arc<WorkspaceEngine>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -1041,12 +1392,24 @@ impl PdfSession {
             requests,
             answers,
             asked: HashSet::new(),
+            #[cfg(feature = "test-hooks")]
+            asked_order: Vec::new(),
             asked_thumbnails: HashSet::new(),
             thumbnail_wants: HashMap::new(),
             wants: 0,
             search_generation: 0,
             jumps: 0,
             pending_page: None,
+            pending_place: None,
+            reported_place: None,
+            asked_texts: HashSet::new(),
+            gesture: None,
+            last_press: None,
+            waiting_press: None,
+            waiting_drag: None,
+            copy_pending: false,
+            asked_links: HashSet::new(),
+            pressed_link: None,
             engine,
             wake,
             gate,
@@ -1060,6 +1423,8 @@ impl PdfSession {
     fn start(&mut self) {
         self.asked.clear();
         self.asked_thumbnails.clear();
+        self.asked_texts.clear();
+        self.asked_links.clear();
         match start_worker(&self.engine, &self.view.path, &self.wake, &self.gate) {
             Ok((requests, answers)) => {
                 self.requests = requests;
@@ -1117,20 +1482,40 @@ impl PdfSession {
         self.thumbnail_wants.clear();
     }
 
+    /// Forget the pages' text and links and the selection, as when the
+    /// file changes or locks.
+    fn forget_text(&mut self) {
+        self.view.texts.clear();
+        self.asked_texts.clear();
+        self.view.links.clear();
+        self.asked_links.clear();
+        self.pressed_link = None;
+        self.clear_selection();
+    }
+
     fn apply(&mut self, answer: Answer) {
         match answer {
             Answer::Opened { pages } => {
                 let count = pages.len();
                 self.view.set_pages(pages);
                 self.view.state = PdfState::Ready;
+                // The new file's outline comes next.
+                self.view.outline = Arc::default();
+                self.view.outline_open.clear();
                 // A new file draws again from scratch.
                 self.forget_drawings();
+                self.forget_text();
                 self.view.landed = None;
-                match self.pending_page.take() {
-                    Some(asked) => {
+                // A link's page wins over where the tab was.
+                match (self.pending_page.take(), self.pending_place.take()) {
+                    (Some(asked), _) => {
                         self.go_to(page_to_open(asked, count));
                     }
-                    None => self.view.page = self.view.page.clamp(1, count.max(1)),
+                    (None, Some(place)) => self.go_to_place(place),
+                    (None, None) => {
+                        self.view.page = self.view.page.clamp(1, count.max(1));
+                        self.view.top_page = self.view.top_page.clamp(1, count.max(1));
+                    }
                 }
                 let query = std::mem::take(&mut self.view.search.query);
                 self.search(&query);
@@ -1138,10 +1523,33 @@ impl PdfSession {
             Answer::Locked { wrong } => {
                 self.view.state = PdfState::Locked { wrong };
                 self.forget_drawings();
+                self.forget_text();
             }
             Answer::Failed { message } => {
                 self.view.state = PdfState::Failed { message };
                 self.forget_drawings();
+                self.forget_text();
+            }
+            Answer::Text { page, lines } => {
+                self.asked_texts.remove(&page);
+                if self.view.page_size(page).is_some() {
+                    self.view.texts.insert(page, lines);
+                    self.text_read(page);
+                }
+            }
+            Answer::Outline(outline) => {
+                self.view.outline_open = outline
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, item)| item.open.then_some(index))
+                    .collect();
+                self.view.outline = outline;
+            }
+            Answer::Links { page, links } => {
+                self.asked_links.remove(&page);
+                if self.view.page_size(page).is_some() {
+                    self.view.links.insert(page, links);
+                }
             }
             Answer::Tile(tile) => {
                 self.asked.remove(&tile.key);
@@ -1152,7 +1560,7 @@ impl PdfSession {
                         .key_zone(&tile.key)
                         .is_some_and(|zone| Zone::around(&area, KEEP_AHEAD).overlaps(&zone))
                 });
-                if near && tile.key.density == self.view.density().to_bits() {
+                if near && self.view.takes_density(tile.key.density) {
                     self.view.undrawn.remove(&tile.key);
                     self.view.tile_bytes += tile.picture.rgba.len();
                     if let Some(old) = self.view.tiles.insert(tile.key, tile) {
@@ -1160,9 +1568,11 @@ impl PdfSession {
                     }
                 }
             }
-            Answer::TileFailed(key) => {
+            // A skipped preview isn't asked for again, as a tile that
+            // couldn't be drawn isn't.
+            Answer::TileFailed(key) | Answer::PreviewSkipped(key) => {
                 self.asked.remove(&key);
-                if key.density == self.view.density().to_bits() {
+                if self.view.takes_density(key.density) {
                     self.view.undrawn.insert(key);
                 }
             }
@@ -1200,8 +1610,70 @@ impl PdfSession {
         }
         let page = page.clamp(1, self.view.page_count().max(1));
         self.view.page = page;
+        self.view.top_page = page;
         self.jump_to(Anchor::top_of(page));
         true
+    }
+
+    /// Go back to `place`, where the tab was when Noura last quit, once the
+    /// PDF opens: its zoom, and its page, or the last page of a PDF that
+    /// has fewer now.
+    pub(crate) fn restore_place(&mut self, place: PdfPlace) {
+        if self.view.state == PdfState::Ready {
+            self.go_to_place(place);
+        } else {
+            self.pending_place = Some(place);
+        }
+    }
+
+    fn go_to_place(&mut self, place: PdfPlace) {
+        let zoom = match place.zoom {
+            PdfZoom::Scale(scale) if scale.is_finite() => {
+                PdfZoom::Scale(scale.clamp(SMALLEST, LARGEST))
+            }
+            _ => PdfZoom::FitWidth,
+        };
+        self.view.zoom = zoom;
+        let page = place.page.clamp(1, self.view.page_count().max(1));
+        self.view.page = page;
+        self.view.top_page = page;
+        let height = self.view.page_size(page).map_or(0.0, |size| size[1]);
+        let down = if place.down.is_finite() {
+            place.down.clamp(0.0, height)
+        } else {
+            0.0
+        };
+        self.jump_to(if down > 0.0 {
+            Anchor {
+                page,
+                down,
+                at: 0.0,
+                across: None,
+                keep_top: false,
+            }
+        } else {
+            Anchor::top_of(page)
+        });
+    }
+
+    /// Whether the tab's place moved since this last said: `None` when it
+    /// didn't, `Some(true)` when the page at the top or the zoom changed,
+    /// and `Some(false)` when only the place on the page did.
+    pub(crate) fn take_place_change(&mut self) -> Option<bool> {
+        let place = self.view.place()?;
+        if self.reported_place == Some(place) {
+            return None;
+        }
+        let large = self
+            .reported_place
+            .is_none_or(|old| old.page != place.page || old.zoom != place.zoom);
+        self.reported_place = Some(place);
+        Some(large)
+    }
+
+    /// Where the tab is, for its view state.
+    pub(crate) fn place(&self) -> Option<PdfPlace> {
+        self.reported_place.or(self.pending_place)
     }
 
     /// Scroll to the page a link named, once the page count is known.
@@ -1287,10 +1759,15 @@ impl PdfSession {
         self.set_zoom(PdfZoom::FitWidth)
     }
 
-    /// The tiles asked for that the thread hasn't drawn yet.
+    /// The tiles asked for that the thread hasn't drawn yet, the most
+    /// wanted first.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn asked_for_testing(&self) -> Vec<PdfTileKey> {
-        self.asked.iter().copied().collect()
+        self.asked_order
+            .iter()
+            .filter(|key| self.asked.contains(key))
+            .copied()
+            .collect()
     }
 
     /// Show the pages at their own size.
@@ -1321,6 +1798,7 @@ impl PdfSession {
         self.view.pinched = Some(Instant::now());
         // The thread stops drawing tiles for the old size.
         if !self.asked.is_empty() {
+            self.send(Request::Previews(Vec::new()));
             self.send(Request::Tiles(Vec::new()));
             self.asked.clear();
         }
@@ -1375,6 +1853,14 @@ impl PdfSession {
                 return;
             }
             self.view.page = anchor.page.clamp(1, self.view.page_count());
+            // A jump that puts a page or a place at the view's top keeps
+            // its page there; one that keeps a place further down in view,
+            // as a zoom does, doesn't.
+            self.view.top_page = if anchor.at <= PAGE_GAP {
+                self.view.page
+            } else {
+                self.view.page_at(area.top + PAGE_GAP)
+            };
             self.view.jump = None;
             self.view.landed = Some(area.top);
         } else if !self
@@ -1384,8 +1870,15 @@ impl PdfSession {
         {
             self.view.landed = None;
             self.view.page = self.view.page_at(area.top + area.height / 2.0);
+            self.view.top_page = self.view.page_at(area.top + PAGE_GAP);
         }
         self.update_tiles(&area);
+        // The text of the pages that show, for selecting it, and their
+        // links.
+        for page in self.view.pages_between(area.top, area.top + area.height) {
+            self.want_text(page);
+            self.want_links(page);
+        }
     }
 
     fn forget_tile(&mut self, key: &PdfTileKey) {
@@ -1437,7 +1930,7 @@ impl PdfSession {
             .undrawn
             .iter()
             .filter(|key| {
-                key.density != density
+                !view.takes_density(key.density)
                     || !view.key_zone(key).is_some_and(|zone| keep.overlaps(&zone))
             })
             .copied()
@@ -1474,6 +1967,16 @@ impl PdfSession {
             return;
         }
         let view = &self.view;
+        // A page that shows with nothing drawn for it draws whole at the
+        // preview density first, which shows something real in a fraction
+        // of the time its sharp tiles take.
+        let previews: Vec<PdfTileKey> = view
+            .pages_between(shown.top, shown.bottom)
+            .filter(|page| view.tiles(*page).next().is_none())
+            .flat_map(|page| view.preview_keys(page))
+            .filter(|key| !view.undrawn.contains(key))
+            .take(MAX_ASKED_TILES)
+            .collect();
         let mut wanted: Vec<(bool, f32, PdfTileKey)> = Vec::new();
         for page in view.pages_between(ahead.top, ahead.bottom) {
             for key in view.tiles_over(page, &ahead) {
@@ -1495,11 +1998,16 @@ impl PdfSession {
         }
         wanted.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         wanted.truncate(MAX_ASKED_TILES);
-        let keys: HashSet<PdfTileKey> = wanted.iter().map(|(_, _, key)| *key).collect();
+        let tiles: Vec<PdfTileKey> = wanted.into_iter().map(|(_, _, key)| key).collect();
+        let keys: HashSet<PdfTileKey> = previews.iter().chain(&tiles).copied().collect();
         if keys != self.asked {
-            self.send(Request::Tiles(
-                wanted.into_iter().map(|(_, _, key)| key).collect(),
-            ));
+            #[cfg(feature = "test-hooks")]
+            {
+                self.asked_order.clone_from(&previews);
+                self.asked_order.extend(&tiles);
+            }
+            self.send(Request::Previews(previews));
+            self.send(Request::Tiles(tiles));
             self.asked = keys;
         }
     }
@@ -1539,8 +2047,45 @@ impl PdfSession {
         }
     }
 
+    /// Show or hide the thumbnails, in place of the outline.
     pub(crate) fn toggle_thumbnails(&mut self) {
         self.view.thumbnails_shown = !self.view.thumbnails_shown;
+        self.view.outline_shown = false;
+    }
+
+    /// Show or hide the outline, in place of the thumbnails.
+    pub(crate) fn toggle_outline(&mut self) {
+        self.view.outline_shown = !self.view.outline_shown;
+        self.view.thumbnails_shown = false;
+    }
+
+    /// Show or hide the entries under the outline's entry `index`.
+    pub(crate) fn toggle_outline_item(&mut self, index: usize) -> bool {
+        let has_children = self
+            .view
+            .outline
+            .get(index)
+            .zip(self.view.outline.get(index + 1))
+            .is_some_and(|(item, next)| next.depth > item.depth);
+        if has_children && !self.view.outline_open.remove(&index) {
+            self.view.outline_open.insert(index);
+        }
+        has_children
+    }
+
+    /// Go where the outline's entry `index` leads, or for a web page,
+    /// return its address for the browser. Returns whether the view
+    /// changed too.
+    pub(crate) fn follow_outline(&mut self, index: usize) -> (bool, Option<String>) {
+        match self
+            .view
+            .outline
+            .get(index)
+            .and_then(|item| item.target.clone())
+        {
+            Some(target) => self.follow(target),
+            None => (false, None),
+        }
     }
 
     pub(crate) fn unlock(&mut self, password: String) {
@@ -1549,6 +2094,7 @@ impl PdfSession {
             return;
         }
         self.view.state = PdfState::Unlocking;
+        self.view.waiting_since = Instant::now();
         self.send(Request::Unlock(Zeroizing::new(password)));
     }
 
@@ -1588,6 +2134,301 @@ impl PdfSession {
         true
     }
 
+    /// Have the thread read the text of the page `page`, unless it's read
+    /// or being read.
+    fn want_text(&mut self, page: usize) {
+        if self.view.state == PdfState::Ready
+            && self.view.page_size(page).is_some()
+            && !self.view.texts.contains_key(&page)
+            && self.asked_texts.insert(page)
+        {
+            self.send(Request::Text(page));
+        }
+    }
+
+    /// Have the thread read the links of the page `page`, unless they're
+    /// read or being read.
+    fn want_links(&mut self, page: usize) {
+        if self.view.state == PdfState::Ready
+            && self.view.page_size(page).is_some()
+            && !self.view.links.contains_key(&page)
+            && self.asked_links.insert(page)
+        {
+            self.send(Request::Links(page));
+        }
+    }
+
+    /// The last press on the pages ended without a drag: follow the link
+    /// it landed on, if any. Returns the web address to open, if the link
+    /// leads to one, and whether the view changed.
+    pub(crate) fn click(&mut self) -> (bool, Option<String>) {
+        match self.pressed_link.take() {
+            Some(target) => self.follow(target),
+            None => (false, None),
+        }
+    }
+
+    /// Follow the link `index` of the page `page`, in the order
+    /// [`PdfView::links`] lists them, as a screen reader asks.
+    pub(crate) fn follow_link(&mut self, page: usize, index: usize) -> (bool, Option<String>) {
+        match self.view.links(page).get(index) {
+            Some(link) => self.follow(link.target.clone()),
+            None => (false, None),
+        }
+    }
+
+    /// Go where `target` leads, or for a web page, return its address for
+    /// the browser. Returns whether the view changed too.
+    fn follow(&mut self, target: PdfLinkTarget) -> (bool, Option<String>) {
+        match target {
+            PdfLinkTarget::Page(destination) => (self.go_to_destination(destination), None),
+            PdfLinkTarget::Step(step) => (self.step(step), None),
+            PdfLinkTarget::Web(address) => (false, Some(address)),
+        }
+    }
+
+    /// Scroll so the place `destination` names is at the top of the view,
+    /// or for a destination that names only a page, to that page's top.
+    fn go_to_destination(&mut self, destination: PdfDestination) -> bool {
+        if self.view.state != PdfState::Ready {
+            return false;
+        }
+        let page = destination.page.clamp(1, self.view.page_count().max(1));
+        self.view.page = page;
+        self.jump_to(match destination.down {
+            Some(down) => Anchor {
+                page,
+                down,
+                at: 0.0,
+                across: None,
+                keep_top: false,
+            },
+            None => Anchor::top_of(page),
+        });
+        true
+    }
+
+    /// Go to the first or last page, or one page back or on from the page
+    /// at the top of the view.
+    pub(crate) fn step(&mut self, step: PdfPageStep) -> bool {
+        let page = self.view.top_page;
+        let to = match step {
+            PdfPageStep::First => 1,
+            PdfPageStep::Previous => page.saturating_sub(1).max(1),
+            PdfPageStep::Next => page + 1,
+            PdfPageStep::Last => self.view.page_count(),
+        };
+        self.go_to(to)
+    }
+
+    /// A press on the pages at `at`, in points from their top-left corner,
+    /// at `now`: start selecting from the character nearest it, or with
+    /// `extend`, as Shift does, move the selection's end there. A second
+    /// and third press in a row at the same place select the word and the
+    /// line. A press without a drag leaves nothing selected.
+    pub(crate) fn press(&mut self, at: [f32; 2], extend: bool, now: Instant) -> bool {
+        if self.view.state != PdfState::Ready {
+            return false;
+        }
+        let clicks = match self.last_press {
+            Some((then, place, clicks))
+                if !extend
+                    && now.saturating_duration_since(then) <= MULTI_CLICK
+                    && (place[0] - at[0]).hypot(place[1] - at[1]) <= MULTI_CLICK_SLOP =>
+            {
+                clicks % 3 + 1
+            }
+            _ => 1,
+        };
+        self.last_press = Some((now, at, clicks));
+        self.pressed_link = if extend {
+            None
+        } else {
+            self.view.link_at(at).map(|link| link.target.clone())
+        };
+        let Some((page, at)) = self.view.locate(at) else {
+            return false;
+        };
+        self.copy_pending = false;
+        self.waiting_drag = None;
+        self.press_on(Press {
+            page,
+            at,
+            clicks,
+            extend,
+        });
+        true
+    }
+
+    /// Carry out `press`, once its page's text is read.
+    fn press_on(&mut self, press: Press) {
+        let Some(lines) = self.view.texts.get(&press.page).cloned() else {
+            self.want_text(press.page);
+            if !press.extend {
+                self.view.selection = None;
+            }
+            self.gesture = None;
+            self.waiting_press = Some(press);
+            return;
+        };
+        self.waiting_press = None;
+        let Some(hit) = pdf_selection::hit(&lines, press.at) else {
+            // A page without text, as a scan: nothing to select.
+            if !press.extend {
+                self.view.selection = None;
+            }
+            self.gesture = None;
+            return;
+        };
+        match self.view.selection.filter(|_| press.extend) {
+            Some(selection) => {
+                let focus = Caret {
+                    page: press.page,
+                    line: hit.line,
+                    char: hit.caret,
+                };
+                self.gesture = Some(Gesture {
+                    anchor: (selection.anchor, selection.anchor),
+                    unit: Unit::Char,
+                });
+                self.view.selection = Selection::new(selection.anchor, focus);
+            }
+            None => {
+                let unit = Unit::of_clicks(press.clicks);
+                let anchor = pdf_selection::around(&lines, press.page, hit, unit);
+                self.gesture = Some(Gesture { anchor, unit });
+                self.view.selection = Selection::new(anchor.0, anchor.1);
+            }
+        }
+        self.want_selected_text();
+    }
+
+    /// A drag from the last press to `at`, in points from the pages'
+    /// top-left corner: the selection runs from where you pressed to the
+    /// character nearest it, by words or lines after a double- or
+    /// triple-click.
+    pub(crate) fn drag(&mut self, at: [f32; 2]) -> bool {
+        if self.view.state != PdfState::Ready {
+            return false;
+        }
+        let Some((page, at)) = self.view.locate(at) else {
+            return false;
+        };
+        let before = self.view.selection;
+        self.copy_pending = false;
+        self.drag_on(page, at);
+        self.view.selection != before
+    }
+
+    /// Carry out a drag to `at` on the page `page`, in its own points,
+    /// once the page's text is read.
+    fn drag_on(&mut self, page: usize, at: [f32; 2]) {
+        let Some(lines) = self.view.texts.get(&page).cloned() else {
+            self.want_text(page);
+            self.waiting_drag = Some((page, at));
+            return;
+        };
+        self.waiting_drag = None;
+        // A drag over a page without text leaves the selection as it is.
+        let (Some(gesture), Some(hit)) = (self.gesture, pdf_selection::hit(&lines, at)) else {
+            return;
+        };
+        let (from, to) = pdf_selection::around(&lines, page, hit, gesture.unit);
+        let (start, end) = gesture.anchor;
+        self.view.selection = if from < start {
+            Selection::new(end, from)
+        } else {
+            Selection::new(start, to.max(end))
+        };
+        self.want_selected_text();
+    }
+
+    /// Select the text of every page.
+    pub(crate) fn select_all(&mut self) -> bool {
+        let count = self.view.page_count();
+        if self.view.state != PdfState::Ready || count == 0 {
+            return false;
+        }
+        self.gesture = None;
+        self.waiting_press = None;
+        self.waiting_drag = None;
+        self.copy_pending = false;
+        self.view.selection = Selection::new(Caret::start_of(1), Caret::end_of(count));
+        self.want_selected_text();
+        self.settle_selection();
+        true
+    }
+
+    /// Select nothing. Returns whether anything was selected.
+    pub(crate) fn clear_selection(&mut self) -> bool {
+        self.gesture = None;
+        self.waiting_press = None;
+        self.waiting_drag = None;
+        self.copy_pending = false;
+        self.view.selection.take().is_some()
+    }
+
+    /// Have the thread read the text of every page the selection runs
+    /// across.
+    fn want_selected_text(&mut self) {
+        let Some(selection) = self.view.selection else {
+            return;
+        };
+        let (start, end) = selection.ordered();
+        for page in start.page..=end.page.min(self.view.page_count()) {
+            self.want_text(page);
+        }
+    }
+
+    /// The thread read the text of the page `page`: carry out the press
+    /// and the drag that waited for it.
+    fn text_read(&mut self, page: usize) {
+        if let Some(press) = self.waiting_press.filter(|press| press.page == page) {
+            self.press_on(press);
+        }
+        if self.waiting_press.is_none()
+            && let Some((waiting, at)) = self.waiting_drag
+            && self.view.texts.contains_key(&waiting)
+        {
+            self.drag_on(waiting, at);
+        }
+        self.settle_selection();
+    }
+
+    /// A selection of every page whose text, once read, holds no
+    /// characters, as in a scan, selects nothing.
+    fn settle_selection(&mut self) {
+        if self
+            .view
+            .selected_text()
+            .is_some_and(|text| text.is_empty())
+        {
+            self.clear_selection();
+        }
+    }
+
+    /// Copy: the selected text, or `None` when nothing is selected. While
+    /// the thread still reads the text of a page the selection runs
+    /// across, the copy waits for [`Self::take_copy`].
+    pub(crate) fn copy(&mut self) -> Option<String> {
+        if !self.view.has_selection() {
+            return None;
+        }
+        let text = self.view.selected_text().filter(|text| !text.is_empty());
+        self.copy_pending = text.is_none();
+        text
+    }
+
+    /// The selected text a copy waited for, once the thread read it.
+    pub(crate) fn take_copy(&mut self) -> Option<String> {
+        if !self.copy_pending {
+            return None;
+        }
+        let text = self.view.selected_text()?;
+        self.copy_pending = false;
+        (!text.is_empty()).then_some(text)
+    }
+
     /// The files changed: the thread reads the PDF again if it did.
     pub(crate) fn check(&self) {
         self.send(Request::Check);
@@ -1598,6 +2439,7 @@ impl PdfSession {
             return;
         }
         self.view.state = PdfState::Opening;
+        self.view.waiting_since = Instant::now();
         // A thread that stopped takes no more requests: start another.
         if self.requests.send(Request::Retry).is_err() {
             self.start();
@@ -1628,6 +2470,7 @@ pub(crate) fn start_worker(
         requests: receive_requests,
         pending: Vec::new(),
         tiles: VecDeque::new(),
+        previews: VecDeque::new(),
         answers: send_answers,
         wake: wake.clone(),
         gate: gate.clone(),
@@ -1658,6 +2501,8 @@ struct Worker {
     pending: Vec<Request>,
     /// The tiles to draw, most wanted first.
     tiles: VecDeque<PdfTileKey>,
+    /// The previews to draw before the tiles.
+    previews: VecDeque<PdfTileKey>,
     answers: Sender<Answer>,
     wake: Arc<dyn Fn() + Send + Sync>,
     gate: RenderGate,
@@ -1729,12 +2574,19 @@ impl Worker {
         self.engine.file_version(&self.path).ok()
     }
 
-    /// Take `request` in: a list of tiles replaces the one before it.
+    /// Take `request` in: a list of tiles or previews replaces the one
+    /// before it.
     fn receive(&mut self, request: Request) {
         match request {
             Request::Tiles(tiles) => self.tiles = tiles.into(),
+            Request::Previews(previews) => self.previews = previews.into(),
             request => self.pending.push(request),
         }
+    }
+
+    /// Whether any tile or preview waits to be drawn.
+    fn has_tiles(&self) -> bool {
+        !self.tiles.is_empty() || !self.previews.is_empty()
     }
 
     /// Take the requests waiting in the channel. `false` once the session
@@ -1756,7 +2608,7 @@ impl Worker {
         if !self.take_waiting() {
             return None;
         }
-        while self.pending.is_empty() && self.tiles.is_empty() {
+        while self.pending.is_empty() && !self.has_tiles() {
             let request = self.requests.recv().ok()?;
             self.receive(request);
             if !self.take_waiting() {
@@ -1778,23 +2630,65 @@ impl Worker {
         }
         let rank = |request: &Request| match request {
             Request::Unlock(_) | Request::Check | Request::Retry | Request::Moved(_) => 0,
-            Request::Tiles(_) => 1,
-            Request::Search { .. } => 2,
-            Request::Thumbnail { .. } => 3,
+            Request::Tiles(_) | Request::Previews(_) => 1,
+            Request::Text(_) | Request::Links(_) => 2,
+            Request::Search { .. } => 3,
+            Request::Thumbnail { .. } => 4,
         };
         let first = (0..self.pending.len()).min_by_key(|index| rank(&self.pending[*index]));
         match first {
-            Some(index) if rank(&self.pending[index]) == 0 || self.tiles.is_empty() => {
+            Some(index) if rank(&self.pending[index]) == 0 || !self.has_tiles() => {
                 Some(Job::Request(self.pending.remove(index)))
             }
             _ => Some(Job::Tiles),
         }
     }
 
+    /// Draw the next pass of tiles, and beside it, on a thread of its own,
+    /// the next preview waiting. A page whose preview isn't worth drawing
+    /// says so instead. Blurred, a scanned page often shows well before
+    /// its sharp tiles, and drawn beside them, it leaves them as fast as
+    /// alone.
+    fn draw_tiles<'a>(&mut self, pdf: &'a Pdf, cache: &RenderCache<'a>) {
+        let Some(preview) = self.previews.pop_front() else {
+            self.draw_pass(pdf, cache);
+            return;
+        };
+        let page = preview
+            .page
+            .checked_sub(1)
+            .and_then(|index| pdf.pages().get(index));
+        let worth = page.is_some_and(|page| {
+            std::panic::catch_unwind(AssertUnwindSafe(|| draws_large_image(page))).unwrap_or(false)
+        });
+        if !worth {
+            self.answer(Answer::PreviewSkipped(preview));
+            return;
+        }
+        let answers = self.answers.clone();
+        let wake = self.wake.clone();
+        let gate = self.gate.clone();
+        std::thread::scope(|scope| {
+            let spawned = std::thread::Builder::new()
+                .name("pdf-preview".into())
+                .spawn_scoped(scope, move || {
+                    let answer = draw_preview(pdf, preview, &gate);
+                    if answers.send(answer).is_ok() {
+                        wake();
+                    }
+                });
+            if spawned.is_err() {
+                tracing::warn!("could not start a PDF preview thread");
+                self.answer(Answer::PreviewSkipped(preview));
+            }
+            self.draw_pass(pdf, cache);
+        });
+    }
+
     /// Draw the most wanted tile, with the wanted tiles above and below it
     /// in its column, up to [`TILES_PER_PASS`], in one pass over the page,
     /// and answer with each tile or that it couldn't be drawn.
-    fn draw_tiles<'a>(&mut self, pdf: &'a Pdf, cache: &RenderCache<'a>) {
+    fn draw_pass<'a>(&mut self, pdf: &'a Pdf, cache: &RenderCache<'a>) {
         let Some(first) = self.tiles.pop_front() else {
             return;
         };
@@ -1864,7 +2758,10 @@ impl Worker {
         loop {
             match self.next() {
                 None => return Next::Stop,
-                Some(Job::Tiles) => self.tiles.clear(),
+                Some(Job::Tiles) => {
+                    self.tiles.clear();
+                    self.previews.clear();
+                }
                 Some(Job::Request(Request::Unlock(password))) => return Next::Read(Some(password)),
                 Some(Job::Request(Request::Retry)) => return Next::Read(None),
                 Some(Job::Request(Request::Check)) if self.changed(stamp) => {
@@ -1878,15 +2775,90 @@ impl Worker {
 
     /// Draw and search the open `pdf` until the tab closes or the file
     /// changes.
+    /// Answer with the text of the page `page` of `pdf`, from `texts` or
+    /// read into it.
+    fn answer_text(&self, pdf: &Pdf, texts: &mut [Option<Arc<Vec<Line>>>], page: usize) {
+        let Some(index) = page.checked_sub(1) else {
+            return;
+        };
+        let (Some(shown), Some(text)) = (pdf.pages().get(index), texts.get_mut(index)) else {
+            return;
+        };
+        let lines = text.get_or_insert_with(|| Arc::new(page_text(shown)));
+        self.answer(Answer::Text {
+            page,
+            lines: Arc::clone(lines),
+        });
+    }
+
+    /// Answer with the links of the page `page`, from `links` or read into
+    /// it.
+    fn answer_links(
+        &self,
+        destinations: &mut Destinations<'_>,
+        links: &mut [Option<Arc<Vec<PdfLink>>>],
+        page: usize,
+    ) {
+        let Some(slot) = page.checked_sub(1).and_then(|index| links.get_mut(index)) else {
+            return;
+        };
+        let read = slot.get_or_insert_with(|| {
+            let read = std::panic::catch_unwind(AssertUnwindSafe(|| destinations.page_links(page)));
+            Arc::new(read.unwrap_or_else(|_| {
+                tracing::warn!("a PDF page's links couldn't be read");
+                Vec::new()
+            }))
+        });
+        self.answer(Answer::Links {
+            page,
+            links: Arc::clone(read),
+        });
+    }
+
+    /// Answer the requests for pages' text and links waiting among the
+    /// others.
+    fn answer_waiting_reads(&mut self, pdf: &Pdf, reads: &mut Reads<'_>) {
+        let (waiting, others): (Vec<Request>, Vec<Request>) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|request| matches!(request, Request::Text(_) | Request::Links(_)));
+        self.pending = others;
+        for request in waiting {
+            match request {
+                Request::Links(page) => {
+                    self.answer_links(&mut reads.destinations, &mut reads.links, page);
+                }
+                Request::Text(page) => self.answer_text(pdf, &mut reads.texts, page),
+                _ => {}
+            }
+        }
+    }
+
     fn serve(&mut self, pdf: &Pdf, stamp: &Stamp) -> Next {
         let cache = RenderCache::new();
-        let mut texts: Vec<Option<Vec<Line>>> = vec![None; pdf.pages().len()];
+        let count = pdf.pages().len();
+        let mut reads = Reads {
+            texts: vec![None; count],
+            links: vec![None; count],
+            destinations: Destinations::new(pdf),
+        };
+        let outline = std::panic::catch_unwind(AssertUnwindSafe(|| reads.destinations.outline()))
+            .unwrap_or_else(|_| {
+                tracing::warn!("a PDF's outline couldn't be read");
+                Vec::new()
+            });
+        self.answer(Answer::Outline(Arc::new(outline)));
         loop {
             match self.next() {
                 None => return Next::Stop,
                 Some(Job::Tiles) => self.draw_tiles(pdf, &cache),
                 Some(Job::Request(Request::Thumbnail { page, density })) => {
                     self.draw_thumbnail(pdf, &cache, page, density);
+                }
+                Some(Job::Request(Request::Text(page))) => {
+                    self.answer_text(pdf, &mut reads.texts, page);
+                }
+                Some(Job::Request(Request::Links(page))) => {
+                    self.answer_links(&mut reads.destinations, &mut reads.links, page);
                 }
                 Some(Job::Request(Request::Search { generation, query })) => {
                     let mut matches = Vec::new();
@@ -1904,14 +2876,17 @@ impl Worker {
                         {
                             break;
                         }
-                        // The pages in view draw before the search goes on.
-                        while !self.tiles.is_empty() {
+                        // The pages in view draw, and the text you select
+                        // comes, before the search goes on.
+                        while self.has_tiles() {
                             self.draw_tiles(pdf, &cache);
                             if !self.take_waiting() {
                                 return Next::Stop;
                             }
                         }
-                        let lines = texts[index].get_or_insert_with(|| page_text(page));
+                        self.answer_waiting_reads(pdf, &mut reads);
+                        let lines =
+                            reads.texts[index].get_or_insert_with(|| Arc::new(page_text(page)));
                         matches.extend(find(lines, &needle, index + 1));
                     }
                     self.answer(Answer::Searched {
@@ -1929,11 +2904,18 @@ impl Worker {
     }
 }
 
+/// What a PDF's thread read of its pages so far, for the requests to come.
+struct Reads<'a> {
+    texts: Vec<Option<Arc<Vec<Line>>>>,
+    links: Vec<Option<Arc<Vec<PdfLink>>>>,
+    destinations: Destinations<'a>,
+}
+
 /// Read the PDF at `path` through `local-core` and parse it, with
 /// `password` when there is one.
 fn read_pdf(engine: &WorkspaceEngine, path: &str, password: Option<Zeroizing<String>>) -> Read {
-    let bytes = match engine.read_file(path, MAX_PDF_BYTES) {
-        Ok((bytes, _)) => bytes,
+    let bytes = match engine.read_file_bytes(path, MAX_PDF_BYTES) {
+        Ok(bytes) => bytes,
         Err(error) if error.code == "file_too_large" => {
             return Read::Failed(
                 "This PDF is larger than 512 MB, the most Noura opens.".to_owned(),
@@ -1982,6 +2964,55 @@ fn side_scale(side: f32, density: f32) -> f32 {
     } else {
         density.min(MAX_SIDE / side)
     }
+}
+
+/// Draw the preview `key`, a whole page of `pdf`, with a cache of its own,
+/// once `gate` lets it: the answer to send.
+fn draw_preview(pdf: &Pdf, key: PdfTileKey, gate: &RenderGate) -> Answer {
+    let page = key
+        .page
+        .checked_sub(1)
+        .and_then(|index| pdf.pages().get(index));
+    gate.wait();
+    let cache = RenderCache::new();
+    let drawn = page
+        .filter(|_| !gate.failing())
+        .and_then(|page| draw_rows(page, &cache, &[key]))
+        .and_then(|tiles| tiles.into_iter().next());
+    match drawn {
+        Some(tile) => Answer::Tile(tile),
+        None => {
+            tracing::warn!("a PDF page's preview couldn't be drawn");
+            Answer::TileFailed(key)
+        }
+    }
+}
+
+/// Whether `page` shows an image of at least [`PREVIEW_IMAGE_PIXELS`],
+/// directly or in a form it draws, as a scanned page does.
+fn draws_large_image(page: &Page<'_>) -> bool {
+    fn holds(x_objects: &Dict<'_>, depth: usize) -> bool {
+        x_objects.keys().take(64).any(|name| {
+            let Some(stream) = x_objects.get::<Stream<'_>>(name.as_ref()) else {
+                return false;
+            };
+            let dict = stream.dict();
+            match dict.get::<Name<'_>>(b"Subtype").as_deref() {
+                Some(b"Image") => {
+                    let side = |key: &[u8]| u64::from(dict.get::<u32>(key).unwrap_or(0));
+                    side(b"Width") * side(b"Height") >= PREVIEW_IMAGE_PIXELS
+                }
+                // A form inside a form, but no deeper, which a form that
+                // draws itself would make endless.
+                Some(b"Form") if depth < 2 => dict
+                    .get::<Dict<'_>>(b"Resources")
+                    .and_then(|resources| resources.get::<Dict<'_>>(b"XObject"))
+                    .is_some_and(|inner| holds(&inner, depth + 1)),
+                _ => false,
+            }
+        })
+    }
+    holds(&page.resources().x_objects, 0)
 }
 
 /// Draw `page`, number `number`, whole at `density` pixels per point, or
@@ -2124,40 +3155,61 @@ pub enum EmbedProblem {
 
 /// One line of a page's text.
 #[derive(Debug, Clone, Default)]
-struct Line {
-    text: String,
+pub(crate) struct Line {
+    pub(crate) text: String,
     /// How far down the page the line's first glyph reaches, in the
     /// page's own points.
-    top: f32,
+    pub(crate) top: f32,
     /// Where each character of `text` lies on the page: its left, top,
-    /// right and bottom in the page's own points. A space Noura added
-    /// between two glyphs spans the gap between them.
-    boxes: Vec<[f32; 4]>,
+    /// right and bottom in the page's own points, one for each character.
+    /// A space Noura added between two glyphs spans the gap between them.
+    pub(crate) boxes: Vec<[f32; 4]>,
 }
 
-/// Text folded for search: lowercase, one character for each of the
-/// text's, with every run of spaces and line breaks one space.
+/// Text folded for search, as pdf.js folds it: lowercase, without
+/// accents, ligatures and other compatibility forms spelled out, soft
+/// hyphens left out, and every run of spaces and line breaks one space.
+/// So `é` finds `e` and `e` finds `é`.
 fn fold(text: &str) -> Vec<char> {
     fold_indexed(text).into_iter().map(|(ch, _)| ch).collect()
 }
 
 /// [`fold`], with each folded character's place among the characters of
-/// `text`. A run of spaces folds to its first.
+/// `text`. A run of spaces folds to its first, and a character that folds
+/// to several, as `ﬁ` does, gives each its place.
 fn fold_indexed(text: &str) -> Vec<(char, usize)> {
     let mut folded: Vec<(char, usize)> = Vec::with_capacity(text.len());
-    for (index, ch) in text.chars().enumerate() {
+    let mut push = |ch: char, index: usize| {
         if ch.is_whitespace() {
             if folded.last().is_some_and(|(last, _)| *last != ' ') {
                 folded.push((' ', index));
             }
-        } else {
-            folded.push((ch.to_lowercase().next().unwrap_or(ch), index));
+        } else if !is_combining_mark(ch) && ch != SOFT_HYPHEN {
+            folded.push((ch, index));
         }
+    };
+    for (index, ch) in text.chars().enumerate() {
+        decompose_compatible(ch, |part| {
+            for lower in part.to_lowercase() {
+                // Lowercasing can add a mark, as İ's dot.
+                decompose_compatible(lower, |part| push(part, index));
+            }
+        });
     }
     while folded.last().is_some_and(|(last, _)| *last == ' ') {
         folded.pop();
     }
     folded
+}
+
+const SOFT_HYPHEN: char = '\u{ad}';
+
+/// Whether `line` ends a word that goes on on the next line: a letter,
+/// then a hyphen.
+fn ends_in_hyphen(line: &str) -> bool {
+    let mut end = line.trim_end().chars().rev();
+    matches!(end.next(), Some('-' | '\u{2010}' | SOFT_HYPHEN))
+        && end.next().is_some_and(char::is_alphabetic)
 }
 
 /// The rectangles that cover the characters at `places` of `lines`, each
@@ -2195,14 +3247,27 @@ fn find(lines: &[Line], needle: &[char], page: usize) -> Vec<PdfMatch> {
     }
     // The page's text folded, and the line and character each folded
     // character comes from. The space between two lines comes from none.
+    // A word a hyphen breaks at the end of a line reads whole, as pdf.js
+    // reads it: the hyphen and the line break go.
     let mut folded = Vec::new();
     let mut places = Vec::new();
+    let mut hyphenated = false;
     for (index, line) in lines.iter().enumerate() {
         let text = fold_indexed(&line.text);
         if text.is_empty() {
             continue;
         }
-        if !folded.is_empty() {
+        let joins = hyphenated && text.first().is_some_and(|(ch, _)| ch.is_alphabetic());
+        if joins {
+            // A soft hyphen folded to nothing already.
+            if folded
+                .last()
+                .is_some_and(|ch| matches!(ch, '-' | '\u{2010}'))
+            {
+                folded.pop();
+                places.pop();
+            }
+        } else if !folded.is_empty() {
             folded.push(' ');
             places.push((index, None));
         }
@@ -2210,6 +3275,7 @@ fn find(lines: &[Line], needle: &[char], page: usize) -> Vec<PdfMatch> {
             folded.push(ch);
             places.push((index, Some(at)));
         }
+        hyphenated = ends_in_hyphen(&line.text);
     }
     let mut found = Vec::new();
     let mut start = 0;
@@ -2282,8 +3348,9 @@ impl TextDevice {
             None => return,
         };
         // A glyph that stands for several characters, such as a ligature,
-        // shares its advance among them.
-        let count = text.chars().count().max(1);
+        // shares its advance among them. One that stands for none adds no
+        // box, so each character keeps its own.
+        let count = text.chars().count();
         let boxes = (0..count).map(|index| {
             let share = f64::from(advance) / count as f64;
             glyph_box(transform, share * index as f64, share * (index + 1) as f64)
@@ -2767,6 +3834,59 @@ mod tests {
             boxes: Vec::new(),
         }];
         assert!(find(&bare, &fold("quick"), 1)[0].rects.is_empty());
+    }
+
+    #[test]
+    fn a_search_ignores_accents_and_spells_out_ligatures_both_ways() {
+        let lines = [
+            line("Le café du coin", 60.0),
+            line("Cafe e\u{301}tudiant ﬁn", 76.0),
+        ];
+        // Both spellings of "café" find both, the second with its accent
+        // as a mark after the "e".
+        for query in ["cafe", "CAFÉ", "Cafe\u{301}"] {
+            assert_eq!(find(&lines, &fold(query), 1).len(), 2, "{query}");
+        }
+        let found = find(&lines, &fold("etudiant"), 1);
+        assert_eq!(found.len(), 1);
+        // "étudiant" is characters 5 to 13, its mark included.
+        assert_eq!(found[0].rects, [[50.0, 76.0, 90.0, 12.0]]);
+        // "ﬁn" reads as "fin", and "ﬁ" covers both of its letters.
+        let found = find(&lines, &fold("fin"), 1);
+        assert_eq!(found[0].rects, [[150.0, 76.0, 20.0, 12.0]]);
+        // İ loses its dot, and Œ, a letter of its own, stays one.
+        assert_eq!(
+            fold("İSTANBUL ŒUVRE"),
+            "istanbul œuvre".chars().collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_word_a_hyphen_breaks_at_the_end_of_a_line_reads_whole() {
+        let lines = [
+            line("an exam-", 60.0),
+            line("ple and a well-", 76.0),
+            line("- listed item, tea\u{ad}", 92.0),
+            line("pot", 108.0),
+        ];
+        let found = find(&lines, &fold("example"), 1);
+        assert_eq!(found.len(), 1);
+        // "exam" on the first line and "ple" on the second, without the
+        // hyphen.
+        assert_eq!(
+            found[0].rects,
+            [[30.0, 60.0, 40.0, 12.0], [0.0, 76.0, 30.0, 12.0]]
+        );
+        assert!(find(&lines, &fold("exam ple"), 1).is_empty());
+        assert!(find(&lines, &fold("exam-"), 1).is_empty());
+        // A hyphen before a line that starts with no letter stays, and the
+        // line break reads as a space.
+        assert_eq!(find(&lines, &fold("well- -"), 1).len(), 1);
+        // A soft hyphen at the end of a line joins too, and one inside a
+        // line reads as nothing.
+        assert_eq!(find(&lines, &fold("teapot"), 1).len(), 1);
+        let soft = [line("co\u{ad}operate", 60.0)];
+        assert_eq!(find(&soft, &fold("cooperate"), 1).len(), 1);
     }
 
     #[test]

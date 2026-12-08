@@ -1,25 +1,26 @@
-//! The PDF tab: a toolbar that zooms and searches the PDF, the thumbnails
-//! panel, the pages one under the other in a scroll area with the search's
+//! The PDF tab: a toolbar that goes through the pages, zooms them and
+//! searches the PDF, the thumbnails
+//! panel or the outline panel, the pages one under the other in a scroll area with the search's
 //! matches marked on them, and the password
 //! form of a locked PDF. `app-core` reads, lays out, draws and searches the
 //! PDF on the PDF's own thread; this view uploads the tiles it draws, puts
 //! each where its pixels meet the screen's, and tells it how wide the tab
 //! is, at which interface zoom, and which part of the pages shows. A pinch
 //! over the pages, or Command and the scroll wheel, zooms them at the
-//! pointer.
+//! pointer. A click on a link follows it.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Instant};
 
 use app_core::{
-    App, PAGE_GAP, PdfArea, PdfHighlight, PdfPicture, PdfState, PdfTileKey, PdfView,
-    THUMBNAIL_MAX_HEIGHT, THUMBNAIL_WIDTH, TabId,
+    App, PAGE_GAP, PdfArea, PdfHighlight, PdfLinkTarget, PdfPageStep, PdfPicture, PdfState,
+    PdfTileKey, PdfView, THUMBNAIL_MAX_HEIGHT, THUMBNAIL_WIDTH, TabId,
 };
 use egui::{
-    Align, Button, Color32, ColorImage, EventFilter, Frame, Id, Key, Layout, Margin, Modifiers,
-    Panel, Pos2, Rect, RichText, ScrollArea, Sense, Spinner, Stroke, StrokeKind, TextEdit,
-    TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role,
-    emath::GuiRounding, load::SizedTexture, pos2, text_edit::TextEditState,
-    text_selection::CCursorRange, vec2,
+    Align, Button, Color32, ColorImage, CursorIcon, Event, EventFilter, Frame, Id, Key, Layout,
+    Margin, Modifiers, Panel, PointerButton, Popup, Pos2, Rect, RichText, ScrollArea, Sense,
+    Spinner, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
+    WidgetInfo, accesskit::Role, emath::GuiRounding, load::SizedTexture, pos2,
+    text_edit::TextEditState, text_selection::CCursorRange, vec2,
 };
 use zeroize::Zeroize;
 
@@ -33,6 +34,9 @@ const THUMBNAILS_WIDTH: f32 = THUMBNAIL_WIDTH + 32.0;
 
 /// How far an arrow key scrolls the pages, in points.
 const LINE_SCROLL: f32 = 40.0;
+
+/// How long a PDF opens or unlocks before its tab says so.
+const SHOW_WAITING_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// How much of the view Page Up, Page Down and Space scroll.
 const PAGE_SCROLL: f32 = 0.9;
@@ -59,6 +63,11 @@ struct PdfTab {
     /// Mod-F asked for the search field, which takes the keyboard and
     /// selects what it holds when it next draws.
     find: bool,
+    /// What the page field holds: the page at the top of the view, or
+    /// what you type while it has the keyboard.
+    page_field: String,
+    /// ⌥⌘G asked for the page field, as Mod-F does for the search field.
+    go_to_page: bool,
     /// What the password field holds, until you unlock. It's wiped when
     /// the tab closes.
     password: String,
@@ -102,7 +111,13 @@ impl PdfViews {
 /// What you did in the tab this frame, for after it draws.
 enum Action {
     ToggleThumbnails,
+    ToggleOutline,
+    /// Show or hide the entries under this entry of the outline.
+    ToggleOutlineItem(usize),
+    /// Go where this entry of the outline leads.
+    FollowOutline(usize),
     GoTo(usize),
+    Step(PdfPageStep),
     ZoomIn,
     ZoomOut,
     FitWidth,
@@ -116,6 +131,17 @@ enum Action {
     /// A pinch zoomed the pages by this factor, at this place in the view.
     Pinch(f32, [f32; 2]),
     Thumbnail(usize, f32),
+    /// A press on the pages at this place in them, with Shift or without.
+    Press([f32; 2], bool),
+    /// A drag from the press to this place in the pages.
+    Drag([f32; 2]),
+    SelectAll,
+    ClearSelection,
+    Copy,
+    /// The press ended without a drag.
+    Click,
+    /// A screen reader followed the link at this index of this page.
+    FollowLink(usize, usize),
 }
 
 /// Draw the PDF tab `tab`. Returns `false` when the tab shows no PDF.
@@ -136,11 +162,18 @@ pub(crate) fn show(
     }
     match pdf.state() {
         PdfState::Opening | PdfState::Unlocking => {
-            ui.vertical_centered(|ui| {
-                ui.add_space(ui.available_height() / 3.0);
-                ui.add(Spinner::new().size(20.0));
-                muted(ui, "Opening the PDF\u{2026}");
-            });
+            // Most PDFs open within a frame or two: the tab stays blank
+            // until then, and says it's opening only past a moment.
+            let waited = pdf.waiting_for().unwrap_or_default();
+            if waited < SHOW_WAITING_AFTER {
+                ui.ctx().request_repaint_after(SHOW_WAITING_AFTER - waited);
+            } else {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() / 3.0);
+                    ui.add(Spinner::new().size(20.0));
+                    muted(ui, "Opening the PDF\u{2026}");
+                });
+            }
         }
         PdfState::Locked { wrong } => password_form(ui, view, window, tab, *wrong, &mut actions),
         PdfState::Failed { message } => {
@@ -158,12 +191,19 @@ pub(crate) fn show(
             if find_key(ui, search_id(window, tab)) {
                 view.find = true;
             }
-            toolbar(ui, pdf, view, search_id(window, tab), &mut actions);
+            if go_to_page_key(ui, page_field_id(window, tab)) {
+                view.go_to_page = true;
+            }
+            let fields = [page_field_id(window, tab), search_id(window, tab)];
+            toolbar(ui, pdf, view, fields, &mut actions);
             ui.add_space(8.0);
             if pdf.thumbnails_shown() {
                 thumbnails(ui, pdf, view, tab, &mut actions);
             } else {
                 view.thumbnails_followed = None;
+            }
+            if pdf.outline_shown() {
+                outline(ui, pdf, tab, &mut actions);
             }
             // The pages lay out for the width that's left, before they
             // draw.
@@ -188,7 +228,11 @@ pub(crate) fn show(
 fn apply(ui: &Ui, app: &mut App, view: &mut PdfTab, window: Id, tab: TabId, action: Action) {
     match action {
         Action::ToggleThumbnails => app.pdf_toggle_thumbnails(tab),
+        Action::ToggleOutline => app.pdf_toggle_outline(tab),
+        Action::ToggleOutlineItem(index) => app.pdf_toggle_outline_item(tab, index),
+        Action::FollowOutline(index) => app.pdf_follow_outline(tab, index),
         Action::GoTo(page) => app.pdf_go_to(tab, page),
+        Action::Step(step) => app.pdf_step(tab, step),
         Action::ZoomIn => app.pdf_zoom_in(tab),
         Action::ZoomOut => app.pdf_zoom_out(tab),
         Action::FitWidth => app.pdf_fit_width(tab),
@@ -211,6 +255,13 @@ fn apply(ui: &Ui, app: &mut App, view: &mut PdfTab, window: Id, tab: TabId, acti
         Action::Thumbnail(page, pixels_per_point) => {
             app.want_pdf_thumbnail(tab, page, pixels_per_point);
         }
+        Action::Press(at, extend) => app.pdf_press(tab, at, extend, Instant::now()),
+        Action::Drag(at) => app.pdf_drag(tab, at),
+        Action::SelectAll => app.pdf_select_all(tab),
+        Action::ClearSelection => app.pdf_clear_selection(tab),
+        Action::Copy => app.copy_pdf_selection(tab),
+        Action::Click => app.pdf_click(tab),
+        Action::FollowLink(page, index) => app.pdf_follow_link(tab, page, index),
     }
 }
 
@@ -220,6 +271,19 @@ fn password_id(window: Id, tab: TabId) -> Id {
 
 fn search_id(window: Id, tab: TabId) -> Id {
     window.with(("pdf-search", tab))
+}
+
+fn page_field_id(window: Id, tab: TabId) -> Id {
+    window.with(("pdf-page-field", tab))
+}
+
+/// Whether ⌥⌘G, or Ctrl-Alt-G, was pressed for the page field `field`,
+/// which takes it unless another text field has the keyboard.
+fn go_to_page_key(ui: &Ui, field: Id) -> bool {
+    let ctx = ui.ctx();
+    let elsewhere = ctx.text_edit_focused() && !ctx.memory(|memory| memory.has_focus(field));
+    !elsewhere
+        && ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND | Modifiers::ALT, Key::G))
 }
 
 /// Whether Mod-F was pressed for the search field `field`, which takes
@@ -318,8 +382,15 @@ fn chevron_button(ui: &mut Ui, up: bool, label: &str, enabled: bool) -> egui::Re
     response
 }
 
-/// Zoom and search the PDF.
-fn toolbar(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &mut Vec<Action>) {
+/// Go through the pages, zoom them and search the PDF. `fields` are the
+/// page field's id and the search field's.
+fn toolbar(
+    ui: &mut Ui,
+    pdf: &PdfView,
+    view: &mut PdfTab,
+    [page_field, field]: [Id; 2],
+    actions: &mut Vec<Action>,
+) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Toolbar)
         .accessibility_label("PDF navigation");
@@ -332,6 +403,14 @@ fn toolbar(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &m
             {
                 actions.push(Action::ToggleThumbnails);
             }
+            if !pdf.outline().is_empty()
+                && ui
+                    .add(Button::selectable(pdf.outline_shown(), "Outline"))
+                    .clicked()
+            {
+                actions.push(Action::ToggleOutline);
+            }
+            ui.horizontal(|ui| page_controls(ui, pdf, view, page_field, actions));
             ui.horizontal(|ui| {
                 if icon_button(ui, "\u{2212}", "Zoom out", true).clicked() {
                     actions.push(Action::ZoomOut);
@@ -347,6 +426,56 @@ fn toolbar(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, field: Id, actions: &m
             ui.horizontal(|ui| search(ui, pdf, view, field, actions));
         });
     });
+}
+
+/// Previous page, the page field `field` and how many pages there are,
+/// and Next page. The field shows the page at the top of the view, and
+/// Enter goes to the page you typed. ⌥⌘G gives it the keyboard and
+/// selects its number.
+fn page_controls(
+    ui: &mut Ui,
+    pdf: &PdfView,
+    view: &mut PdfTab,
+    field: Id,
+    actions: &mut Vec<Action>,
+) {
+    let page = pdf.page_at_top();
+    let count = pdf.page_count();
+    if chevron_button(ui, true, "Previous page", page > 1).clicked() {
+        actions.push(Action::Step(PdfPageStep::Previous));
+    }
+    if !ui.memory(|memory| memory.has_focus(field)) {
+        view.page_field = page.to_string();
+    }
+    let response = ui
+        .add(
+            TextEdit::singleline(&mut view.page_field)
+                .id(field)
+                .char_limit(9)
+                .align(egui::Align2::CENTER_CENTER)
+                .desired_width(36.0),
+        )
+        .accessible_name("Page number");
+    if std::mem::take(&mut view.go_to_page) {
+        response.request_focus();
+        let mut state = TextEditState::load(ui.ctx(), field).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::select_all_str(&view.page_field)));
+        state.store(ui.ctx(), field);
+    }
+    if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
+        // A number past the end goes to the last page; anything else stays.
+        if let Ok(asked) = view.page_field.trim().parse::<usize>()
+            && asked > 0
+        {
+            actions.push(Action::GoTo(asked));
+        }
+    }
+    muted(ui, &format!("of {count}"));
+    if chevron_button(ui, false, "Next page", page < count).clicked() {
+        actions.push(Action::Step(PdfPageStep::Next));
+    }
 }
 
 /// The search field `field`, the buttons that move between matches and
@@ -563,6 +692,125 @@ fn thumbnails(
         });
 }
 
+/// How wide the outline panel is, in points, and how tall each entry,
+/// and how far each level of entries sits in from the one above it.
+const OUTLINE_WIDTH: f32 = 240.0;
+const OUTLINE_ROW: f32 = 24.0;
+const OUTLINE_INDENT: f32 = 14.0;
+
+/// The outline in a panel beside the pages, each entry under the one it
+/// belongs to. The triangle before an entry with entries under it shows
+/// or hides them, and a click elsewhere on an entry goes where it leads.
+fn outline(ui: &mut Ui, pdf: &PdfView, tab: TabId, actions: &mut Vec<Action>) {
+    let items = pdf.outline();
+    let rows = pdf.outline_rows();
+    Panel::left(("pdf-outline", tab))
+        .resizable(false)
+        .exact_size(OUTLINE_WIDTH)
+        .frame(Frame::new().inner_margin(Margin::symmetric(4, 0)))
+        .show(ui, |ui| {
+            ui.set_panel_bounds();
+            let builder = UiBuilder::new()
+                .accessibility_role(Role::Tree)
+                .accessibility_label("Outline");
+            ui.bounded_scope(builder, |ui| {
+                ScrollArea::vertical()
+                    .id_salt(("pdf-outline", tab))
+                    .auto_shrink(false)
+                    .show_rows(ui, OUTLINE_ROW, rows.len(), |ui, shown| {
+                        for row in &rows[shown] {
+                            let Some(item) = items.get(row.index) else {
+                                continue;
+                            };
+                            outline_row(ui, item, *row, actions);
+                        }
+                    });
+            });
+        });
+}
+
+/// One entry of the outline, `item`, which shows as `row`.
+fn outline_row(
+    ui: &mut Ui,
+    item: &app_core::PdfOutlineItem,
+    row: app_core::PdfOutlineRow,
+    actions: &mut Vec<Action>,
+) {
+    use egui::accesskit::Action as Access;
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), OUTLINE_ROW), Sense::click());
+    let title = if item.title.is_empty() {
+        item.target
+            .as_ref()
+            .map_or_else(|| "Untitled".to_owned(), link_label)
+    } else {
+        item.title.clone()
+    };
+    response.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, &title));
+    let id = response.id;
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_level(item.depth + 1);
+        if let Some(expanded) = row.expanded {
+            node.set_expanded(expanded);
+            node.add_action(if expanded {
+                Access::Collapse
+            } else {
+                Access::Expand
+            });
+        }
+    });
+    let indent = item.depth.min(12) as f32 * OUTLINE_INDENT + 4.0;
+    let toggle = Rect::from_min_size(
+        rect.min + vec2(indent, 0.0),
+        vec2(OUTLINE_INDENT, rect.height()),
+    );
+    let toggled = row.expanded.is_some()
+        && (ui.input(|input| {
+            input.has_accesskit_action_request(id, Access::Expand)
+                || input.has_accesskit_action_request(id, Access::Collapse)
+        }) || (response.clicked()
+            && response
+                .interact_pointer_pos()
+                .is_some_and(|pos| toggle.contains(pos))));
+    if toggled {
+        actions.push(Action::ToggleOutlineItem(row.index));
+    } else if response.clicked() {
+        actions.push(Action::FollowOutline(row.index));
+    }
+    let visuals = ui.style().interact(&response);
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, radius(0.25), visuals.weak_bg_fill);
+    }
+    let color = visuals.text_color();
+    if let Some(expanded) = row.expanded {
+        let center = toggle.center();
+        let points = if expanded {
+            vec![
+                center + vec2(-4.0, -2.0),
+                center + vec2(4.0, -2.0),
+                center + vec2(0.0, 3.0),
+            ]
+        } else {
+            vec![
+                center + vec2(-2.0, -4.0),
+                center + vec2(3.0, 0.0),
+                center + vec2(-2.0, 4.0),
+            ]
+        };
+        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+    }
+    let left = toggle.right() + 2.0;
+    let galley = egui::WidgetText::from(title).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        (rect.right() - left - 4.0).max(1.0),
+        egui::TextStyle::Body,
+    );
+    let top = rect.center().y - galley.size().y / 2.0;
+    ui.painter().galley(pos2(left, top), galley, color);
+}
+
 /// How the keyboard scrolls the pages.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum KeyScroll {
@@ -601,11 +849,82 @@ fn key_scroll(ui: &Ui, pages: Id, shown: f32) -> Option<KeyScroll> {
     })
 }
 
+/// ⌥↓ goes to the next page and ⌥↑ to the previous one, as in Preview,
+/// while the pages `pages` or nothing has the keyboard. Takes the keys it
+/// uses.
+fn page_keys(ui: &Ui, pages: Id, actions: &mut Vec<Action>) {
+    if ui.memory(|memory| memory.focused().is_some_and(|focused| focused != pages)) {
+        return;
+    }
+    ui.input_mut(|input| {
+        if input.consume_key(Modifiers::ALT, Key::ArrowDown) {
+            actions.push(Action::Step(PdfPageStep::Next));
+        }
+        if input.consume_key(Modifiers::ALT, Key::ArrowUp) {
+            actions.push(Action::Step(PdfPageStep::Previous));
+        }
+    });
+}
+
+/// What the keys pressed this frame do to the selected text, while the
+/// pages `pages` or nothing has the keyboard: Mod-A selects every page's
+/// text, and with text selected, Mod-C or the Edit menu's Copy copies it
+/// and Escape selects nothing. Takes the keys and events it uses.
+fn selection_keys(ui: &Ui, pages: Id, selected: bool, actions: &mut Vec<Action>) {
+    if ui.memory(|memory| memory.focused().is_some_and(|focused| focused != pages)) {
+        return;
+    }
+    ui.input_mut(|input| {
+        if input.consume_key(Modifiers::COMMAND, Key::A) {
+            actions.push(Action::SelectAll);
+        }
+        if !selected {
+            return;
+        }
+        let copy_event = input
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::Copy));
+        input.events.retain(|event| !matches!(event, Event::Copy));
+        if input.consume_key(Modifiers::COMMAND, Key::C) || copy_event {
+            actions.push(Action::Copy);
+        }
+        if input.consume_key(Modifiers::NONE, Key::Escape) {
+            actions.push(Action::ClearSelection);
+        }
+    });
+}
+
+/// How near the top or bottom of the view a drag that selects text
+/// scrolls the pages, in points, and how fast at most, in points a second.
+const EDGE: f32 = 32.0;
+const EDGE_SPEED: f32 = 1200.0;
+
+/// While a drag that selects text is within [`EDGE`] of the top or bottom
+/// of the view `shown`, or past it, scroll the pages that way, faster the
+/// nearer the edge. `ui` is the scrolling pages'.
+fn scroll_near_edges(ui: &Ui, shown: Rect, pointer: Pos2) {
+    let depth = if pointer.y < shown.top() + EDGE {
+        shown.top() + EDGE - pointer.y
+    } else if pointer.y > shown.bottom() - EDGE {
+        shown.bottom() - EDGE - pointer.y
+    } else {
+        return;
+    };
+    let speed = EDGE_SPEED * (depth.abs() / EDGE).min(1.0);
+    let dt = ui.input(|input| input.stable_dt).min(0.1);
+    ui.scroll_with_delta_animation(
+        vec2(0.0, depth.signum() * speed * dt),
+        egui::style::ScrollAnimation::none(),
+    );
+    ui.ctx().request_repaint();
+}
+
 /// The pages one under the other in a scroll area, as `app-core` lays
 /// them out. Only the pages that show draw. Each page draws its tiles at
 /// one of their pixels to each of the screen's, over tiles drawn for an
-/// older zoom until the new ones arrive; a page with none yet says it's
-/// rendering, or that it couldn't be drawn.
+/// older zoom or for a blurred preview until the new ones arrive. A page
+/// with none yet shows white, or says it couldn't be drawn.
 fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mut Vec<Action>) {
     let pixels_per_point = ui.ctx().pixels_per_point();
     let [width, height] = pdf.content_size();
@@ -620,6 +939,9 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
             },
         );
     });
+    // Before the arrows scroll, which would take ⌥↓ and ⌥↑ too.
+    page_keys(ui, pages_id, actions);
+    selection_keys(ui, pages_id, pdf.has_selection(), actions);
     let jump = pdf.jump().filter(|jump| jump.seq != view.jumped);
     let mut offset = view.offset;
     if let Some(jump) = jump {
@@ -645,7 +967,7 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
     }
     let output = area.show_viewport(ui, |ui, viewport| {
         ui.set_min_size(vec2(width, height));
-        let surface = ui.interact(ui.clip_rect(), pages_id, Sense::click());
+        let surface = ui.interact(ui.clip_rect(), pages_id, Sense::click_and_drag());
         surface.widget_info(|| {
             let mut info = WidgetInfo::new(Role::ScrollView);
             info.label = Some("Pages".to_owned());
@@ -655,8 +977,9 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
             surface.request_focus();
         }
         let origin = ui.max_rect().min;
+        select(ui, pdf, &surface, origin, actions);
         for page in pdf.pages_between(viewport.min.y, viewport.max.y) {
-            draw_page(ui, pdf, view, origin, page, pixels_per_point);
+            draw_page(ui, pdf, view, origin, page, pixels_per_point, actions);
         }
     });
     if let Some(jump) = jump {
@@ -689,6 +1012,76 @@ fn pages(ui: &mut Ui, pdf: &PdfView, view: &mut PdfTab, tab: TabId, actions: &mu
     }
 }
 
+/// Select text and follow links with the pointer on the pages `surface`,
+/// whose layout starts at `origin`: a press starts a selection, or extends
+/// it with Shift, a drag moves its end and scrolls the pages near the
+/// view's top and bottom, a click follows the link under it, and the right
+/// button offers Copy while text is selected. The pointer shows a hand
+/// over a link, with a web link's address beside it, and an I-beam over
+/// other text.
+fn select(
+    ui: &Ui,
+    pdf: &PdfView,
+    surface: &egui::Response,
+    origin: Pos2,
+    actions: &mut Vec<Action>,
+) {
+    let place = |pos: Pos2| {
+        let at = pos - origin;
+        [at.x, at.y]
+    };
+    // A press and its release can come in one frame, as a quick click's,
+    // which leaves the pointer no press origin.
+    let (pressed, shift, pointer) = ui.input(|input| {
+        let pressed = input.events.iter().find_map(|event| match event {
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                ..
+            } => Some(*pos),
+            _ => None,
+        });
+        (pressed, input.modifiers.shift, input.pointer.latest_pos())
+    });
+    if let Some(pos) = pressed
+        && (surface.hovered() || surface.is_pointer_button_down_on())
+    {
+        surface.request_focus();
+        actions.push(Action::Press(place(pos), shift));
+    }
+    let dragging = surface.dragged_by(PointerButton::Primary);
+    if dragging && let Some(pos) = pointer {
+        actions.push(Action::Drag(place(pos)));
+        scroll_near_edges(ui, ui.clip_rect(), pos);
+    }
+    if surface.clicked() {
+        actions.push(Action::Click);
+    }
+    let link = surface
+        .hover_pos()
+        .and_then(|pos| pdf.link_at(place(pos)))
+        .filter(|_| !dragging);
+    let over_text = surface
+        .hover_pos()
+        .is_some_and(|pos| pdf.over_text(place(pos)));
+    if link.is_some() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    } else if dragging || over_text {
+        ui.ctx().set_cursor_icon(CursorIcon::Text);
+    }
+    if pdf.has_selection() {
+        Popup::context_menu(surface)
+            .style(crate::theme::menu_style)
+            .show(|ui| {
+                if ui.button("Copy").clicked() {
+                    actions.push(Action::Copy);
+                    ui.close();
+                }
+            });
+    }
+}
+
 /// Draw the page `page`, whose layout starts at `origin`, on a screen with
 /// `pixels_per_point`.
 fn draw_page(
@@ -698,6 +1091,7 @@ fn draw_page(
     origin: Pos2,
     page: usize,
     pixels_per_point: f32,
+    actions: &mut Vec<Action>,
 ) {
     let Some([left, top, width, height]) = pdf.page_rect(page) else {
         return;
@@ -761,6 +1155,20 @@ fn draw_page(
         };
         painter.rect_filled(*place, 1.0, fill);
     }
+    // The selected text, over the page's pixels like the matches.
+    let selection = ui.visuals().selection.bg_fill;
+    let selected: Vec<Rect> = pdf
+        .selection_rects(page)
+        .into_iter()
+        .map(|[left, top, width, height]| {
+            Rect::from_min_size(corner + vec2(left, top), vec2(width, height))
+        })
+        .collect();
+    for place in &selected {
+        if clip.intersects(*place) {
+            painter.rect_filled(*place, 0.0, selection);
+        }
+    }
     painter.rect_stroke(
         rect,
         0.0,
@@ -781,12 +1189,58 @@ fn draw_page(
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_selected(current));
     }
-    if drawn {
+    // The page's links, for screen readers, which can follow them.
+    let scale = pdf.scale();
+    for (index, link) in pdf.links(page).iter().enumerate() {
+        let [left, top, width, height] = link.rect.map(|side| side * scale);
+        let place = Rect::from_min_size(corner + vec2(left, top), vec2(width, height));
+        if !clip.intersects(place) {
+            continue;
+        }
+        let id = ui.scope_id().with(("pdf-link", page, index));
+        let response = ui.interact(place, id, Sense::hover());
+        let label = link_label(&link.target);
+        response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &label));
+        // A web link shows its address, except while you select text.
+        if let PdfLinkTarget::Web(address) = &link.target
+            && ui.ctx().dragged_id().is_none()
+        {
+            response.on_hover_text_at_pointer(address.as_str());
+        }
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.add_action(egui::accesskit::Action::Click));
+        if ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Click))
+        {
+            actions.push(Action::FollowLink(page, index));
+        }
+    }
+    // The selected text on the page, for screen readers.
+    if let (Some(around), Some(text)) = (
+        selected.iter().copied().reduce(Rect::union),
+        pdf.selected_text_on(page),
+    ) {
+        let id = ui.scope_id().with(("pdf-selection", page));
+        let response = ui.interact(around.intersect(rect), id, Sense::hover());
+        response.widget_info(|| {
+            let mut info = WidgetInfo::new(Role::Mark);
+            info.label = Some("Selection".to_owned());
+            info
+        });
+        ui.ctx()
+            .accesskit_node_builder(id, |node| node.set_value(text));
+    }
+    if drawn || !pdf.page_failed(page) {
         response.widget_info(|| {
             let mut info = WidgetInfo::new(Role::Image);
             info.label = Some(format!("Page {page} of {count}"));
             info
         });
+        // Until its first pixels come, the page shows white, which takes a
+        // moment, and reads as busy.
+        if !drawn {
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_busy());
+        }
         return;
     }
     let shows = rect.intersect(clip);
@@ -799,14 +1253,21 @@ fn draw_page(
         .accessibility_role(Role::Status);
     ui.bounded_scope(builder, |ui| {
         ui.add_space((shows.height() / 3.0).min(120.0));
-        let text = if pdf.page_failed(page) {
-            format!("Noura couldn\u{2019}t draw page {page}.")
-        } else {
-            ui.add(Spinner::new().size(16.0));
-            format!("Rendering page {page}\u{2026}")
-        };
+        let text = format!("Noura couldn\u{2019}t draw page {page}.");
         ui.label(RichText::new(text).color(Color32::from_gray(90)));
     });
+}
+
+/// What a screen reader reads for a link that leads to `target`.
+fn link_label(target: &PdfLinkTarget) -> String {
+    match target {
+        PdfLinkTarget::Web(address) => address.clone(),
+        PdfLinkTarget::Page(destination) => format!("Page {}", destination.page),
+        PdfLinkTarget::Step(PdfPageStep::First) => "First page".to_owned(),
+        PdfLinkTarget::Step(PdfPageStep::Previous) => "Previous page".to_owned(),
+        PdfLinkTarget::Step(PdfPageStep::Next) => "Next page".to_owned(),
+        PdfLinkTarget::Step(PdfPageStep::Last) => "Last page".to_owned(),
+    }
 }
 
 #[cfg(test)]

@@ -243,6 +243,15 @@ impl WorkspaceEngine {
     /// A file larger than `max_bytes` is refused, and a file that lives only
     /// in the cloud fails with `file_not_downloaded` and is never read.
     pub fn read_file(&self, relative_path: &str, max_bytes: u64) -> Result<(Vec<u8>, String)> {
+        let bytes = self.read_file_bytes(relative_path, max_bytes)?;
+        let revision = markdown::revision(&bytes);
+        Ok((bytes, revision))
+    }
+
+    /// The bytes of the file at `relative_path`, after the checks
+    /// [`Self::read_file`] makes, without the revision, which hashes every
+    /// byte: for a viewer that reads a large file and keeps no revision.
+    pub fn read_file_bytes(&self, relative_path: &str, max_bytes: u64) -> Result<Vec<u8>> {
         let operation = "file_read";
         let path = resolve_for_write(&self.root, relative_path, operation)?;
         ensure_downloaded(&path, relative_path, operation)?;
@@ -260,10 +269,7 @@ impl WorkspaceEngine {
                 operation,
             ));
         }
-        let bytes = std::fs::read(&path)
-            .map_err(|error| CoreError::io(error, operation, Some(relative_path)))?;
-        let revision = markdown::revision(&bytes);
-        Ok((bytes, revision))
+        std::fs::read(&path).map_err(|error| CoreError::io(error, operation, Some(relative_path)))
     }
 
     /// The size in bytes and the modification time of the file at

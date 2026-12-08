@@ -129,9 +129,19 @@ impl App {
     /// each frame, once it scrolled. The page that shows follows the
     /// scroll, the tiles that show and those near them draw on the PDF's
     /// thread, and the tiles far from them go.
+    /// When the page at the top or the zoom changed, the window's view
+    /// state saves where the tab is, so it opens there at the next
+    /// launch; a scroll within a page saves with the next change, or when
+    /// Noura quits.
     pub fn show_pdf_area(&mut self, tab: TabId, area: crate::PdfArea) {
-        if let Some(session) = self.viewers.pdfs.get_mut(&tab) {
-            session.show_area(area);
+        let Some(session) = self.viewers.pdfs.get_mut(&tab) else {
+            return;
+        };
+        session.show_area(area);
+        match session.take_place_change() {
+            Some(true) => self.save_view(),
+            Some(false) => self.keep_view(false),
+            None => {}
         }
     }
 
@@ -141,6 +151,35 @@ impl App {
             session.toggle_thumbnails();
             true
         });
+    }
+
+    /// Show or hide the outline of the PDF in `tab`, in place of its
+    /// thumbnails.
+    pub fn pdf_toggle_outline(&mut self, tab: TabId) {
+        self.change_pdf(tab, |session| {
+            session.toggle_outline();
+            true
+        });
+    }
+
+    /// Show or hide the entries under the entry `index` of the outline of
+    /// the PDF in `tab`.
+    pub fn pdf_toggle_outline_item(&mut self, tab: TabId, index: usize) {
+        self.change_pdf(tab, |session| session.toggle_outline_item(index));
+    }
+
+    /// Go where the entry `index` of the outline of the PDF in `tab` leads,
+    /// as a click on it does.
+    pub fn pdf_follow_outline(&mut self, tab: TabId, index: usize) {
+        let Some((changed, address)) = self
+            .viewers
+            .pdfs
+            .get_mut(&tab)
+            .map(|session| session.follow_outline(index))
+        else {
+            return;
+        };
+        self.after_link(changed, address);
     }
 
     /// Draw the thumbnail of the page `page` of the PDF in `tab`, for a
@@ -175,6 +214,86 @@ impl App {
 
     pub fn pdf_previous_match(&mut self, tab: TabId) {
         self.change_pdf(tab, |session| session.step_match(false));
+    }
+
+    /// A press on the pages of the PDF in `tab` at `at`, in points from
+    /// the top-left corner of the pages as [`PdfView::page_rect`] lays
+    /// them out, at `now`. It starts selecting text from the character
+    /// nearest it, or with `extend`, as Shift does, moves the end of the
+    /// selection there. A second press in a row at the same place selects
+    /// the word, and a third the line. A press without a drag leaves
+    /// nothing selected.
+    pub fn pdf_press(&mut self, tab: TabId, at: [f32; 2], extend: bool, now: std::time::Instant) {
+        self.change_pdf(tab, |session| session.press(at, extend, now));
+    }
+
+    /// A drag on the pages of the PDF in `tab` from the last press to
+    /// `at`, in the same points as [`Self::pdf_press`]: the selection runs
+    /// from where you pressed to there, across lines and pages.
+    pub fn pdf_drag(&mut self, tab: TabId, at: [f32; 2]) {
+        self.change_pdf(tab, |session| session.drag(at));
+    }
+
+    /// The last press on the pages of the PDF in `tab` ended without a
+    /// drag: follow the link it landed on, if any. A link to a place in
+    /// the PDF scrolls there, and a link to a web page opens it in the
+    /// browser.
+    pub fn pdf_click(&mut self, tab: TabId) {
+        let Some((changed, address)) = self.viewers.pdfs.get_mut(&tab).map(PdfSession::click)
+        else {
+            return;
+        };
+        self.after_link(changed, address);
+    }
+
+    /// Follow the link `index` of the page `page` of the PDF in `tab`, in
+    /// the order [`PdfView::links`] lists them, as a screen reader asks.
+    pub fn pdf_follow_link(&mut self, tab: TabId, page: usize, index: usize) {
+        let Some((changed, address)) = self
+            .viewers
+            .pdfs
+            .get_mut(&tab)
+            .map(|session| session.follow_link(page, index))
+        else {
+            return;
+        };
+        self.after_link(changed, address);
+    }
+
+    fn after_link(&mut self, changed: bool, address: Option<String>) {
+        if changed {
+            self.listeners.emit(Change::Viewer);
+        }
+        if let Some(address) = address {
+            self.open_link(&address);
+        }
+    }
+
+    /// Go to the first or last page of the PDF in `tab`, or one page back
+    /// or on from the page at the top of the view.
+    pub fn pdf_step(&mut self, tab: TabId, step: crate::PdfPageStep) {
+        self.change_pdf(tab, |session| session.step(step));
+    }
+
+    /// Select the text of every page of the PDF in `tab`.
+    pub fn pdf_select_all(&mut self, tab: TabId) {
+        self.change_pdf(tab, PdfSession::select_all);
+    }
+
+    /// Select nothing in the PDF in `tab`, as Escape does.
+    pub fn pdf_clear_selection(&mut self, tab: TabId) {
+        self.change_pdf(tab, PdfSession::clear_selection);
+    }
+
+    /// Copy the text selected in the PDF in `tab` to the clipboard. With
+    /// nothing selected, the clipboard stays as it is. When the text of a
+    /// page the selection runs across is still being read, the copy
+    /// happens once it is.
+    pub fn copy_pdf_selection(&mut self, tab: TabId) {
+        let text = self.viewers.pdfs.get_mut(&tab).and_then(PdfSession::copy);
+        if let Some(text) = text {
+            self.system.copy_text(&text);
+        }
     }
 
     /// Read the PDF in `tab` again after it couldn't open, as its Try
@@ -278,6 +397,16 @@ impl App {
         let changed = self.viewers.poll();
         if changed {
             self.listeners.emit(Change::Viewer);
+            // A copy that waited for the text of the selected pages.
+            let copies: Vec<String> = self
+                .viewers
+                .pdfs
+                .values_mut()
+                .filter_map(PdfSession::take_copy)
+                .collect();
+            for text in copies {
+                self.system.copy_text(&text);
+            }
         }
         changed
     }
