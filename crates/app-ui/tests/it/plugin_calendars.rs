@@ -8,10 +8,8 @@ use crate::support;
 use egui::{Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::Queryable;
 use support::{
-    kit::{
-        Ui, focused, is_selected, labels, last_event, open_page, opened, press, press_with, run,
-    },
-    plugins,
+    kit::{Ui, focused, is_selected, labels, last_event, open_page, opened},
+    plugins, press, press_with, settle,
 };
 
 fn grid(harness: &Ui) -> egui_kittest::Node<'_> {
@@ -22,12 +20,12 @@ fn grid(harness: &Ui) -> egui_kittest::Node<'_> {
 /// pointer can reach it below the window's fold.
 fn scroll_to(harness: &mut Ui, label: &str) {
     harness.get_by_label(label).scroll_to_me();
-    run(harness);
+    settle(harness);
 }
 
 fn press_button(harness: &mut Ui, label: &str) {
     harness.get_by_role_and_label(Role::Button, label).click();
-    run(harness);
+    settle(harness);
 }
 
 /// The labels of the entries in the grid's cell `cell`.
@@ -175,7 +173,7 @@ fn the_keyboard_reaching_an_entry_with_no_room_makes_its_week_tall_enough() {
         .get_by_role_and_label(Role::Cell, wednesday)
         .get_by_label("Retreat, all day")
         .click();
-    run(harness);
+    settle(harness);
     // On through Wednesday's entries to its last, which has no room.
     for _ in 0..3 {
         press(harness, Key::ArrowRight);
@@ -184,7 +182,7 @@ fn the_keyboard_reaching_an_entry_with_no_room_makes_its_week_tall_enough() {
         focused(harness).as_deref(),
         Some("Deploy, 11:00 PM–12:00 AM")
     );
-    run(harness);
+    settle(harness);
     let review = rect(harness, "Review, 9:15 AM–10:00 AM");
     let deploy = rect(harness, "Deploy, 11:00 PM–12:00 AM");
     assert!(
@@ -342,7 +340,7 @@ fn entries_take_the_keyboard_and_send_select_and_open_events_by_node_id() {
 
     scroll_to(harness, "Standup, 9:00 AM–9:30 AM");
     harness.get_by_label("Standup, 9:00 AM–9:30 AM").click();
-    run(harness);
+    settle(harness);
     assert_eq!(last_event(harness), "selected standup in schedule");
     assert!(entry(harness, "Standup, 9:00 AM–9:30 AM"));
     press(harness, Key::Enter);
@@ -399,7 +397,7 @@ fn entries_take_the_keyboard_and_send_select_and_open_events_by_node_id() {
         .center();
     harness.input_mut().events.extend(double_click(review));
     harness.step();
-    run(harness);
+    settle(harness);
     assert_eq!(last_event(harness), "activated review in schedule");
     assert!(entry(harness, "Review, 9:15 AM–10:00 AM"));
 }

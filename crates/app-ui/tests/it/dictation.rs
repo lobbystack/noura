@@ -11,11 +11,7 @@ use egui_kittest::{
     Harness,
     kittest::{By, NodeT, Queryable},
 };
-use support::{
-    FakePicker, create_workspace, harness,
-    kit::{press, press_with, run},
-    plugins, settle,
-};
+use support::{FakePicker, create_workspace, harness, plugins, press, press_with, settle};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -64,11 +60,11 @@ fn open_page(harness: &mut Ui) {
         .get_by_role_and_label(Role::Navigation, "Settings sections")
         .get_by_role_and_label(Role::Button, "Plugins")
         .click();
-    run(harness);
+    settle(harness);
     settings(harness)
         .get_by_role_and_label(Role::Button, "Dictation settings")
         .click();
-    run(harness);
+    settle(harness);
 }
 
 fn settings(harness: &Ui) -> egui_kittest::Node<'_> {
@@ -88,18 +84,18 @@ fn add_word(harness: &mut Ui, word: &str) {
         .get_by_role_and_label(Role::Form, "New custom word")
         .get_by_role_and_label(Role::TextInput, "Word")
         .focus();
-    run(harness);
+    settle(harness);
     harness
         .query_all(By::new())
         .find(|node| node.is_focused())
         .expect("the word field has focus")
         .type_text(word);
-    run(harness);
+    settle(harness);
     page(harness)
         .get_by_role_and_label(Role::Form, "New custom word")
         .get_by_role_and_label(Role::Button, "Add")
         .click();
-    run(harness);
+    settle(harness);
 }
 
 #[test]
@@ -135,11 +131,11 @@ fn the_page_holds_the_shortcut_behavior_the_paste_method_and_custom_words() {
     page(harness)
         .get_by_role_and_label(Role::RadioButton, "Toggle")
         .click();
-    run(harness);
+    settle(harness);
     page(harness)
         .get_by_role_and_label(Role::RadioButton, "Typing")
         .click();
-    run(harness);
+    settle(harness);
     add_word(harness, "Noura");
     add_word(harness, "ChargeBee");
 
@@ -192,7 +188,7 @@ fn a_word_already_in_the_list_says_so_and_a_menu_removes_one() {
         .get_by_role_and_label(Role::ListBox, "Custom words")
         .get_by_role_and_label(Role::ListBoxOption, "Noura")
         .click();
-    run(harness);
+    settle(harness);
     press_with(harness, Modifiers::SHIFT, Key::F10);
     assert!(
         harness
@@ -224,7 +220,7 @@ fn change_keys_opens_speech_where_the_dictation_shortcut_records_its_keys() {
     page(harness)
         .get_by_role_and_label(Role::Button, "Change keys")
         .click_accesskit();
-    run(harness);
+    settle(harness);
 
     let current = harness.state().app().settings().unwrap().clone();
     assert_eq!(current.section, app_core::settings_section::PLUGINS);

@@ -15,115 +15,15 @@ use egui::{
 };
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
-    FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, labels, open_page, press, press_with, run},
-    plugins, settle,
+    kit::{Ui, labels},
+    press, press_with,
+    scenes::{self, HOME_CALENDAR, Scene},
+    settle, wait_until,
 };
-
-const CALENDAR: &str = include_str!("../../../plugins/calendar/plugin.toml");
-const TASKS: &str = include_str!("../../../plugins/tasks/plugin.toml");
-
-struct Opened {
-    harness: Ui,
-    _folders: (tempfile::TempDir, tempfile::TempDir),
-}
-
-const HOME: &str = "calendar_01jbcdefghjkmnpqrstvwxyz0e";
-
-/// A workspace with a task at 9:00, a three-day retreat, the calendars
-/// Home and Work with a dentist's appointment in Work at 10:00 on
-/// Thursday, and a meeting with Ada and Grace at 10:00 on Friday, with the
-/// Calendar and Tasks plugins installed and on and the Calendar page open.
-/// `None` when the plugins aren't built.
-fn opened() -> Option<Opened> {
-    let calendar = plugins::built("calendar_plugin")?;
-    let tasks = plugins::built("tasks_plugin")?;
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    let folder = parent.path().join("Garden");
-    create_workspace(app_data.path(), &folder);
-    let write = |path: &str, text: &str| {
-        let path = folder.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    };
-    write(
-        "tasks/Standup.md",
-        "---\nid: task_01jbcdefghjkmnpqrstvwxyz0a\ntype: task\nstatus: todo\npriority: high\n\
-         start: 2026-10-21T13:00:00Z\nend: 2026-10-21T13:30:00Z\n\
-         created: 2026-10-01T10:00:00Z\nupdated: 2026-10-01T10:00:00Z\n---\nNotes.\n",
-    );
-    write(
-        "Retreat.md",
-        "---\nid: project_01jbcdefghjkmnpqrstvwxyz0b\ntype: project\nstatus: active\n\
-         start: 2026-10-19\nend: 2026-10-22\n\
-         created: 2026-10-01T10:00:00Z\nupdated: 2026-10-01T10:00:00Z\n---\nOverview.\n",
-    );
-    write(
-        "Calendars/Work.md",
-        "---\nid: calendar_01jbcdefghjkmnpqrstvwxyz0c\ntype: calendar\ncolor: green\n---\n",
-    );
-    write(
-        "Calendars/Home.md",
-        &format!("---\nid: {HOME}\ntype: calendar\ncolor: blue\n---\n"),
-    );
-    write(
-        "Meetings/Sync.md",
-        "---\nid: transcription_01jbcdefghjkmnpqrstvwxyz0f\ntype: transcription\n\
-         start: 2026-10-23T14:00:00Z\nend: 2026-10-23T14:30:00Z\nattendees:\n- Ada\n- Grace\n---\n",
-    );
-    write(
-        "Events/Dentist.md",
-        "---\nid: event_01jbcdefghjkmnpqrstvwxyz0d\ntype: event\n\
-         calendar: calendar_01jbcdefghjkmnpqrstvwxyz0c\nstart: 2026-10-22T14:00:00Z\n\
-         end: 2026-10-22T15:00:00Z\n---\n",
-    );
-    let plugin = |id: &str, manifest: &str, entry: &str, component: &[u8]| {
-        let place = parent.path().join(format!("{id}-plugin"));
-        let folder = plugins::folder(&place, manifest, entry, component);
-        plugins::install_and_enable(app_data.path(), &folder, id);
-    };
-    plugin("tasks", TASKS, "tasks_plugin.wasm", &tasks);
-    plugin("calendar", CALENDAR, "calendar_plugin.wasm", &calendar);
-    let system = FakeSystem::new(app_core::Platform::current());
-    system.set_now("2026-10-21T15:00:00Z");
-    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
-    settle(&mut harness);
-    open_page(&mut harness, "Calendar");
-    wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Grid, "Calendar")
-            .is_some()
-    });
-    Some(Opened {
-        harness,
-        _folders: (app_data, parent),
-    })
-}
-
-/// Run frames, waiting in real time for the plugins' answers, until
-/// `done` holds.
-fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !done(harness) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the screen never got there; the active tab is {:?}",
-            harness
-                .state()
-                .app()
-                .active_tab()
-                .map(|tab| tab.title().to_owned()),
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        harness.step();
-    }
-    run(harness);
-}
 
 fn press_button(harness: &mut Ui, label: &str) {
     harness.get_by_role_and_label(Role::Button, label).click();
-    run(harness);
+    settle(harness);
 }
 
 /// The labels of the entries in the grid's cell `cell`.
@@ -148,11 +48,7 @@ fn today_in(harness: &Ui, role: Role) -> Vec<String> {
 
 #[test]
 fn the_page_labels_its_buttons_its_view_choice_and_its_entries() {
-    let Some(Opened {
-        mut harness,
-        _folders,
-    }) = opened()
-    else {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
         return;
     };
 
@@ -227,11 +123,7 @@ fn the_page_labels_its_buttons_its_view_choice_and_its_entries() {
 
 #[test]
 fn the_period_title_gives_way_to_the_buttons_in_a_narrow_window() {
-    let Some(Opened {
-        mut harness,
-        _folders,
-    }) = opened()
-    else {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
         return;
     };
     let title = |harness: &Ui| {
@@ -248,7 +140,7 @@ fn the_period_title_gives_way_to_the_buttons_in_a_narrow_window() {
     assert!(title(&harness).right() < new_event(&harness).left());
 
     harness.set_size(egui::vec2(820.0, 700.0));
-    run(&mut harness);
+    settle(&mut harness);
     assert!(
         title(&harness).right() < new_event(&harness).left(),
         "{:?} before {:?}",
@@ -269,13 +161,13 @@ fn click_entry(harness: &mut Ui, label: &str) {
         .next()
         .expect("the entry shows")
         .scroll_to_me();
-    run(harness);
+    settle(harness);
     harness
         .query_all_by_label(label)
         .next()
         .expect("the entry shows")
         .click();
-    run(harness);
+    settle(harness);
 }
 
 /// Click the empty header before New event, outside the popovers.
@@ -292,21 +184,17 @@ fn click_outside(harness: &mut Ui) {
             modifiers: Modifiers::NONE,
         });
     }
-    run(harness);
+    settle(harness);
 }
 
 fn type_text(harness: &mut Ui, text: &str) {
     harness.event(Event::Text(text.to_owned()));
-    run(harness);
+    settle(harness);
 }
 
 #[test]
 fn a_click_opens_an_entrys_popover_which_escape_and_a_click_outside_close() {
-    let Some(Opened {
-        mut harness,
-        _folders,
-    }) = opened()
-    else {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
         return;
     };
     let standup = "Standup, 9:00 AM–9:30 AM";
@@ -360,14 +248,15 @@ fn a_click_opens_an_entrys_popover_which_escape_and_a_click_outside_close() {
 
 #[test]
 fn escape_puts_back_a_title_then_closes_settings_over_a_popover_then_the_popover() {
-    let Some(Opened {
+    let Some(Scene {
         mut harness,
-        _folders,
-    }) = opened()
+        folder,
+        ..
+    }) = scenes::build("calendar-page")
     else {
         return;
     };
-    let garden = _folders.1.path().join("Garden");
+    let garden = folder;
     let title = |harness: &Ui| {
         harness
             .get_by_role_and_label(Role::TextInput, "Title")
@@ -384,7 +273,7 @@ fn escape_puts_back_a_title_then_closes_settings_over_a_popover_then_the_popover
     harness
         .get_by_role_and_label(Role::TextInput, "Title")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     press_with(&mut harness, Modifiers::COMMAND, Key::A);
     type_text(&mut harness, "Checkup");
     press(&mut harness, Key::Escape);
@@ -393,7 +282,7 @@ fn escape_puts_back_a_title_then_closes_settings_over_a_popover_then_the_popover
 
     // Settings over the popover closes first.
     harness.state_mut().app_mut().open_settings();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(popover(&harness, "Settings").is_some());
     press(&mut harness, Key::Escape);
     assert!(popover(&harness, "Settings").is_none());
@@ -411,15 +300,15 @@ fn escape_puts_back_a_title_then_closes_settings_over_a_popover_then_the_popover
 
 #[test]
 fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
-    let Some(Opened {
+    let Some(Scene {
         mut harness,
-        _folders,
-    }) = opened()
+        folder,
+        ..
+    }) = scenes::build("calendar-page")
     else {
         return;
     };
-    let file =
-        |path: &str| std::fs::read_to_string(_folders.1.path().join("Garden").join(path)).ok();
+    let file = |path: &str| std::fs::read_to_string(folder.join(path)).ok();
     let shown = |harness: &Ui, picker: &str| {
         harness
             .get_by_role_and_label(Role::Button, picker)
@@ -438,7 +327,7 @@ fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
     harness
         .get_by_role_and_label(Role::TextInput, "Title")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     press_with(&mut harness, Modifiers::COMMAND, Key::A);
     type_text(&mut harness, "Dentist visit");
     press(&mut harness, Key::Enter);
@@ -446,7 +335,7 @@ fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
 
     // The date picker moves it to Friday at the same time.
     harness.get_by_role_and_label(Role::Button, "Date").click();
-    run(&mut harness);
+    settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Button, "Friday, October 23, 2026")
         .click();
@@ -462,13 +351,13 @@ fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
     harness
         .get_by_role_and_label(Role::Button, "Starts")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     // The menu of times scrolls to the chosen one, so a later time needs
     // scrolling to.
     harness
         .get_by_role_and_label(Role::MenuItemRadio, "13:30")
         .scroll_to_me();
-    run(&mut harness);
+    settle(&mut harness);
     harness
         .get_by_role_and_label(Role::MenuItemRadio, "13:30")
         .click();
@@ -482,13 +371,13 @@ fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
     harness
         .get_by_role_and_label(Role::Button, "Calendar")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     harness
         .get_by_role_and_label(Role::MenuItemRadio, "Home")
         .click();
     wait_until(&mut harness, |_| {
         file("Events/Dentist visit.md")
-            .is_some_and(|text| text.contains(&format!("calendar: {HOME}\n")))
+            .is_some_and(|text| text.contains(&format!("calendar: {HOME_CALENDAR}\n")))
     });
     wait_until(&mut harness, |harness| {
         harness
@@ -503,7 +392,7 @@ fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
     harness
         .get_by_role_and_label(Role::TextInput, "Title")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     press_with(&mut harness, Modifiers::COMMAND, Key::A);
     type_text(&mut harness, "Checkup");
     click_outside(&mut harness);
@@ -514,11 +403,7 @@ fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
 
 #[test]
 fn a_meetings_popover_says_who_comes_and_open_opens_it() {
-    let Some(Opened {
-        mut harness,
-        _folders,
-    }) = opened()
-    else {
+    let Some(Scene { mut harness, .. }) = scenes::build("calendar-page") else {
         return;
     };
     click_entry(&mut harness, "Sync, 10:00 AM–10:30 AM");
@@ -548,10 +433,11 @@ fn checked(harness: &Ui, label: &str) -> bool {
 
 #[test]
 fn the_sidebar_lists_calendars_whose_checkboxes_hide_their_entries() {
-    let Some(Opened {
+    let Some(Scene {
         mut harness,
-        _folders,
-    }) = opened()
+        folder,
+        ..
+    }) = scenes::build("calendar-page")
     else {
         return;
     };
@@ -581,10 +467,7 @@ fn the_sidebar_lists_calendars_whose_checkboxes_hide_their_entries() {
     wait_until(&mut harness, |harness| {
         !checked(harness, "Work") && entries_in(harness, thursday).is_empty()
     });
-    let settings = _folders
-        .1
-        .path()
-        .join("Garden/Calendars/Calendar settings.md");
+    let settings = folder.join("Calendars/Calendar settings.md");
     let written = std::fs::read_to_string(settings).expect("the settings file holds it");
     assert!(
         written.contains("hidden_calendars:\n- calendar_01jbcdefghjkmnpqrstvwxyz0c\n"),

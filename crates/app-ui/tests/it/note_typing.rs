@@ -11,7 +11,7 @@ use std::{
 use app_core::Platform;
 use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable};
-use support::{create_workspace, harness_for, settle};
+use support::{create_workspace, harness_for, press_with, settle};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -35,11 +35,6 @@ fn opened(app_data: &Path, folder: &Path, body: &str) -> (Ui, PathBuf) {
 
 fn type_text(harness: &mut Ui, text: &str) {
     harness.event(Event::Text(text.to_owned()));
-    harness.run_steps(3);
-}
-
-fn press(harness: &mut Ui, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
     harness.run_steps(3);
 }
 
@@ -94,7 +89,7 @@ fn double_spaces_and_a_markdown_line_break_survive() {
     let (mut harness, path) = opened(app_data.path(), &parent.path().join("Garden"), "");
 
     type_text(&mut harness, "line  ");
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
     type_text(&mut harness, "next  word");
 
     expect_saved(&mut harness, &path, "line  \nnext  word");
@@ -123,16 +118,16 @@ fn enter_at_the_end_at_the_start_of_a_line_and_blank_lines_stay() {
     let (mut harness, path) = opened(app_data.path(), &parent.path().join("Garden"), "");
 
     type_text(&mut harness, "first");
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
     expect_saved(&mut harness, &path, "first\n");
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
     expect_saved(&mut harness, &path, "first\n\n");
     type_text(&mut harness, "second");
     expect_saved(&mut harness, &path, "first\n\nsecond");
 
     // Enter at the start of a line pushes it down.
-    press(&mut harness, Modifiers::NONE, Key::Home);
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Home);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
     expect_saved(&mut harness, &path, "first\n\n\nsecond");
     type_text(&mut harness, "x");
     expect_saved(&mut harness, &path, "first\n\n\nxsecond");
@@ -151,11 +146,11 @@ fn undo_and_redo_after_saves_reach_the_file() {
     type_text(&mut harness, "beta");
     expect_saved(&mut harness, &path, "alpha beta");
 
-    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_with(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(session_text(&harness), "alpha ");
     expect_saved(&mut harness, &path, "alpha ");
 
-    press(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    press_with(&mut harness, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     assert_eq!(session_text(&harness), "alpha beta");
     expect_saved(&mut harness, &path, "alpha beta");
 }
@@ -173,11 +168,11 @@ fn undo_after_an_outside_edit_merged_keeps_the_outside_edit_in_the_file() {
     harness.state_mut().app_mut().rescan();
     expect_saved(&mut harness, &path, "mine\ntheirs\n");
 
-    press(&mut harness, Modifiers::COMMAND, Key::End);
+    press_with(&mut harness, Modifiers::COMMAND, Key::End);
     type_text(&mut harness, "!");
     expect_saved(&mut harness, &path, "mine\ntheirs\n!");
 
-    press(&mut harness, Modifiers::COMMAND, Key::Z);
+    press_with(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(session_text(&harness), "mine\ntheirs\n");
     expect_saved(&mut harness, &path, "mine\ntheirs\n");
 }
@@ -195,12 +190,12 @@ fn toolbar_buttons_and_checklists_reach_the_file() {
     harness.run_steps(3);
     assert_eq!(session_text(&harness), "- [ ] buy milk");
 
-    press(&mut harness, Modifiers::COMMAND, Key::End);
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::COMMAND, Key::End);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
     type_text(&mut harness, "eggs");
     assert_eq!(session_text(&harness), "- [ ] buy milk\n- [ ] eggs");
 
-    press(&mut harness, Modifiers::COMMAND, Key::Enter);
+    press_with(&mut harness, Modifiers::COMMAND, Key::Enter);
     assert_eq!(session_text(&harness), "- [ ] buy milk\n- [x] eggs");
 
     // The caret sits in the second item, so the first item draws its box,
@@ -244,7 +239,7 @@ fn enter_in_a_new_note_s_name_moves_to_its_text_at_once() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness.event(Event::Text("Quick".into()));
     harness.run_steps(3);
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
 
     assert!(
         harness

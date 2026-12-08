@@ -12,11 +12,10 @@ use std::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::{Duration, Instant},
 };
 
 use app_core::{
-    App, Platform, ViewKind, ViewNode,
+    Platform, ViewKind, ViewNode,
     ai_client::{
         AiProviderEventStream, AiProviderStreamEvent, AiStreamer, AiToolCall,
         ResolvedAiStreamRequest, Result,
@@ -27,8 +26,8 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use futures::StreamExt;
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, focused, open_page, press, run},
-    plugins, settle,
+    kit::{Ui, focused, open_page},
+    plugins, press, set_up_provider, settle, wait_until,
 };
 
 const MANIFEST: &str = include_str!("../../../plugins/ai/plugin.toml");
@@ -112,60 +111,23 @@ fn opened() -> Option<Opened> {
     })
 }
 
-/// Set up the provider Local in the app data, before the harness starts.
-pub(crate) fn set_up_provider(app_data: &std::path::Path) {
-    let mut app = App::launch(app_data);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while app.is_busy() || app.workspace().is_none() {
-        app.poll();
-        assert!(Instant::now() < deadline, "the workspace didn't open");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    app.save_ai_provider(app_core::AiProviderInput {
-        id: None,
-        name: "Local".into(),
-        kind: "ollama".into(),
-        model: "llama3".into(),
-        endpoint: None,
-        enabled: true,
-        key: None,
-        context_window: None,
-    })
-    .unwrap();
-}
-
-/// Run frames, waiting in real time for answers, until `done` holds.
-fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(harness) {
-        assert!(
-            Instant::now() < deadline,
-            "timed out; the window shows {:?}",
-            all_labels(harness)
-        );
-        std::thread::sleep(Duration::from_millis(10));
-        harness.step();
-    }
-    run(harness);
-}
-
 /// Write `text` in the message box and press Send.
 fn send(harness: &mut Ui, text: &str) {
     harness
         .get_by_role_and_label(Role::Form, MESSAGE)
         .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
         .focus();
-    run(harness);
+    settle(harness);
     harness
         .get_by_role_and_label(Role::Form, MESSAGE)
         .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
         .type_text(text);
-    run(harness);
+    settle(harness);
     harness
         .get_by_role_and_label(Role::Form, MESSAGE)
         .get_by_role_and_label(Role::Button, "Send")
         .click();
-    run(harness);
+    settle(harness);
 }
 
 /// The text of every label in the window.
@@ -212,7 +174,7 @@ fn the_answer_streams_in_as_markdown_and_stop_ends_it() {
     assert!(form.query_by_role_and_label(Role::Button, "Send").is_none());
 
     form.get_by_role_and_label(Role::Button, "Stop").click();
-    run(harness);
+    settle(harness);
     wait_until(harness, |harness| {
         all_labels(harness).contains(&"Stopped.".to_owned())
     });
@@ -269,12 +231,12 @@ fn an_empty_thread_shows_one_line_and_the_message_box_with_no_icon_or_provider()
         .get_by_role_and_label(Role::Form, MESSAGE)
         .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
         .focus();
-    run(harness);
+    settle(harness);
     harness
         .get_by_role_and_label(Role::Form, MESSAGE)
         .get_by_role_and_label(Role::MultilineTextInput, MESSAGE)
         .type_text("Hello");
-    run(harness);
+    settle(harness);
     press(harness, Key::Enter);
     wait_until(harness, |harness| {
         all_labels(harness).contains(&"sprout".to_owned())
@@ -308,7 +270,7 @@ fn open_panel(harness: &mut Ui, name: &str) {
     let pill = harness.get_by_role_and_label(Role::Button, name);
     if pill.accesskit_node().data().is_expanded() != Some(true) {
         pill.click();
-        run(harness);
+        settle(harness);
     }
     wait_until(harness, |harness| {
         harness
@@ -331,7 +293,7 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_default_orbs_panel() {
         .get_by_role_and_label(Role::Form, MESSAGE)
         .get_by_role_and_label(Role::Button, "Stop")
         .click();
-    run(harness);
+    settle(harness);
     open_panel(harness, "Noura");
     let chats = || (Role::ListBox, "Chats");
     // Once the stopped answer is written, the chat stays as the menu saw it.
@@ -349,22 +311,22 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_default_orbs_panel() {
         .get_by_role_and_label(chats().0, chats().1)
         .get_by_role_and_label(Role::ListBoxOption, &title[0])
         .hover();
-    run(harness);
+    settle(harness);
     harness
         .get_by_role_and_label(Role::Button, "More actions")
         .click();
-    run(harness);
+    settle(harness);
     harness
         .get_by_label("Chat options")
         .get_by_role_and_label(Role::Button, "Rename")
         .click();
-    run(harness);
+    settle(harness);
     let field = harness.get_by_role_and_label(Role::TextInput, "Chat name");
     assert!(field.is_focused());
     harness
         .get_by_role_and_label(Role::TextInput, "Chat name")
         .type_text(" in spring");
-    run(harness);
+    settle(harness);
     press(harness, Key::Enter);
     let renamed = format!("{} in spring", title[0]);
     wait_until(harness, |harness| {
@@ -376,12 +338,12 @@ fn a_chat_renames_and_expires_from_its_menu_in_the_default_orbs_panel() {
         .get_by_role_and_label(chats().0, chats().1)
         .get_by_role_and_label(Role::ListBoxOption, &renamed)
         .click_secondary();
-    run(harness);
+    settle(harness);
     harness
         .get_by_label("Chat options")
         .get_by_role_and_label(Role::Button, "Remove after 30 days")
         .click();
-    run(harness);
+    settle(harness);
     wait_until(harness, |harness| {
         harness
             .query_by_label("This chat moves to the trash 30 days after it started.")
@@ -421,12 +383,12 @@ fn click_in(harness: &mut Ui, group: (Role, &str), role: Role, label: &str) {
         .get_by_role_and_label(group.0, group.1)
         .get_by_role_and_label(role, label)
         .scroll_to_me();
-    run(harness);
+    settle(harness);
     harness
         .get_by_role_and_label(group.0, group.1)
         .get_by_role_and_label(role, label)
         .click();
-    run(harness);
+    settle(harness);
 }
 
 /// Scroll the field into view, focus it and type `text`.
@@ -436,7 +398,7 @@ fn type_in(harness: &mut Ui, group: (Role, &str), role: Role, label: &str, text:
         .get_by_role_and_label(group.0, group.1)
         .get_by_role_and_label(role, label)
         .type_text(text);
-    run(harness);
+    settle(harness);
 }
 
 #[test]
@@ -449,7 +411,7 @@ fn a_listed_provider_connects_with_a_pasted_key() {
         .state_mut()
         .app_mut()
         .open_settings_at("ai-providers");
-    run(harness);
+    settle(harness);
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
     // Each provider Noura connects to shows, with no badge until it's
@@ -513,7 +475,7 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
         .state_mut()
         .app_mut()
         .open_settings_at("ai-providers");
-    run(harness);
+    settle(harness);
     click_in(
         harness,
         (Role::Group, "Local or custom"),
@@ -723,7 +685,7 @@ fn noura_s_tool_prompt_names_the_tool_its_plugin_and_input_and_escape_denies() {
     assert_eq!(row.accesskit_node().data().is_expanded(), Some(false));
     assert!(!all_labels(harness).contains(&"You denied this call, so it didn't run.".to_owned()));
     row.click();
-    run(harness);
+    settle(harness);
     assert!(all_labels(harness).contains(&"You denied this call, so it didn't run.".to_owned()));
     assert_eq!(
         harness
@@ -809,7 +771,7 @@ fn the_ai_plugin_s_page_has_the_asking_switch_on_by_default() {
         .state_mut()
         .app_mut()
         .open_settings_at("ai-providers");
-    run(&mut harness);
+    settle(&mut harness);
     let toggled = |harness: &Ui| {
         harness
             .get_by_role_and_label(Role::Switch, ASK_BEFORE_CHANGES)
@@ -820,7 +782,7 @@ fn the_ai_plugin_s_page_has_the_asking_switch_on_by_default() {
     harness
         .get_by_role_and_label(Role::Switch, ASK_BEFORE_CHANGES)
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::False));
     assert!(!harness.state().app().ai_asks_before_changes());
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
@@ -1048,7 +1010,7 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
     let settings = harness.state().app().settings().unwrap().clone();
     assert_eq!(settings.section, app_core::settings_section::PLUGINS);
     assert_eq!(settings.plugin_details.as_deref(), Some("ai"));
-    run(&mut harness);
+    settle(&mut harness);
     harness.get_by_role_and_label(Role::Group, "OpenAI");
     harness.get_by_role_and_label(Role::Group, "Brave Search key");
 }
@@ -1078,7 +1040,7 @@ fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
         .state_mut()
         .app_mut()
         .open_settings_at("ai-providers");
-    run(&mut harness);
+    settle(&mut harness);
     let openai = (Role::Group, "OpenAI");
     click_in(&mut harness, openai, Role::Button, "OpenAI");
     click_in(&mut harness, openai, Role::Button, "Continue with ChatGPT");
@@ -1114,7 +1076,7 @@ fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
         .get_by_role_and_label(Role::Dialog, notice)
         .get_by_role_and_label(Role::Button, "Got it")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(
         harness
             .query_by_role_and_label(Role::Dialog, notice)
@@ -1182,14 +1144,14 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
     harness.state_mut().app_mut().open_settings_at("plugins");
-    run(&mut harness);
+    settle(&mut harness);
     let nav = harness.get_by_role_and_label(Role::Navigation, "Settings sections");
     assert!(nav.query_by_role_and_label(Role::Button, "AI").is_none());
 
     harness
         .get_by_role_and_label(Role::Button, "Transcription settings")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     harness.get_by_role_and_label(Role::Group, "OpenAI");
     harness.get_by_role_and_label(Role::Group, "Anthropic");
     // Web search is for the AI plugin's chats, so its key stays there.
@@ -1203,12 +1165,12 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     // same page in Plugins.
     harness.state_mut().app_mut().show_plugin_details(None);
     harness.state_mut().app_mut().set_settings_query("api keys");
-    run(&mut harness);
+    settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Navigation, "Settings sections")
         .get_by_role_and_label(Role::Button, "AI")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     let settings = harness.state().app().settings().unwrap();
     assert_eq!(settings.section, app_core::settings_section::PLUGINS);
     assert_eq!(settings.plugin_details.as_deref(), Some("transcription"));

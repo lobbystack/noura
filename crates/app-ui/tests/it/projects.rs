@@ -5,131 +5,16 @@
 //! beside a project's overview note.
 
 use crate::support;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use egui::{Key, Modifiers, Pos2, accesskit::Role, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
-    FakePicker, create_workspace, harness,
-    kit::{Ui, focused, labels, open_page, press, press_with, run},
-    plugins, settle,
+    kit::{Ui, focused, labels},
+    press, press_with,
+    scenes::{self, Scene},
+    settle, wait_until,
 };
-
-const TASKS_MANIFEST: &str = include_str!("../../../plugins/tasks/plugin.toml");
-const PROJECTS_MANIFEST: &str = include_str!("../../../plugins/projects/plugin.toml");
-
-const PROJECT: &str = "---\nid: project_01jbcdefghjkmnpqrstvwxyz0h\ntype: project\nstatus: active\n\
-                       created: 2026-10-01T10:00:00Z\nupdated: 2026-10-01T10:00:00Z\n---\n\
-                       Grow vegetables.\n";
-
-const NOTE: &str = "---\nid: note_01jbcdefghjkmnpqrstvwxyz0a\ntype: note\n\
-                    created: 2026-10-01T10:00:00Z\nupdated: 2026-10-01T10:00:00Z\n---\nLoam.\n";
-
-fn task(suffix: &str, properties: &str) -> String {
-    format!(
-        "---\nid: task_01jbcdefghjkmnpqrstvwxyz0{suffix}\ntype: task\n{properties}\
-         project: '[[Garden]]'\ncreated: 2026-10-01T10:00:00Z\nupdated: 2026-10-01T10:00:00Z\n\
-         ---\nNotes.\n"
-    )
-}
-
-struct Opened {
-    harness: Ui,
-    folder: PathBuf,
-    _folders: [tempfile::TempDir; 4],
-}
-
-/// A workspace with Garden, its note and three of its tasks, with the
-/// Tasks and Projects plugins installed and on, and the Projects page open.
-/// `None` when the plugins aren't built.
-fn opened() -> Option<Opened> {
-    let tasks = plugins::built("tasks_plugin")?;
-    let projects = plugins::built("projects_plugin")?;
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    let folder = parent.path().join("Garden");
-    create_workspace(app_data.path(), &folder);
-    let write = |path: &str, text: &str| {
-        let path = folder.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    };
-    write("projects/Garden/Garden.md", PROJECT);
-    write("projects/Garden/Soil.md", NOTE);
-    write(
-        "tasks/Water.md",
-        &task("a", "status: todo\npriority: medium\nkanban_order: a0\n"),
-    );
-    write(
-        "tasks/Weed.md",
-        &task("b", "status: todo\npriority: high\nkanban_order: a1\n"),
-    );
-    write(
-        "tasks/Rake.md",
-        &task("c", "status: in-progress\npriority: medium\n"),
-    );
-    let tasks_parent = tempfile::tempdir().unwrap();
-    let projects_parent = tempfile::tempdir().unwrap();
-    let tasks_folder = plugins::folder(
-        tasks_parent.path(),
-        TASKS_MANIFEST,
-        "tasks_plugin.wasm",
-        &tasks,
-    );
-    let projects_folder = plugins::folder(
-        projects_parent.path(),
-        PROJECTS_MANIFEST,
-        "projects_plugin.wasm",
-        &projects,
-    );
-    plugins::install_and_enable(app_data.path(), &tasks_folder, "tasks");
-    plugins::install_and_enable(app_data.path(), &projects_folder, "projects");
-    let mut harness = harness(app_data.path(), FakePicker::default());
-    settle(&mut harness);
-    open_page(&mut harness, "Projects");
-    wait_until(&mut harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::Group, "Task board")
-            .is_some()
-    });
-    Some(Opened {
-        harness,
-        folder,
-        _folders: [app_data, parent, tasks_parent, projects_parent],
-    })
-}
-
-/// Run frames, waiting in real time for the plugins' answers, until
-/// `done` holds.
-fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !done(harness) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the screen never got there; tab={:?}; view={:?}; sidebar={:?}",
-            harness
-                .state()
-                .app()
-                .active_tab()
-                .map(|tab| tab.title().to_owned()),
-            harness
-                .state()
-                .app()
-                .plugin_frame()
-                .page("plugin:projects:projects")
-                .cloned(),
-            harness
-                .state()
-                .app()
-                .plugin_frame()
-                .sidebar("plugin:projects:projects")
-                .cloned(),
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        harness.step();
-    }
-    run(harness);
-}
 
 fn board(harness: &Ui) -> egui_kittest::Node<'_> {
     harness.get_by_role_and_label(Role::Group, "Task board")
@@ -159,12 +44,7 @@ fn property(folder: &Path, path: &str, key: &str) -> String {
 
 #[test]
 fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspector() {
-    let Some(Opened {
-        mut harness,
-        _folders,
-        ..
-    }) = opened()
-    else {
+    let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
         return;
     };
 
@@ -280,7 +160,7 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
     harness
         .get_by_role_and_label(Role::Button, "Show side panel")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     let side = harness.get_by_role_and_label(Role::Complementary, "Side panel");
     side.get_by_role_and_label(Role::Button, "Projects").click();
     wait_until(&mut harness, |harness| {
@@ -296,14 +176,14 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
     harness
         .get_by_role_and_label(Role::Button, "Show side panel menu")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     let menu = harness.get_by_role_and_label(Role::Navigation, "Side panel menu");
     menu.get_by_role_and_label(Role::ListBox, "Projects");
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     harness
         .get_by_role_and_label(Role::Button, "Hide side panel menu")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(
         harness
             .query_by_role_and_label(Role::Navigation, "Side panel menu")
@@ -321,7 +201,7 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
     let before = splitter_x(&harness);
     let grab = egui::pos2(before.center().x, before.center().y);
     drag(&mut harness, grab, grab - vec2(80.0, 0.0));
-    run(&mut harness);
+    settle(&mut harness);
     let after = splitter_x(&harness);
     let widened = before.center().x - after.center().x;
     assert!(
@@ -330,7 +210,7 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
     );
     let grab_narrow = egui::pos2(after.center().x, after.center().y);
     drag(&mut harness, grab_narrow, grab_narrow + vec2(60.0, 0.0));
-    run(&mut harness);
+    settle(&mut harness);
     let narrowed = splitter_x(&harness);
     let shrunk = narrowed.center().x - after.center().x;
     assert!(
@@ -343,7 +223,7 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
         .get_by_role_and_label(Role::Complementary, "Side panel")
         .get_by_role_and_label(Role::Button, "Close Projects")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(
         harness
             .get_by_role_and_label(Role::Complementary, "Side panel")
@@ -355,7 +235,7 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
     harness
         .get_by_role_and_label(Role::Button, "Hide side panel")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(
         harness
             .query_by_role_and_label(Role::Complementary, "Side panel")
@@ -366,24 +246,24 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
 /// Drag from `from` to `to` in small steps, as a pointer does, and drop.
 fn drag(harness: &mut Ui, from: Pos2, to: Pos2) {
     harness.hover_at(from);
-    run(harness);
+    settle(harness);
     harness.drag_at(from);
-    run(harness);
+    settle(harness);
     for step in 1..=4 {
         harness.hover_at(from + (to - from) * (step as f32 / 4.0));
-        run(harness);
+        settle(harness);
     }
     harness.drop_at(to);
-    run(harness);
+    settle(harness);
 }
 
 #[test]
 fn dragging_a_card_up_its_column_writes_its_new_order() {
-    let Some(Opened {
+    let Some(Scene {
         mut harness,
         folder,
-        _folders,
-    }) = opened()
+        ..
+    }) = scenes::build("projects-board")
     else {
         return;
     };
@@ -403,16 +283,16 @@ fn dragging_a_card_up_its_column_writes_its_new_order() {
 
 #[test]
 fn a_cards_menu_moves_it_to_another_column_from_the_keyboard() {
-    let Some(Opened {
+    let Some(Scene {
         mut harness,
         folder,
-        _folders,
-    }) = opened()
+        ..
+    }) = scenes::build("projects-board")
     else {
         return;
     };
     card(&harness, "Water").focus();
-    run(&mut harness);
+    settle(&mut harness);
 
     press_with(&mut harness, Modifiers::SHIFT, Key::F10);
 

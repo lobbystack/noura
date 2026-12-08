@@ -10,8 +10,8 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
     FakePicker, create_workspace, harness,
-    kit::{Ui, labels, open_page, run},
-    plugins, settle,
+    kit::{Ui, labels, open_page},
+    plugins, settle, wait_until,
 };
 
 /// Each first-party plugin with a page: its ID, library and manifest.
@@ -59,7 +59,7 @@ fn workspace() -> Option<Folders> {
 fn launch(app_data: &Path) -> Ui {
     let mut harness = harness(app_data, FakePicker::default());
     settle(&mut harness);
-    wait_until(&mut harness, "the plugins add their pages", |harness| {
+    wait_until(&mut harness, |harness| {
         ["Tasks", "Calendar", "Projects"]
             .iter()
             .all(|page| rail_page(harness, page).is_some())
@@ -71,19 +71,6 @@ fn rail_page<'a>(harness: &'a Ui, title: &'a str) -> Option<egui_kittest::Node<'
     harness
         .get_by_role_and_label(Role::Navigation, "Pages")
         .query_by_role_and_label(Role::Link, title)
-}
-
-fn wait_until(harness: &mut Ui, what: &str, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !done(harness) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "never happened: {what}"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        harness.step();
-    }
-    run(harness);
 }
 
 fn tabs(harness: &Ui) -> Vec<String> {
@@ -120,7 +107,7 @@ fn close(harness: &mut Ui, title: &str) {
     harness
         .get_by_role_and_label(Role::Button, &format!("Close {title}"))
         .click();
-    run(harness);
+    settle(harness);
 }
 
 #[test]
@@ -132,24 +119,20 @@ fn app_pages_open_as_tabs_and_open_in_new_tab_keeps_one() {
 
     open_page(&mut harness, "Calendar");
     assert_eq!(selected(&harness).as_deref(), Some("Calendar (preview)"));
-    wait_until(&mut harness, "Calendar draws", |harness| {
-        page_drew(harness, "Calendar")
-    });
+    wait_until(&mut harness, |harness| page_drew(harness, "Calendar"));
 
     // A plain click shows the page in the preview tab, which the next page
     // replaces.
     open_page(&mut harness, "Tasks");
     assert_eq!(tabs(&harness), ["Tasks (preview)"]);
-    wait_until(&mut harness, "Tasks draws", |harness| {
-        page_drew(harness, "Tasks")
-    });
+    wait_until(&mut harness, |harness| page_drew(harness, "Tasks"));
 
     rail_page(&harness, "Calendar").unwrap().click_secondary();
-    run(&mut harness);
+    settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Button, "Open in new tab")
         .click();
-    run(&mut harness);
+    settle(&mut harness);
     assert_eq!(tabs(&harness), ["Tasks (preview)", "Calendar"]);
     assert_eq!(selected(&harness).as_deref(), Some("Calendar"));
 
@@ -165,7 +148,7 @@ fn app_pages_open_as_tabs_and_open_in_new_tab_keeps_one() {
             .query_by_role_and_label(Role::Button, "Close Files")
             .is_none()
     );
-    run(&mut harness);
+    settle(&mut harness);
     assert_eq!(tabs(&harness), ["Files (preview)"]);
 }
 
@@ -178,16 +161,12 @@ fn a_relaunch_stays_on_a_plugin_page() {
     for title in ["Tasks", "Calendar", "Projects"] {
         let mut harness = launch(folders.app_data.path());
         open_page(&mut harness, title);
-        wait_until(&mut harness, "the page draws", |harness| {
-            page_drew(harness, title)
-        });
+        wait_until(&mut harness, |harness| page_drew(harness, title));
         drop(harness);
 
         let mut harness = launch(folders.app_data.path());
 
-        wait_until(&mut harness, "the page comes back", |harness| {
-            page_drew(harness, title)
-        });
+        wait_until(&mut harness, |harness| page_drew(harness, title));
         assert_eq!(
             selected(&harness).as_deref(),
             Some(format!("{title} (preview)").as_str())
@@ -213,9 +192,7 @@ fn a_page_without_a_sidebar_section_leaves_the_file_tree_where_it_was() {
     let top = files_heading_top(&harness);
 
     open_page(&mut harness, "Projects");
-    wait_until(&mut harness, "Projects draws", |harness| {
-        page_drew(harness, "Projects")
-    });
+    wait_until(&mut harness, |harness| page_drew(harness, "Projects"));
 
     assert_eq!(files_heading_top(&harness), top);
 }
@@ -247,9 +224,7 @@ fn every_page_header_puts_its_buttons_on_the_same_line() {
         ("Projects", "New project", "New project", &[][..]),
     ] {
         open_page(&mut harness, page);
-        wait_until(&mut harness, "the page draws", |harness| {
-            page_drew(harness, page)
-        });
+        wait_until(&mut harness, |harness| page_drew(harness, page));
         let rect = button_rect(&harness, button);
         tops.push((page, rect.top(), rect.height()));
         let primary = button_rect(&harness, primary);
@@ -304,7 +279,7 @@ fn the_inbox_sections_end_on_one_edge() {
     };
     let mut harness = launch(folders.app_data.path());
     open_page(&mut harness, "Files");
-    wait_until(&mut harness, "both sections draw", |harness| {
+    wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Button, "All tasks")
             .is_some()

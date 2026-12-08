@@ -3,15 +3,13 @@
 //! waiting for the plugin's answers and reading what the plugin says the
 //! last event was.
 
-use std::time::{Duration, Instant};
-
-use egui::{Key, Modifiers, accesskit::Role};
+use egui::accesskit::Role;
 use egui_kittest::{
     Harness,
     kittest::{By, NodeT, Queryable},
 };
 
-use super::{FakePicker, create_workspace, harness, plugins, settle};
+use super::{Busy, FakePicker, create_workspace, harness, plugins, settle};
 
 pub type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -37,48 +35,12 @@ pub fn opened(kit: &[u8]) -> Opened {
     }
 }
 
-/// A harness state that says whether the window it draws waits for
-/// background work, such as a plugin's answer.
-pub trait Busy {
-    fn busy(&self) -> bool;
-}
-
-impl Busy for app_ui::NouraUi {
-    fn busy(&self) -> bool {
-        self.is_busy()
-    }
-}
-
-/// Run frames until the window settles. Plugins answer on their own
-/// threads, so this also waits, frame by frame, until their answers
-/// arrive.
-pub fn run<S: Busy>(harness: &mut Harness<'static, S>) {
-    harness.run();
-    let deadline = Instant::now() + Duration::from_secs(120);
-    while harness.state().busy() {
-        assert!(Instant::now() < deadline, "background work never finished");
-        std::thread::sleep(Duration::from_millis(5));
-        harness.step();
-    }
-    harness.run();
-}
-
 pub fn open_page<S: Busy>(harness: &mut Harness<'static, S>, title: &str) {
     harness
         .get_by_role_and_label(Role::Navigation, "Pages")
         .get_by_role_and_label(Role::Link, title)
         .click();
-    run(harness);
-}
-
-pub fn press<S: Busy>(harness: &mut Harness<'static, S>, key: Key) {
-    harness.key_press(key);
-    run(harness);
-}
-
-pub fn press_with<S: Busy>(harness: &mut Harness<'static, S>, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    run(harness);
+    settle(harness);
 }
 
 /// What the plugin says the last event was.

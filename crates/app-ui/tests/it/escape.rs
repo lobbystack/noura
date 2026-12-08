@@ -6,11 +6,7 @@ use crate::support;
 use app_core::{Platform, SearchScope};
 use egui::{Event, Key, accesskit::Role};
 use egui_kittest::kittest::Queryable;
-use support::{
-    FakePicker, FakeSystem, create_workspace, harness_on,
-    kit::{Ui, press, run},
-    settle,
-};
+use support::{FakePicker, FakeSystem, create_workspace, harness_on, kit::Ui, press, settle};
 
 /// A workspace with one note, open with the file tree showing.
 fn opened(app_data: &std::path::Path, folder: &std::path::Path) -> Ui {
@@ -35,11 +31,11 @@ fn escape_while_renaming_in_the_tree_keeps_the_old_name_and_the_row_keeps_the_ke
     harness
         .get_by_role_and_label(Role::TreeItem, "Todo")
         .focus();
-    run(&mut harness);
+    settle(&mut harness);
     press(&mut harness, Key::Enter);
     assert!(shows(&harness, Role::TextInput, "New name for Todo"));
     harness.event(Event::Text("Done".to_owned()));
-    run(&mut harness);
+    settle(&mut harness);
 
     press(&mut harness, Key::Escape);
 
@@ -62,7 +58,7 @@ fn escape_closes_search_then_the_settings_under_it() {
     let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
     harness.state_mut().app_mut().open_settings();
     harness.state_mut().app_mut().open_palette(SearchScope::All);
-    run(&mut harness);
+    settle(&mut harness);
     assert!(shows(&harness, Role::Dialog, "Search"));
     assert!(shows(&harness, Role::Dialog, "Settings"));
 
@@ -80,9 +76,9 @@ fn escape_closes_a_menu_in_settings_before_settings() {
     let parent = tempfile::tempdir().unwrap();
     let mut harness = opened(app_data.path(), &parent.path().join("Garden"));
     harness.state_mut().app_mut().open_settings_at("speech");
-    run(&mut harness);
+    settle(&mut harness);
     harness.get_by_label("Language").click();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(egui::Popup::is_any_open(&harness.ctx), "the menu opens");
 
     press(&mut harness, Key::Escape);

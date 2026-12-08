@@ -6,11 +6,7 @@ use crate::support;
 use app_core::Platform;
 use egui::accesskit::Role;
 use egui_kittest::kittest::{By, NodeT, Queryable};
-use support::{
-    FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, run},
-    settle,
-};
+use support::{FakePicker, FakeSystem, create_workspace, harness_with, kit::Ui, settle};
 
 const KEY: &str = "BSA-ui-test-0123456789";
 
@@ -50,24 +46,24 @@ fn the_key_field_hides_the_key_and_no_prompt_asks_per_workspace() {
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system.clone());
     settle(&mut harness);
     harness.state_mut().app_mut().open_settings_at("web-search");
-    run(&mut harness);
+    settle(&mut harness);
 
     assert!(labels_in(&harness, "Brave Search key").contains(&"No key".to_owned()));
     harness
         .get_by_role_and_label(Role::Group, "Brave Search key")
         .get_by_role_and_label(Role::PasswordInput, "Key")
         .focus();
-    run(&mut harness);
+    settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Group, "Brave Search key")
         .get_by_role_and_label(Role::PasswordInput, "Key")
         .type_text(KEY);
-    run(&mut harness);
+    settle(&mut harness);
     harness
         .get_by_role_and_label(Role::Group, "Brave Search key")
         .get_by_role_and_label(Role::Button, "Save key")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
 
     assert!(labels_in(&harness, "Brave Search key").contains(&"Saved".to_owned()));
     harness
@@ -93,7 +89,7 @@ fn the_key_field_hides_the_key_and_no_prompt_asks_per_workspace() {
         .get_by_role_and_label(Role::Group, "Brave Search key")
         .get_by_role_and_label(Role::Button, "Remove key")
         .click_accesskit();
-    run(&mut harness);
+    settle(&mut harness);
     assert!(system.credentials.secrets().is_empty());
 }
 
@@ -120,10 +116,10 @@ fn the_brave_search_card_s_lines_never_overlap() {
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
     harness.state_mut().app_mut().open_settings_at("web-search");
-    run(&mut harness);
+    settle(&mut harness);
     let card = harness.get_by_role_and_label(Role::Group, "Brave Search key");
     card.scroll_to_me();
-    run(&mut harness);
+    settle(&mut harness);
 
     let card = harness.get_by_role_and_label(Role::Group, "Brave Search key");
     let mut lines: Vec<(String, egui::Rect)> = card

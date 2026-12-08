@@ -9,7 +9,7 @@ use app_core::{OpenAs, Platform};
 use app_ui::NouraUi;
 use egui::{Key, Modifiers, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable};
-use support::{create_workspace, harness_for, settle};
+use support::{create_workspace, harness_for, press_with, settle};
 
 type Ui = Harness<'static, NouraUi>;
 
@@ -33,11 +33,6 @@ fn mac_window(app_data: &Path, folder: &Path, names: &[&str]) -> Ui {
     }
     settle(&mut harness);
     harness
-}
-
-fn press(harness: &mut Ui, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    settle(harness);
 }
 
 fn titles(harness: &Ui) -> Vec<String> {
@@ -74,24 +69,24 @@ fn cmd_w_closes_settings_or_search_and_leaves_the_tab_under_it() {
         &["Alpha.md", "Beta.md"],
     );
 
-    press(&mut harness, CMD, Key::Comma);
+    press_with(&mut harness, CMD, Key::Comma);
     assert!(dialog(&harness, "Settings"));
-    press(&mut harness, CMD, Key::W);
+    press_with(&mut harness, CMD, Key::W);
     assert!(!dialog(&harness, "Settings"), "Cmd+W closes Settings");
     assert_eq!(titles(&harness), ["Alpha", "Beta"]);
 
     // In the note, Cmd+K adds a link; Cmd+O opens search.
-    press(&mut harness, CMD, Key::O);
+    press_with(&mut harness, CMD, Key::O);
     assert!(dialog(&harness, "Search"));
-    press(&mut harness, CMD, Key::W);
+    press_with(&mut harness, CMD, Key::W);
     assert!(!dialog(&harness, "Search"), "Cmd+W closes search");
     assert_eq!(titles(&harness), ["Alpha", "Beta"]);
     assert_eq!(active(&harness).as_deref(), Some("Beta"));
 
     // Keys for the tabs wait while Settings covers them.
-    press(&mut harness, CMD, Key::Comma);
-    press(&mut harness, CMD.plus(Modifiers::SHIFT), Key::OpenBracket);
-    press(&mut harness, CMD, Key::N);
+    press_with(&mut harness, CMD, Key::Comma);
+    press_with(&mut harness, CMD.plus(Modifiers::SHIFT), Key::OpenBracket);
+    press_with(&mut harness, CMD, Key::N);
     assert_eq!(titles(&harness), ["Alpha", "Beta"]);
     assert_eq!(active(&harness).as_deref(), Some("Beta"));
     assert!(dialog(&harness, "Settings"));
@@ -108,26 +103,26 @@ fn cmd_1_to_8_show_that_tab_cmd_9_the_last_and_ctrl_cmd_a_digit_a_page() {
     );
     assert_eq!(active(&harness).as_deref(), Some("Gamma"));
 
-    press(&mut harness, CMD, Key::Num1);
+    press_with(&mut harness, CMD, Key::Num1);
     assert_eq!(active(&harness).as_deref(), Some("Alpha"));
-    press(&mut harness, CMD, Key::Num2);
+    press_with(&mut harness, CMD, Key::Num2);
     assert_eq!(active(&harness).as_deref(), Some("Beta"));
-    press(&mut harness, CMD, Key::Num9);
+    press_with(&mut harness, CMD, Key::Num9);
     assert_eq!(active(&harness).as_deref(), Some("Gamma"));
     assert_eq!(harness.state().app().current_page(), app_core::FILES_PAGE);
     // ⌥⌘← and ⌥⌘→ go to the tab before and after, as in Chrome.
     let option = CMD.plus(Modifiers::ALT);
-    press(&mut harness, option, Key::ArrowLeft);
+    press_with(&mut harness, option, Key::ArrowLeft);
     assert_eq!(active(&harness).as_deref(), Some("Beta"));
-    press(&mut harness, option, Key::ArrowRight);
-    press(&mut harness, option, Key::ArrowRight);
+    press_with(&mut harness, option, Key::ArrowRight);
+    press_with(&mut harness, option, Key::ArrowRight);
     assert_eq!(active(&harness).as_deref(), Some("Alpha"));
     // ⇧⌘[ still works.
-    press(&mut harness, CMD.plus(Modifiers::SHIFT), Key::OpenBracket);
+    press_with(&mut harness, CMD.plus(Modifiers::SHIFT), Key::OpenBracket);
     assert_eq!(active(&harness).as_deref(), Some("Gamma"));
 
     // ⌃⌘1 shows the Inbox, in a tab of its own.
-    press(&mut harness, CMD.plus(Modifiers::CTRL), Key::Num1);
+    press_with(&mut harness, CMD.plus(Modifiers::CTRL), Key::Num1);
     assert_eq!(harness.state().app().current_page(), app_core::INBOX_PAGE);
     assert_eq!(titles(&harness).len(), 4);
 }
@@ -141,16 +136,16 @@ fn cmd_shift_t_reopens_closed_tabs_one_after_another_in_their_places() {
         &parent.path().join("Keys"),
         &["Alpha.md", "Beta.md", "Gamma.md"],
     );
-    press(&mut harness, CMD, Key::Num2);
-    press(&mut harness, CMD, Key::W);
-    press(&mut harness, CMD, Key::W);
+    press_with(&mut harness, CMD, Key::Num2);
+    press_with(&mut harness, CMD, Key::W);
+    press_with(&mut harness, CMD, Key::W);
     assert_eq!(titles(&harness), ["Alpha"]);
 
     let shift = CMD.plus(Modifiers::SHIFT);
-    press(&mut harness, shift, Key::T);
+    press_with(&mut harness, shift, Key::T);
     assert_eq!(titles(&harness), ["Alpha", "Gamma"]);
     assert_eq!(active(&harness).as_deref(), Some("Gamma"));
-    press(&mut harness, shift, Key::T);
+    press_with(&mut harness, shift, Key::T);
     assert_eq!(titles(&harness), ["Alpha", "Beta", "Gamma"]);
     assert_eq!(active(&harness).as_deref(), Some("Beta"));
     assert!(harness.query_by_role_and_label(Role::Tab, "Beta").is_some());
@@ -162,10 +157,10 @@ fn cmd_w_with_no_tab_left_closes_the_window() {
     let parent = tempfile::tempdir().unwrap();
     let mut harness = mac_window(app_data.path(), &parent.path().join("Keys"), &["Alpha.md"]);
 
-    press(&mut harness, CMD, Key::W);
+    press_with(&mut harness, CMD, Key::W);
     assert_eq!(titles(&harness), ["Files"]);
     assert!(!harness.state().is_closed());
-    press(&mut harness, CMD, Key::W);
+    press_with(&mut harness, CMD, Key::W);
     assert!(harness.state().is_closed(), "Cmd+W closes the empty window");
 }
 
@@ -188,24 +183,24 @@ fn a_tab_the_keys_go_to_comes_into_sight_when_the_row_overflows() {
     assert!(in_sight(&harness, "Note 14"));
     assert!(!in_sight(&harness, "Note 01"), "the row doesn't overflow");
 
-    press(&mut harness, CMD, Key::Num1);
+    press_with(&mut harness, CMD, Key::Num1);
     assert_eq!(active(&harness).as_deref(), Some("Note 01"));
     assert!(in_sight(&harness, "Note 01"));
     assert!(!in_sight(&harness, "Note 14"));
     // ⌥⌘← from the first tab goes round to the last one.
-    press(&mut harness, CMD.plus(Modifiers::ALT), Key::ArrowLeft);
+    press_with(&mut harness, CMD.plus(Modifiers::ALT), Key::ArrowLeft);
     assert_eq!(active(&harness).as_deref(), Some("Note 14"));
     assert!(in_sight(&harness, "Note 14"));
-    press(&mut harness, CMD.plus(Modifiers::ALT), Key::ArrowRight);
+    press_with(&mut harness, CMD.plus(Modifiers::ALT), Key::ArrowRight);
     assert!(in_sight(&harness, "Note 01"));
-    press(&mut harness, CMD, Key::Num9);
+    press_with(&mut harness, CMD, Key::Num9);
     assert!(in_sight(&harness, "Note 14"));
     // Cmd+Shift+T puts a closed tab back in sight too.
-    press(&mut harness, CMD, Key::Num1);
-    press(&mut harness, CMD, Key::W);
-    press(&mut harness, CMD, Key::Num9);
+    press_with(&mut harness, CMD, Key::Num1);
+    press_with(&mut harness, CMD, Key::W);
+    press_with(&mut harness, CMD, Key::Num9);
     assert!(!in_sight(&harness, "Note 02"));
-    press(&mut harness, CMD.plus(Modifiers::SHIFT), Key::T);
+    press_with(&mut harness, CMD.plus(Modifiers::SHIFT), Key::T);
     assert_eq!(active(&harness).as_deref(), Some("Note 01"));
     assert!(in_sight(&harness, "Note 01"));
 }

@@ -13,7 +13,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable},
 };
-use support::{create_workspace, harness_for, point_at, settle};
+use support::{create_workspace, harness_for, point_at, press_with, settle};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -99,25 +99,20 @@ fn click_held(
     harness.run_steps(6);
 }
 
-fn press(harness: &mut Ui, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    harness.run_steps(3);
-}
-
 /// Move the caret into the Markdown link's source from the keyboard, so
 /// the source shows: to the end of the line, then back past `.` and `)`.
 fn caret_in_draft_link(harness: &mut Ui) {
-    press(harness, Modifiers::NONE, Key::End);
-    press(harness, Modifiers::NONE, Key::ArrowLeft);
-    press(harness, Modifiers::NONE, Key::ArrowLeft);
+    press_with(harness, Modifiers::NONE, Key::End);
+    press_with(harness, Modifiers::NONE, Key::ArrowLeft);
+    press_with(harness, Modifiers::NONE, Key::ArrowLeft);
 }
 
 /// Move the caret into the wikilink's target from the keyboard, so its
 /// source shows: from the start of the line to after `Ot`.
 fn caret_in_other_link(harness: &mut Ui) {
-    press(harness, Modifiers::NONE, Key::Home);
+    press_with(harness, Modifiers::NONE, Key::Home);
     for _ in 0.."See [[Ot".len() {
-        press(harness, Modifiers::NONE, Key::ArrowRight);
+        press_with(harness, Modifiers::NONE, Key::ArrowRight);
     }
     assert_eq!(caret(harness), "See [[Ot".len());
 }
@@ -210,9 +205,9 @@ fn a_click_on_link_source_the_caret_or_a_selection_shows_places_the_caret() {
         (
             "after ]]",
             |harness| {
-                press(harness, Modifiers::NONE, Key::Home);
+                press_with(harness, Modifiers::NONE, Key::Home);
                 for _ in 0.."See [[Other]]".len() {
-                    press(harness, Modifiers::NONE, Key::ArrowRight);
+                    press_with(harness, Modifiers::NONE, Key::ArrowRight);
                 }
                 assert_eq!(caret(harness), "See [[Other]]".len());
             },
@@ -221,8 +216,8 @@ fn a_click_on_link_source_the_caret_or_a_selection_shows_places_the_caret() {
         (
             "after )",
             |harness| {
-                press(harness, Modifiers::NONE, Key::End);
-                press(harness, Modifiers::NONE, Key::ArrowLeft);
+                press_with(harness, Modifiers::NONE, Key::End);
+                press_with(harness, Modifiers::NONE, Key::ArrowLeft);
                 assert_eq!(caret(harness), PLAN.find(").").unwrap() + 1);
             },
             "Draft.md",
@@ -230,9 +225,9 @@ fn a_click_on_link_source_the_caret_or_a_selection_shows_places_the_caret() {
         (
             "before [[",
             |harness| {
-                press(harness, Modifiers::NONE, Key::Home);
+                press_with(harness, Modifiers::NONE, Key::Home);
                 for _ in 0.."See ".len() {
-                    press(harness, Modifiers::NONE, Key::ArrowRight);
+                    press_with(harness, Modifiers::NONE, Key::ArrowRight);
                 }
                 assert_eq!(caret(harness), "See ".len());
             },
@@ -241,8 +236,8 @@ fn a_click_on_link_source_the_caret_or_a_selection_shows_places_the_caret() {
         (
             "selection over the links",
             |harness| {
-                press(harness, Modifiers::NONE, Key::Home);
-                press(harness, Modifiers::SHIFT, Key::End);
+                press_with(harness, Modifiers::NONE, Key::Home);
+                press_with(harness, Modifiers::SHIFT, Key::End);
             },
             "Draft.md",
         ),
@@ -279,10 +274,10 @@ fn a_link_just_picked_from_the_list_takes_a_plain_click_as_a_caret_move() {
         &parent.path().join("Garden"),
         Platform::Windows,
     );
-    press(&mut harness, Modifiers::NONE, Key::End);
+    press_with(&mut harness, Modifiers::NONE, Key::End);
     harness.event(Event::Text(" [[oth".into()));
     harness.run_steps(3);
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
     let text = note_text(&harness);
     assert_eq!(text, "See [[Other]] and [the draft](Draft.md). [[Other]]\n");
 
@@ -506,13 +501,13 @@ fn alt_enter_follows_the_link_at_the_caret() {
     );
 
     // Away from links, it does nothing.
-    press(&mut harness, Modifiers::NONE, Key::Home);
-    press(&mut harness, Modifiers::ALT, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Home);
+    press_with(&mut harness, Modifiers::ALT, Key::Enter);
     assert_eq!(tabs(&harness), [("Plan".to_owned(), true)]);
     assert_eq!(note_text(&harness), PLAN);
 
     caret_in_draft_link(&mut harness);
-    press(&mut harness, Modifiers::ALT, Key::Enter);
+    press_with(&mut harness, Modifiers::ALT, Key::Enter);
     assert_eq!(tabs(&harness), [("Draft".to_owned(), true)]);
 }
 
@@ -525,7 +520,7 @@ fn typing_two_brackets_lists_files_and_picking_one_inserts_its_link() {
         &parent.path().join("Garden"),
         Platform::Windows,
     );
-    press(&mut harness, Modifiers::NONE, Key::End);
+    press_with(&mut harness, Modifiers::NONE, Key::End);
 
     harness.event(Event::Text(" [[".into()));
     harness.run_steps(3);
@@ -538,7 +533,7 @@ fn typing_two_brackets_lists_files_and_picking_one_inserts_its_link() {
     harness.event(Event::Text("oth".into()));
     harness.run_steps(3);
     harness.get_by_role_and_label(Role::ListBox, "Link suggestions");
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
     assert_eq!(
         note_text(&harness),
         "See [[Other]] and [the draft](Draft.md). [[Other]]\n"
@@ -560,7 +555,7 @@ fn typing_two_brackets_lists_files_and_picking_one_inserts_its_link() {
     // Escape closes the list and leaves the text.
     harness.event(Event::Text(" [[pl".into()));
     harness.run_steps(3);
-    press(&mut harness, Modifiers::NONE, Key::Escape);
+    press_with(&mut harness, Modifiers::NONE, Key::Escape);
     assert!(harness.query_by_label("Link suggestions").is_none());
     assert_eq!(
         note_text(&harness),
@@ -577,17 +572,17 @@ fn a_pick_before_display_text_leaves_the_list_closed() {
         &parent.path().join("Garden"),
         Platform::Windows,
     );
-    press(&mut harness, Modifiers::NONE, Key::End);
+    press_with(&mut harness, Modifiers::NONE, Key::End);
     harness.event(Event::Text(" [[p|the plan]]".into()));
     harness.run_steps(3);
     for _ in 0.."|the plan]]".len() {
-        press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+        press_with(&mut harness, Modifiers::NONE, Key::ArrowLeft);
     }
     harness.event(Event::Text("l".into()));
     harness.run_steps(3);
     assert_eq!(listed(&harness), [("Plan".to_owned(), true)]);
 
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
     assert_eq!(
         note_text(&harness),
         "See [[Other]] and [the draft](Draft.md). [[Plan|the plan]]\n"
@@ -595,7 +590,7 @@ fn a_pick_before_display_text_leaves_the_list_closed() {
     // The caret stays in the link, before `|`, and the list stays closed,
     // so the next Enter starts a new line.
     assert!(harness.query_by_label("Link suggestions").is_none());
-    press(&mut harness, Modifiers::NONE, Key::Enter);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
     assert!(
         note_text(&harness).contains("[[Plan\n"),
         "{:?}",
@@ -619,7 +614,7 @@ fn the_list_takes_its_keys_only_with_no_modifier_held() {
             &parent.path().join("Garden"),
             Platform::Windows,
         );
-        press(&mut harness, Modifiers::NONE, Key::End);
+        press_with(&mut harness, Modifiers::NONE, Key::End);
         harness.event(Event::Text(" [[".into()));
         harness.run_steps(3);
         let first = [
@@ -629,7 +624,7 @@ fn the_list_takes_its_keys_only_with_no_modifier_held() {
         ];
         assert_eq!(listed(&harness), first);
 
-        press(&mut harness, modifiers, key);
+        press_with(&mut harness, modifiers, key);
 
         let case = format!("{modifiers:?} {key:?}");
         assert!(
@@ -652,10 +647,10 @@ fn the_list_takes_its_keys_only_with_no_modifier_held() {
         &parent.path().join("Garden"),
         Platform::Windows,
     );
-    press(&mut harness, Modifiers::NONE, Key::End);
+    press_with(&mut harness, Modifiers::NONE, Key::End);
     harness.event(Event::Text(" [[".into()));
     harness.run_steps(3);
-    press(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    press_with(&mut harness, Modifiers::NONE, Key::ArrowDown);
     assert_eq!(
         listed(&harness),
         [

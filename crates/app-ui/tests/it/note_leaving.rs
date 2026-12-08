@@ -3,17 +3,14 @@
 //! editor shows and the file.
 
 use crate::support;
-use std::{
-    path::{Path, PathBuf},
-    time::{Duration, Instant},
-};
+use std::path::{Path, PathBuf};
 
 use egui::{Event, Key, Modifiers, accesskit::Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness, settle};
+use support::{FakePicker, create_workspace, harness, settle, wait_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -93,20 +90,9 @@ fn choose_from_row_menu(harness: &mut Ui, name: &str, item: &str) {
     harness.run_steps(4);
 }
 
-/// Run frames, waiting in real time, until `done` holds.
-fn wait_until(harness: &mut Ui, what: &str, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(harness) {
-        assert!(Instant::now() < deadline, "never happened: {what}");
-        std::thread::sleep(Duration::from_millis(10));
-        harness.step();
-    }
-    harness.run_steps(4);
-}
-
+#[track_caller]
 fn wait_for_bytes(harness: &mut Ui, path: &Path, expected: &str) {
-    let what = format!("{} holds {expected:?}", path.display());
-    wait_until(harness, &what, |_| {
+    wait_until(harness, |_| {
         std::fs::read_to_string(path).is_ok_and(|text| text == expected)
     });
 }
@@ -243,7 +229,7 @@ fn trashing_the_open_note_saves_its_typing_and_the_next_tab_shows_its_own_text()
 
     choose_from_row_menu(&mut harness, "Doomed", "Move to Trash");
 
-    wait_until(&mut harness, "the note leaves the folder", |harness| {
+    wait_until(&mut harness, |harness| {
         !folder.join("Doomed.md").exists() && harness.state().app().tabs().len() == 1
     });
     assert!(
@@ -264,7 +250,7 @@ fn trashing_the_open_note_saves_its_typing_and_the_next_tab_shows_its_own_text()
     // Trashing the last open note falls back to the default Files tab.
     choose_from_row_menu(&mut harness, "Keep", "Move to Trash");
 
-    wait_until(&mut harness, "the last note tab closes", |harness| {
+    wait_until(&mut harness, |harness| {
         harness.state().app().document().is_none()
     });
     assert_eq!(tab_labels(&harness), ["Files"]);

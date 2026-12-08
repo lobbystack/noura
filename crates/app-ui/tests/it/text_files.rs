@@ -5,17 +5,14 @@
 //! and a type, opens it as a note: its text after the properties.
 
 use crate::support;
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{path::Path, time::Duration};
 
 use egui::{Modifiers, accesskit::Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness, settle};
+use support::{FakePicker, create_workspace, harness, settle, wait_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -33,17 +30,6 @@ fn opened(app_data: &Path, folder: &Path, files: &[(&str, &str)], open: &str) ->
     harness.get_by_role_and_label(Role::TreeItem, open).click();
     harness.run_steps(4);
     harness
-}
-
-/// Run frames, waiting in real time, until `done` holds.
-fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(harness) {
-        assert!(Instant::now() < deadline, "the screen never got there");
-        std::thread::sleep(Duration::from_millis(20));
-        harness.step();
-    }
-    harness.run_steps(4);
 }
 
 /// The open note's text as the editor last reported it.

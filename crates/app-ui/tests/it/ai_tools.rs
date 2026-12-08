@@ -5,33 +5,22 @@
 
 use crate::support;
 use std::{
-    ffi::OsString,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use app_core::{McpProbe, Platform};
+use app_core::Platform;
 use egui::accesskit::Role;
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, FakeSystem, create_workspace, harness_on, settle};
+use support::{FakePicker, FakeProbe, FakeSystem, create_workspace, harness_on, settle};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
 const PROGRAM: &str = "/Applications/Noura.app/Contents/MacOS/noura";
-
-/// A probe that answers as told, after a moment.
-pub(crate) struct FakeProbe(pub(crate) Result<String, String>);
-
-impl McpProbe for FakeProbe {
-    fn test(&self, _: &Path, _: &[OsString], _: Duration) -> Result<String, String> {
-        std::thread::sleep(Duration::from_millis(50));
-        self.0.clone()
-    }
-}
 
 struct Opened {
     harness: Ui,

@@ -13,7 +13,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness_for, settle};
+use support::{FakePicker, create_workspace, harness_for, press, settle, wait_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -88,11 +88,6 @@ fn shortcut(harness: &mut Ui, modifiers: Modifiers, key: Key) {
     run(harness);
 }
 
-fn press(harness: &mut Ui, key: Key) {
-    harness.key_press(key);
-    run(harness);
-}
-
 fn type_text(harness: &mut Ui, text: &str) {
     harness
         .input_mut()
@@ -120,20 +115,6 @@ fn options(harness: &Ui) -> Vec<String> {
         .query_all_by_role(Role::ListBoxOption)
         .filter_map(|option| option.accesskit_node().label())
         .collect()
-}
-
-/// Run frames until `ready` holds, as search answers in the background.
-fn wait_until(harness: &mut Ui, ready: impl Fn(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        harness.step();
-        if ready(harness) {
-            run(harness);
-            return;
-        }
-        assert!(Instant::now() < deadline, "the palette never showed it");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 fn focused_label(harness: &Ui) -> Option<String> {

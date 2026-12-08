@@ -81,18 +81,71 @@ pub fn install_and_enable(app_data: &Path, folder: &Path, id: &str) {
 /// Install the plugin in `folder` in the workspace that `app_data` opens
 /// at launch, on or off as `on` says, before the harness starts.
 pub fn install_turned(app_data: &Path, folder: &Path, id: &str, on: bool) {
-    let mut app = app_core::App::launch(app_data);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-    while app.is_busy() || app.workspace().is_none() {
-        app.poll();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the workspace didn't open"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    let mut app = super::launched(app_data);
     app.review_plugin(PluginSource::Folder(folder.to_owned()));
     assert_eq!(app.plugin_install().unwrap().problem, None);
     assert!(app.approve_plugin_install());
     assert!(app.act_on_plugin(id, PluginAction::SetEnabled(on)));
+}
+
+/// A plugin Noura ships: its ID, its manifest, and its crate's library
+/// name, which names its built component.
+#[derive(Clone, Copy)]
+pub struct Shipped {
+    pub id: &'static str,
+    pub manifest: &'static str,
+    pub library: &'static str,
+}
+
+pub const TASKS: Shipped = Shipped {
+    id: "tasks",
+    manifest: include_str!("../../../../plugins/tasks/plugin.toml"),
+    library: "tasks_plugin",
+};
+pub const CALENDAR: Shipped = Shipped {
+    id: "calendar",
+    manifest: include_str!("../../../../plugins/calendar/plugin.toml"),
+    library: "calendar_plugin",
+};
+pub const PROJECTS: Shipped = Shipped {
+    id: "projects",
+    manifest: include_str!("../../../../plugins/projects/plugin.toml"),
+    library: "projects_plugin",
+};
+pub const AI: Shipped = Shipped {
+    id: "ai",
+    manifest: include_str!("../../../../plugins/ai/plugin.toml"),
+    library: "ai_plugin",
+};
+pub const DICTATION: Shipped = Shipped {
+    id: "dictation",
+    manifest: include_str!("../../../../plugins/dictation/plugin.toml"),
+    library: "dictation_plugin",
+};
+pub const TRANSCRIPTION: Shipped = Shipped {
+    id: "transcription",
+    manifest: include_str!("../../../../plugins/transcription/plugin.toml"),
+    library: "transcription_plugin",
+};
+
+/// Install each of `shipped` from a folder in `parent`, and turn it on or
+/// off as `on` says, in the workspace `app_data` opens at launch. `None`,
+/// with none installed, when one of them isn't built.
+pub fn install_shipped(
+    app_data: &Path,
+    parent: &Path,
+    shipped: &[Shipped],
+    on: bool,
+) -> Option<()> {
+    let components = shipped
+        .iter()
+        .map(|plugin| built(plugin.library))
+        .collect::<Option<Vec<_>>>()?;
+    for (plugin, component) in shipped.iter().zip(components) {
+        let place = parent.join(format!("{}-plugin", plugin.id));
+        let entry = format!("{}.wasm", plugin.library);
+        let folder = folder(&place, plugin.manifest, &entry, &component);
+        install_turned(app_data, &folder, plugin.id, on);
+    }
+    Some(())
 }

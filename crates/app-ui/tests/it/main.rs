@@ -42,6 +42,7 @@ mod projects;
 mod rail;
 mod renders;
 mod restore;
+mod scenes;
 mod settings;
 mod share;
 mod sidebar;

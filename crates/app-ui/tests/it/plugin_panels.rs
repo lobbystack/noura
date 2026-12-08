@@ -3,14 +3,13 @@
 //! plugin's panel beside the body, in place of the kernel's.
 
 use crate::support;
-use std::time::{Duration, Instant};
 
 use egui::accesskit::Role;
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness, plugins, settle};
+use support::{FakePicker, create_workspace, harness, plugins, settle, wait_until};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -22,17 +21,6 @@ const MANIFEST: &str = "id = \"recipes\"\nname = \"Recipes\"\nversion = \"0.1.0\
                         interface-version = \"0.1.0\"\nentry = \"plugin.wasm\"\n\
                         platforms = [\"desktop\"]\n\n[[capabilities]]\nname = \"object-types\"\n\n\
                         [[capabilities]]\nname = \"views\"\n";
-
-/// Run frames, waiting in real time, until `done` holds.
-fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done(harness) {
-        assert!(Instant::now() < deadline, "the screen never got there");
-        std::thread::sleep(Duration::from_millis(20));
-        harness.step();
-    }
-    harness.run_steps(4);
-}
 
 /// Every label in the properties panel, top to bottom.
 fn panel_labels(harness: &Ui) -> Vec<String> {
