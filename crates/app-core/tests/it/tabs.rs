@@ -1,25 +1,10 @@
 //! Seam 1: tabs over a real workspace folder.
 
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use crate::support::settle;
+use std::{path::Path, time::Instant};
 
 use app_core::{App, CommandSource, Key, KeyPress, OpenAs, TabPlace, ViewPlace, command_id};
 use tempfile::TempDir;
-
-/// Poll until background work finishes.
-fn settle(app: &mut App) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        app.poll();
-        if !app.is_busy() {
-            return;
-        }
-        assert!(Instant::now() < deadline, "background work never finished");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
 
 fn write(root: &Path, relative: &str, bytes: &[u8]) {
     let path = root.join(relative);

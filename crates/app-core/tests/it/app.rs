@@ -1,25 +1,13 @@
 //! Seam 1: the app's view state across launches, against real folders.
 
+use crate::support::settle;
 use std::{
     path::Path,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use app_core::{App, Change, OpenAs, OpenedFile, Screen, WorkspaceService};
-
-/// Poll until background work finishes.
-fn settle(app: &mut App) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        app.poll();
-        if !app.is_busy() {
-            return;
-        }
-        assert!(Instant::now() < deadline, "background work never finished");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
 
 fn create(app_data: &Path, folder: &Path) -> String {
     std::fs::create_dir_all(folder).unwrap();

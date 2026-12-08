@@ -1,25 +1,10 @@
 //! Seam 1: the rail's pages and their order across launches.
 
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use crate::support::settle;
+use std::path::Path;
 
 use app_core::{App, FILES_PAGE, INBOX_PAGE};
 use tempfile::TempDir;
-
-/// Poll until background work finishes.
-fn settle(app: &mut App) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        app.poll();
-        if !app.is_busy() {
-            return;
-        }
-        assert!(Instant::now() < deadline, "background work never finished");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
 
 /// Until plugins (ticket 24) add pages, tests register their own.
 fn with_pages(app: &mut App) {

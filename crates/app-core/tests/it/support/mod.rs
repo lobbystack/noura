@@ -532,6 +532,21 @@ pub fn remove_when_free(file: &Path) {
     }
 }
 
+/// Poll until `done` holds, for up to a minute, without waiting for
+/// background work to finish first.
+#[track_caller]
+pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        app.poll();
+        if done(app) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting until {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Poll until background work finishes. A CI runner can take most of a
 /// minute to compile a plugin.
 pub fn settle(app: &mut App) {

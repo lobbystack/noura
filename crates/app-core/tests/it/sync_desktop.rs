@@ -5,8 +5,8 @@
 
 use crate::sync_support;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
+use crate::support::wait_until;
 use app_core::folder_sync::{
     FolderSyncAction, FolderSyncBackend, FolderSyncScreen, WorkspaceEngine,
 };
@@ -41,18 +41,6 @@ fn rows(app: &App) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        app.poll();
-        if done(app) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "timed out waiting until {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }
 
 const NOTE: &[u8] = b"---\nid: note_01k00000000000000000000009\ntype: note\n---\n\n# Plan\n";
