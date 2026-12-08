@@ -13,6 +13,7 @@ use egui::{
 };
 
 use super::Kit;
+use crate::common::NodeBounds;
 use crate::{
     common::mix,
     theme::{BODY_SIZE, Palette, Weight, font, pill as pill_radius},
@@ -217,7 +218,7 @@ pub(super) fn page_with_side_panel(
                         .accessibility_role(Role::Complementary)
                         .accessibility_label(label);
                     ui.push_id(&side.id, |ui| {
-                        ui.scope_builder(builder, |ui| {
+                        ui.bounded_scope(builder, |ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
                             let side_before = std::mem::replace(&mut kit.side, true);
                             super::children(ui, &side.children, kit);

@@ -31,6 +31,7 @@ use app_core::{
 };
 use egui::{Frame, Id, Margin, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
+use crate::common::NodeBounds;
 use crate::{
     common::muted,
     markdown,
@@ -95,7 +96,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
                     // A pane is narrow, so its nodes stack, one per row,
                     // apart from a run of buttons and pickers.
                     ui.push_id(&child.id, |ui| {
-                        ui.scope_builder(builder, |ui| {
+                        ui.bounded_scope(builder, |ui| {
                             ui.spacing_mut().item_spacing.y = 12.0;
                             children(ui, &child.children, kit);
                         });
@@ -385,7 +386,7 @@ fn problem(ui: &mut Ui, reason: &str) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(reason);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
@@ -409,7 +410,7 @@ fn boxed(ui: &mut Ui, role: Role, label: Option<&str>, add: impl FnOnce(&mut Ui)
         builder = builder.accessibility_label(label);
     }
     let palette = Palette::of(ui.ctx());
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
@@ -513,7 +514,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 if let Some(label) = label.as_deref() {
                     builder = builder.accessibility_label(label);
                 }
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     ui.set_width(ui.available_width());
                     let side =
                         node.children

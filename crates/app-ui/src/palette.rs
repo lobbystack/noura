@@ -24,6 +24,7 @@ use egui::{
     pos2, vec2,
 };
 
+use crate::common::{ModalBounds, NodeBounds};
 use crate::{
     finder, keys,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, radius},
@@ -140,9 +141,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     // Center the full palette vertically while anchoring its top edge so the
     // search input never jumps as results shrink while typing.
     let top = ((ctx.content_rect().height() - (LIST_HEIGHT + 72.0)) / 2.0).max(48.0);
-    let area =
-        Modal::default_area(Id::unique("palette")).anchor(Align2::CENTER_TOP, vec2(0.0, top));
-    let modal = Modal::new(Id::unique("palette"))
+    let id = Id::unique("palette");
+    let area = Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top));
+    let modal = Modal::new(id)
         .area(area)
         .backdrop_color(crate::common::BACKDROP)
         .frame(
@@ -150,12 +151,12 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                 .corner_radius(radius(2.2))
                 .inner_margin(Margin::same(8)),
         )
-        .show(&ctx, |ui| {
+        .show_bounded(&ctx, id, |ui| {
             ui.set_width(WIDTH);
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
                 .accessibility_label("Search");
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 let mut query = app
                     .palette()
                     .map(|palette| palette.query().to_owned())
@@ -470,7 +471,7 @@ fn list(
                         let builder = UiBuilder::new()
                             .accessibility_role(Role::ListBox)
                             .accessibility_label(name);
-                        ui.scope_builder(builder, |ui| {
+                        ui.bounded_scope(builder, |ui| {
                             for (index, row) in members {
                                 if let Some(index) =
                                     draw_row(ui, view, theme, *index, row, selected)

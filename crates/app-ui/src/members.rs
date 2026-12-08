@@ -8,6 +8,7 @@ use app_core::App;
 use app_core::members::{FolderEntry, Id, Level, MembersAction, MembersScreen, Role, role_name};
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit};
 
+use crate::common::NodeBounds;
 use crate::common::{Btn, Size, Variant, description};
 use crate::theme::Palette;
 
@@ -47,7 +48,7 @@ fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     let builder = UiBuilder::new()
         .accessibility_role(accesskit::Role::Group)
         .accessibility_label(title);
-    ui.scope_builder(builder, add);
+    ui.bounded_scope(builder, add);
 }
 
 fn alert(ui: &mut Ui, text: &str) {
@@ -55,7 +56,7 @@ fn alert(ui: &mut Ui, text: &str) {
     let builder = UiBuilder::new()
         .accessibility_role(accesskit::Role::Alert)
         .accessibility_label(text);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.label(RichText::new(text).color(palette.destructive));
     });
 }

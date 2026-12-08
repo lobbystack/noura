@@ -19,6 +19,7 @@ use egui::{
     vec2,
 };
 
+use crate::common::NodeBounds;
 use crate::{
     icons,
     theme::{Palette, SIDEBAR_SIZE, SUPPORTING_SIZE, radius},
@@ -442,7 +443,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
         .accessibility_role(Role::Tree)
         .accessibility_label("Files");
     let (tree_id, output) = ui
-        .scope_builder(builder, |ui| {
+        .bounded_scope(builder, |ui| {
             let tree_id = ui.unique_id();
             if drop_target.as_deref() == Some("") {
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
@@ -481,14 +482,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
     let area = output.inner_rect;
     view.area = Some(area);
     // The tree's bounds are the rows in view.
-    ui.ctx().accesskit_node_builder(tree_id, |node| {
-        node.set_bounds(egui::accesskit::Rect {
-            x0: area.min.x.into(),
-            y0: area.min.y.into(),
-            x1: area.max.x.into(),
-            y1: area.max.y.into(),
-        });
-    });
+    crate::common::set_bounds(ui.ctx(), tree_id, area);
     if drop_target.as_deref() == Some("") {
         ui.painter().rect_stroke(
             area,

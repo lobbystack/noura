@@ -13,6 +13,7 @@ use egui::{
     TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, vec2,
 };
 
+use crate::common::NodeBounds;
 use crate::{
     ai::alert,
     common::{Btn, Size, Variant, badge, description, field_label, focus_ring, muted},
@@ -213,7 +214,7 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
         });
     let background = ui.painter().add(egui::Shape::Noop);
     let response = ui
-        .scope_builder(builder, |ui| {
+        .bounded_scope(builder, |ui| {
             ui.set_width(ui.available_width());
             ui.set_height(ROW_HEIGHT);
             ui.spacing_mut().item_spacing.x = GAP;
@@ -521,7 +522,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("Models");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.4))
@@ -553,7 +554,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                             let group = UiBuilder::new()
                                 .accessibility_role(Role::Group)
                                 .accessibility_label(title);
-                            ui.scope_builder(group, |ui| {
+                            ui.bounded_scope(group, |ui| {
                                 let columns = (index == 0).then_some(page.languages.as_slice());
                                 section_head(ui, title, columns);
                                 if rows.is_empty() && *section == SpeechModelSection::OnThisComputer
@@ -608,7 +609,7 @@ fn shortcuts_group(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
                 .accessibility_role(Role::Group)
                 .accessibility_label(&shortcut.title);
             ui.push_id(("shortcut", &key), |ui| {
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     shortcut_row(ui, app, view, shortcut, &key);
                 });

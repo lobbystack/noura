@@ -18,6 +18,7 @@ use egui::{
 /// What the install dialog says about a plugin from GitHub.
 const UNREVIEWED: &str = "Nobody reviewed this plugin. Install it only if you trust its author.";
 
+use crate::common::NodeBounds;
 use crate::{
     FolderPicker,
     common::{Btn, Size, Variant, description, muted, settings_card, settings_group},
@@ -112,7 +113,7 @@ pub(crate) fn section(
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new().accessibility_role(Role::List);
     let mut open = None;
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (index, row) in rows.iter().enumerate() {
             if index > 0 {
@@ -122,7 +123,7 @@ pub(crate) fn section(
             }
             let builder = UiBuilder::new().accessibility_role(Role::ListItem);
             ui.push_id(("plugin-row", &row.id), |ui| {
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     if list_row(ui, app, row, workspace_open) {
                         open = Some(row.id.clone());
                     }
@@ -340,7 +341,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
         .accessibility_role(Role::Group)
         .accessibility_label(&row.name);
     ui.push_id(("plugin-row", &row.id), |ui| {
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
                 if let Some(problem) = &row.problem {
@@ -562,7 +563,7 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
                 .accessibility_label("Install plugin");
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 ui.set_width(420.0);
                 let title = match &install.problem {
                     Some(_) => "Noura can't install this plugin".to_owned(),
@@ -671,7 +672,7 @@ fn alert(ui: &mut Ui, text: &str) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(text);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.label(RichText::new(text).color(palette.destructive));
     });
 }

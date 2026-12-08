@@ -11,6 +11,7 @@ use egui::{
     Stroke, TextEdit, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
+use crate::common::{ModalBounds, NodeBounds};
 use crate::{
     FolderPicker, common,
     common::{Btn, Size, Variant, description, field_label},
@@ -128,14 +129,15 @@ pub(crate) fn show(
             spread: 0,
             color: Color32::from_black_alpha(26),
         });
-    let modal = Modal::new(Id::unique("settings"))
+    let id = Id::unique("settings");
+    let modal = Modal::new(id)
         .frame(frame)
         .backdrop_color(Color32::from_black_alpha(77))
-        .show(ui.ctx(), |ui| {
+        .show_bounded(ui.ctx(), id, |ui| {
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
                 .accessibility_label("Settings");
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                 let nav_rect = Rect::from_min_size(rect.min, vec2(NAV_WIDTH, rect.height()));
                 let content_rect = Rect::from_min_max(pos2(nav_rect.right(), rect.top()), rect.max);
@@ -238,12 +240,12 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
         .id_salt("settings-sections")
         .auto_shrink(false)
         .show(ui, |ui| {
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let groups = app.matching_settings_sections();
                 if groups.is_empty() {
                     let builder = UiBuilder::new().accessibility_role(Role::Status);
-                    ui.scope_builder(builder, |ui| {
+                    ui.bounded_scope(builder, |ui| {
                         ui.horizontal(|ui| {
                             ui.add_space(8.0);
                             ui.label(
@@ -261,7 +263,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                     let builder = UiBuilder::new()
                         .accessibility_role(Role::Group)
                         .accessibility_label(group.title());
-                    ui.scope_builder(builder, |ui| {
+                    ui.bounded_scope(builder, |ui| {
                         ui.horizontal(|ui| {
                             ui.set_height(16.0);
                             ui.add_space(8.0);
@@ -383,7 +385,7 @@ fn notice(ui: &mut Ui, settings: &Settings) {
         NoticeKind::Done => (Role::Status, palette.foreground),
     };
     let builder = UiBuilder::new().accessibility_role(role);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.8))
@@ -408,7 +410,7 @@ fn field(ui: &mut Ui, title: &str, role: Role, add: impl FnOnce(&mut Ui)) {
     let builder = UiBuilder::new()
         .accessibility_role(role)
         .accessibility_label(title);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = 10.0;
         field_label(ui, title);
         add(ui);
@@ -438,7 +440,7 @@ fn switch_field(
             if let Some(problem) = problem {
                 let palette = Palette::of(ui.ctx());
                 let builder = UiBuilder::new().accessibility_role(Role::Alert);
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     ui.label(RichText::new(problem).color(palette.destructive));
                 });
             }
@@ -457,7 +459,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
         let builder = UiBuilder::new()
             .accessibility_role(Role::RadioGroup)
             .accessibility_label("Appearance");
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             let options: Vec<_> = Appearance::ALL
                 .into_iter()
                 .map(|choice| {
@@ -627,7 +629,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("Configuration");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         common::settings_card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
@@ -667,7 +669,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                 }
                 Err(problem) => {
                     let builder = UiBuilder::new().accessibility_role(Role::Alert);
-                    ui.scope_builder(builder, |ui| {
+                    ui.bounded_scope(builder, |ui| {
                         ui.label(RichText::new(problem).color(palette.destructive));
                     });
                 }
@@ -700,7 +702,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                     ),
                 };
                 let builder = UiBuilder::new().accessibility_role(role);
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     ui.label(RichText::new(text).size(BODY_SIZE).color(color));
                 });
             });
@@ -719,7 +721,7 @@ fn about_row(ui: &mut Ui, label: &str, value: impl FnOnce(&mut Ui)) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(label);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = 20.0;
             ui.label(RichText::new(label).size(BODY_SIZE));
@@ -758,7 +760,7 @@ fn about(ui: &mut Ui, app: &mut App) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label("Links");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         for link in &ABOUT_LINKS {
             if common::link_item(ui, link.title, link.url).clicked() {
                 opened = Some(link);

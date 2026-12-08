@@ -7,6 +7,7 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
+use crate::common::{ModalBounds, NodeBounds};
 use crate::{
     NouraUi,
     common::{self, Btn, Size, Variant, muted},
@@ -57,7 +58,10 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
         .resizable(false)
         .exact_size(rail::width(state.app.platform(), ui.ctx().zoom_factor()))
         .frame(Frame::new().fill(palette.sidebar))
-        .show(ui, |ui| rail::show(ui, &mut state.app));
+        .show(ui, |ui| {
+            ui.set_panel_bounds();
+            rail::show(ui, &mut state.app);
+        });
     if state.app.layout().sidebar_shown {
         sidebar(state, ui);
     }
@@ -80,6 +84,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
                 .inner_margin(Margin::symmetric(TAB_BAR_MARGIN, 0)),
         )
         .show(ui, |ui| {
+            ui.set_panel_bounds();
             // The bar is the title bar row: its empty part moves the
             // window.
             let rect = ui.max_rect().expand2(vec2(f32::from(TAB_BAR_MARGIN), 0.0));
@@ -149,6 +154,7 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui) {
                 .inner_margin(Margin::same(margin)),
         )
         .show(ui, |ui| {
+            ui.set_panel_bounds();
             common::notice(state, ui);
             content(state, ui);
         });
@@ -165,10 +171,11 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
     let question = question.clone();
     let mut confirm = false;
     let mut cancel = false;
-    let modal = Modal::new(Id::unique("trash-folder"))
+    let id = Id::unique("trash-folder");
+    let modal = Modal::new(id)
         .frame(common::dialog_frame(ui.ctx()))
         .backdrop_color(common::BACKDROP)
-        .show(ui.ctx(), |ui| {
+        .show_bounded(ui.ctx(), id, |ui| {
             ui.set_width(400.0);
             ui.spacing_mut().item_spacing.y = 6.0;
             common::dialog_title(ui, &question.title);
@@ -202,6 +209,7 @@ fn sidebar(state: &mut NouraUi, ui: &mut Ui) {
         .size_range(SIDEBAR_MIN_WIDTH..=SIDEBAR_MAX_WIDTH)
         .frame(Frame::new().fill(palette.sidebar))
         .show(ui, |ui| {
+            ui.set_panel_bounds();
             // The header: the switcher in the title bar row, over a line.
             let header = egui::Rect::from_min_size(
                 ui.max_rect().min,
@@ -539,7 +547,7 @@ fn content(state: &mut NouraUi, ui: &mut Ui) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Region)
         .accessibility_label("Document");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         let Some((id, content, place)) = active else {
             // With every tab closed, Files' empty state shows the Inbox.
             state.shown_tab = None;

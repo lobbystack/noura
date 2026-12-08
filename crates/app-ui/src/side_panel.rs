@@ -15,6 +15,7 @@ use egui::{
     containers::scroll_area::ScrollBarVisibility, pos2, vec2,
 };
 
+use crate::common::NodeBounds;
 use crate::{
     NouraUi,
     common::{self, Btn, Size, Variant, muted},
@@ -186,10 +187,11 @@ pub(crate) fn show(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
         .size_range(SIDE_PANEL_MIN_WIDTH..=max_width)
         .frame(Frame::new().fill(palette.background))
         .show(ui, |ui| {
+            ui.set_panel_bounds();
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Complementary)
                 .accessibility_label("Side panel");
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 header_bar(state, ui, end_reach);
                 body(state, ui);
@@ -578,7 +580,7 @@ fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
         window: state.window,
         frame: &frame,
     };
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         if let Some(TabContent::Page { page_id, .. }) = active
             && state.app.is_plugin_page(page_id)
             && frame.sidebar(page_id).is_some_and(|view| {

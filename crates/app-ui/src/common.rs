@@ -3,8 +3,8 @@
 
 use app_core::NoticeKind;
 use egui::{
-    Color32, Frame, Id, Margin, Response, RichText, Sense, Spinner, Stroke, Ui, UiBuilder, Widget,
-    WidgetInfo, accesskit::Role, vec2,
+    Color32, Frame, Id, InnerResponse, Margin, Rect, Response, RichText, Sense, Spinner, Stroke,
+    Ui, UiBuilder, Widget, WidgetInfo, accesskit::Role, vec2,
 };
 
 use crate::{
@@ -12,6 +12,77 @@ use crate::{
     icons::{self, Icon},
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
+
+/// Gives a container's AccessKit node its place on screen.
+///
+/// egui 0.37 sets a node's bounds only for a focusable widget or one that
+/// reports widget info, so a `Ui` built with a role and a label gets both
+/// but no bounds, and a screen reader can't locate it. When AccessKit is
+/// off, `Context::accesskit_node_builder` does nothing, so neither does this.
+pub(crate) trait NodeBounds {
+    /// [`Ui::scope_builder`], with the scope's node bounded by the rect its
+    /// contents take.
+    fn bounded_scope<R>(
+        &mut self,
+        builder: UiBuilder,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> InnerResponse<R>;
+
+    /// Bounds this `Ui`'s node by `rect`, for a child laid out at a fixed
+    /// rect with [`Ui::new_child`]. Pass the rect the child was given, so
+    /// that a child with nothing in it still has a place.
+    fn set_node_bounds(&self, rect: Rect);
+
+    /// Bounds the node of the egui panel this `Ui` fills by the part of the
+    /// panel that shows. egui creates a panel's node inside `Panel::show`
+    /// and returns no way to reach it, so call this first thing in the
+    /// panel's contents.
+    fn set_panel_bounds(&self);
+}
+
+impl NodeBounds for Ui {
+    fn bounded_scope<R>(
+        &mut self,
+        builder: UiBuilder,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> InnerResponse<R> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the one call that bounds the scope's node"
+        )]
+        let inner = self.scope_builder(builder, add_contents);
+        set_bounds(self.ctx(), inner.response.id, inner.response.rect);
+        inner
+    }
+
+    fn set_node_bounds(&self, rect: Rect) {
+        set_bounds(self.ctx(), self.unique_id(), rect);
+    }
+
+    fn set_panel_bounds(&self) {
+        let panel = self
+            .stack()
+            .iter()
+            .find(|frame| frame.kind().is_some_and(|kind| kind.is_panel()));
+        if let Some(panel) = panel {
+            let shown = panel.max_rect.intersect(self.clip_rect());
+            set_bounds(self.ctx(), panel.unique_id, shown);
+        }
+    }
+}
+
+/// Sets the bounds of the node `id` to `rect`, in points as egui's widgets
+/// set theirs, for a node whose place differs from the rect its `Ui` took.
+pub(crate) fn set_bounds(ctx: &egui::Context, id: Id, rect: Rect) {
+    ctx.accesskit_node_builder(id, |node| {
+        node.set_bounds(egui::accesskit::Rect {
+            x0: rect.min.x.into(),
+            y0: rect.min.y.into(),
+            x1: rect.max.x.into(),
+            y1: rect.max.y.into(),
+        });
+    });
+}
 
 pub(crate) fn loading(ui: &mut Ui) {
     ui.centered_and_justified(|ui| {
@@ -60,7 +131,7 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
         .anchor(egui::Align2::RIGHT_BOTTOM, [-24.0, -24.0])
         .show(ui.ctx(), |ui| {
             let builder = UiBuilder::new().accessibility_role(role);
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 Frame::new()
                     .fill(palette.popover)
                     .stroke(Stroke::new(1.0, palette.border))
@@ -795,7 +866,7 @@ pub(crate) fn settings_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(title);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         field_label(ui, title);
         settings_card(ui, add);
@@ -1096,8 +1167,57 @@ pub(crate) fn clicked_outside<T>(modal: &egui::ModalResponse<T>) -> bool {
 
 /// A legacy dialog: centered over the dimmed window in the legacy
 /// dialog frame.
-pub(crate) fn dialog(ctx: &egui::Context, id: Id) -> egui::Modal {
-    egui::Modal::new(id)
+pub(crate) fn dialog(ctx: &egui::Context, id: Id) -> Dialog {
+    let modal = egui::Modal::new(id)
         .frame(dialog_frame(ctx))
-        .backdrop_color(BACKDROP)
+        .backdrop_color(BACKDROP);
+    Dialog { modal, id }
+}
+
+/// A legacy dialog ready to show, from [`dialog`].
+pub(crate) struct Dialog {
+    modal: egui::Modal,
+    id: Id,
+}
+
+impl Dialog {
+    /// Shows the dialog with `add_contents`, as [`ModalBounds::show_bounded`]
+    /// does.
+    pub(crate) fn show<R>(
+        self,
+        ctx: &egui::Context,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> egui::ModalResponse<R> {
+        self.modal.show_bounded(ctx, self.id, add_contents)
+    }
+}
+
+/// Shows an egui modal with its AccessKit node placed on screen.
+pub(crate) trait ModalBounds {
+    /// [`egui::Modal::show`] for the modal made with the ID `id`. egui gives
+    /// the modal a dialog node with that ID but no bounds, so this bounds it
+    /// by the rect the modal covers, its backdrop included.
+    fn show_bounded<R>(
+        self,
+        ctx: &egui::Context,
+        id: Id,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> egui::ModalResponse<R>;
+}
+
+impl ModalBounds for egui::Modal {
+    fn show_bounded<R>(
+        self,
+        ctx: &egui::Context,
+        id: Id,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> egui::ModalResponse<R> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the one call that bounds the modal's node"
+        )]
+        let shown = self.show(ctx, add_contents);
+        set_bounds(ctx, id, shown.response.rect);
+        shown
+    }
 }

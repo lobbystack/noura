@@ -24,6 +24,7 @@ use egui::{
     text_edit::TextEditState,
 };
 
+use crate::common::NodeBounds;
 use crate::{
     common::{Btn, Size, Variant, muted},
     theme::{Palette, SUPPORTING_SIZE, TITLE_SIZE, radius},
@@ -366,7 +367,10 @@ pub(crate) fn show(
                     .fill(palette.sidebar)
                     .inner_margin(Margin::same(16)),
             )
-            .show(ui, |ui| plugin_panel(ui, app, window, tab, &view));
+            .show(ui, |ui| {
+                ui.set_panel_bounds();
+                plugin_panel(ui, app, window, tab, &view);
+            });
     }
     body(ui, app, note, tab);
     note.pdfs.frame_done();
@@ -419,7 +423,7 @@ fn properties_notice(ui: &mut Ui, app: &App, tab: TabId) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(title);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
@@ -491,7 +495,7 @@ fn inline_action_row(
     rect.min.x += indent;
     rect.max.x = (rect.max.x - indent).max(rect.min.x);
     let mut pressed = false;
-    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+    ui.bounded_scope(UiBuilder::new().max_rect(rect), |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             pressed = Btn::new(label)
                 .icon(crate::icons::ARROW_UP_RIGHT)
@@ -538,7 +542,7 @@ fn header(
         rect.max.x = (rect.max.x - indent).max(rect.min.x);
     }
     let mut open_clicked = false;
-    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+    ui.bounded_scope(UiBuilder::new().max_rect(rect), |ui| {
         let interact = ui.spacing().interact_size.y;
         ui.spacing_mut().interact_size.y = 24.0;
         let response = ui
@@ -626,7 +630,7 @@ fn header(
         }
         if let Some(problem) = problem {
             let palette = Palette::of(ui.ctx());
-            ui.scope_builder(UiBuilder::new().accessibility_role(Role::Alert), |ui| {
+            ui.bounded_scope(UiBuilder::new().accessibility_role(Role::Alert), |ui| {
                 ui.label(
                     RichText::new(problem)
                         .size(SUPPORTING_SIZE)
@@ -699,7 +703,7 @@ fn banner(ui: &mut Ui, title: &str, text: &str, problem: Option<&str>, button: &
         .accessibility_role(Role::Alert)
         .accessibility_label(title);
     let clicked = ui
-        .scope_builder(builder, |ui| {
+        .bounded_scope(builder, |ui| {
             Frame::new()
                 .fill(palette.popover)
                 .stroke(Stroke::new(1.0, palette.border))
@@ -784,7 +788,7 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::AlertDialog)
                     .accessibility_label(title);
-                ui.scope_builder(builder, |ui| {
+                ui.bounded_scope(builder, |ui| {
                     ui.set_width(360.0);
                     crate::common::dialog_title(ui, title);
                     crate::common::description(ui, text);
@@ -808,7 +812,7 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
                 .accessibility_label("Choose a version");
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 let width = (ui.ctx().content_rect().width() - 96.0).clamp(360.0, 960.0);
                 ui.set_width(width);
                 crate::common::dialog_title(ui, "Choose a version");
@@ -904,7 +908,7 @@ fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label("Changes aren\u{2019}t saved");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
@@ -953,7 +957,7 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
         .accessibility_role(Role::Document)
         .accessibility_label("Note text");
     // The editor reports itself as the note's text field, "Note text".
-    let response = ui.scope_builder(builder, |ui| note.editor.show(ui)).inner;
+    let response = ui.bounded_scope(builder, |ui| note.editor.show(ui)).inner;
     if let Some(id) = note.give_focus_back.take() {
         ui.memory_mut(|memory| memory.request_focus(id));
     }
@@ -986,7 +990,7 @@ fn plugin_panel(ui: &mut Ui, app: &mut App, window: Id, tab: TabId, view: &Plugi
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("Properties");
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         // A wide view, such as a project's board, scrolls sideways.
         ScrollArea::both()
             .id_salt(("note-plugin-panel-scroll", tab))
@@ -1009,7 +1013,7 @@ pub(crate) fn unsaved_prompt(ui: &mut Ui, app: &mut App) {
         let builder = UiBuilder::new()
             .accessibility_role(Role::AlertDialog)
             .accessibility_label(prompt.title.clone());
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             ui.set_width(360.0);
             crate::common::dialog_title(ui, &prompt.title);
             crate::common::description(ui, &prompt.message);

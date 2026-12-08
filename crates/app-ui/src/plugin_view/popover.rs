@@ -24,6 +24,7 @@ use egui::{
 };
 
 use super::{Kit, children, edit};
+use crate::common::NodeBounds;
 use crate::theme::{Palette, radius};
 
 /// The popover's width.
@@ -183,7 +184,7 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             let builder = UiBuilder::new()
                 .accessibility_role(Role::Dialog)
                 .accessibility_label(label.as_str());
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 Frame::new()
                     .fill(palette.popover)
                     .stroke(Stroke::new(1.0, border))

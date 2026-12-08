@@ -27,6 +27,7 @@ use egui::{
 };
 
 use super::{Kit, boxed};
+use crate::common::NodeBounds;
 use crate::{
     common::{self, primary_button},
     theme::{Palette, SUPPORTING_SIZE},
@@ -123,7 +124,7 @@ pub(super) fn form(
         let builder = UiBuilder::new()
             .accessibility_role(Role::Form)
             .accessibility_label(label);
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             ui.horizontal(|ui| {
                 let outer = std::mem::take(&mut kit.entered);
                 let inline = std::mem::replace(&mut kit.inline, true);
@@ -340,7 +341,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 .accessibility_label(label.as_str());
             let short = segmented(value, choices);
             let show_label = !short || matches!(kit.place, super::Place::Settings(_));
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 if show_label {
                     common::field_label(ui, label);
                 }

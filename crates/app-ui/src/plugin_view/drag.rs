@@ -10,6 +10,7 @@ use egui::{
     UiBuilder, accesskit::Role, pos2, vec2,
 };
 
+use crate::common::NodeBounds;
 use crate::theme::{BODY_SIZE, Palette, radius};
 
 /// What a drag carries: the board or list it started in, and the card or
@@ -65,7 +66,7 @@ pub(super) fn indicator(ui: &mut Ui, left: Pos2, width: f32, label: &str) {
         .max_rect(rect)
         .accessibility_role(Role::Status)
         .accessibility_label(label);
-    ui.new_child(builder);
+    ui.new_child(builder).set_node_bounds(rect);
 }
 
 /// The dragged card's or item's label, following the pointer above

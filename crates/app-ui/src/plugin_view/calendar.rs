@@ -43,6 +43,7 @@ use super::{
     Kit,
     rows::{ListKey, key_filter, take_keys, text},
 };
+use crate::common::NodeBounds;
 use crate::{
     dates::DateNames,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius},
@@ -237,7 +238,7 @@ pub(super) fn calendar(
     // date over its hours, unless a period heading names the day.
     let titled = kit.page_period || (kit.page_heading && mode != CalendarMode::Day);
     if !titled {
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             ui.label(RichText::new(&heading).font(font(ui.ctx(), TITLE_SIZE, Weight::Semibold)));
         });
     }
@@ -252,7 +253,7 @@ pub(super) fn calendar(
     let builder = UiBuilder::new()
         .accessibility_role(Role::Grid)
         .accessibility_label(label);
-    ui.scope_builder(builder, |ui| draw(ui, node, mode, lift, &grid, kit));
+    ui.bounded_scope(builder, |ui| draw(ui, node, mode, lift, &grid, kit));
 }
 
 /// Every entry on every day, day by day, all-day entries first: the order
@@ -491,7 +492,7 @@ fn draw_cells(
             .max_rect(row.rect)
             .accessibility_role(Role::Row);
         let mut row_ui = ui.new_child(builder);
-        bounds(&row_ui, row.rect);
+        row_ui.set_node_bounds(row.rect);
         for (cell_index, cell) in row.cells.iter().enumerate() {
             let builder = UiBuilder::new()
                 .id_salt(("cell", cell_index))
@@ -499,7 +500,7 @@ fn draw_cells(
                 .accessibility_role(cell.role)
                 .accessibility_label(cell.label.as_str());
             let cell_ui = row_ui.new_child(builder);
-            bounds(&cell_ui, cell.rect);
+            cell_ui.set_node_bounds(cell.rect);
             if cell.today {
                 cell_ui
                     .ctx()
@@ -601,19 +602,6 @@ fn draw_cells(
             }
         }
     }
-}
-
-/// Tell screen readers that the row or cell `ui` sits at `rect`, as a
-/// widget's own node does.
-fn bounds(ui: &Ui, rect: Rect) {
-    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
-        node.set_bounds(egui::accesskit::Rect {
-            x0: rect.min.x.into(),
-            y0: rect.min.y.into(),
-            x1: rect.max.x.into(),
-            y1: rect.max.y.into(),
-        });
-    });
 }
 
 /// A hairline in the grid's color.

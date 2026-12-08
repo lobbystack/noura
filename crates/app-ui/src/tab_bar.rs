@@ -30,6 +30,7 @@ use egui::{
     pos2, vec2,
 };
 
+use crate::common::NodeBounds;
 use crate::theme::{BODY_SIZE, Palette, radius};
 
 /// The height of the tab bar.
@@ -287,7 +288,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
     let builder = UiBuilder::new()
         .accessibility_role(Role::TabList)
         .accessibility_label("Tabs");
-    ui.scope_builder(builder, |ui| {
+    let tab_list = ui.bounded_scope(builder, |ui| {
         // A mouse wheel moves the tabs sideways, as the bar scrolls no
         // other way.
         ui.style_mut().always_scroll_the_only_direction = true;
@@ -376,17 +377,10 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TabBarView, end: f32) 
                     }
                 });
             });
-        // The list's bounds are the part of the row that shows.
-        let shown = scrolled.inner_rect;
-        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
-            node.set_bounds(egui::accesskit::Rect {
-                x0: shown.min.x.into(),
-                y0: shown.min.y.into(),
-                x1: shown.max.x.into(),
-                y1: shown.max.y.into(),
-            });
-        });
+        scrolled.inner_rect
     });
+    // The list's bounds are the part of the row that shows.
+    crate::common::set_bounds(ui.ctx(), tab_list.response.id, tab_list.inner);
     let new_tab_left = if overflows {
         end - LIST_WIDTH - NEW_TAB_WIDTH
     } else {

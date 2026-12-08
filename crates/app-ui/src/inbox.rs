@@ -10,6 +10,7 @@ use egui::{
     UiBuilder, accesskit::Role, pos2, vec2,
 };
 
+use crate::common::NodeBounds;
 use crate::{
     icons,
     plugin_view::{self, Pass},
@@ -47,7 +48,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
         .max_rect(column)
         .layout(Layout::top_down(Align::Min));
     let follow = ui
-        .scope_builder(builder, |ui| page(ui, app, window, &inbox))
+        .bounded_scope(builder, |ui| page(ui, app, window, &inbox))
         .inner;
     match follow {
         Some(Follow::Link(link, how)) => app.follow_link(&link, how),
@@ -130,7 +131,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
     let list = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label("Needs attention");
-    ui.scope_builder(list, |ui| {
+    ui.bounded_scope(list, |ui| {
         rows(ui, |ui| {
             for (index, item) in inbox.needs_attention.iter().enumerate() {
                 if index > 0 {
@@ -139,7 +140,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
                 let row = UiBuilder::new()
                     .accessibility_role(Role::ListItem)
                     .accessibility_label(item.message.clone());
-                ui.scope_builder(row, |ui| {
+                ui.bounded_scope(row, |ui| {
                     ui.add(Label::new(RichText::new(&item.message).size(BODY_SIZE)).wrap());
                     ui.horizontal_wrapped(|ui| {
                         for link in &item.links {

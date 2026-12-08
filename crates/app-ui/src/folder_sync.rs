@@ -8,6 +8,7 @@ use app_core::App;
 use app_core::folder_sync::{FolderSyncAction, FolderSyncPhase, HeldChoice};
 use egui::{RichText, Ui, UiBuilder, accesskit::Role};
 
+use crate::common::NodeBounds;
 use crate::common::{Btn, Size, Variant, description, primary_button};
 use crate::theme::Palette;
 
@@ -29,7 +30,7 @@ fn alert(ui: &mut Ui, text: &str) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Alert)
         .accessibility_label(text);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.label(RichText::new(text).color(palette.destructive));
     });
 }

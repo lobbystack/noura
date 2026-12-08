@@ -21,6 +21,7 @@ use super::{
     Kit, drag, menu,
     rows::{ListKey, key_filter, take_keys, text},
 };
+use crate::common::NodeBounds;
 use crate::theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, plugin_color, radius};
 
 /// A column's width and the space between columns.
@@ -212,7 +213,7 @@ pub(super) fn board(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(label);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ScrollArea::horizontal()
             .id_salt((board_id, "scroll"))
             .auto_shrink([false, true])
@@ -305,6 +306,7 @@ fn draw(ui: &mut Ui, board: &ViewNode, kit: &mut Kit) {
             .accessibility_role(Role::List)
             .accessibility_label(column.label);
         let mut column_ui = ui.new_child(builder);
+        column_ui.set_node_bounds(rect);
         for (index, card) in column.cards.iter().enumerate() {
             let place = (column_index, index);
             let id = card_id(card.id);

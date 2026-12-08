@@ -13,6 +13,7 @@ use egui::{
     pos2, vec2,
 };
 
+use crate::common::NodeBounds;
 use crate::{
     icons, keys,
     theme::{Palette, radius},
@@ -155,7 +156,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
         Stroke::new(1.0, palette.sidebar_border),
     );
     ui.add_space(crate::common::TITLE_BAR_HEIGHT);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.add_space(12.0);
         for (index, (page_id, title)) in pages.iter().enumerate() {
             let (_, slot) = ui.allocate_space(vec2(ui.available_width(), ITEM_SIZE));

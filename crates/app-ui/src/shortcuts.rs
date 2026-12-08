@@ -6,6 +6,7 @@
 use app_core::App;
 use egui::{Align, Color32, Layout, RichText, Sense, Stroke, Ui, UiBuilder, accesskit::Role, vec2};
 
+use crate::common::NodeBounds;
 use crate::{
     keys,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
@@ -23,7 +24,7 @@ pub(crate) fn page(ui: &mut Ui, app: &App) {
             let builder = UiBuilder::new()
                 .accessibility_role(Role::List)
                 .accessibility_label(title);
-            ui.scope_builder(builder, |ui| {
+            ui.bounded_scope(builder, |ui| {
                 let count = group.entries.len();
                 for (row_index, entry) in group.entries.iter().enumerate() {
                     let keys = keys::shortcuts_text(&entry.shortcuts, platform);
@@ -33,7 +34,7 @@ pub(crate) fn page(ui: &mut Ui, app: &App) {
                         .accessibility_role(Role::ListItem)
                         .accessibility_label(&entry.label);
                     let response = ui
-                        .scope_builder(row, |ui| {
+                        .bounded_scope(row, |ui| {
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 ui.set_min_height(20.0);
