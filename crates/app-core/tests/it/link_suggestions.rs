@@ -495,6 +495,21 @@ fn a_file_comes_before_an_alias_that_matches_as_well() {
 }
 
 #[test]
+fn an_alias_that_would_break_its_link_is_not_offered() {
+    let garden = "---\naliases:\n  - \"Yard [old]\"\n  - \"Yard]\"\n  - \"Yard|lot\"\n  - \"Yard [[x]]\"\n  - Yard work\n---\n# Garden\n";
+    let fixture = Fixture::new(&[("Inbox.md", b"# Inbox\n"), ("Garden.md", garden.as_bytes())]);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    let links = app.note_links(tab).unwrap();
+    read_aliases(&links);
+
+    assert_eq!(
+        with_aliases(&links, "yard"),
+        [alias("Yard work", Some("Garden"), None, "Garden|Yard work")]
+    );
+}
+
+#[test]
 fn aliases_are_read_again_with_the_next_listing() {
     let fixture = Fixture::new(&[
         ("Inbox.md", b"# Inbox\n"),
