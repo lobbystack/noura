@@ -362,7 +362,8 @@ impl EmbeddedPdf {
                     Answer::Thumbnail(_)
                     | Answer::Searched { .. }
                     | Answer::Text { .. }
-                    | Answer::Links { .. },
+                    | Answer::Links { .. }
+                    | Answer::Outline(_),
                 ) => {}
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {

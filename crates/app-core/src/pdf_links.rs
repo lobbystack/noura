@@ -1,4 +1,5 @@
-//! The links on a PDF's pages and the places they lead to. A PDF is
+//! The links on a PDF's pages, its outline, and the places they lead to.
+//! A PDF is
 //! untrusted, so its links are read with caps on how much of it they
 //! visit, and only two kinds lead anywhere: a place in the PDF, and an
 //! `http` or `https` address, which opens only when you click. Links that
@@ -39,6 +40,12 @@ const MAX_QUADS: usize = 64;
 const MAX_TREE_DEPTH: usize = 32;
 const MAX_TREE_NODES: usize = 8192;
 const MAX_NAMES: usize = 65_536;
+
+/// The most entries Noura reads from an outline, how deep it nests them,
+/// and the most characters of a title it keeps.
+const MAX_OUTLINE_ITEMS: usize = 10_000;
+const MAX_OUTLINE_DEPTH: usize = 32;
+const MAX_TITLE_CHARS: usize = 300;
 
 /// How far a link's area may stray outside its rectangle, in points,
 /// before Noura takes the rectangle instead.
@@ -118,6 +125,18 @@ fn triangle_contains(a: [f32; 2], b: [f32; 2], c: [f32; 2], at: [f32; 2]) -> boo
     }
     let sides = [cross(a, b, at), cross(b, c, at), cross(c, a, at)];
     sides.iter().all(|side| *side >= -1e-6) || sides.iter().all(|side| *side <= 1e-6)
+}
+
+/// An entry of a PDF's outline, its table of contents.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfOutlineItem {
+    pub title: String,
+    /// How many entries it sits under: 0 for the outline's first level.
+    pub depth: usize,
+    /// Where it leads, when Noura follows it.
+    pub target: Option<PdfLinkTarget>,
+    /// The PDF shows the entries under it at first.
+    pub(crate) open: bool,
 }
 
 /// Reads the links of a PDF's pages and the places they name.
@@ -256,6 +275,64 @@ impl<'a> Destinations<'a> {
         self.explicit(&explicit)
     }
 
+    /// The PDF's outline, entry by entry in reading order, each under the
+    /// one before it at a lower depth. A hostile PDF can make the outline
+    /// loop, nest deep or run long: Noura reads each entry once, at most
+    /// [`MAX_OUTLINE_DEPTH`] deep and [`MAX_OUTLINE_ITEMS`] in all.
+    pub(crate) fn outline(&mut self) -> Vec<PdfOutlineItem> {
+        let xref = self.pdf.xref();
+        let Some(first) = self
+            .catalog
+            .clone()
+            .and_then(|catalog| catalog.get::<Dict<'_>>(b"Outlines"))
+            .and_then(|root| root.get_ref(b"First"))
+        else {
+            return Vec::new();
+        };
+        let mut items = Vec::new();
+        let mut seen = HashSet::new();
+        // The entries still to read, the next on top.
+        let mut stack = vec![(ObjectIdentifier::from(first), 0)];
+        while let Some((id, depth)) = stack.pop() {
+            if items.len() == MAX_OUTLINE_ITEMS {
+                break;
+            }
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(entry) = xref.get::<Dict<'_>>(id) else {
+                continue;
+            };
+            // The entry's next sibling comes after the entries under it.
+            if let Some(next) = entry.get_ref(b"Next") {
+                stack.push((next.into(), depth));
+            }
+            if depth + 1 < MAX_OUTLINE_DEPTH
+                && let Some(child) = entry.get_ref(b"First")
+            {
+                stack.push((child.into(), depth + 1));
+            }
+            let title = entry
+                .get::<PdfString<'_>>(b"Title")
+                .map(|title| text_string(title.as_bytes()))
+                .unwrap_or_default();
+            let target = match entry.get::<Dict<'_>>(b"A") {
+                Some(action) => self.action_target(&action),
+                None => entry
+                    .get::<Object<'_>>(b"Dest")
+                    .and_then(|destination| self.destination(destination))
+                    .map(PdfLinkTarget::Page),
+            };
+            items.push(PdfOutlineItem {
+                title,
+                depth,
+                target,
+                open: entry.get::<i64>(b"Count").is_some_and(|count| count > 0),
+            });
+        }
+        items
+    }
+
     /// The array of the destination the catalog lists under `name`, in its
     /// dictionary of destinations or its tree of names.
     fn named(&mut self, name: &[u8]) -> Option<Array<'a>> {
@@ -387,6 +464,64 @@ impl<'a> TreeWalk<'a> {
     }
 }
 
+/// The text a PDF text string holds: UTF-16 or UTF-8 after a byte order
+/// mark, or else PDFDocEncoding. Control characters and runs of spaces
+/// read as one space, and the text keeps its first [`MAX_TITLE_CHARS`]
+/// characters.
+pub(crate) fn text_string(bytes: &[u8]) -> String {
+    let decoded: String = if let Some(utf16) = bytes.strip_prefix(&[0xfe, 0xff]) {
+        char::decode_utf16(
+            utf16
+                .chunks(2)
+                .map(|pair| u16::from_be_bytes([pair[0], pair.get(1).copied().unwrap_or(0)])),
+        )
+        .map(|ch| ch.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+    } else if let Some(utf16) = bytes.strip_prefix(&[0xff, 0xfe]) {
+        char::decode_utf16(
+            utf16
+                .chunks(2)
+                .map(|pair| u16::from_le_bytes([pair[0], pair.get(1).copied().unwrap_or(0)])),
+        )
+        .map(|ch| ch.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+    } else if let Some(utf8) = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
+        String::from_utf8_lossy(utf8).into_owned()
+    } else {
+        bytes.iter().map(|byte| pdf_doc_char(*byte)).collect()
+    };
+    let mut text = String::new();
+    for ch in decoded.chars() {
+        if text.chars().count() == MAX_TITLE_CHARS {
+            break;
+        }
+        if ch.is_whitespace() || ch.is_control() {
+            if !text.is_empty() && !text.ends_with(' ') {
+                text.push(' ');
+            }
+        } else {
+            text.push(ch);
+        }
+    }
+    text.trim_end().to_owned()
+}
+
+/// The character `byte` stands for in PDFDocEncoding: Latin-1, but for
+/// the accents at 0x18 to 0x1f and the typographic marks at 0x80 to 0xa0.
+fn pdf_doc_char(byte: u8) -> char {
+    const ACCENTS: [char; 8] = ['˘', 'ˇ', 'ˆ', '˙', '˝', '˛', '˚', '˜'];
+    const MARKS: [char; 33] = [
+        '•', '†', '‡', '…', '—', '–', 'ƒ', '⁄', '‹', '›', '−', '‰', '„', '“', '”', '‘', '’', '‚',
+        '™', 'ﬁ', 'ﬂ', 'Ł', 'Œ', 'Š', 'Ÿ', 'Ž', 'ı', 'ł', 'œ', 'š', 'ž', '\u{fffd}', '€',
+    ];
+    match byte {
+        0x18..=0x1f => ACCENTS[usize::from(byte - 0x18)],
+        0x80..=0xa0 => MARKS[usize::from(byte - 0x80)],
+        0xad => '\u{fffd}',
+        _ => char::from(byte),
+    }
+}
+
 /// How far down the page `page`, as it draws, the point `left`, `top` of
 /// its user space lies: `None` when the destination leaves the side that
 /// runs down the page as it draws unset.
@@ -499,7 +634,25 @@ fn quads(annotation: &Dict<'_>, rect: [f64; 4], transform: Affine) -> Vec<[[f32;
 
 #[cfg(test)]
 mod tests {
-    use super::{PdfLink, PdfLinkTarget, PdfPageStep, quad_contains};
+    use super::{PdfLink, PdfLinkTarget, PdfPageStep, quad_contains, text_string};
+
+    #[test]
+    fn a_text_string_reads_in_its_encoding() {
+        assert_eq!(text_string(b"Chapter 1"), "Chapter 1");
+        // PDFDocEncoding: an en dash, Latin-1's é, and the euro sign.
+        assert_eq!(text_string(b"1\x85Intro caf\xe9 \xa0"), "1–Intro café €");
+        // UTF-16 with its byte order mark, big- and little-endian.
+        assert_eq!(text_string(b"\xfe\xff\x00R\x00\xe9\x4e\x2d"), "Ré中");
+        assert_eq!(text_string(b"\xff\xfeR\x00\xe9\x00"), "Ré");
+        // UTF-8 with its byte order mark.
+        assert_eq!(text_string("\u{feff}Résumé".as_bytes()), "Résumé");
+        // A lone surrogate reads as a replacement, and a last odd byte as
+        // nothing.
+        assert_eq!(text_string(b"\xfe\xff\xd8\x00\x00A\x00"), "\u{fffd}A");
+        // Line breaks and tabs read as one space, and the ends go.
+        assert_eq!(text_string(b"  One\r\n\ttwo  "), "One two");
+        assert_eq!(text_string(&[b'a'; 1000]).chars().count(), 300);
+    }
 
     #[test]
     fn a_quad_holds_the_points_inside_it_whatever_order_its_corners_come_in() {

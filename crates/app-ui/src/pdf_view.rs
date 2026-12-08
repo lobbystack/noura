@@ -1,6 +1,6 @@
 //! The PDF tab: a toolbar that goes through the pages, zooms them and
 //! searches the PDF, the thumbnails
-//! panel, the pages one under the other in a scroll area with the search's
+//! panel or the outline panel, the pages one under the other in a scroll area with the search's
 //! matches marked on them, and the password
 //! form of a locked PDF. `app-core` reads, lays out, draws and searches the
 //! PDF on the PDF's own thread; this view uploads the tiles it draws, puts
@@ -108,6 +108,11 @@ impl PdfViews {
 /// What you did in the tab this frame, for after it draws.
 enum Action {
     ToggleThumbnails,
+    ToggleOutline,
+    /// Show or hide the entries under this entry of the outline.
+    ToggleOutlineItem(usize),
+    /// Go where this entry of the outline leads.
+    FollowOutline(usize),
     GoTo(usize),
     Step(PdfPageStep),
     ZoomIn,
@@ -187,6 +192,9 @@ pub(crate) fn show(
             } else {
                 view.thumbnails_followed = None;
             }
+            if pdf.outline_shown() {
+                outline(ui, pdf, tab, &mut actions);
+            }
             // The pages lay out for the width that's left, before they
             // draw.
             let width = (ui.available_width() - 2.0 * PAGE_GAP).max(1.0);
@@ -210,6 +218,9 @@ pub(crate) fn show(
 fn apply(ui: &Ui, app: &mut App, view: &mut PdfTab, window: Id, tab: TabId, action: Action) {
     match action {
         Action::ToggleThumbnails => app.pdf_toggle_thumbnails(tab),
+        Action::ToggleOutline => app.pdf_toggle_outline(tab),
+        Action::ToggleOutlineItem(index) => app.pdf_toggle_outline_item(tab, index),
+        Action::FollowOutline(index) => app.pdf_follow_outline(tab, index),
         Action::GoTo(page) => app.pdf_go_to(tab, page),
         Action::Step(step) => app.pdf_step(tab, step),
         Action::ZoomIn => app.pdf_zoom_in(tab),
@@ -381,6 +392,13 @@ fn toolbar(
                 .clicked()
             {
                 actions.push(Action::ToggleThumbnails);
+            }
+            if !pdf.outline().is_empty()
+                && ui
+                    .add(Button::selectable(pdf.outline_shown(), "Outline"))
+                    .clicked()
+            {
+                actions.push(Action::ToggleOutline);
             }
             ui.horizontal(|ui| page_controls(ui, pdf, view, page_field, actions));
             ui.horizontal(|ui| {
@@ -662,6 +680,125 @@ fn thumbnails(
                 view.thumbnails_height = output.inner_rect.height();
             });
         });
+}
+
+/// How wide the outline panel is, in points, and how tall each entry,
+/// and how far each level of entries sits in from the one above it.
+const OUTLINE_WIDTH: f32 = 240.0;
+const OUTLINE_ROW: f32 = 24.0;
+const OUTLINE_INDENT: f32 = 14.0;
+
+/// The outline in a panel beside the pages, each entry under the one it
+/// belongs to. The triangle before an entry with entries under it shows
+/// or hides them, and a click elsewhere on an entry goes where it leads.
+fn outline(ui: &mut Ui, pdf: &PdfView, tab: TabId, actions: &mut Vec<Action>) {
+    let items = pdf.outline();
+    let rows = pdf.outline_rows();
+    Panel::left(("pdf-outline", tab))
+        .resizable(false)
+        .exact_size(OUTLINE_WIDTH)
+        .frame(Frame::new().inner_margin(Margin::symmetric(4, 0)))
+        .show(ui, |ui| {
+            ui.set_panel_bounds();
+            let builder = UiBuilder::new()
+                .accessibility_role(Role::Tree)
+                .accessibility_label("Outline");
+            ui.bounded_scope(builder, |ui| {
+                ScrollArea::vertical()
+                    .id_salt(("pdf-outline", tab))
+                    .auto_shrink(false)
+                    .show_rows(ui, OUTLINE_ROW, rows.len(), |ui, shown| {
+                        for row in &rows[shown] {
+                            let Some(item) = items.get(row.index) else {
+                                continue;
+                            };
+                            outline_row(ui, item, *row, actions);
+                        }
+                    });
+            });
+        });
+}
+
+/// One entry of the outline, `item`, which shows as `row`.
+fn outline_row(
+    ui: &mut Ui,
+    item: &app_core::PdfOutlineItem,
+    row: app_core::PdfOutlineRow,
+    actions: &mut Vec<Action>,
+) {
+    use egui::accesskit::Action as Access;
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), OUTLINE_ROW), Sense::click());
+    let title = if item.title.is_empty() {
+        item.target
+            .as_ref()
+            .map_or_else(|| "Untitled".to_owned(), link_label)
+    } else {
+        item.title.clone()
+    };
+    response.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, &title));
+    let id = response.id;
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_level(item.depth + 1);
+        if let Some(expanded) = row.expanded {
+            node.set_expanded(expanded);
+            node.add_action(if expanded {
+                Access::Collapse
+            } else {
+                Access::Expand
+            });
+        }
+    });
+    let indent = item.depth.min(12) as f32 * OUTLINE_INDENT + 4.0;
+    let toggle = Rect::from_min_size(
+        rect.min + vec2(indent, 0.0),
+        vec2(OUTLINE_INDENT, rect.height()),
+    );
+    let toggled = row.expanded.is_some()
+        && (ui.input(|input| {
+            input.has_accesskit_action_request(id, Access::Expand)
+                || input.has_accesskit_action_request(id, Access::Collapse)
+        }) || (response.clicked()
+            && response
+                .interact_pointer_pos()
+                .is_some_and(|pos| toggle.contains(pos))));
+    if toggled {
+        actions.push(Action::ToggleOutlineItem(row.index));
+    } else if response.clicked() {
+        actions.push(Action::FollowOutline(row.index));
+    }
+    let visuals = ui.style().interact(&response);
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, radius(0.25), visuals.weak_bg_fill);
+    }
+    let color = visuals.text_color();
+    if let Some(expanded) = row.expanded {
+        let center = toggle.center();
+        let points = if expanded {
+            vec![
+                center + vec2(-4.0, -2.0),
+                center + vec2(4.0, -2.0),
+                center + vec2(0.0, 3.0),
+            ]
+        } else {
+            vec![
+                center + vec2(-2.0, -4.0),
+                center + vec2(3.0, 0.0),
+                center + vec2(-2.0, 4.0),
+            ]
+        };
+        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+    }
+    let left = toggle.right() + 2.0;
+    let galley = egui::WidgetText::from(title).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        (rect.right() - left - 4.0).max(1.0),
+        egui::TextStyle::Body,
+    );
+    let top = rect.center().y - galley.size().y / 2.0;
+    ui.painter().galley(pos2(left, top), galley, color);
 }
 
 /// How the keyboard scrolls the pages.

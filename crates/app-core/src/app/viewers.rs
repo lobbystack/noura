@@ -143,6 +143,35 @@ impl App {
         });
     }
 
+    /// Show or hide the outline of the PDF in `tab`, in place of its
+    /// thumbnails.
+    pub fn pdf_toggle_outline(&mut self, tab: TabId) {
+        self.change_pdf(tab, |session| {
+            session.toggle_outline();
+            true
+        });
+    }
+
+    /// Show or hide the entries under the entry `index` of the outline of
+    /// the PDF in `tab`.
+    pub fn pdf_toggle_outline_item(&mut self, tab: TabId, index: usize) {
+        self.change_pdf(tab, |session| session.toggle_outline_item(index));
+    }
+
+    /// Go where the entry `index` of the outline of the PDF in `tab` leads,
+    /// as a click on it does.
+    pub fn pdf_follow_outline(&mut self, tab: TabId, index: usize) {
+        let Some((changed, address)) = self
+            .viewers
+            .pdfs
+            .get_mut(&tab)
+            .map(|session| session.follow_outline(index))
+        else {
+            return;
+        };
+        self.after_link(changed, address);
+    }
+
     /// Draw the thumbnail of the page `page` of the PDF in `tab`, for a
     /// screen with `pixels_per_point`, as the thumbnails panel shows it.
     pub fn want_pdf_thumbnail(&mut self, tab: TabId, page: usize, pixels_per_point: f32) {

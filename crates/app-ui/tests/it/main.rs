@@ -31,6 +31,7 @@ mod note_text_mode;
 mod note_typing;
 mod orbs;
 mod pdf_links;
+mod pdf_outline;
 mod pdf_text_selection;
 mod plugin_boards;
 mod plugin_calendars;

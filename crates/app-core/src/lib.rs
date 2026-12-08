@@ -169,13 +169,14 @@ pub use objects::ObjectRef;
 pub use operations::Imported;
 pub use pdf::{
     EMBED_WIDTH, EmbedProblem, MAX_PDF_BYTES, MAX_THUMBNAILS, MAX_TILE_BYTES, PAGE_GAP, PdfArea,
-    PdfHighlight, PdfJump, PdfMatch, PdfPicture, PdfSearch, PdfState, PdfTile, PdfTileKey, PdfView,
-    PdfZoom, THUMBNAIL_MAX_HEIGHT, THUMBNAIL_WIDTH, TILE_HEIGHT, TILE_WIDTH, ZOOM_STEPS,
+    PdfHighlight, PdfJump, PdfMatch, PdfOutlineRow, PdfPicture, PdfSearch, PdfState, PdfTile,
+    PdfTileKey, PdfView, PdfZoom, THUMBNAIL_MAX_HEIGHT, THUMBNAIL_WIDTH, TILE_HEIGHT, TILE_WIDTH,
+    ZOOM_STEPS,
 };
 #[cfg(feature = "test-hooks")]
 pub use pdf::{PdfDrawFailure, PdfRenderHold};
 pub use pdf_embed::{MAX_EMBED_TILE_BYTES, PdfEmbedArea, PdfEmbedState, PdfEmbedViewer};
-pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfPageStep};
+pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfPageStep};
 /// A stand-in for GitHub's release servers, for
 /// [`App::set_plugin_release_transport`].
 #[cfg(feature = "test-hooks")]

@@ -48,7 +48,9 @@ use zeroize::Zeroizing;
 use crate::{
     AppError,
     error::Access,
-    pdf_links::{Destinations, PdfDestination, PdfLink, PdfLinkTarget, PdfPageStep},
+    pdf_links::{
+        Destinations, PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfPageStep,
+    },
     pdf_selection::{self, Caret, Unit},
 };
 
@@ -446,6 +448,20 @@ pub struct PdfView {
     selection: Option<Selection>,
     /// The links of the pages the PDF's thread read so far, by page.
     links: HashMap<usize, Arc<Vec<PdfLink>>>,
+    /// The PDF's outline, once the thread read it.
+    outline: Arc<Vec<PdfOutlineItem>>,
+    outline_shown: bool,
+    /// The outline's entries whose entries show under them.
+    outline_open: HashSet<usize>,
+}
+
+/// An entry of a PDF's outline that shows in its panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PdfOutlineRow {
+    /// Its index in [`PdfView::outline`].
+    pub index: usize,
+    /// Whether the entries under it show, or `None` when it has none.
+    pub expanded: Option<bool>,
 }
 
 /// Selected text: from the caret where you started selecting to the one
@@ -521,6 +537,9 @@ impl PdfView {
             texts: HashMap::new(),
             selection: None,
             links: HashMap::new(),
+            outline: Arc::default(),
+            outline_shown: false,
+            outline_open: HashSet::new(),
         }
     }
 
@@ -774,6 +793,41 @@ impl PdfView {
 
     pub fn thumbnails_shown(&self) -> bool {
         self.thumbnails_shown
+    }
+
+    /// The PDF's outline, its table of contents, entry by entry in reading
+    /// order: empty while the thread reads it, and for a PDF without one.
+    pub fn outline(&self) -> &[PdfOutlineItem] {
+        &self.outline
+    }
+
+    /// Whether the outline panel shows, which it does only for a PDF with
+    /// an outline.
+    pub fn outline_shown(&self) -> bool {
+        self.outline_shown && !self.outline.is_empty()
+    }
+
+    /// The outline's entries that show: those under no collapsed entry.
+    pub fn outline_rows(&self) -> Vec<PdfOutlineRow> {
+        let mut rows = Vec::new();
+        // The depth of the collapsed entry whose entries are hidden.
+        let mut hidden_below: Option<usize> = None;
+        for (index, item) in self.outline.iter().enumerate() {
+            match hidden_below {
+                Some(depth) if item.depth > depth => continue,
+                _ => hidden_below = None,
+            }
+            let has_children = self
+                .outline
+                .get(index + 1)
+                .is_some_and(|next| next.depth > item.depth);
+            let expanded = has_children.then(|| self.outline_open.contains(&index));
+            if expanded == Some(false) {
+                hidden_below = Some(item.depth);
+            }
+            rows.push(PdfOutlineRow { index, expanded });
+        }
+        rows
     }
 
     /// The pages the thumbnails panel lists, one each.
@@ -1173,6 +1227,8 @@ pub(crate) enum Answer {
         page: usize,
         links: Arc<Vec<PdfLink>>,
     },
+    /// The PDF's outline.
+    Outline(Arc<Vec<PdfOutlineItem>>),
 }
 
 /// Counts the pictures drawn so far.
@@ -1342,6 +1398,9 @@ impl PdfSession {
                 let count = pages.len();
                 self.view.set_pages(pages);
                 self.view.state = PdfState::Ready;
+                // The new file's outline comes next.
+                self.view.outline = Arc::default();
+                self.view.outline_open.clear();
                 // A new file draws again from scratch.
                 self.forget_drawings();
                 self.forget_text();
@@ -1374,6 +1433,14 @@ impl PdfSession {
                     self.view.texts.insert(page, lines);
                     self.text_read(page);
                 }
+            }
+            Answer::Outline(outline) => {
+                self.view.outline_open = outline
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, item)| item.open.then_some(index))
+                    .collect();
+                self.view.outline = outline;
             }
             Answer::Links { page, links } => {
                 self.asked_links.remove(&page);
@@ -1793,8 +1860,45 @@ impl PdfSession {
         }
     }
 
+    /// Show or hide the thumbnails, in place of the outline.
     pub(crate) fn toggle_thumbnails(&mut self) {
         self.view.thumbnails_shown = !self.view.thumbnails_shown;
+        self.view.outline_shown = false;
+    }
+
+    /// Show or hide the outline, in place of the thumbnails.
+    pub(crate) fn toggle_outline(&mut self) {
+        self.view.outline_shown = !self.view.outline_shown;
+        self.view.thumbnails_shown = false;
+    }
+
+    /// Show or hide the entries under the outline's entry `index`.
+    pub(crate) fn toggle_outline_item(&mut self, index: usize) -> bool {
+        let has_children = self
+            .view
+            .outline
+            .get(index)
+            .zip(self.view.outline.get(index + 1))
+            .is_some_and(|(item, next)| next.depth > item.depth);
+        if has_children && !self.view.outline_open.remove(&index) {
+            self.view.outline_open.insert(index);
+        }
+        has_children
+    }
+
+    /// Go where the outline's entry `index` leads, or for a web page,
+    /// return its address for the browser. Returns whether the view
+    /// changed too.
+    pub(crate) fn follow_outline(&mut self, index: usize) -> (bool, Option<String>) {
+        match self
+            .view
+            .outline
+            .get(index)
+            .and_then(|item| item.target.clone())
+        {
+            Some(target) => self.follow(target),
+            None => (false, None),
+        }
     }
 
     pub(crate) fn unlock(&mut self, password: String) {
@@ -2494,6 +2598,12 @@ impl Worker {
             links: vec![None; count],
             destinations: Destinations::new(pdf),
         };
+        let outline = std::panic::catch_unwind(AssertUnwindSafe(|| reads.destinations.outline()))
+            .unwrap_or_else(|_| {
+                tracing::warn!("a PDF's outline couldn't be read");
+                Vec::new()
+            });
+        self.answer(Answer::Outline(Arc::new(outline)));
         loop {
             match self.next() {
                 None => return Next::Stop,
