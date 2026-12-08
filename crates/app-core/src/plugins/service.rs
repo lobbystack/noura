@@ -5,8 +5,10 @@
 //! returns, so no caller holds the lock across another call, and none
 //! can call into the service while it holds it. A method that changed
 //! what the plugins show makes a new [`PluginFrame`] before it lets the
-//! lock go, so a frame is never older than the last change and windows
-//! read it without waiting for a plugin to install, compile or start.
+//! lock go, so a frame is never older than the last change. Reading the
+//! frame takes only the frame's own lock, but [`PluginService::poll`],
+//! which each window calls before it draws, takes the service's lock, so
+//! it waits for an install or a review that compiles a plugin.
 //!
 //! The lock comes before the frame's own lock, and nothing that holds the
 //! frame's lock takes another.
