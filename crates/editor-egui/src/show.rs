@@ -865,7 +865,7 @@ impl MdEdit {
                     node.set_role(egui::accesskit::Role::Caret);
                     node.set_label("A collaborator's cursor");
                 });
-                crate::accesskit::set_bounds(ui.ctx(), id, rect);
+                crate::node_bounds::set_bounds(ui.ctx(), id, rect);
             }
 
             let now = ui.ctx().input(|i| i.time);

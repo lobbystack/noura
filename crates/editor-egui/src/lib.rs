@@ -26,6 +26,7 @@ pub mod fold;
 pub mod fonts;
 mod ime;
 pub mod input;
+pub mod node_bounds;
 pub mod palette;
 pub mod resolvers;
 mod scroll_content;

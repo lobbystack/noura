@@ -17,33 +17,6 @@ use crate::MdRender;
 use crate::widget::utils::wrap_layout::FragmentContent;
 use editor_core::offset_types::{Grapheme, RangeExt as _};
 
-/// [`Ui::scope_builder`], with the scope's node bounded by the rect its
-/// contents take. egui 0.37 gives a `Ui` built with a role and a label no
-/// bounds, so a screen reader can't locate it. app-ui's `NodeBounds` makes
-/// the same fix; this crate can't depend on app-ui.
-pub(crate) fn bounded_scope<R>(
-    ui: &mut Ui,
-    builder: UiBuilder,
-    add_contents: impl FnOnce(&mut Ui) -> R,
-) -> egui::InnerResponse<R> {
-    let inner = ui.scope_builder(builder, add_contents);
-    set_bounds(ui.ctx(), inner.response.id, inner.response.rect);
-    inner
-}
-
-/// Sets the bounds of the node `id` to `rect`, in points as egui's widgets
-/// set theirs. When AccessKit is off, this does nothing.
-pub(crate) fn set_bounds(ctx: &egui::Context, id: Id, rect: egui::Rect) {
-    ctx.accesskit_node_builder(id, |node| {
-        node.set_bounds(accesskit::Rect {
-            x0: rect.min.x.into(),
-            y0: rect.min.y.into(),
-            x1: rect.max.x.into(),
-            y1: rect.max.y.into(),
-        });
-    });
-}
-
 /// AccessKit's word starts are `u8` indices, so a run holds at most this
 /// many characters when it reports them.
 const MAX_CHARS_PER_RUN: usize = 255;

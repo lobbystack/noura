@@ -13,12 +13,10 @@ use crate::{
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
 
-/// Gives a container's AccessKit node its place on screen.
-///
-/// egui 0.37 sets a node's bounds only for a focusable widget or one that
-/// reports widget info, so a `Ui` built with a role and a label gets both
-/// but no bounds, and a screen reader can't locate it. When AccessKit is
-/// off, `Context::accesskit_node_builder` does nothing, so neither does this.
+pub(crate) use editor_egui::node_bounds::set_bounds;
+
+/// Gives a container's AccessKit node its place on screen, with
+/// [`editor_egui::node_bounds`], which says why egui leaves it without one.
 pub(crate) trait NodeBounds {
     /// [`Ui::scope_builder`], with the scope's node bounded by the rect its
     /// contents take.
@@ -46,13 +44,7 @@ impl NodeBounds for Ui {
         builder: UiBuilder,
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> InnerResponse<R> {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the one call that bounds the scope's node"
-        )]
-        let inner = self.scope_builder(builder, add_contents);
-        set_bounds(self.ctx(), inner.response.id, inner.response.rect);
-        inner
+        editor_egui::node_bounds::bounded_scope(self, builder, add_contents)
     }
 
     fn set_node_bounds(&self, rect: Rect) {
@@ -69,19 +61,6 @@ impl NodeBounds for Ui {
             set_bounds(self.ctx(), panel.unique_id, shown);
         }
     }
-}
-
-/// Sets the bounds of the node `id` to `rect`, in points as egui's widgets
-/// set theirs, for a node whose place differs from the rect its `Ui` took.
-pub(crate) fn set_bounds(ctx: &egui::Context, id: Id, rect: Rect) {
-    ctx.accesskit_node_builder(id, |node| {
-        node.set_bounds(egui::accesskit::Rect {
-            x0: rect.min.x.into(),
-            y0: rect.min.y.into(),
-            x1: rect.max.x.into(),
-            y1: rect.max.y.into(),
-        });
-    });
 }
 
 pub(crate) fn loading(ui: &mut Ui) {
