@@ -155,6 +155,12 @@ pub use notes::{
     ConflictChoice, NoteConflict, NoteSession, NoteSync, Property, PropertyValue,
     SAVE_AT_LEAST_EVERY, SAVE_PAUSE, SaveProblem,
 };
+/// A note's save as events and effects, for tests that drive a
+/// [`NoteSession`] through its phases without an app.
+#[cfg(feature = "test-hooks")]
+pub mod note_save {
+    pub use crate::notes::{ReadFor, SaveEffect, SaveEvent, Write, Written};
+}
 pub use objects::ObjectRef;
 pub use operations::Imported;
 pub use pdf::{
