@@ -41,7 +41,7 @@ impl App {
     }
 
     /// [`Self::open_file`], returning the tab that shows the file.
-    fn open_file_tab(&mut self, relative_path: &str, how: OpenAs) -> Option<TabId> {
+    pub(super) fn open_file_tab(&mut self, relative_path: &str, how: OpenAs) -> Option<TabId> {
         let workspace = self.workspace.as_ref()?;
         match workspace.open_file(relative_path) {
             Ok(_) if !opens_in_tab(relative_path) => {

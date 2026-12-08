@@ -283,6 +283,118 @@ fn an_embed_keeps_what_it_shows_across_listings_and_reads_again_once_its_note_ch
     );
 }
 
+const GARDEN: &str = "# Garden\nIntro.\n\n## Beds\nRaised beds.\n\n### Soil\nLoam.\n\n\
+## Paths\nGravel.\n\n- Water at dawn. ^tip\n- Weed.\n";
+
+#[test]
+fn an_embed_of_a_heading_or_a_block_shows_that_section() {
+    let managed = support::note("01jbcdefghjkmnpqrstvwxyz0a", GARDEN);
+    let mut files = FILES.to_vec();
+    files.push(("Garden.md", managed.as_slice()));
+    let fixture = Fixture::new(&files);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    let links = app.note_links(tab).unwrap();
+    let before = snapshot(&fixture.root);
+    let text = |target: &str| embed(&links, target).map(|embed| embed.text);
+
+    // Two sections of one note show apart, each to the next heading of
+    // its level or higher.
+    assert_eq!(
+        text("Garden#Beds").as_deref(),
+        Some("## Beds\nRaised beds.\n\n### Soil\nLoam.\n\n")
+    );
+    assert_eq!(
+        text("Garden#Beds#Soil").as_deref(),
+        Some("### Soil\nLoam.\n\n")
+    );
+    assert_eq!(
+        text("Garden#paths").as_deref(),
+        Some("## Paths\nGravel.\n\n- Water at dawn. ^tip\n- Weed.\n")
+    );
+    assert_eq!(
+        text("Garden#^tip").as_deref(),
+        Some("- Water at dawn. ^tip")
+    );
+    assert_eq!(
+        text("Garden^tip|shown").as_deref(),
+        Some("- Water at dawn. ^tip")
+    );
+    // A section the note doesn't hold shows the note's start, after its
+    // frontmatter, as an embed of the whole note does.
+    let start = format!("\n{GARDEN}");
+    assert_eq!(text("Garden#Autumn"), Some(start.clone()));
+    assert_eq!(text("Garden#^nowhere"), Some(start.clone()));
+    assert_eq!(text("Garden"), Some(start));
+    assert_eq!(embed(&links, "Garden#Beds").unwrap().title, "Garden");
+
+    assert_eq!(snapshot(&fixture.root), before, "embedding writes nothing");
+}
+
+#[test]
+fn a_section_embed_far_into_a_long_note_shows_at_most_800_characters() {
+    let long = format!(
+        "{}\n## Far\n{}",
+        "lead ".repeat(200_000),
+        "far ".repeat(400)
+    );
+    let mut files = FILES.to_vec();
+    files.push(("Long.md", long.as_bytes()));
+    let fixture = Fixture::new(&files);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    let links = app.note_links(tab).unwrap();
+
+    let far = embed(&links, "Long#Far").expect("the note embeds").text;
+
+    let section = &long[long.find("## Far").unwrap()..];
+    assert_eq!(far, section.chars().take(800).collect::<String>());
+}
+
+#[test]
+fn a_section_embed_reads_again_once_its_note_changes() {
+    let mut files = FILES.to_vec();
+    files.push(("Garden.md", GARDEN.as_bytes()));
+    let fixture = Fixture::new(&files);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    let links = app.note_links(tab).unwrap();
+    let beds = embed(&links, "Garden#Beds").expect("the note embeds");
+    let paths = embed(&links, "Garden#Paths").expect("the note embeds");
+
+    std::fs::write(
+        fixture.root.join("Garden.md"),
+        GARDEN.replace("Raised beds.", "Sunken beds."),
+    )
+    .unwrap();
+    app.rescan();
+    settle(&mut app);
+    // Each section shows what it showed until its new read ends.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let done = sender.clone();
+    assert_eq!(
+        links.embed("Garden#Beds", move || done.send(()).unwrap()),
+        Some(app_core::NoteEmbedState::Read(beds))
+    );
+    assert_eq!(
+        links.embed("Garden#Paths", move || sender.send(()).unwrap()),
+        Some(app_core::NoteEmbedState::Read(paths.clone()))
+    );
+    for _ in 0..2 {
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the note is read again");
+    }
+
+    assert_eq!(
+        embed(&links, "Garden#Beds")
+            .map(|embed| embed.text)
+            .as_deref(),
+        Some("## Beds\nSunken beds.\n\n### Soil\nLoam.\n\n")
+    );
+    assert_eq!(embed(&links, "Garden#Paths"), Some(paths));
+}
+
 #[test]
 fn an_image_keeps_its_version_across_listings_until_its_file_changes() {
     let fixture = Fixture::new(FILES);

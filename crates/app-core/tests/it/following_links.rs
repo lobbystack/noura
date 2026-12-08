@@ -267,7 +267,7 @@ fn a_link_to_a_missing_note_says_so_and_writes_nothing() {
 }
 
 #[test]
-fn a_heading_or_block_fragment_opens_the_file_without_more() {
+fn a_heading_or_block_the_file_lacks_opens_the_file_without_more() {
     let fixture = Fixture::new(FILES);
     let mut app = fixture.app();
     let tab = open_from_tree(&mut app, "Inbox.md");
@@ -277,10 +277,12 @@ fn a_heading_or_block_fragment_opens_the_file_without_more() {
         app.follow_note_link(tab, target, OpenAs::Preview);
         assert_eq!(tabs(&app), [("Inbox.md".to_owned(), true)], "{target:?}");
         assert_eq!(notice(&app), None, "{target:?}");
+        assert_eq!(app.take_note_reveal(tab), None, "{target:?}");
     }
 
     app.follow_note_link(tab, "Plan#^block-1", OpenAs::Preview);
     assert_eq!(tabs(&app), [("Projects/Plan.md".to_owned(), true)]);
+    assert_eq!(app.take_note_reveal(app.active_tab().unwrap().id()), None);
 }
 
 /// The note the notice offers to create, and how it opens.

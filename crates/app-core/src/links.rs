@@ -6,6 +6,7 @@
 //! files, which holds nothing outside the workspace, so a link never leads
 //! out of it.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -57,6 +58,11 @@ impl LinkFiles {
         // showed with it.
         self.embeds
             .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|(path, _), _| index.paths.contains(path));
+        self.embeds
+            .headings
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .retain(|path, _| index.paths.contains(path));
@@ -119,20 +125,80 @@ enum Version {
 /// What the notes embedded so far show, kept across listings.
 #[derive(Default)]
 struct Embeds {
-    notes: Mutex<HashMap<String, EmbedRead>>,
+    /// What each embed shows, by the note's path and the heading or block
+    /// it names, `""` for none.
+    notes: Reads<(String, String), Option<NoteEmbed>>,
+    /// The text of each heading of the notes `[[Note#` suggests headings
+    /// of, in order, by path.
+    headings: Reads<String, Arc<Vec<String>>>,
+    /// Every alias the workspace's notes give themselves, with the note's
+    /// path, as of the listing they were read for.
+    aliases: Reads<(), Arc<Vec<(String, String)>>>,
     /// Counts the reads finished so far.
     read: AtomicU64,
 }
 
-/// What an embed of one note shows, and which version of the note it read.
-struct EmbedRead {
+/// What the reads on other threads found, by what each read.
+type Reads<K, T> = Mutex<HashMap<K, BackgroundRead<T>>>;
+
+/// What a read on another thread found, and which version of the file it
+/// read.
+struct BackgroundRead<T> {
     /// The version the newest read started on.
     version: Version,
-    /// `None` until the first read ends, then what the newest read found:
-    /// `None` inside when the note couldn't be read.
-    shown: Option<Option<NoteEmbed>>,
+    /// `None` until the first read ends, then what the newest read found.
+    shown: Option<T>,
     /// A read runs on another thread.
     reading: bool,
+}
+
+/// What the newest read of `key` among `reads` found, or `None` until one
+/// ends. Starts `read` on another thread when none ran yet, or when
+/// `version` differs from the one the newest read started on, unless a
+/// read runs already. When it ends, the read counter of `embeds` goes up
+/// and `done` runs.
+fn read_in_background<K, T>(
+    embeds: &Arc<Embeds>,
+    reads: fn(&Embeds) -> &Reads<K, T>,
+    key: K,
+    version: Version,
+    read: impl FnOnce() -> T + Send + 'static,
+    done: impl FnOnce() + Send + 'static,
+) -> Option<T>
+where
+    K: Eq + std::hash::Hash + Clone + Send + 'static,
+    T: Clone + Send + 'static,
+{
+    let mut entries = reads(embeds)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let entry = entries
+        .entry(key.clone())
+        .or_insert_with(|| BackgroundRead {
+            version: version.clone(),
+            shown: None,
+            reading: false,
+        });
+    let unread = entry.shown.is_none() && !entry.reading;
+    if unread || (entry.version != version && !entry.reading) {
+        entry.version = version;
+        entry.reading = true;
+        let embeds = Arc::clone(embeds);
+        std::thread::spawn(move || {
+            let found = read();
+            if let Some(entry) = reads(&embeds)
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get_mut(&key)
+            {
+                entry.shown = Some(found);
+                entry.reading = false;
+            }
+            embeds.read.fetch_add(1, Ordering::SeqCst);
+            done();
+        });
+    }
+    entry.shown.clone()
 }
 
 /// The largest workspace image a note draws, in bytes, as today's app.
@@ -189,8 +255,9 @@ fn relative_target(source: &str, path: &str) -> String {
 }
 
 /// What an embedded note shows: its title, which is its file name, and
-/// the first [`EMBED_PREVIEW_CHARS`] characters of its text. A note of
-/// Noura's own shows the text after its frontmatter.
+/// the first [`EMBED_PREVIEW_CHARS`] characters of its text, or of the
+/// section the embed names. A note of Noura's own shows the text after
+/// its frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteEmbed {
     pub title: String,
@@ -216,20 +283,34 @@ fn embed_title(path: &str) -> String {
     )
 }
 
+/// What a suggestion for `[[` ranks by, the better first.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    /// With nothing typed: the name, folded for sorting.
+    Name(String),
+    /// How well the name matches what's typed, then its length.
+    Score(Reverse<crate::quick_open::MatchScore>, usize),
+}
+
 /// How many files typing `[[` suggests at most.
 pub const LINK_SUGGESTION_LIMIT: usize = 10;
 
-/// A workspace file that typing `[[` in a note offers to link to.
+/// A workspace file, a note's alias or a heading in a note that typing
+/// `[[` in a note offers to link to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkSuggestion {
-    /// The name the file tree shows: Markdown files appear without `.md`.
+    /// The name the file tree shows, where Markdown files appear without
+    /// `.md`; or the alias; or the heading's text.
     pub name: String,
     /// The folder that holds the file, `""` at the top of the workspace,
     /// when another file shows the same name.
     pub folder: Option<String>,
-    /// What picking the file puts between `[[` and `]]`: its name, or for
-    /// a name another file shares, its path. Neither keeps `.md`.
+    /// What picking it puts between `[[` and `]]`: the file's name, or for
+    /// a name another file shares, its path, neither with `.md`. An alias
+    /// adds `|` and the alias, and a heading `#` and the heading.
     pub link: String,
+    /// For an alias, the name the file tree shows for its note.
+    pub alias_of: Option<String>,
 }
 
 /// The name the file tree shows for the file at `path`, in lowercase.
@@ -290,7 +371,8 @@ impl NoteLinks {
         self.files.get().seq
     }
 
-    /// Changes whenever an embedded note's read finishes.
+    /// Changes whenever a read on another thread finishes: an embedded
+    /// note's, or the headings or aliases [`Self::suggest`] offers.
     pub fn embeds_seq(&self) -> u64 {
         self.files.embeds.read.load(Ordering::SeqCst)
     }
@@ -376,30 +458,200 @@ impl NoteLinks {
         web_address(target.trim()).is_some() || self.resolve(target).is_some()
     }
 
-    /// The workspace files that typing `[[typed` suggests, best first, as
-    /// quick open ranks them: names before paths, an exact name before a
-    /// name that starts with what you typed. Nothing typed lists files by
-    /// name. At most [`LINK_SUGGESTION_LIMIT`].
-    pub fn suggest(&self, typed: &str) -> Vec<LinkSuggestion> {
+    /// What typing `[[typed` suggests, best first, at most
+    /// [`LINK_SUGGESTION_LIMIT`]: the workspace files, as quick open ranks
+    /// them, names before paths, an exact name before a name that starts
+    /// with what you typed, and the aliases notes give themselves in their
+    /// `aliases` property, ranked by the alias as a name. Nothing typed
+    /// lists both by name. Picking an alias puts the note's link, `|` and
+    /// the alias in the link, as `Garden|Backyard`. The aliases come from
+    /// a read on another thread once per listing of the files: until the
+    /// first ends, they're missing, and `read` runs when it ends.
+    ///
+    /// After `#`, as in `[[Plan#go`, it suggests the headings of the note
+    /// before `#` instead, ranked the same way by their text, or in the
+    /// note's order when nothing follows `#`. Picking one puts the note's
+    /// link, `#` and the heading in the link. `[[#` suggests the headings
+    /// of `text`, the text of this note as its editor shows it, and so
+    /// does a link to this note. Another note's headings come from a read
+    /// on another thread: until it ends, they're missing, and `read` runs
+    /// when it ends. Suggesting writes nothing.
+    pub fn suggest(
+        &self,
+        typed: &str,
+        text: &str,
+        read: impl FnOnce() + Send + 'static,
+    ) -> Vec<LinkSuggestion> {
         let index = self.files.get();
-        let paths: Vec<String> = if typed.trim().is_empty() {
-            let mut paths: Vec<(String, &String)> = index
-                .paths
-                .iter()
-                .map(|path| (crate::files::sort_key(&embed_title(path)), path))
-                .collect();
-            paths.sort();
-            paths.into_iter().map(|(_, path)| path.clone()).collect()
-        } else {
-            crate::quick_open::rank(index.paths.iter().map(String::as_str), typed)
-                .into_iter()
-                .map(|found| found.relative_path)
-                .collect()
-        };
-        paths
+        if let Some((note, heading)) = typed.split_once('#') {
+            return self.suggest_headings(&index, note, heading, text, read);
+        }
+        let aliases = self.aliases(&index, read);
+        // What each suggestion ranks by, best first, then whether it's an
+        // alias, so a file comes before an alias that ranks the same.
+        let mut ranked: Vec<(Rank, &str, &str, Option<&str>)> = Vec::new();
+        match crate::quick_open::NameScorer::new(typed) {
+            None => {
+                for path in &index.paths {
+                    let name = crate::files::sort_key(&embed_title(path));
+                    ranked.push((Rank::Name(name), "", path, None));
+                }
+                for (alias, path) in aliases.iter() {
+                    let name = crate::files::sort_key(alias);
+                    ranked.push((Rank::Name(name), alias, path, Some(alias)));
+                }
+            }
+            Some(mut scorer) => {
+                let files =
+                    crate::quick_open::rank_scored(index.paths.iter().map(String::as_str), typed);
+                for (score, found) in files {
+                    let path = index
+                        .paths
+                        .get(&found.relative_path)
+                        .map_or("", String::as_str);
+                    ranked.push((
+                        Rank::Score(Reverse(score), found.name.len()),
+                        "",
+                        path,
+                        None,
+                    ));
+                }
+                for (alias, path) in aliases.iter() {
+                    if let Some(score) = scorer.score(alias) {
+                        let rank = Rank::Score(Reverse(score), alias.len());
+                        ranked.push((rank, alias, path, Some(alias)));
+                    }
+                }
+            }
+        }
+        ranked.sort_by(|left, right| {
+            (&left.0, left.3.is_some(), left.2, left.1).cmp(&(
+                &right.0,
+                right.3.is_some(),
+                right.2,
+                right.1,
+            ))
+        });
+        ranked
             .into_iter()
             .take(LINK_SUGGESTION_LIMIT)
-            .map(|path| self.suggestion(&index, &path))
+            .map(|(_, _, path, alias)| {
+                let file = self.suggestion(&index, path);
+                match alias {
+                    None => file,
+                    Some(alias) => LinkSuggestion {
+                        link: format!("{}|{alias}", file.link),
+                        name: alias.to_owned(),
+                        folder: file.folder,
+                        alias_of: Some(file.name),
+                    },
+                }
+            })
+            .collect()
+    }
+
+    /// The aliases the workspace's notes give themselves, with each note's
+    /// path, as [`Self::suggest`] offers them: none that names the note
+    /// itself, or that would break a link as its label. Read on another
+    /// thread once per listing; `read` runs when a read ends.
+    fn aliases(
+        &self,
+        index: &LinkIndex,
+        read: impl FnOnce() + Send + 'static,
+    ) -> Vec<(String, String)> {
+        let engine = Arc::clone(&self.engine);
+        let found = read_in_background(
+            &self.files.embeds,
+            |embeds| &embeds.aliases,
+            (),
+            Version::Listing(index.seq),
+            move || Arc::new(engine.link_aliases().unwrap_or_default()),
+            read,
+        )
+        .unwrap_or_default();
+        found
+            .iter()
+            .filter(|(alias, path)| {
+                index.paths.contains(path)
+                    && !alias.contains("[[")
+                    && !alias.contains("]]")
+                    && !alias.contains(['\n', '\r'])
+                    && alias.to_lowercase() != embed_title(path).to_lowercase()
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The headings `[[note#typed` suggests, as [`Self::suggest`] says.
+    fn suggest_headings(
+        &self,
+        index: &LinkIndex,
+        note: &str,
+        typed: &str,
+        text: &str,
+        read: impl FnOnce() + Send + 'static,
+    ) -> Vec<LinkSuggestion> {
+        let (link, headings) = if note.trim().is_empty() {
+            (String::new(), Arc::new(heading_texts(text)))
+        } else {
+            let Some(path) = resolve_link_path(&self.source, note, index) else {
+                return Vec::new();
+            };
+            if !crate::notes::is_markdown(&path) {
+                return Vec::new();
+            }
+            let headings = if path == self.source {
+                Arc::new(heading_texts(text))
+            } else {
+                let engine = Arc::clone(&self.engine);
+                let reading = path.clone();
+                read_in_background(
+                    &self.files.embeds,
+                    |embeds| &embeds.headings,
+                    path.clone(),
+                    index.version(&path),
+                    move || {
+                        let text = engine.read_raw_markdown(&reading).map(|read| read.body);
+                        Arc::new(text.map(|text| heading_texts(&text)).unwrap_or_default())
+                    },
+                    read,
+                )
+                .unwrap_or_default()
+            };
+            (self.suggestion(index, &path).link, headings)
+        };
+        // Two headings with one text lead to the first: offer it once.
+        let mut seen = HashSet::new();
+        let unique = headings
+            .iter()
+            .filter(|heading| seen.insert(heading.to_lowercase()));
+        let ranked: Vec<&String> = match crate::quick_open::NameScorer::new(typed) {
+            None => unique.collect(),
+            Some(mut scorer) => {
+                let mut scored: Vec<_> = unique
+                    .enumerate()
+                    .filter_map(|(at, heading)| Some((scorer.score(heading)?, at, heading)))
+                    .collect();
+                scored.sort_by(
+                    |(left, left_at, left_text), (right, right_at, right_text)| {
+                        right
+                            .cmp(left)
+                            .then(left_text.len().cmp(&right_text.len()))
+                            .then(left_at.cmp(right_at))
+                    },
+                );
+                scored.into_iter().map(|(_, _, heading)| heading).collect()
+            }
+        };
+        ranked
+            .into_iter()
+            .take(LINK_SUGGESTION_LIMIT)
+            .map(|heading| LinkSuggestion {
+                name: heading.clone(),
+                folder: None,
+                link: format!("{link}#{}", heading_in_link(heading)),
+                alias_of: None,
+            })
             .collect()
     }
 
@@ -440,17 +692,20 @@ impl NoteLinks {
             folder: shared.then(|| folder_of(path).to_owned()),
             name,
             link,
+            alias_of: None,
         }
     }
 
     /// What an `![[target]]` embed shows when `target` names a Markdown
     /// note, or `None` when it names anything else or nothing, or the note
-    /// can't be read. The first ask starts a read of the note's start on
-    /// another thread and answers [`Reading`](NoteEmbedState::Reading)
-    /// until it ends; `read` runs when that read ends. Once the note's
-    /// revision changes in a newer listing, the next ask reads it again and
-    /// answers what the last read found until the new one ends. Embedding
-    /// writes nothing.
+    /// can't be read. A `#heading` or `#^block` part shows that section,
+    /// as [`workspace_format::links::section_range`] finds it, and the
+    /// note's start when the note holds no such section. The first ask
+    /// starts a read of the note on another thread and answers
+    /// [`Reading`](NoteEmbedState::Reading) until it ends; `read` runs
+    /// when that read ends. Once the note's revision changes in a newer
+    /// listing, the next ask reads it again and answers what the last read
+    /// found until the new one ends. Embedding writes nothing.
     pub fn embed(
         &self,
         target: &str,
@@ -461,41 +716,22 @@ impl NoteLinks {
         if !crate::notes::is_markdown(&path) {
             return None;
         }
-        let version = index.version(&path);
-        let embeds = Arc::clone(&self.files.embeds);
-        let mut notes = embeds
-            .notes
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let note = notes.entry(path.clone()).or_insert_with(|| EmbedRead {
-            version: version.clone(),
-            shown: None,
-            reading: false,
-        });
-        let unread = note.shown.is_none() && !note.reading;
-        if unread || (note.version != version && !note.reading) {
-            note.version = version;
-            note.reading = true;
-            let links = self.clone();
-            let embeds = Arc::clone(&embeds);
-            let path = path.clone();
-            std::thread::spawn(move || {
-                let embed = links.read_embed(&path);
-                if let Some(note) = embeds
-                    .notes
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .get_mut(&path)
-                {
-                    note.shown = Some(embed);
-                    note.reading = false;
-                }
-                embeds.read.fetch_add(1, Ordering::SeqCst);
-                read();
-            });
-        }
-        match &note.shown {
-            Some(shown) => shown.clone().map(NoteEmbedState::Read),
+        let fragment = link_fragment(target).unwrap_or_default().to_owned();
+        let links = self.clone();
+        let key = (path.clone(), fragment.clone());
+        let shown = read_in_background(
+            &self.files.embeds,
+            |embeds| &embeds.notes,
+            key,
+            index.version(&path),
+            {
+                let path = path.clone();
+                move || links.read_embed(&path, &fragment)
+            },
+            read,
+        );
+        match shown {
+            Some(shown) => shown.map(NoteEmbedState::Read),
             None => Some(NoteEmbedState::Reading {
                 title: embed_title(&path),
             }),
@@ -542,17 +778,29 @@ impl NoteLinks {
         })
     }
 
-    fn read_embed(&self, path: &str) -> Option<NoteEmbed> {
-        let body = self
-            .engine
-            .read_raw_markdown_start(path, EMBED_READ_BYTES)
-            .ok()?;
-        let text = match local_core::parse_markdown(path, body.as_bytes()) {
-            local_core::ParsedMarkdown::Managed(_) => {
-                let start = local_core::frontmatter_end(&body).unwrap_or(0);
-                &body[start..]
-            }
-            _ => body.as_str(),
+    /// What an embed of the note at `path` shows: the section `fragment`
+    /// names, or the note's start for none or one the note doesn't hold.
+    /// A section can be anywhere in the note, so naming one reads it whole.
+    fn read_embed(&self, path: &str, fragment: &str) -> Option<NoteEmbed> {
+        let body = if fragment.is_empty() {
+            self.engine
+                .read_raw_markdown_start(path, EMBED_READ_BYTES)
+                .ok()?
+        } else {
+            self.engine.read_raw_markdown(path).ok()?.body
+        };
+        let section = Some(fragment)
+            .filter(|fragment| !fragment.is_empty())
+            .and_then(|fragment| workspace_format::links::section_range(&body, fragment));
+        let text = match section {
+            Some(section) => &body[section],
+            None => match local_core::parse_markdown(path, body.as_bytes()) {
+                local_core::ParsedMarkdown::Managed(_) => {
+                    let start = local_core::frontmatter_end(&body).unwrap_or(0);
+                    &body[start..]
+                }
+                _ => body.as_str(),
+            },
         };
         Some(NoteEmbed {
             title: embed_title(path),
@@ -567,6 +815,42 @@ impl NoteLinks {
 pub(crate) fn link_path(target: &str) -> String {
     let raw = target.split('#').next().unwrap_or_default().trim();
     percent_decode(raw).unwrap_or_else(|| raw.to_owned())
+}
+
+/// The text of each heading in a Markdown file's whole `text`, in order.
+fn heading_texts(text: &str) -> Vec<String> {
+    workspace_format::links::headings(text)
+        .into_iter()
+        .map(|heading| heading.text)
+        .filter(|text| !text.is_empty())
+        .collect()
+}
+
+/// `heading` as a link names it after `#`: with each `#`, `^`, `|`, `[`
+/// and `]`, which would end or break the link, as a space, and one space
+/// between words. The link still finds the heading, as the workspace
+/// format lets a space stand for those characters.
+fn heading_in_link(heading: &str) -> String {
+    heading
+        .replace(['#', '^', '|', '[', ']'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The heading or block that `target` names after its path, without a
+/// `|label`: `Beds` in `Garden#Beds`, `Spring#Tasks` in
+/// `Garden#Spring#Tasks`, and `^tip` in `Garden#^tip` and `Garden^tip`.
+/// `None` when it names neither.
+pub(crate) fn link_fragment(target: &str) -> Option<&str> {
+    let target = target.split('|').next().unwrap_or_default();
+    let at = target.find(['#', '^'])?;
+    let fragment = match target.as_bytes()[at] {
+        b'#' => &target[at + 1..],
+        _ => &target[at..],
+    }
+    .trim();
+    (!fragment.is_empty()).then_some(fragment)
 }
 
 fn percent_decode(text: &str) -> Option<String> {
@@ -698,7 +982,24 @@ pub(crate) fn resolve_link_path(source: &str, target: &str, files: &LinkIndex) -
 
 #[cfg(test)]
 mod tests {
-    use super::{is_external_link, is_remote_image, link_path};
+    use super::{is_external_link, is_remote_image, link_fragment, link_path};
+
+    #[test]
+    fn a_fragment_is_the_heading_or_block_after_the_path() {
+        for (target, fragment) in [
+            ("Garden#Beds", Some("Beds")),
+            ("Garden#Spring#Tasks", Some("Spring#Tasks")),
+            ("Garden#^tip", Some("^tip")),
+            ("Garden^tip", Some("^tip")),
+            ("#Beds", Some("Beds")),
+            ("Garden # Beds |the beds", Some("Beds")),
+            ("Garden|a #label", None),
+            ("Garden#", None),
+            ("Garden", None),
+        ] {
+            assert_eq!(link_fragment(target), fragment, "{target:?}");
+        }
+    }
 
     #[test]
     fn web_addresses_and_other_schemes_lead_out_of_the_workspace() {
