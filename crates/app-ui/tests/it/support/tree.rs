@@ -21,19 +21,28 @@ const LONGEST_VALUE: usize = 120;
 ///   TextInput "Search" = "jour" [focused]
 /// ```
 ///
-/// Containers with no label or value, and the text runs inside a text
-/// field, which repeat its value, leave no line; their children show at
-/// their level.
+/// Containers with no label or value leave no line, and their children
+/// show at their level. A text field's text runs and a label that repeats
+/// its parent's label, as a heading's does, leave none either.
 pub fn tree<S>(harness: &Harness<'static, S>) -> String {
     let mut text = String::new();
-    write_node(&mut text, &harness.root(), 0);
+    write_node(&mut text, &harness.root(), 0, None);
     text
 }
 
-fn write_node(text: &mut String, node: &egui_kittest::Node<'_>, depth: usize) {
+fn write_node(
+    text: &mut String,
+    node: &egui_kittest::Node<'_>,
+    depth: usize,
+    parent_label: Option<&str>,
+) {
     let data = node.accesskit_node();
     let role = data.role();
-    if role == Role::TextRun {
+    let repeats = role == Role::Label
+        && data
+            .value()
+            .is_some_and(|value| Some(value.as_str()) == parent_label);
+    if role == Role::TextRun || repeats {
         return;
     }
     let label = data.label().filter(|label| !label.is_empty());
@@ -61,13 +70,13 @@ fn write_node(text: &mut String, node: &egui_kittest::Node<'_>, depth: usize) {
     let children = if shows { depth + 1 } else { depth };
     if shows {
         let _ = write!(text, "{:indent$}{role:?}", "", indent = depth * 2);
-        if let Some(label) = label {
+        if let Some(label) = &label {
             let _ = write!(text, " {label:?}");
         }
         if let Some(value) = value {
             let _ = write!(text, " = {:?}", shorten(&value));
         } else if let Some(number) = data.numeric_value() {
-            let _ = write!(text, " = {number}");
+            let _ = write!(text, " = {}", round(number));
         }
         if !states.is_empty() {
             let _ = write!(text, " [{}]", states.join(", "));
@@ -75,8 +84,19 @@ fn write_node(text: &mut String, node: &egui_kittest::Node<'_>, depth: usize) {
         text.push('\n');
     }
     for child in node.children() {
-        write_node(text, &child, children);
+        let label = if shows {
+            label.as_deref()
+        } else {
+            parent_label
+        };
+        write_node(text, &child, children, label);
     }
+}
+
+/// `number` to three decimals, without trailing zeros.
+fn round(number: f64) -> String {
+    let text = format!("{number:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 fn shorten(value: &str) -> String {
