@@ -28,6 +28,7 @@ test('the project holds a manifest, the typed interfaces, an example and its tes
 			'src',
 			'test',
 			'tsconfig.json',
+			'vitest.config.ts',
 		]);
 		const manifest = await readFile(join(project, 'plugin.toml'), 'utf8');
 		expect(manifest).toContain('id = "word-count"');
@@ -48,6 +49,12 @@ test('the project holds a manifest, the typed interfaces, an example and its tes
 			await readFile(join(project, 'tsconfig.json'), 'utf8'),
 		);
 		expect(tsconfig.compilerOptions.types).toContain('@noura/plugin-types');
+		expect(tsconfig.include).toContain('vitest.config.ts');
+		// Vitest's default of 5 s is too short to start the mock host on a
+		// slow machine.
+		const vitest = await readFile(join(project, 'vitest.config.ts'), 'utf8');
+		expect(vitest).toContain('testTimeout: 30_000');
+		expect(vitest).toContain('hookTimeout: 30_000');
 	});
 });
 
