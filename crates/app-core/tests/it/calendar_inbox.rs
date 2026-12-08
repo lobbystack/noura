@@ -7,7 +7,9 @@
 //! when Calendar turns off.
 
 use crate::support;
-use app_core::{App, INBOX_PAGE, InputValue, OpenAs, PluginEvent, Target, ViewKind, ViewNode};
+use app_core::{
+    App, INBOX_PAGE, InputValue, OpenAs, PluginAction, PluginEvent, Target, ViewKind, ViewNode,
+};
 use support::{
     FakeSystem, Fixture,
     calendar::{self, with_calendar},
@@ -288,7 +290,7 @@ fn an_empty_week_says_so_and_the_section_leaves_when_calendar_turns_off() {
         ))
     );
 
-    assert!(app.set_plugin_enabled("calendar", false));
+    assert!(app.act_on_plugin("calendar", PluginAction::SetEnabled(false)));
     support::settle(&mut app);
     assert!(section(&app).is_none());
 }

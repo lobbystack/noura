@@ -6,7 +6,7 @@
 //! off and one whose keys the system refused.
 
 use crate::support;
-use app_core::Platform;
+use app_core::{Platform, PluginAction};
 use egui::accesskit::{Role, Toggled};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
@@ -412,7 +412,7 @@ fn a_shortcut_whose_plugin_is_off_says_so_and_turns_it_on() {
         harness
             .state_mut()
             .app_mut()
-            .set_plugin_enabled("probe", false)
+            .act_on_plugin("probe", PluginAction::SetEnabled(false))
     );
     settle(&mut harness);
     run(&mut harness);

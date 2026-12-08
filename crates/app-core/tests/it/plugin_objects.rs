@@ -8,7 +8,7 @@
 use crate::support;
 use std::time::Instant;
 
-use app_core::{App, TabId, ViewKind, ViewNode};
+use app_core::{App, PluginAction, TabId, ViewKind, ViewNode};
 #[cfg(unix)]
 use app_core::{Change, SearchQuery};
 #[cfg(unix)]
@@ -105,7 +105,7 @@ fn a_plugin_cant_write_notes_or_another_plugins_objects_and_their_files_keep_the
         return;
     };
     plugins::install(&mut app, second.path());
-    assert!(app.set_plugin_enabled("recipes-two", true));
+    assert!(app.act_on_plugin("recipes-two", PluginAction::SetEnabled(true)));
     support::settle(&mut app);
     let row = app
         .plugins()
@@ -468,7 +468,7 @@ fn with_the_plugin_off_recipes_stay_and_open_with_the_kernels_panel() {
     let Some(_folder) = with_recipes(&mut app) else {
         return;
     };
-    assert!(app.set_plugin_enabled("recipes", false));
+    assert!(app.act_on_plugin("recipes", PluginAction::SetEnabled(false)));
 
     assert!(support::rows(&app).contains(&"Recipes".to_owned()));
     let tab = open_from_tree(&mut app, "Recipes/Tiramisu.md");
@@ -486,7 +486,7 @@ fn with_the_plugin_off_recipes_stay_and_open_with_the_kernels_panel() {
     settle_saves(&mut app);
     assert_eq!(fixture.read("Recipes/Tiramisu.md"), bytes);
     // The index still holds the recipe.
-    assert!(app.set_plugin_enabled("recipes", true));
+    assert!(app.act_on_plugin("recipes", PluginAction::SetEnabled(true)));
     support::settle(&mut app);
     let listed = call(&mut app, "list|recipe");
     assert_eq!(listed.len(), 1);
@@ -505,13 +505,13 @@ fn revoking_object_types_shows_the_kernels_panel_until_you_allow_it_again() {
     assert!(panel(&mut app, tab).is_some());
 
     let types = app_core::Grant::Capability("object-types".to_owned());
-    assert!(app.revoke_plugin_grant("recipes", &types));
+    assert!(app.act_on_plugin("recipes", PluginAction::Revoke(types.clone())));
     support::settle(&mut app);
 
     assert_eq!(panel(&mut app, tab), None, "the kernel's panel shows");
     assert_eq!(call(&mut app, "list|recipe"), [REFUSED]);
 
-    assert!(app.allow_plugin_grant("recipes", &types));
+    assert!(app.act_on_plugin("recipes", PluginAction::Allow(types.clone())));
     support::settle(&mut app);
     assert_eq!(
         panel(&mut app, tab).unwrap()[..1],

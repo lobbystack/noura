@@ -17,8 +17,8 @@ use plugin_host::{Event, Naming, ViewKind, ViewNode, VirtualRow};
 
 use super::{App, Change};
 use crate::{
-    AppError, Grant, NoticeKind, OpenAs, PluginFrame, PluginInstall, PluginRow, PluginTool,
-    PluginView, SettingsGroup, TabId,
+    AppError, NoticeKind, OpenAs, PluginFrame, PluginInstall, PluginRow, PluginTool, PluginView,
+    SettingsGroup, TabId,
     plugins::{
         Opening, PluginAction, PluginInput, PluginSource, SETTINGS_PREFIX, ViewAt, is_plugin_page,
     },
@@ -122,18 +122,6 @@ impl App {
         true
     }
 
-    /// Check GitHub for a release of the plugin `id` newer than the one
-    /// installed. Its row says how the check went; a newer release waits
-    /// there until you install or decline it. Returns whether the check
-    /// started.
-    pub fn check_plugin_update(&mut self, id: &str) -> bool {
-        let started = self
-            .session
-            .plugins()
-            .act(id, &PluginAction::CheckForUpdate);
-        self.plugin_result(started, "Couldn't check for updates")
-    }
-
     /// Download plugin releases through `transport` in place of the
     /// network, as tests do with a stand-in for GitHub.
     #[cfg(feature = "test-hooks")]
@@ -193,85 +181,15 @@ impl App {
         self.plugins_changed();
     }
 
-    /// Turn the plugin `id` on or off in the open workspace. The
-    /// workspace's manifest lists it as enabled or not once this returns
-    /// `true`; a plugin installed and approved here then runs or stops.
-    pub fn set_plugin_enabled(&mut self, id: &str, enabled: bool) -> bool {
-        let changed = self
-            .session
-            .plugins()
-            .act(id, &PluginAction::SetEnabled(enabled));
-        match changed {
-            Ok(()) => {
-                self.plugins_changed();
-                true
-            }
-            Err(error) => {
-                let title = if enabled {
-                    "Couldn't turn the plugin on"
-                } else {
-                    "Couldn't turn the plugin off"
-                };
-                self.settings_notice(title, &error.message, NoticeKind::Problem);
-                false
-            }
-        }
-    }
-
-    /// Remove the plugin `id` from this device: its code, its compiled code
-    /// and your approvals. Workspace files stay as they are, the manifest's
-    /// enabled plugins list included, for your other devices.
-    pub fn uninstall_plugin(&mut self, id: &str) -> bool {
-        let removed = self.session.plugins().act(id, &PluginAction::Uninstall);
-        self.plugin_result(removed, "Couldn't uninstall the plugin")
-    }
-
-    /// Approve what a new build of the plugin `id` adds, and run that
-    /// build.
-    pub fn approve_plugin_update(&mut self, id: &str) -> bool {
-        let approved = self.session.plugins().act(id, &PluginAction::ApproveUpdate);
-        self.plugin_result(approved, "Couldn't run the new build")
-    }
-
-    /// Keep running the installed build of the plugin `id` and drop the
-    /// new build that waits for approval.
-    pub fn decline_plugin_update(&mut self, id: &str) -> bool {
-        let declined = self.session.plugins().act(id, &PluginAction::DeclineUpdate);
-        self.plugin_result(declined, "Couldn't keep the installed build")
-    }
-
-    /// Take `grant` away from the plugin `id`: a capability, a network host
-    /// or a command target. The plugin's next call that needs it fails, and
-    /// what it registered under a revoked capability goes.
-    pub fn revoke_plugin_grant(&mut self, id: &str, grant: &Grant) -> bool {
-        let revoked = self
-            .session
-            .plugins()
-            .act(id, &PluginAction::Revoke(grant.clone()));
-        self.plugin_result(revoked, "Couldn't revoke the permission")
-    }
-
-    /// Give the plugin `id` back something it declares that you revoked.
-    pub fn allow_plugin_grant(&mut self, id: &str, grant: &Grant) -> bool {
-        let allowed = self
-            .session
-            .plugins()
-            .act(id, &PluginAction::Allow(grant.clone()));
-        self.plugin_result(allowed, "Couldn't allow the permission")
-    }
-
-    /// Start the plugin `id` again after it failed too often. The
-    /// workspace's enabled plugins list stays as it is.
-    pub fn restart_plugin(&mut self, id: &str) -> bool {
-        let restarted = self.session.plugins().act(id, &PluginAction::Restart);
-        self.plugin_result(restarted, "Couldn't start the plugin")
-    }
-
-    fn plugin_result(&mut self, result: Result<(), AppError>, title: &str) -> bool {
+    /// Do `action` to the plugin `id`, as Settings > Plugins asks. Returns
+    /// whether it worked; when it didn't, a notice says why.
+    pub fn act_on_plugin(&mut self, id: &str, action: PluginAction) -> bool {
+        let result = self.session.plugins().act(id, &action);
         self.plugins_changed();
         match result {
             Ok(()) => true,
             Err(error) => {
+                let title = failure_title(&action);
                 self.settings_notice(title, &error.message, NoticeKind::Problem);
                 false
             }
@@ -788,6 +706,21 @@ impl App {
         for id in pages {
             self.rail.unregister(&id);
         }
+    }
+}
+
+/// The title of the notice that says why `action` failed.
+fn failure_title(action: &PluginAction) -> &'static str {
+    match action {
+        PluginAction::SetEnabled(true) => "Couldn't turn the plugin on",
+        PluginAction::SetEnabled(false) => "Couldn't turn the plugin off",
+        PluginAction::Uninstall => "Couldn't uninstall the plugin",
+        PluginAction::ApproveUpdate => "Couldn't run the new build",
+        PluginAction::DeclineUpdate => "Couldn't keep the installed build",
+        PluginAction::CheckForUpdate => "Couldn't check for updates",
+        PluginAction::Revoke(_) => "Couldn't revoke the permission",
+        PluginAction::Allow(_) => "Couldn't allow the permission",
+        PluginAction::Restart => "Couldn't start the plugin",
     }
 }
 

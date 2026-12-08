@@ -11,8 +11,8 @@ use crate::support;
 use std::time::{Duration, Instant};
 
 use app_core::{
-    App, CapabilityLine, CommandSource, Grant, PluginTool, SHIPPED_PLUGINS, ShippedProblem,
-    ViewKind, ViewNode, check_shipped_plugins, command_id, settings_section,
+    App, CapabilityLine, CommandSource, Grant, PluginAction, PluginTool, SHIPPED_PLUGINS,
+    ShippedProblem, ViewKind, ViewNode, check_shipped_plugins, command_id, settings_section,
 };
 use support::{
     Fixture,
@@ -138,7 +138,7 @@ fn a_plugin_command_shows_in_the_palette_with_its_title_and_runs_in_the_plugin_u
 
     assert_eq!(events(&app), ["command say-hello"]);
 
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     assert!(
         app.commands()
             .iter()
@@ -171,7 +171,7 @@ fn a_plugin_section_draws_in_the_inbox_while_the_plugin_is_on_and_hears_presses(
     settle(&mut app);
     assert_eq!(events(&app), ["inbox probe pressed press"]);
 
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     assert!(sections(&app).is_empty());
     assert_eq!(app.inbox().recent.len(), 1);
 }
@@ -270,7 +270,7 @@ fn a_plugin_page_in_settings_draws_from_nodes_hears_presses_and_noura_stores_no_
     assert_eq!(fixture.snapshot(), workspace);
     assert_eq!(plugin_data(), stored);
 
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     assert_eq!(
         app.settings().unwrap().section,
         settings_section::PLUGINS,
@@ -338,7 +338,7 @@ fn plugin_tools_list_while_the_plugin_is_on_and_arguments_that_fail_the_schema_n
     settle(&mut app);
     assert_eq!(events(&app), [r#"tool echo {"text":"hi"}"#]);
 
-    assert!(app.set_plugin_enabled("probe", false));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(false)));
     assert!(app.plugin_tools().is_empty());
     assert_eq!(
         app.call_plugin_tool("probe", "echo", r#"{"text":"hi"}"#)
@@ -412,7 +412,10 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
         workspace(&app)
     );
 
-    assert!(app.revoke_plugin_grant("probe", &Grant::Capability("workspace-read".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Capability("workspace-read".into()))
+    ));
     settle(&mut app);
 
     let lines = workspace(&app);
@@ -438,8 +441,11 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
     );
 
     // A host and a target go one at a time.
-    assert!(app.revoke_plugin_grant("probe", &Grant::Host("api.example.com".into())));
-    assert!(app.revoke_plugin_grant("probe", &Grant::Target("tasks".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Host("api.example.com".into()))
+    ));
+    assert!(app.act_on_plugin("probe", PluginAction::Revoke(Grant::Target("tasks".into()))));
     let approved: Vec<Grant> = row(&app)
         .approved
         .into_iter()
@@ -452,9 +458,15 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
     // Revoking a registration capability takes away what the plugin
     // registered under it.
     assert!(!app.plugin_tools().is_empty());
-    assert!(app.revoke_plugin_grant("probe", &Grant::Capability("tools".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Capability("tools".into()))
+    ));
     assert!(app.plugin_tools().is_empty());
-    assert!(app.revoke_plugin_grant("probe", &Grant::Capability("views".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::Capability("views".into()))
+    ));
     settle(&mut app);
     assert_eq!(rail_titles(&app), ["Files"]);
     assert!(app.plugin_view("plugin:probe:workspace").is_none());
@@ -463,7 +475,10 @@ fn the_plugins_page_lists_each_approval_and_a_revoked_one_takes_effect_on_the_ne
     drop(app);
     let mut app = fixture.app();
     assert_eq!(rail_titles(&app), ["Files"]);
-    assert!(app.allow_plugin_grant("probe", &Grant::Capability("views".into())));
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Allow(Grant::Capability("views".into()))
+    ));
     settle(&mut app);
     assert!(rail_titles(&app).contains(&"Workspace".to_owned()));
     assert_eq!(
@@ -534,7 +549,7 @@ fn shipped_plugins_install_approved_and_run_with_no_screen() {
     };
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
 
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
@@ -553,7 +568,7 @@ fn shipped_plugins_install_approved_and_run_with_no_screen() {
     assert_eq!(rail_titles(&app), ["Files", "Hello"]);
 
     // One you uninstall stays uninstalled.
-    assert!(app.uninstall_plugin("hello"));
+    assert!(app.act_on_plugin("hello", PluginAction::Uninstall));
     drop(app);
     let mut app = fixture.app();
     app.set_shipped_plugins(shipped.path().to_owned());
@@ -582,10 +597,13 @@ fn a_shipped_plugin_recorded_from_a_folder_that_moved_updates_from_the_new_build
     };
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     app.set_shipped_plugins(old.path().to_owned());
     settle(&mut app);
-    assert!(app.revoke_plugin_grant("hello", &Grant::Capability("views".into())));
+    assert!(app.act_on_plugin(
+        "hello",
+        PluginAction::Revoke(Grant::Capability("views".into()))
+    ));
     drop(app);
     // The earlier build of Noura is gone, with its plugins folder.
     drop(old);
@@ -622,7 +640,7 @@ fn a_new_shipped_build_that_adds_a_capability_runs_at_once_with_it_approved() {
     };
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
@@ -689,7 +707,7 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
     // You turn on AI yourself.
-    assert!(app.set_plugin_enabled("ai", true));
+    assert!(app.act_on_plugin("ai", PluginAction::SetEnabled(true)));
     app.set_shipped_plugins(shipped.path().to_owned());
     settle(&mut app);
 
@@ -844,7 +862,7 @@ fn a_plugin_that_loops_allocates_or_panics_fails_alone_and_windows_keep_polling_
     settle(&mut app);
     assert_eq!(count(&app), "Count: 2");
 
-    assert!(app.restart_plugin("misbehave"));
+    assert!(app.act_on_plugin("misbehave", PluginAction::Restart));
     settle(&mut app);
 
     assert_eq!(

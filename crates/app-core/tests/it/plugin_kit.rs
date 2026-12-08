@@ -8,8 +8,8 @@ use crate::support;
 use std::ops::Range;
 
 use app_core::{
-    App, Field, InputValue, PluginEvent, Submission, VirtualRow, date_time_fields, date_time_value,
-    date_value,
+    App, Field, InputValue, PluginAction, PluginEvent, Submission, VirtualRow, date_time_fields,
+    date_time_value, date_value,
 };
 use support::{
     Fixture,
@@ -33,7 +33,7 @@ fn with_kit() -> Option<(Fixture, App, PluginFolder)> {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("kit", true));
+    assert!(app.act_on_plugin("kit", PluginAction::SetEnabled(true)));
     settle(&mut app);
     Some((fixture, app, folder))
 }

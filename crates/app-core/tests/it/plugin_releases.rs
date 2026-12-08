@@ -7,7 +7,7 @@ use crate::support;
 use std::sync::Arc;
 
 use app_core::fake_github::{Entry, FakeGitHub, archive};
-use app_core::{App, CapabilityLine, Grant, PluginRow, UpdateCheck};
+use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, UpdateCheck};
 use support::{Fixture, plugins, settle};
 
 const REPOSITORY: &str = "maker/probe-plugin";
@@ -71,7 +71,7 @@ fn install(app: &mut App, url: &str) {
 
 /// Check for an update of the probe plugin and wait for the answer.
 fn check(app: &mut App) -> PluginRow {
-    assert!(app.check_plugin_update("probe"));
+    assert!(app.act_on_plugin("probe", PluginAction::CheckForUpdate));
     settle(app);
     let row = probe_row(app);
     assert_ne!(row.update_check, Some(UpdateCheck::Checking));
@@ -286,7 +286,7 @@ fn approving_installs_the_plugin_on_this_device_as_a_folder_install_does() {
     assert!(saved.contains(RELEASE), "{saved}");
     assert!(saved.contains("workspace-read"), "{saved}");
 
-    assert!(app.set_plugin_enabled("probe", true));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
     settle(&mut app);
     assert_eq!(first_plugin_page(&app).as_deref(), Some("Probe"));
     drop(app);
@@ -351,7 +351,7 @@ fn an_update_that_adds_nothing_installs_once_you_confirm_it() {
     publish(&github, "v0.1.0", "0.1.0", &DRAWS, &probe);
     let mut app = app_on(&fixture, &github);
     install(&mut app, RELEASE);
-    assert!(app.set_plugin_enabled("probe", true));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
     settle(&mut app);
     // The new build draws the hello plugin's page.
     publish(&github, "v0.2.0", "0.2.0", &DRAWS, &hello);
@@ -359,7 +359,7 @@ fn an_update_that_adds_nothing_installs_once_you_confirm_it() {
     check(&mut app);
     assert_eq!(first_plugin_page(&app).as_deref(), Some("Probe"));
 
-    assert!(app.approve_plugin_update("probe"));
+    assert!(app.act_on_plugin("probe", PluginAction::ApproveUpdate));
     settle(&mut app);
 
     let row = probe_row(&app);
@@ -396,7 +396,7 @@ fn an_update_that_adds_capabilities_lists_only_the_additions_and_waits_for_appro
     );
     let mut app = app_on(&fixture, &github);
     install(&mut app, RELEASE);
-    assert!(app.set_plugin_enabled("probe", true));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
     settle(&mut app);
     let approved = probe_row(&app).approved;
     publish(
@@ -440,7 +440,7 @@ fn an_update_that_adds_capabilities_lists_only_the_additions_and_waits_for_appro
     assert!(row.running);
     assert_eq!(first_plugin_page(&app).as_deref(), Some("Probe"));
 
-    assert!(app.decline_plugin_update("probe"));
+    assert!(app.act_on_plugin("probe", PluginAction::DeclineUpdate));
     settle(&mut app);
     let row = probe_row(&app);
     assert_eq!(row.newer, None);
@@ -449,7 +449,7 @@ fn an_update_that_adds_capabilities_lists_only_the_additions_and_waits_for_appro
     assert_eq!(first_plugin_page(&app).as_deref(), Some("Probe"));
 
     check(&mut app);
-    assert!(app.approve_plugin_update("probe"));
+    assert!(app.act_on_plugin("probe", PluginAction::ApproveUpdate));
     settle(&mut app);
     let row = probe_row(&app);
     assert_eq!(row.version.as_deref(), Some("0.2.0"));
@@ -520,7 +520,7 @@ fn a_failed_install_of_an_update_leaves_the_installed_version_and_its_approvals(
     publish(&github, "v0.1.0", "0.1.0", &DRAWS, &probe);
     let mut app = app_on(&fixture, &github);
     install(&mut app, RELEASE);
-    assert!(app.set_plugin_enabled("probe", true));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
     settle(&mut app);
     publish(
         &github,
@@ -534,7 +534,7 @@ fn a_failed_install_of_an_update_leaves_the_installed_version_and_its_approvals(
     let library = fixture.app_data.path().join("plugins/library");
     std::fs::set_permissions(&library, std::fs::Permissions::from_mode(0o555)).unwrap();
 
-    let approved = app.approve_plugin_update("probe");
+    let approved = app.act_on_plugin("probe", PluginAction::ApproveUpdate);
     settle(&mut app);
     std::fs::set_permissions(&library, std::fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -547,7 +547,7 @@ fn a_failed_install_of_an_update_leaves_the_installed_version_and_its_approvals(
     assert_eq!(first_plugin_page(&app).as_deref(), Some("Probe"));
     // The update still waits, so you can try again.
     assert_eq!(row.newer.as_deref(), Some("0.2.0"));
-    assert!(app.approve_plugin_update("probe"));
+    assert!(app.act_on_plugin("probe", PluginAction::ApproveUpdate));
     settle(&mut app);
     assert_eq!(probe_row(&app).version.as_deref(), Some("0.2.0"));
 }
@@ -562,7 +562,7 @@ fn only_a_plugin_installed_from_github_checks_for_updates() {
     let mut app = app_on(&fixture, &github);
     plugins::install(&mut app, folder.path());
 
-    assert!(!app.check_plugin_update("hello"));
+    assert!(!app.act_on_plugin("hello", PluginAction::CheckForUpdate));
 
     let row = installed(&app).remove(0);
     assert_eq!(row.release, None);

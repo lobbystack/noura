@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use app_core::{App, ViewKind, ViewNode};
+use app_core::{App, PluginAction, ViewKind, ViewNode};
 
 /// The hello plugin's manifest, as `crates/plugins/hello` ships it.
 pub const HELLO_MANIFEST: &str = include_str!("../../../../plugins/hello/plugin.toml");
@@ -122,7 +122,10 @@ pub fn folder_for(library: &str, id: &str, capabilities: &[&str]) -> Option<Plug
 /// declares, turn it on in the open workspace, and wait until it drew.
 pub fn install_and_enable(app: &mut App, folder: &Path, id: &str) {
     install(app, folder);
-    assert!(app.set_plugin_enabled(id, true), "{id} turns on");
+    assert!(
+        app.act_on_plugin(id, PluginAction::SetEnabled(true)),
+        "{id} turns on"
+    );
     super::settle(app);
 }
 

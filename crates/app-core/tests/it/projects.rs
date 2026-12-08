@@ -8,7 +8,7 @@
 use crate::support;
 use std::time::{Duration, Instant};
 
-use app_core::{Field, InputValue, PluginEvent, SAVE_PAUSE, Target, ViewKind};
+use app_core::{Field, InputValue, PluginAction, PluginEvent, SAVE_PAUSE, Target, ViewKind};
 use support::{
     FakeSystem, Fixture, note, open_from_tree,
     projects::{
@@ -444,7 +444,10 @@ fn with_tasks_off_a_project_opens_with_its_status_and_overview_and_says_tasks_is
     let (Some(_tasks), Some(_projects)) = (with_tasks(&mut app), with_projects(&mut app)) else {
         return;
     };
-    assert!(app.set_plugin_enabled("tasks", false), "Tasks turns off");
+    assert!(
+        app.act_on_plugin("tasks", PluginAction::SetEnabled(false)),
+        "Tasks turns off"
+    );
     support::settle(&mut app);
 
     // Board tab says Tasks is off, while the status picker still works.
@@ -485,7 +488,10 @@ fn with_tasks_off_a_project_opens_with_its_status_and_overview_and_says_tasks_is
 
     // Turned on again, Tasks shows the project's board and counts once more.
     switch_tab(&mut app, "board");
-    assert!(app.set_plugin_enabled("tasks", true), "Tasks turns on");
+    assert!(
+        app.act_on_plugin("tasks", PluginAction::SetEnabled(true)),
+        "Tasks turns on"
+    );
     support::plugins::wait_until(&mut app, "the board and the counts come back", |app| {
         app.plugin_view(projects::PAGE)
             .and_then(Result::ok)

@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use app_core::{AgentWorkspace, App, WorkspaceService};
+use app_core::{AgentWorkspace, App, PluginAction, WorkspaceService};
 use noura_mcp::NouraMcp;
 use rmcp::{
     ClientHandler, RoleClient, ServiceExt,
@@ -171,7 +171,10 @@ pub fn install_and_enable(app: &mut App, folder: &Path, id: &str) {
     assert_eq!(review.problem, None, "the folder is refused");
     assert!(app.approve_plugin_install(), "the plugin installs");
     settle(app);
-    assert!(app.set_plugin_enabled(id, true), "{id} turns on");
+    assert!(
+        app.act_on_plugin(id, PluginAction::SetEnabled(true)),
+        "{id} turns on"
+    );
     settle(app);
 }
 

@@ -5,8 +5,8 @@
 //! grades the rows; this file only draws them.
 
 use app_core::{
-    App, Platform, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow,
-    SpeechModelSection, SpeechShortcut, speech_language_name,
+    App, Platform, PluginAction, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter,
+    SpeechModelRow, SpeechModelSection, SpeechShortcut, speech_language_name,
 };
 use egui::{
     Align, Color32, Event, Frame, Key, Layout, Margin, Modifiers, RichText, Sense, Stroke,
@@ -687,7 +687,7 @@ fn shortcut_row(
     }
 
     if turn_on {
-        app.set_plugin_enabled(&shortcut.plugin, true);
+        app.act_on_plugin(&shortcut.plugin, PluginAction::SetEnabled(true));
         return;
     }
     if reset {

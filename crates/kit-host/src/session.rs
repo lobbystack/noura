@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use app_core::{App, NoSystem, PluginRow, WorkspaceService};
+use app_core::{App, NoSystem, PluginAction, PluginRow, WorkspaceService};
 use serde_json::{Value, json};
 
 use crate::json as convert;
@@ -138,7 +138,10 @@ impl Session {
             self.app.cancel_plugin_install();
             return Ok(json!({ "problem": problem }));
         }
-        if !self.app.set_plugin_enabled(&review.id, true) {
+        if !self
+            .app
+            .act_on_plugin(&review.id, PluginAction::SetEnabled(true))
+        {
             return Ok(json!({ "problem": "The plugin didn't turn on." }));
         }
         settle(&mut self.app)?;

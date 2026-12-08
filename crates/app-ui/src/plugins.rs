@@ -9,7 +9,7 @@
 //! declares before any of its code runs, and warns that nobody reviewed a
 //! plugin from GitHub; its keyboard starts on Cancel.
 
-use app_core::{App, CapabilityLine, Grant, PluginRow, UpdateCheck};
+use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, UpdateCheck};
 use egui::{
     Align, Frame, Id, Key, Layout, Margin, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
     accesskit::Role,
@@ -207,7 +207,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
     });
     ui.add_space(16.0);
     if enabled != row.enabled {
-        app.set_plugin_enabled(&row.id, enabled);
+        app.act_on_plugin(&row.id, PluginAction::SetEnabled(enabled));
     }
     open
 }
@@ -258,7 +258,7 @@ fn details_page(
         });
     });
     if enabled != row.enabled {
-        app.set_plugin_enabled(&row.id, enabled);
+        app.act_on_plugin(&row.id, PluginAction::SetEnabled(enabled));
     }
     ui.add_space(20.0);
     ui.separator();
@@ -332,17 +332,6 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
     }
 }
 
-/// What you asked for in a plugin's row.
-enum RowAction {
-    Revoke(Grant),
-    Allow(Grant),
-    ApproveUpdate,
-    DeclineUpdate,
-    CheckForUpdates,
-    Restart,
-    Uninstall,
-}
-
 /// One plugin's details: its permissions in structured rows, then its
 /// version, source, waiting updates, and Uninstall.
 fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
@@ -360,21 +349,21 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                 }
                 if row.failed {
                     if Btn::new("Start again").show(ui).clicked() {
-                        action = Some(RowAction::Restart);
+                        action = Some(PluginAction::Restart);
                     }
                     ui.add_space(16.0);
                 }
                 if !row.approved.is_empty() {
                     settings_group(ui, "Permissions", |ui| {
                         if let Some(grant) = grant_lines(ui, &row.approved, "Revoke") {
-                            action = Some(RowAction::Revoke(grant));
+                            action = Some(PluginAction::Revoke(grant));
                         }
                     });
                 }
                 if !row.revoked.is_empty() {
                     settings_group(ui, "Revoked permissions", |ui| {
                         if let Some(grant) = grant_lines(ui, &row.revoked, "Allow") {
-                            action = Some(RowAction::Allow(grant));
+                            action = Some(PluginAction::Allow(grant));
                         }
                     });
                 }
@@ -392,10 +381,10 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                 .show(ui)
                                 .clicked()
                             {
-                                action = Some(RowAction::ApproveUpdate);
+                                action = Some(PluginAction::ApproveUpdate);
                             }
                             if Btn::new("Keep current").size(Size::Sm).show(ui).clicked() {
-                                action = Some(RowAction::DeclineUpdate);
+                                action = Some(PluginAction::DeclineUpdate);
                             }
                         });
                     });
@@ -427,7 +416,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                     .show(ui)
                                     .clicked()
                             {
-                                action = Some(RowAction::Uninstall);
+                                action = Some(PluginAction::Uninstall);
                             }
                             let checking = row.update_check == Some(UpdateCheck::Checking);
                             if row.installed
@@ -438,7 +427,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                     .show(ui)
                                     .clicked()
                             {
-                                action = Some(RowAction::CheckForUpdates);
+                                action = Some(PluginAction::CheckForUpdate);
                             }
                         });
                     });
@@ -446,29 +435,8 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
             });
         });
     });
-    match action {
-        Some(RowAction::Revoke(grant)) => {
-            app.revoke_plugin_grant(&row.id, &grant);
-        }
-        Some(RowAction::Allow(grant)) => {
-            app.allow_plugin_grant(&row.id, &grant);
-        }
-        Some(RowAction::ApproveUpdate) => {
-            app.approve_plugin_update(&row.id);
-        }
-        Some(RowAction::DeclineUpdate) => {
-            app.decline_plugin_update(&row.id);
-        }
-        Some(RowAction::CheckForUpdates) => {
-            app.check_plugin_update(&row.id);
-        }
-        Some(RowAction::Restart) => {
-            app.restart_plugin(&row.id);
-        }
-        Some(RowAction::Uninstall) => {
-            app.uninstall_plugin(&row.id);
-        }
-        None => {}
+    if let Some(action) = action {
+        app.act_on_plugin(&row.id, action);
     }
 }
 
@@ -523,7 +491,7 @@ fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str) -> Option<Gran
 /// Where checking GitHub for a newer release of `row`'s plugin stands, and
 /// a newer release that waits, with only what it adds. Returns what you
 /// pressed.
-fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<RowAction> {
+fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<PluginAction> {
     match &row.update_check {
         Some(UpdateCheck::Checking) => {
             ui.horizontal(|ui| {
@@ -559,14 +527,14 @@ fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<RowAction> {
                 .show(ui)
                 .clicked()
             {
-                action = Some(RowAction::ApproveUpdate);
+                action = Some(PluginAction::ApproveUpdate);
             }
             let keep = match &row.version {
                 Some(version) => format!("Keep version {version}"),
                 None => "Keep current".to_owned(),
             };
             if Btn::new(&keep).size(Size::Sm).show(ui).clicked() {
-                action = Some(RowAction::DeclineUpdate);
+                action = Some(PluginAction::DeclineUpdate);
             }
         });
     });

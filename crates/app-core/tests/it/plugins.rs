@@ -4,7 +4,7 @@
 //! and reload when a new build lands in their folder.
 
 use crate::support;
-use app_core::{App, CapabilityLine, Grant, OpenAs, PluginRow, settings_section};
+use app_core::{App, CapabilityLine, Grant, OpenAs, PluginAction, PluginRow, settings_section};
 use support::{
     Fixture,
     plugins::{self, HELLO_PAGE, PluginFolder},
@@ -233,8 +233,9 @@ fn turning_a_plugin_on_writes_the_enabled_list_durably_and_adds_its_page() {
     let manifest = manifest_apart_from_enabled(&fixture);
     let noura = other_noura_files(&fixture);
 
-    let (turned_on, synced) =
-        local_core::durability_probe::record(|| app.set_plugin_enabled("hello", true));
+    let (turned_on, synced) = local_core::durability_probe::record(|| {
+        app.act_on_plugin("hello", PluginAction::SetEnabled(true))
+    });
     settle(&mut app);
 
     assert!(turned_on);
@@ -270,7 +271,7 @@ fn a_button_press_reaches_the_plugin_and_its_page_redraws() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
 
     app.press_plugin_button(HELLO_PAGE, "add-one");
@@ -294,7 +295,7 @@ fn turning_a_plugin_off_stops_it_and_removes_its_page_leaving_every_other_file_a
     let fixture = Fixture::new(&[("Plan.md", b"plan")]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
     app.open_page(HELLO_PAGE, OpenAs::Kept);
     assert_eq!(app.current_page(), HELLO_PAGE);
@@ -302,8 +303,9 @@ fn turning_a_plugin_off_stops_it_and_removes_its_page_leaving_every_other_file_a
     let manifest = manifest_apart_from_enabled(&fixture);
     let noura = other_noura_files(&fixture);
 
-    let (turned_off, synced) =
-        local_core::durability_probe::record(|| app.set_plugin_enabled("hello", false));
+    let (turned_off, synced) = local_core::durability_probe::record(|| {
+        app.act_on_plugin("hello", PluginAction::SetEnabled(false))
+    });
 
     assert!(turned_off);
     assert!(!enabled(&fixture, "hello"));
@@ -328,7 +330,7 @@ fn a_fresh_device_shows_the_plugin_enabled_but_not_installed_and_runs_none_of_it
     let fixture = Fixture::new(&[("Plan.md", b"plan")]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
     let root = app.workspace().unwrap().root().to_owned();
     drop(app);
@@ -394,17 +396,17 @@ fn the_kernel_s_entries_in_the_enabled_list_stay_in_the_manifest_and_out_of_plug
 
     let ids: Vec<String> = app.plugins().into_iter().map(|row| row.id).collect();
     assert_eq!(ids, ["hello"]);
-    assert!(!app.set_plugin_enabled("sync", false));
-    assert!(!app.set_plugin_enabled("notes", true));
+    assert!(!app.act_on_plugin("sync", PluginAction::SetEnabled(false)));
+    assert!(!app.act_on_plugin("notes", PluginAction::SetEnabled(true)));
     assert_eq!(
         enabled_in_manifest(&fixture),
         ["folders", "hello", "notes", "sync"]
     );
 
-    assert!(app.set_plugin_enabled("hello", false));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(false)));
     assert_eq!(enabled_in_manifest(&fixture), ["folders", "notes", "sync"]);
     assert!(app.plugins().is_empty());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     assert_eq!(
         enabled_in_manifest(&fixture),
         ["folders", "hello", "notes", "sync"]
@@ -419,11 +421,11 @@ fn uninstalling_removes_code_cache_and_approvals_and_leaves_the_workspace_byte_i
     let fixture = Fixture::new(&[("Plan.md", b"plan")]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
     let before = everything(&fixture);
 
-    assert!(app.uninstall_plugin("hello"));
+    assert!(app.act_on_plugin("hello", PluginAction::Uninstall));
 
     assert_eq!(everything(&fixture), before);
     assert!(enabled(&fixture, "hello"));
@@ -490,7 +492,7 @@ fn a_release_archive_installs_and_runs_without_the_archive_or_a_watch_on_it() {
     assert_eq!(review.capabilities, hello_capabilities());
     assert!(installed(&app).is_empty());
     assert!(app.approve_plugin_install());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
     assert_eq!(rail_titles(&app), ["Files", "Hello"]);
     app.open_page(HELLO_PAGE, OpenAs::Kept);
@@ -580,7 +582,7 @@ fn a_new_build_saved_in_the_folder_reloads_and_the_open_page_redraws() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
     app.open_page(HELLO_PAGE, OpenAs::Kept);
 
@@ -618,7 +620,7 @@ fn a_reload_that_declares_a_capability_you_havent_approved_waits_for_approval() 
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
     let wider = format!(
         "{}\n[[capabilities]]\nname = \"network\"\nhosts = [\"api.example.com\"]\n",
@@ -641,7 +643,7 @@ fn a_reload_that_declares_a_capability_you_havent_approved_waits_for_approval() 
         ])
     );
 
-    assert!(app.approve_plugin_update("hello"));
+    assert!(app.act_on_plugin("hello", PluginAction::ApproveUpdate));
     settle(&mut app);
 
     assert_eq!(
@@ -663,7 +665,7 @@ fn declining_an_update_keeps_the_installed_build_and_its_approvals() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
     let wider = format!(
         "{}\n[[capabilities]]\nname = \"tools\"\n",
@@ -675,7 +677,7 @@ fn declining_an_update_keeps_the_installed_build_and_its_approvals() {
         !row(&app.plugins(), "hello").update.is_empty()
     });
 
-    assert!(app.decline_plugin_update("hello"));
+    assert!(app.act_on_plugin("hello", PluginAction::DeclineUpdate));
     settle(&mut app);
 
     let rows = app.plugins();
@@ -690,7 +692,7 @@ fn declining_an_update_keeps_the_installed_build_and_its_approvals() {
             "Count: 0".to_owned()
         ])
     );
-    assert!(!app.decline_plugin_update("hello"));
+    assert!(!app.act_on_plugin("hello", PluginAction::DeclineUpdate));
 }
 
 /// The probe's manifest with `views`, the network hosts `hosts` and the
@@ -720,7 +722,7 @@ fn an_update_that_adds_a_network_host_or_a_command_target_waits_for_approval() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("probe", true));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
     settle(&mut app);
 
     folder.write(
@@ -737,7 +739,7 @@ fn an_update_that_adds_a_network_host_or_a_command_target_waits_for_approval() {
         row(&app.plugins(), "probe").update == [tiles.clone()]
     });
     assert!(!row(&app.plugins(), "probe").approved.contains(&tiles));
-    assert!(app.approve_plugin_update("probe"));
+    assert!(app.act_on_plugin("probe", PluginAction::ApproveUpdate));
     settle(&mut app);
     assert!(row(&app.plugins(), "probe").approved.contains(&tiles));
 
@@ -758,7 +760,7 @@ fn an_update_that_adds_a_network_host_or_a_command_target_waits_for_approval() {
     plugins::wait_until(&mut app, "the new target waits for approval", |app| {
         row(&app.plugins(), "probe").update == [create.clone()]
     });
-    assert!(app.approve_plugin_update("probe"));
+    assert!(app.act_on_plugin("probe", PluginAction::ApproveUpdate));
     settle(&mut app);
     assert!(row(&app.plugins(), "probe").approved.contains(&create));
 }
@@ -784,7 +786,7 @@ fn an_update_that_only_removes_capabilities_runs_without_approval() {
     let fixture = Fixture::new(&[("Plan.md", b"plan")]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("probe", true));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
     settle(&mut app);
     let workspace = |app: &App| plugins::texts(app, "plugin:probe:workspace").unwrap();
     assert!(workspace(&app)[0].starts_with("file Plan.md"));
@@ -830,7 +832,7 @@ fn a_new_build_that_fails_to_install_installs_once_you_save_it_again() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
     let library = fixture.app_data.path().join("plugins").join("library");
     let set_mode = |mode| {
@@ -876,7 +878,7 @@ fn an_unreadable_approvals_file_runs_no_plugin_and_the_plugin_installs_again() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("hello", true));
+    assert!(app.act_on_plugin("hello", PluginAction::SetEnabled(true)));
     settle(&mut app);
     drop(app);
     let records = fixture
@@ -917,7 +919,7 @@ fn plugins_read_entries_files_and_objects_of_the_real_workspace() {
     );
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("probe", true));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
     settle(&mut app);
 
     let lines = plugins::texts(&app, "plugin:probe:workspace").unwrap();
@@ -997,7 +999,7 @@ fn a_name_a_wit_string_cant_hold_lists_as_the_unsupported_path_error() {
     );
     let mut app = fixture.app();
     plugins::install(&mut app, folder.path());
-    assert!(app.set_plugin_enabled("probe", true));
+    assert!(app.act_on_plugin("probe", PluginAction::SetEnabled(true)));
     settle(&mut app);
 
     let lines = plugins::texts(&app, "plugin:probe:workspace").unwrap();

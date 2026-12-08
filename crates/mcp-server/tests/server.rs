@@ -8,6 +8,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use app_core::PluginAction;
 use noura_mcp::NouraMcp;
 use rmcp::model::CallToolRequestParams;
 use serde_json::json;
@@ -274,7 +275,7 @@ async fn a_plugin_turned_off_after_the_server_started_leaves_the_tool_list() {
             .contains(&"projects.list".to_owned())
     );
 
-    assert!(app.set_plugin_enabled("projects", false));
+    assert!(app.act_on_plugin("projects", PluginAction::SetEnabled(false)));
     let refused = failure(&call(&client, "projects.list", json!({})).await);
 
     assert_eq!(refused["code"], "plugin_disabled");
