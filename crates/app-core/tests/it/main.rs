@@ -76,6 +76,7 @@ mod own_changes;
 mod palette;
 mod pdf_viewer;
 mod plugin_capabilities;
+mod plugin_frame;
 mod plugin_kit;
 mod plugin_object_storage;
 mod plugin_objects;
