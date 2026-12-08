@@ -13,6 +13,12 @@ use plugin_sdk::{
 use super::{State, draw, handle};
 use crate::host::Host;
 
+/// A `link-mention` call: the source, the range, the revision and the target.
+type Linked = (String, (u32, u32), String, String);
+
+/// An `open-file` call: the path and the range.
+type Opened = (String, Option<(u32, u32)>);
+
 #[derive(Default)]
 struct Fake {
     active: Option<String>,
@@ -22,8 +28,8 @@ struct Fake {
     /// What `link-mention` fails with, if it fails.
     link_error: RefCell<Option<Error>>,
     unlinked_calls: Cell<usize>,
-    linked: RefCell<Vec<(String, (u32, u32), String, String)>>,
-    opened: RefCell<Vec<(String, Option<(u32, u32)>)>>,
+    linked: RefCell<Vec<Linked>>,
+    opened: RefCell<Vec<Opened>>,
 }
 
 impl Host for Fake {
