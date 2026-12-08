@@ -24,6 +24,7 @@ members = [
     "crates/plugins/calendar",
     "crates/plugins/dictation",
     "crates/plugins/hello",
+    "crates/plugins/links",
     "crates/plugins/projects",
     "crates/plugins/tasks",
     "crates/plugins/transcription",
