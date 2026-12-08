@@ -1,6 +1,8 @@
 //! Backlinks with their links, outgoing links, aliases and unlinked
 //! mentions: the index finds the files, and the engine reads each one, so
-//! every range points into the bytes on disk at the revision it reports.
+//! every range points into the file on disk at the revision it reports.
+//! Ranges index the text `read_raw_markdown` gives, without a byte-order
+//! mark and with LF line breaks.
 
 use std::path::Path;
 
@@ -38,6 +40,14 @@ impl Fixture {
 
     fn read(&self, path: &str) -> Vec<u8> {
         std::fs::read(self.root.path().join(path)).unwrap()
+    }
+
+    /// The file's text as the editor reads it, which ranges index, and
+    /// the revision of its bytes.
+    fn text(&self, path: &str) -> (String, String) {
+        let read = self.engine().read_raw_markdown(path).unwrap();
+        assert_eq!(read.revision, workspace_format::revision(&self.read(path)));
+        (read.body, read.revision)
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -100,13 +110,8 @@ fn shown(fixture: &Fixture, backlinks: &[Backlink]) -> Vec<(String, Vec<String>)
     backlinks
         .iter()
         .map(|backlink| {
-            let bytes = fixture.read(&backlink.source);
-            assert_eq!(
-                backlink.revision,
-                workspace_format::revision(&bytes),
-                "{}",
-                backlink.source
-            );
+            let (text, revision) = fixture.text(&backlink.source);
+            assert_eq!(backlink.revision, revision, "{}", backlink.source);
             let mentions = backlink
                 .mentions
                 .iter()
@@ -114,7 +119,7 @@ fn shown(fixture: &Fixture, backlinks: &[Backlink]) -> Vec<(String, Vec<String>)
                     LinkMention {
                         place: LinkPlace::Body,
                         range: Some(range),
-                    } => String::from_utf8(bytes[range.clone()].to_vec()).unwrap(),
+                    } => text[range.clone()].to_owned(),
                     LinkMention {
                         place: LinkPlace::Property(name),
                         range: None,
@@ -143,9 +148,9 @@ fn mentions(fixture: &Fixture, found: &[UnlinkedMention]) -> Vec<(String, String
     found
         .iter()
         .map(|mention| {
-            let bytes = fixture.read(&mention.source);
-            assert_eq!(mention.revision, workspace_format::revision(&bytes));
-            assert_eq!(&bytes[mention.range.clone()], mention.text.as_bytes());
+            let (text, revision) = fixture.text(&mention.source);
+            assert_eq!(mention.revision, revision);
+            assert_eq!(text[mention.range.clone()], mention.text);
             (mention.source.clone(), mention.text.clone())
         })
         .collect()
@@ -181,19 +186,35 @@ fn backlinks_report_each_link_in_bodies_and_properties_but_not_in_code_or_the_fi
 }
 
 #[test]
-fn ranges_count_the_byte_order_mark_and_crlf_line_breaks() {
-    let fixture = Fixture::new(&[
-        ("Garden.md", "Garden.\n"),
-        (
-            "Notes/Windows.md",
-            "\u{feff}---\r\ntitle: '[[Garden]]'\r\n---\r\nÉté: [[Garden]]\r\n",
-        ),
-    ]);
+fn ranges_index_the_text_without_the_byte_order_mark_and_with_lf_line_breaks() {
+    let windows =
+        "\u{feff}---\r\ntitle: '[[Garden]]'\r\n---\r\nOne\r\nTwo\r\n\r\nÉté: [[Garden]] garden\r\n";
+    let fixture = Fixture::new(&[("Garden.md", "Garden.\n"), ("Notes/Windows.md", windows)]);
+    let text = "---\ntitle: '[[Garden]]'\n---\nOne\nTwo\n\nÉté: [[Garden]] garden\n";
+    assert_eq!(fixture.text("Notes/Windows.md").0, text);
+    let link = text.find("[[Garden]] garden").unwrap();
+    let mention = text.rfind("garden").unwrap();
+
     let found = fixture.engine().backlink_details("Garden.md").unwrap();
+    assert_eq!(found.len(), 1);
     assert_eq!(
-        shown(&fixture, &found),
-        pairs(&[("Notes/Windows.md", &["[[Garden]]", "property title"])])
+        found[0].mentions,
+        [
+            LinkMention {
+                place: LinkPlace::Body,
+                range: Some(link..link + "[[Garden]]".len()),
+            },
+            LinkMention {
+                place: LinkPlace::Property("title".into()),
+                range: None,
+            },
+        ]
     );
+    let outgoing = fixture.engine().outgoing_links("Notes/Windows.md").unwrap();
+    assert_eq!(outgoing[0].range, Some(link..link + "[[Garden]]".len()));
+    let mentions = fixture.engine().unlinked_mentions("Garden.md").unwrap();
+    assert_eq!(mentions.len(), 1);
+    assert_eq!(mentions[0].range, mention..mention + "garden".len());
 }
 
 #[test]
@@ -378,7 +399,7 @@ fn a_pdf_has_backlinks_and_outgoing_links_lead_to_it() {
 fn outgoing_links_come_in_file_order_body_first() {
     let fixture = workspace();
     let links = fixture.engine().outgoing_links("Tasks/Weed.md").unwrap();
-    let bytes = fixture.read("Tasks/Weed.md");
+    let text = fixture.text("Tasks/Weed.md").0;
     let summary: Vec<_> = links
         .iter()
         .map(|link| {
@@ -387,9 +408,7 @@ fn outgoing_links_come_in_file_order_body_first() {
                 link.fragment.as_deref(),
                 link.resolved.as_deref(),
                 link.place.clone(),
-                link.range
-                    .clone()
-                    .map(|range| String::from_utf8(bytes[range].to_vec()).unwrap()),
+                link.range.clone().map(|range| text[range].to_owned()),
             )
         })
         .collect();
@@ -530,6 +549,188 @@ fn unlinked_mentions_skip_links_code_frontmatter_and_the_file_itself() {
             .engine()
             .unlinked_mentions("Notes/Missing.md")
             .is_err_and(|error| error.code == "link_target_missing")
+    );
+}
+
+/// The mention of `text` in `source` that `unlinked_mentions` reports for
+/// `target`.
+fn mention_of(fixture: &Fixture, target: &str, source: &str, text: &str) -> UnlinkedMention {
+    fixture
+        .engine()
+        .unlinked_mentions(target)
+        .unwrap()
+        .into_iter()
+        .find(|mention| mention.source == source && mention.text == text)
+        .unwrap_or_else(|| panic!("no mention of {text} in {source}"))
+}
+
+#[test]
+fn linking_a_mention_writes_only_the_link_and_keeps_every_other_byte() {
+    let garden = "Projects/Garden/Garden.md";
+    // A CRLF file with a byte-order mark, frontmatter, and one LF line.
+    let fixture = Fixture::new(&[
+        (garden, &project(GARDEN)),
+        (
+            "Notes/Log.md",
+            "\u{feff}---\r\ntags: [log]\r\n---\r\n# Log\r\n\r\nMonday.\n\
+             Tuesday: the garden grows.\r\nBackyard too, and Garden.\r\n```\r\ngarden\r\n```\r\n",
+        ),
+    ]);
+    let mut text = fixture.text("Notes/Log.md").0;
+    for (mention, link) in [
+        ("garden", "[[Garden|garden]]"),
+        ("Backyard", "[[Garden|Backyard]]"),
+        ("Garden", "[[Garden]]"),
+    ] {
+        let found = mention_of(&fixture, garden, "Notes/Log.md", mention);
+        assert_eq!(text[found.range.clone()], *mention);
+        let revision = fixture
+            .engine()
+            .link_mention("Notes/Log.md", found.range.clone(), &found.revision, garden)
+            .unwrap();
+        // The bytes are on disk when the call returns.
+        assert_eq!(
+            revision,
+            workspace_format::revision(&fixture.read("Notes/Log.md"))
+        );
+        text.replace_range(found.range, link);
+        assert_eq!(fixture.text("Notes/Log.md").0, text);
+    }
+    assert_eq!(
+        String::from_utf8(fixture.read("Notes/Log.md")).unwrap(),
+        "\u{feff}---\r\ntags: [log]\r\n---\r\n# Log\r\n\r\nMonday.\n\
+         Tuesday: the [[Garden|garden]] grows.\r\n[[Garden|Backyard]] too, and [[Garden]].\r\n\
+         ```\r\ngarden\r\n```\r\n"
+    );
+    assert!(
+        fixture
+            .engine()
+            .unlinked_mentions(garden)
+            .unwrap()
+            .is_empty()
+    );
+    let found = fixture.engine().backlink_details(garden).unwrap();
+    assert_eq!(
+        shown(&fixture, &found),
+        pairs(&[(
+            "Notes/Log.md",
+            &["[[Garden|garden]]", "[[Garden|Backyard]]", "[[Garden]]"]
+        )])
+    );
+}
+
+#[test]
+fn a_mention_of_a_shared_title_links_by_path() {
+    let fixture = Fixture::new(&[
+        ("Home/Plan.md", "Home plan.\n"),
+        ("Work/Plan.md", "Work plan.\n"),
+        ("Notes/Today.md", "Review the plan.\n"),
+    ]);
+    let found = mention_of(&fixture, "Work/Plan.md", "Notes/Today.md", "plan");
+    fixture
+        .engine()
+        .link_mention(
+            "Notes/Today.md",
+            found.range,
+            &found.revision,
+            "Work/Plan.md",
+        )
+        .unwrap();
+    assert_eq!(
+        fixture.read("Notes/Today.md"),
+        b"Review the [[Work/Plan|plan]].\n"
+    );
+    assert_eq!(
+        fixture
+            .engine()
+            .resolve_link(Some("Notes/Today.md"), "[[Work/Plan]]")
+            .unwrap()
+            .as_deref(),
+        Some("Work/Plan.md")
+    );
+}
+
+#[test]
+fn linking_a_mention_refuses_a_changed_file_a_range_that_is_no_mention_and_unsafe_paths() {
+    let garden = "Projects/Garden/Garden.md";
+    let fixture = workspace();
+    let found = mention_of(&fixture, garden, "Notes/Plan.md", "garden");
+    let before = fixture.read("Notes/Plan.md");
+    let refused = |source: &str, range: std::ops::Range<usize>, revision: &str, target: &str| {
+        fixture
+            .engine()
+            .link_mention(source, range, revision, target)
+            .unwrap_err()
+            .code
+    };
+
+    // A stale revision.
+    let stale = workspace_format::revision(b"older bytes");
+    assert_eq!(
+        refused("Notes/Plan.md", found.range.clone(), &stale, garden),
+        "revision_conflict"
+    );
+    // A range inside a link, in code, cut short, or of another word.
+    let text = String::from_utf8(before.clone()).unwrap();
+    let in_link = text.find("Garden#Beds").unwrap();
+    let in_code = text.find("`[[Garden]]`").unwrap() + 3;
+    for range in [
+        in_link..in_link + 6,
+        in_code..in_code + 6,
+        found.range.start..found.range.end - 1,
+        0..5,
+        text.len()..text.len() + 6,
+    ] {
+        assert_eq!(
+            refused("Notes/Plan.md", range, &found.revision, garden),
+            "mention_changed"
+        );
+    }
+    // A file that names nothing else, or the target itself.
+    assert_eq!(
+        refused(
+            "Notes/Plan.md",
+            found.range.clone(),
+            &found.revision,
+            "Notes/Other.md"
+        ),
+        "mention_changed"
+    );
+    assert_eq!(
+        refused(garden, 0..6, &found.revision, garden),
+        "mention_in_target"
+    );
+    // Paths that leave the workspace, and a target that's gone.
+    assert_eq!(
+        refused("../Plan.md", found.range.clone(), &found.revision, garden),
+        "unsafe_path"
+    );
+    assert_eq!(
+        refused(
+            "Notes/Plan.md",
+            found.range.clone(),
+            &found.revision,
+            "../x.md"
+        ),
+        "unsafe_path"
+    );
+    assert_eq!(
+        refused(
+            "Notes/Plan.md",
+            found.range.clone(),
+            &found.revision,
+            "Gone.md"
+        ),
+        "link_target_missing"
+    );
+    assert_eq!(fixture.read("Notes/Plan.md"), before);
+
+    // Another app's edit moves the mention: the old range no longer is one.
+    fixture.write("Notes/Plan.md", &format!("Moved. {text}"));
+    let revision = workspace_format::revision(&fixture.read("Notes/Plan.md"));
+    assert_eq!(
+        refused("Notes/Plan.md", found.range.clone(), &revision, garden),
+        "mention_changed"
     );
 }
 
