@@ -721,6 +721,13 @@
 				"from": "Garden",
 				"to": "Backyard",
 				"expected": "[[Backyard]], [[Backyard#Beds|beds]] and [[Kitchen]]\r\n"
+			},
+			{
+				"name": "a link in a table row keeps its escaped pipe",
+				"body": "| [[Garden\\|garden]] | [[Garden#Beds\\|beds]] |\n",
+				"from": "Garden",
+				"to": "Backyard",
+				"expected": "| [[Backyard\\|garden]] | [[Backyard#Beds\\|beds]] |\n"
 			}
 		],
 		"body_link_parts": [
@@ -761,6 +768,33 @@
 						"target": "Spaced",
 						"fragment": "Head",
 						"label": "label",
+						"embed": false
+					}
+				]
+			},
+			{
+				"name": "an escaped pipe separates the label in a table row",
+				"body": "| [[Garden\\|garden]] | ![[Plan#Steps \\| steps]] | [[Note\\|]] |\n",
+				"links": [
+					{
+						"whole": "[[Garden\\|garden]]",
+						"target": "Garden",
+						"fragment": null,
+						"label": "garden",
+						"embed": false
+					},
+					{
+						"whole": "![[Plan#Steps \\| steps]]",
+						"target": "Plan",
+						"fragment": "Steps",
+						"label": "steps",
+						"embed": true
+					},
+					{
+						"whole": "[[Note\\|]]",
+						"target": "Note",
+						"fragment": null,
+						"label": null,
 						"embed": false
 					}
 				]
@@ -868,6 +902,13 @@
 				"text": "- one\n- two ^b2\n- three\n",
 				"fragment": "^B2",
 				"found": "- two ^b2",
+				"at": 6
+			},
+			{
+				"name": "a block ID on a list item's last line names that item",
+				"text": "- one\n- two\n  more ^id\n- three\n",
+				"fragment": "^id",
+				"found": "- two\n  more ^id",
 				"at": 6
 			},
 			{
@@ -1075,15 +1116,32 @@
 				]
 			},
 			{
-				"name": "the frontmatter of a CRLF file",
-				"text": "---\r\ntitle: Garden\r\n---\r\nGarden\r\n",
+				"name": "a closing line that ended with two carriage returns closes no frontmatter",
+				"text": "---\ntitle: Garden\n---\r\nGarden\n",
 				"names": [
 					"Garden"
 				],
 				"mentions": [
 					{
 						"found": "Garden",
-						"at": 25
+						"at": 11
+					},
+					{
+						"found": "Garden",
+						"at": 23
+					}
+				]
+			},
+			{
+				"name": "a table cell holds a mention, and a link with an escaped pipe or an escaped link holds none",
+				"text": "| Garden | [[Garden\\|garden]] | \\[[Garden]] |\n|---|---|---|\n",
+				"names": [
+					"Garden"
+				],
+				"mentions": [
+					{
+						"found": "Garden",
+						"at": 2
 					}
 				]
 			},
@@ -1104,6 +1162,28 @@
 						"at": 21
 					}
 				]
+			}
+		],
+		"table_rows": [
+			{
+				"name": "a header, a delimiter row and the rows after them up to a blank line",
+				"text": "Intro\n| Name | Note |\n| --- | :-: |\n| a | b |\nno pipes\n\nAfter\n",
+				"rows": [false, true, true, true, true, false, false]
+			},
+			{
+				"name": "a heading, a quote or a list item ends a table",
+				"text": "a | b\n--- | ---\n# Head\n| c |\n|---|\n> quote\n\n| d |\n|---|\n- item\n",
+				"rows": [true, true, false, true, true, false, false, true, true, false]
+			},
+			{
+				"name": "a delimiter row needs a pipe and as many cells as the header",
+				"text": "Title\n---\n\na | b\n--- | --- | ---\n\n| a \\| b |\n|---|\n",
+				"rows": [false, false, false, false, false, false, true, true]
+			},
+			{
+				"name": "fenced code and the frontmatter hold no table",
+				"text": "---\nx: '|'\n---\n```\n| a |\n|---|\n```\n",
+				"rows": [false, false, false, false, false, false, false]
 			}
 		]
 	},
