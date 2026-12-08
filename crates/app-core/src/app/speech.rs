@@ -192,24 +192,23 @@ pub const SPEECH_LANGUAGES: [(&str, &str); 25] = [
 ];
 
 impl App {
-    fn speech_kernel(&self) -> Option<Arc<SpeechKernel>> {
-        Some(self.session.speech.clone())
+    fn speech_kernel(&self) -> Arc<SpeechKernel> {
+        self.session.speech.clone()
     }
 
     /// Counts the changes to downloads, models and menu bar entries, so a
     /// window knows to draw again.
     pub fn speech_version(&self) -> u64 {
-        self.speech_kernel().map_or(0, |kernel| kernel.version())
+        self.speech_kernel().version()
     }
 
     /// The language you speak, as an ISO 639-1 code.
     pub fn speech_language(&self) -> Option<String> {
-        self.speech_kernel()
-            .and_then(|kernel| kernel.speech.state().language)
+        self.speech_kernel().speech.state().language
     }
 
     pub fn set_speech_language(&mut self, language: Option<&str>) -> Result<(), AppError> {
-        let kernel = self.speech_kernel().ok_or_else(unavailable)?;
+        let kernel = self.speech_kernel();
         kernel
             .speech
             .set_language(language.map(str::to_owned))
@@ -219,12 +218,7 @@ impl App {
     /// The models for Settings > Speech, narrowed by `filter`, in their
     /// sections and graded for English and the language you speak.
     pub fn speech_models(&self, filter: &SpeechModelFilter) -> SpeechModelsPage {
-        let Some(kernel) = self.speech_kernel() else {
-            return SpeechModelsPage {
-                languages: Vec::new(),
-                sections: Vec::new(),
-            };
-        };
+        let kernel = self.speech_kernel();
         let language = kernel
             .speech
             .state()
@@ -303,25 +297,23 @@ impl App {
 
     /// Use the downloaded model `id` for speech, in every plugin.
     pub fn select_speech_model(&mut self, id: &str) -> Result<(), AppError> {
-        let kernel = self.speech_kernel().ok_or_else(unavailable)?;
+        let kernel = self.speech_kernel();
         kernel.speech.select_model(id).map_err(speech_error)?;
         kernel.changed();
         Ok(())
     }
 
     pub fn download_speech_model(&mut self, id: &str) -> Result<(), AppError> {
-        let kernel = self.speech_kernel().ok_or_else(unavailable)?;
+        let kernel = self.speech_kernel();
         kernel.speech.download(id).map_err(speech_error)
     }
 
     pub fn cancel_speech_download(&mut self, id: &str) {
-        if let Some(kernel) = self.speech_kernel() {
-            kernel.speech.cancel_download(id);
-        }
+        self.speech_kernel().speech.cancel_download(id);
     }
 
     pub fn delete_speech_model(&mut self, id: &str) -> Result<(), AppError> {
-        let kernel = self.speech_kernel().ok_or_else(unavailable)?;
+        let kernel = self.speech_kernel();
         kernel.speech.delete_model(id).map_err(speech_error)
     }
 
@@ -335,9 +327,7 @@ impl App {
     /// plugins, with whether the system took their keys, then those of
     /// the plugins installed here that are off in the open workspace.
     pub fn speech_shortcuts(&self) -> Vec<SpeechShortcut> {
-        let Some(kernel) = self.speech_kernel() else {
-            return Vec::new();
-        };
+        let kernel = self.speech_kernel();
         let shortcuts = self.session.plugins().shortcuts();
         let row = |shortcut: GlobalShortcut, status: ShortcutStatus| SpeechShortcut {
             plugin_name: shortcuts.name(&shortcut.plugin),
@@ -392,7 +382,7 @@ impl App {
         if let Some(keys) = keys {
             self.check_new_keys(shortcut, keys, platform)?;
         }
-        let kernel = self.speech_kernel().ok_or_else(unavailable)?;
+        let kernel = self.speech_kernel();
         kernel
             .speech
             .set_shortcut_keys(plugin, id, keys.map(str::to_owned))
@@ -460,7 +450,7 @@ impl App {
     /// The shortcut this window records new keys for, as (plugin, ID).
     pub fn recording_shortcut(&self) -> Option<(String, String)> {
         let recording = self.recording_shortcut.clone()?;
-        let kernel = self.speech_kernel()?;
+        let kernel = self.speech_kernel();
         (kernel.recording() == Some(self.key)).then_some(recording)
     }
 
@@ -468,19 +458,15 @@ impl App {
     /// the system's shortcuts aside, so the keys you press reach this
     /// window, and the window's own shortcuts wait too.
     pub fn record_shortcut(&mut self, plugin: &str, id: &str) {
-        let Some(kernel) = self.speech_kernel() else {
-            return;
-        };
+        let kernel = self.speech_kernel();
         self.recording_shortcut = Some((plugin.to_owned(), id.to_owned()));
         kernel.set_recording(Some(self.key));
     }
 
     /// Stop recording keys, keeping the ones the shortcut had.
     pub fn stop_recording_shortcut(&mut self) {
-        if self.recording_shortcut.take().is_some()
-            && let Some(kernel) = self.speech_kernel()
-            && kernel.recording() == Some(self.key)
-        {
+        let kernel = self.speech_kernel();
+        if self.recording_shortcut.take().is_some() && kernel.recording() == Some(self.key) {
             kernel.set_recording(None);
         }
     }
@@ -488,8 +474,7 @@ impl App {
     /// Whether the desktop app should set the system's shortcuts aside,
     /// while a window records new keys for one.
     pub fn global_shortcuts_paused(&self) -> bool {
-        self.speech_kernel()
-            .is_some_and(|kernel| kernel.recording().is_some())
+        self.speech_kernel().recording().is_some()
     }
 
     /// `keys`, such as `Alt+Space`, as the app's platform writes them:
@@ -500,17 +485,13 @@ impl App {
 
     /// Note whether the system took the keys of `plugin`'s shortcut `id`.
     pub fn shortcut_registered(&mut self, plugin: &str, id: &str, registered: bool) {
-        if let Some(kernel) = self.speech_kernel() {
-            kernel.set_registered(plugin, id, registered);
-        }
+        self.speech_kernel().set_registered(plugin, id, registered);
     }
 
     /// The keys of `plugin`'s shortcut `id` went down at `at`, or up with
     /// `pressed` false. It reaches the plugin as something you did.
     pub fn press_shortcut(&mut self, plugin: &str, id: &str, pressed: bool, at: Instant) {
-        let Some(kernel) = self.speech_kernel() else {
-            return;
-        };
+        let kernel = self.speech_kernel();
         let event = ShortcutEvent {
             id: id.to_owned(),
             at_ms: kernel.since_start(at),
@@ -535,8 +516,7 @@ impl App {
 
     /// The menu bar entries of the running plugins.
     pub fn tray_menu(&self) -> Vec<MenuBarItems> {
-        self.speech_kernel()
-            .map_or_else(Vec::new, |kernel| kernel.menus())
+        self.speech_kernel().menus()
     }
 
     /// You chose `plugin`'s entry `id` in the tray or menu bar extra.
@@ -548,14 +528,9 @@ impl App {
     }
 
     /// Where the models live on this computer.
-    pub fn speech_models_folder(&self) -> Option<std::path::PathBuf> {
-        self.speech_kernel()
-            .map(|kernel| crate::speech_kernel::models_folder(&kernel))
+    pub fn speech_models_folder(&self) -> std::path::PathBuf {
+        crate::speech_kernel::models_folder(&self.speech_kernel())
     }
-}
-
-fn unavailable() -> AppError {
-    AppError::new("speech_unavailable", "Speech isn't available here.")
 }
 
 fn speech_error(error: speech::SpeechError) -> AppError {
