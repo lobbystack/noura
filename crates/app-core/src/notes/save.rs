@@ -8,8 +8,8 @@
 //! back as another event, so the implementation can be driven without a
 //! workspace, a thread or a clock.
 //!
-//! The code this replaced kept the save's lifecycle in a dozen flags. Three
-//! parts of it turned out to be independent, so the state has three parts:
+//! The save's state has three parts, each of which changes without the
+//! others:
 //!
 //! - [`SavePhase`]: what the file holds against the note. Ready, a
 //!   conflict, or gone.
@@ -55,8 +55,7 @@ pub(crate) struct Gone {
     /// Why Restore didn't write the file back, until the next try.
     restore_problem: Option<String>,
     /// A conflict a Try again met in a file that came back before Noura
-    /// noticed it had. The note keeps it once it learns the file is back,
-    /// as it did before the phases had names.
+    /// noticed it had. The note keeps it once it learns the file is back.
     conflict: Option<NoteConflict>,
 }
 
@@ -116,7 +115,9 @@ impl NextSave {
     }
 }
 
-/// A note's save. Only [`NoteSession::step`] changes it.
+/// A note's save. Only [`NoteSession::step`] changes it: its fields are
+/// private to this module, and each method here that changes it runs
+/// under `step`.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Save {
     phase: SavePhase,
@@ -124,7 +125,7 @@ pub(crate) struct Save {
     writing: Option<Writing>,
     next: NextSave,
     /// Property edits waiting to be written, in order.
-    pub(super) property_edits: Vec<PropertyEdit>,
+    property_edits: Vec<PropertyEdit>,
     /// After a property write failed, property writes wait for the next
     /// edit or Try again. Text typed meanwhile saves on its own schedule.
     properties_held: bool,
@@ -142,8 +143,18 @@ pub(crate) struct Save {
 }
 
 impl Save {
+    /// The value of the latest property edit of `key` waiting to be
+    /// written.
+    pub(super) fn waiting_value(&self, key: &str) -> Option<&serde_json::Value> {
+        self.property_edits
+            .iter()
+            .rev()
+            .find(|edit| edit.key == key)
+            .map(|edit| &edit.value)
+    }
+
     /// The conflict the note has, in whichever phase holds it.
-    pub(super) fn conflict_mut(&mut self) -> Option<&mut NoteConflict> {
+    fn conflict_mut(&mut self) -> Option<&mut NoteConflict> {
         match &mut self.phase {
             SavePhase::Conflict(conflict) => Some(conflict),
             SavePhase::Gone(gone) => gone.conflict.as_mut(),
@@ -554,11 +565,11 @@ impl NoteSession {
         let Writing { version, sent } = writing;
         match written {
             Written::Text(Ok(RawSaveResult::Saved { current, .. })) => {
-                let sent = in_whole_file(self.take(current), sent);
+                let sent = in_whole_file(self.take_file(current), sent);
                 self.saved(version, sent, None);
             }
             Written::Text(Ok(RawSaveResult::Merged { current, .. })) => {
-                let sent = in_whole_file(self.take(current), sent);
+                let sent = in_whole_file(self.take_file(current), sent);
                 let merged = self.body().to_owned();
                 let other_text = merged != sent;
                 // The editor merges the outside edit in when it shows the
@@ -584,7 +595,7 @@ impl NoteSession {
                     .property_edits
                     .drain(..count.min(self.save.property_edits.len()));
                 let body = self.body().to_owned();
-                let frontmatter = self.take(read);
+                let frontmatter = self.take_file(read);
                 let body = in_whole_file(frontmatter.clone(), body);
                 let sent = in_whole_file(frontmatter, sent);
                 self.save.problem = None;
@@ -627,6 +638,19 @@ impl NoteSession {
             }
         }
         false
+    }
+
+    /// Take `read` as what the file holds now, as [`Self::take`] does. When
+    /// the file lost its managed note and the editor shows it whole, the
+    /// conflict review shows the file's whole text too.
+    fn take_file(&mut self, read: RawMarkdownRead) -> Option<String> {
+        let lost = self.take(read);
+        if lost.is_some()
+            && let Some(conflict) = self.save.conflict_mut()
+        {
+            conflict.shown.clone_from(&conflict.file);
+        }
+        lost
     }
 
     /// The file holds `sent`, the editor's text at `version`.
@@ -815,7 +839,7 @@ impl NoteSession {
         self.save.next = NextSave::OnSchedule;
         self.save.first_unsaved = None;
         self.save.last_edit = None;
-        self.take(restored);
+        self.take_file(restored);
         self.sync = Some(NoteSync {
             saved: (self.version, self.text.clone()),
             merged: None,
@@ -887,7 +911,7 @@ impl NoteSession {
                 self.save.take_conflict();
                 self.save.problem = None;
                 self.save.next = NextSave::OnSchedule;
-                let lost = self.take(resolved.current).is_some();
+                let lost = self.take_file(resolved.current).is_some();
                 match choice {
                     // The file holds your text now. When it holds no
                     // managed note anymore, the editor shows all of it,

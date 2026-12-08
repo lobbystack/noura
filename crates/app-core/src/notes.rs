@@ -344,6 +344,9 @@ impl NoteSession {
     }
 
     /// Take `read` as what the file holds now, as [`Self::read`] says.
+    /// This and [`Self::read`] leave the note's save as it is; a save takes
+    /// the file through `take_file` in `save.rs`, which updates the
+    /// conflict review too.
     fn take(&mut self, read: local_core::RawMarkdownRead) -> Option<String> {
         self.uses_crlf = read.uses_crlf;
         self.has_bom = read.has_bom;
@@ -395,9 +398,6 @@ impl NoteSession {
             self.text.insert_str(0, frontmatter);
             self.broken_layout = self.broken.is_some();
             self.source_only = self.broken_layout;
-            if let Some(conflict) = self.save.conflict_mut() {
-                conflict.shown.clone_from(&conflict.file);
-            }
         }
         lost
     }
@@ -538,13 +538,7 @@ impl NoteSession {
         .flatten()
         .collect();
         for (key, value) in &managed.properties {
-            let shown = self
-                .save
-                .property_edits
-                .iter()
-                .rev()
-                .find(|edit| edit.key == *key)
-                .map_or(value, |edit| &edit.value);
+            let shown = self.save.waiting_value(key).unwrap_or(value);
             let value = PropertyValue::of(shown);
             properties.push(Property {
                 key: key.clone(),
