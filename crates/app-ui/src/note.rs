@@ -333,6 +333,10 @@ pub(crate) fn show(
         // Remote edits and cursors arrive without any input.
         ui.ctx().request_repaint_after(Duration::from_millis(100));
     }
+    // A link or a backlink opened the note at a heading or a mention.
+    if let Some(range) = app.take_note_reveal(tab) {
+        note.editor.open_navigate(range);
+    }
     view.drawn.push(tab);
     let plugin_view = app.plugin_panel(tab);
     let inline_action = plugin_view
