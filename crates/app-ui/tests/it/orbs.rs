@@ -16,8 +16,6 @@ use support::{
     plugins, press, settle, wait_until,
 };
 
-const MANIFEST: &str = include_str!("../../../plugins/ai/plugin.toml");
-
 struct Opened {
     harness: Ui,
     root: PathBuf,
@@ -29,13 +27,11 @@ struct Opened {
 /// A workspace with the AI plugin on, the providers Local and Claude set
 /// up, opened on the AI page.
 fn opened() -> Option<Opened> {
-    let component = plugins::built("ai_plugin")?;
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("Garden");
     create_workspace(app_data.path(), &root);
-    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
-    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    plugins::install_shipped(app_data.path(), parent.path(), &[plugins::AI], true)?;
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);

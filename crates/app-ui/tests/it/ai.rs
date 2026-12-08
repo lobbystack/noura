@@ -27,10 +27,9 @@ use futures::StreamExt;
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
     kit::{Ui, focused, open_page},
-    plugins, press, set_up_provider, settle, wait_until,
+    plugins::{self, AI, TASKS, TRANSCRIPTION},
+    press, set_up_provider, settle, wait_until,
 };
-
-const MANIFEST: &str = include_str!("../../../plugins/ai/plugin.toml");
 
 /// The default Orb's message box.
 const MESSAGE: &str = "Message Noura";
@@ -83,12 +82,10 @@ struct Opened {
 /// A workspace with the AI plugin on and the provider Local set up,
 /// opened at launch on the AI page.
 fn opened() -> Option<Opened> {
-    let component = plugins::built("ai_plugin")?;
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
-    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    plugins::install_shipped(app_data.path(), parent.path(), &[AI], true)?;
     set_up_provider(app_data.path());
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
@@ -527,8 +524,6 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
     assert!(custom.has_key);
 }
 
-const TASKS_MANIFEST: &str = include_str!("../../../plugins/tasks/plugin.toml");
-
 /// A provider whose first answer asks to call the Tasks tool `tool` with
 /// `arguments`, and whose later answers say Done.
 struct CallsTool {
@@ -603,18 +598,11 @@ fn asking_with(arguments: serde_json::Value) -> Option<Tooled> {
 /// on the AI page, with the message sent that makes the model call the
 /// Tasks tool `tool` with `arguments`.
 fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Option<Tooled> {
-    let component = plugins::built("ai_plugin")?;
-    let tasks = plugins::built("tasks_plugin")?;
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let workspace = parent.path().join("Garden");
     create_workspace(app_data.path(), &workspace);
-    let tasks_folder = parent.path().join("tasks-plugin");
-    std::fs::create_dir_all(&tasks_folder).unwrap();
-    let tasks = plugins::folder(&tasks_folder, TASKS_MANIFEST, "tasks_plugin.wasm", &tasks);
-    plugins::install_and_enable(app_data.path(), &tasks, "tasks");
-    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
-    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    plugins::install_shipped(app_data.path(), parent.path(), &[TASKS, AI], true)?;
     set_up_provider(app_data.path());
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
@@ -756,14 +744,12 @@ fn with_asking_off_a_write_tool_runs_without_a_prompt_and_shows_what_it_did() {
 /// off, and the choice reaches the app.
 #[test]
 fn the_ai_plugin_s_page_has_the_asking_switch_on_by_default() {
-    let Some(component) = plugins::built("ai_plugin") else {
-        return;
-    };
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
-    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
+        return;
+    }
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
@@ -896,9 +882,6 @@ impl AiStreamer for ReadsNotes {
 
 #[test]
 fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
-    let Some(component) = plugins::built("ai_plugin") else {
-        return;
-    };
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let workspace = parent.path().join("Garden");
@@ -906,8 +889,9 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
     let note = "# Thursday review\n\nWe decided to ship the website relaunch on May 4.\n";
     std::fs::create_dir_all(workspace.join("Meetings")).unwrap();
     std::fs::write(workspace.join("Meetings/Thursday review.md"), note).unwrap();
-    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
-    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
+        return;
+    }
     set_up_provider(app_data.path());
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
@@ -979,14 +963,12 @@ fn a_long_input_scrolls_and_keeps_deny_and_allow_once_in_view() {
 
 #[test]
 fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_ai() {
-    let Some(component) = plugins::built("ai_plugin") else {
-        return;
-    };
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
-    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
+        return;
+    }
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
@@ -1020,15 +1002,13 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
 /// the plan answers, and Sign out brings the button back.
 #[test]
 fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
-    let Some(component) = plugins::built("ai_plugin") else {
-        return;
-    };
     let fake = app_core::chatgpt_fake::FakeOpenAi::start();
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    let plugin = plugins::folder(parent.path(), MANIFEST, "ai_plugin.wasm", &component);
-    plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
+        return;
+    }
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system.clone());
     settle(&mut harness);
@@ -1127,19 +1107,12 @@ fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
 /// Search settings finds them as AI.
 #[test]
 fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
-    let Some(component) = plugins::built("transcription_plugin") else {
-        return;
-    };
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    let plugin = plugins::folder(
-        parent.path(),
-        include_str!("../../../plugins/transcription/plugin.toml"),
-        "transcription_plugin.wasm",
-        &component,
-    );
-    plugins::install_and_enable(app_data.path(), &plugin, "transcription");
+    if plugins::install_shipped(app_data.path(), parent.path(), &[TRANSCRIPTION], true).is_none() {
+        return;
+    }
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);

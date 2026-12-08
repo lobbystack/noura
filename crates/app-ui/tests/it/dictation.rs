@@ -15,8 +15,6 @@ use support::{FakePicker, create_workspace, harness, plugins, press, press_with,
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
-const MANIFEST: &str = include_str!("../../../plugins/dictation/plugin.toml");
-
 struct Opened {
     harness: Ui,
     workspace: PathBuf,
@@ -26,20 +24,11 @@ struct Opened {
 /// A workspace with Dictation installed and on, with Settings open at its
 /// page. `None` when the plugin isn't built.
 fn opened() -> Option<Opened> {
-    let component = plugins::built("dictation_plugin")?;
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let workspace = parent.path().join("Garden");
     create_workspace(app_data.path(), &workspace);
-    let plugin_parent = parent.path().join("plugin");
-    std::fs::create_dir_all(&plugin_parent).unwrap();
-    let folder = plugins::folder(
-        &plugin_parent,
-        MANIFEST,
-        "dictation_plugin.wasm",
-        &component,
-    );
-    plugins::install_and_enable(app_data.path(), &folder, "dictation");
+    plugins::install_shipped(app_data.path(), parent.path(), &[plugins::DICTATION], true)?;
     let mut harness = harness(app_data.path(), FakePicker::default());
     settle(&mut harness);
     open_page(&mut harness);

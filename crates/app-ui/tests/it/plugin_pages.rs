@@ -14,25 +14,6 @@ use support::{
     plugins, settle, wait_until,
 };
 
-/// Each first-party plugin with a page: its ID, library and manifest.
-const PLUGINS: [(&str, &str, &str); 3] = [
-    (
-        "tasks",
-        "tasks_plugin",
-        include_str!("../../../plugins/tasks/plugin.toml"),
-    ),
-    (
-        "calendar",
-        "calendar_plugin",
-        include_str!("../../../plugins/calendar/plugin.toml"),
-    ),
-    (
-        "projects",
-        "projects_plugin",
-        include_str!("../../../plugins/projects/plugin.toml"),
-    ),
-];
-
 struct Folders {
     app_data: tempfile::TempDir,
     _parent: tempfile::TempDir,
@@ -44,12 +25,8 @@ fn workspace() -> Option<Folders> {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    for (id, library, manifest) in PLUGINS {
-        let component = plugins::built(library)?;
-        let place = parent.path().join(format!("{id}-plugin"));
-        let folder = plugins::folder(&place, manifest, &format!("{library}.wasm"), &component);
-        plugins::install_and_enable(app_data.path(), &folder, id);
-    }
+    let shipped = [plugins::TASKS, plugins::CALENDAR, plugins::PROJECTS];
+    plugins::install_shipped(app_data.path(), parent.path(), &shipped, true)?;
     Some(Folders {
         app_data,
         _parent: parent,

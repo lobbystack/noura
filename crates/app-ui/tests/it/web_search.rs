@@ -32,16 +32,10 @@ fn the_key_field_hides_the_key_and_no_prompt_asks_per_workspace() {
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
     // The Brave Search key lives on the AI plugin's page in Plugins.
-    let Some(component) = support::plugins::built("ai_plugin") else {
+    let shipped = [support::plugins::AI];
+    if support::plugins::install_shipped(app_data.path(), parent.path(), &shipped, true).is_none() {
         return;
-    };
-    let plugin = support::plugins::folder(
-        parent.path(),
-        include_str!("../../../plugins/ai/plugin.toml"),
-        "ai_plugin.wasm",
-        &component,
-    );
-    support::plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    }
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system.clone());
     settle(&mut harness);
@@ -102,16 +96,10 @@ fn the_brave_search_card_s_lines_never_overlap() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
-    let Some(component) = support::plugins::built("ai_plugin") else {
+    let shipped = [support::plugins::AI];
+    if support::plugins::install_shipped(app_data.path(), parent.path(), &shipped, true).is_none() {
         return;
-    };
-    let plugin = support::plugins::folder(
-        parent.path(),
-        include_str!("../../../plugins/ai/plugin.toml"),
-        "ai_plugin.wasm",
-        &component,
-    );
-    support::plugins::install_and_enable(app_data.path(), &plugin, "ai");
+    }
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
