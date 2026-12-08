@@ -1087,6 +1087,13 @@ pub(crate) fn badge(ui: &mut Ui, text: &str) -> Response {
     response
 }
 
+/// Whether a click on `modal`'s backdrop, outside it, asks it to close.
+/// Escape closes the dialogs app-core keeps the state of through
+/// [`app_core::App::escape`] instead; see [`crate::escape`].
+pub(crate) fn clicked_outside<T>(modal: &egui::ModalResponse<T>) -> bool {
+    modal.backdrop_response.clicked() || modal.response.should_close()
+}
+
 /// A legacy dialog: centered over the dimmed window in the legacy
 /// dialog frame.
 pub(crate) fn dialog(ctx: &egui::Context, id: Id) -> egui::Modal {

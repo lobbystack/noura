@@ -12,6 +12,7 @@ mod commands;
 mod conflicts;
 mod dictation;
 mod egui_link;
+mod escape;
 mod file_drops;
 mod file_viewers;
 mod files_page;

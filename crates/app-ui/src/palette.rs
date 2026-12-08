@@ -78,12 +78,12 @@ fn heading(group: PaletteGroup) -> &'static str {
 
 /// The keys search takes: Up and Down move the highlight, Enter acts on
 /// it and Backspace in the empty field removes the filter while the field
-/// has the keyboard, and Escape closes search.
+/// has the keyboard. Escape closes search through
+/// [`App::escape`](app_core::App::escape).
 enum PaletteKey {
     Move(isize),
     Run,
     RemoveFilter,
-    Close,
 }
 
 fn take_keys(ui: &Ui, from_field: bool, filter_removable: bool) -> Vec<PaletteKey> {
@@ -107,7 +107,6 @@ fn take_keys(ui: &Ui, from_field: bool, filter_removable: bool) -> Vec<PaletteKe
                 Key::ArrowUp if from_field => PaletteKey::Move(-1),
                 Key::Enter if from_field => PaletteKey::Run,
                 Key::Backspace if from_field && filter_removable => PaletteKey::RemoveFilter,
-                Key::Escape => PaletteKey::Close,
                 _ => return true,
             };
             taken.push(found);
@@ -134,7 +133,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     view.shown = Some(scope);
 
     let theme = Palette::of(&ctx);
-    let mut close = false;
     let mut run = false;
     let mut clicked = None;
     let mut more = false;
@@ -172,7 +170,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                         }
                         PaletteKey::Run => run = true,
                         PaletteKey::RemoveFilter => remove_filter = true,
-                        PaletteKey::Close => close = true,
                     }
                 }
                 let chip = chip(scope).map(|(text, name)| {
@@ -251,9 +248,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                 more = near_end;
             });
         });
-    if modal.should_close() {
-        close = true;
-    }
+    let close = crate::common::clicked_outside(&modal);
 
     if remove_filter {
         app.set_palette_scope(SearchScope::All);

@@ -22,8 +22,8 @@ use app_core::{
     date_time_fields, date_time_value, date_value,
 };
 use egui::{
-    Id, Key, Margin, RichText, TextEdit, Ui, UiBuilder, accesskit::Role, text_edit::TextEditState,
-    vec2,
+    Id, Key, Margin, Modifiers, RichText, TextEdit, Ui, UiBuilder, accesskit::Role,
+    text_edit::TextEditState, vec2,
 };
 
 use super::{Kit, boxed};
@@ -539,6 +539,10 @@ pub(super) fn name_field(ui: &mut Ui, node: &ViewNode, label: &str, value: &str,
     if response.lost_focus() && !draft.sent {
         draft.sent = true;
         let escaped = ui.input(|input| input.key_pressed(Key::Escape));
+        if escaped {
+            // The field takes the key, so a popover around it stays.
+            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        }
         let name = draft.text.trim();
         let event = if escaped || name.is_empty() || name == value.trim() {
             draft.text = value.to_owned();

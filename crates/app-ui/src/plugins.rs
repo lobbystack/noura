@@ -610,7 +610,7 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
         });
     if approve {
         app.approve_plugin_install();
-    } else if cancel || modal.should_close() {
+    } else if cancel || crate::common::clicked_outside(&modal) {
         app.cancel_plugin_install();
     }
 }

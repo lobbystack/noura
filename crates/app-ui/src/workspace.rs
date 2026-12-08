@@ -186,7 +186,7 @@ fn trash_dialog(state: &mut NouraUi, ui: &mut Ui) {
     if confirm {
         state.app.confirm_trash();
         state.tree.refocus();
-    } else if cancel || modal.should_close() {
+    } else if cancel || common::clicked_outside(&modal) {
         state.app.cancel_trash();
         state.tree.refocus();
     }

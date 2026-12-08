@@ -199,7 +199,7 @@ pub(crate) fn show(
                     .clicked();
             });
         });
-    if close || modal.should_close() {
+    if close || crate::common::clicked_outside(&modal) {
         app.close_settings();
     }
 }

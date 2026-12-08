@@ -318,12 +318,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut TreeView) {
         }
         follow_rename(app, view);
     }
-    if app.tree().is_some_and(|tree| tree.dragging().is_some())
-        && ui.input(|input| input.key_pressed(Key::Escape))
-    {
-        app.cancel_tree_drag();
-    }
-
     let open_path = app.document().map(|file| file.relative_path.clone());
     let platform = app.platform();
     let problem = app.renaming().and_then(|rename| rename.problem.clone());
@@ -964,6 +958,9 @@ fn rename_field(
     if !response.lost_focus() {
         return None;
     }
+    // `App::escape` cancels the rename before the field draws. Escape
+    // reaches the field only while a popup kept it from app-core, and
+    // still keeps the old name.
     let (escape, enter) = ui.input(|input| {
         (
             input.key_pressed(Key::Escape),

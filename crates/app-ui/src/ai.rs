@@ -447,6 +447,8 @@ fn plan_notice(ui: &mut Ui, app: &mut App) {
     if manage {
         app.open_chatgpt_usage();
     }
+    // Escape closes this notice, not the Settings under it.
+    crate::escape::keep(ui.ctx());
     if done || manage || modal.should_close() {
         app.dismiss_chatgpt_notice();
     }
@@ -672,7 +674,7 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
             }
         });
     });
-    if answer.is_none() && modal.should_close() {
+    if answer.is_none() && crate::common::clicked_outside(&modal) {
         answer = Some(false);
     }
     if let Some(allow) = answer {

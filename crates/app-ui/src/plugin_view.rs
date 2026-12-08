@@ -181,9 +181,6 @@ struct Kit<'a> {
     /// A popup of a control drawn since this was last cleared was open
     /// when the control started drawing, such as a date picker's month.
     popup_open: bool,
-    /// Escape put back the text of an editable text drawn since this was
-    /// last cleared, so it closes nothing else.
-    escape_taken: bool,
     /// The node being drawn sits in a popover, where a heading is its
     /// title.
     in_popover: bool,
@@ -366,7 +363,6 @@ fn draw(
         side: false,
         anchors: Vec::new(),
         popup_open: false,
-        escape_taken: false,
         in_popover: false,
     };
     let mut popovers = Vec::new();

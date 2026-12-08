@@ -854,14 +854,15 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
             });
         },
     );
-    let escape = modal.should_close();
+    // Escape answers as a click outside does, through `App::escape`.
+    let outside = crate::common::clicked_outside(&modal);
     if confirm {
         app.confirm_version(tab);
-    } else if cancel || (escape && confirming.is_some()) {
+    } else if cancel || (outside && confirming.is_some()) {
         app.cancel_version_choice(tab);
     } else if let Some(choice) = chosen {
         app.choose_version(tab, choice);
-    } else if keep || escape {
+    } else if keep || outside {
         app.close_conflict_review(tab);
     }
 }
@@ -1033,7 +1034,7 @@ pub(crate) fn unsaved_prompt(ui: &mut Ui, app: &mut App) {
         app.retry_leaving();
     } else if discard {
         app.discard_and_leave();
-    } else if keep || modal.should_close() {
+    } else if keep || crate::common::clicked_outside(&modal) {
         app.keep_editing();
     }
 }

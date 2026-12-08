@@ -193,6 +193,8 @@ fn draw(
                 });
             },
         );
+        // Escape closes this question, not the Settings under it.
+        crate::escape::keep(ui.ctx());
         if modal.should_close() {
             view.confirm = None;
         }

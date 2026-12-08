@@ -359,6 +359,57 @@ fn a_click_opens_an_entrys_popover_which_escape_and_a_click_outside_close() {
 }
 
 #[test]
+fn escape_puts_back_a_title_then_closes_settings_over_a_popover_then_the_popover() {
+    let Some(Opened {
+        mut harness,
+        _folders,
+    }) = opened()
+    else {
+        return;
+    };
+    let garden = _folders.1.path().join("Garden");
+    let title = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Title")
+            .accesskit_node()
+            .value()
+    };
+    click_entry(&mut harness, "Dentist, 10:00 AM–11:00 AM");
+    wait_until(&mut harness, |harness| {
+        popover(harness, "Dentist").is_some()
+    });
+
+    // The title's field takes Escape: it puts the title back, and the
+    // popover stays.
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .click();
+    run(&mut harness);
+    press_with(&mut harness, Modifiers::COMMAND, Key::A);
+    type_text(&mut harness, "Checkup");
+    press(&mut harness, Key::Escape);
+    assert!(popover(&harness, "Dentist").is_some());
+    assert_eq!(title(&harness).as_deref(), Some("Dentist"));
+
+    // Settings over the popover closes first.
+    harness.state_mut().app_mut().open_settings();
+    run(&mut harness);
+    assert!(popover(&harness, "Settings").is_some());
+    press(&mut harness, Key::Escape);
+    assert!(popover(&harness, "Settings").is_none());
+    assert!(popover(&harness, "Dentist").is_some());
+
+    // Then the popover closes, and the page stays.
+    press(&mut harness, Key::Escape);
+    wait_until(&mut harness, |harness| {
+        popover(harness, "Dentist").is_none()
+    });
+    harness.get_by_role_and_label(Role::Grid, "Calendar");
+    assert!(garden.join("Events/Dentist.md").exists());
+    assert!(!garden.join("Events/Checkup.md").exists());
+}
+
+#[test]
 fn an_events_popover_changes_its_title_date_time_and_calendar_in_place() {
     let Some(Opened {
         mut harness,
