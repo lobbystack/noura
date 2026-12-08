@@ -19,7 +19,8 @@ const LINK_QUERY_REACH: usize = 200;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkQuery {
     /// What follows `[[` up to the caret: a target, or a target, `#` and
-    /// the start of a heading, as in `Plan#Go`.
+    /// the start of a heading, as in `Plan#Go`. In a table cell, it leaves
+    /// out the `\` of a `\|` that the caret splits.
     pub typed: String,
     /// Where `typed` sits: from just after `[[` to the caret.
     pub range: (Grapheme, Grapheme),
@@ -111,8 +112,20 @@ impl<'ast> MdDoc {
         if in_literal {
             return None;
         }
+        let mut typed = self.buffer[(start, caret)].to_owned();
+        // In a table cell, a `\` right before the `|` after the caret
+        // escapes the pipe, and isn't part of the target.
+        let last = self.buffer.current.segs.last_cursor_position();
+        let backslashes = typed.chars().rev().take_while(|&c| c == '\\').count();
+        if backslashes % 2 == 1
+            && caret < last
+            && &self.buffer[(caret, caret + 1)] == "|"
+            && self.in_table_cell(root, start)
+        {
+            typed.pop();
+        }
         Some(LinkQuery {
-            typed: self.buffer[(start, caret)].to_owned(),
+            typed,
             range: (start, caret),
         })
     }

@@ -216,6 +216,31 @@ fn a_click_on_a_link_to_a_heading_selects_the_heading_in_the_opened_note() {
 }
 
 #[test]
+fn a_click_on_a_labeled_link_in_a_table_cell_opens_its_target() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(
+        folder.join("Plan.md"),
+        "Intro.\n\n| a | b |\n| - | - |\n| see [[Other\\|the other]] | y |\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("Other.md"), "Other\n").unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+
+    let pos = point_at(&harness, "the other", 1);
+    click_at(&mut harness, pos, PointerButton::Primary, Modifiers::NONE);
+
+    assert_eq!(tabs(&harness), [("Other".to_owned(), true)]);
+}
+
+#[test]
 fn a_click_on_visible_link_source_places_the_caret() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();

@@ -97,3 +97,51 @@ fn a_wikilink_shows_whether_its_target_exists() {
         ]
     );
 }
+
+#[test]
+fn a_wikilink_in_a_table_cell_takes_its_label_after_an_escaped_pipe() {
+    let text = "| a | b |\n| - | - |\n| see [[target\\|the label]] and **z** | y |\n";
+    let mut doc = MdDoc::new(text);
+    doc.link_resolver = Box::new(TwoNotes);
+    let constructs = doc.constructs();
+
+    let link = constructs
+        .iter()
+        .find(|construct| construct.kind == ConstructKind::WikiLink)
+        .expect("the cell holds a wikilink");
+    let shown = (link.syntax[0].end(), link.syntax[1].start());
+    assert_eq!(source(text, shown), "the label");
+    let syntax: Vec<&str> = link
+        .syntax
+        .iter()
+        .map(|range| source(text, *range))
+        .collect();
+    assert_eq!(syntax, ["[[target\\|", "]]"]);
+    let target = link.link.as_ref().expect("a wikilink names a target");
+    assert_eq!((target.target.as_str(), target.exists), ("target", true));
+
+    // Markup after the link in the cell keeps its place.
+    let strong = constructs
+        .iter()
+        .find(|construct| construct.kind == ConstructKind::Strong)
+        .expect("the cell holds bold text");
+    let syntax: Vec<&str> = strong
+        .syntax
+        .iter()
+        .map(|range| source(text, *range))
+        .collect();
+    assert_eq!(syntax, ["**", "**"]);
+    assert_eq!(source(text, strong.range), "**z**");
+
+    // A click on the link opens its target.
+    let at = text.find("label").unwrap();
+    doc.apply(
+        [editor_core::input::Event::Select {
+            region: editor_core::input::Region::Location(editor_core::input::Location::Grapheme(
+                Grapheme(at),
+            )),
+        }],
+        &editor_core::input::NoLayout,
+    );
+    assert_eq!(doc.selection_open_target().as_deref(), Some("target"));
+}

@@ -150,9 +150,19 @@ impl<'ast> MdDoc {
             | NodeValue::Escaped
             | NodeValue::EscapedTag(_)
             | NodeValue::Subtext => {
-                if let Some(shift) = self.table_in_item_continuation_shift(node)
-                    && shift != 0
-                {
+                let shift = self.table_in_item_continuation_shift(node).unwrap_or(0);
+                // hack: an inline after a `\|` in a table cell sits a byte
+                // early for each, as comrak drops the `\` before it parses
+                // the cell; see `cell_pipe_escapes`.
+                let escapes = if matches!(
+                    node_data.value,
+                    NodeValue::TableRow(_) | NodeValue::TableCell
+                ) {
+                    Vec::new()
+                } else {
+                    self.cell_pipe_escapes(node)
+                };
+                if shift != 0 || !escapes.is_empty() {
                     // Redo the sourcepos→byte conversion, applying
                     // the shift in BYTE space *before* ceiling to
                     // grapheme boundaries. Taking the ceiled
@@ -175,10 +185,17 @@ impl<'ast> MdDoc {
                         let col_idx = col.saturating_sub(1);
                         let line = self.bounds.source_lines[line_idx];
                         let line_start = self.offset_to_byte(line.start()).0 as isize;
-                        let shifted = line_start
+                        let mut shifted = line_start
                             .saturating_add(col_idx as isize)
                             .saturating_add(shift)
                             .max(0) as usize;
+                        for &escape in &escapes {
+                            if escape < shifted {
+                                shifted += 1;
+                            } else {
+                                break;
+                            }
+                        }
                         crate::offset_types::Byte(shifted.min(buf_byte_end))
                     };
                     let start_byte = line_to_byte(sp.start, false);
@@ -196,6 +213,39 @@ impl<'ast> MdDoc {
         // Cache the result before returning
         self.set_cached_node_range(node, range);
         range
+    }
+
+    /// Where comrak dropped the `\` of a `\|` in the table cell that holds
+    /// the inline `node`, in bytes, in order: comrak drops the `\` before
+    /// each `|` in a cell before it parses the cell's inlines, and reads a
+    /// `\` right after another `\` as no escape. Empty outside a cell.
+    fn cell_pipe_escapes(&self, node: &'ast AstNode<'ast>) -> Vec<usize> {
+        let Some(cell) = node
+            .ancestors()
+            .skip(1)
+            .find(|ancestor| matches!(ancestor.data.borrow().value, NodeValue::TableCell))
+        else {
+            return Vec::new();
+        };
+        let cell = self.node_range(cell);
+        let text = &self.buffer[cell];
+        if !text.contains("\\|") {
+            return Vec::new();
+        }
+        let cell_start = self.offset_to_byte(cell.0).0;
+        let mut escapes = Vec::new();
+        let mut after_backslash = false;
+        for (at, byte) in text.bytes().enumerate() {
+            if after_backslash {
+                if byte == b'|' {
+                    escapes.push(cell_start + at - 1);
+                }
+                after_backslash = false;
+            } else if byte == b'\\' {
+                after_backslash = true;
+            }
+        }
+        escapes
     }
 
     /// Byte shift to apply to a `TableRow`/`TableCell`/`Text` node

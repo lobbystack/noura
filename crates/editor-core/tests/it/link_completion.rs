@@ -321,7 +321,9 @@ fn picking_a_file_in_a_table_keeps_the_escaped_pipe() {
         for caret in carets {
             let mut doc = MdDoc::new(&format!("{HEAD}{row}\n"));
             caret_at(&mut doc, HEAD.len() + caret);
-            assert!(query(&mut doc).is_some(), "{row:?} at {caret}");
+            // The `\` of `\|` stays out of the query.
+            let typed = query(&mut doc).expect("a query");
+            assert!(!typed.ends_with('\\'), "{row:?} at {caret}: {typed:?}");
             pick(&mut doc, link);
             assert_eq!(
                 doc.text(),

@@ -71,6 +71,33 @@ fn backlinks_come_with_titles_revisions_and_snippets() {
 }
 
 #[test]
+fn a_labeled_link_in_a_table_cell_is_a_backlink() {
+    let table = "| Bed | Note |\n| - | - |\n| north | see [[Garden\\|the garden]] |\n";
+    let fixture = Fixture::new(&[("Garden.md", b"Beds.\n"), ("Table.md", table.as_bytes())]);
+    let app = fixture.app();
+    let workspace = app.workspace().unwrap();
+
+    let backlinks = workspace.backlinks("Garden.md").unwrap();
+
+    let link = "[[Garden\\|the garden]]";
+    let at = table.find(link).unwrap();
+    assert_eq!(backlinks.len(), 1);
+    assert_eq!(backlinks[0].path, "Table.md");
+    assert_eq!(backlinks[0].links[0].range, Some(at..at + link.len()));
+    // The file holds no unlinked mention: the label is part of the link.
+    assert!(
+        workspace
+            .unlinked_mentions("Garden.md")
+            .unwrap()
+            .files
+            .is_empty()
+    );
+    let outgoing = workspace.outgoing_links("Table.md").unwrap();
+    assert_eq!(outgoing[0].target, "Garden");
+    assert_eq!(outgoing[0].path.as_deref(), Some("Garden.md"));
+}
+
+#[test]
 fn outgoing_links_say_where_they_lead() {
     let fixture = Fixture::new(&[
         ("Garden.md", b"Beds.\n"),
