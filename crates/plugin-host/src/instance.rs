@@ -500,6 +500,7 @@ impl workspace::Host for HostState {
 }
 
 impl links::Host for HostState {
+    /// Needs `workspace-read` too: its errors say which files exist.
     fn link_mention(
         &mut self,
         source: String,
@@ -508,6 +509,11 @@ impl links::Host for HostState {
         target: String,
     ) -> Result<String, types::Error> {
         let service = self.service("link-mentions", |services| services.links.clone())?;
+        if !self.holds("workspace-read") {
+            return Err(types::Error::CapabilityNotDeclared(
+                "workspace-read".to_owned(),
+            ));
+        }
         let source = WorkspacePath::new(&source).map_err(wit_error)?;
         let target = WorkspacePath::new(&target).map_err(wit_error)?;
         let range = byte_range(&range)?;

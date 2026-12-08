@@ -617,7 +617,8 @@ export class MockHost {
 					if (!this.declares('link-mentions')) {
 						refused('link-mentions');
 					}
-					return this.workspace.linkMention(
+					// Its errors say which files exist.
+					return workspace().linkMention(
 						source,
 						checkedRange(range),
 						expectedRevision,

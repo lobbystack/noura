@@ -490,7 +490,8 @@ you switch tabs or rename the file.
 
 Turns mentions of a file in your notes into links to it. Needs the
 `link-mentions` capability, since it writes to Markdown files the
-plugin doesn't own.
+plugin doesn't own, and `workspace-read` too, since its errors tell
+which files exist.
 
 ----
 

@@ -1,6 +1,6 @@
 # Turn mentions into links
 
-The `links` interface turns text in your notes that names a file into a link to that file, as Link on an unlinked mention does in a backlinks pane. Import it from `noura:plugin/links@0.1.0`. It needs the `link-mentions` capability, because it writes to Markdown files the plugin doesn't own; without it, the call throws `capability-not-declared` with `link-mentions`.
+The `links` interface turns text in your notes that names a file into a link to that file, as Link on an unlinked mention does in a backlinks pane. Import it from `noura:plugin/links@0.1.0`. It needs the `link-mentions` capability, because it writes to Markdown files the plugin doesn't own, and `workspace-read`, because its errors tell you which files exist. Without one of them, the call throws `capability-not-declared` with the capability's name.
 
 The mentions come from [`workspace`](workspace.md): `unlinkedMentions(path)` lists the files whose bodies name the file at `path` by its title or an alias, each with its revision and each mention with its range.
 

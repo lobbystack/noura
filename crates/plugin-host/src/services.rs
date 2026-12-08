@@ -182,7 +182,7 @@ pub trait WorkspaceReads: Send + Sync {
 }
 
 /// Turns mentions of a file into links to it, for plugins that hold the
-/// `link-mentions` capability.
+/// `link-mentions` and `workspace-read` capabilities.
 pub trait MentionLinker: Send + Sync {
     /// Turn the mention at `range` in the Markdown file at `source` into a
     /// link to the file at `target`, when `source` still holds

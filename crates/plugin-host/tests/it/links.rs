@@ -1,7 +1,7 @@
 //! Seam 3: the links around a file. A plugin reads a file's backlinks,
 //! outgoing links and unlinked mentions and the file you're looking at
 //! under `workspace-read`, turns a mention into a link under
-//! `link-mentions`, and opens a file at a range or its own page in the
+//! `link-mentions` and `workspace-read`, and opens a file at a range or its own page in the
 //! side panel under `views`. Paths and ranges are checked before any
 //! service sees them.
 
@@ -345,6 +345,26 @@ fn each_call_needs_its_capability() {
         Ok("error capability-not-declared views".to_owned())
     );
     assert!(reads.links.calls().is_empty());
+
+    // Linking a mention tells which files exist, so it needs
+    // `workspace-read` too.
+    let Some(linker) = probe(
+        &["name = \"views\"", "name = \"link-mentions\""],
+        Some("Garden.md"),
+    ) else {
+        return;
+    };
+    for page in [
+        "link-mention:Diary.md:4:10:rev-diary:Garden.md",
+        "link-mention:Gone.md:4:10:rev-diary:Garden.md",
+    ] {
+        assert_eq!(
+            linker.texts(page),
+            ["error capability-not-declared workspace-read"],
+            "{page}"
+        );
+    }
+    assert!(linker.linker.0.lock().unwrap().is_empty());
 }
 
 #[test]
