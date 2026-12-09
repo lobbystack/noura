@@ -64,6 +64,16 @@ ignore = [
   # 0.2.19, so none of its crates use an input the yank is about. Drop this
   # the next time the guest's crates move.
   { crate = "pin-project-lite@0.2.17", reason = "guest module is pinned by hash; its uses build on 0.2.19" },
+  # serde, serde_core and serde_derive 1.0.229 were yanked when 1.0.230
+  # came out. 1.0.230 changes only what the derive macros emit, dropping
+  # #[automatically_derived] from inherent impls, and aligns serde's
+  # rust-version with serde_derive's. The workspace and fuzz lockfiles are on
+  # 1.0.230. The guest's lockfile keeps 1.0.229 through yrs, because moving
+  # it changes the module sync-v2-collaboration.json pins by hash. Drop these
+  # the next time the guest's crates move.
+  { crate = "serde@1.0.229", reason = "guest module is pinned by hash; 1.0.230 changes no runtime code" },
+  { crate = "serde_core@1.0.229", reason = "guest module is pinned by hash; 1.0.230 changes no runtime code" },
+  { crate = "serde_derive@1.0.229", reason = "guest module is pinned by hash; 1.0.230 changes only derive output attributes" },
   # serde_json bugs fixed in 1.0.156 and 1.0.157. The workspace and fuzz
   # lockfiles are on 1.0.157. The guest's lockfile keeps 1.0.154 through yrs
   # because moving it changes the module sync-v2-collaboration.json pins by
