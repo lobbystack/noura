@@ -4,9 +4,6 @@
 /// The rail page for workspace files, whose overview tab shows the Inbox.
 pub const FILES_PAGE: &str = "files";
 
-/// Legacy alias for the Inbox, which now lives as the Files page overview.
-pub const INBOX_PAGE: &str = FILES_PAGE;
-
 /// The legacy rail's order of Noura's own pages, before you move any:
 /// Files, AI, Tasks, Calendar and Projects.
 const FIRST_PARTY_ORDER: [&str; 5] = [

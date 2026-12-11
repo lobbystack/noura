@@ -63,18 +63,8 @@ fn section_icon(id: &str) -> Icon {
         settings_section::AI => icons::AI,
         settings_section::AI_TOOLS => icons::PLUGS_CONNECTED,
         settings_section::SYNC => icons::ARROWS_CLOCKWISE,
-        settings_section::MEMBERS => icons::USERS,
-        settings_section::IGNORED_FILES => icons::FILES,
         settings_section::ABOUT => icons::INFO,
         _ => icons::PUZZLE_PIECE,
-    }
-}
-
-/// The line under a section's title, when a short line helps.
-fn section_description(id: &str) -> Option<&'static str> {
-    match id {
-        settings_section::IGNORED_FILES => Some("Patterns follow .gitignore."),
-        _ => None,
     }
 }
 
@@ -333,12 +323,9 @@ fn content(
         crate::theme::LARGE_TITLE_SIZE,
         Weight::Semibold,
     ));
-    if let Some(text) = section_description(&settings.section) {
-        description(ui, text);
-    }
     ui.add_space(24.0);
     notice(ui, settings);
-    if settings.section != settings_section::SYNC && settings.section != settings_section::MEMBERS {
+    if settings.section != settings_section::SYNC {
         view.members.refreshed = false;
     }
     match settings.section.as_str() {
@@ -360,8 +347,6 @@ fn content(
             crate::account::section(ui, app, &mut view.account, picker)
         }
         settings_section::SYNC => sync_section(ui, app, view),
-        settings_section::MEMBERS => crate::members::section(ui, app, &mut view.members),
-        settings_section::IGNORED_FILES => ignored_files(ui, app, view),
         settings_section::ABOUT => about(ui, app),
         settings_section::AI_TOOLS => ai_tools(ui, app),
         id if app.is_plugin_settings(id) => crate::plugin_view::show_settings(ui, app, pass, id),
@@ -558,15 +543,6 @@ fn editor(ui: &mut Ui, app: &mut App, spelling: bool) {
 /// The legacy empty state for a section that needs an open workspace.
 fn no_workspace(ui: &mut Ui) {
     common::empty_state(ui, None, "No workspace open", None);
-}
-
-/// The Ignored files section: the page `app-core` opened for it.
-fn ignored_files(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
-    if app.workspace().is_none() {
-        no_workspace(ui);
-        return;
-    }
-    crate::ignored_files::page(ui, app, &mut view.ignored);
 }
 
 /// The Workspace section: the folder location and Show folder, followed by

@@ -313,16 +313,16 @@ fn going_to_the_inbox_while_a_save_waits_for_the_disk_still_saves() {
     app.poll();
     assert!(app.is_saving_notes());
 
-    app.open_page(INBOX_PAGE, OpenAs::Preview);
+    app.open_page(FILES_PAGE, OpenAs::Preview);
     app.poll();
 
-    assert_eq!(app.current_page(), INBOX_PAGE);
+    assert_eq!(app.current_page(), FILES_PAGE);
     assert_eq!(fixture.read("Plan.md"), first, "the save still waits");
     lock.unlock().unwrap();
     settle_saves(&mut app);
 
     assert_eq!(fixture.read("Plan.md"), managed("\n", "first second"));
-    assert_eq!(app.current_page(), INBOX_PAGE);
+    assert_eq!(app.current_page(), FILES_PAGE);
     assert!(app.unsaved_prompt().is_none());
     assert!(app.notice().is_none());
 }

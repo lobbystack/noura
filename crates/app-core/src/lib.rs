@@ -58,7 +58,6 @@ mod quick_open;
 mod rail;
 mod recents;
 mod remote_images;
-mod saves;
 mod search;
 mod session;
 mod settings;
@@ -83,7 +82,7 @@ pub use ai::{
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
 };
 pub use app::{
-    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, NameDraft, Notice,
+    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
     Rename, Screen, SearchScope, UnsavedPrompt,
 };
@@ -98,13 +97,10 @@ pub use commands::{
 pub use diagnostics::{LOG_FILE, log_folder};
 pub use error::AppError;
 pub use files::{
-    DropSpot, EntryKind, FileTree, FilesEntry, FilesListing, FolderStep, OpenedFile,
-    SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction, TreeKey, TreeRow,
+    DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
+    TreeKey, TreeRow,
 };
-pub use inbox::{
-    Attention, FileLink, Inbox, InboxSection, InboxSectionProvider, LinkAction, RECENT_NOTES,
-    RecentNote,
-};
+pub use inbox::{Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote};
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;
@@ -203,10 +199,9 @@ pub use plugins::{
 pub use preferences::{ACTUAL_SIZE, Appearance, LineWidth, Preferences, TextSize, ZOOM_LEVELS};
 pub use problems::Problem;
 pub use quick_open::QuickOpenMatch;
-pub use rail::{FILES_PAGE, INBOX_PAGE, Page};
+pub use rail::{FILES_PAGE, Page};
 pub use recents::{RECENT_LIMIT, RecentWorkspace};
 pub use remote_images::RemoteImageState;
-pub use saves::{NoPendingSaves, PendingSaves};
 pub use search::{SEARCH_LIMIT, SEARCH_PAGE, SearchHit, SearchQuery, SearchState};
 pub use settings::{
     ABOUT_LINKS, AI_PLUGIN, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,

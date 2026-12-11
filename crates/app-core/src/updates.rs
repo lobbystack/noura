@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{AppError, PendingSaves, PendingWrites, app::Change, writes::WriteFailure};
+use crate::{PendingWrites, app::Change, writes::WriteFailure};
 
 /// How long after launch the first check runs.
 pub const FIRST_UPDATE_CHECK: Duration = Duration::from_secs(5);
@@ -328,15 +328,14 @@ impl Updates {
         }
     }
 
-    /// Save the changes `saves` holds back, wait for pending writes,
-    /// install the downloaded update, save and wait again for changes made
-    /// meanwhile, and restart. A save, a write or an install that fails
-    /// keeps this version running and says why.
-    pub(crate) fn restart(&self, saves: Arc<dyn PendingSaves>) {
-        self.change(|state| self.start_restart(state, saves));
+    /// Wait for pending writes, install the downloaded update, wait again
+    /// for writes made meanwhile, and restart. A write or an install that
+    /// fails keeps this version running and says why.
+    pub(crate) fn restart(&self) {
+        self.change(|state| self.start_restart(state));
     }
 
-    fn start_restart(&self, state: &mut State, saves: Arc<dyn PendingSaves>) {
+    fn start_restart(&self, state: &mut State) {
         let UpdateStatus::Ready { version, .. } = &state.status else {
             return;
         };
@@ -355,7 +354,7 @@ impl Updates {
         let mut installed = state.installed;
         let started = self.spawn(state, "update-install", move |send| {
             if !installed {
-                if let Err(problem) = settle(saves.as_ref(), &writes) {
+                if let Err(problem) = settle(&writes) {
                     send(Event::NotRestarted {
                         update,
                         installed,
@@ -380,7 +379,7 @@ impl Updates {
             // The install can take a while, for example while macOS asks
             // for an administrator password, and you can keep working
             // meanwhile. Those changes reach disk before Noura quits too.
-            if let Err(problem) = settle(saves.as_ref(), &writes) {
+            if let Err(problem) = settle(&writes) {
                 send(Event::NotRestarted {
                     update,
                     installed,
@@ -572,21 +571,10 @@ impl State {
     }
 }
 
-/// Save the changes `saves` holds back and wait for pending writes. The
-/// error says what didn't reach disk and what to do.
-fn settle(saves: &dyn PendingSaves, writes: &PendingWrites) -> Result<(), String> {
-    // The workspace root stands for every file in it.
-    saves
-        .save_now("")
-        .map_err(|error| unsaved_changes_problem(&error))?;
+/// Wait for pending writes. The error says what didn't reach disk and what
+/// to do.
+fn settle(writes: &PendingWrites) -> Result<(), String> {
     writes.flush().map_err(|failure| unsaved_problem(&failure))
-}
-
-fn unsaved_changes_problem(error: &AppError) -> String {
-    format!(
-        "Noura didn't restart, because it couldn't save your changes. {}",
-        error.message
-    )
 }
 
 fn unsaved_problem(failure: &WriteFailure) -> String {
@@ -600,7 +588,6 @@ fn unsaved_problem(failure: &WriteFailure) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::NoPendingSaves;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]
@@ -673,7 +660,7 @@ mod tests {
             std::thread::yield_now();
         }
 
-        updates.restart(Arc::new(NoPendingSaves));
+        updates.restart();
         assert_eq!(
             updates.status(),
             UpdateStatus::Installing {

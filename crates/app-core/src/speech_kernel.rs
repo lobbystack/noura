@@ -11,7 +11,6 @@
 //! the plugin on" is the open workspace when the plugin runs in it.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -707,9 +706,4 @@ impl NotificationService for Access {
         self.kernel.notifier.withdraw(&key);
         Ok(())
     }
-}
-
-/// A plugin's speech folder path, for Settings' "Show in Finder".
-pub(crate) fn models_folder(kernel: &SpeechKernel) -> PathBuf {
-    kernel.speech.models_folder()
 }

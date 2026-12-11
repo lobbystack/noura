@@ -526,11 +526,6 @@ impl App {
             .plugins()
             .send(PluginInput::Kernel { plugin, event });
     }
-
-    /// Where the models live on this computer.
-    pub fn speech_models_folder(&self) -> std::path::PathBuf {
-        crate::speech_kernel::models_folder(&self.speech_kernel())
-    }
 }
 
 fn speech_error(error: speech::SpeechError) -> AppError {

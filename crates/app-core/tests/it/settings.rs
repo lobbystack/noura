@@ -162,23 +162,6 @@ fn later_areas_add_their_sections_to_a_group_and_settings_shows_them() {
 }
 
 #[test]
-fn updates_and_web_search_open_the_sections_that_show_them() {
-    let fixture = Fixture::new(&[]);
-    let mut app = fixture.app();
-
-    app.open_settings_at(settings_section::UPDATES);
-    assert_eq!(
-        shown_section(&app).as_deref(),
-        Some(settings_section::GENERAL)
-    );
-    app.select_settings_section(settings_section::WEB_SEARCH);
-    assert_eq!(
-        shown_section(&app).as_deref(),
-        Some(settings_section::PLUGINS)
-    );
-}
-
-#[test]
 fn search_settings_keeps_the_sections_whose_title_or_keywords_match() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
@@ -217,19 +200,19 @@ fn search_settings_keeps_the_sections_whose_title_or_keywords_match() {
 }
 
 #[test]
-fn the_ignored_files_section_reads_the_list_while_it_shows() {
+fn the_workspace_section_reads_the_ignored_files_list_while_it_shows() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     app.open_settings();
     assert_eq!(app.ignored_files(), None);
 
-    app.select_settings_section(settings_section::IGNORED_FILES);
+    app.select_settings_section(settings_section::WORKSPACE);
     assert!(app.ignored_files().is_some());
 
     app.select_settings_section(settings_section::ABOUT);
     assert_eq!(app.ignored_files(), None);
 
-    app.open_settings_at(settings_section::IGNORED_FILES);
+    app.open_settings_at(settings_section::WORKSPACE);
     assert!(app.ignored_files().is_some());
     app.close_settings();
     assert_eq!(app.ignored_files(), None);

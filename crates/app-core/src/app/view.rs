@@ -136,14 +136,8 @@ impl App {
         }
     }
 
-    /// Show a rail page in its own tab, or open it as `how` says. Legacy
-    /// `"inbox"` IDs map to [`FILES_PAGE`], whose overview shows the Inbox.
+    /// Show a rail page in its own tab, or open it as `how` says.
     pub fn open_page(&mut self, page_id: &str, how: OpenAs) {
-        let page_id = if page_id == "inbox" {
-            FILES_PAGE
-        } else {
-            page_id
-        };
         let Some(page) = self.rail.page(page_id) else {
             return;
         };
@@ -175,11 +169,6 @@ impl App {
     /// tab for Files, or adds/activates a kept tab for another page without
     /// replacing the current tab.
     pub fn open_page_in_new_tab(&mut self, page_id: &str) {
-        let page_id = if page_id == "inbox" {
-            FILES_PAGE
-        } else {
-            page_id
-        };
         if page_id == FILES_PAGE {
             self.new_tab();
             return;
@@ -530,11 +519,6 @@ impl App {
 
     /// Open a rail page in the right side panel and show the panel.
     pub fn open_page_in_side_panel(&mut self, page_id: &str) {
-        let page_id = if page_id == "inbox" {
-            FILES_PAGE
-        } else {
-            page_id
-        };
         let Some(page) = self.rail.page(page_id) else {
             return;
         };
@@ -832,7 +816,6 @@ impl App {
             None => (true, true, true),
         };
         self.tree = Some(tree);
-        self.files_changed();
         if shown_changed {
             self.listeners.emit(Change::Tree);
         }
@@ -1054,6 +1037,8 @@ impl App {
                         })
                 }
                 (None, Some(page_id)) if !page_id.is_empty() => {
+                    // Before 0.4.4 the Inbox had a page of its own, which
+                    // the Files page's overview replaced.
                     let page_id = if page_id == "inbox" {
                         FILES_PAGE.to_owned()
                     } else {

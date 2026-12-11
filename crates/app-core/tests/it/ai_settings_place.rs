@@ -80,9 +80,9 @@ fn the_ai_settings_open_on_the_ai_plugins_page_even_while_it_is_off() {
     assert_eq!(settings.section, settings_section::PLUGINS);
     assert_eq!(settings.plugin_details.as_deref(), Some("ai"));
 
-    // Web search lives on the same page, and another section closes it.
+    // Another section closes it, and opening it again comes back.
     app.select_settings_section(settings_section::GENERAL);
-    app.select_settings_section(settings_section::WEB_SEARCH);
+    app.select_settings_section(settings_section::AI);
     assert_eq!(app.settings().unwrap().section, settings_section::PLUGINS);
     assert_eq!(
         app.settings().unwrap().plugin_details.as_deref(),

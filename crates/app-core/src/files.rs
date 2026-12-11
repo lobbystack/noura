@@ -1023,50 +1023,6 @@ impl Workspace {
         }
         Ok(OpenedFile::at(relative_path))
     }
-
-    /// When the file or folder at `relative_path` last changed on disk, or
-    /// `None` when it can't be read.
-    pub(crate) fn modified(&self, relative_path: &str) -> Option<jiff::Timestamp> {
-        let path = self
-            .engine()
-            .resolve_managed_path(relative_path, "file_modified")
-            .ok()?;
-        let modified = std::fs::symlink_metadata(path).ok()?.modified().ok()?;
-        jiff::Timestamp::try_from(modified).ok()
-    }
-}
-
-/// What the Files page lists: one folder's items, and the folders above
-/// it, from the top of the workspace down.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FilesListing {
-    /// The folder listed: `""` is the top of the workspace.
-    pub folder: String,
-    /// The folders from the top of the workspace down to the one listed,
-    /// each with the name it shows: the workspace's name, then each folder.
-    pub path: Vec<FolderStep>,
-    /// The folder's items, folders first, then files.
-    pub entries: Vec<FilesEntry>,
-}
-
-/// A folder on the way down to the listed one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FolderStep {
-    pub name: String,
-    pub relative_path: String,
-}
-
-/// One item the Files page lists.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FilesEntry {
-    /// The name the tree shows: Markdown files appear without `.md`.
-    pub name: String,
-    pub relative_path: String,
-    pub kind: EntryKind,
-    /// When it last changed on disk.
-    pub modified: Option<jiff::Timestamp>,
-    /// It lives only in cloud storage and isn't on this device yet.
-    pub not_downloaded: bool,
 }
 
 /// Whether iCloud keeps `.Name.icloud` in place of the missing `Name`, as

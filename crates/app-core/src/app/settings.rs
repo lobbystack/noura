@@ -127,8 +127,8 @@ impl App {
         }
     }
 
-    /// Resolve a section ID (or legacy alias) to the active Settings section.
-    /// AI, Web search, and plugin settings open Plugins; Speech opens Plugins
+    /// Resolve a section ID to the active Settings section. AI and plugin
+    /// settings open Plugins; Speech opens Plugins
     /// when a speech plugin is installed, or the standalone Speech view
     /// otherwise.
     fn resolved_section<'a>(&self, id: &'a str) -> &'a str {

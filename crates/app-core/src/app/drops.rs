@@ -22,12 +22,6 @@ pub struct DragOut {
 }
 
 impl App {
-    /// Use `saves` to save changes that are still waiting, before a file
-    /// goes to another app.
-    pub fn set_pending_saves(&mut self, saves: Arc<dyn PendingSaves>) {
-        self.pending_saves = saves;
-    }
-
     /// The row being dragged left the window. On macOS and Windows the
     /// in-tree drag ends, any pending save of the item reaches disk, and
     /// [`App::take_drag_out`] then hands the desktop shell a native drag of
@@ -54,11 +48,6 @@ impl App {
             .as_ref()
             .is_some_and(|tree| tree.is_folder(&relative_path));
         if !self.save_before(&relative_path, "dragging it out") {
-            return;
-        }
-        if let Err(error) = self.pending_saves.save_now(&relative_path) {
-            let title = format!("Couldn't save {quoted} before dragging it out");
-            self.show_notice(&title, error, None);
             return;
         }
         let Some(workspace) = &self.workspace else {

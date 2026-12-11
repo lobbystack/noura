@@ -986,7 +986,7 @@ impl App {
                 self.listeners.emit(Change::Window);
             }
             Departure::Open(job) => self.start(job),
-            Departure::Restart => self.updates.restart(self.pending_saves.clone()),
+            Departure::Restart => self.updates.restart(),
         }
     }
 

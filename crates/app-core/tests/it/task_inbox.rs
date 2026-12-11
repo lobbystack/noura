@@ -158,7 +158,7 @@ fn a_click_on_a_row_opens_its_task() {
     let Some(_folder) = with_tasks(&mut app) else {
         return;
     };
-    app.open_page(app_core::INBOX_PAGE, OpenAs::Preview);
+    app.open_page(app_core::FILES_PAGE, OpenAs::Preview);
     // One click opens, as a link does: the list sends the click as an
     // activation.
     let view = due_view(&app);

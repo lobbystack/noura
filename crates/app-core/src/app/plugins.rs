@@ -42,7 +42,7 @@ pub enum PluginPlace {
 /// What you typed in a plugin's name field, until its plugin took the
 /// name and the field went away.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NameDraft {
+pub(crate) struct NameDraft {
     pub place: PluginPlace,
     /// The name field's node ID.
     pub node: String,
@@ -289,11 +289,6 @@ impl App {
     pub fn clear_plugin_name_draft(&mut self, place: &PluginPlace, node_id: &str) {
         self.name_drafts
             .retain(|draft| !(draft.place == *place && draft.node == node_id));
-    }
-
-    /// The name fields whose typing waits to reach their plugins.
-    pub fn plugin_name_drafts(&self) -> &[NameDraft] {
-        &self.name_drafts
     }
 
     /// A cancel from a name field ends what it held. A name it sent waits

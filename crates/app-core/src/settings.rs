@@ -44,8 +44,6 @@ pub mod settings_section {
     pub const PLUGINS: &str = "plugins";
     /// Whether the open workspace syncs, and how its sync stands.
     pub const SYNC: &str = "workspace-sync";
-    /// The workspace's members and invitations.
-    pub const MEMBERS: &str = "workspace-members";
     /// Speech models on this computer, the language you speak, the
     /// plugins' shortcuts and how Noura pastes.
     pub const SPEECH: &str = "speech";
@@ -56,15 +54,8 @@ pub mod settings_section {
     /// key, which the AI plugin's page in Plugins shows. Opening it opens
     /// that page.
     pub const AI: &str = "ai-providers";
-    /// Web search, which the AI plugin's page shows. Opening it opens that
-    /// page.
-    pub const WEB_SEARCH: &str = "web-search";
-    /// The patterns of files the workspace leaves out.
-    pub const IGNORED_FILES: &str = "ignored-files";
     /// The version, license, links and Copy diagnostics.
     pub const ABOUT: &str = "about";
-    /// Check for updates, which General shows. Opening it opens General.
-    pub const UPDATES: &str = "updates";
     /// The MCP configuration that connects AI tools outside Noura, which
     /// shows once a client offers the MCP server.
     pub const AI_TOOLS: &str = "ai-tools";
@@ -78,15 +69,11 @@ pub const AI_PLUGIN: &str = "ai";
 /// installed. Every plugin that uses speech holds them too.
 pub const DICTATION_PLUGIN: &str = "dictation";
 
-/// The section that shows `id`: General shows Updates, Workspace shows
-/// Ignored files, Sync shows People, and Plugins shows AI, Web search, and
-/// plugin settings pages.
+/// The section that shows `id`: Plugins shows AI and the plugins'
+/// settings pages.
 pub(crate) fn section_showing(id: &str) -> &str {
     match id {
-        settings_section::UPDATES => settings_section::GENERAL,
-        settings_section::IGNORED_FILES => settings_section::WORKSPACE,
-        settings_section::MEMBERS => settings_section::SYNC,
-        settings_section::AI | settings_section::WEB_SEARCH => settings_section::PLUGINS,
+        settings_section::AI => settings_section::PLUGINS,
         id if id.starts_with(crate::plugins::SETTINGS_PREFIX) => settings_section::PLUGINS,
         id => id,
     }
@@ -94,7 +81,7 @@ pub(crate) fn section_showing(id: &str) -> &str {
 
 /// Whether `id` opens the AI settings inside Plugins.
 pub(crate) fn shows_ai_settings(id: &str) -> bool {
-    matches!(id, settings_section::AI | settings_section::WEB_SEARCH)
+    id == settings_section::AI
 }
 
 /// Whether `id` opens the Speech settings inside Plugins.
@@ -196,8 +183,6 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
         settings_section::SYNC => {
             "encryption recovery conflicts join devices invitations roles sharing access members people"
         }
-        settings_section::MEMBERS => "invitations roles sharing access members people",
-        settings_section::IGNORED_FILES => "ignore gitignore exclude hidden files",
         settings_section::ABOUT => "version license privacy terms",
         _ => "",
     }

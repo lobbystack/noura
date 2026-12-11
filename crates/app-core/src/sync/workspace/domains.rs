@@ -1044,14 +1044,6 @@ impl WorkspaceSync {
         log.checkpoints.accepted.as_ref().map(|a| a.record.clone())
     }
 
-    /// The checkpoints of `domain` that failed their checks here.
-    pub fn domain_checkpoint_failures(
-        &self,
-        domain: &Id,
-    ) -> Vec<crate::sync::checkpoints::Failure> {
-        self.log_of(Some(*domain)).checkpoints.failures.clone()
-    }
-
     /// The domain roots this device recorded.
     pub fn domain_roots(&self) -> &[RecordedRoot] {
         &self.state.roots

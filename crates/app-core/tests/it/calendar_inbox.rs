@@ -8,7 +8,7 @@
 
 use crate::support;
 use app_core::{
-    App, INBOX_PAGE, InputValue, OpenAs, PluginAction, PluginEvent, PluginPlace, Target, ViewKind,
+    App, FILES_PAGE, InputValue, OpenAs, PluginAction, PluginEvent, PluginPlace, Target, ViewKind,
     ViewNode,
 };
 use support::{
@@ -240,7 +240,7 @@ fn a_task_due_today_shows_on_the_calendar_and_in_the_inbox_and_opens() {
         ) && calendar::titles(app).iter().any(|title| title == "Dentist")
     });
 
-    app.open_page(INBOX_PAGE, OpenAs::Preview);
+    app.open_page(FILES_PAGE, OpenAs::Preview);
     wait_until(&mut app, "Next 7 days lists the task", |app| {
         section(app).is_some_and(|(_, lines)| lines.iter().any(|(label, _)| label == "Dentist"))
     });
