@@ -824,31 +824,6 @@ impl ReadTxn for PgTxn {
         .transpose()
     }
 
-    async fn device_grant(&mut self, code_hash: Digest) -> Result<Option<DeviceGrantRow>> {
-        let hash = &code_hash.0[..];
-        let row = sqlx::query!(
-            "SELECT device_code_hash, user_code_hash, account, denied, poll_interval, next_poll,
-                    expires_at
-             FROM device_grants WHERE device_code_hash = $1",
-            hash
-        )
-        .fetch_optional(self.c())
-        .await
-        .map_err(db)?;
-        row.map(|r| {
-            grant_row(
-                r.device_code_hash,
-                r.user_code_hash,
-                r.account,
-                r.denied,
-                r.poll_interval,
-                r.next_poll,
-                r.expires_at,
-            )
-        })
-        .transpose()
-    }
-
     async fn device_grant_by_user_code(
         &mut self,
         user_code_hash: Digest,

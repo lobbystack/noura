@@ -897,11 +897,6 @@ pub trait ReadTxn: Send {
         &mut self,
         token_hash: Digest,
     ) -> impl Future<Output = Result<Option<SessionRow>>> + Send;
-    /// The device grant whose device code hashes to `code_hash`.
-    fn device_grant(
-        &mut self,
-        code_hash: Digest,
-    ) -> impl Future<Output = Result<Option<DeviceGrantRow>>> + Send;
     /// The device grant whose user code hashes to `user_code_hash`.
     fn device_grant_by_user_code(
         &mut self,
