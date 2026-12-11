@@ -139,33 +139,29 @@ impl<B: Backend> Store<B> {
         let device_code: [u8; 32] = random_array().map_err(Error::internal)?;
         let now = self.clock().now();
         let code_hash = hash(&device_code);
-        let user_code = self
-            .backend()
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    // A user code another grant holds takes another draw.
-                    let mut user_code = new_user_code()?;
-                    while txn
-                        .device_grant_by_user_code(user_code_hash(&user_code))
-                        .await?
-                        .is_some()
-                    {
-                        user_code = new_user_code()?;
-                    }
-                    txn.insert_device_grant(&DeviceGrantRow {
-                        device_code_hash: code_hash,
-                        user_code_hash: user_code_hash(&user_code),
-                        account: None,
-                        denied: false,
-                        interval: POLL_INTERVAL,
-                        next_poll: now,
-                        expires_at: now + SIGN_IN_TTL,
-                    })
-                    .await?;
-                    Ok(user_code)
-                })
-            }))
+        let user_code = write_txn!(self, |txn| {
+            // A user code another grant holds takes another draw.
+            let mut user_code = new_user_code()?;
+            while txn
+                .device_grant_by_user_code(user_code_hash(&user_code))
+                .await?
+                .is_some()
+            {
+                user_code = new_user_code()?;
+            }
+            txn.insert_device_grant(&DeviceGrantRow {
+                device_code_hash: code_hash,
+                user_code_hash: user_code_hash(&user_code),
+                account: None,
+                denied: false,
+                interval: POLL_INTERVAL,
+                next_poll: now,
+                expires_at: now + SIGN_IN_TTL,
+            })
             .await?;
+            Ok(user_code)
+        })
+        .await?;
         let text = |s: String| Text::new(s).map_err(|e| Error::internal(e.name()));
         Ok(DeviceAuthorizeResponse {
             device_code: text(to_base64url(&device_code))?,
@@ -183,12 +179,10 @@ impl<B: Backend> Store<B> {
             return Ok(false);
         };
         let now = self.clock().now();
-        let grant = self
-            .backend()
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.device_grant_by_user_code(user_code_hash(&code)).await })
-            }))
-            .await?;
+        let grant = read_txn!(self, |txn| txn
+            .device_grant_by_user_code(user_code_hash(&code))
+            .await)
+        .await?;
         Ok(grant.is_some_and(|g| g.expires_at > now && g.account.is_none() && !g.denied))
     }
 
@@ -206,28 +200,25 @@ impl<B: Backend> Store<B> {
             return Ok(false);
         };
         let now = self.clock().now();
-        self.backend()
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    let Some(mut grant) = txn
-                        .locked_device_grant_by_user_code(user_code_hash(&code))
-                        .await?
-                    else {
-                        return Ok(false);
-                    };
-                    if grant.expires_at <= now || grant.account.is_some() || grant.denied {
-                        return Ok(false);
-                    }
-                    if approve {
-                        grant.account = Some(account);
-                    } else {
-                        grant.denied = true;
-                    }
-                    txn.update_device_grant(&grant).await?;
-                    Ok(true)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            let Some(mut grant) = txn
+                .locked_device_grant_by_user_code(user_code_hash(&code))
+                .await?
+            else {
+                return Ok(false);
+            };
+            if grant.expires_at <= now || grant.account.is_some() || grant.denied {
+                return Ok(false);
+            }
+            if approve {
+                grant.account = Some(account);
+            } else {
+                grant.denied = true;
+            }
+            txn.update_device_grant(&grant).await?;
+            Ok(true)
+        })
+        .await
     }
 
     /// `POST /v2/device/token`: the device's poll. It answers RFC 8628's
@@ -248,53 +239,49 @@ impl<B: Backend> Store<B> {
         let token: [u8; 32] = random_array().map_err(Error::internal)?;
         let token_hash = hash(&token);
         let now = self.clock().now();
-        let account = self
-            .backend()
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    let Some(mut grant) = txn.locked_device_grant(code_hash).await? else {
-                        return Ok(Err((
-                            "expired_token",
-                            "the code expired or was used; sign in again",
-                        )));
-                    };
-                    if grant.expires_at <= now {
-                        txn.delete_device_grant(code_hash).await?;
-                        return Ok(Err(("expired_token", "the code expired; sign in again")));
-                    }
-                    if grant.denied {
-                        txn.delete_device_grant(code_hash).await?;
-                        return Ok(Err((
-                            "access_denied",
-                            "the sign-in was refused on the device page",
-                        )));
-                    }
-                    if let Some(account) = grant.account {
-                        txn.delete_device_grant(code_hash).await?;
-                        txn.insert_session(token_hash, Session::new(account, UNBOUND))
-                            .await?;
-                        return Ok(Ok(account));
-                    }
-                    // A poll may come up to a second early, as a clock
-                    // tick rounds it.
-                    if now + 1 < grant.next_poll {
-                        grant.interval += POLL_INTERVAL;
-                        grant.next_poll = now + grant.interval;
-                        txn.update_device_grant(&grant).await?;
-                        return Ok(Err((
-                            "slow_down",
-                            "polling too fast; wait 5 more seconds between polls",
-                        )));
-                    }
-                    grant.next_poll = now + grant.interval;
-                    txn.update_device_grant(&grant).await?;
-                    Ok(Err((
-                        "authorization_pending",
-                        "waiting for you to approve the code in your browser",
-                    )))
-                })
-            }))
-            .await?;
+        let account = write_txn!(self, |txn| {
+            let Some(mut grant) = txn.locked_device_grant(code_hash).await? else {
+                return Ok(Err((
+                    "expired_token",
+                    "the code expired or was used; sign in again",
+                )));
+            };
+            if grant.expires_at <= now {
+                txn.delete_device_grant(code_hash).await?;
+                return Ok(Err(("expired_token", "the code expired; sign in again")));
+            }
+            if grant.denied {
+                txn.delete_device_grant(code_hash).await?;
+                return Ok(Err((
+                    "access_denied",
+                    "the sign-in was refused on the device page",
+                )));
+            }
+            if let Some(account) = grant.account {
+                txn.delete_device_grant(code_hash).await?;
+                txn.insert_session(token_hash, Session::new(account, UNBOUND))
+                    .await?;
+                return Ok(Ok(account));
+            }
+            // A poll may come up to a second early, as a clock
+            // tick rounds it.
+            if now + 1 < grant.next_poll {
+                grant.interval += POLL_INTERVAL;
+                grant.next_poll = now + grant.interval;
+                txn.update_device_grant(&grant).await?;
+                return Ok(Err((
+                    "slow_down",
+                    "polling too fast; wait 5 more seconds between polls",
+                )));
+            }
+            grant.next_poll = now + grant.interval;
+            txn.update_device_grant(&grant).await?;
+            Ok(Err((
+                "authorization_pending",
+                "waiting for you to approve the code in your browser",
+            )))
+        })
+        .await?;
         // A refusal still commits the grant's new state, so it returns here
         // rather than rolling the transaction back.
         let account = account.map_err(|(code, message)| grant_refusal(code, message))?;
@@ -342,102 +329,91 @@ impl<B: Backend> Store<B> {
             ));
         }
         let now = self.clock().now();
-        self.backend()
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(session.account).await?;
-                    match txn
-                        .take_challenge(hash(&challenge.0), session.account)
-                        .await?
-                    {
-                        Some(expires_at) if expires_at > now => {}
-                        _ => {
-                            return Err(refuse(
-                                "challenge_invalid",
-                                "the challenge is unknown, used or expired",
-                            ));
-                        }
-                    }
-                    crate::chains::enroll(txn, &card).await?;
-                    txn.bind_session(token_hash, card.device).await
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_account(session.account).await?;
+            match txn
+                .take_challenge(hash(&challenge.0), session.account)
+                .await?
+            {
+                Some(expires_at) if expires_at > now => {}
+                _ => {
+                    return Err(refuse(
+                        "challenge_invalid",
+                        "the challenge is unknown, used or expired",
+                    ));
+                }
+            }
+            crate::chains::enroll(txn, &card).await?;
+            txn.bind_session(token_hash, card.device).await
+        })
+        .await
     }
 
     /// `GET /v2/devices`: the account's enrolled cards that no link
     /// removed, with their session counts and whether the account's chain
     /// lists them (§7).
     pub async fn devices(&self, session: Session) -> Result<DevicesResponse> {
-        self.backend()
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let chains = policy::chains_of(txn, session.account).await?;
-                    let current = txn.current_genesis(session.account).await?;
-                    let counts: BTreeMap<Id, u64> = txn
-                        .session_counts(session.account)
-                        .await?
-                        .into_iter()
-                        .collect();
-                    let mut devices = Vec::new();
-                    for (device, bytes) in txn.enrolled_cards(session.account).await? {
-                        let card = Card::from_bytes(&bytes).map_err(Error::internal)?;
-                        let listed = chains.iter().find_map(|(genesis, chain)| {
-                            chain
-                                .card(&device)
-                                .map(|state| (*genesis, state.removed_at))
-                        });
-                        let state = match listed {
-                            None => DeviceState::Enrolled,
-                            Some((genesis, None)) if Some(genesis) == current => {
-                                DeviceState::Active
-                            }
-                            // Removed by a link, or retired by a reset.
-                            Some(_) => continue,
-                        };
-                        devices.push(DeviceInfo {
-                            card: Nested(card),
-                            sessions: u32::try_from(counts.get(&device).copied().unwrap_or(0))
-                                .unwrap_or(u32::MAX),
-                            state,
-                        });
-                    }
-                    Ok(DevicesResponse {
-                        devices: List(devices),
-                    })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            let chains = policy::chains_of(txn, session.account).await?;
+            let current = txn.current_genesis(session.account).await?;
+            let counts: BTreeMap<Id, u64> = txn
+                .session_counts(session.account)
+                .await?
+                .into_iter()
+                .collect();
+            let mut devices = Vec::new();
+            for (device, bytes) in txn.enrolled_cards(session.account).await? {
+                let card = Card::from_bytes(&bytes).map_err(Error::internal)?;
+                let listed = chains.iter().find_map(|(genesis, chain)| {
+                    chain
+                        .card(&device)
+                        .map(|state| (*genesis, state.removed_at))
+                });
+                let state = match listed {
+                    None => DeviceState::Enrolled,
+                    Some((genesis, None)) if Some(genesis) == current => DeviceState::Active,
+                    // Removed by a link, or retired by a reset.
+                    Some(_) => continue,
+                };
+                devices.push(DeviceInfo {
+                    card: Nested(card),
+                    sessions: u32::try_from(counts.get(&device).copied().unwrap_or(0))
+                        .unwrap_or(u32::MAX),
+                    state,
+                });
+            }
+            Ok(DevicesResponse {
+                devices: List(devices),
+            })
+        })
+        .await
     }
 
     /// `DELETE /v2/devices/{device}`: ends the sessions of an enrolled card
     /// of the account that no chain lists, from a session of an active
     /// device (§7). A card a chain lists leaves only through a link.
     pub async fn end_device_sessions(&self, session: Session, device: Id) -> Result<()> {
-        self.backend()
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(session.account).await?;
-                    active_chain(txn, session).await?;
-                    match txn.enrolled_card(device).await? {
-                        Some((account, _)) if account == session.account => {}
-                        _ => return Err(refuse("not_found", "no such enrolled card")),
-                    }
-                    let listed = policy::chains_of(txn, session.account)
-                        .await?
-                        .values()
-                        .any(|chain| chain.card(&device).is_some());
-                    if listed {
-                        return Err(refuse(
-                            "forbidden",
-                            "a card the account chain lists leaves only through a remove link",
-                        ));
-                    }
-                    txn.delete_device_sessions(session.account, device).await?;
-                    Ok(())
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_account(session.account).await?;
+            active_chain(txn, session).await?;
+            match txn.enrolled_card(device).await? {
+                Some((account, _)) if account == session.account => {}
+                _ => return Err(refuse("not_found", "no such enrolled card")),
+            }
+            let listed = policy::chains_of(txn, session.account)
+                .await?
+                .values()
+                .any(|chain| chain.card(&device).is_some());
+            if listed {
+                return Err(refuse(
+                    "forbidden",
+                    "a card the account chain lists leaves only through a remove link",
+                ));
+            }
+            txn.delete_device_sessions(session.account, device).await?;
+            Ok(())
+        })
+        .await
     }
 
     /// `POST /v2/approval-requests`: stores a candidate's request for 10
@@ -461,77 +437,74 @@ impl<B: Backend> Store<B> {
         };
         let now = self.clock().now();
         let cache = self.policies.clone();
-        self.backend()
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(session.account).await?;
-                    let card = session_card(txn, session).await?;
-                    let chains = policy::chains_of(txn, session.account).await?;
-                    if own && chains.values().any(|c| c.card(&card.device).is_some()) {
-                        return Err(refuse(
-                            "forbidden",
-                            "the account chain already lists this card",
-                        ));
-                    }
-                    if let Some(held) = txn.approval_request(request.commit).await? {
-                        return if held.request == body && held.device == card.device {
-                            Ok(())
-                        } else {
-                            Err(refuse(
-                                "id_conflict",
-                                "another request holds this commitment",
-                            ))
-                        };
-                    }
-                    let mut workspace = request.workspace;
-                    if let Some(invitation) = request.invitation {
-                        workspace = Some(
-                            crate::invitations::invited_request(
-                                txn,
-                                &cache,
-                                session,
-                                invitation,
-                                request.account.as_ref(),
-                                now,
-                            )
-                            .await?,
-                        );
-                    } else if let Some(workspace) = request.workspace {
-                        reset_request_allowed(txn, &cache, session, workspace).await?;
-                        crate::invitations::workspace_request_room(txn, workspace, now).await?;
-                    }
-                    let pending: Vec<ApprovalRequestRow> = txn
-                        .approval_requests(session.account)
-                        .await?
-                        .into_iter()
-                        .filter(|r| r.expires_at > now)
-                        .collect();
-                    if pending.len() >= MAX_PENDING_REQUESTS {
-                        let first = pending.iter().map(|r| r.expires_at).min().unwrap_or(now);
-                        return Err(Error::Refused(
-                            Refusal::new(
-                                "rate_limited",
-                                "the account already holds 32 pending approval requests",
-                            )
-                            .retry_after(first.saturating_sub(now).max(1)),
-                        ));
-                    }
-                    txn.insert_approval_request(&ApprovalRequestRow {
-                        commit: request.commit,
-                        account: session.account,
-                        device: card.device,
-                        card: card.to_bytes(),
-                        candidate_head: request.account.clone(),
-                        invitation: request.invitation,
-                        invite_proof: request.invite_proof,
-                        workspace,
-                        request: body,
-                        expires_at: now + SIGN_IN_TTL,
-                    })
-                    .await
-                })
-            }))
+        write_txn!(self, |txn| {
+            txn.lock_account(session.account).await?;
+            let card = session_card(txn, session).await?;
+            let chains = policy::chains_of(txn, session.account).await?;
+            if own && chains.values().any(|c| c.card(&card.device).is_some()) {
+                return Err(refuse(
+                    "forbidden",
+                    "the account chain already lists this card",
+                ));
+            }
+            if let Some(held) = txn.approval_request(request.commit).await? {
+                return if held.request == body && held.device == card.device {
+                    Ok(())
+                } else {
+                    Err(refuse(
+                        "id_conflict",
+                        "another request holds this commitment",
+                    ))
+                };
+            }
+            let mut workspace = request.workspace;
+            if let Some(invitation) = request.invitation {
+                workspace = Some(
+                    crate::invitations::invited_request(
+                        txn,
+                        &cache,
+                        session,
+                        invitation,
+                        request.account.as_ref(),
+                        now,
+                    )
+                    .await?,
+                );
+            } else if let Some(workspace) = request.workspace {
+                reset_request_allowed(txn, &cache, session, workspace).await?;
+                crate::invitations::workspace_request_room(txn, workspace, now).await?;
+            }
+            let pending: Vec<ApprovalRequestRow> = txn
+                .approval_requests(session.account)
+                .await?
+                .into_iter()
+                .filter(|r| r.expires_at > now)
+                .collect();
+            if pending.len() >= MAX_PENDING_REQUESTS {
+                let first = pending.iter().map(|r| r.expires_at).min().unwrap_or(now);
+                return Err(Error::Refused(
+                    Refusal::new(
+                        "rate_limited",
+                        "the account already holds 32 pending approval requests",
+                    )
+                    .retry_after(first.saturating_sub(now).max(1)),
+                ));
+            }
+            txn.insert_approval_request(&ApprovalRequestRow {
+                commit: request.commit,
+                account: session.account,
+                device: card.device,
+                card: card.to_bytes(),
+                candidate_head: request.account.clone(),
+                invitation: request.invitation,
+                invite_proof: request.invite_proof,
+                workspace,
+                request: body,
+                expires_at: now + SIGN_IN_TTL,
+            })
             .await
+        })
+        .await
     }
 
     /// `GET /v2/approval-requests`: the unexpired requests of the account's
@@ -540,33 +513,30 @@ impl<B: Backend> Store<B> {
     /// (§26).
     pub async fn own_approval_requests(&self, session: Session) -> Result<PendingResponse> {
         let now = self.clock().now();
-        self.backend()
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    active_chain(txn, session).await?;
-                    let mut pending = Vec::new();
-                    for row in txn.approval_requests(session.account).await? {
-                        let own = row.invitation.is_none()
-                            && row.workspace.is_none()
-                            && row.candidate_head.is_none();
-                        if !own || row.expires_at <= now {
-                            continue;
-                        }
-                        pending.push(Pending {
-                            card: Nested(Card::from_bytes(&row.card).map_err(Error::internal)?),
-                            commit: row.commit,
-                            account: None,
-                            invitation: None,
-                            invite_proof: None,
-                            workspace: None,
-                        });
-                    }
-                    Ok(PendingResponse {
-                        pending: List(pending),
-                    })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            active_chain(txn, session).await?;
+            let mut pending = Vec::new();
+            for row in txn.approval_requests(session.account).await? {
+                let own = row.invitation.is_none()
+                    && row.workspace.is_none()
+                    && row.candidate_head.is_none();
+                if !own || row.expires_at <= now {
+                    continue;
+                }
+                pending.push(Pending {
+                    card: Nested(Card::from_bytes(&row.card).map_err(Error::internal)?),
+                    commit: row.commit,
+                    account: None,
+                    invitation: None,
+                    invite_proof: None,
+                    workspace: None,
+                });
+            }
+            Ok(PendingResponse {
+                pending: List(pending),
+            })
+        })
+        .await
     }
 
     /// `POST /v2/approvals`: stores an approving device's offer for 10
@@ -582,104 +552,97 @@ impl<B: Backend> Store<B> {
         let bytes = offer.to_bytes();
         let now = self.clock().now();
         let cache = self.policies.clone();
-        self.backend()
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    let chain = active_chain(txn, session).await?;
-                    let card = &chain
-                        .card(&session.device)
-                        .expect("an active card is listed")
-                        .card;
-                    if offer.body.approver_card.0 != *card {
-                        return Err(refuse(
-                            "forbidden",
-                            "the offer names another card than the session's",
-                        ));
-                    }
-                    if offer.verify(&card.signing_public).is_err() {
-                        return Err(refuse(
-                            "signature_invalid",
-                            "the offer's signature fails under the approver's card",
-                        ));
-                    }
-                    if let Some(held) = txn.approval_offer(digest).await? {
-                        return if held.offer == bytes {
-                            Ok(())
-                        } else {
-                            Err(refuse("id_conflict", "another offer holds this digest"))
-                        };
-                    }
-                    let request = txn
-                        .approval_request(offer.body.candidate_commit)
-                        .await?
-                        .filter(|r| r.expires_at > now)
-                        .ok_or_else(|| refuse("not_found", "no such approval request"))?;
-                    if let Some(invitation) = request.invitation {
-                        crate::invitations::invited_offer(txn, &cache, session, invitation, now)
-                            .await?;
-                    } else if let Some(workspace) = request.workspace {
-                        // An owner or admin of another account answers a
-                        // reset (§7).
-                        if request.account == session.account {
-                            return Err(refuse(
-                                "forbidden",
-                                "the reset account can't accept its own reset",
-                            ));
-                        }
-                        crate::invitations::manager(txn, &cache, session, workspace).await?;
-                    } else if request.account != session.account {
-                        return Err(refuse(
-                            "forbidden",
-                            "the request isn't one of this account's own devices",
-                        ));
-                    }
-                    if offer.body.candidate_card_digest != hash(&request.card)
-                        || offer.body.candidate_head != request.candidate_head
-                    {
-                        return Err(refuse(
-                            "forbidden",
-                            "the offer names another card or head than the request",
-                        ));
-                    }
-                    txn.insert_approval_offer(&OfferRow {
-                        offer_digest: digest,
-                        commit: request.commit,
-                        candidate_card_digest: offer.body.candidate_card_digest,
-                        approver: session.device,
-                        account: session.account,
-                        offer: bytes,
-                        nc: None,
-                        expires_at: now + SIGN_IN_TTL,
-                    })
-                    .await
-                })
-            }))
+        write_txn!(self, |txn| {
+            let chain = active_chain(txn, session).await?;
+            let card = &chain
+                .card(&session.device)
+                .expect("an active card is listed")
+                .card;
+            if offer.body.approver_card.0 != *card {
+                return Err(refuse(
+                    "forbidden",
+                    "the offer names another card than the session's",
+                ));
+            }
+            if offer.verify(&card.signing_public).is_err() {
+                return Err(refuse(
+                    "signature_invalid",
+                    "the offer's signature fails under the approver's card",
+                ));
+            }
+            if let Some(held) = txn.approval_offer(digest).await? {
+                return if held.offer == bytes {
+                    Ok(())
+                } else {
+                    Err(refuse("id_conflict", "another offer holds this digest"))
+                };
+            }
+            let request = txn
+                .approval_request(offer.body.candidate_commit)
+                .await?
+                .filter(|r| r.expires_at > now)
+                .ok_or_else(|| refuse("not_found", "no such approval request"))?;
+            if let Some(invitation) = request.invitation {
+                crate::invitations::invited_offer(txn, &cache, session, invitation, now).await?;
+            } else if let Some(workspace) = request.workspace {
+                // An owner or admin of another account answers a
+                // reset (§7).
+                if request.account == session.account {
+                    return Err(refuse(
+                        "forbidden",
+                        "the reset account can't accept its own reset",
+                    ));
+                }
+                crate::invitations::manager(txn, &cache, session, workspace).await?;
+            } else if request.account != session.account {
+                return Err(refuse(
+                    "forbidden",
+                    "the request isn't one of this account's own devices",
+                ));
+            }
+            if offer.body.candidate_card_digest != hash(&request.card)
+                || offer.body.candidate_head != request.candidate_head
+            {
+                return Err(refuse(
+                    "forbidden",
+                    "the offer names another card or head than the request",
+                ));
+            }
+            txn.insert_approval_offer(&OfferRow {
+                offer_digest: digest,
+                commit: request.commit,
+                candidate_card_digest: offer.body.candidate_card_digest,
+                approver: session.device,
+                account: session.account,
+                offer: bytes,
+                nc: None,
+                expires_at: now + SIGN_IN_TTL,
+            })
             .await
+        })
+        .await
     }
 
     /// `GET /v2/approvals`: the unexpired offers addressed to the session's
     /// card.
     pub async fn offers(&self, session: Session) -> Result<OffersResponse> {
         let now = self.clock().now();
-        self.backend()
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let card = session_card(txn, session).await?;
-                    let mut offers = Vec::new();
-                    for row in txn.approval_offers_for(card.fingerprint()).await? {
-                        if row.expires_at <= now {
-                            continue;
-                        }
-                        offers.push(Nested(
-                            Signed::<Offer>::from_bytes(&row.offer).map_err(Error::internal)?,
-                        ));
-                    }
-                    Ok(OffersResponse {
-                        offers: List(offers),
-                    })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            let card = session_card(txn, session).await?;
+            let mut offers = Vec::new();
+            for row in txn.approval_offers_for(card.fingerprint()).await? {
+                if row.expires_at <= now {
+                    continue;
+                }
+                offers.push(Nested(
+                    Signed::<Offer>::from_bytes(&row.offer).map_err(Error::internal)?,
+                ));
+            }
+            Ok(OffersResponse {
+                offers: List(offers),
+            })
+        })
+        .await
     }
 
     /// `POST /v2/approvals/{offer_digest}/reveal`: the candidate reveals its
@@ -688,57 +651,51 @@ impl<B: Backend> Store<B> {
     /// nothing.
     pub async fn reveal(&self, session: Session, offer_digest: Digest, nc: Key) -> Result<()> {
         let now = self.clock().now();
-        self.backend()
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    let card = session_card(txn, session).await?;
-                    let row = live_offer(txn, offer_digest, now).await?;
-                    if row.candidate_card_digest != card.fingerprint() {
-                        return Err(refuse(
-                            "forbidden",
-                            "the offer is addressed to another card",
-                        ));
-                    }
-                    let offer = Signed::<Offer>::from_bytes(&row.offer).map_err(Error::internal)?;
-                    let commit = approval_commit(
-                        &row.candidate_card_digest,
-                        offer.body.candidate_head.as_ref(),
-                        &nc,
-                    );
-                    if commit != row.commit {
-                        return Err(refuse(
-                            "forbidden",
-                            "the nonce doesn't open the request's commitment",
-                        ));
-                    }
-                    match row.nc {
-                        Some(held) if held == nc => Ok(()),
-                        Some(_) => Err(refuse("id_conflict", "another nonce was revealed")),
-                        None => txn.set_reveal(offer_digest, nc).await,
-                    }
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            let card = session_card(txn, session).await?;
+            let row = live_offer(txn, offer_digest, now).await?;
+            if row.candidate_card_digest != card.fingerprint() {
+                return Err(refuse(
+                    "forbidden",
+                    "the offer is addressed to another card",
+                ));
+            }
+            let offer = Signed::<Offer>::from_bytes(&row.offer).map_err(Error::internal)?;
+            let commit = approval_commit(
+                &row.candidate_card_digest,
+                offer.body.candidate_head.as_ref(),
+                &nc,
+            );
+            if commit != row.commit {
+                return Err(refuse(
+                    "forbidden",
+                    "the nonce doesn't open the request's commitment",
+                ));
+            }
+            match row.nc {
+                Some(held) if held == nc => Ok(()),
+                Some(_) => Err(refuse("id_conflict", "another nonce was revealed")),
+                None => txn.set_reveal(offer_digest, nc).await,
+            }
+        })
+        .await
     }
 
     /// `GET /v2/approvals/{offer_digest}/reveal`: the nonce the candidate
     /// revealed, for the approving device; `not_found` until it does.
     pub async fn read_reveal(&self, session: Session, offer_digest: Digest) -> Result<RevealBody> {
         let now = self.clock().now();
-        self.backend()
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let row = live_offer(txn, offer_digest, now).await?;
-                    if row.approver != session.device || row.account != session.account {
-                        return Err(refuse("not_found", "no such offer for this device"));
-                    }
-                    let nc = row
-                        .nc
-                        .ok_or_else(|| refuse("not_found", "the candidate revealed nothing yet"))?;
-                    Ok(RevealBody { nc })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            let row = live_offer(txn, offer_digest, now).await?;
+            if row.approver != session.device || row.account != session.account {
+                return Err(refuse("not_found", "no such offer for this device"));
+            }
+            let nc = row
+                .nc
+                .ok_or_else(|| refuse("not_found", "the candidate revealed nothing yet"))?;
+            Ok(RevealBody { nc })
+        })
+        .await
     }
 }
 

@@ -139,29 +139,17 @@ async fn queue_all(txn: &mut impl WriteTxn, mail: &[BillingMail]) -> Result<()> 
 impl<B: Backend> Store<B> {
     /// The latest paid order of the account's subscription.
     pub async fn latest_order(&self, account: Id) -> Result<Option<OrderRow>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.latest_order(account).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.latest_order(account).await).await
     }
 
     /// Records the consent `account` gave before a checkout.
     pub async fn record_consent(&self, account: Id, row: ConsentRow) -> Result<()> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.insert_consent(account, &row).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn.insert_consent(account, &row).await).await
     }
 
     /// The latest consent `account` gave, for any plan.
     pub async fn latest_consent(&self, account: Id) -> Result<Option<ConsentRow>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.latest_consent(account).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.latest_consent(account).await).await
     }
 
     /// Deletes the consents given more than [`CONSENT_DAYS`] ago, and
@@ -171,30 +159,18 @@ impl<B: Backend> Store<B> {
             .clock()
             .now()
             .saturating_sub(CONSENT_DAYS.saturating_mul(DAY));
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.delete_consents_before(before).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn.delete_consents_before(before).await).await
     }
 
     /// Records the language `account` reads the account pages in, `en` or
     /// `fr`, on an account the activity table holds.
     pub async fn set_account_lang(&self, account: Id, lang: &'static str) -> Result<()> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.set_account_lang(account, lang).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn.set_account_lang(account, lang).await).await
     }
 
     /// The language `account` reads the account pages in, when known.
     pub async fn account_lang(&self, account: Id) -> Result<Option<String>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.account_lang(account).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.account_lang(account).await).await
     }
 
     /// Records that the account's subscription ends when its period ends,
@@ -206,23 +182,20 @@ impl<B: Backend> Store<B> {
         subscription: String,
         mail: Vec<BillingMail>,
     ) -> Result<bool> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(account).await?;
-                    let Some(mut row) = txn.account_plan(account).await? else {
-                        return Ok(false);
-                    };
-                    if row.subscription != subscription || !row.state.grants() {
-                        return Ok(false);
-                    }
-                    row.canceling = true;
-                    txn.put_account_plan(account, &row).await?;
-                    queue_all(txn, &mail).await?;
-                    Ok(true)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_account(account).await?;
+            let Some(mut row) = txn.account_plan(account).await? else {
+                return Ok(false);
+            };
+            if row.subscription != subscription || !row.state.grants() {
+                return Ok(false);
+            }
+            row.canceling = true;
+            txn.put_account_plan(account, &row).await?;
+            queue_all(txn, &mail).await?;
+            Ok(true)
+        })
+        .await
     }
 
     /// Ends the account's paid period now: the subscription ends, the
@@ -235,62 +208,52 @@ impl<B: Backend> Store<B> {
     pub async fn end_paid_period(&self, account: Id, end: EarlyEnd) -> Result<Option<RefundOwed>> {
         let billing = self.billing;
         let now = self.clock().now();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(account).await?;
-                    let Some(mut row) = txn.account_plan(account).await? else {
-                        return Ok(None);
-                    };
-                    if row.subscription != end.subscription || !row.state.grants() {
-                        return Ok(None);
-                    }
-                    row.state = SubscriptionState::Ended;
-                    row.canceling = true;
-                    row.changed_at = row.changed_at.max(now);
-                    txn.put_account_plan(account, &row).await?;
-                    let (order_id, amount) = end.refund.unwrap_or_default();
-                    let mut owed = RefundOwed {
-                        id: 0,
-                        account,
-                        provider: row.provider.clone(),
-                        subscription: row.subscription.clone(),
-                        order_id,
-                        amount,
-                        revoke: true,
-                    };
-                    owed.id = txn.insert_refund_owed(&owed).await?;
-                    queue_all(txn, &end.mail).await?;
-                    reconcile(txn, account, billing, now / DAY).await?;
-                    Ok(Some(owed))
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_account(account).await?;
+            let Some(mut row) = txn.account_plan(account).await? else {
+                return Ok(None);
+            };
+            if row.subscription != end.subscription || !row.state.grants() {
+                return Ok(None);
+            }
+            row.state = SubscriptionState::Ended;
+            row.canceling = true;
+            row.changed_at = row.changed_at.max(now);
+            txn.put_account_plan(account, &row).await?;
+            let (order_id, amount) = end.refund.unwrap_or_default();
+            let mut owed = RefundOwed {
+                id: 0,
+                account,
+                provider: row.provider.clone(),
+                subscription: row.subscription.clone(),
+                order_id,
+                amount,
+                revoke: true,
+            };
+            owed.id = txn.insert_refund_owed(&owed).await?;
+            queue_all(txn, &end.mail).await?;
+            reconcile(txn, account, billing, now / DAY).await?;
+            Ok(Some(owed))
+        })
+        .await
     }
 
     /// Up to 256 refunds and revocations the server owes, oldest first.
     pub async fn refunds_owed(&self) -> Result<Vec<RefundOwed>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.refunds_owed(256).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.refunds_owed(256).await).await
     }
 
     /// Records what's left of a refund owed: the amount still to refund
     /// and whether the revocation is still to do. Nothing left deletes it.
     pub async fn settle_refund(&self, id: u64, amount: u64, revoke: bool) -> Result<()> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    if amount == 0 && !revoke {
-                        txn.delete_refund_owed(id).await
-                    } else {
-                        txn.set_refund_owed(id, amount, revoke).await
-                    }
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            if amount == 0 && !revoke {
+                txn.delete_refund_owed(id).await
+            } else {
+                txn.set_refund_owed(id, amount, revoke).await
+            }
+        })
+        .await
     }
 
     /// Up to `limit` stored subscriptions after the account `after`, by
@@ -300,11 +263,7 @@ impl<B: Backend> Store<B> {
         after: Option<Id>,
         limit: u32,
     ) -> Result<Vec<(Id, AccountPlanRow)>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.account_plans_after(after, limit).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.account_plans_after(after, limit).await).await
     }
 
     /// Records a renewal reminder for the account's subscription and
@@ -317,57 +276,42 @@ impl<B: Backend> Store<B> {
         reminder: Reminder,
         mail: BillingMail,
     ) -> Result<bool> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(account).await?;
-                    let same = txn
-                        .account_plan(account)
-                        .await?
-                        .is_some_and(|row| row.subscription == subscription);
-                    if !same {
-                        return Ok(false);
-                    }
-                    txn.set_plan_reminders(
-                        account,
-                        reminder.reminded_for,
-                        reminder.reminders,
-                        reminder.reminded_day,
-                    )
-                    .await?;
-                    txn.queue_billing_mail(&mail).await?;
-                    Ok(true)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_account(account).await?;
+            let same = txn
+                .account_plan(account)
+                .await?
+                .is_some_and(|row| row.subscription == subscription);
+            if !same {
+                return Ok(false);
+            }
+            txn.set_plan_reminders(
+                account,
+                reminder.reminded_for,
+                reminder.reminders,
+                reminder.reminded_day,
+            )
+            .await?;
+            txn.queue_billing_mail(&mail).await?;
+            Ok(true)
+        })
+        .await
     }
 
     /// Stores a price change the operator announced and returns its
     /// number.
     pub async fn announce_price_change(&self, row: PriceChangeRow) -> Result<u64> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.insert_price_change(&row).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn.insert_price_change(&row).await).await
     }
 
     /// Every price change, oldest first.
     pub async fn price_changes(&self) -> Result<Vec<PriceChangeRow>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.price_changes().await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.price_changes().await).await
     }
 
     /// How many notices the account got about a price change.
     pub async fn price_notices(&self, change: u64, account: Id) -> Result<u8> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.price_notices(change, account).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.price_notices(change, account).await).await
     }
 
     /// Records the account's `notices`-th notice about a price change and
@@ -379,46 +323,31 @@ impl<B: Backend> Store<B> {
         notices: u8,
         mail: BillingMail,
     ) -> Result<bool> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(account).await?;
-                    if txn.price_notices(change, account).await? >= notices {
-                        return Ok(false);
-                    }
-                    txn.set_price_notices(change, account, notices).await?;
-                    txn.queue_billing_mail(&mail).await?;
-                    Ok(true)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_account(account).await?;
+            if txn.price_notices(change, account).await? >= notices {
+                return Ok(false);
+            }
+            txn.set_price_notices(change, account, notices).await?;
+            txn.queue_billing_mail(&mail).await?;
+            Ok(true)
+        })
+        .await
     }
 
     /// Queues one message about plans.
     pub async fn queue_billing_mail(&self, mail: BillingMail) -> Result<()> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.queue_billing_mail(&mail).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn.queue_billing_mail(&mail).await).await
     }
 
     /// Up to 256 queued messages about plans, oldest first.
     pub async fn billing_mail(&self) -> Result<Vec<QueuedMail>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.billing_mail(256).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.billing_mail(256).await).await
     }
 
     /// Deletes a queued message that went out.
     pub async fn sent_billing_mail(&self, id: u64) -> Result<()> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.delete_billing_mail(id).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn.delete_billing_mail(id).await).await
     }
 }
 

@@ -15,6 +15,28 @@
 
 #![forbid(unsafe_code)]
 
+/// Runs `$body` in a read transaction of `$store`'s backend, with `$txn`
+/// naming the transaction, inside an `impl<B: Backend>`. The body is an
+/// async block's, so it may use `?` and `.await`, and it moves what it
+/// names.
+macro_rules! read_txn {
+    ($store:expr, |$txn:ident| $body:expr) => {
+        $store.backend.read(Box::new(move |$txn: &mut B::Read| {
+            Box::pin(async move { $body })
+        }))
+    };
+}
+
+/// [`read_txn!`] for a write transaction, which commits only when `$body`
+/// returns `Ok`.
+macro_rules! write_txn {
+    ($store:expr, |$txn:ident| $body:expr) => {
+        $store.backend.write(Box::new(move |$txn: &mut B::Write| {
+            Box::pin(async move { $body })
+        }))
+    };
+}
+
 mod accounts;
 pub mod billing;
 mod blobs;
@@ -2340,11 +2362,7 @@ impl<B: Backend> Store<B> {
         let bytes: [u8; 32] = sync_protocol::types::from_base64url(token)
             .map_err(|_| refuse("unauthorized", "no valid session"))?;
         let hash = sync_protocol::crypto::hash(&bytes);
-        let row = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.session(hash).await })
-            }))
+        let row = read_txn!(self, |txn| txn.session(hash).await)
             .await?
             .ok_or_else(|| refuse("unauthorized", "no valid session"))?;
         Ok((row, hash))
@@ -2357,12 +2375,7 @@ impl<B: Backend> Store<B> {
         session: Session,
         links: Vec<Signed<AccountLink>>,
     ) -> Result<ChainAppendResponse> {
-        let seqno = self
-            .backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { chains::append(txn, session, &links).await })
-            }))
-            .await?;
+        let seqno = write_txn!(self, |txn| chains::append(txn, session, &links).await).await?;
         self.wake_recording(session.account).await?;
         Ok(ChainAppendResponse { seqno })
     }
@@ -2396,13 +2409,16 @@ impl<B: Backend> Store<B> {
         let cache = self.policies.clone();
         let verified = self.chains.clone();
         let now = self.clock.now();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    chains::read(txn, &cache, &verified, session, &request.cursors.0, now).await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| chains::read(
+            txn,
+            &cache,
+            &verified,
+            session,
+            &request.cursors.0,
+            now
+        )
+        .await)
+        .await
     }
 
     /// Stores an approval request that `session` posted with the
@@ -2418,13 +2434,11 @@ impl<B: Backend> Store<B> {
         invitation: Option<(Id, Id)>,
     ) -> Result<()> {
         let now = self.clock.now();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    chains::store_approval_request(txn, session, commit, invitation, now).await
-                })
-            }))
-            .await
+        write_txn!(self, |txn| chains::store_approval_request(
+            txn, session, commit, invitation, now
+        )
+        .await)
+        .await
     }
 
     /// Stores a card that a session of its account enrolled, as ticket 47's
@@ -2432,22 +2446,13 @@ impl<B: Backend> Store<B> {
     /// enroll cards this way. A device ID held with other bytes, or that a
     /// link removed, gets `id_conflict`.
     pub async fn enroll_card(&self, card: Card) -> Result<()> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { chains::enroll(txn, &card).await })
-            }))
-            .await
+        write_txn!(self, |txn| chains::enroll(txn, &card).await).await
     }
 
     /// `POST /v2/devices/challenge`.
     pub async fn challenge(&self, session: Session) -> Result<ChallengeResponse> {
         let now = self.clock.now();
-        let challenge = self
-            .backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { chains::challenge(txn, session, now).await })
-            }))
-            .await?;
+        let challenge = write_txn!(self, |txn| chains::challenge(txn, session, now).await).await?;
         Ok(ChallengeResponse {
             challenge,
             expires_in: chains::SIGN_IN_TTL as u32,
@@ -2466,13 +2471,11 @@ impl<B: Backend> Store<B> {
     ) -> Result<()> {
         let now = self.clock.now();
         let origin = origin.to_owned();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    chains::prove_recovery(txn, session, token_hash, &origin, &proof, now).await
-                })
-            }))
-            .await
+        write_txn!(self, |txn| chains::prove_recovery(
+            txn, session, token_hash, &origin, &proof, now
+        )
+        .await)
+        .await
     }
 
     /// The account ID an email signs up under (§14), or `internal` when
@@ -2540,11 +2543,7 @@ impl<B: Backend> Store<B> {
     /// a device in, tests and tools create device sessions this way.
     pub async fn create_session(&self, token: [u8; 32], session: Session) -> Result<()> {
         let hash = sync_protocol::crypto::hash(&token);
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.insert_session(hash, session).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn.insert_session(hash, session).await).await
     }
 
     /// Appends verified links to an account's chain, starting a chain with
@@ -2553,12 +2552,7 @@ impl<B: Backend> Store<B> {
     /// runs [`Store::append_chain`], which checks the sender too.
     pub async fn append_account_links(&self, links: Vec<Signed<AccountLink>>) -> Result<u64> {
         let account = links.first().map(|link| link.body.account);
-        let seqno = self
-            .backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { reads::append_account_links(txn, &links).await })
-            }))
-            .await?;
+        let seqno = write_txn!(self, |txn| reads::append_account_links(txn, &links).await).await?;
         if let Some(account) = account {
             self.wake_recording(account).await?;
         }
@@ -2574,14 +2568,11 @@ impl<B: Backend> Store<B> {
         let interval = self.interval;
         let billing = self.billing;
         let digest = sync_protocol::crypto::hash(&body);
-        let response = self
-            .backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    create::commit(txn, &cache, interval, billing, session, checked, digest).await
-                })
-            }))
-            .await?;
+        let response = write_txn!(self, |txn| create::commit(
+            txn, &cache, interval, billing, session, checked, digest
+        )
+        .await)
+        .await?;
         let response = PushResponse::from_bytes(&response).map_err(Error::internal)?;
         Ok(response)
     }
@@ -2589,11 +2580,7 @@ impl<B: Backend> Store<B> {
     /// `GET /v2/workspaces`.
     pub async fn workspaces(&self, session: Session) -> Result<WorkspacesResponse> {
         let quota = self.retention.quota_bytes;
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { reads::workspaces(txn, session, quota).await })
-            }))
-            .await
+        read_txn!(self, |txn| reads::workspaces(txn, session, quota).await).await
     }
 
     /// `GET /v2/workspaces/{w}/policy?after={revision}`.
@@ -2604,11 +2591,11 @@ impl<B: Backend> Store<B> {
         after: u64,
     ) -> Result<PolicyResponse> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { reads::policy(txn, &cache, session, workspace, after).await })
-            }))
-            .await
+        read_txn!(self, |txn| reads::policy(
+            txn, &cache, session, workspace, after
+        )
+        .await)
+        .await
     }
 
     /// `GET /v2/workspaces/{w}/keys?after={key_seq}&recipient={device}`.
@@ -2620,41 +2607,32 @@ impl<B: Backend> Store<B> {
         recipient: Id,
     ) -> Result<KeysResponse> {
         let cache = self.policies.clone();
-        let (response, acknowledged) = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let response =
-                        reads::keys(txn, &cache, session, workspace, after, recipient).await?;
-                    let acknowledged =
-                        reads::acknowledged_rewraps(txn, workspace, recipient, after).await?;
-                    Ok((response, acknowledged))
-                })
-            }))
-            .await?;
+        let (response, acknowledged) = read_txn!(self, |txn| {
+            let response = reads::keys(txn, &cache, session, workspace, after, recipient).await?;
+            let acknowledged =
+                reads::acknowledged_rewraps(txn, workspace, recipient, after).await?;
+            Ok((response, acknowledged))
+        })
+        .await?;
         // A fetch that passed an answer to the device's re-wrap request
         // acknowledges it, and the server closes the request (§9).
         if !acknowledged.is_empty() {
-            self.backend
-                .write(Box::new(move |txn: &mut B::Write| {
-                    Box::pin(async move {
-                        txn.lock(&LockPlan {
-                            workspace: Some(workspace),
-                            policy_exclusive: false,
-                            key_sequence: true,
-                            domains: Vec::new(),
-                            blobs: Vec::new(),
-                        })
-                        .await?;
-                        for request in
-                            reads::acknowledged_rewraps(txn, workspace, recipient, after).await?
-                        {
-                            txn.close_rewrap(workspace, &request).await?;
-                        }
-                        Ok(())
-                    })
-                }))
+            write_txn!(self, |txn| {
+                txn.lock(&LockPlan {
+                    workspace: Some(workspace),
+                    policy_exclusive: false,
+                    key_sequence: true,
+                    domains: Vec::new(),
+                    blobs: Vec::new(),
+                })
                 .await?;
+                for request in reads::acknowledged_rewraps(txn, workspace, recipient, after).await?
+                {
+                    txn.close_rewrap(workspace, &request).await?;
+                }
+                Ok(())
+            })
+            .await?;
         }
         Ok(response)
     }
@@ -2667,44 +2645,32 @@ impl<B: Backend> Store<B> {
         recipient: Id,
     ) -> Result<KeysResponse> {
         let cache = self.policies.clone();
-        let (response, acknowledged) = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let response =
-                        reads::current_keys(txn, &cache, session, workspace, recipient).await?;
-                    // The fetch hands the device every answer to its
-                    // requests, which acknowledges them (§9).
-                    let acknowledged = reads::acknowledged_rewraps(
-                        txn,
-                        workspace,
-                        recipient,
-                        response.head_key_seq,
-                    )
+        let (response, acknowledged) = read_txn!(self, |txn| {
+            let response = reads::current_keys(txn, &cache, session, workspace, recipient).await?;
+            // The fetch hands the device every answer to its
+            // requests, which acknowledges them (§9).
+            let acknowledged =
+                reads::acknowledged_rewraps(txn, workspace, recipient, response.head_key_seq)
                     .await?;
-                    Ok((response, acknowledged))
-                })
-            }))
-            .await?;
+            Ok((response, acknowledged))
+        })
+        .await?;
         if !acknowledged.is_empty() {
-            self.backend
-                .write(Box::new(move |txn: &mut B::Write| {
-                    Box::pin(async move {
-                        txn.lock(&LockPlan {
-                            workspace: Some(workspace),
-                            policy_exclusive: false,
-                            key_sequence: true,
-                            domains: Vec::new(),
-                            blobs: Vec::new(),
-                        })
-                        .await?;
-                        for request in acknowledged {
-                            txn.close_rewrap(workspace, &request).await?;
-                        }
-                        Ok(())
-                    })
-                }))
+            write_txn!(self, |txn| {
+                txn.lock(&LockPlan {
+                    workspace: Some(workspace),
+                    policy_exclusive: false,
+                    key_sequence: true,
+                    domains: Vec::new(),
+                    blobs: Vec::new(),
+                })
                 .await?;
+                for request in acknowledged {
+                    txn.close_rewrap(workspace, &request).await?;
+                }
+                Ok(())
+            })
+            .await?;
         }
         Ok(response)
     }
@@ -2718,13 +2684,11 @@ impl<B: Backend> Store<B> {
         epoch: u64,
     ) -> Result<()> {
         let cache = self.policies.clone();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    reads::rewrap(txn, &cache, session, workspace, domain, epoch).await
-                })
-            }))
-            .await?;
+        write_txn!(self, |txn| reads::rewrap(
+            txn, &cache, session, workspace, domain, epoch
+        )
+        .await)
+        .await?;
         // The request joined the key stream, which the readers' realtime
         // connections announce (§9, §23).
         self.wake(workspace);
@@ -2741,12 +2705,7 @@ impl<B: Backend> Store<B> {
     /// Wakes every workspace whose policy records a head of `account`, so
     /// their realtime connections announce its new chain head (§23).
     async fn wake_recording(&self, account: Id) -> Result<()> {
-        let workspaces = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.workspaces_recording(account).await })
-            }))
-            .await?;
+        let workspaces = read_txn!(self, |txn| txn.workspaces_recording(account).await).await?;
         for workspace in workspaces {
             self.wake(workspace);
         }
@@ -2759,15 +2718,12 @@ impl<B: Backend> Store<B> {
     /// the workspace gets `forbidden` (§23).
     pub async fn realtime_watch(&self, session: Session, workspace: Id) -> Result<Watch> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let mut watch = Watch::default();
-                    realtime::read(txn, &cache, session, workspace, &mut watch, true).await?;
-                    Ok(watch)
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            let mut watch = Watch::default();
+            realtime::read(txn, &cache, session, workspace, &mut watch, true).await?;
+            Ok(watch)
+        })
+        .await
     }
 
     /// Checks a presence record from `session` (§23): its signer is the
@@ -2781,13 +2737,11 @@ impl<B: Backend> Store<B> {
         record: sync_protocol::records::Signed<sync_protocol::records::Presence>,
     ) -> Result<()> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    realtime::check_presence(txn, &cache, session, workspace, &record).await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| realtime::check_presence(
+            txn, &cache, session, workspace, &record
+        )
+        .await)
+        .await
     }
 
     /// Sends a checked presence frame to the connections on this instance
@@ -2811,16 +2765,11 @@ impl<B: Backend> Store<B> {
     ) -> Result<Vec<sync_protocol::messages::Frame>> {
         let cache = self.policies.clone();
         let mut moved = watch.clone();
-        let (frames, moved) = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let frames =
-                        realtime::read(txn, &cache, session, workspace, &mut moved, false).await?;
-                    Ok((frames, moved))
-                })
-            }))
-            .await?;
+        let (frames, moved) = read_txn!(self, |txn| {
+            let frames = realtime::read(txn, &cache, session, workspace, &mut moved, false).await?;
+            Ok((frames, moved))
+        })
+        .await?;
         *watch = moved;
         Ok(frames)
     }
@@ -2834,13 +2783,11 @@ impl<B: Backend> Store<B> {
         epoch: u64,
     ) -> Result<EpochsResponse> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    reads::epochs(txn, &cache, session, workspace, domain, epoch).await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| reads::epochs(
+            txn, &cache, session, workspace, domain, epoch
+        )
+        .await)
+        .await
     }
 
     /// `POST /v2/workspaces/{w}/ops`.
@@ -2872,19 +2819,14 @@ impl<B: Backend> Store<B> {
                     let index = *index;
                     let bundle = Arc::new(bundle.clone());
                     let read_cache = self.policies.clone();
-                    let plan = self
-                        .backend
-                        .read(Box::new(move |txn: &mut B::Read| {
-                            Box::pin(async move {
-                                checkpoints::plan(txn, &read_cache, session, workspace, &bundle)
-                                    .await
-                            })
-                        }))
-                        .await
-                        .map_err(|e| match e {
-                            Error::Refused(refusal) => push::failure(index, refusal),
-                            internal => internal,
-                        })?;
+                    let plan = read_txn!(self, |txn| {
+                        checkpoints::plan(txn, &read_cache, session, workspace, &bundle).await
+                    })
+                    .await
+                    .map_err(|e| match e {
+                        Error::Refused(refusal) => push::failure(index, refusal),
+                        internal => internal,
+                    })?;
                     Some(plan)
                 }
                 _ => None,
@@ -2934,24 +2876,23 @@ impl<B: Backend> Store<B> {
         let bundle = Arc::new(bundle);
         let cache = self.policies.clone();
         let read_bundle = bundle.clone();
-        let plan = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    checkpoints::plan(txn, &cache, session, workspace, &read_bundle).await
-                })
-            }))
-            .await
-            .map_err(in_record)?;
+        let plan = read_txn!(self, |txn| checkpoints::plan(
+            txn,
+            &cache,
+            session,
+            workspace,
+            &read_bundle
+        )
+        .await)
+        .await
+        .map_err(in_record)?;
         let cache = self.policies.clone();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    checkpoints::commit(txn, &cache, session, workspace, &bundle, plan).await
-                })
-            }))
-            .await
-            .map_err(in_record)
+        write_txn!(self, |txn| checkpoints::commit(
+            txn, &cache, session, workspace, &bundle, plan
+        )
+        .await)
+        .await
+        .map_err(in_record)
     }
 
     /// `GET /v2/workspaces/{w}/domains/{d}/checkpoint`.
@@ -2962,13 +2903,11 @@ impl<B: Backend> Store<B> {
         domain: Id,
     ) -> Result<sync_protocol::messages::CheckpointResponse> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    checkpoints::latest(txn, &cache, session, workspace, domain).await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| checkpoints::latest(
+            txn, &cache, session, workspace, domain
+        )
+        .await)
+        .await
     }
 
     /// `GET /v2/workspaces/{w}/domains/{d}/checkpoints/{digest}`.
@@ -2980,13 +2919,11 @@ impl<B: Backend> Store<B> {
         digest: Digest,
     ) -> Result<sync_protocol::messages::Entry> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    checkpoints::by_digest(txn, &cache, session, workspace, domain, digest).await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| checkpoints::by_digest(
+            txn, &cache, session, workspace, domain, digest
+        )
+        .await)
+        .await
     }
 
     /// `GET /v2/workspaces/{w}/domains/{d}/checkpoint-chain`.
@@ -2999,13 +2936,11 @@ impl<B: Backend> Store<B> {
         to: Digest,
     ) -> Result<sync_protocol::messages::CheckpointChainResponse> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    checkpoints::chain(txn, &cache, session, workspace, domain, from, to).await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| checkpoints::chain(
+            txn, &cache, session, workspace, domain, from, to
+        )
+        .await)
+        .await
     }
 
     /// `GET /v2/workspaces/{w}/domains/{d}/live`.
@@ -3019,13 +2954,11 @@ impl<B: Backend> Store<B> {
         after: Option<sync_protocol::messages::LiveCursor>,
     ) -> Result<sync_protocol::messages::LiveResponse> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    checkpoints::live(txn, &cache, session, workspace, domain, at, rid, after).await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| checkpoints::live(
+            txn, &cache, session, workspace, domain, at, rid, after
+        )
+        .await)
+        .await
     }
 
     /// `GET /v2/workspaces/{w}/domains/{d}/manifest?at&buckets=all`.
@@ -3037,13 +2970,11 @@ impl<B: Backend> Store<B> {
         at: u64,
     ) -> Result<sync_protocol::messages::ManifestBucketsResponse> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    checkpoints::manifest_buckets(txn, &cache, session, workspace, domain, at).await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| checkpoints::manifest_buckets(
+            txn, &cache, session, workspace, domain, at
+        )
+        .await)
+        .await
     }
 
     /// `GET /v2/workspaces/{w}/domains/{d}/manifest`, levels 0 to 2.
@@ -3058,16 +2989,11 @@ impl<B: Backend> Store<B> {
         index: u16,
     ) -> Result<sync_protocol::messages::ManifestNodeResponse> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    checkpoints::manifest_node(
-                        txn, &cache, session, workspace, domain, at, level, index,
-                    )
-                    .await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            checkpoints::manifest_node(txn, &cache, session, workspace, domain, at, level, index)
+                .await
+        })
+        .await
     }
 
     /// `GET /v2/workspaces/{w}/domains/{d}/manifest`, level 3.
@@ -3082,16 +3008,11 @@ impl<B: Backend> Store<B> {
         after: Option<sync_protocol::messages::LiveCursor>,
     ) -> Result<sync_protocol::messages::ManifestLeavesResponse> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    checkpoints::manifest_leaves(
-                        txn, &cache, session, workspace, domain, at, index, after,
-                    )
-                    .await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            checkpoints::manifest_leaves(txn, &cache, session, workspace, domain, at, index, after)
+                .await
+        })
+        .await
     }
 
     /// `POST /v2/workspaces/{w}/pull`: one page per listed domain, waiting
@@ -3117,14 +3038,11 @@ impl<B: Backend> Store<B> {
             let cache = self.policies.clone();
             let generation = self.generation;
             let cursors = cursors.clone();
-            let pages = self
-                .backend
-                .read(Box::new(move |txn: &mut B::Read| {
-                    Box::pin(async move {
-                        pull::snapshot(txn, &cache, generation, session, workspace, &cursors).await
-                    })
-                }))
-                .await?;
+            let pages = read_txn!(self, |txn| pull::snapshot(
+                txn, &cache, generation, session, workspace, &cursors
+            )
+            .await)
+            .await?;
             let has_records = pages.iter().any(|page| !page.entries.is_empty());
             if has_records || tokio::time::Instant::now() >= deadline {
                 return Ok(PullResponse {
@@ -3148,14 +3066,10 @@ impl<B: Backend> Store<B> {
         counter: u64,
     ) -> Result<sync_protocol::messages::Entry> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    reads::chain_record(txn, &cache, session, workspace, domain, device, counter)
-                        .await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            reads::chain_record(txn, &cache, session, workspace, domain, device, counter).await
+        })
+        .await
     }
 
     /// `GET /v2/workspaces/{w}/domains/{d}/heads/{device}`.
@@ -3167,13 +3081,11 @@ impl<B: Backend> Store<B> {
         device: Id,
     ) -> Result<HeadResponse> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    reads::chain_head(txn, &cache, session, workspace, domain, device).await
-                })
-            }))
-            .await
+        read_txn!(self, |txn| reads::chain_head(
+            txn, &cache, session, workspace, domain, device
+        )
+        .await)
+        .await
     }
 
     /// Records an operation's live-set fields in `domain` without checking
@@ -3182,11 +3094,7 @@ impl<B: Backend> Store<B> {
     /// this.
     #[cfg(feature = "conformance")]
     pub async fn record_live(&self, workspace: Id, domain: Id, op: LiveOp) -> Result<OpClass> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { live::record(txn, workspace, domain, &op).await })
-            }))
-            .await
+        write_txn!(self, |txn| live::record(txn, workspace, domain, &op).await).await
     }
 
     /// The live-set checks of §13 for `op`, as the push path runs them.
@@ -3196,21 +3104,13 @@ impl<B: Backend> Store<B> {
         workspace: Id,
         op: LiveOp,
     ) -> Result<std::result::Result<OpClass, LiveError>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { live::check(txn, workspace, &op).await })
-            }))
-            .await
+        read_txn!(self, |txn| live::check(txn, workspace, &op).await).await
     }
 
     /// The operations live on `rid` at sequence `at`.
     #[cfg(feature = "conformance")]
     pub async fn live_at(&self, workspace: Id, rid: Id, at: u64) -> Result<Vec<(LiveOp, OpClass)>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.live_ops(workspace, rid, at).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.live_ops(workspace, rid, at).await).await
     }
 
     /// Applies a checkpoint's rising floor (§17) and returns the lone
@@ -3224,23 +3124,17 @@ impl<B: Backend> Store<B> {
         floor: u64,
         covered_seq: u64,
     ) -> Result<Vec<DeleteRow>> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    live::apply_floor(txn, workspace, domain, previous_floor, floor, covered_seq)
-                        .await
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            live::apply_floor(txn, workspace, domain, previous_floor, floor, covered_seq).await
+        })
+        .await
     }
 
     /// The session account's current chain, which lists the session's card.
     async fn session_chain(&self, session: Session) -> Result<Arc<AccountChain>> {
         let chains = self.chains.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { reads::session_chain(txn, &chains, session).await })
-            }))
-            .await
+        read_txn!(self, |txn| reads::session_chain(txn, &chains, session)
+            .await)
+        .await
     }
 }

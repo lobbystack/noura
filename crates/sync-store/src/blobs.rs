@@ -153,76 +153,71 @@ impl<B: Backend> Store<B> {
         let cache = self.policies.clone();
         let quota = self.quota();
         let now = self.clock().now();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    // tus creation locks the domain's head row before the
-                    // blob's row (§15).
-                    txn.lock(&plan(workspace, creation.domain, creation.blob))
-                        .await?;
-                    let (policy, device) = active(txn, &cache, session, workspace).await?;
-                    let snapshot = policy.head_snapshot();
-                    if !snapshot.domains.contains_key(&creation.domain)
-                        || txn.domain(workspace, creation.domain).await?.is_none()
-                    {
-                        return Err(refuse("not_found", "no such domain"));
-                    }
-                    if !snapshot.can_write(&device, &creation.domain) {
-                        return Err(refuse("forbidden", "the device can't write this domain"));
-                    }
-                    // The owner's plan (§20, Plans).
-                    let Some(workspace_row) = txn.workspace(workspace).await? else {
-                        return Err(refuse("not_found", "no such workspace"));
-                    };
-                    if workspace_row.over_plan {
-                        return Err(crate::plans::over_plan());
-                    }
-                    let limits =
-                        crate::retention::plan_of(txn, workspace_row.owner, quota.billing).await?;
-                    if let Some(max) = limits.max_file_bytes
-                        && creation.length > blob_ciphertext_len(max)
-                    {
-                        return Err(crate::plans::file_too_large(max));
-                    }
-                    let row = BlobRow {
-                        blob: creation.blob,
-                        domain: creation.domain,
-                        device,
-                        length: creation.length,
-                        digest: creation.digest,
-                        offset: 0,
-                        complete: false,
-                        delete_after: Some(now + UPLOAD_TTL),
-                        marked: false,
-                        live_listings: 0,
-                    };
-                    if let Some(stored) = txn.blob(workspace, creation.blob).await? {
-                        if stored.marked {
-                            return Err(refuse(
-                                "blob_incomplete",
-                                "the collector is deleting this upload",
-                            ));
-                        }
-                        let missing =
-                            !stored.complete && txn.blob_listed(workspace, creation.blob).await?;
-                        let same = stored.domain == row.domain
-                            && (stored.device == row.device || missing)
-                            && stored.length == row.length
-                            && stored.digest == row.digest;
-                        if same {
-                            return Ok(stored);
-                        }
-                        return Err(refuse("id_conflict", "another upload holds this blob ID"));
-                    }
-                    txn.insert_blob(workspace, &row).await?;
-                    let length = i64::try_from(row.length).unwrap_or(i64::MAX);
-                    txn.add_usage(workspace, row.domain, length, 0).await?;
-                    crate::retention::check_quota(txn, workspace, quota, length).await?;
-                    crate::retention::note_pressure(txn, workspace, quota).await?;
-                    Ok(row)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            // tus creation locks the domain's head row before the
+            // blob's row (§15).
+            txn.lock(&plan(workspace, creation.domain, creation.blob))
+                .await?;
+            let (policy, device) = active(txn, &cache, session, workspace).await?;
+            let snapshot = policy.head_snapshot();
+            if !snapshot.domains.contains_key(&creation.domain)
+                || txn.domain(workspace, creation.domain).await?.is_none()
+            {
+                return Err(refuse("not_found", "no such domain"));
+            }
+            if !snapshot.can_write(&device, &creation.domain) {
+                return Err(refuse("forbidden", "the device can't write this domain"));
+            }
+            // The owner's plan (§20, Plans).
+            let Some(workspace_row) = txn.workspace(workspace).await? else {
+                return Err(refuse("not_found", "no such workspace"));
+            };
+            if workspace_row.over_plan {
+                return Err(crate::plans::over_plan());
+            }
+            let limits = crate::retention::plan_of(txn, workspace_row.owner, quota.billing).await?;
+            if let Some(max) = limits.max_file_bytes
+                && creation.length > blob_ciphertext_len(max)
+            {
+                return Err(crate::plans::file_too_large(max));
+            }
+            let row = BlobRow {
+                blob: creation.blob,
+                domain: creation.domain,
+                device,
+                length: creation.length,
+                digest: creation.digest,
+                offset: 0,
+                complete: false,
+                delete_after: Some(now + UPLOAD_TTL),
+                marked: false,
+                live_listings: 0,
+            };
+            if let Some(stored) = txn.blob(workspace, creation.blob).await? {
+                if stored.marked {
+                    return Err(refuse(
+                        "blob_incomplete",
+                        "the collector is deleting this upload",
+                    ));
+                }
+                let missing = !stored.complete && txn.blob_listed(workspace, creation.blob).await?;
+                let same = stored.domain == row.domain
+                    && (stored.device == row.device || missing)
+                    && stored.length == row.length
+                    && stored.digest == row.digest;
+                if same {
+                    return Ok(stored);
+                }
+                return Err(refuse("id_conflict", "another upload holds this blob ID"));
+            }
+            txn.insert_blob(workspace, &row).await?;
+            let length = i64::try_from(row.length).unwrap_or(i64::MAX);
+            txn.add_usage(workspace, row.domain, length, 0).await?;
+            crate::retention::check_quota(txn, workspace, quota, length).await?;
+            crate::retention::note_pressure(txn, workspace, quota).await?;
+            Ok(row)
+        })
+        .await
     }
 
     /// tus `HEAD`: the upload the session's device created, with its
@@ -234,15 +229,12 @@ impl<B: Backend> Store<B> {
         blob: Id,
     ) -> Result<BlobUpload> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let row = own_upload(txn, &cache, session, workspace, blob).await?;
-                    let segments = txn.blob_segments(workspace, blob).await?;
-                    Ok(BlobUpload { row, segments })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            let row = own_upload(txn, &cache, session, workspace, blob).await?;
+            let segments = txn.blob_segments(workspace, blob).await?;
+            Ok(BlobUpload { row, segments })
+        })
+        .await
     }
 
     /// Checks that a tus `PATCH` of `len` bytes at `offset` would append
@@ -282,44 +274,41 @@ impl<B: Backend> Store<B> {
         let domain = self.blob_upload(session, workspace, blob).await?.row.domain;
         let cache = self.policies.clone();
         let now = self.clock().now();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&plan(workspace, domain, blob)).await?;
-                    let row = own_upload(txn, &cache, session, workspace, blob).await?;
-                    Self::check_segment(&row, offset, len)?;
-                    let next = offset + len;
-                    let complete = next == row.length;
-                    let index = offset / SEGMENT;
-                    if complete {
-                        let mut segments = txn.blob_segments(workspace, blob).await?;
-                        segments.push(hash);
-                        if digest_of_segment_hashes(&segments) != row.digest {
-                            discard(txn, workspace, blob, &row).await?;
-                            return Ok(Recorded::Discarded(segments));
-                        }
-                    }
-                    txn.append_blob_segment(workspace, blob, index, hash, next, complete)
-                        .await?;
-                    // A completed upload that no push lists goes 24 hours
-                    // after completion (§19).
-                    let delete_after = if complete {
-                        let listed = txn.blob_listed(workspace, blob).await?;
-                        let at = (!listed).then_some(now + UPLOAD_TTL);
-                        txn.set_blob_delete_after(workspace, blob, at).await?;
-                        at
-                    } else {
-                        row.delete_after
-                    };
-                    Ok(Recorded::Stored(BlobRow {
-                        offset: next,
-                        complete,
-                        delete_after,
-                        ..row
-                    }))
-                })
+        write_txn!(self, |txn| {
+            txn.lock(&plan(workspace, domain, blob)).await?;
+            let row = own_upload(txn, &cache, session, workspace, blob).await?;
+            Self::check_segment(&row, offset, len)?;
+            let next = offset + len;
+            let complete = next == row.length;
+            let index = offset / SEGMENT;
+            if complete {
+                let mut segments = txn.blob_segments(workspace, blob).await?;
+                segments.push(hash);
+                if digest_of_segment_hashes(&segments) != row.digest {
+                    discard(txn, workspace, blob, &row).await?;
+                    return Ok(Recorded::Discarded(segments));
+                }
+            }
+            txn.append_blob_segment(workspace, blob, index, hash, next, complete)
+                .await?;
+            // A completed upload that no push lists goes 24 hours
+            // after completion (§19).
+            let delete_after = if complete {
+                let listed = txn.blob_listed(workspace, blob).await?;
+                let at = (!listed).then_some(now + UPLOAD_TTL);
+                txn.set_blob_delete_after(workspace, blob, at).await?;
+                at
+            } else {
+                row.delete_after
+            };
+            Ok(Recorded::Stored(BlobRow {
+                offset: next,
+                complete,
+                delete_after,
+                ..row
             }))
-            .await
+        })
+        .await
     }
 
     /// tus `DELETE`: abandons an incomplete upload and returns its stored
@@ -334,30 +323,27 @@ impl<B: Backend> Store<B> {
     ) -> Result<Vec<Digest>> {
         let domain = self.blob_upload(session, workspace, blob).await?.row.domain;
         let cache = self.policies.clone();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&plan(workspace, domain, blob)).await?;
-                    let row = own_upload(txn, &cache, session, workspace, blob).await?;
-                    if row.complete {
-                        return Err(refuse(
-                            "blob_offset_conflict",
-                            "a completed upload can't be abandoned",
-                        ));
-                    }
-                    let (_, device) = active(txn, &cache, session, workspace).await?;
-                    if row.device != device {
-                        return Err(refuse(
-                            "forbidden",
-                            "only the uploading device abandons a listed blob",
-                        ));
-                    }
-                    let segments = txn.blob_segments(workspace, blob).await?;
-                    discard(txn, workspace, blob, &row).await?;
-                    Ok(segments)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock(&plan(workspace, domain, blob)).await?;
+            let row = own_upload(txn, &cache, session, workspace, blob).await?;
+            if row.complete {
+                return Err(refuse(
+                    "blob_offset_conflict",
+                    "a completed upload can't be abandoned",
+                ));
+            }
+            let (_, device) = active(txn, &cache, session, workspace).await?;
+            if row.device != device {
+                return Err(refuse(
+                    "forbidden",
+                    "only the uploading device abandons a listed blob",
+                ));
+            }
+            let segments = txn.blob_segments(workspace, blob).await?;
+            discard(txn, workspace, blob, &row).await?;
+            Ok(segments)
+        })
+        .await
     }
 
     /// `GET .../blobs/{id}`: a completed blob, for an active device that
@@ -370,38 +356,35 @@ impl<B: Backend> Store<B> {
         blob: Id,
     ) -> Result<BlobUpload> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let (policy, device) = active(txn, &cache, session, workspace).await?;
-                    let row = txn
-                        .blob(workspace, blob)
-                        .await?
-                        .filter(|row| !row.marked)
-                        .ok_or_else(|| refuse("not_found", "no such blob"))?;
-                    let listed = txn.blob_listed(workspace, blob).await?;
-                    let serves = if listed {
-                        policy.head_snapshot().can_read(&device, &row.domain)
-                    } else {
-                        row.device == device
-                    };
-                    if !serves {
-                        return Err(refuse("not_found", "no such blob"));
-                    }
-                    if !row.complete {
-                        return Err(refuse("blob_incomplete", "the upload isn't complete"));
-                    }
-                    if listed && !above_history_floor(txn, session, workspace, blob, &row).await? {
-                        return Err(refuse(
-                            "before_history_floor",
-                            "only operations below the account's history floor list this blob",
-                        ));
-                    }
-                    let segments = txn.blob_segments(workspace, blob).await?;
-                    Ok(BlobUpload { row, segments })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            let (policy, device) = active(txn, &cache, session, workspace).await?;
+            let row = txn
+                .blob(workspace, blob)
+                .await?
+                .filter(|row| !row.marked)
+                .ok_or_else(|| refuse("not_found", "no such blob"))?;
+            let listed = txn.blob_listed(workspace, blob).await?;
+            let serves = if listed {
+                policy.head_snapshot().can_read(&device, &row.domain)
+            } else {
+                row.device == device
+            };
+            if !serves {
+                return Err(refuse("not_found", "no such blob"));
+            }
+            if !row.complete {
+                return Err(refuse("blob_incomplete", "the upload isn't complete"));
+            }
+            if listed && !above_history_floor(txn, session, workspace, blob, &row).await? {
+                return Err(refuse(
+                    "before_history_floor",
+                    "only operations below the account's history floor list this blob",
+                ));
+            }
+            let segments = txn.blob_segments(workspace, blob).await?;
+            Ok(BlobUpload { row, segments })
+        })
+        .await
     }
 }
 
