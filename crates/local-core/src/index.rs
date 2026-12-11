@@ -110,7 +110,13 @@ fn forget_older_files(connection: &mut Connection) -> rusqlite::Result<()> {
 #[derive(Debug)]
 pub struct IndexStore {
     connection: Connection,
+    /// Tells this store from the ones opened before it, as a rebuild
+    /// replaces the store.
+    instance: u64,
 }
+
+/// The number the next store opened in this process gets.
+static NEXT_INSTANCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 pub(crate) struct IndexedFileMetadata {
@@ -258,7 +264,10 @@ impl IndexStore {
         forget_older_files(&mut connection)
             .map_err(|error| CoreError::index(error, "index_migrate"))?;
         connection.set_prepared_statement_cache_capacity(64);
-        Ok(Self { connection })
+        Ok(Self {
+            connection,
+            instance: NEXT_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        })
     }
 
     /// Every row the index derives from the files, by path instead of row
@@ -335,6 +344,17 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "index_metadata"))?;
         rows.collect::<std::result::Result<HashMap<_, _>, _>>()
             .map_err(|error| CoreError::index(error, "index_metadata"))
+    }
+
+    /// A value that differs whenever the rows may have changed since it was
+    /// read: through this store, through another connection such as the
+    /// MCP server's, or because a rebuild replaced the store.
+    pub(crate) fn change_stamp(&self) -> Result<(u64, u64, i64)> {
+        let data_version = self
+            .connection
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .map_err(|error| CoreError::index(error, "index_read"))?;
+        Ok((self.instance, self.connection.total_changes(), data_version))
     }
 
     /// [`Self::file_metadata`] for the files at `paths` and under them.

@@ -72,6 +72,9 @@ pub use scan::is_online_only;
 pub use synced::{SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing};
 pub use trash::{SystemTrash, os_trash};
 
+/// What [`IndexStore::change_stamp`] returns.
+type IndexStamp = (u64, u64, i64);
+
 pub struct WorkspaceEngine {
     root: PathBuf,
     manifest: std::sync::RwLock<WorkspaceManifest>,
@@ -95,6 +98,8 @@ pub struct WorkspaceEngine {
     /// The workspace's ignore patterns, compiled, with the list they came
     /// from.
     ignores: Mutex<Option<(Vec<String>, Arc<ignore::gitignore::Gitignore>)>>,
+    /// The link targets the index last listed, with its change stamp then.
+    link_targets: Mutex<Option<(IndexStamp, Arc<workspace_format::links::LinkTargets>)>>,
     /// Held while files and their index entries change: by every write
     /// through [`Self::write_lock`], from its disk change to its index
     /// update and event, and by every walk that lists the workspace or
@@ -287,6 +292,7 @@ impl WorkspaceEngine {
             watched,
             scan_state: Mutex::new(ScanState::default()),
             ignores: Mutex::new(None),
+            link_targets: Mutex::new(None),
             change_gate: parking_lot::ReentrantMutex::new(()),
             stuck_chat_mutations: Mutex::new(Vec::new()),
             failed_chat_recoveries: Mutex::new(HashMap::new()),
