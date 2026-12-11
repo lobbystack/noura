@@ -87,11 +87,6 @@ pub fn from_base64url<const N: usize>(text: &str) -> Result<[u8; N], TextFormErr
     bytes.try_into().map_err(|_| TextFormError::Length)
 }
 
-/// Formats an integer as unsigned decimal.
-pub fn to_decimal(value: u64) -> String {
-    value.to_string()
-}
-
 /// Parses unsigned decimal with no sign, no leading zeros and no overflow.
 pub fn from_decimal(text: &str) -> Result<u64, TextFormError> {
     let digits = text.as_bytes();
