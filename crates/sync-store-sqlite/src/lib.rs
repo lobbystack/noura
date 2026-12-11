@@ -70,13 +70,13 @@ fn options(path: &Path) -> SqliteConnectOptions {
 
 /// Counters the tests read to see the writer at work.
 #[derive(Debug, Default)]
-pub struct WriterStats {
+struct WriterStats {
     transactions: AtomicU64,
     jobs: AtomicU64,
     checkpoints: AtomicU64,
 }
 
-/// A snapshot of [`WriterStats`].
+/// A snapshot of the writer's counters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WriterCounts {
     /// Write transactions committed or rolled back.
