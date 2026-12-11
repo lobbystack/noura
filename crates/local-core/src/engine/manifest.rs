@@ -39,6 +39,24 @@ impl WorkspaceEngine {
             .clone()
     }
 
+    /// The workspace's ignore patterns, compiled once for each list the
+    /// manifest holds.
+    pub(super) fn workspace_ignores(&self) -> Result<Arc<ignore::gitignore::Gitignore>> {
+        let patterns = self.current_ignore();
+        let mut cached = self
+            .ignores
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some((cached_patterns, ignores)) = cached.as_ref()
+            && *cached_patterns == patterns
+        {
+            return Ok(ignores.clone());
+        }
+        let ignores = Arc::new(compile_workspace_ignores(&self.root, &patterns)?);
+        *cached = Some((patterns, ignores.clone()));
+        Ok(ignores)
+    }
+
     pub(super) fn current_workspace_id(&self) -> String {
         self.manifest
             .read()
@@ -161,7 +179,7 @@ impl WorkspaceEngine {
             // follows it now, as this engine's own change. The change gate
             // is still held, so no walk can index the new list first and
             // take the change for another app's.
-            self.reconcile_after_change("manifest_update");
+            self.reconcile_after_change("manifest_update", None);
         }
         Ok(manifest)
     }

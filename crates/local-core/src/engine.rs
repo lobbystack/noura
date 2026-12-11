@@ -83,11 +83,18 @@ pub struct WorkspaceEngine {
     /// The changes this engine made recently. Shared with the watcher
     /// thread so our own writes do not mark the index dirty.
     self_writes: Arc<Mutex<OwnWrites>>,
-    /// Set by the watcher thread when a visible path changes and cleared when
-    /// a workspace walk starts. Reads skip the walk while it stays clear.
+    /// Set when the index may miss changes anywhere, as when an index
+    /// update failed, and cleared when a workspace walk starts. Reads skip
+    /// the walk while it and `watched` stay clear.
     dirty: Arc<AtomicBool>,
-    /// What the last full walk found beyond the index itself.
+    /// Set by the watcher thread when a visible path changes, and cleared
+    /// when a walk starts or a poll takes the watcher's reports.
+    watched: Arc<AtomicBool>,
+    /// What the walks found beyond the index itself.
     scan_state: Mutex<ScanState>,
+    /// The workspace's ignore patterns, compiled, with the list they came
+    /// from.
+    ignores: Mutex<Option<(Vec<String>, Arc<ignore::gitignore::Gitignore>)>>,
     /// Held while files and their index entries change: by every write
     /// through [`Self::write_lock`], from its disk change to its index
     /// update and event, and by every walk that lists the workspace or
@@ -262,9 +269,10 @@ impl WorkspaceEngine {
         let (event_sender, _) = tokio::sync::broadcast::channel(256);
         let self_writes = Arc::new(Mutex::new(OwnWrites::default()));
         let dirty = Arc::new(AtomicBool::new(false));
+        let watched = Arc::new(AtomicBool::new(false));
         let watcher = WatchCoordinator::new(
             &root,
-            dirty_marker(root.clone(), self_writes.clone(), dirty.clone()),
+            dirty_marker(root.clone(), self_writes.clone(), watched.clone()),
         );
         let engine = Self {
             root,
@@ -276,7 +284,9 @@ impl WorkspaceEngine {
             watcher,
             self_writes,
             dirty,
+            watched,
             scan_state: Mutex::new(ScanState::default()),
+            ignores: Mutex::new(None),
             change_gate: parking_lot::ReentrantMutex::new(()),
             stuck_chat_mutations: Mutex::new(Vec::new()),
             failed_chat_recoveries: Mutex::new(HashMap::new()),

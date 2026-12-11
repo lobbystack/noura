@@ -1522,7 +1522,7 @@ mod tests {
             .replace("Indexed", "Changed outside");
         std::fs::write(&path, &changed).unwrap();
         engine
-            .dirty
+            .watched
             .store(false, std::sync::atomic::Ordering::SeqCst);
         engine
             .update_object(

@@ -54,7 +54,7 @@ Startup and reconciliation replay pending intents when the files match recorded 
 
 ## Reconcile external changes
 
-The watcher coalesces native paths and treats each event as a hint. It suppresses an application write when the observed bytes match the write journal. Other paths trigger a filesystem scan, index transaction, and typed event. Duplicate events and editor replacement files do not assign identity to a path.
+The watcher coalesces native paths and treats each event as a hint. A report of an application write whose bytes match the write journal reads as Noura's own. The engine walks only the reported paths: a file, or a folder with everything in it. It updates their index rows in one transaction and emits a typed event for the outside changes. Duplicate events and editor replacement files do not assign identity to a path.
 
 `.noura/workspace.yaml` remains outside the object index. Keeping the manifest under Noura's hidden metadata directory leaves the workspace root entirely for user content. The watcher adopts the on-disk manifest behind the `manifest_update` write lock. The update journals its atomic write like other write sites. The watcher emits `workspace:manifest-updated`, so runtimes reread the file while the app is open.
 
@@ -64,7 +64,7 @@ A walk that can't open a folder or read a file keeps going. The engine keeps the
 
 ## Reconcile only what changed
 
-The watcher thread marks the index dirty when a visible path changes, skipping paths this engine just wrote. Reads such as the file list and chat list walk the workspace only while that flag is set or the watcher is down. Autosaves and chat steps check just their own file: they re-read it and re-index it when its revision differs from the index. They walk everything only when the file moved or lost its ID.
+The watcher thread marks the index dirty when a visible path changes, skipping paths this engine just wrote. A poll that takes the watcher's reports clears the mark. Reads such as the file list and chat list walk the workspace only while the mark is set, an index update failed, or the watcher is down. A create, move, copy, import or delete walks only the paths it changed. Autosaves and chat steps check just their own file: they re-read it and re-index it when its revision differs from the index. They walk everything only when the file moved or lost its ID.
 
 One walk updates the index and builds the file list. Reconciliation compares only the stable IDs whose files changed, so a small edit costs the same in a large workspace. Up to 32 object changes go out as `object:created`, `object:updated`, `object:moved`, and `object:deleted` events. A larger batch, such as a git checkout or a sync pull, goes out as one `objects:changed` event. Its `changes` list carries the same payloads plus an `event` field. When the watcher queue overflows, the next poll walks the whole workspace and reports the changed paths in `file:changed` with `rescanned: true`.
 

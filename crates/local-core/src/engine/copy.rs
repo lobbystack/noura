@@ -68,7 +68,7 @@ impl WorkspaceEngine {
         atomic_write(&self.root, relative, &bytes, operation)
             .inspect_err(|_| self.forget_own_write(&copy))?;
         drop(guard);
-        self.reconcile_after_change(operation);
+        self.reconcile_after_change(operation, Some(std::slice::from_ref(&copy)));
         self.announce_own_change(&[&copy]);
         Ok(())
     }

@@ -158,7 +158,7 @@ impl WorkspaceEngine {
     /// Test hook: whether the next look at the index walks the workspace.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn index_marked_stale_for_testing(&self) -> bool {
-        self.dirty.load(Ordering::SeqCst)
+        self.dirty.load(Ordering::SeqCst) || self.watched.load(Ordering::SeqCst)
     }
 
     /// Test hook for exercising recovery after either replacement in the

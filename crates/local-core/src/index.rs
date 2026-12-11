@@ -261,6 +261,44 @@ impl IndexStore {
         Ok(Self { connection })
     }
 
+    /// Every row the index derives from the files, by path instead of row
+    /// ID and without the time it was indexed, sorted, so two indexes of
+    /// the same files compare equal.
+    #[cfg(test)]
+    pub(crate) fn derived_rows(&self) -> Vec<String> {
+        let queries = [
+            "SELECT 'file',relative_path,kind,size,mtime_ns,hash,parse_status,parse_error FROM files",
+            "SELECT 'object',f.relative_path,o.stable_id,o.object_type,o.title,o.body,o.frontmatter_json,o.created,o.updated,o.identity_status FROM objects o JOIN files f ON f.id=o.file_id",
+            "SELECT 'property',f.relative_path,p.property_name,p.value_text,p.value_type FROM object_properties p JOIN files f ON f.id=p.file_id",
+            "SELECT 'link',f.relative_path,l.relation,l.target_stable_id FROM object_links l JOIN files f ON f.id=l.source_file_id",
+            "SELECT 'tag',f.relative_path,t.tag FROM object_tags t JOIN files f ON f.id=t.file_id",
+            "SELECT 'file link',f.relative_path,l.target,l.name FROM file_links l JOIN files f ON f.id=l.source_file_id",
+            "SELECT 'alias',f.relative_path,a.alias,a.alias_lower FROM file_aliases a JOIN files f ON f.id=a.source_file_id",
+            "SELECT 'search',f.relative_path,s.stable_id,s.relative_path,s.filename,s.title,s.body,s.metadata FROM object_fts s JOIN files f ON f.id=s.rowid",
+        ];
+        let mut rows = Vec::new();
+        for sql in queries {
+            let mut statement = self.connection.prepare(sql).unwrap();
+            let columns = statement.column_count();
+            let found = statement
+                .query_map([], |row| {
+                    (0..columns)
+                        .map(|column| {
+                            row.get::<_, rusqlite::types::Value>(column)
+                                .map(|value| format!("{value:?}"))
+                        })
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                        .map(|values| values.join(" | "))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            rows.extend(found);
+        }
+        rows.sort();
+        rows
+    }
+
     #[cfg(test)]
     pub(crate) fn clear(&mut self) -> Result<()> {
         self.connection
@@ -297,6 +335,41 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "index_metadata"))?;
         rows.collect::<std::result::Result<HashMap<_, _>, _>>()
             .map_err(|error| CoreError::index(error, "index_metadata"))
+    }
+
+    /// [`Self::file_metadata`] for the files at `paths` and under them.
+    pub(crate) fn file_metadata_under(
+        &self,
+        paths: &[String],
+    ) -> Result<HashMap<String, (i64, i64)>> {
+        let mut found = HashMap::new();
+        let mut at = self
+            .connection
+            .prepare_cached("SELECT relative_path,size,mtime_ns FROM files WHERE relative_path=?1")
+            .map_err(|error| CoreError::index(error, "index_metadata"))?;
+        // '0' follows '/', so the range holds every path under the folder.
+        let mut under = self
+            .connection
+            .prepare_cached(
+                "SELECT relative_path,size,mtime_ns FROM files \
+                 WHERE relative_path>=?1 AND relative_path<?2",
+            )
+            .map_err(|error| CoreError::index(error, "index_metadata"))?;
+        for path in paths {
+            let rows = at
+                .query_map([path], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))
+                .and_then(|rows| rows.collect::<rusqlite::Result<Vec<(String, _)>>>())
+                .map_err(|error| CoreError::index(error, "index_metadata"))?;
+            found.extend(rows);
+            let rows = under
+                .query_map([format!("{path}/"), format!("{path}0")], |row| {
+                    Ok((row.get(0)?, (row.get(1)?, row.get(2)?)))
+                })
+                .and_then(|rows| rows.collect::<rusqlite::Result<Vec<(String, _)>>>())
+                .map_err(|error| CoreError::index(error, "index_metadata"))?;
+            found.extend(rows);
+        }
+        Ok(found)
     }
 
     pub fn reconcile_markdown(

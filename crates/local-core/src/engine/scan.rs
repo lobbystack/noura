@@ -91,8 +91,138 @@ pub(super) fn scan_workspace(
     index: Option<IndexedFiles<'_>>,
     list_entries: bool,
 ) -> Result<WorkspaceScan> {
+    let ignores = Arc::new(compile_workspace_ignores(root, ignore_patterns)?);
+    Ok(scan_with(
+        root,
+        walker_over(root, ignores, &[root.to_owned()]),
+        index,
+        list_entries,
+    ))
+}
+
+/// The paths one scoped walk covers, and where it starts.
+#[derive(Default)]
+pub(super) struct Scope {
+    /// Each covered path: a file, or a folder with everything under it.
+    /// Index rows at or under these paths that the walk doesn't find are
+    /// gone.
+    pub(super) paths: Vec<String>,
+    /// The files and folders the walk starts from, none inside another.
+    starts: Vec<PathBuf>,
+    /// A path couldn't be checked, so the walk must not treat missing
+    /// files as deleted.
+    incomplete: bool,
+}
+
+/// The scope that covers `requested`, as a full walk would see each path.
+/// A path the walk wouldn't show, such as one inside an ignored folder,
+/// stays covered and holds nothing. A path that names an entry by another
+/// case or through a symbolic link holds nothing either, and the entry's
+/// own path joins the scope. An iCloud placeholder and the file it stands
+/// for cover each other.
+pub(super) fn resolve_scope(
+    root: &Path,
+    ignores: &ignore::gitignore::Gitignore,
+    requested: &[String],
+) -> Scope {
+    let mut queue = requested.to_vec();
+    let mut covered = HashSet::new();
+    let mut scope = Scope::default();
+    while let Some(path) = queue.pop() {
+        if path.is_empty() || !covered.insert(path.clone()) {
+            continue;
+        }
+        scope.paths.push(path.clone());
+        let (parent, name) = match path.rsplit_once('/') {
+            Some((parent, name)) => (Some(parent), name),
+            None => (None, path.as_str()),
+        };
+        let sibling = |name: &str| match parent {
+            Some(parent) => format!("{parent}/{name}"),
+            None => name.to_owned(),
+        };
+        if let Some(real) = placeholder_target(name) {
+            queue.push(sibling(real));
+        }
+        let relative = Path::new(&path);
+        if !is_index_candidate(relative) {
+            continue;
+        }
+        let absolute = root.join(relative);
+        let metadata = match std::fs::symlink_metadata(&absolute) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if icloud_placeholder(&absolute).exists() {
+                    queue.push(sibling(&format!(".{name}.icloud")));
+                }
+                continue;
+            }
+            Err(error) => {
+                tracing::warn!(path = ?path, %error, "a changed path could not be inspected");
+                scope.incomplete = true;
+                continue;
+            }
+        };
+        if !(metadata.is_dir() || metadata.is_file())
+            || !is_visible_workspace_path(relative, metadata.is_dir(), ignores)
+        {
+            continue;
+        }
+        match on_disk_path(root, &absolute) {
+            Some(actual) if actual == path => scope.starts.push(absolute),
+            Some(actual) => queue.push(actual),
+            None => {}
+        }
+    }
+    scope.starts.sort();
+    let mut outermost: Vec<PathBuf> = Vec::new();
+    for start in std::mem::take(&mut scope.starts) {
+        if !outermost.iter().any(|outer| start.starts_with(outer)) {
+            outermost.push(start);
+        }
+    }
+    scope.starts = outermost;
+    scope
+}
+
+/// The workspace-relative path of the entry at `absolute` as the folder
+/// that holds it names it, with symbolic links resolved. `None` when the
+/// entry lies outside the workspace or has no UTF-8 name.
+fn on_disk_path(root: &Path, absolute: &Path) -> Option<String> {
+    let canonical = std::fs::canonicalize(absolute).ok()?;
+    let relative = canonical.strip_prefix(root).ok()?;
+    Some(relative.to_str()?.replace('\\', "/"))
+}
+
+/// Walk only `scope`, as [`scan_workspace`] walks the whole workspace.
+pub(super) fn scan_scope(
+    root: &Path,
+    ignores: Arc<ignore::gitignore::Gitignore>,
+    scope: &Scope,
+    index: IndexedFiles<'_>,
+) -> WorkspaceScan {
+    let mut scan = if scope.starts.is_empty() {
+        WorkspaceScan::default()
+    } else {
+        scan_with(
+            root,
+            walker_over(root, ignores, &scope.starts),
+            Some(index),
+            false,
+        )
+    };
+    scan.incomplete |= scope.incomplete;
+    scan
+}
+
+fn scan_with(
+    root: &Path,
+    walker: ignore::Walk,
+    index: Option<IndexedFiles<'_>>,
+    list_entries: bool,
+) -> WorkspaceScan {
     let mut scan = WorkspaceScan::default();
-    for entry in index_walker(root, ignore_patterns)? {
+    for entry in walker {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
@@ -197,7 +327,7 @@ pub(super) fn scan_workspace(
             Err(error) => unreadable_file(&relative, &error.to_string(), &mut scan),
         }
     }
-    Ok(scan)
+    scan
 }
 
 /// Leave a file or folder whose name has no UTF-8 form exactly as it is,
@@ -402,9 +532,23 @@ pub(super) fn is_index_candidate(relative: &Path) -> bool {
 /// Walker over the paths the index and file browser show: the workspace
 /// walker minus dot folders and dot files (iCloud placeholders stay).
 pub(super) fn index_walker(root: &Path, ignore_patterns: &[String]) -> Result<ignore::Walk> {
-    let ignores = compile_workspace_ignores(root, ignore_patterns)?;
+    let ignores = Arc::new(compile_workspace_ignores(root, ignore_patterns)?);
+    Ok(walker_over(root, ignores, &[root.to_owned()]))
+}
+
+/// [`index_walker`] from each of `starts`, which lie in the workspace at
+/// `root`. The walker yields each start without checking it.
+fn walker_over(
+    root: &Path,
+    ignores: Arc<ignore::gitignore::Gitignore>,
+    starts: &[PathBuf],
+) -> ignore::Walk {
     let filter_root = root.to_owned();
-    Ok(WalkBuilder::new(root)
+    let mut builder = WalkBuilder::new(&starts[0]);
+    for start in &starts[1..] {
+        builder.add(start);
+    }
+    builder
         .hidden(false)
         .ignore(false)
         .git_ignore(false)
@@ -434,7 +578,7 @@ pub(super) fn index_walker(root: &Path, ignore_patterns: &[String]) -> Result<ig
             }
             is_visible_workspace_path(relative, is_directory, &ignores)
         })
-        .build())
+        .build()
 }
 
 /// The watcher-thread hook that marks the index dirty when a visible path
@@ -443,10 +587,10 @@ pub(super) fn index_walker(root: &Path, ignore_patterns: &[String]) -> Result<ig
 pub(super) fn dirty_marker(
     root: PathBuf,
     journal: Arc<Mutex<super::OwnWrites>>,
-    dirty: Arc<AtomicBool>,
+    watched: Arc<AtomicBool>,
 ) -> impl Fn(&notify::Event) + Send + 'static {
     move |event| {
-        if dirty.load(Ordering::Relaxed) {
+        if watched.load(Ordering::Relaxed) {
             return;
         }
         for path in &event.paths {
@@ -471,7 +615,7 @@ pub(super) fn dirty_marker(
             {
                 continue;
             }
-            dirty.store(true, Ordering::SeqCst);
+            watched.store(true, Ordering::SeqCst);
             return;
         }
     }
@@ -730,13 +874,13 @@ mod tests {
     fn a_changed_file_becomes_visible_once_the_watcher_reports_it() {
         let (workspace, _app, engine) = open();
         engine.reconcile().unwrap();
-        assert!(!engine.dirty.load(Ordering::SeqCst));
+        assert!(!engine.watched.load(Ordering::SeqCst));
         std::fs::write(workspace.path().join("late.md"), "# Late\n").unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !engine.dirty.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+        while !engine.watched.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(engine.dirty.load(Ordering::SeqCst));
+        assert!(engine.watched.load(Ordering::SeqCst));
         engine.reconcile_if_needed().unwrap();
         let indexed = engine
             .index

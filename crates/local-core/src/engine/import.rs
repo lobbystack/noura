@@ -92,8 +92,9 @@ impl WorkspaceEngine {
             Ok(())
         });
         // Whatever landed before a failure is on disk; index it and
-        // announce it either way.
-        self.reconcile_after_change(operation);
+        // announce it either way. A failure may leave a folder half
+        // copied that `imported` doesn't name.
+        self.reconcile_after_change(operation, copied.is_ok().then_some(&imported[..]));
         self.announce_own_change(&imported.iter().map(String::as_str).collect::<Vec<_>>());
         copied?;
         Ok(ImportResult {

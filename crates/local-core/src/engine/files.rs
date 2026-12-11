@@ -97,7 +97,7 @@ impl WorkspaceEngine {
     /// exists. A path that leaves the workspace fails.
     pub fn is_visible_file(&self, relative_path: &str) -> Result<bool> {
         let relative = crate::path::validate_relative(relative_path, "visibility_check")?;
-        let ignores = compile_workspace_ignores(&self.root, &self.current_ignore())?;
+        let ignores = self.workspace_ignores()?;
         Ok(is_index_candidate(&relative) && is_visible_workspace_path(&relative, false, &ignores))
     }
 
@@ -289,7 +289,9 @@ impl WorkspaceEngine {
         atomic_write_checked(&self.root, Path::new(relative_path), bytes, None, OPERATION)
             .inspect_err(|_| self.forget_own_write(relative_path))?;
         drop(guard);
-        self.reconcile_after_change(OPERATION);
+        let created = normalized_relative_path(&self.root, &path, OPERATION)
+            .unwrap_or_else(|_| relative_path.to_owned());
+        self.reconcile_after_change(OPERATION, Some(&[created]));
         self.announce_own_change(&[relative_path]);
         Ok(())
     }
@@ -318,9 +320,9 @@ impl WorkspaceEngine {
                 "folder_move",
             ));
         }
-        self.move_item(&source, &destination, "folder_move")?;
+        let moved = self.move_item(&source, &destination, "folder_move")?;
         drop(guard);
-        self.reconcile_after_change("folder_move");
+        self.reconcile_after_change("folder_move", Some(&moved));
         self.announce_own_change(&[from, to]);
         self.note_moved_folder(from, to);
         self.follow_moved_links();
@@ -355,9 +357,9 @@ impl WorkspaceEngine {
                 operation,
             ));
         }
-        self.move_item(&source, &destination, operation)?;
+        let moved = self.move_item(&source, &destination, operation)?;
         drop(guard);
-        self.reconcile_after_change(operation);
+        self.reconcile_after_change(operation, Some(&moved));
         self.announce_own_change(&[from, to]);
         self.note_moved_links([(from.to_owned(), to.to_owned())]);
         self.follow_moved_links();
@@ -367,12 +369,13 @@ impl WorkspaceEngine {
     /// Move the file or folder at `source` to `destination`, creating the
     /// folders it lands in, once the watcher's reports of the move are
     /// expected as this engine's own. The caller holds the write lock.
+    /// Returns both paths, workspace-relative.
     pub(super) fn move_item(
         &self,
         source: &Path,
         destination: &Path,
         operation: &str,
-    ) -> Result<()> {
+    ) -> Result<[String; 2]> {
         let from = normalized_relative_path(&self.root, source, operation)?;
         let to = normalized_relative_path(&self.root, destination, operation)?;
         let noted = self.expect_own_move(&from, Some(&to));
@@ -387,7 +390,8 @@ impl WorkspaceEngine {
             self.forget_own_writes(&noted);
             return Err(error);
         }
-        sync_rename_parents(source, destination, operation)
+        sync_rename_parents(source, destination, operation)?;
+        Ok([from, to])
     }
 
     /// Move a file or folder to the trash. Returns the `.noura/trash` path
@@ -420,7 +424,7 @@ impl WorkspaceEngine {
                 }
             })?;
         drop(guard);
-        self.reconcile_after_change(operation);
+        self.reconcile_after_change(operation, Some(std::slice::from_ref(&relative)));
         self.announce_own_change(&[&relative]);
         Ok(trashed)
     }
