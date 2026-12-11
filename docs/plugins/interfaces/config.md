@@ -9,14 +9,14 @@ Anyone who can change the workspace's files can change its settings, a member th
 
 ## Functions
 
-- `load(scope)`: the settings in `scope` as JSON text, or `undefined` when nothing is saved there.
+- `load(scope)`: the settings in `scope` as JSON text, or nothing when none are saved there.
 - `save(scope, json)`: replaces the settings in `scope` with `json`, a JSON object, and returns once they're on disk.
 
 Both throw a `ConfigError`:
 
 - `settings-changed`: the settings changed since your plugin last loaded or saved them, as after your edit in another app or a change from another device. Noura wrote nothing. Load them again, make your change and save. A plugin that saves without loading first replaces whatever is there.
 - `settings-invalid`, with what's wrong: the file holds no YAML mapping Noura can read, as after an edit gone wrong, or the JSON you saved isn't an object. Noura never replaces such a file by itself.
-- `too-large`: the settings would pass 1 MB.
+- `too-large`: the settings would pass 1 MiB.
 - `failed`, with a message for you: Noura couldn't read or write them.
 
 ## Example
@@ -45,8 +45,7 @@ import type { Event, Node } from 'noura:plugin/ui@0.1.0';
 /** The settings in `scope`, or none when they're missing or unreadable. */
 function settings(scope: Scope): Record<string, unknown> {
 	try {
-		const json = load(scope);
-		return json === undefined ? {} : (JSON.parse(json) as Record<string, unknown>);
+		return JSON.parse(load(scope) ?? '{}') as Record<string, unknown>;
 	} catch {
 		return {};
 	}

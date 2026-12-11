@@ -19,6 +19,7 @@
     - interface `noura:plugin/menu-bar@0.1.0`
     - interface `noura:plugin/notifications@0.1.0`
     - interface `noura:plugin/events@0.1.0`
+    - interface `noura:plugin/config@0.1.0`
     - interface `noura:plugin/ui@0.1.0`
  - Exports:
     - interface `noura:plugin/view@0.1.0`
@@ -28,6 +29,7 @@
     - interface `noura:plugin/settings@0.1.0`
     - interface `noura:plugin/tools@0.1.0`
     - interface `noura:plugin/kernel-events@0.1.0`
+    - interface `noura:plugin/config-events@0.1.0`
 
 ## <a id="noura_plugin_types_0_1_0"></a>Import interface noura:plugin/types@0.1.0
 
@@ -2437,6 +2439,91 @@ for an event the manifest doesn't declare.
 
 - <a id="emit.0"></a> result<_, [`error`](#error)>
 
+## <a id="noura_plugin_config_0_1_0"></a>Import interface noura:plugin/config@0.1.0
+
+The plugin's own settings, which Noura keeps for it as a JSON object in
+one of two places. The plugin never names a path and reaches no other
+plugin's settings, so this needs no capability.
+
+----
+
+### Types
+
+#### <a id="scope"></a>`enum scope`
+
+Where settings live.
+
+##### Enum Cases
+
+- <a id="scope.workspace"></a>`workspace`
+  <p>The workspace's, in `.noura/settings/<plugin-id>.yaml`. They sync
+  with the workspace, so your other devices and the workspace's other
+  members see them, and anyone who can change the workspace's files
+  can change them: keep nothing here that grants access.
+
+- <a id="scope.device"></a>`device`
+  <p>This device's, in Noura's app data. They stay on this device and are
+  the same in every workspace you open on it, as for a choice that
+  belongs to the computer, such as how a shortcut behaves.
+
+
+#### <a id="config_error"></a>`variant config-error`
+
+Why a call failed.
+
+##### Variant Cases
+
+- <a id="config_error.settings_changed"></a>`settings-changed`
+  <p>The settings changed since the plugin last loaded or saved them: you
+  edited the file, or sync brought another device's change. Nothing
+  was written. Load them again.
+
+- <a id="config_error.settings_invalid"></a>`settings-invalid`: `string`
+  <p>The file holds no YAML mapping Noura can read, as after an edit gone
+  wrong, or the JSON the plugin saved isn't an object. Holds what is
+  wrong. Noura never replaces a file by itself.
+
+- <a id="config_error.too_large"></a>`too-large`
+  <p>The settings would take more than 1 MiB.
+
+- <a id="config_error.failed"></a>`failed`: `string`
+  <p>Noura couldn't read or write the settings. Holds a message for the
+  plugin's author.
+
+
+----
+
+### Functions
+
+#### <a id="load"></a>`load: func`
+
+The settings in `scope`, as a JSON object, or none when nothing is
+saved there.
+
+##### Params
+
+- <a id="load.scope"></a>`scope`: [`scope`](#scope)
+
+##### Return values
+
+- <a id="load.0"></a> result<option<`string`>, [`config-error`](#config_error)>
+
+#### <a id="save"></a>`save: func`
+
+Replace the settings in `scope` with `json`, a JSON object, and return
+once they are on disk. Fails with `settings-changed` when they changed
+since this plugin last loaded or saved them; a plugin that never
+loaded them replaces whatever is there.
+
+##### Params
+
+- <a id="save.scope"></a>`scope`: [`scope`](#scope)
+- <a id="save.json"></a>`json`: `string`
+
+##### Return values
+
+- <a id="save.0"></a> result<_, [`config-error`](#config_error)>
+
 ## <a id="noura_plugin_ui_0_1_0"></a>Import interface noura:plugin/ui@0.1.0
 
 UI as data. WIT has no recursive types, so a view is a flat list of nodes
@@ -3875,4 +3962,28 @@ Answer `event`. Noura draws the plugin's views again afterwards.
 ##### Params
 
 - <a id="handle_kernel_event.event"></a>`event`: [`kernel-event`](#kernel_event)
+
+## <a id="noura_plugin_config_events_0_1_0"></a>Export interface noura:plugin/config-events@0.1.0
+
+----
+
+### Types
+
+#### <a id="scope"></a>`type scope`
+[`scope`](#scope)
+<p>
+
+----
+
+### Functions
+
+#### <a id="config_changed"></a>`config-changed: func`
+
+The settings in `scope` changed from outside the plugin: in another
+app, by hand or through sync. Noura draws the plugin's views again
+afterwards.
+
+##### Params
+
+- <a id="config_changed.scope"></a>`scope`: [`scope`](#scope)
 

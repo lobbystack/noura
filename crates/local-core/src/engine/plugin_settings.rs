@@ -98,7 +98,7 @@ impl WorkspaceEngine {
 
 fn settings_path(plugin_id: &str) -> Result<String> {
     plugin_settings_path(plugin_id)
-        .map_err(|error| CoreError::validation("invalid_plugin_id", &error.to_string(), OPERATION))
+        .map_err(|error| CoreError::validation("invalid_plugin_id", error.to_string(), OPERATION))
 }
 
 fn too_large() -> CoreError {

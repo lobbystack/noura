@@ -109,7 +109,7 @@ test('the guide shows a plugin and a test', () => {
 });
 
 test('each interface has an author page', async () => {
-	expect(pages.map((page) => page.replace(/\.md$/, ''))).toEqual(
+	expect(pages.map((page) => page.replace(/\.md$/, '')).sort()).toEqual(
 		await interfaces(),
 	);
 });
