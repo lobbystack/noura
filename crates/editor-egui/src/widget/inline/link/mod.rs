@@ -4,7 +4,6 @@ use editor_core::operation_types::Operation;
 
 use crate::TouchTarget;
 use crate::input::{Event, Location, Region};
-use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::{Format, Layout};
 use crate::{MdEdit, MdRender};
 use editor_core::links::{node_link_url, wikilink_target};
@@ -14,7 +13,7 @@ pub use crate::resolvers::LinkState;
 impl<'ast> MdRender {
     pub fn text_format_link(&self, parent: &AstNode<'_>, state: LinkState) -> Format {
         let parent_text_format = self.text_format(parent);
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
         let color = match state {
             LinkState::Normal => theme.fg().blue,
             LinkState::Warning { .. } => theme.fg().yellow,

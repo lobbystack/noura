@@ -4,8 +4,6 @@ use egui::{Pos2, Rect, Stroke, Ui, Vec2};
 
 use crate::MdRender;
 
-use crate::palette::ThemeExt as _;
-
 impl<'ast> MdRender {
     pub fn height_table(&self, node: &'ast AstNode<'ast>) -> f32 {
         let width = self.width(node);
@@ -63,7 +61,7 @@ impl<'ast> MdRender {
                 2.,
                 Stroke {
                     width: 1.,
-                    color: self.ctx.get_lb_theme().neutral_bg_tertiary(),
+                    color: self.theme.neutral_bg_tertiary(),
                 },
                 egui::epaint::StrokeKind::Inside,
             );

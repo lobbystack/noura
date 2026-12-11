@@ -2,7 +2,6 @@ use comrak::nodes::{AstNode, NodeTaskItem};
 use egui::{CursorIcon, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2};
 
 use crate::TouchTarget;
-use crate::palette::ThemeExt;
 use crate::{Event, MdRender};
 
 impl<'ast> MdRender {
@@ -17,7 +16,7 @@ impl<'ast> MdRender {
         top_left: Pos2,
         node_task_item: &NodeTaskItem,
     ) {
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
         let maybe_check = node_task_item.symbol;
         let checked = maybe_check.is_some();
 

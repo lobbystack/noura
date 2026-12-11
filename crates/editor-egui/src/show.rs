@@ -14,7 +14,6 @@ use egui::os::OperatingSystem;
 use egui::{Context, EventFilter, Id, Pos2, Rect, Sense, Stroke, Ui, UiBuilder};
 
 use crate::ScrollTarget;
-use crate::palette::ThemeExt as _;
 
 use super::MdEdit;
 use super::input::{Bound, Event, Location, Region};
@@ -496,7 +495,7 @@ impl MdEdit {
         let Some(p) = self.drag_pointer(ui) else {
             return;
         };
-        let theme = self.renderer.ctx.get_lb_theme();
+        let theme = self.renderer.theme;
         let primary = theme.bg().get_color(theme.prefs().primary);
 
         // Drop-gap indicator: soft capsule with a hollow leading dot.
@@ -634,6 +633,7 @@ impl MdEdit {
         root: &'a comrak::nodes::AstNode<'a>,
     ) -> PreRenderState {
         self.renderer.dark_mode = ui.style().visuals.dark_mode;
+        self.renderer.refresh_theme();
         self.renderer.set_viewport_height(ui.clip_rect().height());
         let prior_entered_atom = self.renderer.entered_atom;
 
@@ -799,7 +799,7 @@ impl MdEdit {
             let selection = self
                 .in_progress_selection
                 .unwrap_or(self.renderer.buffer.current.selection);
-            let theme = self.renderer.ctx.get_lb_theme();
+            let theme = self.renderer.theme;
             let color = theme.bg().get_color(theme.prefs().primary);
 
             // Fill the reserved slot so the highlight paints behind the

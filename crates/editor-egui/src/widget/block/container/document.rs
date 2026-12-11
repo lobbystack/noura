@@ -3,7 +3,6 @@ use editor_core::offset_types::{Grapheme, RangeExt as _, RangeIterExt as _};
 use egui::{Pos2, Ui};
 
 use crate::MdRender;
-use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::{FontFamily, Format, Layout};
 
 impl<'ast> MdRender {
@@ -12,7 +11,7 @@ impl<'ast> MdRender {
             family: FontFamily::Sans,
             bold: false,
             italic: false,
-            color: self.ctx.get_lb_theme().neutral_fg(),
+            color: self.theme.neutral_fg(),
             underline: false,
             strikethrough: false,
             background: egui::Color32::TRANSPARENT,

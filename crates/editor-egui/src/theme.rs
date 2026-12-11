@@ -2,17 +2,16 @@ use egui::style::{WidgetVisuals, Widgets};
 use egui::{Stroke, Ui};
 
 use crate::MdRender;
-use crate::palette::ThemeExt;
 
 impl MdRender {
     // todo: all egui needs to be themed this way and this should be removed
     pub fn apply_theme(&self, ui: &mut Ui) {
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
 
         let rounding = egui::CornerRadius::same(2);
         let expansion = 0.0;
         let bg_stroke = Stroke::new(1.0_f32, theme.neutral_bg_tertiary());
-        let fg_stroke = Stroke::new(1.5_f32, self.ctx.get_lb_theme().neutral_fg());
+        let fg_stroke = Stroke::new(1.5_f32, self.theme.neutral_fg());
         ui.visuals_mut().widgets = Widgets {
             noninteractive: WidgetVisuals {
                 weak_bg_fill: theme.neutral_bg_tertiary(),

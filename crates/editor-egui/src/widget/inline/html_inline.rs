@@ -2,14 +2,13 @@ use comrak::nodes::AstNode;
 use editor_core::offset_types::{Grapheme, RangeExt as _};
 
 use crate::MdRender;
-use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::{Format, Layout};
 
 impl<'ast> MdRender {
     pub fn text_format_html_inline(&self, parent: &AstNode<'_>) -> Format {
         Format {
-            color: self.ctx.get_lb_theme().neutral_fg_secondary(),
-            background: self.ctx.get_lb_theme().neutral_bg_secondary(),
+            color: self.theme.neutral_fg_secondary(),
+            background: self.theme.neutral_bg_secondary(),
             ..self.text_format_code_block(parent)
         }
     }

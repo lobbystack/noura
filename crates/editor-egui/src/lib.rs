@@ -107,6 +107,9 @@ pub struct MdRender {
     pub ctx: Context,
     pub layout: MdLayout,
     pub dark_mode: bool,
+    /// The theme, read from the context once a frame by
+    /// [`Self::refresh_theme`]: reading it locks the context's memory.
+    pub theme: crate::palette::Theme,
     pub ext: String,
     pub touch_mode: bool,
     /// Whether shortcuts work and read as on macOS, with ⌘ and without
@@ -413,6 +416,12 @@ impl MdLayout {
 }
 
 impl MdRender {
+    /// Reads the theme the app set, or egui's light or dark default, for
+    /// this frame.
+    pub fn refresh_theme(&mut self) {
+        self.theme = self.ctx.get_lb_theme();
+    }
+
     /// Renderer for `md` with no resolvers, the `md` extension, and the
     /// given read-only setting. Touch-mode and layout are derived from `ctx`.
     pub fn new(ctx: Context, md: &str, ext: &str, readonly: bool) -> Self {
@@ -423,6 +432,7 @@ impl MdRender {
             MdLayout::desktop()
         };
         let dark_mode = ctx.global_style().visuals.dark_mode;
+        let theme = ctx.get_lb_theme();
         let mut doc = MdDoc::with_seq(md, crate::seq::ws_seq(&ctx));
         // A large note's full parse finishes in the background; the next
         // frame takes it in.
@@ -434,6 +444,7 @@ impl MdRender {
             ctx,
             layout,
             dark_mode,
+            theme,
             ext: ext.into(),
             touch_mode,
             mac_keys: None,
@@ -818,6 +829,7 @@ impl Editor {
         if dark_mode != self.edit.renderer.dark_mode {
             self.edit.renderer.dark_mode = dark_mode;
         }
+        self.edit.renderer.refresh_theme();
 
         if height_updated {
             self.edit.renderer.layout_cache.clear();
@@ -921,11 +933,8 @@ impl Editor {
     ) {
         self.update_formats(root);
 
-        ui.painter().rect_filled(
-            ui.max_rect(),
-            0.,
-            self.edit.renderer.ctx.get_lb_theme().neutral_bg(),
-        );
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0., self.edit.renderer.theme.neutral_bg());
         self.edit.renderer.apply_theme(ui);
         ui.spacing_mut().item_spacing.x = 0.;
 
@@ -1039,7 +1048,7 @@ impl Editor {
                         ui.painter().rect_filled(
                             canvas_rect,
                             0.0,
-                            self.edit.renderer.ctx.get_lb_theme().neutral_bg(),
+                            self.edit.renderer.theme.neutral_bg(),
                         );
                         self.edit.scroll_area.touch_scroll = touch_scroll;
                         // An armed touch reorder owns the gesture — don't
@@ -1238,13 +1247,13 @@ impl Editor {
 
                         // read-only search-preview snippet highlight
                         if let Some(range) = self.edit.renderer.preview_match {
-                            let theme = self.edit.renderer.ctx.get_lb_theme();
+                            let theme = self.edit.renderer.theme;
                             let color = theme.fg().yellow.lerp_to_gamma(theme.neutral_bg(), 0.5);
                             self.edit.show_range(ui, range, color);
                         }
 
                         if let Some(range) = self.edit.renderer.platform_marked {
-                            let theme = self.edit.renderer.ctx.get_lb_theme();
+                            let theme = self.edit.renderer.theme;
                             let color = theme.accent().lerp_to_gamma(theme.neutral_bg(), 0.75);
                             self.edit.show_range(ui, range, color);
                         }

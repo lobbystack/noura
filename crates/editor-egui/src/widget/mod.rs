@@ -1,7 +1,6 @@
 use comrak::nodes::{AstNode, NodeHeading, NodeValue};
 use egui::{Ui, UiBuilder};
 
-use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::{FontFamily, Format};
 
 use super::MdRender;
@@ -112,7 +111,7 @@ impl<'ast> MdRender {
             family: FontFamily::Mono,
             bold: false,
             italic: false,
-            color: self.ctx.get_lb_theme().neutral_fg_secondary(),
+            color: self.theme.neutral_fg_secondary(),
             underline: false,
             strikethrough: false,
             background: egui::Color32::TRANSPARENT,

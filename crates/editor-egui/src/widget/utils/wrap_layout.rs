@@ -2141,13 +2141,12 @@ impl MdRender {
     /// square off the touching corners so the joined visual looks
     /// like one continuous pill instead of a chain of pills.
     pub fn show_wrap_layout(&mut self, ui: &mut Ui, top_left: Pos2, layout: &WrapUnitLayout) {
-        use crate::palette::ThemeExt as _;
         let ppi = self.ctx.pixels_per_point();
         let row_height = layout.row_height;
         let inline_pad = self.layout.inline_padding;
         let paint_top_left = top_left;
         let neutral_color = {
-            let c = self.ctx.get_lb_theme().neutral_fg();
+            let c = self.theme.neutral_fg();
             let [r, g, b, a] = c.to_array();
             glyphon::Color::rgba(r, g, b, a)
         };
@@ -2302,7 +2301,7 @@ impl MdRender {
                         EmbedKind::Missing => crate::widget::inline::image::paint_missing_image(
                             embed_ui.painter(),
                             screen_rect,
-                            &self.ctx.get_lb_theme(),
+                            &self.theme,
                         ),
                     }
                     // Screen readers find the image by what it names.
@@ -2328,13 +2327,12 @@ impl MdRender {
                     // so tint it when the selection covers it (a partial overlap
                     // reveals it to raw text instead). iOS draws this natively.
                     if ui.ctx().os() != egui::os::OperatingSystem::IOS {
-                        use crate::palette::ThemeExt as _;
                         let sel = self
                             .in_progress_selection
                             .unwrap_or(self.buffer.current.selection);
                         let sr = frag.source_range;
                         if !sel.is_empty() && sel.contains_range(&sr, true, true) {
-                            let theme = self.ctx.get_lb_theme();
+                            let theme = self.theme;
                             let accent = theme.bg().get_color(theme.prefs().primary);
                             let tint = egui::Color32::from_rgba_unmultiplied(
                                 accent.r(),
@@ -2369,11 +2367,10 @@ impl MdRender {
                         });
                     }
                     if frag.style_stack.iter().any(|style| style.misspelled) {
-                        use crate::palette::ThemeExt as _;
                         self.deco_lines.push(DecoLine {
                             x,
                             y: baseline_top + row_height * 1.05,
-                            color: self.ctx.get_lb_theme().fg().red,
+                            color: self.theme.fg().red,
                             wavy: true,
                         });
                     }

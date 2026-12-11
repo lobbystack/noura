@@ -5,8 +5,6 @@ use crate::MdRender;
 use crate::TextBufferArea;
 use crate::widget::utils::wrap_layout::{BufferExt as _, FontFamily};
 
-use crate::palette::ThemeExt as _;
-
 // https://github.github.com/gfm/#list-items
 impl<'ast> MdRender {
     pub fn height_item(&self, node: &'ast AstNode<'ast>) -> f32 {
@@ -61,7 +59,7 @@ impl<'ast> MdRender {
         let drag_resp = ui.interact(annotation_space, drag_id, sense);
         self.handle_item_drag_resp(ui, node, &drag_resp);
 
-        let annotation_color = self.ctx.get_lb_theme().neutral_fg_secondary();
+        let annotation_color = self.theme.neutral_fg_secondary();
 
         // when revealed, the raw marker occupies this column instead
         if !self.reveal_line(node, first_line) {

@@ -159,8 +159,9 @@ fn cached_font_system() -> Arc<Mutex<glyphon::FontSystem>> {
 /// Builds a minimally-configured `MdRender` suitable for test calls. Mirrors
 /// the setup `MdLabel` expects from its caller (theme + font system).
 pub(super) fn test_renderer(md: &str) -> MdRender {
-    let r = MdRender::test(md);
+    let mut r = MdRender::test(md);
     r.ctx.set_lb_theme(Theme::default(Mode::Dark));
+    r.refresh_theme();
     r.ctx
         .data_mut(|d| d.insert_temp(egui::Id::NULL, cached_font_system()));
     let glyphon_cache = Arc::new(Mutex::new(

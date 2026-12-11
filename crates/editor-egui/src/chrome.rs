@@ -762,7 +762,7 @@ impl Editor {
         let matches = bar.find.matches();
         let from = matches.partition_point(|found| found.1 < first);
         let to = matches.partition_point(|found| found.0 <= last);
-        let theme = crate::palette::ThemeExt::get_lb_theme(&self.edit.renderer.ctx);
+        let theme = self.edit.renderer.theme;
         let other = theme.neutral_bg_tertiary();
         let current = theme.fg().yellow.lerp_to_gamma(theme.neutral_bg(), 0.5);
         for found in &matches[from..to.max(from)] {

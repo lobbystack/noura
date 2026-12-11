@@ -2,12 +2,12 @@ use comrak::nodes::AstNode;
 use editor_core::offset_types::{Grapheme, IntoRangeExt as _, RangeExt as _};
 
 use crate::MdRender;
-use crate::palette::{ThemeExt as _, contrast_ratio, translucent_over};
+use crate::palette::{contrast_ratio, translucent_over};
 use crate::widget::utils::wrap_layout::{Format, Layout, StyleInfo};
 
 impl<'ast> MdRender {
     pub fn text_format_code(&self, parent: &AstNode<'_>) -> Format {
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
         let background = theme.neutral_bg_secondary();
         let accent = theme.fg().get_color(theme.prefs().primary);
         let color = if contrast_ratio(accent, background).passes_normal_text() {
