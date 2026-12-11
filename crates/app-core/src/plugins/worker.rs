@@ -97,8 +97,8 @@ pub(super) struct ToolEntry {
     pub(super) description: String,
     pub(super) input_schema: String,
     pub(super) validator: Arc<jsonschema::Validator>,
-    /// The manifest lists it under the `tools` capability's `read-only`:
-    /// it only reads the workspace.
+    /// The manifest lists it under the `tools` capability's `read-only`
+    /// and you approved that: it only reads the workspace.
     pub(super) read_only: bool,
 }
 
@@ -418,7 +418,9 @@ fn register(plugin: &RunningPlugin) -> Registrations {
             None
         }
     };
-    let read_only = plugin_host::Capability::read_only_tools(&plugin.manifest().capabilities);
+    // Only the read-only tools you approved run without asking: a claim
+    // the manifest makes that you never saw asks like any other tool.
+    let read_only = plugin_host::Capability::read_only_tools(&plugin.granted());
     let mut tools: Vec<ToolEntry> = listed(plugin.tools())
         .into_iter()
         .filter_map(|tool| {

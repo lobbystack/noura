@@ -774,6 +774,97 @@ fn an_update_that_adds_a_network_host_or_a_command_target_waits_for_approval() {
     assert!(row(&app.plugins(), "probe").approved.contains(&create));
 }
 
+/// The probe's manifest with `views` and `tools`, whose `read-only` list
+/// is `read_only`.
+fn probe_tools_manifest(read_only: &str) -> String {
+    plugins::manifest(
+        "probe",
+        "plugin.wasm",
+        &[
+            "name = \"views\"",
+            &format!("name = \"tools\"\nread-only = {read_only}"),
+        ],
+    )
+}
+
+fn read_only_line(tool: &str) -> CapabilityLine {
+    CapabilityLine {
+        name: "tools".into(),
+        description: format!("Run its {tool} tool without asking."),
+        grant: Grant::ReadOnly(tool.into()),
+    }
+}
+
+/// Whether the probe's `echo` tool runs in a chat without asking.
+fn echo_read_only(app: &App) -> Option<bool> {
+    app.plugin_tools()
+        .into_iter()
+        .find(|tool| tool.plugin_id == "probe" && tool.name == "echo")
+        .map(|tool| tool.read_only)
+}
+
+#[test]
+fn an_update_that_names_a_new_read_only_tool_waits_for_approval() {
+    let Some(probe) = plugins::built("probe_plugin") else {
+        return;
+    };
+    let folder = PluginFolder::new(&probe_tools_manifest("[]"), "plugin.wasm", &probe);
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install_and_enable(&mut app, folder.path(), "probe");
+    assert_eq!(echo_read_only(&app), Some(false));
+
+    folder.write("plugin.toml", probe_tools_manifest("[\"echo\"]").as_bytes());
+
+    let echo = read_only_line("echo");
+    plugins::wait_until(&mut app, "the read-only tool waits for approval", |app| {
+        row(&app.plugins(), "probe").update == [echo.clone()]
+    });
+    // Until you approve it, the tool asks like any other.
+    assert_eq!(echo_read_only(&app), Some(false));
+    assert!(!row(&app.plugins(), "probe").approved.contains(&echo));
+
+    assert!(app.act_on_plugin("probe", PluginAction::ApproveUpdate));
+    plugins::wait_until(&mut app, "the approved tool runs without asking", |app| {
+        echo_read_only(app) == Some(true)
+    });
+    assert!(row(&app.plugins(), "probe").approved.contains(&echo));
+}
+
+#[test]
+fn an_update_that_drops_a_read_only_tool_runs_at_once_and_bringing_it_back_asks_again() {
+    let Some(probe) = plugins::built("probe_plugin") else {
+        return;
+    };
+    let folder = PluginFolder::new(&probe_tools_manifest("[\"echo\"]"), "plugin.wasm", &probe);
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install_and_enable(&mut app, folder.path(), "probe");
+    let echo = read_only_line("echo");
+    assert!(row(&app.plugins(), "probe").approved.contains(&echo));
+    assert_eq!(echo_read_only(&app), Some(true));
+
+    folder.write("plugin.toml", probe_tools_manifest("[]").as_bytes());
+
+    plugins::wait_until(&mut app, "the narrower build runs", |app| {
+        echo_read_only(app) == Some(false)
+    });
+    let rows = app.plugins();
+    let probe = row(&rows, "probe");
+    assert!(
+        probe.update.is_empty() && probe.revoked.is_empty(),
+        "{probe:?}"
+    );
+    assert!(!probe.approved.contains(&echo));
+
+    // The approval went with the claim, so claiming it again asks again.
+    folder.write("plugin.toml", probe_tools_manifest("[\"echo\"]").as_bytes());
+    plugins::wait_until(&mut app, "the read-only tool waits for approval", |app| {
+        row(&app.plugins(), "probe").update == [echo.clone()]
+    });
+    assert_eq!(echo_read_only(&app), Some(false));
+}
+
 #[test]
 fn an_update_that_only_removes_capabilities_runs_without_approval() {
     let Some(probe) = plugins::built("probe_plugin") else {

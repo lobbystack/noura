@@ -20,8 +20,9 @@
 //! window gets a summary of its earlier messages first.
 //!
 //! The model may ask to call the tools that plugins on in the workspace
-//! register. A call to a tool its plugin's manifest lists as read-only
-//! runs in its plugin as the model asks. A call to any other tool, which
+//! register. A call to a tool its plugin's manifest lists as read-only,
+//! and that you approved as one with the plugin, runs in its plugin as
+//! the model asks. A call to any other tool, which
 //! may change the workspace, waits for the prompt Noura draws and runs
 //! only once you allow that one call, unless you turned off Ask before
 //! the AI changes your workspace, in [`asking`]. The plugin capability
@@ -174,8 +175,8 @@ struct Target {
     plugin: String,
     plugin_name: String,
     tool: String,
-    /// Its plugin's manifest says it only reads the workspace, or it is
-    /// one of Noura's note tools.
+    /// Its plugin's manifest says it only reads the workspace and you
+    /// approved that, or it is one of Noura's note tools.
     read_only: bool,
 }
 

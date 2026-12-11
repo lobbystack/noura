@@ -81,9 +81,10 @@ pub enum Capability {
     Settings,
     /// Offer tools that AI assistants call through MCP and in Noura's
     /// chats. `read_only` names the tools that only read the workspace,
-    /// which never ask before they run in a chat. A tool it doesn't name
-    /// counts as one that changes the workspace. It grants nothing, so a
-    /// change to it waits for no approval.
+    /// which run in a chat without asking once you approve each one. A
+    /// tool it doesn't name, or that you didn't approve, counts as one that
+    /// changes the workspace and asks. An update that names a new one
+    /// waits for your approval.
     Tools {
         #[serde(default, rename = "read-only", skip_serializing_if = "Vec::is_empty")]
         read_only: Vec<String>,
@@ -181,7 +182,7 @@ impl ShortcutDeclaration {
 }
 
 /// One thing you approved for a plugin that you can revoke on its own: a
-/// capability, or one host or command target of one.
+/// capability, or one host, command target or read-only tool of one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Grant {
     /// A whole capability, by the name the manifest uses.
@@ -190,6 +191,9 @@ pub enum Grant {
     Host(String),
     /// One target of the `commands` capability.
     Target(String),
+    /// One tool the `tools` capability lists under `read-only`, which runs
+    /// in a chat without asking.
+    ReadOnly(String),
 }
 
 impl Capability {
@@ -259,7 +263,16 @@ impl Capability {
             }
             Self::InboxSections => whole("Add sections to the Inbox."),
             Self::Settings => whole("Add a page to Settings."),
-            Self::Tools { .. } => whole("Offer tools that AI assistants can use."),
+            Self::Tools { read_only } => {
+                let mut grants = whole("Offer tools that AI assistants can use.");
+                grants.extend(read_only.iter().map(|tool| {
+                    (
+                        Grant::ReadOnly(tool.clone()),
+                        format!("Run its {tool} tool without asking."),
+                    )
+                }));
+                grants
+            }
             Self::Ai => whole(
                 "Send your messages, chats and this workspace's content to the AI providers you \
                  set up, and keep the chats in your workspace. Once you add a Brave Search key, \
@@ -316,7 +329,9 @@ impl Capability {
             .collect()
     }
 
-    /// The tools that `capabilities` says only read the workspace.
+    /// The tools that `capabilities` says only read the workspace. Pass
+    /// what a plugin was granted, not what it declares, so a tool runs
+    /// without asking only once you approved it.
     pub fn read_only_tools(capabilities: &[Self]) -> Vec<String> {
         capabilities
             .iter()
@@ -360,8 +375,9 @@ impl Capability {
     }
 
     /// What `update` declares that `installed` doesn't: whole
-    /// capabilities, and the hosts and command targets the installed build
-    /// doesn't list. An update that only removes adds nothing.
+    /// capabilities, and the hosts, command targets and read-only tools
+    /// the installed build doesn't list. An update that only removes adds
+    /// nothing.
     pub fn added(installed: &[Self], update: &[Self]) -> Vec<Self> {
         update
             .iter()
@@ -380,6 +396,11 @@ impl Capability {
                     (Self::Commands { targets }, Self::Commands { targets: known }) => {
                         let targets = missing(targets, known);
                         (!targets.is_empty()).then_some(Self::Commands { targets })
+                    }
+                    // A tool that would run without asking waits for you.
+                    (Self::Tools { read_only }, Self::Tools { read_only: known }) => {
+                        let read_only = missing(read_only, known);
+                        (!read_only.is_empty()).then_some(Self::Tools { read_only })
                     }
                     // A new shortcut, or new keys for one, waits for you.
                     (
@@ -401,8 +422,9 @@ impl Capability {
     }
 
     /// What a plugin that declares `declared` may use once you approved
-    /// `approved`: the capabilities in both, each with the hosts and
-    /// targets in both. A network capability left without hosts goes.
+    /// `approved`: the capabilities in both, each with the hosts, targets
+    /// and read-only tools in both. A network capability left without
+    /// hosts goes.
     pub fn granted(declared: &[Self], approved: &[Self]) -> Vec<Self> {
         declared
             .iter()
@@ -420,14 +442,19 @@ impl Capability {
                             targets: shared(targets, known),
                         })
                     }
+                    (Self::Tools { read_only }, Self::Tools { read_only: known }) => {
+                        Some(Self::Tools {
+                            read_only: shared(read_only, known),
+                        })
+                    }
                     _ => Some(capability.clone()),
                 }
             })
             .collect()
     }
 
-    /// Add `more` to `approved`, merging hosts and targets into the
-    /// capabilities approved already.
+    /// Add `more` to `approved`, merging hosts, targets and read-only
+    /// tools into the capabilities approved already.
     pub fn approve(approved: &mut Vec<Self>, more: &[Self]) {
         for capability in more {
             let Some(known) = approved
@@ -439,7 +466,8 @@ impl Capability {
             };
             match (capability, known) {
                 (Self::Network { hosts: values }, Self::Network { hosts: known })
-                | (Self::Commands { targets: values }, Self::Commands { targets: known }) => {
+                | (Self::Commands { targets: values }, Self::Commands { targets: known })
+                | (Self::Tools { read_only: values }, Self::Tools { read_only: known }) => {
                     for value in values {
                         if !known.contains(value) {
                             known.push(value.clone());
@@ -453,7 +481,7 @@ impl Capability {
 
     /// Take `grant` out of `approved`. Revoking the last host takes the
     /// network capability with it; the commands capability stays without
-    /// targets.
+    /// targets, and the tools capability without read-only tools.
     pub fn revoke(approved: &mut Vec<Self>, grant: &Grant) {
         match grant {
             Grant::Capability(name) => approved.retain(|capability| capability.name() != name),
@@ -471,6 +499,13 @@ impl Capability {
                 for capability in approved.iter_mut() {
                     if let Self::Commands { targets } = capability {
                         targets.retain(|known| known != target);
+                    }
+                }
+            }
+            Grant::ReadOnly(tool) => {
+                for capability in approved.iter_mut() {
+                    if let Self::Tools { read_only } = capability {
+                        read_only.retain(|known| known != tool);
                     }
                 }
             }

@@ -6,8 +6,8 @@
 //! the Tasks plugin's. A call to a tool that may change the workspace
 //! waits for Noura's prompt: it runs only once you allow it, and a denial,
 //! Stop or another workspace keeps it from running. A tool its manifest
-//! lists as read-only never asks, and with Ask before the AI changes your
-//! workspace off no call asks.
+//! lists as read-only, and that you approved as one, never asks, and with
+//! Ask before the AI changes your workspace off no call asks.
 
 use crate::support;
 use std::{sync::Arc, time::Duration};
@@ -300,10 +300,20 @@ struct Tooled {
 
 impl Tooled {
     fn new() -> Option<Self> {
+        Self::with_tasks_manifest(tasks::MANIFEST)
+    }
+
+    /// [`Tooled::new`] with the Tasks plugin installed under `manifest`.
+    fn with_tasks_manifest(manifest: &str) -> Option<Self> {
         let fixture = Fixture::new(&[]);
         let mut app = fixture.app_with(FakeSystem::new());
         let provider = FakeProvider::new();
-        let tasks = tasks::with_tasks(&mut app)?;
+        let component = plugins::built("tasks_plugin")?;
+        let tasks = plugins::PluginFolder::new(manifest, "tasks_plugin.wasm", &component);
+        plugins::install_and_enable(&mut app, tasks.path(), "tasks");
+        plugins::wait_until(&mut app, "the Tasks page shows", |app| {
+            app.plugin_frame().page(tasks::PAGE).cloned().is_some()
+        });
         let chat = ai::with_ai(&mut app, &provider)?;
         let id = app
             .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
@@ -459,6 +469,86 @@ fn by_default_a_read_only_tool_runs_without_a_prompt_and_a_write_asks() {
     let prompt = ai::tool_prompt(&mut tooled.app);
     assert_eq!(prompt.tool, "create");
     assert!(!tooled.has_task());
+}
+
+/// Whether the Tasks plugin's `list` tool runs without asking.
+fn list_read_only(app: &App) -> bool {
+    app.plugin_tools()
+        .iter()
+        .any(|tool| tool.plugin_id == "tasks" && tool.name == "list" && tool.read_only)
+}
+
+#[test]
+fn a_read_only_tool_a_new_build_claims_asks_until_you_approve_the_build() {
+    let without = tasks::MANIFEST.replace("read-only = [\"list\"]\n", "");
+    assert_ne!(without, tasks::MANIFEST);
+    let Some(mut tooled) = Tooled::with_tasks_manifest(&without) else {
+        return;
+    };
+    tooled.send("What's on my list?", 0);
+    tooled.call(0, "call_1", "tasks__list", serde_json::json!({}));
+    let prompt = ai::tool_prompt(&mut tooled.app);
+    assert_eq!(prompt.tool, "list");
+    tooled.app.answer_ai_tool(&prompt, true);
+    assert!(tooled.result("call_1")["tasks"].is_array());
+    tooled.wait_for_request(1);
+
+    // A new build claims list only reads. It waits for you, and until
+    // then list asks.
+    tooled
+        ._plugins
+        .0
+        .write("plugin.toml", tasks::MANIFEST.as_bytes());
+    plugins::wait_until(&mut tooled.app, "the build waits for approval", |app| {
+        app.plugins()
+            .iter()
+            .any(|row| row.id == "tasks" && !row.update.is_empty())
+    });
+    tooled.call(1, "call_2", "tasks__list", serde_json::json!({}));
+    let prompt = ai::tool_prompt(&mut tooled.app);
+    assert_eq!(prompt.tool, "list");
+    tooled.app.answer_ai_tool(&prompt, true);
+    assert!(tooled.result("call_2")["tasks"].is_array());
+    tooled.wait_for_request(2);
+
+    assert!(
+        tooled
+            .app
+            .act_on_plugin("tasks", PluginAction::ApproveUpdate)
+    );
+    plugins::wait_until(&mut tooled.app, "list runs without asking", list_read_only);
+    tooled.call(2, "call_3", "tasks__list", serde_json::json!({}));
+    assert!(tooled.result("call_3")["tasks"].is_array());
+    assert_eq!(
+        tooled.app.ai_tool_prompt(),
+        None,
+        "Noura asks about nothing"
+    );
+}
+
+#[test]
+fn a_read_only_tool_you_took_back_asks_again() {
+    let Some(mut tooled) = Tooled::new() else {
+        return;
+    };
+    assert!(list_read_only(&tooled.app));
+    assert!(tooled.app.act_on_plugin(
+        "tasks",
+        PluginAction::Revoke(app_core::Grant::ReadOnly("list".into()))
+    ));
+    plugins::wait_until(&mut tooled.app, "list asks again", |app| {
+        !list_read_only(app)
+    });
+
+    tooled.send("What's on my list?", 0);
+    tooled.call(0, "call_1", "tasks__list", serde_json::json!({}));
+    let prompt = ai::tool_prompt(&mut tooled.app);
+    assert_eq!(prompt.tool, "list");
+    tooled.app.answer_ai_tool(&prompt, false);
+    assert_eq!(
+        tooled.result("call_1"),
+        serde_json::json!({ "denied": true })
+    );
 }
 
 #[test]

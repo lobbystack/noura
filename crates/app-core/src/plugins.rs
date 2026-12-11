@@ -10,10 +10,10 @@
 //! each build into the plugin host's library, which compiles it on this
 //! device. A release on GitHub downloads on a thread of its own, and its
 //! archive goes through the same library. A newer release always waits
-//! for you, and one that asks for more lists what it adds. Approvals
-//! never come from workspace files, so a workspace that
-//! lists a plugin as enabled runs none of its code on a device where you
-//! haven't installed and approved it. The plugins that ship with Noura
+//! for you, and one that asks for more lists what it adds, such as a tool
+//! that would run without asking. Approvals never come from workspace
+//! files, so a workspace that lists a plugin as enabled runs none of its
+//! code on a device where you haven't installed and approved it. The plugins that ship with Noura
 //! come from the same signed app as the kernel, so they install approved,
 //! and each new build of Noura updates them with what it adds approved.
 //!
@@ -101,7 +101,7 @@ pub struct CapabilityLine {
 }
 
 /// The lines for `capabilities`: one per capability, and one per network
-/// host and command target.
+/// host, command target and read-only tool.
 pub(crate) fn lines(capabilities: &[Capability]) -> Vec<CapabilityLine> {
     capabilities
         .iter()
@@ -119,7 +119,7 @@ pub(crate) fn lines(capabilities: &[Capability]) -> Vec<CapabilityLine> {
 }
 
 /// The lines of `capabilities` that `known` doesn't grant: whole
-/// capabilities, network hosts and command targets.
+/// capabilities, network hosts, command targets and read-only tools.
 fn lines_beyond(capabilities: &[Capability], known: &[Capability]) -> Vec<CapabilityLine> {
     let known: Vec<Grant> = lines(known).into_iter().map(|line| line.grant).collect();
     lines(capabilities)
@@ -138,8 +138,8 @@ pub struct PluginRow {
     pub version: Option<String>,
     /// The folder it was installed from.
     pub folder: Option<String>,
-    /// What it may use on this device: each capability, network host and
-    /// command target it declares that you approved.
+    /// What it may use on this device: each capability, network host,
+    /// command target and read-only tool it declares that you approved.
     pub approved: Vec<CapabilityLine>,
     /// What it declares that you revoked, which you can allow again.
     pub revoked: Vec<CapabilityLine>,
@@ -212,8 +212,8 @@ pub struct PluginInstall {
     pub id: String,
     pub name: String,
     pub version: String,
-    /// Every capability, network host and command target the manifest
-    /// declares, in its order.
+    /// Every capability, network host, command target and read-only tool
+    /// the manifest declares, in its order.
     pub capabilities: Vec<CapabilityLine>,
     /// Why the plugin can't be installed. Nothing installs while it is
     /// set.
@@ -367,8 +367,9 @@ pub struct PluginTool {
     pub description: String,
     /// The JSON Schema, as JSON text, that the tool's arguments match.
     pub input_schema: String,
-    /// Its plugin's manifest says it only reads the workspace, so a chat
-    /// never asks before it runs. Any other tool may change the workspace.
+    /// Its plugin's manifest says it only reads the workspace and you
+    /// approved that, so a chat never asks before it runs. Any other tool
+    /// may change the workspace.
     pub read_only: bool,
 }
 
@@ -1622,6 +1623,22 @@ impl Plugins {
                     {
                         Some(Capability::Commands {
                             targets: Vec::new(),
+                        })
+                    }
+                    // A tool runs without asking only while the plugin may
+                    // offer tools at all.
+                    (Capability::Tools { read_only }, Grant::ReadOnly(tool))
+                        if read_only.contains(tool) && Capability::holds(approved, "tools") =>
+                    {
+                        Some(Capability::Tools {
+                            read_only: vec![tool.clone()],
+                        })
+                    }
+                    // Allowing tools again leaves each read-only tool to
+                    // allow on its own.
+                    (Capability::Tools { .. }, Grant::Capability(name)) if name == "tools" => {
+                        Some(Capability::Tools {
+                            read_only: Vec::new(),
                         })
                     }
                     (capability, Grant::Capability(name)) if capability.name() == name => {
