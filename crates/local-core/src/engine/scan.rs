@@ -61,18 +61,33 @@ pub(super) struct ScanState {
     pub(super) not_downloaded: BTreeSet<String>,
 }
 
+/// How many files a rebuild reads before it writes them to the index, so
+/// it never holds the whole workspace in memory.
+pub(super) const REBUILD_BATCH: usize = 256;
+
+/// The index rows a full walk changes, in batches of [`REBUILD_BATCH`].
+type Batches<'a> = &'a mut dyn FnMut(Vec<MarkdownIndexEntry>) -> Result<()>;
+
+/// Replace what `index` holds with every visible Markdown file, written in
+/// batches as the walk reads them. A rebuild writes into a new database and
+/// puts it in place only once this returns, so an interrupted rebuild
+/// leaves the index it replaces as it was.
 pub(super) fn scan_into(
     root: &Path,
     ignore_patterns: &[String],
     index: &mut IndexStore,
 ) -> Result<()> {
-    let scan = scan_workspace(
+    index.replace_markdown(&[])?;
+    let ignores = Arc::new(compile_workspace_ignores(root, ignore_patterns)?);
+    let mut write = |batch: Vec<MarkdownIndexEntry>| index.reconcile_markdown(&batch, &[]);
+    let mut scan = scan_with(
         root,
-        ignore_patterns,
+        walker_over(root, ignores, &[root.to_owned()]),
         Some((&HashMap::new(), &HashSet::new())),
         false,
+        Some(&mut write),
     )?;
-    index.replace_markdown(&scan.changed)
+    write(std::mem::take(&mut scan.changed))
 }
 
 /// Indexed `(size, mtime)` per path, and the paths to re-read regardless.
@@ -92,12 +107,13 @@ pub(super) fn scan_workspace(
     list_entries: bool,
 ) -> Result<WorkspaceScan> {
     let ignores = Arc::new(compile_workspace_ignores(root, ignore_patterns)?);
-    Ok(scan_with(
+    scan_with(
         root,
         walker_over(root, ignores, &[root.to_owned()]),
         index,
         list_entries,
-    ))
+        None,
+    )
 }
 
 /// The paths one scoped walk covers, and where it starts.
@@ -209,18 +225,23 @@ pub(super) fn scan_scope(
             walker_over(root, ignores, &scope.starts),
             Some(index),
             false,
+            None,
         )
+        .unwrap_or_default()
     };
     scan.incomplete |= scope.incomplete;
     scan
 }
 
+/// One walk with `walker`. With `batches`, the changed files go there as
+/// the walk reads them instead of staying in the result.
 fn scan_with(
     root: &Path,
     walker: ignore::Walk,
     index: Option<IndexedFiles<'_>>,
     list_entries: bool,
-) -> WorkspaceScan {
+    mut batches: Option<Batches<'_>>,
+) -> Result<WorkspaceScan> {
     let mut scan = WorkspaceScan::default();
     for entry in walker {
         let entry = match entry {
@@ -323,11 +344,16 @@ fn scan_with(
             Ok(bytes) => {
                 let parsed = markdown::parse_markdown(&relative, &bytes);
                 scan.changed.push((relative, bytes, modified, parsed));
+                if let Some(write) = batches.as_mut()
+                    && scan.changed.len() >= REBUILD_BATCH
+                {
+                    write(std::mem::take(&mut scan.changed))?;
+                }
             }
             Err(error) => unreadable_file(&relative, &error.to_string(), &mut scan),
         }
     }
-    scan
+    Ok(scan)
 }
 
 /// Leave a file or folder whose name has no UTF-8 form exactly as it is,

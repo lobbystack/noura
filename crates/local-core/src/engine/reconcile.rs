@@ -1357,4 +1357,53 @@ mod tests {
         let (kept, fresh) = index_and_rebuild(&engine);
         assert_eq!(kept, fresh);
     }
+
+    /// A rebuild writes its rows in batches, and finds a stable ID that
+    /// files in different batches share as it would in one.
+    #[test]
+    fn a_rebuild_in_batches_matches_one_transaction_and_survives_an_interrupted_one() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        let id = new_object_id("note");
+        let shared = format!("---\nid: {id}\ntype: note\n---\n# Shared\n");
+        put(&engine, "A/0000.md", &shared);
+        for index in 1..(super::super::scan::REBUILD_BATCH * 2 + 10) {
+            put(
+                &engine,
+                &format!("A/{index:04}.md"),
+                &format!("# {index}\n\n[[0000]]\n"),
+            );
+        }
+        put(&engine, "Z/last.md", &shared);
+        // A rebuild that stopped midway left its database behind.
+        std::fs::write(
+            engine.index_path().with_extension("sqlite.next"),
+            b"partial",
+        )
+        .unwrap();
+
+        engine.rebuild_index().unwrap();
+
+        let rebuilt = engine.index.lock().unwrap().derived_rows();
+        let mut single = IndexStore::in_memory().unwrap();
+        let scan = scan_workspace(
+            engine.root(),
+            &[],
+            Some((&HashMap::new(), &HashSet::new())),
+            false,
+        )
+        .unwrap();
+        single.replace_markdown(&scan.changed).unwrap();
+        assert_eq!(rebuilt, single.derived_rows());
+        let conflicts = rebuilt
+            .iter()
+            .filter(|row| {
+                row.starts_with("Text(\"object\")") && row.ends_with("Text(\"conflict\")")
+            })
+            .count();
+        assert_eq!(conflicts, 2);
+        assert!(!engine.index_path().with_extension("sqlite.next").exists());
+    }
 }
