@@ -27,7 +27,7 @@ affects_rust() {
   case "$1" in
     docs/workspace-format/* | docs/plugins/* | THIRD_PARTY_NOTICES.md) return 0 ;;
     apps/website/* | docs/* | .agents/* | .claude/* | .opencode/*) return 1 ;;
-    package.json | bun.lock | patches/* | prettier.config.js | .prettierignore) return 1 ;;
+    package.json | bun.lock | prettier.config.js | .prettierignore) return 1 ;;
     */*) return 0 ;;
     *.md) return 1 ;;
     *) return 0 ;;
@@ -36,7 +36,7 @@ affects_rust() {
 
 affects_website() {
   case "$1" in
-    apps/website/* | package.json | bun.lock | patches/* | prettier.config.js | .prettierignore) return 0 ;;
+    apps/website/* | package.json | bun.lock | prettier.config.js | .prettierignore) return 0 ;;
     .github/*) return 0 ;;
     *) return 1 ;;
   esac
