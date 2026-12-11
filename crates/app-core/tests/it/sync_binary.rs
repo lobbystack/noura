@@ -56,7 +56,6 @@ async fn postgres() {
     let url = std::env::var(POSTGRES).expect("NOURA_E2E_POSTGRES_URL names a PostgreSQL server");
     let database = Database::create(&url).await;
     run(Some(&database)).await;
-    database.drop().await;
 }
 
 /// A mail transport the server reaches as Resend's API: it keeps each
@@ -143,13 +142,35 @@ impl Database {
             name,
         }
     }
+}
 
-    async fn drop(&self) {
-        execute(
-            &self.admin,
-            &format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.name),
-        )
-        .await;
+/// Drops the database when the test ends, whether it passed or panicked.
+/// The drop runs on a thread of its own, since `Drop` can't await, and
+/// reports a failure instead of panicking: a panic during unwinding aborts.
+impl Drop for Database {
+    fn drop(&mut self) {
+        let admin = self.admin.clone();
+        let sql = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.name);
+        let dropped = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .ok()?;
+            runtime.block_on(async {
+                let mut connection = sqlx::PgConnection::connect(&admin).await.ok()?;
+                sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                    .execute(&mut connection)
+                    .await
+                    .ok()?;
+                connection.close().await.ok()
+            })
+        })
+        .join()
+        .ok()
+        .flatten();
+        if dropped.is_none() {
+            eprintln!("e2e: the database {} stays; drop it by hand", self.name);
+        }
     }
 }
 
@@ -704,16 +725,14 @@ async fn run(database: Option<&Database>) {
             .arg("--data")
             .arg(dir.path().join("empty"))
             .output(),
-        Some(_) => {
-            let empty = Database::create(&database.unwrap().admin).await;
-            let output = Command::new(&server.bin)
+        Some(database) => {
+            let empty = Database::create(&database.admin).await;
+            Command::new(&server.bin)
                 .args(["serve", "--listen", "127.0.0.1:0", "--data"])
                 .arg(dir.path().join("empty"))
                 .env("NOURA_DATABASE_URL", &empty.url)
                 .env("NOURA_SERVER_SECRET", &postgres.as_ref().unwrap().1)
-                .output();
-            empty.drop().await;
-            output
+                .output()
         }
     }
     .expect("serve runs");
