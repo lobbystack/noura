@@ -356,6 +356,16 @@ impl NoteSession {
         self.save.writing.is_some()
     }
 
+    /// Whether a listing that shows the note's file at `revision` gives
+    /// the note nothing to read: the file is the one the note last read
+    /// or saved, and no save, conflict or missing file waits on a look.
+    pub(crate) fn holds_revision(&self, revision: &str) -> bool {
+        matches!(self.save.phase, SavePhase::Ready)
+            && !self.is_saving()
+            && !self.save.look_again
+            && self.revision == revision
+    }
+
     /// Why the last save failed, until a save succeeds.
     pub fn save_problem(&self) -> Option<&SaveProblem> {
         self.save.problem.as_ref()

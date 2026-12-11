@@ -438,6 +438,25 @@ impl App {
         self.check_note_files(&tabs);
     }
 
+    /// [`Self::check_notes_on_disk`] after a new listing of the files. A
+    /// note whose file the newest listing shows at the revision the note
+    /// holds has nothing new on disk, so Noura doesn't read it again.
+    pub(super) fn check_listed_notes(&mut self) {
+        let listing = self.session.link_files.listing();
+        let tabs: Vec<TabId> = self
+            .notes
+            .sessions
+            .iter()
+            .filter(|(_, session)| {
+                !listing
+                    .revision(session.relative_path())
+                    .is_some_and(|revision| session.holds_revision(revision))
+            })
+            .map(|(tab, _)| *tab)
+            .collect();
+        self.check_note_files(&tabs);
+    }
+
     fn check_note_files(&mut self, tabs: &[TabId]) {
         if self.workspace.is_none() {
             return;

@@ -825,7 +825,7 @@ impl App {
         }
         self.follow_files();
         self.retry_unreadable_notes();
-        self.check_notes_on_disk();
+        self.check_listed_notes();
         self.check_viewers_on_disk();
         if folders_changed {
             self.save_view();

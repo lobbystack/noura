@@ -83,6 +83,11 @@ impl LinkFiles {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
+
+    /// The newest listing's index, to look up revisions.
+    pub(crate) fn listing(&self) -> Arc<LinkIndex> {
+        self.get()
+    }
 }
 
 /// The workspace's files, by path and by lowercase file name, so a note
@@ -109,6 +114,12 @@ impl LinkIndex {
             index.paths.insert(file.to_owned());
         }
         index
+    }
+
+    /// The revision of the file at `path` in this listing, when the index
+    /// holds one.
+    pub(crate) fn revision(&self, path: &str) -> Option<&str> {
+        self.revisions.get(path).map(String::as_str)
     }
 
     /// Which version of the file at `path` this listing shows: its
