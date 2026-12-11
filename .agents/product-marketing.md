@@ -64,11 +64,12 @@
 - **No internal plumbing on everyday pages:** Never pitch internal implementation details (`Rebuildable index`, `YAML`, `SQLite FTS`, `frontmatter`, `WYSIWYG`) as customer features on the landing page or everyday overview pages; translate them into plain user outcomes (keep technical specs strictly on developer/self-hosting docs).
 - **Brand name casing:** Always capitalize **Noura** in prose, headings, page titles, buttons, alt text, legal pages, and documentation. Keep lowercase **`noura`** only in logo/wordmark lockups (e.g., the website top-left header and footer wordmarks) and technical identifiers (URLs like `noura.app`, CLI commands like `cd noura`, paths like `.noura/`, package names like `@noura/*`).
 - **No ALL CAPS styling:** Never use CSS `uppercase` transforms or ALL CAPS headings/labels anywhere on the website.
-- **UI copy:** Sparse, Apple Reminders discipline—label controls cleanly, explain consequences only when data leaves the device or an action isn't prompted.
+- **UI copy:** Follow "Interface Design and Copy" in `AGENTS.md`: a simple interface that explains itself, short labels, and a description line only for a consequence such as data leaving the device or an action the user didn't prompt.
 - **Honest disclosures:** Always state alpha backup advice for installers, explicit approval vs. autonomous Orbs / unprompted MCP behavior, local-core AI data transmission to the chosen provider, and zero tracking cookies on the website.
 
 ## Changelog
 
+- v4 (2026-12-11) — Pointed the UI copy rule at "Interface Design and Copy" in `AGENTS.md`.
 - v3 (2026-12-06) — Added brand casing rule: capitalize `Noura` everywhere in prose/headings/titles; reserve lowercase `noura` for logo wordmarks and technical identifiers.
 - v2 (2026-12-05) — Added no-ALL-CAPS typography rule, banned internal plumbing jargon from everyday marketing copy, and codified `"Everything is a plugin."` + `/copywriting` self-checks.
 - v1 (2026-12-05) — Initial product DNA and positioning context.

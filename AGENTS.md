@@ -91,9 +91,11 @@ Keep architectural responsibilities separated:
 
 Internal plans and product notes belong in the private Noura-Internal workspace, not this public repository. Public workspace-format, contributor, provenance, and security documents belong here.
 
-## Interface Copy
+## Interface Design and Copy
 
-Write interface text the way Apple Reminders does: sparse. Every string must earn its place by telling the user something they need and can't already see.
+Keep the interface simple. Each screen shows what its task needs and nothing more. Let clear layout, good defaults and direct manipulation do the explaining, and add no text where the design already makes something obvious. When something needs explaining, improve the design before you add words. Do not paper over a confusing design with an explanatory banner, tooltip, badge, onboarding step or setting.
+
+When a screen needs text, every string must tell the user something they need and can't already see:
 
 - Label a control with one or two words: "Save key", "New task", "Done".
 - A heading names the screen, and the controls under it explain themselves. Add a description line only when a choice has a consequence the label can't carry, such as data leaving the device or something that can't be undone.
