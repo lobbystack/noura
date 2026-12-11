@@ -3,10 +3,11 @@
 
 use super::*;
 
-/// Whether `bytes`, read as `parsed`, look like a file another app has
-/// begun to rewrite: empty, a start of the opening `---` line, or
-/// frontmatter cut off before it closes.
-fn looks_cut_short(bytes: &[u8], parsed: &ParsedMarkdown) -> bool {
+/// Whether `bytes`, read as `parsed`, make a malformed file: frontmatter
+/// that doesn't parse, or nothing but a start of the opening `---` line, as
+/// in an empty file. Another app that rewrites a file in place leaves it
+/// like that for a moment.
+pub(super) fn reads_malformed(bytes: &[u8], parsed: &ParsedMarkdown) -> bool {
     let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     matches!(parsed, ParsedMarkdown::Malformed { .. })
         || b"---\n".starts_with(text)
@@ -71,7 +72,7 @@ impl WorkspaceEngine {
         let next = self.index_path.with_extension("sqlite.next");
         super::remove_index_files(&next, "index_rebuild")?;
         let mut replacement = IndexStore::open(&next)?;
-        scan_into(&self.root, &self.current_ignore(), &mut replacement)?;
+        let malformed = scan_into(&self.root, &self.current_ignore(), &mut replacement)?;
         // Copy the new index into the live database rather than renaming
         // it into place, so connections other processes hold stay valid
         // (`IndexStore::replace_with`). Until the copy commits, `.next`
@@ -79,6 +80,9 @@ impl WorkspaceEngine {
         let mut index = self.index.lock().map_err(|_| lock_error("index_rebuild"))?;
         // A new store, so caches keyed on the store see the change.
         *index = IndexStore::replace_with(&self.index_path, &replacement)?;
+        // The new index read every file, so it remembers only the files
+        // it found malformed, under its lock as every index change does.
+        self.keep_malformed_objects(&malformed)?;
         drop(index);
         drop(replacement);
         let _ = super::remove_index_files(&next, "index_rebuild");
@@ -402,8 +406,11 @@ impl WorkspaceEngine {
         let before = index.object_heads(&ids)?;
         index.reconcile_markdown(&changed, &removed)?;
         let after = index.object_heads(&ids)?;
+        // Under the index lock, so the files remembered change in the
+        // order the index does: `read_canonical_file` updates the index
+        // outside the change gate.
+        self.note_malformed_objects(&before, &after, &changed, &removed)?;
         drop(index);
-        self.note_cut_short(&before, &after, &changed, &removed);
         // Sync brings the rewrites the device that moved the file made, so
         // only this device's moves and other apps' move links here.
         if source != EventSource::Sync {
@@ -423,69 +430,63 @@ impl WorkspaceEngine {
     }
 
     /// Remember each file whose object just left the index because the
-    /// index read the file cut short, and forget a file once a read finds
-    /// it whole or gone.
-    fn note_cut_short(
+    /// index found the file malformed, and forget a file once a read finds
+    /// it well formed or gone.
+    fn note_malformed_objects(
         &self,
         before: &HashMap<String, crate::index::ObjectHead>,
         after: &HashMap<String, crate::index::ObjectHead>,
         changed: &[MarkdownIndexEntry],
         removed: &[String],
-    ) {
-        let Ok(mut cut_short) = self.cut_short.lock() else {
-            return;
-        };
-        let mut short = HashSet::new();
+    ) -> Result<()> {
+        let mut remembered = self
+            .malformed_objects
+            .lock()
+            .map_err(|_| lock_error("workspace_reconcile"))?;
+        let mut malformed = HashSet::new();
         for (path, bytes, _, parsed) in changed {
-            if looks_cut_short(bytes, parsed) {
-                short.insert(path.as_str());
+            if reads_malformed(bytes, parsed) {
+                malformed.insert(path.as_str());
             } else {
-                cut_short.remove(path);
+                remembered.remove(path);
             }
         }
         for path in removed {
-            cut_short.remove(path);
+            remembered.remove(path);
         }
         for (id, head) in before {
-            if !after.contains_key(id) && short.contains(head.relative_path.as_str()) {
-                cut_short.insert(head.relative_path.clone(), head.object_type.clone());
+            if !after.contains_key(id) && malformed.contains(head.relative_path.as_str()) {
+                remembered.insert(head.relative_path.clone(), head.object_type.clone());
             }
         }
+        Ok(())
     }
 
-    /// The objects of `object_type` in the files the index read cut short,
-    /// as the files hold them now, leaving out the IDs in `listed` and
-    /// adding theirs.
-    pub(super) fn objects_cut_short(
-        &self,
-        object_type: &str,
-        listed: &mut HashSet<String>,
-    ) -> Vec<WorkspaceObject> {
-        let paths: Vec<String> = match self.cut_short.lock() {
-            Ok(cut_short) => cut_short
-                .iter()
-                .filter(|(_, kind)| *kind == object_type)
-                .map(|(path, _)| path.clone())
-                .collect(),
-            Err(_) => return Vec::new(),
-        };
-        let mut objects = Vec::new();
-        for relative in paths {
-            let Ok(path) = resolve_for_write(&self.root, &relative, "object_list") else {
-                continue;
-            };
-            let Ok(bytes) = read_downloaded(&path, &relative, "object_list") else {
-                continue;
-            };
-            if let ParsedMarkdown::Managed(object) = markdown::parse_markdown(&relative, &bytes)
-                && object.object_type == object_type
-                && listed.insert(object.id.clone())
-            {
-                objects.push(object);
-            }
-        }
-        objects.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
-        objects
+    /// After a rebuild that found the files in `malformed` malformed,
+    /// forget every other file: the rebuild read it well formed, or it's
+    /// gone.
+    pub(super) fn keep_malformed_objects(&self, malformed: &HashSet<String>) -> Result<()> {
+        self.malformed_objects
+            .lock()
+            .map_err(|_| lock_error("index_rebuild"))?
+            .retain(|path, _| malformed.contains(path));
+        Ok(())
+    }
+
+    /// The files of `object_type` objects that the index last found
+    /// malformed.
+    pub(super) fn malformed_object_files(&self, object_type: &str) -> Result<Vec<String>> {
+        let remembered = self
+            .malformed_objects
+            .lock()
+            .map_err(|_| lock_error(LIST_OPERATION))?;
+        let mut paths: Vec<String> = remembered
+            .iter()
+            .filter(|(_, kind)| *kind == object_type)
+            .map(|(path, _)| path.clone())
+            .collect();
+        paths.sort();
+        Ok(paths)
     }
 
     /// Wait up to `wait` for the native watcher and reconcile what it

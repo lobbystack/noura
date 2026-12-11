@@ -29,6 +29,9 @@ pub struct ObjectPatch {
     pub expected_revision: String,
 }
 
+/// The operation `list_objects` reports its errors under.
+pub(super) const LIST_OPERATION: &str = "object_list";
+
 impl WorkspaceEngine {
     pub fn create_object(
         &self,
@@ -207,38 +210,87 @@ impl WorkspaceEngine {
     /// Every object of `object_type`, each as its file holds it now. The
     /// index finds the files, and a file that changed since the index read
     /// it is read again; one that no longer holds an object of this type is
-    /// left out. A file the index read cut short, as another app rewrote
-    /// it, is read again too, so its object lists once the file is whole.
+    /// left out. A file the index last found malformed, as another app
+    /// rewrote it, is read again too, so its object lists once the file is
+    /// well formed. Two files with one stable ID both stay out, as in the
+    /// index.
     pub fn list_objects(&self, object_type: &str) -> Result<Vec<WorkspaceObject>> {
-        const OPERATION: &str = "object_list";
         self.reconcile_if_needed()?;
+        let mut malformed = self.malformed_object_files(object_type)?;
+        // A remembered file that's gone moved or went in another app, so
+        // walk to find where, as `read_canonical_file` does.
+        let gone = |relative: &String| {
+            let path = self.root.join(relative);
+            std::fs::symlink_metadata(&path).is_err() && !icloud_placeholder(&path).exists()
+        };
+        if malformed.iter().any(gone) {
+            self.reconcile()?;
+            malformed = self.malformed_object_files(object_type)?;
+        }
         let indexed = self
             .index
             .lock()
-            .map_err(|_| lock_error(OPERATION))?
+            .map_err(|_| lock_error(LIST_OPERATION))?
             .query_objects(Some(object_type))?;
-        let mut objects = Vec::with_capacity(indexed.len());
-        for object in indexed {
-            let Ok(path) = resolve_for_write(&self.root, &object.relative_path, OPERATION) else {
-                continue;
+        let mut objects: Vec<WorkspaceObject> = indexed
+            .into_iter()
+            .filter_map(|object| {
+                let relative = object.relative_path.clone();
+                self.object_in_file(&relative, object_type, Some(object))
+            })
+            .collect();
+        let reread: Vec<WorkspaceObject> = malformed
+            .iter()
+            .filter(|path| !objects.iter().any(|object| &object.relative_path == *path))
+            .filter_map(|path| self.object_in_file(path, object_type, None))
+            .collect();
+        if reread.is_empty() {
+            return Ok(objects);
+        }
+        let index = self.index.lock().map_err(|_| lock_error(LIST_OPERATION))?;
+        let mut shared = HashSet::new();
+        for object in &reread {
+            let twice = reread.iter().filter(|other| other.id == object.id).count() > 1;
+            let elsewhere = match index.object_location(&object.id) {
+                Ok(None) => false,
+                Ok(Some((path, _))) => path != object.relative_path,
+                Err(error) if error.code == "identity_conflict" => true,
+                Err(error) => return Err(error),
             };
-            let Ok(bytes) = read_downloaded(&path, &object.relative_path, OPERATION) else {
-                continue;
-            };
-            if markdown::revision(&bytes) == object.revision {
-                objects.push(object);
-                continue;
-            }
-            if let ParsedMarkdown::Managed(current) =
-                markdown::parse_markdown(&object.relative_path, &bytes)
-                && current.object_type == object_type
-            {
-                objects.push(current);
+            if twice || elsewhere {
+                shared.insert(object.id.clone());
             }
         }
-        let mut listed = objects.iter().map(|object| object.id.clone()).collect();
-        objects.extend(self.objects_cut_short(object_type, &mut listed));
+        drop(index);
+        objects.retain(|object| !shared.contains(&object.id));
+        objects.extend(
+            reread
+                .into_iter()
+                .filter(|object| !shared.contains(&object.id)),
+        );
         Ok(objects)
+    }
+
+    /// The object of `object_type` the file at `relative` holds now, or none
+    /// when the file can't be read or holds no such object. `known`, the
+    /// object as the index read it, stands while the file keeps its bytes.
+    fn object_in_file(
+        &self,
+        relative: &str,
+        object_type: &str,
+        known: Option<WorkspaceObject>,
+    ) -> Option<WorkspaceObject> {
+        let path = resolve_for_write(&self.root, relative, LIST_OPERATION).ok()?;
+        let bytes = read_downloaded(&path, relative, LIST_OPERATION).ok()?;
+        if let Some(known) = known
+            && markdown::revision(&bytes) == known.revision
+        {
+            return Some(known);
+        }
+        match markdown::parse_markdown(relative, &bytes) {
+            ParsedMarkdown::Managed(current) if current.object_type == object_type => Some(current),
+            _ => None,
+        }
     }
 
     pub fn adopt_markdown(

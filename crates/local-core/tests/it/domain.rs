@@ -888,60 +888,74 @@ fn an_object_the_index_missed_shows_on_the_next_read_once_the_index_takes_writes
     );
 }
 
-/// Another app rewrites a task's file in place: it writes the first
-/// `written` bytes of `text`, the index reads the file then, and the app
-/// writes the rest unless `finish` is false. The watcher hasn't reported
-/// the write yet, so nothing marks the index stale.
-fn rewrite_caught_halfway(
-    workspace: &std::path::Path,
-    engine: &WorkspaceEngine,
-    relative: &str,
-    text: &[u8],
-    written: usize,
-    finish: bool,
-) {
-    engine.force_watch_fault(WatchFault::Silent);
-    let path = workspace.join(relative);
-    std::fs::write(&path, &text[..written]).unwrap();
-    engine.reconcile().unwrap();
-    assert!(engine.list_objects("task").unwrap().is_empty());
-    if finish {
-        std::fs::write(&path, text).unwrap();
-    }
-}
-
-fn weed(engine: &WorkspaceEngine) -> local_core::WorkspaceObject {
+/// A task in `relative`, with `body`.
+fn task_at(engine: &WorkspaceEngine, relative: &str, body: &str) -> local_core::WorkspaceObject {
     engine
         .create_object(CreateObjectInput {
             object_type: "task".into(),
-            title: "Weed".into(),
-            body: "Before".into(),
-            relative_path: None,
+            title: relative
+                .rsplit('/')
+                .next()
+                .unwrap()
+                .trim_end_matches(".md")
+                .into(),
+            body: body.into(),
+            relative_path: Some(relative.into()),
             properties: BTreeMap::new(),
         })
         .unwrap()
         .value
 }
 
+/// The watcher reports `relative` changed, and the engine applies it.
+fn report(engine: &WorkspaceEngine, relative: &[&str]) {
+    engine.inject_watch_event(
+        relative
+            .iter()
+            .map(|path| engine.root().join(path))
+            .collect(),
+    );
+    engine
+        .poll_external_changes(Duration::from_millis(50))
+        .unwrap();
+}
+
+/// Another app begins to rewrite the file at `relative` in place: it
+/// writes the first `written` bytes, and the index reads the file then and
+/// finds it malformed. From here on the watcher reports nothing on its
+/// own, so nothing marks the index stale. Returns the file's whole text.
+fn caught_malformed(engine: &WorkspaceEngine, relative: &str, written: usize) -> Vec<u8> {
+    engine.force_watch_fault(WatchFault::Silent);
+    let path = engine.root().join(relative);
+    let text = std::fs::read(&path).unwrap();
+    std::fs::write(&path, &text[..written]).unwrap();
+    report(engine, &[relative]);
+    text
+}
+
+/// The tasks listed, by ID and path.
+fn tasks(engine: &WorkspaceEngine) -> Vec<(String, String)> {
+    let mut listed: Vec<_> = engine
+        .list_objects("task")
+        .unwrap()
+        .into_iter()
+        .map(|object| (object.id, object.relative_path))
+        .collect();
+    listed.sort();
+    listed
+}
+
 #[test]
-fn an_object_whose_file_the_index_read_half_written_lists_once_the_file_is_whole() {
+fn an_object_whose_file_the_index_found_malformed_lists_once_the_file_is_well_formed() {
     // Emptied, and cut off inside the frontmatter.
     for written in [0, 12] {
-        let (workspace, _app_data, engine) = engine();
-        let created = weed(&engine);
-        let relative = created.relative_path.clone();
-        let rewritten = std::fs::read_to_string(workspace.path().join(&relative))
-            .unwrap()
-            .replace("Before", "After");
+        let (_workspace, _app_data, engine) = engine();
+        let created = task_at(&engine, "Weed.md", "Before");
+        let text = caught_malformed(&engine, "Weed.md", written);
+        assert!(tasks(&engine).is_empty(), "{written} bytes");
 
-        rewrite_caught_halfway(
-            workspace.path(),
-            &engine,
-            &relative,
-            rewritten.as_bytes(),
-            written,
-            true,
-        );
+        let rewritten = String::from_utf8(text).unwrap().replace("Before", "After");
+        std::fs::write(engine.root().join("Weed.md"), rewritten).unwrap();
 
         let listed = engine.list_objects("task").unwrap();
         assert_eq!(
@@ -952,29 +966,147 @@ fn an_object_whose_file_the_index_read_half_written_lists_once_the_file_is_whole
             [(created.id.as_str(), "After")],
             "{written} bytes"
         );
-        // Once the index reads the whole file, the task lists from it alone.
-        engine.reconcile().unwrap();
+        // Once the watcher reports the write, the task lists from the
+        // index alone.
+        report(&engine, &["Weed.md"]);
         assert_eq!(engine.list_objects("task").unwrap(), listed);
     }
 }
 
 #[test]
-fn an_object_whose_file_stays_cut_short_lists_nowhere() {
-    let (workspace, _app_data, engine) = engine();
-    let created = weed(&engine);
-    let text = std::fs::read(workspace.path().join(&created.relative_path)).unwrap();
-
-    rewrite_caught_halfway(
-        workspace.path(),
-        &engine,
-        &created.relative_path,
-        &text,
-        12,
-        false,
-    );
+fn an_object_whose_file_stays_malformed_lists_nowhere() {
+    let (_workspace, _app_data, engine) = engine();
+    task_at(&engine, "Weed.md", "");
+    caught_malformed(&engine, "Weed.md", 12);
 
     assert!(engine.list_objects("task").unwrap().is_empty());
     assert!(engine.list_objects("note").unwrap().is_empty());
+}
+
+#[test]
+fn an_object_whose_malformed_file_goes_lists_nowhere() {
+    for reported in [false, true] {
+        let (_workspace, _app_data, engine) = engine();
+        task_at(&engine, "Weed.md", "");
+        caught_malformed(&engine, "Weed.md", 0);
+
+        std::fs::remove_file(engine.root().join("Weed.md")).unwrap();
+        if reported {
+            report(&engine, &["Weed.md"]);
+        }
+
+        assert!(tasks(&engine).is_empty(), "reported: {reported}");
+        // Its path holds a new task later, which lists alone.
+        let new = task_at(&engine, "Weed.md", "");
+        assert_eq!(
+            tasks(&engine),
+            [(new.id, "Weed.md".to_owned())],
+            "reported: {reported}"
+        );
+    }
+}
+
+#[test]
+fn an_object_whose_malformed_file_moves_lists_at_its_new_path() {
+    for (to, reported) in [
+        ("Weeding.md", false),
+        ("Weeding.md", true),
+        ("Later/Weed.md", false),
+        ("Later/Weed.md", true),
+    ] {
+        let (_workspace, _app_data, engine) = engine();
+        let created = task_at(&engine, "Weed.md", "");
+        let text = caught_malformed(&engine, "Weed.md", 0);
+
+        // The other app finishes the file, then moves or renames it.
+        let destination = engine.root().join(to);
+        std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        std::fs::write(engine.root().join("Weed.md"), text).unwrap();
+        std::fs::rename(engine.root().join("Weed.md"), &destination).unwrap();
+        if reported {
+            report(&engine, &["Weed.md", to]);
+        }
+
+        assert_eq!(
+            tasks(&engine),
+            [(created.id.clone(), to.to_owned())],
+            "to {to}, reported: {reported}"
+        );
+    }
+}
+
+#[test]
+fn a_rebuild_keeps_listing_an_object_whose_file_it_finds_malformed_or_well_formed() {
+    for finished_first in [false, true] {
+        let (_workspace, _app_data, engine) = engine();
+        let created = task_at(&engine, "Weed.md", "");
+        let text = caught_malformed(&engine, "Weed.md", 12);
+
+        if finished_first {
+            std::fs::write(engine.root().join("Weed.md"), &text).unwrap();
+            engine.rebuild_index().unwrap();
+        } else {
+            engine.rebuild_index().unwrap();
+            assert!(tasks(&engine).is_empty());
+            std::fs::write(engine.root().join("Weed.md"), &text).unwrap();
+        }
+
+        assert_eq!(
+            tasks(&engine),
+            [(created.id.clone(), "Weed.md".to_owned())],
+            "finished first: {finished_first}"
+        );
+    }
+}
+
+#[test]
+fn a_malformed_file_that_comes_back_with_another_file_s_id_stops_both() {
+    let (_workspace, _app_data, engine) = engine();
+    let first = task_at(&engine, "Weed.md", "");
+    let text = caught_malformed(&engine, "Weed.md", 0);
+    // Meanwhile the other app copies the task to a second file, and the
+    // index reads the copy.
+    std::fs::write(engine.root().join("Copy.md"), &text).unwrap();
+    report(&engine, &["Copy.md"]);
+    assert_eq!(tasks(&engine), [(first.id.clone(), "Copy.md".to_owned())]);
+
+    std::fs::write(engine.root().join("Weed.md"), &text).unwrap();
+    assert!(tasks(&engine).is_empty(), "two files hold one ID");
+    // The index, once it reads the file, agrees.
+    report(&engine, &["Weed.md"]);
+    assert!(tasks(&engine).is_empty());
+    assert_eq!(engine.identity_conflicts().unwrap().len(), 1);
+}
+
+#[test]
+fn two_malformed_files_that_come_back_with_one_id_both_stay_out() {
+    let (_workspace, _app_data, engine) = engine();
+    let first = task_at(&engine, "Weed.md", "");
+    let second = task_at(&engine, "Water.md", "");
+    let text = caught_malformed(&engine, "Weed.md", 0);
+    caught_malformed(&engine, "Water.md", 0);
+
+    // The other app writes the first task into both files.
+    std::fs::write(engine.root().join("Weed.md"), &text).unwrap();
+    std::fs::write(engine.root().join("Water.md"), &text).unwrap();
+    assert!(tasks(&engine).is_empty(), "two files hold {}", first.id);
+
+    // Water.md alone takes the second task back.
+    let water = String::from_utf8(text)
+        .unwrap()
+        .replace(&first.id, &second.id);
+    std::fs::write(engine.root().join("Water.md"), water).unwrap();
+    assert_eq!(
+        tasks(&engine),
+        [
+            (first.id.clone(), "Weed.md".to_owned()),
+            (second.id.clone(), "Water.md".to_owned())
+        ]
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+    );
 }
 
 #[test]
