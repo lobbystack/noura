@@ -5,10 +5,10 @@ use local_core::{
     BeginChatAssistantInput, BeginChatToolCallInput, ChangeChatRetentionInput, ChatMessageStatus,
     ChatRetention, ConflictResolution, CreateChatInput, CreateObjectInput,
     FinishChatAssistantInput, FinishChatToolCallInput, IndexStatus, ManifestUpdateInput,
-    MarkdownLinkTarget, ObjectFilter, ObjectPatch, ParseStatus, ParsedMarkdown, PropertyValue,
-    RawConflictResolveInput, RawRestoreInput, RawSaveInput, RawSaveResult, RenameChatInput,
-    SearchInput, WORKSPACE_MANIFEST_PATH, WatchFault, WorkspaceEngine, WorkspaceEntryKind,
-    WorkspaceManifest, new_object_id, parse_markdown,
+    ObjectFilter, ObjectPatch, ParseStatus, ParsedMarkdown, PropertyValue, RawConflictResolveInput,
+    RawRestoreInput, RawSaveInput, RawSaveResult, RenameChatInput, SearchInput,
+    WORKSPACE_MANIFEST_PATH, WatchFault, WorkspaceEngine, WorkspaceEntryKind, WorkspaceManifest,
+    new_object_id, parse_markdown,
 };
 use tempfile::tempdir;
 
@@ -1623,19 +1623,6 @@ fn external_delete_disappears_from_entries_and_index() {
     );
 }
 
-#[test]
-fn non_managed_markdown_query_is_stable_across_index_rebuild() {
-    let (workspace, _app_data, engine) = engine();
-    std::fs::write(workspace.path().join("draft.md"), "# Draft\n\nBody\n").unwrap();
-    engine.reconcile().unwrap();
-    let before = engine.list_non_managed_markdown().unwrap();
-
-    engine.rebuild_index().unwrap();
-    let after = engine.list_non_managed_markdown().unwrap();
-
-    assert_eq!(after, before);
-}
-
 #[cfg(unix)]
 #[test]
 fn workspace_entries_skip_symlinks() {
@@ -1927,40 +1914,28 @@ fn reading_a_missing_raw_markdown_file_says_it_is_gone() {
 }
 
 #[test]
-fn markdown_link_fragments_resolve_as_unresolved() {
-    let (workspace, _app_data, engine) = engine();
-    std::fs::create_dir_all(workspace.path().join("notes")).unwrap();
-    std::fs::write(workspace.path().join("notes/target.md"), "# Target\n").unwrap();
-    engine.reconcile().unwrap();
-
-    for fragment_only in ["#heading", "|alias", "| alias"] {
-        let resolved = engine
-            .resolve_markdown_link("notes/source.md", fragment_only)
-            .unwrap();
-        assert!(
-            matches!(resolved, MarkdownLinkTarget::Unresolved),
-            "expected `{fragment_only}` to be unresolved, got {resolved:?}"
-        );
-    }
-
-    // Real files keep resolving with their fragments intact.
-    let resolved = engine
-        .resolve_markdown_link("notes/source.md", "target#heading")
-        .unwrap();
-    assert!(matches!(resolved, MarkdownLinkTarget::Markdown { .. }));
-}
-
-#[test]
 fn markdown_targets_resolve_relative_files_and_reject_workspace_escape() {
     let (workspace, _app_data, engine) = engine();
     std::fs::create_dir_all(workspace.path().join("notes")).unwrap();
-    std::fs::write(workspace.path().join("notes/target.md"), "# Target\n").unwrap();
     std::fs::write(workspace.path().join("image.png"), b"png").unwrap();
+    std::fs::write(workspace.path().join("notes/lecture notes.pdf"), b"%PDF").unwrap();
     engine.reconcile().unwrap();
-    let markdown = engine
-        .resolve_markdown_link("notes/source.md", "target")
+    // A PDF target's escapes decode before the path resolves.
+    let (relative, bytes) = engine
+        .read_local_asset("notes/source.md", "lecture%20notes.pdf", 1024)
         .unwrap();
-    assert!(matches!(markdown, MarkdownLinkTarget::Markdown { .. }));
+    assert_eq!(
+        (relative, bytes),
+        ("notes/lecture notes.pdf".into(), b"%PDF".to_vec())
+    );
+    for escape in ["%2e%2e/%2e%2e/outside.pdf", "%zz.pdf", "a%5cb.pdf"] {
+        assert!(
+            engine
+                .read_local_asset("notes/source.md", escape, 1024)
+                .is_err(),
+            "{escape}"
+        );
+    }
     let (relative, bytes) = engine
         .read_local_asset("notes/source.md", "../image.png", 1024)
         .unwrap();
@@ -2165,46 +2140,6 @@ fn manifest_read_reflects_external_edits_to_workspace_manifest() {
         .unwrap();
     assert_eq!(engine.read_manifest().unwrap().ignore, ["updated/"]);
     assert_eq!(engine.manifest().ignore, ["updated/"]);
-}
-
-#[test]
-fn pdf_links_resolve_page_fragments_and_encoded_names_without_managing_files() {
-    let (root, _data, engine) = engine();
-    std::fs::create_dir(root.path().join("course")).unwrap();
-    std::fs::write(
-        root.path().join("course/lecture notes.pdf"),
-        b"%PDF-1.7\nfixture",
-    )
-    .unwrap();
-    for (target, expected) in [
-        ("lecture%20notes.pdf#page=7", Some(7)),
-        ("lecture notes.pdf#page=0", None),
-        ("lecture notes.pdf#page=oops|Read", None),
-    ] {
-        let resolved = engine
-            .resolve_markdown_link("course/note.md", target)
-            .unwrap();
-        match resolved {
-            MarkdownLinkTarget::Pdf {
-                relative_path,
-                page,
-            } => {
-                assert_eq!(relative_path, "course/lecture notes.pdf");
-                assert_eq!(page, expected);
-            }
-            _ => panic!("expected PDF target"),
-        }
-    }
-    assert!(
-        engine
-            .resolve_markdown_link("course/note.md", "../../outside.pdf")
-            .is_err()
-    );
-    assert!(
-        engine
-            .resolve_markdown_link("course/note.md", "%2e%2e/%2e%2e/outside.pdf")
-            .is_err()
-    );
 }
 
 fn create_note(

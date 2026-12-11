@@ -34,9 +34,8 @@ pub use credentials::{CredentialStore, MemoryCredentials, NoCredentials, SystemC
 pub use engine::ChatRecoveryPoint;
 pub use engine::{
     Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, ImportResult, LinkMention,
-    LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput,
-    MarkdownLinkTarget, ObjectPatch, OutgoingLink, RawConflictResolveInput,
-    RawConflictResolveResult, RawMarkdownRead, RawReconcileInput, RawReconcileResult,
+    LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch,
+    OutgoingLink, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
     RawRestoreInput, RawSaveInput, RawSaveResult, SYNC_PLUGIN_ID, SkipReason, SkippedEntry,
     SyncedEntry, SyncedExpect, SyncedFile, SyncedListing, SystemTrash, UnlinkedMention,
     UnlinkedMentions, WatchPoll, WorkspaceEngine, is_online_only, os_trash,

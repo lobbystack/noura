@@ -3,10 +3,7 @@ use std::{collections::HashMap, path::Path};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    CoreError, ParseStatus, ParsedMarkdown, Result, UnmanagedFile, WorkspaceObject,
-    markdown::revision,
-};
+use crate::{CoreError, ParseStatus, ParsedMarkdown, Result, WorkspaceObject, markdown::revision};
 
 /// How long a connection waits for another process (the MCP server shares
 /// this index) to release a lock before it reports `index_error`.
@@ -262,7 +259,8 @@ impl IndexStore {
         Ok(Self { connection })
     }
 
-    pub fn clear(&mut self) -> Result<()> {
+    #[cfg(test)]
+    pub(crate) fn clear(&mut self) -> Result<()> {
         self.connection
             .execute_batch(CLEAR_FILES)
             .map_err(|error| CoreError::index(error, "index_clear"))
@@ -604,33 +602,6 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "files_list"))?;
         rows.collect::<std::result::Result<HashMap<_, _>, _>>()
             .map_err(|error| CoreError::index(error, "files_list"))
-    }
-
-    pub fn query_non_managed_markdown(&self) -> Result<Vec<UnmanagedFile>> {
-        let mut statement = self
-            .connection
-            .prepare_cached(
-                "SELECT f.relative_path,fts.title,fts.body,f.hash,f.parse_status,f.parse_error \
-                 FROM files f JOIN object_fts fts ON fts.rowid=f.id \
-                 WHERE f.parse_status IN ('unmanaged','malformed') \
-                 ORDER BY f.relative_path",
-            )
-            .map_err(|error| CoreError::index(error, "files_list_non_managed"))?;
-        let rows = statement
-            .query_map([], |row| {
-                let status: String = row.get(4)?;
-                Ok(UnmanagedFile {
-                    relative_path: row.get(0)?,
-                    title: row.get(1)?,
-                    body: row.get(2)?,
-                    revision: row.get(3)?,
-                    parse_status: stored_parse_status(&status)?,
-                    parse_error: row.get(5)?,
-                })
-            })
-            .map_err(|error| CoreError::index(error, "files_list_non_managed"))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|error| CoreError::index(error, "files_list_non_managed"))
     }
 
     /// Files whose text holds every word of `input.query`, read as plain
@@ -1806,114 +1777,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 1);
-    }
-
-    #[test]
-    fn non_managed_query_returns_unmanaged_and_malformed_markdown() {
-        let mut index = IndexStore::in_memory().unwrap();
-        let unmanaged = b"# Draft\n\nVisible body\n";
-        index
-            .upsert_markdown(
-                "draft.md",
-                unmanaged,
-                1,
-                &parse_markdown("draft.md", unmanaged),
-            )
-            .unwrap();
-        let malformed = b"---\nid: note_missing_end\n# Broken\n";
-        index
-            .upsert_markdown(
-                "broken.md",
-                malformed,
-                2,
-                &parse_markdown("broken.md", malformed),
-            )
-            .unwrap();
-
-        let files = index.query_non_managed_markdown().unwrap();
-
-        assert_eq!(
-            files
-                .iter()
-                .map(|file| (file.relative_path.as_str(), file.parse_status))
-                .collect::<Vec<_>>(),
-            vec![
-                ("broken.md", ParseStatus::Malformed),
-                ("draft.md", ParseStatus::Unmanaged),
-            ]
-        );
-    }
-
-    #[test]
-    fn non_managed_query_excludes_managed_markdown() {
-        let mut index = IndexStore::in_memory().unwrap();
-        let now = now_rfc3339();
-        let object = WorkspaceObject {
-            id: new_object_id("note"),
-            object_type: "note".into(),
-            title: "Managed".into(),
-            body: String::new(),
-            relative_path: "managed.md".into(),
-            revision: String::new(),
-            created: Some(now.clone()),
-            updated: Some(now),
-            properties: BTreeMap::new(),
-        };
-        let bytes = serialize_object(&object).unwrap();
-        index
-            .upsert_markdown(
-                "managed.md",
-                &bytes,
-                1,
-                &parse_markdown("managed.md", &bytes),
-            )
-            .unwrap();
-
-        let files = index.query_non_managed_markdown().unwrap();
-
-        assert!(files.is_empty());
-    }
-
-    #[test]
-    fn non_managed_query_preserves_content_revision_and_parse_error() {
-        let mut index = IndexStore::in_memory().unwrap();
-        let unmanaged = b"# Draft\n\nVisible body\n";
-        index
-            .upsert_markdown(
-                "draft.md",
-                unmanaged,
-                1,
-                &parse_markdown("draft.md", unmanaged),
-            )
-            .unwrap();
-        let malformed = b"---\nid: note_missing_end\n# Broken\n";
-        index
-            .upsert_markdown(
-                "broken.md",
-                malformed,
-                2,
-                &parse_markdown("broken.md", malformed),
-            )
-            .unwrap();
-
-        let files = index.query_non_managed_markdown().unwrap();
-
-        assert_eq!(
-            (
-                files[0].body.as_str(),
-                files[0].parse_error.as_deref(),
-                files[1].title.as_str(),
-                files[1].body.as_str(),
-                files[1].revision.as_str(),
-            ),
-            (
-                "---\nid: note_missing_end\n# Broken\n",
-                Some("Frontmatter has no closing delimiter"),
-                "draft",
-                "# Draft\n\nVisible body\n",
-                revision(unmanaged).as_str(),
-            )
-        );
     }
 
     fn put(index: &mut IndexStore, object: &WorkspaceObject) {

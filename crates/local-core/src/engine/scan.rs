@@ -761,8 +761,14 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(engine.dirty.load(Ordering::SeqCst));
-        let files = engine.list_non_managed_markdown().unwrap();
-        assert!(files.iter().any(|file| file.relative_path == "late.md"));
+        engine.reconcile_if_needed().unwrap();
+        let indexed = engine
+            .index
+            .lock()
+            .unwrap()
+            .workspace_entry_metadata()
+            .unwrap();
+        assert!(indexed.contains_key("late.md"));
     }
 
     #[test]

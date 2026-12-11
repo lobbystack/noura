@@ -20,11 +20,10 @@ use crate::{
     ChatMessageKind, ChatMessageStatus, ChatRead, ChatRetention, CoreError, CoreEvent, CoreWarning,
     CreateChatInput, ErrorCategory, EventSource, FinishChatAssistantInput, FinishChatToolCallInput,
     IndexStatus, IndexStore, MutationResult, ParseStatus, ParsedMarkdown, RenameChatInput, Result,
-    SearchInput, SearchResult, UnmanagedFile, WORKSPACE_MANIFEST_PATH, WatchCoordinator,
-    WorkspaceEntry, WorkspaceEntryKind, WorkspaceManifest, WorkspaceObject, WorkspacePhase,
-    WorkspaceState, markdown, new_object_id, now_rfc3339, parse_chat, parse_chat_message,
-    path::resolve_for_write, serialize_chat, serialize_chat_message, valid_object_id,
-    valid_object_type, validate_retention,
+    SearchInput, SearchResult, WORKSPACE_MANIFEST_PATH, WatchCoordinator, WorkspaceEntry,
+    WorkspaceEntryKind, WorkspaceManifest, WorkspaceObject, WorkspacePhase, WorkspaceState,
+    markdown, new_object_id, now_rfc3339, parse_chat, parse_chat_message, path::resolve_for_write,
+    serialize_chat, serialize_chat_message, valid_object_id, valid_object_type, validate_retention,
 };
 
 struct CollaborationPresenceCacheEntry {
@@ -73,9 +72,8 @@ pub use links::{
 pub use manifest::ManifestUpdateInput;
 pub use objects::{CreateObjectInput, ObjectPatch};
 pub use raw_markdown::{
-    ConflictResolution, MarkdownLinkTarget, RawConflictResolveInput, RawConflictResolveResult,
-    RawMarkdownRead, RawReconcileInput, RawReconcileResult, RawRestoreInput, RawSaveInput,
-    RawSaveResult,
+    ConflictResolution, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
+    RawRestoreInput, RawSaveInput, RawSaveResult,
 };
 pub use scan::is_online_only;
 pub(crate) use scan::{ensure_downloaded, not_downloaded};
@@ -221,24 +219,6 @@ impl WorkspaceEngine {
         std::fs::create_dir_all(&trash)
             .map_err(|error| CoreError::io(error, "workspace_create", canonical.to_str()))?;
         Self::open_with_app_data(canonical, app_data)
-    }
-
-    /// Opens a workspace, initializing Noura metadata when an existing
-    /// directory has no `.noura/workspace.yaml`. A saved identity can be supplied
-    /// when repairing a previously registered workspace.
-    pub fn open_or_initialize(root: impl AsRef<Path>, workspace_id: Option<&str>) -> Result<Self> {
-        let app_data = directories::ProjectDirs::from("org", "noura", "Noura")
-            .ok_or_else(|| {
-                CoreError::new(
-                    "app_data_unavailable",
-                    ErrorCategory::Filesystem,
-                    "The operating system application-data directory is unavailable",
-                    "workspace_open",
-                )
-            })?
-            .data_local_dir()
-            .to_owned();
-        Self::open_or_initialize_with_app_data(root, workspace_id, app_data)
     }
 
     pub fn open_or_initialize_with_app_data(

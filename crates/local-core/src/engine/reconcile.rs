@@ -981,10 +981,12 @@ mod tests {
                 changes,
                 event.map(|value| value.payload["paths"].clone()),
                 engine
-                    .list_non_managed_markdown()
+                    .index
+                    .lock()
                     .unwrap()
-                    .iter()
-                    .any(|file| file.relative_path == "watched.md"),
+                    .workspace_entry_metadata()
+                    .unwrap()
+                    .contains_key("watched.md"),
             ),
             (
                 vec!["watched.md".to_owned()],

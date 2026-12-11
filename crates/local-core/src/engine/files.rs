@@ -101,21 +101,6 @@ impl WorkspaceEngine {
         Ok(is_index_candidate(&relative) && is_visible_workspace_path(&relative, false, &ignores))
     }
 
-    pub fn list_folders(&self) -> Result<Vec<crate::FolderEntry>> {
-        let scan = scan_workspace(&self.root, &self.current_ignore(), None, true)?;
-        let mut folders = scan
-            .entries
-            .into_iter()
-            .filter(|entry| entry.is_folder)
-            .map(|entry| crate::FolderEntry {
-                relative_path: entry.relative_path,
-                name: entry.name,
-            })
-            .collect::<Vec<_>>();
-        folders.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
-        Ok(folders)
-    }
-
     /// Every visible file and folder with its index status, from one walk.
     /// The walk also reconciles when the watcher reported changes. The
     /// files are canonical, so when the index can't be updated the listing
@@ -285,14 +270,6 @@ impl WorkspaceEngine {
         }
     }
 
-    pub fn list_non_managed_markdown(&self) -> Result<Vec<UnmanagedFile>> {
-        self.reconcile_if_needed()?;
-        self.index
-            .lock()
-            .map_err(|_| lock_error("files_list_non_managed"))?
-            .query_non_managed_markdown()
-    }
-
     /// Write `bytes` as a new file at `relative_path`, such as a recording's
     /// audio beside its Transcription. Returns once the bytes are durably
     /// on disk. Refuses a path that holds something already.
@@ -452,13 +429,6 @@ impl WorkspaceEngine {
         self.reconcile_after_change(operation);
         self.announce_own_change(&[&relative]);
         Ok(trashed)
-    }
-
-    pub fn remove_empty_folder(&self, relative_path: &str) -> Result<()> {
-        let path = resolve_for_write(&self.root, relative_path, "folder_remove")?;
-        let _guard = self.write_lock("folder_remove")?;
-        std::fs::remove_dir(path)
-            .map_err(|error| CoreError::io(error, "folder_remove", Some(relative_path)))
     }
 }
 

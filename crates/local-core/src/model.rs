@@ -10,17 +10,6 @@ pub enum ParseStatus {
     Binary,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct UnmanagedFile {
-    pub relative_path: String,
-    pub title: String,
-    pub body: String,
-    pub revision: String,
-    pub parse_status: ParseStatus,
-    pub parse_error: Option<String>,
-}
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkspaceEntryKind {
@@ -123,13 +112,6 @@ impl<T> MutationResult<T> {
 pub struct CoreWarning {
     pub code: String,
     pub message: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderEntry {
-    pub relative_path: String,
-    pub name: String,
 }
 
 /// What caused a core event.
