@@ -5,13 +5,13 @@
 
 use crate::{support, sync_support};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use app_core::account::live::LiveAccount;
 use app_core::account::{AccountAction, AccountBackend};
 use app_core::shares::{NEEDS_ACCOUNT, ShareAction, ShareBackend, ShareScreen};
 use app_core::{CommandSource, command_id};
-use support::{Fixture, open_from_tree};
+use support::{Fixture, open_from_tree, wait};
 
 #[test]
 fn share_link_on_a_signed_out_computer_says_sharing_needs_an_account() {
@@ -93,16 +93,40 @@ fn share_link_hands_the_backend_the_note_it_shares() {
     assert!(text.contains("# Plan"));
 }
 
-fn wait<T: std::fmt::Debug>(what: &str, read: impl Fn() -> T, done: impl Fn(&T) -> bool) -> T {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let value = read();
-        if done(&value) {
-            return value;
-        }
-        assert!(Instant::now() < deadline, "{what} never came: {value:?}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+#[test]
+fn share_link_shares_what_the_editor_shows_before_the_save_lands() {
+    let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
+    let mut app = fixture.app();
+    let backend = Arc::new(Recording::default());
+    app.set_share_backend(backend.clone());
+    let tab = open_from_tree(&mut app, "Plan.md");
+    // You type, and the save waits for typing to pause an hour from now.
+    app.edit_note(
+        tab,
+        1,
+        "Ana # Plan\n",
+        Instant::now() + std::time::Duration::from_secs(3600),
+    );
+    app.save_due_notes(Instant::now());
+    app.poll();
+    assert_eq!(fixture.read("Plan.md"), b"# Plan\n");
+
+    app.run_command(
+        command_id::SHARE_LINK,
+        CommandSource::Palette,
+        Instant::now(),
+    );
+
+    // Create and Update share the text Open carries.
+    let actions = backend.0.lock().unwrap().clone();
+    let [ShareAction::Open { name, text, .. }] = actions.as_slice() else {
+        panic!("one Open action: {actions:?}");
+    };
+    assert_eq!(
+        app_core::sync::shares::snapshot_of(name, text),
+        ("Plan".to_owned(), "Ana # Plan\n".to_owned())
+    );
+    assert_eq!(fixture.read("Plan.md"), b"# Plan\n", "the save waits");
 }
 
 /// The share dialog of `account`, open on `Plan.md`.

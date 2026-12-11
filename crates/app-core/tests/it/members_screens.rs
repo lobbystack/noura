@@ -4,9 +4,9 @@
 //! signs up and accepts, both people compare the code, the owner approves,
 //! and the new member downloads the workspace.
 
-use crate::sync_support;
+use crate::{support::wait, sync_support};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use app_core::account::live::LiveAccount;
 use app_core::account::{AccountAction, AccountBackend, AccountPhase, InvitationStage};
@@ -16,18 +16,6 @@ use app_core::sync::invitations::INVITATION_UNUSABLE;
 use sync_protocol::types::Id;
 use sync_store_sqlite::SqliteBackend;
 use sync_support::{Folder, MemorySecrets, Server};
-
-fn wait<T: std::fmt::Debug>(what: &str, read: impl Fn() -> T, done: impl Fn(&T) -> bool) -> T {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let value = read();
-        if done(&value) {
-            return value;
-        }
-        assert!(Instant::now() < deadline, "{what} never came: {value:?}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
 
 fn account(data: &tempfile::TempDir) -> LiveAccount {
     LiveAccount::start(
