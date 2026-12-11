@@ -77,7 +77,7 @@ jobs:
         with:
           shared-key: tests
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@76c2e6406e52637deed7160d77bded76bd83e06e # v2.87.14
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with: { tool: cargo-nextest@0.9.152 }
       - name: Build the workspace
         run: cargo build --workspace --locked --config .github/cargo-ci.toml
@@ -203,7 +203,7 @@ jobs:
         run: |
           brew list postgresql@16 > /dev/null 2>&1 || brew install postgresql@16
           echo "NOURA_POSTGRES_BIN=$(brew --prefix postgresql@16)/bin" >> "$GITHUB_ENV"
-      - uses: taiki-e/install-action@76c2e6406e52637deed7160d77bded76bd83e06e # v2.87.14
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with: { tool: cargo-nextest@0.9.152 }
       # plugin-host's outside_project test builds a plugin with `--offline`,
       # from the crates Cargo has already downloaded, and app-core's
