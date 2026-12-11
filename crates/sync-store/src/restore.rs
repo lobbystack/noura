@@ -120,15 +120,6 @@ impl<B: Backend> Store<B> {
             .await
     }
 
-    /// Whether an operation lists the blob.
-    pub async fn is_listed(&self, workspace: Id, blob: Id) -> Result<bool> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.blob_listed(workspace, blob).await })
-            }))
-            .await
-    }
-
     /// Under the collector's locks, gives a completed blob that no
     /// operation lists a fresh 24 hours. Returns whether it did.
     pub async fn refresh_blob(&self, workspace: Id, domain: Id, blob: Id) -> Result<bool> {
