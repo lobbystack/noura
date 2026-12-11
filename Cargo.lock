@@ -8920,8 +8920,6 @@ name = "plugin-host"
 version = "0.4.7"
 dependencies = [
  "blake3",
- "egui",
- "egui_kittest",
  "jiff",
  "libc",
  "local-core",
@@ -10527,13 +10525,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "s7-rust-hello"
-version = "0.4.7"
-dependencies = [
- "wit-bindgen 0.63.0",
 ]
 
 [[package]]

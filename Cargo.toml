@@ -13,7 +13,6 @@ members = [
     "crates/local-core",
     "crates/mcp-server",
     "crates/plugin-host",
-    "crates/plugin-host/trial/rust-hello",
     "crates/plugin-host/test-plugins/kit",
     "crates/plugin-host/test-plugins/misbehave",
     "crates/plugin-host/test-plugins/probe",

@@ -21,8 +21,6 @@ mod outside_project;
 mod projects_plugin;
 mod random;
 mod releases;
-mod s7_trial;
-mod s7_ui;
 mod speech;
 mod surfaces;
 mod tasks_plugin;
