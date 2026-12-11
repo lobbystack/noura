@@ -36,6 +36,7 @@ mod realtime;
 mod reset;
 pub mod restore;
 mod retention;
+pub mod rows;
 mod shares;
 
 #[cfg(feature = "conformance")]

@@ -1,11 +1,15 @@
 //! The store's reads and writes on SQLite, each a compile-checked query.
 
 use sqlx::{Sqlite, SqliteConnection, Transaction};
-use sync_protocol::codec::{Decode, Encode};
+use sync_protocol::codec::Encode;
 use sync_protocol::live::LiveOp;
 use sync_protocol::messages::DeviceRemovedDetail;
-use sync_protocol::records::{AccountHead, OpClass, Ref, Role};
+use sync_protocol::records::{AccountHead, OpClass, Ref};
 use sync_protocol::types::{Digest, Id, Key};
+use sync_store::rows::{
+    at_most, byte, checkpoint_row, class, class_code, counter, counter_bytes, digest, grant_row,
+    id, int, invitation_row, offer_row, removed_by, request_row, uint,
+};
 use sync_store::{
     AccountPlanRow, ApprovalRequestRow, BillingMail, BlobRow, BlobToCollect, CeremonyKind,
     CeremonyRow, ChainHeadRow, CheckpointProgress, CheckpointRow, ConsentRow, DeleteRow,
@@ -113,210 +117,8 @@ impl SqliteTxn {
     }
 }
 
-fn id(bytes: Vec<u8>) -> Result<Id> {
-    bytes
-        .try_into()
-        .map(Id)
-        .map_err(|_| Error::internal("an ID column isn't 16 bytes"))
-}
-
-fn digest(bytes: Vec<u8>) -> Result<Digest> {
-    bytes
-        .try_into()
-        .map(Digest)
-        .map_err(|_| Error::internal("a digest column isn't 32 bytes"))
-}
-
-/// A chain counter as 8 big-endian bytes, whose byte order is its order.
-fn counter_bytes(counter: u64) -> [u8; 8] {
-    counter.to_be_bytes()
-}
-
-fn counter(bytes: Vec<u8>) -> Result<u64> {
-    let bytes: [u8; 8] = bytes
-        .try_into()
-        .map_err(|_| Error::internal("a counter column isn't 8 bytes"))?;
-    Ok(u64::from_be_bytes(bytes))
-}
-
-/// A server-assigned or server-checked number as an INTEGER.
-fn int(value: u64) -> Result<i64> {
-    i64::try_from(value).map_err(|_| Error::internal("a number exceeds an INTEGER"))
-}
-
-/// A bound for "every sequence".
-fn at_most(value: u64) -> i64 {
-    i64::try_from(value).unwrap_or(i64::MAX)
-}
-
-fn uint(value: i64) -> Result<u64> {
-    u64::try_from(value).map_err(|_| Error::internal("a negative number in an unsigned column"))
-}
-
-fn byte(value: i64) -> Result<u8> {
-    u8::try_from(value).map_err(|_| Error::internal("a type column exceeds a byte"))
-}
-
-fn class_code(class: OpClass) -> i64 {
-    match class {
-        OpClass::State => 1,
-        OpClass::Patch => 2,
-    }
-}
-
-fn class(code: i64) -> Result<OpClass> {
-    match code {
-        1 => Ok(OpClass::State),
-        2 => Ok(OpClass::Patch),
-        _ => Err(Error::internal("unknown operation class")),
-    }
-}
-
 fn db(error: sqlx::Error) -> Error {
     Error::internal(error)
-}
-
-fn key(bytes: Vec<u8>) -> Result<Key> {
-    bytes
-        .try_into()
-        .map(Key)
-        .map_err(|_| Error::internal("a stored key isn't 32 bytes"))
-}
-
-fn removed_by(bytes: Option<Vec<u8>>) -> Result<Option<RemovedBy>> {
-    bytes
-        .map(|bytes| {
-            DeviceRemovedDetail::from_bytes(&bytes)
-                .map(|d| RemovedBy {
-                    genesis: d.genesis,
-                    seqno: d.seqno,
-                })
-                .map_err(Error::internal)
-        })
-        .transpose()
-}
-
-fn account_head(bytes: Option<Vec<u8>>) -> Result<Option<AccountHead>> {
-    bytes
-        .map(|bytes| AccountHead::from_bytes(&bytes).map_err(Error::internal))
-        .transpose()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn request_row(
-    commit_digest: Vec<u8>,
-    account: Vec<u8>,
-    device: Vec<u8>,
-    card: Vec<u8>,
-    candidate_head: Option<Vec<u8>>,
-    invitation: Option<Vec<u8>>,
-    invite_proof: Option<Vec<u8>>,
-    workspace: Option<Vec<u8>>,
-    request: Vec<u8>,
-    expires_at: i64,
-) -> Result<ApprovalRequestRow> {
-    Ok(ApprovalRequestRow {
-        commit: digest(commit_digest)?,
-        account: id(account)?,
-        device: id(device)?,
-        card,
-        candidate_head: account_head(candidate_head)?,
-        invitation: invitation.map(id).transpose()?,
-        invite_proof: invite_proof.map(digest).transpose()?,
-        workspace: workspace.map(id).transpose()?,
-        request,
-        expires_at: uint(expires_at)?,
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn invitation_row(
-    invitation: Vec<u8>,
-    token_hash: Vec<u8>,
-    workspace: Vec<u8>,
-    role: i64,
-    inviter: Vec<u8>,
-    accepted_by: Option<Vec<u8>>,
-    expires_at: i64,
-    invite_context: Vec<u8>,
-) -> Result<InvitationRow> {
-    Ok(InvitationRow {
-        invitation: id(invitation)?,
-        token_hash: digest(token_hash)?,
-        workspace: id(workspace)?,
-        role: Role::from_code(byte(role)?)
-            .ok_or_else(|| Error::internal("a stored invitation names an unknown role"))?,
-        inviter: id(inviter)?,
-        accepted_by: accepted_by.map(id).transpose()?,
-        expires_at: uint(expires_at)?,
-        invite_context,
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn offer_row(
-    offer_digest: Vec<u8>,
-    commit_digest: Vec<u8>,
-    candidate_card_digest: Vec<u8>,
-    approver: Vec<u8>,
-    account: Vec<u8>,
-    offer: Vec<u8>,
-    nc: Option<Vec<u8>>,
-    expires_at: i64,
-) -> Result<OfferRow> {
-    Ok(OfferRow {
-        offer_digest: digest(offer_digest)?,
-        commit: digest(commit_digest)?,
-        candidate_card_digest: digest(candidate_card_digest)?,
-        approver: id(approver)?,
-        account: id(account)?,
-        offer,
-        nc: nc.map(key).transpose()?,
-        expires_at: uint(expires_at)?,
-    })
-}
-
-fn grant_row(
-    device_code_hash: Vec<u8>,
-    user_code_hash: Vec<u8>,
-    account: Option<Vec<u8>>,
-    denied: i64,
-    poll_interval: i64,
-    next_poll: i64,
-    expires_at: i64,
-) -> Result<DeviceGrantRow> {
-    Ok(DeviceGrantRow {
-        device_code_hash: digest(device_code_hash)?,
-        user_code_hash: digest(user_code_hash)?,
-        account: account.map(id).transpose()?,
-        denied: denied != 0,
-        interval: uint(poll_interval)?,
-        next_poll: uint(next_poll)?,
-        expires_at: uint(expires_at)?,
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn checkpoint_row(
-    number: i64,
-    checkpoint: Vec<u8>,
-    seq: i64,
-    covered_seq: i64,
-    floor: i64,
-    record: Vec<u8>,
-    heads: Vec<u8>,
-    log_weight: i64,
-) -> Result<CheckpointRow> {
-    Ok(CheckpointRow {
-        number: uint(number)?,
-        digest: digest(checkpoint)?,
-        seq: uint(seq)?,
-        covered_seq: uint(covered_seq)?,
-        floor: uint(floor)?,
-        record,
-        heads,
-        log_weight: uint(log_weight)?,
-    })
 }
 
 impl ReadTxn for SqliteTxn {
@@ -741,7 +543,7 @@ impl ReadTxn for SqliteTxn {
                 r.device_code_hash,
                 r.user_code_hash,
                 r.account,
-                r.denied,
+                r.denied != 0,
                 r.poll_interval,
                 r.next_poll,
                 r.expires_at,
@@ -3439,7 +3241,7 @@ impl WriteTxn for SqliteTxn {
         let counter = &counter[..];
         let rid = &op.rid.0[..];
         let op_digest = &op.digest.0[..];
-        let class = class_code(op_class);
+        let class: i64 = class_code(op_class);
         let weight = int(op.weight)?;
         sqlx::query!(
             "INSERT INTO operations
@@ -3792,7 +3594,7 @@ impl WriteTxn for SqliteTxn {
                 r.device_code_hash,
                 r.user_code_hash,
                 r.account,
-                r.denied,
+                r.denied != 0,
                 r.poll_interval,
                 r.next_poll,
                 r.expires_at,
