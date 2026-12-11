@@ -897,11 +897,11 @@ impl App {
     /// Says once what sync's review waits for, so a file held from more
     /// people doesn't wait unseen in Settings (§9).
     fn poll_sync_attention(&mut self) -> bool {
-        let attention = self.session.folder_sync().screen().attention;
+        let attention = self.session.folder_sync().attention();
         if attention == self.sync_attention {
             return false;
         }
-        self.sync_attention = attention.clone();
+        self.sync_attention.clone_from(&attention);
         let Some(message) = attention else {
             return false;
         };

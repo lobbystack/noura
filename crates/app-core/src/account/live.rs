@@ -305,6 +305,15 @@ impl FolderSyncBackend for LiveAccount {
             .clone()
     }
 
+    fn attention(&self) -> Option<String> {
+        self.shared
+            .folder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .attention
+            .clone()
+    }
+
     fn act(&self, action: FolderSyncAction) {
         self.shared
             .folder

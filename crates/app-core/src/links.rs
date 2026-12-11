@@ -38,14 +38,11 @@ pub(crate) struct LinkFiles {
 }
 
 impl LinkFiles {
-    /// Take the files `tree` lists, whose revisions `snapshot` holds.
-    pub(crate) fn list(&self, tree: &FileTree, snapshot: &Snapshot) {
-        let mut current = self
-            .index
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    /// The index of the files `tree` lists, whose revisions `snapshot`
+    /// holds, for [`Self::list`]. It takes no lock, so a caller builds it
+    /// before taking its own.
+    pub(crate) fn index(tree: &FileTree, snapshot: &Snapshot) -> LinkIndex {
         let mut index = LinkIndex::new(tree.file_paths());
-        index.seq = current.seq + 1;
         index.revisions = snapshot
             .entries
             .iter()
@@ -54,6 +51,16 @@ impl LinkFiles {
                 Some((entry.relative_path.clone(), revision))
             })
             .collect();
+        index
+    }
+
+    /// Take `index`, which [`Self::index`] built from the newest listing.
+    pub(crate) fn list(&self, mut index: LinkIndex) {
+        let mut current = self
+            .index
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        index.seq = current.seq + 1;
         // A note or PDF that left the workspace takes what its embeds
         // showed with it.
         self.embeds

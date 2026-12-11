@@ -540,6 +540,7 @@ impl Session {
         snapshot: &Snapshot,
         counts: ChangeCounts,
     ) -> Adopted {
+        let index = LinkFiles::index(tree, snapshot);
         let mut state = self.lock();
         // The previous workspace's watch thread publishes nothing once the
         // opening changes, and stops below, once the lock is free for it.
@@ -547,7 +548,7 @@ impl Session {
         state.opening += 1;
         state.listing += 1;
         state.tree = Some(tree.clone());
-        self.link_files.list(tree, snapshot);
+        self.link_files.list(index);
         state.problems.clone_from(&snapshot.problems);
         state.recent.clone_from(&snapshot.recent);
         state.counts = counts;
@@ -631,6 +632,9 @@ impl Session {
         problems: &[Problem],
         counts: ChangeCounts,
     ) -> u64 {
+        // The index is built before the lock, which every window's poll
+        // takes.
+        let index = LinkFiles::index(tree, snapshot);
         let mut state = self.lock();
         if opening != state.opening {
             return state.listing;
@@ -639,7 +643,7 @@ impl Session {
         let newest = !counts.is_before(state.counts);
         if newest {
             state.tree = Some(tree.clone());
-            self.link_files.list(tree, snapshot);
+            self.link_files.list(index);
             state.problems = problems.to_vec();
             state.recent.clone_from(&snapshot.recent);
             state.counts = counts;
@@ -699,13 +703,14 @@ impl Session {
     /// own. Returns false once that workspace has closed.
     fn publish_watch(&self, opening: u64, update: Update, engine: &WorkspaceEngine) -> bool {
         let problems = self.problems_with_schemas(engine, &update.snapshot.problems);
+        let index = LinkFiles::index(&update.tree, &update.snapshot);
         let mut state = self.lock();
         if opening != state.opening {
             return false;
         }
         if !update.counts.is_before(state.counts) {
             state.listing += 1;
-            self.link_files.list(&update.tree, &update.snapshot);
+            self.link_files.list(index);
             state.tree = Some(update.tree);
             state.problems = problems;
             state.recent = update.snapshot.recent;
