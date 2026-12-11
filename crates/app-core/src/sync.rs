@@ -1,8 +1,6 @@
-//! The sync service for protocol v2 (docs/workspace-format/sync-v2.md), as
-//! far as the server tracer goes: it creates a remote workspace, pushes
-//! encrypted operations, and on any client with the same device credentials
-//! fetches the policy and keys, pulls the operations, checks each one's
-//! signature, policy position, epoch and chain, and decrypts it.
+//! The sync service for protocol v2 (docs/workspace-format/sync-v2.md): it
+//! creates remote workspaces, and fetches and checks each workspace's
+//! policy, epochs and keys before anything trusts them.
 //!
 //! Account chains come from the server (§7). The service judges each one
 //! against the heads the device keeps ([`account_heads`]), so a server that
@@ -10,8 +8,8 @@
 //! through an anchor or a change its own account's active device signed
 //! (§8).
 //!
-//! The journal, the outbox and file sync arrive with the desktop sync
-//! client (ticket 48).
+//! [`workspace::WorkspaceSync`] keeps the journal and the outbox, and
+//! syncs the workspace's files through this service.
 
 pub mod account_heads;
 pub mod approval;
@@ -1350,8 +1348,8 @@ impl SyncService {
     /// When every envelope fails, `accepted_earlier` tells what comes next
     /// (§9, Re-wrapping): a device that accepted no earlier epoch of the
     /// domain asks for a re-wrap at once and reports `sync_key_mismatch`
-    /// until a key holder answers; one that did signs a replacement, which
-    /// ticket 48 builds.
+    /// until a key holder answers. One that did reports `sync_key_mismatch`
+    /// too: the replacement it should sign isn't built.
     pub(crate) async fn load_keys(
         &mut self,
         workspace: Id,
@@ -1773,7 +1771,7 @@ fn check_and_open(
         return Err(SyncError::Check("sync_key_mismatch"));
     };
     // A record that passes every check but doesn't open counts as applied
-    // and unreadable (§13); the review store arrives with ticket 48.
+    // and unreadable (§13).
     let Ok(payload) = op.body.open_payload(key, &epoch.digest, class) else {
         return Ok(None);
     };
@@ -1795,8 +1793,7 @@ fn check_and_open(
 /// Checks a pull page against the client's cursor, then its shape (§15). A
 /// head below the cursor means the server went back (§14): it answers such
 /// a cursor with `complete_through` at the cursor, above its head, so the
-/// shape check alone would only call the page malformed. The tracer keeps
-/// one generation; ticket 60 handles a page from a new one.
+/// shape check alone would only call the page malformed.
 fn check_page(page: &Page, cursor: u64) -> Result<(), SyncError> {
     if page.status == PageStatus::Ok && page.head < cursor {
         return Err(SyncError::Check("sync_server_rollback"));

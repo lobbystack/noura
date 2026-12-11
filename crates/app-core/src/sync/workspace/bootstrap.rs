@@ -808,7 +808,7 @@ impl WorkspaceSync {
         // Descent from the device's anchor, when it holds one: its latest
         // accepted checkpoint, or else the checkpoint its approval or kit
         // anchored in this restore generation. A restore that lost that
-        // anchor leaves the other checks (ticket 60).
+        // anchor leaves the other checks.
         let kept = self.kept_anchor(service);
         let is_anchor = kept
             .as_ref()
