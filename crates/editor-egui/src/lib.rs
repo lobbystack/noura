@@ -43,8 +43,8 @@ mod tests;
 pub use input::Event;
 pub use spelling::SpellChecker;
 pub use widgets::glyphon_render::{
-    GlyphonRenderCallbackResources, GlyphonRendererCallback, TextBufferArea, install_font_system,
-    register_font_system, register_render_callback_resources,
+    GlyphonRenderCallbackResources, GlyphonRendererCallback, TextBufferArea, has_font_system,
+    install_font_system, register_font_system, register_render_callback_resources,
 };
 
 use crate::palette::ThemeExt as _;

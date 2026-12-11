@@ -318,9 +318,11 @@ impl NouraUi {
             // The desktop app registers a font system with the system's
             // fonts behind Public Sans first; without one, the editor uses
             // Public Sans and egui's own.
-            let mut fonts = editor_egui::fonts::default_font_database();
-            editor_egui::fonts::prefer_sans(&mut fonts, fonts::editor_faces());
-            editor_egui::register_font_system(ui.ctx(), fonts);
+            if !editor_egui::has_font_system(ui.ctx()) {
+                let mut fonts = editor_egui::fonts::default_font_database();
+                editor_egui::fonts::prefer_sans(&mut fonts, fonts::editor_faces());
+                editor_egui::register_font_system(ui.ctx(), fonts);
+            }
             let ctx = ui.ctx().clone();
             // Each window is its own viewport, which repaints on its own.
             let viewport = ctx.viewport_id();
