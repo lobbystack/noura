@@ -74,7 +74,7 @@ fn a_note_with_broken_properties_opens_whole_as_source_and_says_why() {
         assert_eq!(note.text(), text, "{path}");
         assert!(note.shows_source(), "{path}");
         assert_eq!(note.broken_properties(), Some(*reason), "{path}");
-        assert_eq!(note.properties(), None, "{path}");
+        assert_eq!(note.object_id(), None, "{path}");
         assert_eq!(note.object_id(), None, "{path}");
     }
 }
@@ -176,8 +176,6 @@ fn a_save_that_fixes_the_properties_opens_the_note_without_a_second_write() {
         assert!(!note.shows_source(), "{path}");
         assert_eq!(note.object_id(), Some(ID), "{path}");
         assert_eq!(note.text(), "Body\n", "{path}");
-        let properties = note.properties().expect("the properties panel shows");
-        assert_eq!(properties[0].key, "id");
         assert!(!note.is_unsaved(), "{path}");
         // The editor starts again from the note's text, which is no edit.
         assert_eq!(
@@ -234,7 +232,7 @@ fn a_save_that_removes_the_id_opens_the_file_as_plain_markdown() {
     let note = app.note(tab).unwrap();
     assert_eq!(note.broken_properties(), None);
     assert!(!note.shows_source());
-    assert_eq!(note.properties(), None);
+    assert_eq!(note.object_id(), None);
     assert_eq!(note.text(), "---\ntags: [a]\n---\nBody\n");
     assert!(!note.is_unsaved());
 }
@@ -292,7 +290,7 @@ fn properties_that_break_while_you_type_open_the_note_once_a_save_fixes_them() {
         Some("The properties have no closing --- line.")
     );
     assert!(note.shows_whole_file());
-    assert_eq!(note.properties(), None);
+    assert_eq!(note.object_id(), None);
 
     let at = Instant::now();
     type_into(&mut app, tab, at, |text| {
@@ -309,7 +307,7 @@ fn properties_that_break_while_you_type_open_the_note_once_a_save_fixes_them() {
     assert!(!note.shows_source());
     assert_eq!(note.object_id(), Some(ID));
     assert_eq!(note.text(), "# Plan\n");
-    assert!(note.properties().is_some());
+    assert!(note.object_id().is_some());
     assert!(!note.is_unsaved());
     assert_eq!(app.take_note_reset(tab).as_deref(), Some("# Plan\n"));
     assert_eq!(app.take_note_sync(tab), None);
@@ -378,7 +376,7 @@ fn opened_as_a_note_without_a_second_write(
     assert!(!note.shows_whole_file());
     assert!(!note.shows_source());
     assert_eq!(note.object_id(), Some(ID));
-    assert!(note.properties().is_some());
+    assert!(note.object_id().is_some());
     assert_eq!(note.text(), body);
     assert!(!note.is_unsaved());
     assert_eq!(app.take_note_reset(tab).as_deref(), Some(body));
@@ -469,7 +467,7 @@ fn shown_whole_under_the_notice(fixture: &Fixture, app: &mut App, tab: TabId, te
         note.broken_properties(),
         Some("The properties aren\u{2019}t valid YAML.")
     );
-    assert_eq!(note.properties(), None);
+    assert_eq!(note.object_id(), None);
     assert_eq!(note.object_id(), None);
     assert_eq!(note.text(), text);
     assert!(!note.is_unsaved());
@@ -550,7 +548,7 @@ fn a_merge_with_properties_another_app_broke_shows_the_whole_file_until_you_fix_
         note.broken_properties(),
         Some("The properties aren\u{2019}t valid YAML.")
     );
-    assert_eq!(note.properties(), None);
+    assert_eq!(note.object_id(), None);
     assert_eq!(note.text(), merged);
     assert!(!note.is_unsaved());
     // Showing the whole file writes nothing.
@@ -577,7 +575,7 @@ fn a_merge_with_properties_another_app_broke_shows_the_whole_file_until_you_fix_
     assert!(!note.shows_whole_file());
     assert!(!note.shows_source());
     assert_eq!(note.object_id(), Some(ID));
-    assert!(note.properties().is_some());
+    assert!(note.object_id().is_some());
     assert_eq!(note.text(), body);
     assert!(!note.is_unsaved());
     assert_eq!(app.take_note_reset(tab).as_deref(), Some(body));

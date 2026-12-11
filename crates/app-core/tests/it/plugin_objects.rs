@@ -480,13 +480,7 @@ fn with_the_plugin_off_recipes_stay_and_open_with_the_kernels_panel() {
     let tab = open_from_tree(&mut app, "Recipes/Tiramisu.md");
 
     assert_eq!(panel(&mut app, tab), None, "the kernel's panel shows");
-    let properties = app.note(tab).unwrap().properties().unwrap();
-    assert!(
-        properties
-            .iter()
-            .any(|property| property.key == "course" && property.read_only),
-        "{properties:?}"
-    );
+    assert_eq!(app.note(tab).unwrap().object_type(), Some("recipe"));
     assert_eq!(app.note(tab).unwrap().text(), "Layer and chill.\n");
     app.close_tab(tab);
     settle_saves(&mut app);

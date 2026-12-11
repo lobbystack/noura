@@ -6,14 +6,12 @@
 use std::time::{Duration, Instant};
 
 use app_core::{
-    ConflictChoice, NoteSession, PropertyValue, SAVE_PAUSE,
+    ConflictChoice, NoteSession, SAVE_PAUSE,
     note_save::{ReadFor, SaveEffect, SaveEvent, Write, Written},
 };
 use local_core::{
     ConflictResolution, CoreError, ErrorCategory, RawMarkdownRead, RawSaveInput, RawSaveResult,
 };
-
-const ID: &str = "01jbcdefghjkmnpqrstvwxyz0a";
 
 const TICK: SaveEvent<'static> = SaveEvent::Tick { awaiting: false };
 
@@ -369,91 +367,6 @@ fn an_edit_during_a_write_schedules_another_save_after_it() {
     assert_eq!(second.base_revision, "r2");
     assert_eq!(second.base_body, "Body\none\n");
     assert_eq!(second.local_body, "Body\none\ntwo\n");
-}
-
-#[test]
-fn a_property_edit_waits_after_an_outside_edit_of_the_same_property() {
-    let start = Instant::now();
-    let file =
-        |status: &str| format!("---\nid: note_{ID}\ntype: note\nstatus: {status}\n---\nBody\n");
-    let mut note = open(&file("draft"));
-    let status = |note: &NoteSession| {
-        note.properties()
-            .expect("a managed note")
-            .into_iter()
-            .find(|property| property.key == "status")
-            .expect("a status")
-            .value
-    };
-
-    // Only a property the panel edits in place queues.
-    for key in ["id", "missing"] {
-        let effects = note.step_for_testing(
-            SaveEvent::PropertyEdited {
-                key,
-                value: serde_json::json!("done"),
-            },
-            start,
-        );
-        assert!(effects.is_empty(), "{key}: {effects:?}");
-    }
-    assert!(!note.is_unsaved());
-
-    let done = || SaveEvent::PropertyEdited {
-        key: "status",
-        value: serde_json::json!("done"),
-    };
-    assert!(is_edited(&note.step_for_testing(done(), start)));
-    assert!(note.is_unsaved());
-    assert_eq!(status(&note), PropertyValue::Text("done".to_owned()));
-
-    // A property edit is due at once, and goes in only while the file
-    // still holds the value the panel showed.
-    let check = |effects: Vec<SaveEffect>| match <[SaveEffect; 1]>::try_from(effects) {
-        Ok(
-            [
-                SaveEffect::Write(Write::Properties {
-                    before,
-                    patch,
-                    count,
-                    ..
-                }),
-            ],
-        ) => {
-            assert_eq!(before["status"], Some(serde_json::json!("draft")));
-            assert_eq!(patch.properties["status"], serde_json::json!("done"));
-            assert_eq!(count, 1);
-        }
-        other => panic!("expected a property write, got {other:?}"),
-    };
-    check(note.step_for_testing(TICK, start));
-
-    // Another program changed the same property first: the edit waits,
-    // and the panel still shows it.
-    let effects = note.step_for_testing(
-        SaveEvent::Written(Written::PropertyChanged("status".to_owned())),
-        start,
-    );
-    assert!(effects.is_empty(), "{effects:?}");
-    assert_eq!(
-        reason(&note),
-        "Another program changed \u{201c}status\u{201d} while you were editing it."
-    );
-    assert!(note.is_unsaved());
-    assert_eq!(status(&note), PropertyValue::Text("done".to_owned()));
-    assert!(note.step_for_testing(TICK, start + LATER).is_empty());
-
-    // Try again writes it once more, over the same value.
-    note.step_for_testing(SaveEvent::SaveSoon, start + LATER);
-    check(note.step_for_testing(TICK, start + LATER));
-    let effects = note.step_for_testing(
-        SaveEvent::Written(Written::Properties(Ok((1, read(&file("done"), "r2"))))),
-        start + LATER,
-    );
-    assert!(effects.is_empty(), "{effects:?}");
-    assert!(!note.is_unsaved());
-    assert!(note.save_problem().is_none());
-    assert_eq!(status(&note), PropertyValue::Text("done".to_owned()));
 }
 
 #[test]

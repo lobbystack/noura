@@ -19,17 +19,17 @@
 //! - [`NextSave`]: when the next save may start. On the schedule, at once,
 //!   or after the next edit once a text write failed.
 
-use std::{collections::BTreeMap, time::Instant};
+use std::time::Instant;
 
 use local_core::{
-    ConflictResolution, CoreError, ObjectPatch, RawConflictResolveInput, RawConflictResolveResult,
+    ConflictResolution, CoreError, RawConflictResolveInput, RawConflictResolveResult,
     RawMarkdownRead, RawRestoreInput, RawSaveInput, RawSaveResult,
 };
 
 use super::{
     CONFLICT_REASON, ConflictChoice, GONE_REASON, NoteConflict, NoteSession, NoteSync,
-    PropertyEdit, SAVE_AT_LEAST_EVERY, SAVE_PAUSE, SaveProblem, Write, Written, in_whole_file,
-    is_gone, save_reason,
+    SAVE_AT_LEAST_EVERY, SAVE_PAUSE, SaveProblem, Write, Written, in_whole_file, is_gone,
+    save_reason,
 };
 
 /// What the file holds against the note.
@@ -88,7 +88,7 @@ impl NextSave {
         matches!(self, Self::AtOnce | Self::AfterEdit { at_once: true })
     }
 
-    /// The next edit, a property edit included, lets saves run again.
+    /// The next edit lets saves run again.
     fn after_edit(self) -> Self {
         match self {
             Self::AfterEdit { at_once: true } => Self::AtOnce,
@@ -124,11 +124,6 @@ pub(crate) struct Save {
     /// The write running now.
     writing: Option<Writing>,
     next: NextSave,
-    /// Property edits waiting to be written, in order.
-    property_edits: Vec<PropertyEdit>,
-    /// After a property write failed, property writes wait for the next
-    /// edit or Try again. Text typed meanwhile saves on its own schedule.
-    properties_held: bool,
     /// When the oldest edit not yet handed to a write happened, and the
     /// latest one.
     first_unsaved: Option<Instant>,
@@ -143,16 +138,6 @@ pub(crate) struct Save {
 }
 
 impl Save {
-    /// The value of the latest property edit of `key` waiting to be
-    /// written.
-    pub(super) fn waiting_value(&self, key: &str) -> Option<&serde_json::Value> {
-        self.property_edits
-            .iter()
-            .rev()
-            .find(|edit| edit.key == key)
-            .map(|edit| &edit.value)
-    }
-
     /// The conflict the note has, in whichever phase holds it.
     fn conflict_mut(&mut self) -> Option<&mut NoteConflict> {
         match &mut self.phase {
@@ -199,19 +184,13 @@ impl Save {
 pub enum SaveEvent<'a> {
     /// The editor reported its text at buffer version `version`.
     Edited { version: usize, text: &'a str },
-    /// You set the property `key` in the properties panel.
-    PropertyEdited {
-        key: &'a str,
-        value: serde_json::Value,
-    },
     /// A frame, or the time [`NoteSession::next_due`] gave: start the save
     /// due now. `awaiting` says the window waits for the note's document,
     /// so a pause in typing doesn't save yet.
     Tick { awaiting: bool },
     /// Mod-S, Try again or leaving the note: the next save starts at once.
     SaveSoon,
-    /// Start the next write: the text when it changed, or else the waiting
-    /// property edits.
+    /// Start the next write, when the text changed.
     StartWrite,
     /// The write the last [`SaveEffect::Write`] handed out finished.
     Written(Written),
@@ -306,13 +285,6 @@ impl NoteSession {
     pub(crate) fn step(&mut self, event: SaveEvent<'_>, now: Instant) -> Vec<SaveEffect> {
         match event {
             SaveEvent::Edited { version, text } => self.edited(version, text, now),
-            SaveEvent::PropertyEdited { key, value } => {
-                if !self.has_property(key) {
-                    return Vec::new();
-                }
-                self.queue_property(key.to_owned(), value);
-                vec![SaveEffect::Edited]
-            }
             SaveEvent::Tick { awaiting } => {
                 if self.is_due(now, awaiting) {
                     self.start_write()
@@ -372,7 +344,7 @@ impl NoteSession {
     /// Whether the note has edits that aren't on disk yet, counting a save
     /// that's still running.
     pub fn is_unsaved(&self) -> bool {
-        let pending = self.save.writing.is_some() || !self.save.property_edits.is_empty();
+        let pending = self.save.writing.is_some();
         if self.text_mode.is_some() {
             return pending;
         }
@@ -443,18 +415,15 @@ impl NoteSession {
 
     /// Whether a save should start at `now`: once typing paused for
     /// [`SAVE_PAUSE`], or [`SAVE_AT_LEAST_EVERY`] after the oldest unsaved
-    /// edit, or at once for property edits, Mod-S and leaving the note.
-    /// Never while a save runs, or while a failed save waits for the next
-    /// edit. A failed property write holds back only the property edits.
-    /// While the window waits for the note's document, `awaiting`, a pause
+    /// edit, or at once for Mod-S and leaving the note. Never while a save
+    /// runs, or while a failed save waits for the next edit. While the window waits for the note's document, `awaiting`, a pause
     /// doesn't save: see [`Self::next_due`].
     fn is_due(&self, now: Instant, awaiting: bool) -> bool {
         if self.save.writing.is_some() || matches!(self.save.next, NextSave::AfterEdit { .. }) {
             return false;
         }
-        let properties_due = !self.save.property_edits.is_empty() && !self.save.properties_held;
         if self.text_mode.is_some() {
-            return properties_due;
+            return false;
         }
         if !matches!(self.save.phase, SavePhase::Ready) {
             // Autosave waits for your choice, or for Restore. Try again
@@ -462,7 +431,7 @@ impl NoteSession {
             return self.save.next.at_once();
         }
         if self.text == self.body() {
-            return properties_due;
+            return false;
         }
         self.save.next.at_once() || self.next_due(awaiting).is_some_and(|due| due <= now)
     }
@@ -477,18 +446,15 @@ impl NoteSession {
         self.save.first_unsaved.get_or_insert(at);
         self.save.last_edit = Some(at);
         self.save.next = self.save.next.after_edit();
-        self.save.properties_held = false;
         vec![SaveEffect::Edited]
     }
 
     /// Make the next save start at once.
     fn save_soon(&mut self) {
         self.save.next = NextSave::AtOnce;
-        self.save.properties_held = false;
     }
 
-    /// Hand the next write to the app: the text when it changed, or else
-    /// the waiting property edits.
+    /// Hand the next write to the app, when the text changed.
     fn start_write(&mut self) -> Vec<SaveEffect> {
         if self.save.writing.is_some() {
             return Vec::new();
@@ -509,37 +475,7 @@ impl NoteSession {
                 local_body: local,
             }))];
         }
-        if self.save.property_edits.is_empty() {
-            return Vec::new();
-        }
-        // The last edit of each property wins, and the file must still
-        // hold the value the first one replaced.
-        let mut properties = BTreeMap::new();
-        let mut before = BTreeMap::new();
-        for edit in &self.save.property_edits {
-            properties.insert(edit.key.clone(), edit.value.clone());
-            before
-                .entry(edit.key.clone())
-                .or_insert_with(|| edit.base.clone());
-        }
-        self.save.writing = Some(Writing {
-            version: self.version,
-            sent: self.text.clone(),
-        });
-        self.save.next = self.save.next.started();
-        vec![SaveEffect::Write(Write::Properties {
-            relative_path: self.relative_path.clone(),
-            before,
-            patch: ObjectPatch {
-                title: None,
-                body: None,
-                properties,
-                remove_properties: Vec::new(),
-                // The write takes the revision of the file as it finds it.
-                expected_revision: String::new(),
-            },
-            count: self.save.property_edits.len(),
-        })]
+        Vec::new()
     }
 
     /// Take the result of the write [`Self::start_write`] handed out. The
@@ -558,9 +494,7 @@ impl NoteSession {
     }
 
     /// Take what the write of `writing` did. Returns whether the save
-    /// merged another app's edit of the text with your typing. A change of
-    /// the properties alone, such as a plugin's panel writes, leaves your
-    /// text as it was.
+    /// merged another app's edit of the text with your typing.
     fn written(&mut self, writing: Writing, written: Written, now: Instant) -> bool {
         let Writing { version, sent } = writing;
         match written {
@@ -589,40 +523,6 @@ impl NoteSession {
             Written::Text(Ok(RawSaveResult::Conflict { current, .. })) => {
                 tracing::info!("an outside edit changed the text a note's typing changed");
                 self.conflicted(current.body, current.revision);
-            }
-            Written::Properties(Ok((count, read))) => {
-                self.save
-                    .property_edits
-                    .drain(..count.min(self.save.property_edits.len()));
-                let body = self.body().to_owned();
-                let frontmatter = self.take_file(read);
-                let body = in_whole_file(frontmatter.clone(), body);
-                let sent = in_whole_file(frontmatter, sent);
-                self.save.problem = None;
-                if self.body() != body {
-                    // The edits went into the file as another program left
-                    // it, with an edit of its text that the editor merges
-                    // in. A property write starts only while the editor's
-                    // text is on disk, so `sent` is the text it replaced.
-                    let merged = self.body().to_owned();
-                    self.text = if self.text == sent {
-                        merged.clone()
-                    } else {
-                        local_core::merge_text(&sent, &self.text, &merged)
-                            .unwrap_or_else(|| std::mem::take(&mut self.text))
-                    };
-                    self.saved(version, sent, Some(merged));
-                }
-            }
-            Written::PropertyChanged(key) => {
-                tracing::warn!("a property edit met an outside edit of the same property");
-                self.property_failed(format!(
-                    "Another program changed \u{201c}{key}\u{201d} while you were editing it."
-                ));
-            }
-            Written::Properties(Err(error)) => {
-                tracing::warn!(code = %error.code, operation = %error.operation, "a property edit didn't save");
-                self.property_failed(save_reason(&error));
             }
             Written::Text(Err(error)) if is_gone(&error) => {
                 tracing::warn!(code = %error.code, operation = %error.operation, "a note's file is gone");
@@ -656,12 +556,7 @@ impl NoteSession {
     /// The file holds `sent`, the editor's text at `version`.
     fn saved(&mut self, version: usize, sent: String, merged: Option<String>) {
         self.save.phase = SavePhase::Ready;
-        // Property edits still waiting keep the problem until they're
-        // written, so a text save never hides a property edit that can't
-        // go in.
-        if self.save.property_edits.is_empty() {
-            self.save.problem = None;
-        }
+        self.save.problem = None;
         self.sync = Some(NoteSync {
             saved: (version, sent),
             merged,
@@ -712,13 +607,6 @@ impl NoteSession {
             reason: GONE_REASON.to_owned(),
         });
         self.save.first_unsaved.get_or_insert(now);
-    }
-
-    /// A property write failed: the property edits wait for the next edit
-    /// or Try again, and text typed meanwhile keeps its schedule.
-    fn property_failed(&mut self, reason: String) {
-        self.save.problem = Some(SaveProblem { reason });
-        self.save.properties_held = true;
     }
 
     /// Look at the file after the files changed on disk. A note with
@@ -978,35 +866,10 @@ impl NoteSession {
             self.reset = Some(self.text.clone());
             self.sync = None;
         }
-        self.save.property_edits.clear();
         self.save.problem = None;
         self.save.next = NextSave::OnSchedule;
-        self.save.properties_held = false;
         self.save.first_unsaved = None;
         self.save.last_edit = None;
-    }
-
-    /// Queue `value` for the property `key`, over the value the panel
-    /// shows for it now.
-    fn queue_property(&mut self, key: String, value: serde_json::Value) {
-        let base = match self
-            .save
-            .property_edits
-            .iter()
-            .rev()
-            .find(|edit| edit.key == key)
-        {
-            Some(earlier) => Some(earlier.value.clone()),
-            None => self
-                .managed
-                .as_ref()
-                .and_then(|managed| managed.properties.get(&key).cloned()),
-        };
-        self.save
-            .property_edits
-            .push(PropertyEdit { key, value, base });
-        self.save.next = self.save.next.after_edit();
-        self.save.properties_held = false;
     }
 
     /// The note's text lives in the document of `rid` from now on.

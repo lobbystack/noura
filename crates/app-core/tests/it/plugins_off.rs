@@ -1,12 +1,10 @@
 //! Seam 1 against a real workspace folder: with every plugin off, the
 //! kernel knows no task, project or calendar fields. A workspace of tasks,
 //! projects and dated notes opens, indexes and searches, and each file
-//! opens in the note editor as a generic managed object, its properties as
-//! they are written, beside the kernel's own panel. Opening and closing
-//! every file leaves its bytes as they were.
+//! opens in the note editor as a generic managed object. Opening and
+//! closing every file leaves its bytes as they were.
 
 use crate::support;
-use std::collections::BTreeMap;
 
 use app_core::{SearchQuery, Workspace};
 use serde_json::Value;
@@ -100,8 +98,8 @@ fn tasks_projects_and_dated_notes_open_index_and_search_as_generic_objects() {
     assert_eq!(titles(workspace, "beds", Some("project")), ["Garden"]);
     assert_eq!(titles(workspace, "who", Some("note")), ["Standup"]);
 
-    // Each managed file opens in the note editor with its properties as
-    // written, and no plugin draws its panel.
+    // Each managed file opens in the note editor as its type, and no
+    // plugin draws its panel.
     for (path, bytes) in &files {
         let local_core::ParsedMarkdown::Managed(object) = local_core::parse_markdown(path, bytes)
         else {
@@ -121,15 +119,6 @@ fn tasks_projects_and_dated_notes_open_index_and_search_as_generic_objects() {
             "{path}"
         );
         assert!(!note.shows_whole_file(), "{path}");
-        let shown: BTreeMap<String, ()> = note
-            .properties()
-            .unwrap()
-            .into_iter()
-            .map(|property| (property.key, ()))
-            .collect();
-        for key in object.properties.keys() {
-            assert!(shown.contains_key(key), "{path} hides {key}");
-        }
         assert!(app.plugin_panel(tab).is_none(), "{path}");
         app.close_tab(tab);
     }

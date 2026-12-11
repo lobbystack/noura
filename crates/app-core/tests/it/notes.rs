@@ -6,9 +6,7 @@
 use crate::support;
 use std::time::{Duration, Instant};
 
-use app_core::{
-    App, CommandSource, INBOX_PAGE, LineWidth, OpenAs, PropertyValue, SAVE_PAUSE, TabId,
-};
+use app_core::{App, CommandSource, FILES_PAGE, LineWidth, OpenAs, SAVE_PAUSE, TabId};
 use support::{Fixture, hold_writes, open_from_tree, settle_saves};
 
 const ID: &str = "01jbcdefghjkmnpqrstvwxyz0a";
@@ -35,18 +33,6 @@ fn save_after_pause(app: &mut App, at: Instant) {
     settle_saves(app);
 }
 
-/// Why a property edit didn't go in when another program changed `color`.
-const COLOR_CHANGED: &str =
-    "Another program changed \u{201c}color\u{201d} while you were editing it.";
-
-/// `managed("\n", body)` after another program set `color` to red.
-fn red(body: &str) -> Vec<u8> {
-    String::from_utf8(managed("\n", body))
-        .unwrap()
-        .replace("color: green", "color: red")
-        .into_bytes()
-}
-
 fn modified(fixture: &Fixture, relative: &str) -> std::time::SystemTime {
     std::fs::metadata(fixture.root.join(relative))
         .unwrap()
@@ -66,22 +52,7 @@ fn a_managed_note_opens_from_the_tree_with_its_text_after_the_frontmatter() {
     assert_eq!(note.text(), "# Heading\n\nSome *text*.\n");
     assert_eq!(note.name(), "Plan");
     assert_eq!(note.object_id(), Some(format!("note_{ID}").as_str()));
-    let properties = note.properties().expect("a managed note has properties");
-    let shown: Vec<(&str, bool)> = properties
-        .iter()
-        .map(|property| (property.key.as_str(), property.read_only))
-        .collect();
-    assert_eq!(
-        shown,
-        [
-            ("id", true),
-            ("type", true),
-            ("color", false),
-            ("created", true),
-            ("updated", true)
-        ]
-    );
-    assert_eq!(properties[2].value, PropertyValue::Text("green".into()));
+    assert_eq!(note.object_type(), Some("note"));
 }
 
 #[test]
@@ -94,7 +65,6 @@ fn a_markdown_file_without_an_id_shows_its_whole_text_frontmatter_included() {
 
     let note = app.note(tab).unwrap();
     assert_eq!(note.text().as_bytes(), bytes);
-    assert_eq!(note.properties(), None);
     assert_eq!(note.object_id(), None);
 }
 
@@ -342,26 +312,6 @@ fn the_first_edit_keeps_a_preview_tab() {
 }
 
 #[test]
-fn a_property_edit_keeps_a_preview_tab_too() {
-    let fixture = Fixture::new(&[("Plan.md", &managed("\n", "Body\n")), ("Other.md", b"x")]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-    assert!(app.active_tab().unwrap().is_preview());
-
-    app.set_note_property(tab, "color", PropertyValue::Text("blue".into()));
-
-    assert!(!app.active_tab().unwrap().is_preview());
-    open_from_tree(&mut app, "Other.md");
-    assert_eq!(app.tabs().len(), 2, "the edited note keeps its tab");
-    settle_saves(&mut app);
-    assert!(
-        String::from_utf8(fixture.read("Plan.md"))
-            .unwrap()
-            .contains("color: blue\n")
-    );
-}
-
-#[test]
 fn switching_to_another_note_saves_the_one_you_leave() {
     let fixture = Fixture::new(&[("Plan.md", &managed("\n", "Body\n")), ("Other.md", b"x")]);
     let mut app = fixture.app();
@@ -374,214 +324,6 @@ fn switching_to_another_note_saves_the_one_you_leave() {
     assert!(app.is_saving_notes() || !app.note(tab).unwrap().is_unsaved());
     settle_saves(&mut app);
     assert_eq!(fixture.read("Plan.md"), managed("\n", "Body\ntyped\n"));
-}
-
-#[test]
-fn a_property_edit_writes_the_frontmatter_and_leaves_the_body_bytes_alone() {
-    let body = "\r\n# Heading\r\nkept\nas it is";
-    let fixture = Fixture::new(&[("Plan.md", &managed("\r\n", body))]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-
-    app.set_note_property(tab, "color", PropertyValue::Text("blue".into()));
-    settle_saves(&mut app);
-
-    let written = String::from_utf8(fixture.read("Plan.md")).unwrap();
-    assert!(written.contains("\r\ncolor: blue\r\n"), "{written:?}");
-    assert!(
-        written.ends_with(&format!("\r\n---\r\n{body}")),
-        "{written:?}"
-    );
-    let note = app.note(tab).unwrap();
-    assert!(!note.is_unsaved());
-    assert!(note.save_problem().is_none());
-    let color = note
-        .properties()
-        .unwrap()
-        .into_iter()
-        .find(|property| property.key == "color")
-        .unwrap();
-    assert_eq!(color.value, PropertyValue::Text("blue".into()));
-}
-
-#[test]
-fn noura_keeps_its_own_properties_read_only() {
-    let bytes = managed("\n", "Body\n");
-    let fixture = Fixture::new(&[("Plan.md", &bytes)]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-
-    for key in ["id", "type", "created", "updated", "missing"] {
-        app.set_note_property(tab, key, PropertyValue::Text("changed".into()));
-    }
-    settle_saves(&mut app);
-
-    assert_eq!(fixture.read("Plan.md"), bytes);
-}
-
-#[test]
-fn another_types_properties_show_read_only_until_its_plugin_supplies_a_panel() {
-    let bytes =
-        format!("---\nid: task_{ID}\ntype: task\nstatus: todo\npriority: high\n---\nSteps\n");
-    let fixture = Fixture::new(&[("Task.md", bytes.as_bytes())]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Task.md");
-
-    let note = app.note(tab).unwrap();
-    assert_eq!(note.text(), "Steps\n");
-    let properties = note.properties().unwrap();
-    assert!(properties.iter().all(|property| property.read_only));
-    app.set_note_property(tab, "status", PropertyValue::Text("done".into()));
-    settle_saves(&mut app);
-    assert_eq!(fixture.read("Task.md"), bytes.as_bytes());
-}
-
-#[test]
-fn a_property_edit_never_overwrites_an_outside_edit_of_the_same_property() {
-    let fixture = Fixture::new(&[("Plan.md", &managed("\n", "Body\n"))]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-    let outside = String::from_utf8(managed("\n", "Changed in another app\n"))
-        .unwrap()
-        .replace("color: green", "color: red")
-        .into_bytes();
-    support::write(&fixture.root, "Plan.md", &outside);
-
-    app.set_note_property(tab, "color", PropertyValue::Text("blue".into()));
-    settle_saves(&mut app);
-
-    assert_eq!(fixture.read("Plan.md"), outside);
-    assert_eq!(
-        app.note(tab).unwrap().save_problem().unwrap().reason,
-        COLOR_CHANGED
-    );
-    app.save_note_now(tab);
-    settle_saves(&mut app);
-    assert_eq!(
-        fixture.read("Plan.md"),
-        outside,
-        "Try again changes nothing"
-    );
-}
-
-#[test]
-fn a_property_edit_lands_on_an_outside_edit_of_the_rest_of_the_file() {
-    let fixture = Fixture::new(&[("Plan.md", &managed("\n", "Body\n"))]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-    let outside = String::from_utf8(managed("\n", "Body\nadded in another app\n"))
-        .unwrap()
-        .replace("color: green\n", "color: green\nmood: calm\n");
-    support::write(&fixture.root, "Plan.md", outside.as_bytes());
-
-    app.set_note_property(tab, "color", PropertyValue::Text("blue".into()));
-    settle_saves(&mut app);
-
-    let written = String::from_utf8(fixture.read("Plan.md")).unwrap();
-    assert!(written.contains("color: blue\nmood: calm\n"), "{written:?}");
-    assert!(
-        written.ends_with("---\nBody\nadded in another app\n"),
-        "{written:?}"
-    );
-    let note = app.note(tab).unwrap();
-    assert!(note.save_problem().is_none());
-    assert!(!note.is_unsaved());
-    assert_eq!(
-        note.text(),
-        "Body\nadded in another app\n",
-        "the editor takes the outside edit of the text"
-    );
-    let sync = app.take_note_sync(tab).expect("the editor catches up");
-    assert_eq!(sync.merged.as_deref(), Some("Body\nadded in another app\n"));
-
-    // Typing next saves on top of both edits.
-    let at = Instant::now();
-    type_into(&mut app, tab, at, |text| format!("{text}typed\n"));
-    save_after_pause(&mut app, at);
-    let written = String::from_utf8(fixture.read("Plan.md")).unwrap();
-    assert!(
-        written.ends_with("---\nBody\nadded in another app\ntyped\n"),
-        "{written:?}"
-    );
-    assert!(written.contains("color: blue\n"), "{written:?}");
-}
-
-#[test]
-fn a_refused_property_edit_stays_refused_when_typing_saves_the_text() {
-    let fixture = Fixture::new(&[("Plan.md", &managed("\n", "Body\n"))]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-    support::write(&fixture.root, "Plan.md", &red("Body\n"));
-    app.set_note_property(tab, "color", PropertyValue::Text("blue".into()));
-    settle_saves(&mut app);
-    assert_eq!(fixture.read("Plan.md"), red("Body\n"));
-
-    // The text save merges the outside edit in, and the property edit
-    // tries again after it.
-    let at = Instant::now();
-    type_into(&mut app, tab, at, |text| format!("{text}typed\n"));
-    save_after_pause(&mut app, at);
-    app.save_due_notes(Instant::now());
-    settle_saves(&mut app);
-
-    assert_eq!(fixture.read("Plan.md"), red("Body\ntyped\n"));
-    let note = app.note(tab).unwrap();
-    assert_eq!(note.save_problem().unwrap().reason, COLOR_CHANGED);
-    assert!(note.is_unsaved());
-}
-
-#[test]
-fn a_property_edit_made_while_typing_waits_never_overwrites_an_outside_edit_of_it() {
-    let fixture = Fixture::new(&[("Plan.md", &managed("\n", "Body\n"))]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-    type_into(&mut app, tab, Instant::now(), |text| {
-        format!("{text}typed\n")
-    });
-    support::write(&fixture.root, "Plan.md", &red("Body\n"));
-
-    // The typing saves first and merges the outside edit in; the
-    // property edit follows.
-    app.set_note_property(tab, "color", PropertyValue::Text("blue".into()));
-    settle_saves(&mut app);
-    app.save_due_notes(Instant::now());
-    settle_saves(&mut app);
-
-    assert_eq!(fixture.read("Plan.md"), red("Body\ntyped\n"));
-    let note = app.note(tab).unwrap();
-    assert_eq!(note.save_problem().unwrap().reason, COLOR_CHANGED);
-    assert!(note.is_unsaved());
-}
-
-#[test]
-fn a_property_edit_goes_in_once_the_panel_shows_the_outside_value() {
-    let fixture = Fixture::new(&[("Plan.md", &managed("\n", "Body\n"))]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-    let at = Instant::now();
-    type_into(&mut app, tab, at, |text| format!("{text}typed\n"));
-    support::write(&fixture.root, "Plan.md", &red("Body\n"));
-    save_after_pause(&mut app, at);
-    let color = |app: &App| {
-        app.note(tab)
-            .unwrap()
-            .properties()
-            .unwrap()
-            .into_iter()
-            .find(|property| property.key == "color")
-            .unwrap()
-            .value
-    };
-    assert_eq!(color(&app), PropertyValue::Text("red".into()));
-
-    app.set_note_property(tab, "color", PropertyValue::Text("blue".into()));
-    settle_saves(&mut app);
-
-    let written = String::from_utf8(fixture.read("Plan.md")).unwrap();
-    assert!(written.contains("\ncolor: blue\n"), "{written:?}");
-    assert!(written.ends_with("---\nBody\ntyped\n"), "{written:?}");
-    assert!(app.note(tab).unwrap().save_problem().is_none());
-    assert!(!app.note(tab).unwrap().is_unsaved());
 }
 
 #[test]
@@ -778,52 +520,6 @@ fn a_save_of_a_file_that_went_online_only_says_so_and_keeps_the_text() {
 }
 
 #[test]
-fn a_property_edit_on_a_file_deleted_outside_noura_says_so() {
-    let fixture = Fixture::new(&[("Plan.md", &managed("\n", "Body\n"))]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-    std::fs::remove_file(fixture.root.join("Plan.md")).unwrap();
-
-    app.set_note_property(tab, "color", PropertyValue::Text("blue".into()));
-    settle_saves(&mut app);
-
-    assert_eq!(
-        app.note(tab).unwrap().save_problem().unwrap().reason,
-        "The file was moved or deleted outside Noura."
-    );
-    assert!(!fixture.exists("Plan.md"));
-}
-
-/// A refused property edit holds back only the property: text typed
-/// while it was written saves after its pause, with no further key.
-#[test]
-fn typing_saves_on_schedule_after_a_property_edit_fails() {
-    let fixture = Fixture::new(&[("Plan.md", &managed("\n", "Body\n"))]);
-    let mut app = fixture.app();
-    let tab = open_from_tree(&mut app, "Plan.md");
-    support::write(&fixture.root, "Plan.md", &red("Body\n"));
-
-    app.set_note_property(tab, "color", PropertyValue::Text("blue".into()));
-    let at = Instant::now();
-    type_into(&mut app, tab, at, |text| format!("{text}typed\n"));
-    settle_saves(&mut app);
-    assert_eq!(
-        app.note(tab).unwrap().save_problem().unwrap().reason,
-        COLOR_CHANGED
-    );
-    assert_eq!(app.next_note_save(), Some(at + SAVE_PAUSE));
-
-    save_after_pause(&mut app, at);
-
-    assert_eq!(fixture.read("Plan.md"), red("Body\ntyped\n"));
-    let note = app.note(tab).unwrap();
-    assert_eq!(note.save_problem().unwrap().reason, COLOR_CHANGED);
-    assert!(note.is_unsaved(), "the property edit still waits");
-    app.save_due_notes(Instant::now() + Duration::from_secs(10));
-    assert!(!app.is_saving_notes(), "and waits for your next edit");
-}
-
-#[test]
 fn a_file_that_couldn_t_open_opens_once_the_files_change_or_you_try_again() {
     let fixture = Fixture::new(&[
         ("Bytes.md", b"\xff\xfe not UTF-8"),
@@ -918,10 +614,7 @@ fn a_note_moved_over_another_open_file_shows_in_the_tab_that_stays() {
     let note = app.note(tab).unwrap();
     assert_eq!(note.relative_path(), "Plain.md");
     assert_eq!(note.text(), "Body\n");
-    assert!(
-        note.properties().is_some(),
-        "the panel shows its properties"
-    );
+    assert!(note.object_id().is_some(), "it opens as a managed note");
     assert_eq!(app.take_note_reset(tab).as_deref(), Some("Body\n"));
 }
 

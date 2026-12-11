@@ -63,7 +63,7 @@ fn plain_text_and_code_files_open_in_the_editor_as_source() {
             .unwrap_or_else(|| panic!("{name} opens in the editor"));
         assert!(note.shows_source(), "{name} shows as source");
         assert_eq!(note.text(), MARKDOWN_LOOKING, "{name}");
-        assert_eq!(note.properties(), None, "{name}");
+        assert_eq!(note.object_id(), None, "{name}");
     }
 }
 
@@ -83,7 +83,7 @@ fn a_text_file_that_looks_like_a_note_still_opens_whole_as_source() {
         assert_eq!(note.text(), text, "{name}");
         assert!(note.shows_source(), "{name}");
         assert_eq!(note.object_id(), None, "{name}");
-        assert_eq!(note.properties(), None, "{name}");
+        assert_eq!(note.object_id(), None, "{name}");
     }
 }
 
@@ -498,7 +498,7 @@ fn a_rename_that_makes_a_text_file_markdown_opens_it_as_markdown() {
     assert_eq!(note.object_id(), Some("note_01jbcdefghjkmnpqrstvwxyz0a"));
     assert!(!note.shows_whole_file());
     assert_eq!(note.text(), "\nBody\n");
-    assert!(note.properties().is_some());
+    assert!(note.object_id().is_some());
     assert!(!note.is_unsaved());
     assert_eq!(app.take_note_reset(tab).as_deref(), Some("\nBody\n"));
 }

@@ -158,8 +158,8 @@ pub use login::{LoginItem, NoLoginItem, OpenAtLogin};
 pub use mcp_setup::{MCP_TEST_WAIT, McpProbe, McpSetup, McpTest};
 pub use menus::{Menu, MenuItem, MenuName, SystemItem};
 pub use notes::{
-    ConflictChoice, NoteConflict, NoteSession, NoteSync, Property, PropertyValue,
-    SAVE_AT_LEAST_EVERY, SAVE_PAUSE, SaveProblem,
+    ConflictChoice, NoteConflict, NoteSession, NoteSync, SAVE_AT_LEAST_EVERY, SAVE_PAUSE,
+    SaveProblem,
 };
 /// A note's save as events and effects, for tests that drive a
 /// [`NoteSession`] through its phases without an app.
