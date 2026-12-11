@@ -303,10 +303,7 @@ enum Move {
 
 /// The shortcut of the command `id`, as the platform writes it.
 fn shortcut_text(app: &App, id: &str) -> Option<String> {
-    app.commands()
-        .into_iter()
-        .find(|command| command.id == id)
-        .and_then(|command| command.shortcuts.first().copied())
+    app.shortcut_of(id)
         .map(|shortcut| keys::shortcut_text(&shortcut, app.platform()))
 }
 

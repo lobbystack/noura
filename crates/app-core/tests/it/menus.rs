@@ -290,3 +290,61 @@ fn choosing_a_menu_item_runs_its_command() {
 
     assert!(!app.layout().sidebar_shown);
 }
+
+/// The item `id` in `menus`, with whether it can act.
+fn enabled(menus: &[Menu], id: &str) -> Option<bool> {
+    menus
+        .iter()
+        .flat_map(|menu| &menu.items)
+        .find_map(|item| match item {
+            MenuItem::Command {
+                id: item, enabled, ..
+            } if item == id => Some(*enabled),
+            _ => None,
+        })
+}
+
+/// The desktop app builds its menus again only when the menu key moves,
+/// so the key moves with each change the menus show: an item that starts
+/// or stops being able to act, a new command and a page, and stays put
+/// otherwise.
+#[test]
+fn the_menu_key_moves_whenever_the_menus_change() {
+    let fixture = Fixture::new(&[("A.md", b"a")]);
+    let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));
+    let start = app.menu_key();
+    assert_eq!(app.menu_key(), start, "nothing changed");
+    assert_eq!(
+        enabled(&app.menu_bar(), command_id::REOPEN_CLOSED_TAB),
+        Some(false)
+    );
+
+    app.open_file("A.md", app_core::OpenAs::Kept);
+    let tab = app.active_tab().unwrap().id();
+    app.close_tab(tab);
+    assert_eq!(
+        enabled(&app.menu_bar(), command_id::REOPEN_CLOSED_TAB),
+        Some(true)
+    );
+    let reopenable = app.menu_key();
+    assert_ne!(reopenable, start);
+
+    let ping = Command::new("test.ping", "Ping", Area::Anywhere).in_menu(MenuName::File);
+    app.register_command(ping, |_| {}).unwrap();
+    let registered = app.menu_key();
+    assert_ne!(registered, reopenable);
+
+    app.register_page("tasks", "Tasks");
+    assert_ne!(app.menu_key(), registered);
+}
+
+#[test]
+fn a_command_s_first_shortcut_is_what_tooltips_show() {
+    let fixture = Fixture::new(&[]);
+    let app = fixture.app_with(FakeSystem::on(Platform::MacOs));
+    assert_eq!(
+        app.shortcut_of(command_id::COMMAND_PALETTE),
+        Some(Shortcut::command(Key::K))
+    );
+    assert_eq!(app.shortcut_of("no.such.command"), None);
+}

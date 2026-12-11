@@ -279,6 +279,11 @@ impl NouraUi {
         self.app.menu_bar()
     }
 
+    /// A number that changes whenever [`Self::menu_bar`] could.
+    pub fn menu_key(&self) -> u64 {
+        self.app.menu_key()
+    }
+
     /// Run the command a native menu item stands for, chosen at `at`.
     /// What you typed in a note's name or property field goes in first.
     pub fn run_menu_command(&mut self, id: &str, at: Instant) -> bool {

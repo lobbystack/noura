@@ -347,6 +347,29 @@ impl App {
         }
     }
 
+    /// A number that changes whenever [`Self::menu_bar`] could: a command
+    /// registers, the rail's pages move, a plugin adds or drops a command,
+    /// or a kernel command starts or stops being able to act. The desktop
+    /// app builds the menus again only when it changes.
+    pub fn menu_key(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut state = std::collections::hash_map::DefaultHasher::new();
+        (self.platform() as u8).hash(&mut state);
+        self.registry.hash_menu_state(self, &mut state);
+        for page in self.rail.ordered() {
+            page.id.hash(&mut state);
+            page.title.hash(&mut state);
+        }
+        self.session.plugins().frame().commands().hash(&mut state);
+        state.finish()
+    }
+
+    /// The first keys of the command `id`, as menus and tooltips show
+    /// them, when it has any.
+    pub fn shortcut_of(&self, id: &str) -> Option<Shortcut> {
+        self.registry.shortcuts_of(id)?.first().copied()
+    }
+
     /// The menu bar on this platform, built from the registered commands.
     /// A kernel command that can't act now shows disabled.
     pub fn menu_bar(&self) -> Vec<Menu> {
