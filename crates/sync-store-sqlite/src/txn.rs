@@ -1220,6 +1220,24 @@ impl ReadTxn for SqliteTxn {
         Ok(row.map(|r| r.record))
     }
 
+    async fn pull_domains(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        domains: &[Id],
+    ) -> Result<Vec<(Id, DomainRow, u64)>> {
+        // The database is in this process, so a read per domain costs no
+        // round trip.
+        let mut rows = Vec::with_capacity(domains.len());
+        for &domain in domains {
+            if let Some(row) = self.domain(workspace, domain).await? {
+                let floor = self.history_floor(workspace, account, domain).await?;
+                rows.push((domain, row, floor));
+            }
+        }
+        Ok(rows)
+    }
+
     async fn history_floor(&mut self, workspace: Id, account: Id, domain: Id) -> Result<u64> {
         let workspace = &workspace.0[..];
         let account = &account.0[..];

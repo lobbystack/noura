@@ -1341,6 +1341,42 @@ impl ReadTxn for PgTxn {
         Ok(row.map(|r| r.record))
     }
 
+    async fn pull_domains(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        domains: &[Id],
+    ) -> Result<Vec<(Id, DomainRow, u64)>> {
+        let workspace = &workspace.0[..];
+        let account = &account.0[..];
+        let wanted: Vec<Vec<u8>> = domains.iter().map(|d| d.0.to_vec()).collect();
+        let rows = sqlx::query!(
+            r#"SELECT d.domain, d.head_seq, d.epoch, d.epoch_digest, d.epoch_policy_revision,
+                    d.retention_floor, d.checkpoint_seq, d.checkpoint_due,
+                    d.entries_since_checkpoint, d.weight_since_checkpoint, d.deleted,
+                    d.log_weight, d.usage_bytes, d.history_bytes, d.pruned_floor,
+                    d.crossing_seen, w.quota_crossings AS "quota_crossings?",
+                    f.floor AS "floor?"
+             FROM domains d
+             LEFT JOIN workspaces w ON w.workspace = d.workspace
+             LEFT JOIN history_floors f
+               ON f.workspace = d.workspace AND f.account = $2 AND f.domain = d.domain
+             WHERE d.workspace = $1 AND d.domain = ANY($3)"#,
+            workspace,
+            account,
+            &wanted[..]
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?;
+        rows.into_iter()
+            .map(|r| {
+                let floor = r.floor.map_or(Ok(0), uint)?;
+                Ok((id(r.domain)?, domain_row!(r)?, floor))
+            })
+            .collect()
+    }
+
     async fn history_floor(&mut self, workspace: Id, account: Id, domain: Id) -> Result<u64> {
         let workspace = &workspace.0[..];
         let account = &account.0[..];

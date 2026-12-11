@@ -1026,6 +1026,15 @@ pub trait ReadTxn: Send {
         workspace: Id,
         domain: Id,
     ) -> impl Future<Output = Result<Option<DomainRow>>> + Send;
+    /// For each of `domains` the workspace holds, its row and the
+    /// account's history floor in it (§9), 0 when it has none. A pull reads
+    /// them together for every page it serves.
+    fn pull_domains(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        domains: &[Id],
+    ) -> impl Future<Output = Result<Vec<(Id, DomainRow, u64)>>> + Send;
     /// An account's history floor in a domain (§9), 0 when it has none.
     fn history_floor(
         &mut self,
