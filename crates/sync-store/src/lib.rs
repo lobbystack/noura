@@ -100,7 +100,7 @@ pub use billing::{
 pub use hub::{EventHub, Relayed, Subscription};
 pub use limiter::{Limit, Limiter, MemoryLimiter, Taken};
 pub use plans::{AccountPlanRow, PlanLimits, SubscriptionState};
-pub use policy::PolicyCache;
+pub use policy::{POLICY_CACHE_BYTES, PolicyCache};
 pub use push::ENTRY_OPERATION;
 pub use queue::{Queued, Request};
 pub use realtime::Watch;
@@ -2262,6 +2262,13 @@ impl<B: Backend> Store<B> {
     /// Sets when checkpoints fall due by volume (§17); tests shorten it.
     pub fn with_checkpoint_interval(mut self, interval: CheckpointInterval) -> Self {
         self.interval = interval;
+        self
+    }
+
+    /// Bounds the verified policy chains the store keeps to about `bytes`
+    /// of memory; it verifies the others again when they come back.
+    pub fn with_policy_cache_bytes(mut self, bytes: u64) -> Self {
+        self.policies = PolicyCache::with_budget(bytes);
         self
     }
 

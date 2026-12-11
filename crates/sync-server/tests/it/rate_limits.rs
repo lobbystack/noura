@@ -702,6 +702,7 @@ fn the_binary_refuses_a_limit_or_header_it_cannot_read() {
     for (name, value, says) in [
         ("NOURA_RATE_PUSHES_PER_SECOND", "many", "whole number"),
         ("NOURA_TRUSTED_PROXY_HEADER", "not a header", "header name"),
+        ("NOURA_POLICY_CACHE_BYTES", "lots", "number of bytes"),
     ] {
         let output = Command::new(BIN)
             .arg("serve")
