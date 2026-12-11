@@ -118,12 +118,19 @@ async fn the_writer_keeps_the_write_ahead_log_bounded() {
         previous = op.digest();
         world.push(0, &[op]).await.expect("pushed");
     }
-    let counts = world.store.backend().writer_counts();
-    assert!(counts.checkpoints > 0, "the writer ran checkpoints");
     let size = wal_size(&path);
     assert!(
         size < 512 * 1024,
         "400 commits left a {size}-byte write-ahead log"
+    );
+    // One client waits for each answer, so no write of its own ever queued
+    // behind another and each commit got its checkpoint. The writer answers
+    // before it checkpoints, so it finishes its queue first.
+    world.store.backend().close().await;
+    let counts = world.store.backend().writer_counts();
+    assert_eq!(
+        counts.checkpoints, counts.transactions,
+        "a checkpoint followed each commit"
     );
 }
 
