@@ -14,7 +14,7 @@ use app_core::sync::invitations::{
     INVITATION_UNUSABLE, InvitationBook, InvitationLink, NewInvitation, open_signed_out,
 };
 use app_core::sync::workspace::WorkspaceSync;
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use serde_json::Value;
 use sync_protocol::codec::{Decode, Encode};
 use sync_protocol::messages::InvitationStatus;

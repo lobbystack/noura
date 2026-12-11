@@ -18,20 +18,7 @@ use crate::{CoreError, ErrorCategory, Result, WORKSPACE_MANIFEST_PATH};
 /// Largest accepted positive safe-integer epoch, shared with the browser envelope crate.
 const MAX_EPOCH: u64 = sync_key_envelope::MAX_EPOCH;
 
-/// Native credential-store boundary, replaceable by an in-memory implementation in tests.
-pub trait SyncCredentials {
-    fn read(&self, reference: &str) -> Result<Zeroizing<String>>;
-    fn write(&self, reference: &str, value: &str) -> Result<()>;
-    fn read_optional(&self, reference: &str) -> Result<Option<Zeroizing<String>>> {
-        self.read(reference).map(Some)
-    }
-    /// Removes the item at `reference`. A store that can't delete
-    /// overwrites the item with an empty value, which readers of v2 device
-    /// secrets take as absent.
-    fn delete(&self, reference: &str) -> Result<()> {
-        self.write(reference, "")
-    }
-}
+pub use crate::credentials::SyncCredentials;
 
 pub struct OsSyncCredentials;
 

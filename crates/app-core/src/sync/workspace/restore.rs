@@ -341,7 +341,7 @@ pub fn bootstrap_keeps_final(listed: bool, regained: bool) -> bool {
 pub fn lost_with_its_server(
     entry: &crate::sync::registry::SyncedFolder,
     credentials: &crate::sync::DeviceCredentials,
-    secrets: &dyn local_core::sync::SyncCredentials,
+    secrets: &dyn local_core::SyncCredentials,
 ) -> Result<Option<Id>, SyncError> {
     if entry.account == credentials.account {
         return Ok(None);

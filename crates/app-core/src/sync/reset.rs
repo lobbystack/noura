@@ -3,7 +3,7 @@
 //! account chain a restore cut short. Each workspace then accepts the reset
 //! as the commit of an approval, which `WorkspaceSync::accept_reset` signs.
 
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use sync_key_envelope::v2::{DeviceKeys, genesis_link};
 use sync_protocol::account::AccountChain;
 use sync_protocol::records::{AccountHead, AccountLink, Signed};

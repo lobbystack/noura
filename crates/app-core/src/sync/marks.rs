@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use serde::{Deserialize, Serialize};
 use sync_protocol::types::{Digest, Id, SecretKey, from_hex, to_hex};
 

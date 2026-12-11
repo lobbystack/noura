@@ -38,7 +38,7 @@ pub mod workspace;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use sync_key_envelope::v2::{DeviceKeys, EnvelopeHeader, unwrap, wrap};
 use sync_protocol::account::AccountChain;
 use sync_protocol::chain::{ChainRecord, ChainVerifier, NoFetch};
@@ -58,7 +58,7 @@ use sync_protocol::messages::{
 
 pub use account_heads::{Anchor, KeptHeads};
 /// The credential store of v2 device secrets on this computer.
-pub use local_core::sync::DeviceKeychain;
+pub use local_core::DeviceKeychain;
 use sync_protocol::policy::{AccountChains, PolicyChain, RecoveryStage};
 use sync_protocol::records::{
     AccountHead, AccountLink, Card, Content, Envelope, Epoch, EpochBundle, Operation, Payload,

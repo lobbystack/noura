@@ -13,7 +13,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sync_protocol::crypto::keyed_hash;

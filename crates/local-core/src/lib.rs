@@ -6,6 +6,7 @@
 mod ai;
 mod chat;
 mod credentials;
+mod device_keychain;
 #[cfg(any(test, feature = "durability-probe"))]
 pub mod durability_probe;
 mod durable_settings;
@@ -29,7 +30,10 @@ mod web_search;
 
 pub use ai::*;
 pub use chat::*;
-pub use credentials::{CredentialStore, MemoryCredentials, NoCredentials, SystemCredentials};
+pub use credentials::{
+    CredentialStore, MemoryCredentials, NoCredentials, SyncCredentials, SystemCredentials,
+};
+pub use device_keychain::{DEVICE_SERVICE, DeviceKeychain};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use engine::ChatRecoveryPoint;
 pub use engine::{

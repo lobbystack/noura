@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use sync_key_envelope::v2::next_link;
 use sync_protocol::account::AccountChain;
 use sync_protocol::codec::{Decode, Sorted};

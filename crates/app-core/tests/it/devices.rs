@@ -12,7 +12,7 @@ use app_core::sync::device::{
     DeviceSignIn, Joined, Pause, SignInEnd, StoredDevice, join, retired_item,
 };
 use app_core::sync::{KeptHeads, SyncClient, SyncError, SyncService};
-use local_core::sync::SyncCredentials as _;
+use local_core::SyncCredentials as _;
 use sync_store::{Backend, WriteTxn as _};
 use sync_support::{MemorySecrets, Proxy, Server, approve, first_desktop};
 

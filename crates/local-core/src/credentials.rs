@@ -4,6 +4,8 @@
 
 use std::{collections::HashMap, sync::Mutex};
 
+use zeroize::Zeroizing;
+
 use crate::{CoreError, ErrorCategory, Result};
 
 /// The credential store's service name for AI provider keys.
@@ -124,6 +126,22 @@ pub(crate) fn credential_error(operation: &str) -> CoreError {
         "The operating system credential store operation failed",
         operation,
     )
+}
+
+/// The credential store that holds a sync device's secrets, replaceable by
+/// an in-memory implementation in tests.
+pub trait SyncCredentials {
+    fn read(&self, reference: &str) -> Result<Zeroizing<String>>;
+    fn write(&self, reference: &str, value: &str) -> Result<()>;
+    fn read_optional(&self, reference: &str) -> Result<Option<Zeroizing<String>>> {
+        self.read(reference).map(Some)
+    }
+    /// Removes the item at `reference`. A store that can't delete
+    /// overwrites the item with an empty value, which readers of v2 device
+    /// secrets take as absent.
+    fn delete(&self, reference: &str) -> Result<()> {
+        self.write(reference, "")
+    }
 }
 
 #[cfg(test)]

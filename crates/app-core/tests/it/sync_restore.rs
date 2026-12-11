@@ -445,12 +445,9 @@ async fn a_reset_drops_the_kept_head_of_its_own_retired_chain() {
     let (mut member, done) = reset_devices(&restored, account, secrets.clone()).await;
     assert_eq!(done.retired, Some(old));
     assert!(
-        local_core::sync::SyncCredentials::read_optional(
-            &*secrets,
-            &retired_item(&restored.base, &old)
-        )
-        .expect("read")
-        .is_some(),
+        local_core::SyncCredentials::read_optional(&*secrets, &retired_item(&restored.base, &old))
+            .expect("read")
+            .is_some(),
         "the old device's secrets stay aside"
     );
 

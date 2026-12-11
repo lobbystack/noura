@@ -15,7 +15,6 @@ mod capability;
 pub use capability::WorkspaceCapability;
 mod coordinator;
 mod crypto;
-mod device_keychain;
 pub(crate) use crypto::decode;
 mod keys;
 mod presence;
@@ -26,6 +25,7 @@ pub use routing::{
 };
 mod signin;
 mod transport;
+pub use crate::device_keychain::{DEVICE_SERVICE, DeviceKeychain};
 pub use access::{
     AccessMember, AccessObject, AccessPolicy, DocumentDescriptor, DocumentMode, ObjectGrant,
     ObjectRole, PolicyEnvelope, WorkspaceRole,
@@ -46,7 +46,6 @@ pub use coordinator::{
     WorkspaceSyncTransitionObject, WorkspaceSyncTransitionPhase, WorkspaceSyncTransitionStatus,
 };
 pub use crypto::{EncryptedOperation, ObjectKey, OperationKind, SigningIdentity};
-pub use device_keychain::{DEVICE_SERVICE, DeviceKeychain};
 pub use keys::{DeviceKeys, KeyConstruction, KeyEnvelope, OsSyncCredentials, SyncCredentials};
 pub use presence::{
     CollaborationPresenceEvent, CollaborationPresenceInput, CollaborationPresenceMember,

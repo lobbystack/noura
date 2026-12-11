@@ -1812,7 +1812,7 @@ fn wait_for_folder(
 #[test]
 fn a_sign_out_lets_go_of_the_folders_sync() {
     use app_core::folder_sync::FolderSyncPhase;
-    use local_core::sync::SyncCredentials;
+    use local_core::SyncCredentials;
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let pair = runtime.block_on(sync_support::pair());
     let (account, app) = owner_app(pair);
