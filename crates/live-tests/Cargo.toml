@@ -34,5 +34,5 @@ sync-store-postgres = { version = "0.4.6", path = "../sync-store-postgres", feat
 sync-store-sqlite = { version = "0.4.6", path = "../sync-store-sqlite" }
 tempfile.workspace = true
 tokio.workspace = true
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
+tokio-tungstenite = { workspace = true, features = ["connect"] }
 zeroize.workspace = true

@@ -64,4 +64,4 @@ sync-store = { version = "0.4.6", path = "../sync-store", features = ["conforman
 # Throwaway PostgreSQL clusters for the PostgreSQL mode tests.
 sync-store-postgres = { version = "0.4.6", path = "../sync-store-postgres", features = ["testing"] }
 tempfile.workspace = true
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
+tokio-tungstenite = { workspace = true, features = ["connect"] }

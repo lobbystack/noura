@@ -260,7 +260,8 @@ tokio = { version = "1", features = ["full"] }
 # Reads plugin manifests, with the line and column of each error.
 toml = { version = "1.1.8", default-features = false, features = ["parse", "serde"] }
 tower-service = "0.3"
-tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+# 0.29, the release axum 0.8 serves WebSockets with.
+tokio-tungstenite = { version = "0.29", default-features = false }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 ts-rs = { version = "11", features = ["serde-compat"] }
