@@ -38,6 +38,8 @@ mod objects;
 mod own_writes;
 mod raw_markdown;
 mod reconcile;
+#[cfg(test)]
+mod scale;
 mod scan;
 mod search;
 mod synced;
