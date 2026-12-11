@@ -169,6 +169,8 @@ pub struct MdRender {
     /// Marks misspelled words, when the app hands the editor a spell
     /// checker.
     pub(crate) spelling: spelling::Spelling,
+    /// The note's text runs as the accessibility tree last got them.
+    pub(crate) accesskit_runs: accesskit::RunCache,
 
     // caches
     pub layout_cache: LayoutCache,
@@ -467,6 +469,7 @@ impl MdRender {
             search_range: None,
             embeds: Box::new(()),
             spelling: Default::default(),
+            accesskit_runs: Default::default(),
             layout_cache: Default::default(),
             row_approx: Default::default(),
             width: Default::default(),

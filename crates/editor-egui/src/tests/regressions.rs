@@ -1929,3 +1929,40 @@ fn shaped_text_cache_stays_bounded_while_typing_and_resizing() {
     }
     assert!(most < 2_000, "the shaped-text cache grew to {most} entries");
 }
+
+/// With assistive tech on, a frame that changes neither the text nor what
+/// it drew, such as a caret's blink, reuses the text runs the last one
+/// worked out; typing works them out again.
+#[test]
+fn accessibility_runs_are_reused_until_the_text_or_layout_changes() {
+    let mut ws = TestEditor::new("# Title\n\nSome text to read aloud.\n");
+    ws.editor.edit.renderer.ctx.enable_accesskit();
+    ws.enter_frame();
+    ws.enter_frame();
+    let runs = |ws: &TestEditor| {
+        ws.editor
+            .edit
+            .renderer
+            .accesskit_runs
+            .0
+            .borrow()
+            .as_ref()
+            .map(|(_, nodes)| std::sync::Arc::clone(nodes))
+            .expect("the frame reported runs")
+    };
+    let first = runs(&ws);
+    ws.enter_frame();
+    assert!(std::sync::Arc::ptr_eq(&first, &runs(&ws)));
+
+    let end = Grapheme(ws.get_text().chars().count());
+    ws.push(Event::Replace {
+        region: Region::BetweenLocations {
+            start: Location::Grapheme(end),
+            end: Location::Grapheme(end),
+        },
+        text: "More.".into(),
+        advance_cursor: true,
+    });
+    ws.enter_frame();
+    assert!(!std::sync::Arc::ptr_eq(&first, &runs(&ws)));
+}
