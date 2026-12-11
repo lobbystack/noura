@@ -7,9 +7,7 @@ target/
 .svelte-kit*/
 build/
 dist/
-crates/workspace-format/bindings/
 Cargo.lock
 bun.lock
 sdk/typescript/**/package-lock.json
-crates/local-core/bindings/
 sdk/typescript/**/src/generated/

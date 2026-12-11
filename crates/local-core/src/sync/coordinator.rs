@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use super::{
     DeviceConnection, DeviceKeys, SyncCredentials, SyncPass, WorkspaceRole, identifier, invalid,
@@ -61,7 +60,7 @@ impl WorkspaceSyncConfig {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSyncStatus {
     pub enabled: bool,
@@ -74,7 +73,7 @@ pub struct WorkspaceSyncStatus {
     pub activation: Option<WorkspaceSyncActivationStatus>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSyncActivationStatus {
     pub activation_id: String,
@@ -83,7 +82,7 @@ pub struct WorkspaceSyncActivationStatus {
     pub installed: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSyncTransitionStatus {
     pub transition_id: String,
@@ -91,7 +90,7 @@ pub struct WorkspaceSyncTransitionStatus {
     pub objects: Vec<WorkspaceSyncTransitionObject>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSyncTransitionObject {
     pub object_id: String,
@@ -99,7 +98,7 @@ pub struct WorkspaceSyncTransitionObject {
     pub installed: bool,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceSyncTransitionPhase {
     Prepare,
@@ -110,7 +109,7 @@ pub enum WorkspaceSyncTransitionPhase {
     Complete,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WorkspaceSyncPhase {
     Disabled,
@@ -120,7 +119,7 @@ pub enum WorkspaceSyncPhase {
     Error,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RemoteSyncWorkspace {
     pub id: String,

@@ -13,23 +13,18 @@ use crate::Result;
 const MAX_CIPHERTEXT: usize = 1024 * 1024;
 
 /// Transport envelope compatible with the server's version-one protocol.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EncryptedOperation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub generation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub kind: Option<OperationKind>,
-    #[ts(type = "1 | 2")]
     pub version: u8,
     pub operation_id: String,
     pub workspace_id: String,
     pub object_id: String,
     pub device_id: String,
-    #[ts(type = "number")]
     pub epoch: u64,
     pub policy_revision: String,
     pub nonce: String,
@@ -37,8 +32,7 @@ pub struct EncryptedOperation {
     pub signature: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OperationKind {
     Text,

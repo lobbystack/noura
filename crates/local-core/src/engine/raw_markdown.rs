@@ -10,8 +10,7 @@ pub(super) use workspace_format::raw_text::{RawLayout, compose_raw_bytes, raw_hi
 /// Raw files expose their full bytes as UTF-8 text with CRLF normalized to LF.
 /// Saves keep the BOM and each unchanged line's own ending; `uses_crlf` is
 /// the ending most lines use, which new lines get.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RawMarkdownRead {
     pub relative_path: String,
@@ -21,8 +20,7 @@ pub struct RawMarkdownRead {
     pub has_bom: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RawReconcileInput {
     pub relative_path: String,
@@ -31,8 +29,7 @@ pub struct RawReconcileInput {
     pub local_body: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum RawReconcileResult {
     Unchanged { current: RawMarkdownRead },
@@ -40,8 +37,7 @@ pub enum RawReconcileResult {
     Conflict { current: RawMarkdownRead },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RawSaveInput {
     pub relative_path: String,
@@ -50,29 +46,24 @@ pub struct RawSaveInput {
     pub local_body: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum RawSaveResult {
     Saved {
         current: RawMarkdownRead,
-        #[ts(rename = "managedObject")]
         managed_object: Option<WorkspaceObject>,
     },
     Merged {
         current: RawMarkdownRead,
-        #[ts(rename = "managedObject")]
         managed_object: Option<WorkspaceObject>,
     },
     Conflict {
         current: RawMarkdownRead,
-        #[ts(rename = "managedObject")]
         managed_object: Option<WorkspaceObject>,
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RawConflictResolveInput {
     pub relative_path: String,
@@ -94,17 +85,14 @@ pub struct RawRestoreInput {
     pub has_bom: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RawConflictResolveResult {
     pub current: RawMarkdownRead,
-    #[ts(rename = "managedObject")]
     pub managed_object: Option<WorkspaceObject>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum MarkdownLinkTarget {
     Managed {
@@ -115,12 +103,10 @@ pub enum MarkdownLinkTarget {
     },
     Pdf {
         #[serde(rename = "relativePath")]
-        #[ts(rename = "relativePath")]
         relative_path: String,
         page: Option<u32>,
     },
     Asset {
-        #[ts(rename = "relativePath")]
         relative_path: String,
     },
     Unresolved,

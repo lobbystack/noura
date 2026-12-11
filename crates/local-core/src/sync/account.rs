@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use super::{
     DeviceConnection, DeviceKeys, DeviceSignIn, DeviceSignInInfo, DeviceSignInStatus,
@@ -10,7 +9,7 @@ use crate::Result;
 const CONNECTION: &str = "active_connection_v1";
 
 /// Public device metadata. Session tokens and private keys never enter this contract.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncAccount {
     pub origin: String,
@@ -21,7 +20,7 @@ pub struct SyncAccount {
     pub fingerprint: String,
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum SyncAccountPoll {
     Pending {
@@ -219,26 +218,5 @@ mod tests {
         assert!(service.current(&store).is_err());
         store.write(CONNECTION, "not json").unwrap();
         assert!(service.current(&store).is_err());
-    }
-
-    #[test]
-    fn export_bindings() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        SyncAccount::export_all_to("bindings")?;
-        SyncAccountPoll::export_all_to("bindings")?;
-        DeviceSignInInfo::export_all_to("bindings")?;
-        crate::sync::WorkspaceSyncStatus::export_all_to("bindings")?;
-        crate::sync::CollaborationPresenceInput::export_all_to("bindings")?;
-        crate::sync::CollaborationPresenceMember::export_all_to("bindings")?;
-        crate::sync::CollaborationPresenceEvent::export_all_to("bindings")?;
-        crate::sync::EncryptedPresence::export_all_to("bindings")?;
-        crate::sync::SyncDevice::export_all_to("bindings")?;
-        crate::sync::SyncInvitation::export_all_to("bindings")?;
-        crate::sync::SyncInvitationLink::export_all_to("bindings")?;
-        crate::sync::SyncInvitationRole::export_all_to("bindings")?;
-        crate::sync::SyncInvitationStatus::export_all_to("bindings")?;
-        crate::sync::RemoteSyncWorkspace::export_all_to("bindings")?;
-        crate::sync::SyncConflict::export_all_to("bindings")?;
-        crate::sync::ResolveSyncConflict::export_all_to("bindings")?;
-        Ok(())
     }
 }

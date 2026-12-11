@@ -7,8 +7,7 @@ pub(super) use workspace_format::merge::{
     merge_markdown_body, merge_text as merge_markdown_text, normalized_properties,
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftReconcileInput {
     pub id: String,
@@ -17,8 +16,7 @@ pub struct DraftReconcileInput {
     pub local_body: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum DraftReconcileResult {
     Unchanged {
@@ -34,16 +32,14 @@ pub enum DraftReconcileResult {
     },
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConflictResolution {
     UseExternal,
     ReplaceExternal,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolveConflictInput {
     pub id: String,
@@ -55,24 +51,20 @@ pub struct ResolveConflictInput {
 /// Draft state captured by a client before a managed object was modified.
 /// Title, body, and properties are reconciled independently during merges;
 /// stable identity and canonical metadata always come from the file.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedDraftInput {
     pub id: String,
     pub base_revision: String,
     pub base_title: String,
     pub base_body: String,
-    #[ts(type = "Record<string, unknown>")]
     pub base_properties: BTreeMap<String, serde_json::Value>,
     pub local_title: String,
     pub local_body: String,
-    #[ts(type = "Record<string, unknown>")]
     pub local_properties: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum ManagedDraftResult {
     Unchanged {
@@ -82,7 +74,6 @@ pub enum ManagedDraftResult {
         current: WorkspaceObject,
         title: String,
         body: String,
-        #[ts(type = "Record<string, unknown>")]
         properties: BTreeMap<String, serde_json::Value>,
     },
     Conflict {
@@ -90,16 +81,14 @@ pub enum ManagedDraftResult {
     },
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ManagedConflictResolution {
     UseExternal,
     ReplaceExternal,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedConflictResolveInput {
     pub id: String,
@@ -108,7 +97,6 @@ pub struct ManagedConflictResolveInput {
     pub created: Option<String>,
     pub local_title: String,
     pub local_body: String,
-    #[ts(type = "Record<string, unknown>")]
     pub local_properties: BTreeMap<String, serde_json::Value>,
     pub resolution: ManagedConflictResolution,
 }

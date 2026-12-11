@@ -15,8 +15,7 @@ const MAX_PRESENCE_CIPHERTEXT_BYTES: usize = 4096;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 /// Relative Yjs selections cross IPC only long enough for the native client to encrypt them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollaborationPresenceInput {
     pub session_id: String,
@@ -24,8 +23,7 @@ pub struct CollaborationPresenceInput {
     pub head: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollaborationPresenceMember {
     pub device_id: String,
@@ -35,8 +33,7 @@ pub struct CollaborationPresenceMember {
     pub head: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollaborationPresenceEvent {
     pub object_id: String,
@@ -61,20 +58,16 @@ pub struct PresenceContext<'a> {
 }
 
 /// Opaque transient presence. It is never written to the workspace or relay database.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EncryptedPresence {
-    #[ts(type = "1")]
     pub version: u8,
     pub workspace_id: String,
     pub object_id: String,
     pub generation: String,
-    #[ts(type = "number")]
     pub epoch: u64,
     pub device_id: String,
     pub session_id: String,
-    #[ts(type = "number")]
     pub sequence: u64,
     pub nonce: String,
     pub ciphertext: String,

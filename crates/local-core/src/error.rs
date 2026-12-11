@@ -1,11 +1,9 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use ts_rs::TS;
 
 pub type Result<T> = std::result::Result<T, CoreError>;
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCategory {
     Validation,
@@ -20,8 +18,7 @@ pub enum ErrorCategory {
     Transient,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Error, TS)]
-#[ts(export, optional_fields = nullable)]
+#[derive(Debug, Clone, Serialize, Deserialize, Error)]
 #[error("{message}")]
 #[serde(rename_all = "camelCase")]
 pub struct CoreError {
@@ -33,7 +30,6 @@ pub struct CoreError {
     pub workspace_id: Option<String>,
     pub object_id: Option<String>,
     pub path: Option<String>,
-    #[ts(optional, type = "Record<string, unknown> | null")]
     pub details: Option<serde_json::Value>,
 }
 

@@ -7,12 +7,11 @@ use zeroize::Zeroizing;
 use super::{DeviceKeys, HttpSyncTransport, SyncCredentials, invalid, transport::validate_origin};
 use crate::{CoreError, ErrorCategory, Result};
 
-#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSignInInfo {
     pub verification_uri: String,
     pub user_code: String,
-    #[ts(type = "number")]
     pub expires_in: u64,
 }
 

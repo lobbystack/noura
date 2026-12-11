@@ -4,8 +4,7 @@
 use super::*;
 use workspace_format::ObjectTypeRegistry;
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateObjectInput {
     #[serde(rename = "type")]
@@ -13,23 +12,17 @@ pub struct CreateObjectInput {
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub body: String,
-    #[ts(optional = nullable)]
     pub relative_path: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[ts(type = "Record<string, unknown>")]
     pub properties: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectPatch {
-    #[ts(optional = nullable)]
     pub title: Option<String>,
-    #[ts(optional = nullable)]
     pub body: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[ts(type = "Record<string, unknown>")]
     pub properties: BTreeMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remove_properties: Vec<String>,

@@ -11,11 +11,9 @@ use super::{
 };
 use crate::Result;
 
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EncryptedCheckpoint {
-    #[ts(type = "1")]
     pub version: u8,
     pub generation: String,
     pub covered_sequence: String,
@@ -34,11 +32,9 @@ pub struct CheckpointContent {
     pub change: FileChange,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AccessTransition {
-    #[ts(type = "1 | 2")]
     pub version: u8,
     pub transition_id: String,
     pub covered_sequence: String,
@@ -50,15 +46,12 @@ pub struct AccessTransition {
 }
 
 /// Public ciphertext metadata bound to a transition. It reveals no key, path, or plaintext.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CheckpointBlobManifest {
     pub object_id: String,
-    #[ts(type = "number")]
     pub epoch: u64,
     pub ciphertext_digest: String,
-    #[ts(type = "number")]
     pub ciphertext_size: u64,
 }
 

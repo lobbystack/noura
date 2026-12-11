@@ -27,15 +27,13 @@ pub const TEXT_NAME: &str = "content";
 const MAX_ACTIVE_WORKERS: usize = 16;
 static ACTIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollaborationOpenInput {
     pub relative_path: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollaborationSession {
     pub object_id: String,
@@ -48,15 +46,13 @@ pub struct CollaborationSession {
     pub status: CollaborationStatus,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CollaborationBootstrapRole {
     Writer,
     Viewer,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollaborationSubmitInput {
     pub session_id: String,
@@ -64,30 +60,25 @@ pub struct CollaborationSubmitInput {
     pub batch_id: String,
     pub updates: Vec<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollaborationReceipt {
     pub revision: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CollaborationStatus {
     Saving,
     #[serde(rename = "Saved locally")]
-    #[ts(rename = "Saved locally")]
     SavedLocally,
     Synced,
     Offline,
     Reconnecting,
     #[serde(rename = "Needs review")]
-    #[ts(rename = "Needs review")]
     NeedsReview,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollaborationStatusEvent {
     pub object_id: String,
@@ -95,8 +86,7 @@ pub struct CollaborationStatusEvent {
     pub status: CollaborationStatus,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollaborationConflictReview {
     pub review_id: String,

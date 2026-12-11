@@ -2,7 +2,6 @@ use std::{collections::HashMap, path::Path};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::{
     CoreError, ErrorCategory, ParseStatus, ParsedMarkdown, Result, UnmanagedFile, WorkspaceObject,
@@ -141,8 +140,7 @@ pub(crate) struct ObjectHead {
 
 /// Exact-match filters for object queries, applied in SQL. The index
 /// knows no object type's fields: a filter names the property it reads.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export, optional_fields)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ObjectFilter {
     #[serde(rename = "type")]
@@ -155,44 +153,35 @@ pub struct ObjectFilter {
 /// A property and one value of it, as the frontmatter holds it: a string,
 /// a number, `true` or `false`, `null`, or a list or mapping that must
 /// match as a whole.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PropertyValue {
     pub name: String,
-    #[ts(type = "unknown")]
     pub value: serde_json::Value,
 }
 
 /// A bounded, body-free object query for overview screens such as Home.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ObjectSummaryQuery {
     #[serde(rename = "type")]
-    #[ts(optional)]
     pub object_type: Option<String>,
     /// Leave out objects whose property holds this value. Objects without
     /// the property stay.
-    #[ts(optional)]
     pub property_not: Option<PropertyValue>,
     /// Keep objects whose property holds a date, read from its first ten
     /// characters, on or before this value, a `YYYY-MM-DD` date.
-    #[ts(optional)]
     pub date_on_or_before: Option<PropertyValue>,
     /// Order by this property's text, objects without it first, then by
     /// the most recently updated. Without it, the most recently updated
     /// come first.
-    #[ts(optional)]
     pub order_by: Option<String>,
     /// At most this many results; defaults to 50 and never exceeds 500.
-    #[ts(optional)]
     pub limit: Option<u32>,
 }
 
 /// An indexed object without its body.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectSummary {
     pub id: String,
@@ -203,12 +192,10 @@ pub struct ObjectSummary {
     pub revision: String,
     pub created: Option<String>,
     pub updated: Option<String>,
-    #[ts(type = "Record<string, unknown>")]
     pub properties: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, Default)]
-#[ts(export, optional_fields = nullable)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchInput {
     pub query: String,
@@ -224,8 +211,7 @@ pub struct SearchInput {
     pub limit: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub object_id: Option<String>,

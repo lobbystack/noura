@@ -12,7 +12,6 @@ index.sqlite*
 # Written by scripts/package-desktop.sh before packaging
 apps/desktop/packaging/THIRD_PARTY_LICENSES.html
 apps/desktop/packaging/plugins/
-crates/workspace-format/bindings/
 
 # Local agent/tooling artifacts
 .openchamber/

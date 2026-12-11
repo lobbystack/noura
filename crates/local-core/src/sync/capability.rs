@@ -1,24 +1,18 @@
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use ts_rs::TS;
 
 use super::{DeviceKeys, crypto::decode, identifier, invalid};
 use crate::Result;
 
 /// Owner-signed authorization to create collaborative generations in a workspace.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkspaceCapability {
-    #[ts(type = "1")]
     pub version: u8,
     pub workspace_id: String,
-    #[ts(type = "1")]
     pub collaboration_version: u8,
-    #[ts(type = "1")]
     pub minimum_client_version: u8,
-    #[ts(type = "1")]
     pub minimum_relay_version: u8,
     pub device_id: String,
     pub signature: String,

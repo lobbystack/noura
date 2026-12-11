@@ -150,7 +150,7 @@ impl SyncCredentials for KeychainCredentials {
 /// Whether a key envelope was constructed for a native `age` recipient or a
 /// browser `x25519:` recipient. Mirrors the server's `construction`
 /// discriminator; an absent discriminator on the wire means [`Self::Age`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeyConstruction {
     /// Native `age` X25519 recipient envelope, unchanged from the original format.

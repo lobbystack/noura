@@ -5,8 +5,7 @@ use super::*;
 
 /// Patch for selected `.noura/workspace.yaml` fields. Omitted fields keep their
 /// current value; the manifest `updated` timestamp always refreshes.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export, optional_fields = nullable)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ManifestUpdateInput {
     pub enabled_plugins: Option<Vec<String>>,

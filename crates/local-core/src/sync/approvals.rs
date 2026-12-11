@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use super::*;
 use crate::{Result, WorkspaceEngine};
@@ -15,7 +14,7 @@ use rotation::*;
 
 pub(crate) use rotation::finish_access_transition;
 
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncDevice {
     pub device_id: String,
@@ -26,8 +25,7 @@ pub struct SyncDevice {
     pub approved: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SyncInvitationRole {
     Admin,
@@ -35,8 +33,7 @@ pub enum SyncInvitationRole {
     Viewer,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SyncInvitationStatus {
     Pending,
@@ -46,8 +43,7 @@ pub enum SyncInvitationStatus {
     Revoked,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncInvitation {
     pub id: String,
@@ -58,8 +54,7 @@ pub struct SyncInvitation {
     pub devices: Vec<SyncDevice>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncInvitationLink {
     pub id: String,

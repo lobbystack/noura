@@ -20,7 +20,6 @@ use genai::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
-use ts_rs::TS;
 
 use crate::{CoreError, ErrorCategory, Result};
 use crate::{CredentialStore, SystemCredentials};
@@ -42,36 +41,30 @@ use validation::*;
 pub use genai_streamer::GenAiStreamer;
 pub use providers::{AI_PROVIDER_KINDS, RETIRED_MODELS, replacement_model};
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiProviderConfig {
     pub id: String,
     pub kind: String,
     pub display_name: String,
     pub model: String,
-    #[ts(optional = nullable)]
     pub endpoint: Option<String>,
-    #[ts(optional = nullable)]
     pub credential_ref: Option<String>,
     pub enabled: bool,
     /// How many tokens the model reads at most, when you set it. Chats
     /// summarize their earlier messages to stay within it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
     pub context_window: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiModelRef {
     pub provider_id: String,
     pub model: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -84,13 +77,11 @@ pub enum AiContentPart {
     ToolCall {
         call_id: String,
         name: String,
-        #[ts(type = "unknown")]
         arguments: serde_json::Value,
     },
     ToolResult {
         call_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         name: Option<String>,
         content: String,
     },
@@ -104,48 +95,38 @@ pub enum AiContentPart {
         kind: String,
         /// The provider's signature over the reasoning.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         signature: Option<String>,
         /// The reasoning text, empty when the provider omits it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         text: Option<String>,
         /// A whole block to send back as is, such as Anthropic's
         /// `redacted_thinking`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional, type = "unknown")]
         block: Option<serde_json::Value>,
         /// The tool call the signature belongs to, for Gemini.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         call_id: Option<String>,
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiToolDefinition {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub description: Option<String>,
-    #[ts(type = "unknown")]
     pub input_schema: serde_json::Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiToolCall {
     pub call_id: String,
     pub name: String,
-    #[ts(type = "unknown")]
     pub arguments: serde_json::Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiTransportMessage {
     pub role: String,
@@ -158,8 +139,7 @@ pub struct AiTransportMessage {
 /// `reasoning_effort` and Gemini's thinking budget or level. `Zero` turns
 /// reasoning off, and `Minimal` asks for the least a model that can't turn
 /// it off allows.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum AiReasoning {
     Zero,
@@ -169,8 +149,7 @@ pub enum AiReasoning {
     High,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiStreamInput {
     pub operation_id: String,
@@ -179,16 +158,13 @@ pub struct AiStreamInput {
     pub model: AiModelRef,
     pub messages: Vec<AiTransportMessage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub tools: Option<Vec<AiToolDefinition>>,
     /// How hard the model reasons, or none for the provider's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub reasoning: Option<AiReasoning>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiUsage {
     pub prompt_tokens: Option<i32>,
@@ -196,8 +172,7 @@ pub struct AiUsage {
     pub total_tokens: Option<i32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AiStopReason {
     Completed { raw: String },
@@ -208,8 +183,7 @@ pub enum AiStopReason {
     Other { raw: String },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiStreamSummary {
     pub model: AiModelRef,
@@ -217,8 +191,7 @@ pub struct AiStreamSummary {
     pub stop_reason: Option<AiStopReason>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AiStreamEvent {
     Started {
@@ -244,19 +217,16 @@ pub enum AiStreamEvent {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiStreamFrame {
     pub operation_id: String,
     /// Serialized as a JSON number; a stream never approaches 2^53 frames.
-    #[ts(type = "number")]
     pub sequence: u64,
     pub event: AiStreamEvent,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiCancelOutcome {
     pub operation_id: String,
@@ -1216,24 +1186,5 @@ mod tests {
         .map(|reasoning| reasoning_effort(reasoning).to_string())
         .collect();
         assert_eq!(keywords, ["zero", "minimal", "low", "medium", "high"]);
-    }
-
-    #[test]
-    fn export_bindings() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let bindings = concat!(env!("CARGO_MANIFEST_DIR"), "/bindings");
-        AiModelRef::export_all_to(bindings)?;
-        AiTransportMessage::export_all_to(bindings)?;
-        AiContentPart::export_all_to(bindings)?;
-        AiToolDefinition::export_all_to(bindings)?;
-        AiToolCall::export_all_to(bindings)?;
-        AiStreamInput::export_all_to(bindings)?;
-        AiReasoning::export_all_to(bindings)?;
-        AiStreamFrame::export_all_to(bindings)?;
-        AiStreamEvent::export_all_to(bindings)?;
-        AiStreamSummary::export_all_to(bindings)?;
-        AiCancelOutcome::export_all_to(bindings)?;
-        AiUsage::export_all_to(bindings)?;
-        AiStopReason::export_all_to(bindings)?;
-        Ok(())
     }
 }

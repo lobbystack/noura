@@ -50,7 +50,6 @@ sync-key-envelope = { version = "0.4.7", path = "../sync-key-envelope" }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-ts-rs.workspace = true
 ulid = { workspace = true, features = ["std"] }
 uuid.workspace = true
 url.workspace = true

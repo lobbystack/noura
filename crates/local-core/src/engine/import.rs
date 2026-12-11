@@ -7,9 +7,8 @@ use std::io::Read;
 use super::*;
 
 /// What an import copied into the workspace.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub struct ImportResult {
     /// Workspace paths of the dropped files and folders, in drop order. A
     /// name already taken gets a number, as `Plan 1.md`.

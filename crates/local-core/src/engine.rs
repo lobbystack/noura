@@ -13,7 +13,6 @@ use std::{
 use fs2::FileExt;
 use ignore::{WalkBuilder, gitignore::GitignoreBuilder};
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::{
     AppendChatContextSummaryInput, AppendChatToolResultInput, AppendChatUserMessageInput,

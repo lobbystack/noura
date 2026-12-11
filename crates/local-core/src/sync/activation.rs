@@ -1,7 +1,6 @@
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use ts_rs::TS;
 
 use super::{
     CheckpointBlobManifest, DeviceKeys, DocumentDescriptor, EncryptedCheckpoint, PolicyEnvelope,
@@ -10,11 +9,9 @@ use super::{
 use crate::Result;
 
 /// Atomic publication of a writer-created collaborative object.
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ObjectActivation {
-    #[ts(type = "1 | 2")]
     pub version: u8,
     pub activation_id: String,
     pub workspace_id: String,

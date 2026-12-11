@@ -13,7 +13,6 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use ts_rs::TS;
 
 pub mod links;
 pub mod merge;
@@ -79,8 +78,7 @@ pub enum ManagedObjectPathError {
 /// workspace has no name of its own: it takes its folder's name. Decoding
 /// ignores keys the manifest doesn't define, such as the `name` of earlier
 /// builds, and serializing drops them.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub struct WorkspaceManifest {
     pub id: String,
@@ -92,8 +90,7 @@ pub struct WorkspaceManifest {
 }
 
 /// A managed Markdown object and its derived local metadata.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceObject {
     pub id: String,
@@ -105,36 +102,28 @@ pub struct WorkspaceObject {
     pub revision: String,
     pub created: Option<String>,
     pub updated: Option<String>,
-    #[ts(type = "Record<string, unknown>")]
     pub properties: BTreeMap<String, serde_json::Value>,
 }
 
 /// The portable input used to create a note without depending on a filesystem.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateNoteInput {
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub body: String,
-    #[ts(optional = nullable)]
     pub relative_path: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[ts(type = "Record<string, unknown>")]
     pub properties: BTreeMap<String, serde_json::Value>,
     pub now: String,
 }
 
 /// The portable edit shape for a managed note.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateNoteInput {
-    #[ts(optional = nullable)]
     pub title: Option<String>,
-    #[ts(optional = nullable)]
     pub body: Option<String>,
-    #[ts(optional, type = "Record<string, unknown> | null")]
     pub properties: Option<BTreeMap<String, serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remove_properties: Vec<String>,
@@ -142,15 +131,13 @@ pub struct UpdateNoteInput {
 }
 
 /// The result of parsing a Markdown file without reading it from a filesystem.
-#[derive(Debug, Clone, Serialize, PartialEq, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ParsedMarkdown {
     Managed(WorkspaceObject),
     Unmanaged {
         title: String,
         body: String,
-        #[ts(type = "Record<string, unknown> | null")]
         frontmatter: Option<BTreeMap<String, serde_json::Value>>,
     },
     Malformed {

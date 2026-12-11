@@ -5,8 +5,7 @@ use sha2::{Digest, Sha256};
 use super::{DeviceKeys, KeyConstruction, KeyEnvelope, crypto::decode, identifier, invalid};
 use crate::Result;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WorkspaceRole {
     Owner,
@@ -15,89 +14,73 @@ pub enum WorkspaceRole {
     Viewer,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ObjectRole {
     Editor,
     Viewer,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AccessMember {
     pub account_id: String,
     pub role: WorkspaceRole,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ObjectGrant {
     pub account_id: String,
     pub role: ObjectRole,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PolicyEnvelope {
     pub device_id: String,
     pub wrapped_key: String,
     pub signature: String,
-    #[ts(inline)]
     #[serde(default, skip_serializing_if = "KeyConstruction::is_age")]
     pub construction: KeyConstruction,
-    #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipient_public_key: Option<String>,
-    #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ephemeral_public_key: Option<String>,
-    #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub salt: Option<String>,
-    #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nonce: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocumentDescriptor {
     pub generation: String,
     pub mode: DocumentMode,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentMode {
     Text,
     Attachment,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AccessObject {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub document: Option<DocumentDescriptor>,
     pub object_id: String,
-    #[ts(type = "number")]
     pub epoch: u64,
     pub grants: Vec<ObjectGrant>,
     pub envelopes: Vec<PolicyEnvelope>,
 }
 
 /// Signed authorization metadata; it contains no plaintext content keys or workspace paths.
-#[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AccessPolicy {
-    #[ts(type = "1 | 2")]
     pub version: u8,
     pub workspace_id: String,
     pub revision: String,

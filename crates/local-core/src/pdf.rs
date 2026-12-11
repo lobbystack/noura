@@ -11,27 +11,22 @@ const OP: &str = "files_pdf";
 
 /// Cheap file-version descriptor. The version is an optimistic filesystem
 /// stamp, not a content hash or permanent identity. No document bytes are cached.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PdfInfo {
     pub relative_path: String,
     pub workspace_id: String,
     pub version: String,
-    #[ts(type = "number")]
     pub length: u64,
 }
 
-#[derive(Debug, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PdfRangeInput {
     pub relative_path: String,
     pub workspace_id: String,
     pub version: String,
-    #[ts(type = "number")]
     pub offset: u64,
-    #[ts(type = "number")]
     pub length: u64,
 }
 

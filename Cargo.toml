@@ -263,7 +263,6 @@ tower-service = "0.3"
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-ts-rs = { version = "11", features = ["serde-compat"] }
 ulid = { version = "1", default-features = false }
 unicode-normalization = "0.1.25"
 uuid = { version = "1", features = ["v4", "serde"] }
