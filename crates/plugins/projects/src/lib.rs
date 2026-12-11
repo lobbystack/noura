@@ -29,7 +29,7 @@ use std::{
 };
 
 use plugin_sdk::{
-    Command, Error, Event, Icon, Node, ObjectType, Page, Plugin, Tool, View, objects,
+    Command, Error, Event, Icon, Node, ObjectType, Page, Plugin, Tool, View, navigation, objects,
 };
 use serde_json::{Map, json};
 
@@ -114,12 +114,23 @@ impl Plugin for Projects {
             plugins: true,
         };
         vec![
+            Command {
+                id: "new-project".into(),
+                title: "New project".into(),
+                palette: true,
+                plugins: false,
+            },
             offered("create", "Create a project"),
             offered("update", "Update a project"),
         ]
     }
 
     fn run_command(id: String, input: String) -> Result<String, String> {
+        if id == "new-project" {
+            start_naming();
+            navigation::open_page(PAGE).map_err(|error| reason(&error))?;
+            return Ok(String::new());
+        }
         commands::run(&id, &input)
     }
 
@@ -179,8 +190,9 @@ fn active_project(list: &[Project]) -> Option<String> {
 }
 
 /// The Projects sidebar section: every project with its status color dot
-/// and open task count, plus New project. Returns nothing when there are
-/// no projects yet, so the empty Projects page stays uncluttered.
+/// and open task count. Returns nothing when there are no projects yet,
+/// so the empty Projects page stays uncluttered. New project lives in the
+/// page's header, which shows wherever the page does, sidebar or not.
 fn sidebar() -> Vec<Node> {
     let Ok(list) = projects() else {
         return Vec::new();
@@ -213,24 +225,29 @@ fn sidebar() -> Vec<Node> {
     if let Some(selected) = selected.as_deref() {
         view.select(items, selected);
     }
-    view.button(View::ROOT, "sidebar-new-project", "New project");
-    let state = state();
-    if state.naming {
-        view.name_field(
-            View::ROOT,
-            "sidebar-new-project-name",
-            "New project name",
-            "",
-        );
-        if let Some(problem) = &state.naming_problem {
-            view.text(View::ROOT, "sidebar-new-project-problem", problem);
-        }
-    }
     view.into_nodes()
 }
 
+/// New project in the page heading `heading`.
+pub(crate) fn new_project_button(view: &mut View, heading: u32) {
+    view.button(heading, "new-project", "New project");
+}
+
+/// The new project's name field, while it is open, and why the last
+/// create failed.
+pub(crate) fn new_project_field(view: &mut View) {
+    let state = state();
+    if state.naming {
+        view.name_field(View::ROOT, "new-project-name", "New project name", "");
+        if let Some(problem) = &state.naming_problem {
+            view.text(View::ROOT, "new-project-problem", problem);
+        }
+    }
+}
+
 /// The Projects page: shows the selected project full-page, or a calm
-/// empty state when the workspace has no projects yet.
+/// empty state when the workspace has no projects yet. Its header offers
+/// New project either way.
 fn page() -> Vec<Node> {
     let list = match projects() {
         Ok(list) => list,
@@ -247,14 +264,8 @@ fn page() -> Vec<Node> {
     let Some(selected) = active_project(&list) else {
         let mut view = View::panel("root", Some("Projects"));
         let heading = view.page_heading(View::ROOT, "title", "Projects", None, Some(Icon::Folder));
-        view.button(heading, "new-project", "New project");
-        let state = state();
-        if state.naming {
-            view.name_field(View::ROOT, "new-project-name", "New project name", "");
-            if let Some(problem) = &state.naming_problem {
-                view.text(View::ROOT, "new-project-problem", problem);
-            }
-        }
+        new_project_button(&mut view, heading);
+        new_project_field(&mut view);
         view.empty_state(
             View::ROOT,
             "empty",
@@ -283,18 +294,13 @@ fn stop_naming() {
 
 fn handle(event: Event) {
     match &event {
-        Event::Pressed(node) if matches!(node.as_str(), "new-project" | "sidebar-new-project") => {
+        Event::Pressed(node) if node == "new-project" => {
             start_naming();
             return;
         }
         // A name reaches the field's plugin once; another for a field
         // that closed names nothing.
-        Event::Named(naming)
-            if matches!(
-                naming.node.as_str(),
-                "new-project-name" | "sidebar-new-project-name"
-            ) =>
-        {
+        Event::Named(naming) if naming.node == "new-project-name" => {
             if !naming.name.trim().is_empty() && state().naming {
                 create(naming.name.trim());
             } else {
@@ -302,12 +308,7 @@ fn handle(event: Event) {
             }
             return;
         }
-        Event::Cancelled(node)
-            if matches!(
-                node.as_str(),
-                "new-project-name" | "sidebar-new-project-name"
-            ) =>
-        {
+        Event::Cancelled(node) if node == "new-project-name" => {
             stop_naming();
             return;
         }

@@ -188,7 +188,7 @@ impl Callers {
 }
 
 #[test]
-fn projects_offers_create_and_update_to_other_plugins() {
+fn projects_offers_new_project_to_the_palette_and_create_and_update_to_other_plugins() {
     let Some(callers) = Callers::new("[\"projects\"]") else {
         return;
     };
@@ -203,6 +203,7 @@ fn projects_offers_create_and_update_to_other_plugins() {
     assert_eq!(
         commands,
         [
+            ("new-project".to_owned(), true, false),
             ("create".to_owned(), false, true),
             ("update".to_owned(), false, true),
         ]

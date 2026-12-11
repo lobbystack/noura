@@ -10,9 +10,11 @@ use std::path::Path;
 use egui::{Key, Modifiers, Pos2, accesskit::Role, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{
+    files::project,
     kit::{Ui, focused, labels},
+    plugins::{PROJECTS, TASKS},
     press, press_with,
-    scenes::{self, Scene},
+    scenes::{self, Draw, Scene, Stage, open_rail_page},
     settle, wait_until,
 };
 
@@ -48,15 +50,16 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
         return;
     };
 
-    // Sidebar lists Garden and has New project.
+    // Sidebar lists Garden.
     let sidebar_projects = harness.get_by_role_and_label(Role::ListBox, "Projects");
     assert_eq!(
         labels(sidebar_projects.get_all_by_role(Role::ListBoxOption)),
         ["Garden"]
     );
-    harness.get_by_role_and_label(Role::Button, "New project");
 
-    // Full-page header has Add task, View switcher, Status picker, and More menu.
+    // Full-page header has New project, Add task, View switcher, Status
+    // picker, and More menu.
+    page(&harness).get_by_role_and_label(Role::Button, "New project");
     harness.get_by_role_and_label(Role::Button, "Add task");
     let view_switcher = harness.get_by_role_and_label(Role::RadioGroup, "View");
     assert_eq!(
@@ -241,6 +244,153 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
             .query_by_role_and_label(Role::Complementary, "Side panel")
             .is_none()
     );
+}
+
+/// The page in the active tab.
+fn page(harness: &Ui) -> egui_kittest::Node<'_> {
+    harness.get_by_role_and_label(Role::Region, "Document")
+}
+
+/// The page's title.
+fn title(harness: &Ui) -> Option<String> {
+    harness
+        .query_by_role_and_label(Role::Region, "Document")?
+        .query_all_by_role(Role::Heading)
+        .next()?
+        .accesskit_node()
+        .label()
+}
+
+/// A workspace holding a project of each name in `projects`, with Tasks
+/// and Projects on, on the Projects page with the sidebar hidden.
+fn projects_without_sidebar(projects: &[&str]) -> Option<Scene> {
+    let stage = Stage::workspace("Garden");
+    for (index, name) in projects.iter().enumerate() {
+        stage.write(
+            &format!("projects/{name}/{name}.md"),
+            &project(&index.to_string(), "Overview.\n"),
+        );
+    }
+    stage.install(&[TASKS, PROJECTS], true)?;
+    let mut scene = stage.draw(Draw::Test);
+    let ready = projects.first().copied().unwrap_or("Projects");
+    open_rail_page(&mut scene.harness, "Projects", Role::Heading, ready);
+    scene
+        .harness
+        .get_by_role_and_label(Role::Button, "Hide sidebar")
+        .click();
+    settle(&mut scene.harness);
+    Some(scene)
+}
+
+/// With the sidebar hidden, the page alone offers New project, with no
+/// project, one, or several, and it names and creates another.
+#[test]
+fn the_page_offers_new_project_however_many_projects_there_are() {
+    for projects in [&[][..], &["Garden"], &["Garden", "Kitchen"]] {
+        let Some(Scene {
+            mut harness,
+            folder,
+        }) = projects_without_sidebar(projects)
+        else {
+            return;
+        };
+        assert!(
+            harness
+                .query_by_role_and_label(Role::ListBox, "Projects")
+                .is_none(),
+            "the sidebar is hidden"
+        );
+        page(&harness)
+            .get_by_role_and_label(Role::Button, "New project")
+            .click();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::TextInput, "New project name")
+                .is_some_and(|field| field.is_focused())
+        });
+        assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+        harness.event(egui::Event::Text("Orchard".to_owned()));
+        settle(&mut harness);
+        press(&mut harness, Key::Enter);
+        wait_until(&mut harness, |harness| {
+            title(harness).as_deref() == Some("Orchard")
+        });
+        // A new project joins the folder the others are in, or starts
+        // Projects, whose case a case-sensitive file system keeps.
+        let parent = if projects.is_empty() {
+            "Projects"
+        } else {
+            "projects"
+        };
+        assert!(folder.join(parent).join("Orchard/Orchard.md").exists());
+        page(&harness).get_by_role_and_label(Role::Button, "New project");
+    }
+}
+
+/// In a narrow window and a wide one, New project sits in the page's
+/// header beside its other buttons, inside the page.
+#[test]
+fn new_project_fits_the_header_in_narrow_and_wide_windows() {
+    let Some(Scene { mut harness, .. }) = scenes::build("projects-board") else {
+        return;
+    };
+    for width in [900.0, 1600.0] {
+        harness.set_size(vec2(width, 700.0));
+        settle(&mut harness);
+        let page = page(&harness).rect();
+        let new = harness
+            .get_by_role_and_label(Role::Button, "New project")
+            .rect();
+        assert!(
+            page.contains_rect(new),
+            "New project {new:?} lies inside the page {page:?} at {width}"
+        );
+        for other in ["Add task", "More", "Status"] {
+            let other = harness.get_by_role_and_label(Role::Button, other).rect();
+            assert!(
+                !new.intersects(other),
+                "New project {new:?} overlaps {other:?} at {width}"
+            );
+        }
+    }
+}
+
+/// New project in the command palette opens Projects with the name field
+/// ready.
+#[test]
+fn new_project_in_the_command_palette_opens_projects_with_the_name_field_ready() {
+    let Some(Scene {
+        mut harness,
+        folder,
+    }) = scenes::build("projects-board")
+    else {
+        return;
+    };
+    harness
+        .state_mut()
+        .app_mut()
+        .open_page(app_core::INBOX_PAGE, app_core::OpenAs::Kept);
+    settle(&mut harness);
+
+    press_with(&mut harness, Modifiers::COMMAND, Key::K);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search")
+        .type_text("New project");
+    settle(&mut harness);
+    press(&mut harness, Key::Enter);
+
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::TextInput, "New project name")
+            .is_some_and(|field| field.is_focused())
+    });
+    harness.event(egui::Event::Text("Orchard".to_owned()));
+    settle(&mut harness);
+    press(&mut harness, Key::Enter);
+    wait_until(&mut harness, |_| {
+        folder.join("projects/Orchard/Orchard.md").exists()
+    });
 }
 
 /// Drag from `from` to `to` in small steps, as a pointer does, and drop.

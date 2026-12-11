@@ -157,33 +157,17 @@ pub fn switch_tab(app: &mut App, tab: &str) {
     );
 }
 
-/// Open the name field and name the new project `name`, as Enter does.
-/// Uses the sidebar button when projects already exist, or the page header
-/// button on the empty Projects page.
+/// Open the name field with the page header's New project and name the
+/// new project `name`, as Enter does.
 pub fn name_new_project(app: &mut App, name: &str) {
-    if app.plugin_frame().sidebar(PAGE).cloned().is_some() {
-        send_sidebar(app, PluginEvent::Pressed("sidebar-new-project".to_owned()));
-        send_sidebar(
-            app,
-            PluginEvent::Named(PluginNaming {
-                node: "sidebar-new-project-name".to_owned(),
-                name: name.to_owned(),
-            }),
-        );
-    } else {
-        app.send_plugin_event(
-            &PluginPlace::Page(PAGE.to_owned()),
-            &PluginEvent::Pressed("new-project".to_owned()),
-        );
-        super::settle(app);
-        send(
-            app,
-            PluginEvent::Named(PluginNaming {
-                node: "new-project-name".to_owned(),
-                name: name.to_owned(),
-            }),
-        );
-    }
+    send(app, PluginEvent::Pressed("new-project".to_owned()));
+    send(
+        app,
+        PluginEvent::Named(PluginNaming {
+            node: "new-project-name".to_owned(),
+            name: name.to_owned(),
+        }),
+    );
 }
 
 /// The panel the Projects plugin draws for the project open in `tab`,
