@@ -12,7 +12,7 @@
 //!
 //! ```text
 //! scripts/build-account-web.sh --debug
-//! NOURA_CHROME=/path/to/chrome cargo test -p account-web --test browser -- --ignored
+//! NOURA_CHROME=/path/to/chrome cargo test -p account-web --test it browser:: -- --ignored
 //! ```
 
 use std::path::PathBuf;
