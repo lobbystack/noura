@@ -24,7 +24,7 @@ WorkspaceEngine
 | `chats.rs`, `chat_journal.rs` | Chats, messages, and the two-file mutation journal |
 | `files.rs`, `copy.rs`, `trash.rs` | Folders, ordinary files, PDFs, local assets, copies, and deletes |
 | `search.rs` | Object queries, full-text search, and the calendar |
-| `manifest.rs` | `.noura/workspace.yaml` and plugin state |
+| `manifest.rs` | `.noura/workspace.yaml` |
 | `scan.rs`, `reconcile.rs` | Workspace walks, index rebuilds, and external-change reconciliation |
 | `durable.rs` | Path normalization, atomic writes, and fsync helpers |
 | `sync.rs`, `sync/` | The encrypted sync replica, with collaborative documents in `sync/collaboration/` |
@@ -89,4 +89,4 @@ Calendar results sort by start, title, source ID, and property.
 
 Plugins and interface code can't reach `IndexStore`. Plugins work through the `noura:plugin` interfaces, such as `workspace` and `objects`, with the capabilities you approved. The engine validates each value against the object type's schema before it serializes frontmatter.
 
-The [plugin runtime](plugin-runtime.md) starts the plugins `.noura/workspace.yaml` enables and checks each call against the capabilities you approved. Durable plugin data stays in workspace files. The index keeps a `plugin_state` table for cache state only, and no plugin interface reaches it yet.
+The [plugin runtime](plugin-runtime.md) starts the plugins `.noura/workspace.yaml` enables and checks each call against the capabilities you approved. Plugin data stays in workspace files.

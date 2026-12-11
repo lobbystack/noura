@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CoreError, ErrorCategory, ParseStatus, ParsedMarkdown, Result, UnmanagedFile, WorkspaceObject,
+    CoreError, ParseStatus, ParsedMarkdown, Result, UnmanagedFile, WorkspaceObject,
     markdown::revision,
 };
 
@@ -62,8 +62,9 @@ CREATE TABLE IF NOT EXISTS file_aliases(
 );
 CREATE INDEX IF NOT EXISTS file_aliases_lower ON file_aliases(alias_lower);
 CREATE INDEX IF NOT EXISTS file_aliases_source ON file_aliases(source_file_id);
-CREATE TABLE IF NOT EXISTS plugin_state(plugin_id TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY(plugin_id,key));
-CREATE TABLE IF NOT EXISTS reconciliation_runs(id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, changed_files INTEGER NOT NULL DEFAULT 0, diagnostic TEXT);
+-- Older versions created these tables, and nothing reads them.
+DROP TABLE IF EXISTS plugin_state;
+DROP TABLE IF EXISTS reconciliation_runs;
 CREATE VIRTUAL TABLE IF NOT EXISTS object_fts USING fts5(stable_id UNINDEXED, relative_path, filename, title, body, metadata, tokenize='unicode61 remove_diacritics 2');
 "#;
 
@@ -767,57 +768,6 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "recent_notes"))
     }
 
-    /// Read one plugin-local state value. The value is derived cache state:
-    /// it lives in the disposable index, not in canonical workspace files.
-    pub fn plugin_state_get(
-        &self,
-        plugin_id: &str,
-        key: &str,
-    ) -> Result<Option<serde_json::Value>> {
-        let json: Option<String> = self
-            .connection
-            .query_row(
-                "SELECT value_json FROM plugin_state WHERE plugin_id=?1 AND key=?2",
-                params![plugin_id, key],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| CoreError::index(error, "plugin_state_get"))?;
-        json.map(|value| parse_plugin_state_value(&value, "plugin_state_get"))
-            .transpose()
-    }
-
-    /// Write one plugin-local state value. Values persist per workspace until
-    /// the index is deleted or rebuilt, which callers must treat as normal.
-    pub fn plugin_state_set(
-        &mut self,
-        plugin_id: &str,
-        key: &str,
-        value: &serde_json::Value,
-    ) -> Result<()> {
-        let json = encode_plugin_state_value(value, "plugin_state_set")?;
-        self.connection
-            .execute(
-                "INSERT INTO plugin_state(plugin_id,key,value_json) VALUES(?1,?2,?3) \
-                 ON CONFLICT(plugin_id,key) DO UPDATE SET value_json=excluded.value_json",
-                params![plugin_id, key, json],
-            )
-            .map_err(|error| CoreError::index(error, "plugin_state_set"))?;
-        Ok(())
-    }
-
-    /// Remove one plugin-local state value. Returns whether a value existed.
-    pub fn plugin_state_delete(&mut self, plugin_id: &str, key: &str) -> Result<bool> {
-        let affected = self
-            .connection
-            .execute(
-                "DELETE FROM plugin_state WHERE plugin_id=?1 AND key=?2",
-                params![plugin_id, key],
-            )
-            .map_err(|error| CoreError::index(error, "plugin_state_delete"))?;
-        Ok(affected > 0)
-    }
-
     pub fn file_count(&self) -> Result<u64> {
         self.connection
             .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
@@ -1429,33 +1379,6 @@ fn upsert_markdown_tx(
     Ok(())
 }
 
-fn encode_plugin_state_value(value: &serde_json::Value, operation: &str) -> Result<String> {
-    let json = serde_json::to_string(value).map_err(|error| {
-        tracing::warn!(%error, "plugin state could not be encoded as JSON");
-        CoreError::new(
-            "plugin_state_unserializable",
-            ErrorCategory::Parse,
-            "Plugin state is not representable as JSON",
-            operation,
-        )
-    })?;
-    // Round-trip the value so non-finite numbers cannot drop silently.
-    parse_plugin_state_value(&json, operation)?;
-    Ok(json)
-}
-
-fn parse_plugin_state_value(json: &str, operation: &str) -> Result<serde_json::Value> {
-    serde_json::from_str(json).map_err(|error| {
-        tracing::warn!(%error, "stored plugin state is not valid JSON");
-        CoreError::new(
-            "plugin_state_corrupt",
-            ErrorCategory::Parse,
-            "Stored plugin state is not valid JSON",
-            operation,
-        )
-    })
-}
-
 /// The file's name as search reads it: its title, without `.md`.
 fn filename(path: &str) -> &str {
     let name = Path::new(path)
@@ -1673,6 +1596,37 @@ mod tests {
             "---\naliases: [Plot]\n---\nBody.\n",
         );
         assert_eq!(index.aliases().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_older_index_drops_the_tables_nothing_reads() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.sqlite");
+        let mut index = IndexStore::open(&path).unwrap();
+        upsert(&mut index, "Kept.md", "# Kept\n");
+        index
+            .connection
+            .execute_batch(
+                "CREATE TABLE plugin_state(plugin_id TEXT NOT NULL, key TEXT NOT NULL, \
+                 value_json TEXT NOT NULL, PRIMARY KEY(plugin_id,key)); \
+                 INSERT INTO plugin_state VALUES('tasks','view','\"board\"'); \
+                 CREATE TABLE reconciliation_runs(id INTEGER PRIMARY KEY, started_at TEXT NOT NULL);",
+            )
+            .unwrap();
+        drop(index);
+
+        let index = IndexStore::open(&path).unwrap();
+        let left: i64 = index
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master \
+                 WHERE name IN ('plugin_state','reconciliation_runs')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+        assert_eq!(index.file_count().unwrap(), 1);
     }
 
     #[test]
@@ -2235,63 +2189,5 @@ mod tests {
                 "chats/a/messages/2026-09-03/three.md".to_owned(),
             ]
         );
-    }
-
-    #[test]
-    fn plugin_state_round_trips_values_per_plugin() {
-        let mut index = IndexStore::in_memory().unwrap();
-        index
-            .plugin_state_set("tasks", "view", &serde_json::json!({ "groupBy": "status" }))
-            .unwrap();
-        index
-            .plugin_state_set("calendar", "view", &serde_json::json!("week"))
-            .unwrap();
-        assert_eq!(
-            index.plugin_state_get("tasks", "view").unwrap(),
-            Some(serde_json::json!({ "groupBy": "status" }))
-        );
-        assert_eq!(
-            index.plugin_state_get("calendar", "view").unwrap(),
-            Some(serde_json::json!("week"))
-        );
-        index
-            .plugin_state_set("tasks", "view", &serde_json::json!("board"))
-            .unwrap();
-        assert_eq!(
-            index.plugin_state_get("tasks", "view").unwrap(),
-            Some(serde_json::json!("board"))
-        );
-        assert_eq!(index.plugin_state_get("tasks", "missing").unwrap(), None);
-    }
-
-    #[test]
-    fn plugin_state_delete_reports_presence() {
-        let mut index = IndexStore::in_memory().unwrap();
-        index
-            .plugin_state_set("tasks", "view", &serde_json::json!("board"))
-            .unwrap();
-        assert!(index.plugin_state_delete("tasks", "view").unwrap());
-        assert!(!index.plugin_state_delete("tasks", "view").unwrap());
-        assert_eq!(index.plugin_state_get("tasks", "view").unwrap(), None);
-    }
-
-    #[test]
-    fn plugin_state_rejects_corrupt_stored_values() {
-        let mut index = IndexStore::in_memory().unwrap();
-        index
-            .plugin_state_set("tasks", "view", &serde_json::json!([1, "two", null]))
-            .unwrap();
-        assert_eq!(
-            index.plugin_state_get("tasks", "view").unwrap(),
-            Some(serde_json::json!([1, "two", null]))
-        );
-        index
-            .connection
-            .execute(
-                "UPDATE plugin_state SET value_json='{ not json' WHERE plugin_id='tasks' AND key='view'",
-                [],
-            )
-            .unwrap();
-        assert!(index.plugin_state_get("tasks", "view").is_err());
     }
 }

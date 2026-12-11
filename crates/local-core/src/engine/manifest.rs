@@ -198,49 +198,6 @@ impl WorkspaceEngine {
         parse_workspace_manifest(&bytes, "manifest_read").map(Some)
     }
 
-    /// Read one plugin-local cache value. The state lives in the disposable
-    /// index: durable plugin data belongs in workspace files.
-    pub fn plugin_state_get(
-        &self,
-        plugin_id: &str,
-        key: &str,
-    ) -> Result<Option<serde_json::Value>> {
-        validate_plugin_id(plugin_id, "plugin_state_get")?;
-        validate_plugin_key(key, "plugin_state_get")?;
-        let index = self
-            .index
-            .lock()
-            .map_err(|_| lock_error("plugin_state_get"))?;
-        index.plugin_state_get(plugin_id, key)
-    }
-
-    /// Write one plugin-local cache value. Index rebuilds discard it by design.
-    pub fn plugin_state_set(
-        &self,
-        plugin_id: &str,
-        key: &str,
-        value: serde_json::Value,
-    ) -> Result<()> {
-        validate_plugin_id(plugin_id, "plugin_state_set")?;
-        validate_plugin_key(key, "plugin_state_set")?;
-        let mut index = self
-            .index
-            .lock()
-            .map_err(|_| lock_error("plugin_state_set"))?;
-        index.plugin_state_set(plugin_id, key, &value)
-    }
-
-    /// Remove one plugin-local cache value. Returns whether one existed.
-    pub fn plugin_state_delete(&self, plugin_id: &str, key: &str) -> Result<bool> {
-        validate_plugin_id(plugin_id, "plugin_state_delete")?;
-        validate_plugin_key(key, "plugin_state_delete")?;
-        let mut index = self
-            .index
-            .lock()
-            .map_err(|_| lock_error("plugin_state_delete"))?;
-        index.plugin_state_delete(plugin_id, key)
-    }
-
     /// Applies watcher events for `.noura/workspace.yaml`: journal-suppress the
     /// engine's own atomic write, then adopt any external change. The
     /// journal guard is released before the adopt so it cannot interleave
@@ -398,17 +355,6 @@ fn is_valid_plugin_id(value: &str) -> bool {
         && value
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-fn validate_plugin_key(value: &str, operation: &str) -> Result<()> {
-    if value.is_empty() || value.len() > 256 || value.chars().any(|c| c.is_control() || c == '\0') {
-        return Err(CoreError::validation(
-            "invalid_plugin_state_key",
-            "Plugin state keys must be 1..=256 characters without control characters",
-            operation,
-        ));
-    }
-    Ok(())
 }
 
 pub(super) fn parse_workspace_manifest(bytes: &[u8], operation: &str) -> Result<WorkspaceManifest> {
