@@ -143,9 +143,15 @@ for check in "${checks[@]}"; do
       cp "$fixture" "$dir/$fixture"
       # The previous release pins its own module, so its hash test can't
       # pass against a fixture that pins a newer one; every verdict and fuel
-      # count must still agree.
+      # count must still agree. Releases before the tests joined one binary
+      # build the fixture tests as a binary of their own.
+      if [ -f "$dir/crates/collab-sandbox/tests/it/main.rs" ]; then
+        fixture_tests=(--test it -- fixtures::)
+      else
+        fixture_tests=(--test fixtures --)
+      fi
       if ! (cd "$dir" && cargo test --locked --package collab-sandbox --features pulley \
-        --target-dir "$repo/target/tmp/previous-release-target" --test fixtures -- \
+        --target-dir "$repo/target/tmp/previous-release-target" "${fixture_tests[@]}" \
         --skip the_sandbox_runs_the_module_the_fixture_pins); then
         echo "error: release $previous reaches other verdicts or fuel on the current fixture"
         fail=1

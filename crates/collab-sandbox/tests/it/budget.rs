@@ -14,7 +14,7 @@
 //!
 //! Run with `--nocapture` to print the table the fixture records.
 
-mod support;
+use crate::support;
 
 use std::time::Instant;
 

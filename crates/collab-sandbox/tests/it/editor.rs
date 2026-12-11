@@ -5,7 +5,7 @@
 //! which are what the file gets, against yrs outside the sandbox and the
 //! Yjs and yrs interop fixtures.
 
-mod support;
+use crate::support;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
