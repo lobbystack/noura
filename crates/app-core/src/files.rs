@@ -249,6 +249,10 @@ pub(crate) enum TreeEdit<'a> {
 /// The folders and files of a [`FileTree`], in order, without what one
 /// window shows of them.
 struct Shape {
+    /// Tells this listing apart from every other one built, so views
+    /// derived from it, such as the side panel's file list, know to build
+    /// again. Copies of a tree share their shape and its ID.
+    id: u64,
     nodes: Vec<Node>,
     top: Vec<usize>,
     parents: Vec<Option<usize>>,
@@ -260,7 +264,9 @@ impl Shape {
     /// The shape of `entries`. Names that `reuse` holds at the same path
     /// keep their sort keys, which take a while to fold.
     fn new(entries: impl IntoIterator<Item = TreeEntry>, reuse: Option<&Shape>) -> Self {
+        static BUILT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut shape = Self {
+            id: BUILT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             nodes: Vec::new(),
             top: Vec::new(),
             parents: Vec::new(),
@@ -435,6 +441,12 @@ impl FileTree {
             }
         }
         Self::with_shape(Shape::new(entries, Some(old)))
+    }
+
+    /// Which listing this is: a tree built from another listing, or after
+    /// Noura's own edits, has another ID.
+    pub(crate) fn id(&self) -> u64 {
+        self.shape.id
     }
 
     /// [`Self::from_entries`], keeping the sort keys of the names `like`

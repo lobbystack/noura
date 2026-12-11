@@ -54,6 +54,7 @@ mod palette;
 mod plugins;
 mod preferences;
 mod settings;
+mod side_files;
 mod speech;
 mod view;
 mod viewers;
@@ -343,6 +344,8 @@ pub struct App {
     /// tree moves it instead of copying it.
     dragged_out: Option<String>,
     registry: Registry,
+    /// The side panel's file list.
+    side_files: crate::side_files::SideFiles,
     /// The PDF and image tabs' viewers.
     viewers: crate::viewers::Viewers,
     /// Search, while it's open in this window.
@@ -471,6 +474,7 @@ impl App {
             drag_out: None,
             dragged_out: None,
             registry: Registry::default(),
+            side_files: Default::default(),
             viewers: crate::viewers::Viewers::default(),
             palette: None,
             searcher: Searcher::new(move || answered.emit(Change::WorkFinished)),

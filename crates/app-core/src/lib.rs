@@ -45,6 +45,7 @@ mod menus;
 mod notes;
 mod objects;
 mod operations;
+mod page_kind;
 mod pdf;
 mod pdf_embed;
 mod pdf_links;
@@ -62,6 +63,7 @@ mod search;
 mod session;
 mod settings;
 pub mod shares;
+mod side_files;
 mod speech_kernel;
 mod store;
 pub mod sync;
@@ -171,6 +173,7 @@ pub mod note_save {
 }
 pub use objects::ObjectRef;
 pub use operations::Imported;
+pub use page_kind::PageKind;
 pub use pdf::{
     EMBED_WIDTH, EmbedProblem, MAX_PDF_BYTES, MAX_THUMBNAILS, MAX_TILE_BYTES, PAGE_GAP, PdfArea,
     PdfHighlight, PdfJump, PdfMatch, PdfOutlineRow, PdfPicture, PdfSearch, PdfState, PdfTile,
@@ -209,6 +212,7 @@ pub use settings::{
     ABOUT_LINKS, AI_PLUGIN, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,
     THIRD_PARTY_LICENSES, VERSION, settings_section,
 };
+pub use side_files::SideFileRow;
 pub use system::{NoSystem, Platform, System, move_to_system_trash};
 pub use tabs::{OpenAs, Tab, TabContent, TabId, TabPlace, ViewPlace};
 pub use updates::{

@@ -2531,7 +2531,7 @@ pub(crate) fn is_plugin_page(page_id: &str) -> bool {
     page_id.starts_with(PAGE_PREFIX)
 }
 
-fn split_page_id(page_id: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_page_id(page_id: &str) -> Option<(&str, &str)> {
     page_id.strip_prefix(PAGE_PREFIX)?.split_once(':')
 }
 

@@ -4,10 +4,8 @@
 //! sidebar — Tasks views, Calendars, Projects, Chats — or a filterable file
 //! browser for files), and a top-right toggle button.
 
-use std::collections::BTreeSet;
-
 use app_core::{
-    App, EntryKind, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH, TabContent, TabId, TreeRow,
+    App, EntryKind, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH, SideFileRow, TabContent, TabId,
 };
 use egui::{
     CornerRadius, FontId, Frame, Id, Margin, Panel, Popup, Rect, Response, RichText, ScrollArea,
@@ -38,11 +36,8 @@ const INNER_MENU_WIDTH: f32 = 204.0;
 pub(crate) struct SidePanelView {
     /// Whether the inner menu/browser drawer inside the side panel is open.
     menu_open: bool,
-    /// Filter text for the side panel's file browser.
+    /// What the file browser's filter field holds, as you type it.
     file_filter: String,
-    /// Folders expanded inside the side panel's own file browser (independent
-    /// of the main left sidebar's open folders).
-    expanded_folders: BTreeSet<String>,
 }
 
 /// Draw the crisp dock-right side panel toggle icon button (used in the main
@@ -601,8 +596,12 @@ fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
     });
 }
 
+/// Height of a file browser row, before the gap between rows.
+const BROWSER_ROW_HEIGHT: f32 = 24.0;
+
 /// Compact filterable workspace file browser inside the side panel. Clicking
-/// any file opens it directly in the side panel.
+/// any file opens it directly in the side panel. `app-core` keeps the rows
+/// and filters them; only the rows in view are drawn.
 fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let workspace_name = state
@@ -617,41 +616,39 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
                 .font(font(ui.ctx(), SIDEBAR_SIZE, Weight::Semibold))
                 .color(palette.foreground),
         );
-        ui.add(
-            TextEdit::singleline(&mut state.side_panel.file_filter)
-                .hint_text("Filter files")
-                .desired_width(ui.available_width()),
-        )
-        .accessible_name("Filter files");
-        let query = state.side_panel.file_filter.trim().to_lowercase();
+        let filter = ui
+            .add(
+                TextEdit::singleline(&mut state.side_panel.file_filter)
+                    .hint_text("Filter files")
+                    .desired_width(ui.available_width()),
+            )
+            .accessible_name("Filter files");
+        if filter.changed() {
+            state
+                .app
+                .set_side_files_filter(&state.side_panel.file_filter);
+        }
+        let filtering = !state.app.side_files_filter().trim().is_empty();
+        let active_path = state
+            .app
+            .active_side_tab()
+            .and_then(|tab| tab.file())
+            .map(|file| file.relative_path.clone());
         let mut open_path = None;
         let mut toggle_folder = None;
-        let entries =
-            collect_browser_rows(state.app.tree(), &state.side_panel.expanded_folders, &query);
+        let rows = state.app.side_files();
+        if rows.is_empty() {
+            muted(ui, if filtering { "No matches" } else { "No files" });
+            return;
+        }
+        ui.spacing_mut().item_spacing.y = 1.0;
         ScrollArea::vertical()
             .id_salt("side-panel-files")
             .auto_shrink(false)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                if entries.is_empty() {
-                    muted(
-                        ui,
-                        if query.is_empty() {
-                            "No files"
-                        } else {
-                            "No matches"
-                        },
-                    );
-                    return;
-                }
-                let active_path = state
-                    .app
-                    .active_side_tab()
-                    .and_then(|tab| tab.file())
-                    .map(|file| file.relative_path.as_str());
-                for (row, depth, expanded) in &entries {
-                    let selected = active_path == Some(row.relative_path.as_str());
-                    if draw_browser_row(ui, row, *depth, *expanded, selected, &palette).clicked() {
+            .show_rows(ui, BROWSER_ROW_HEIGHT, rows.len(), |ui, range| {
+                for row in &rows[range] {
+                    let selected = active_path.as_deref() == Some(row.relative_path.as_str());
+                    if draw_browser_row(ui, row, selected, &palette).clicked() {
                         if row.kind == EntryKind::Folder {
                             toggle_folder = Some(row.relative_path.clone());
                         } else {
@@ -660,10 +657,8 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
                     }
                 }
             });
-        if let Some(folder) = toggle_folder
-            && !state.side_panel.expanded_folders.remove(&folder)
-        {
-            state.side_panel.expanded_folders.insert(folder);
+        if let Some(folder) = toggle_folder {
+            state.app.toggle_side_folder(&folder);
         }
         if let Some(path) = open_path {
             state.app.open_file_in_side_panel(&path);
@@ -671,78 +666,9 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
     });
 }
 
-/// Collect visible file-browser rows for the side panel (hierarchical tree
-/// when `query` is empty, flat filtered file list when searching).
-fn collect_browser_rows(
-    tree: Option<&app_core::FileTree>,
-    expanded: &BTreeSet<String>,
-    query: &str,
-) -> Vec<(TreeRow, usize, bool)> {
-    let Some(tree) = tree else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    if query.is_empty() {
-        walk_tree(tree, "", 0, expanded, &mut out);
-    } else {
-        walk_filtered(tree, "", query, &mut out);
-    }
-    out
-}
-
-fn walk_tree(
-    tree: &app_core::FileTree,
-    folder: &str,
-    depth: usize,
-    expanded: &BTreeSet<String>,
-    out: &mut Vec<(TreeRow, usize, bool)>,
-) {
-    let Some(children) = tree.children(folder) else {
-        return;
-    };
-    for child in children {
-        let is_folder = child.kind == EntryKind::Folder;
-        let is_open = is_folder && expanded.contains(&child.relative_path);
-        let path = child.relative_path.clone();
-        out.push((child, depth, is_open));
-        if is_open {
-            walk_tree(tree, &path, depth + 1, expanded, out);
-        }
-    }
-}
-
-fn walk_filtered(
-    tree: &app_core::FileTree,
-    folder: &str,
-    query: &str,
-    out: &mut Vec<(TreeRow, usize, bool)>,
-) {
-    let Some(children) = tree.children(folder) else {
-        return;
-    };
-    for child in children {
-        if child.kind == EntryKind::Folder {
-            let path = child.relative_path.clone();
-            walk_filtered(tree, &path, query, out);
-        } else if child.name.to_lowercase().contains(query)
-            || child.relative_path.to_lowercase().contains(query)
-        {
-            out.push((child, 0, false));
-        }
-    }
-}
-
-fn draw_browser_row(
-    ui: &mut Ui,
-    row: &TreeRow,
-    depth: usize,
-    expanded: bool,
-    selected: bool,
-    palette: &Palette,
-) -> Response {
-    let height = 24.0;
+fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Palette) -> Response {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, BROWSER_ROW_HEIGHT), Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(Role::Button);
         node.set_label(row.name.clone());
@@ -753,19 +679,19 @@ fn draw_browser_row(
     } else if response.hovered() {
         ui.painter().rect_filled(rect, radius(0.75), palette.accent);
     }
-    let indent = 6.0 + depth as f32 * 12.0;
+    let indent = 6.0 + row.depth as f32 * 12.0;
     let icon_color = if selected {
         palette.foreground
     } else {
         palette.muted_foreground
     };
     let icon = if row.kind == EntryKind::Folder {
-        if expanded {
+        if row.expanded {
             icons::CARET_DOWN
         } else {
             icons::CARET_RIGHT
         }
-    } else if row.relative_path.to_lowercase().ends_with(".pdf") {
+    } else if row.pdf {
         icons::PDF
     } else {
         icons::NOTE
