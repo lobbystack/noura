@@ -905,8 +905,8 @@ mod tests {
 
         // A walk on another thread clears the stale mark as it starts, then
         // sets it again when the index refuses its changes.
+        let (started, walking) = std::sync::mpsc::channel();
         let files = std::thread::scope(|scope| {
-            let (started, walking) = std::sync::mpsc::channel();
             let walk = scope.spawn(|| {
                 let _changes = engine.hold_changes();
                 engine.dirty.store(false, Ordering::SeqCst);
