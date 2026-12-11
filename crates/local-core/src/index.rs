@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS files(
   size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, hash TEXT NOT NULL,
   parse_status TEXT NOT NULL, parse_error TEXT, indexed_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS files_recent ON files(kind, mtime_ns DESC, relative_path);
 CREATE TABLE IF NOT EXISTS objects(
   file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
   stable_id TEXT NOT NULL, object_type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS object_links(
   relation TEXT NOT NULL, target_stable_id TEXT NOT NULL,
   PRIMARY KEY(source_file_id, relation, target_stable_id)
 );
+CREATE INDEX IF NOT EXISTS object_links_target ON object_links(relation, target_stable_id);
 CREATE TABLE IF NOT EXISTS object_tags(
   file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
   tag TEXT NOT NULL,
@@ -1567,6 +1569,43 @@ mod tests {
             "---\naliases: [Plot]\n---\nBody.\n",
         );
         assert_eq!(index.aliases().unwrap().len(), 1);
+    }
+
+    /// The plan SQLite picks for `sql`, one step per line.
+    fn query_plan(index: &IndexStore, sql: &str) -> String {
+        let mut statement = index
+            .connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let steps = statement
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        steps.join("\n")
+    }
+
+    #[test]
+    fn chat_reads_and_recent_notes_use_an_index_instead_of_scanning() {
+        let mut index = IndexStore::in_memory().unwrap();
+        upsert(&mut index, "A.md", "# A\n");
+        let chat = query_plan(
+            &index,
+            "SELECT f.relative_path FROM object_links l \
+             JOIN files f ON f.id=l.source_file_id JOIN objects o ON o.file_id=f.id \
+             WHERE l.relation='chat' AND l.target_stable_id='chat_x' \
+             AND o.object_type='chat-message' AND o.identity_status='unique' \
+             ORDER BY f.relative_path",
+        );
+        assert!(chat.contains("object_links_target"), "{chat}");
+        let recent = query_plan(
+            &index,
+            "SELECT f.relative_path FROM files f LEFT JOIN objects o ON o.file_id=f.id \
+             WHERE f.kind='markdown' AND (o.object_type IS NULL OR o.object_type='note') \
+             ORDER BY f.mtime_ns DESC,f.relative_path LIMIT 10",
+        );
+        assert!(recent.contains("files_recent"), "{recent}");
+        assert!(!recent.contains("TEMP B-TREE"), "{recent}");
     }
 
     #[test]
