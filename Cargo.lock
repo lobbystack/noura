@@ -11787,7 +11787,6 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
- "blake3",
  "bytes",
  "futures",
  "hmac 0.12.1",
