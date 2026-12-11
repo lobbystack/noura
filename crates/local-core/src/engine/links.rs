@@ -606,7 +606,6 @@ impl WorkspaceEngine {
         const OPERATION: &str = "links_rewrite";
         let path = resolve_for_write(&self.root, source, OPERATION)?;
         let _guard = self.write_lock(OPERATION)?;
-        self.collaboration_guard_file_mutation(source)?;
         let bytes = read_downloaded(&path, source, OPERATION)?;
         let read_revision = markdown::revision(&bytes);
         let next = match rewritten_links(source, &bytes, renames) {

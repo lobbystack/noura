@@ -13,13 +13,7 @@ test-hooks = []
 durability-probe = []
 
 [dependencies]
-yrs.workspace = true
-age.workspace = true
-aes-gcm.workspace = true
 base64.workspace = true
-bech32.workspace = true
-sha2.workspace = true
-ed25519-dalek.workspace = true
 zeroize.workspace = true
 reqwest.workspace = true
 atomic-write-file.workspace = true
@@ -30,14 +24,12 @@ fs2.workspace = true
 futures.workspace = true
 genai.workspace = true
 ignore.workspace = true
-hmac.workspace = true
 html2text.workspace = true
 html5ever.workspace = true
 jiff.workspace = true
 keyring.workspace = true
 notify.workspace = true
 parking_lot.workspace = true
-pbkdf2.workspace = true
 ring.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
@@ -45,7 +37,6 @@ serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
 slug.workspace = true
-sync-key-envelope = { version = "0.4.7", path = "../sync-key-envelope" }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -53,7 +44,6 @@ ulid = { workspace = true, features = ["std"] }
 uuid.workspace = true
 url.workspace = true
 workspace-format = { version = "0.4.7", path = "../workspace-format" }
-x25519-dalek.workspace = true
 
 [dev-dependencies]
 # The sync file tests record which folders a write syncs.
@@ -69,10 +59,7 @@ atomicwrites = "=0.4.4"
 # machine (`CRED_PERSIST_LOCAL_MACHINE`), which keyring's own entries don't
 # offer; keyring 4 builds on this crate.
 keyring-core = "=1.0.0"
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
-
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The data protection keychain (`kSecUseDataProtectionKeychain`) holds the v2

@@ -26,15 +26,6 @@ use crate::{
     serialize_chat, serialize_chat_message, valid_object_id, valid_object_type, validate_retention,
 };
 
-struct CollaborationPresenceCacheEntry {
-    object_id: String,
-    generation: String,
-    session_id: String,
-    sequence: u64,
-    expires_at: std::time::Instant,
-    member: crate::sync::CollaborationPresenceMember,
-}
-
 mod chat_journal;
 mod chats;
 mod copy;
@@ -49,7 +40,6 @@ mod raw_markdown;
 mod reconcile;
 mod scan;
 mod search;
-mod sync;
 mod synced;
 mod trash;
 
@@ -75,9 +65,8 @@ pub use raw_markdown::{
     ConflictResolution, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
     RawRestoreInput, RawSaveInput, RawSaveResult,
 };
+pub(crate) use scan::ensure_downloaded;
 pub use scan::is_online_only;
-pub(crate) use scan::{ensure_downloaded, not_downloaded};
-pub use sync::SYNC_PLUGIN_ID;
 pub use synced::{SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing};
 pub use trash::{SystemTrash, os_trash};
 
@@ -118,10 +107,6 @@ pub struct WorkspaceEngine {
     own_changes: AtomicU64,
     outside_changes: AtomicU64,
     chat_mutation_fault: Mutex<Option<ChatMutationFault>>,
-    #[cfg(test)]
-    collaboration_mutation_fault: Mutex<Option<u8>>,
-    collaboration_sessions: Mutex<HashMap<String, (String, String, bool)>>,
-    collaboration_presence: Mutex<HashMap<String, CollaborationPresenceCacheEntry>>,
     system_trash: std::sync::RwLock<Option<SystemTrash>>,
     /// Moves whose links Noura hasn't followed yet, from and to.
     moved_links: Mutex<Vec<(String, String)>>,
@@ -300,10 +285,6 @@ impl WorkspaceEngine {
             own_changes: AtomicU64::new(0),
             outside_changes: AtomicU64::new(0),
             chat_mutation_fault: Mutex::new(None),
-            #[cfg(test)]
-            collaboration_mutation_fault: Mutex::new(None),
-            collaboration_sessions: Mutex::new(HashMap::new()),
-            collaboration_presence: Mutex::new(HashMap::new()),
             system_trash: std::sync::RwLock::new(None),
             moved_links: Mutex::new(Vec::new()),
             stale_links: Mutex::new(Default::default()),
@@ -315,7 +296,6 @@ impl WorkspaceEngine {
             engine.rebuild_index()?;
         }
         engine.reconcile()?;
-        engine.migrate_sync_plugin();
         engine.emit(
             "workspace:ready",
             EventSource::Reconciliation,

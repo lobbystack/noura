@@ -175,7 +175,6 @@ impl WorkspaceEngine {
             .replace('\\', "/");
         let path = validate_raw_markdown_path(&self.root, &relative)?;
         let _guard = self.write_lock("raw_markdown_save")?;
-        self.collaboration_guard_file_mutation(&relative)?;
         ensure_downloaded(&path, &relative, "raw_markdown_save")?;
         if !path.exists() {
             return Err(CoreError::validation(
@@ -285,7 +284,6 @@ impl WorkspaceEngine {
                 .replace('\\', "/");
         let path = validate_raw_markdown_path(&self.root, &relative)?;
         let _guard = self.write_lock("raw_markdown_restore")?;
-        self.collaboration_guard_file_mutation(&relative)?;
         ensure_downloaded(&path, &relative, "raw_markdown_restore")?;
         if std::fs::symlink_metadata(&path).is_ok() {
             return Err(CoreError::new(
@@ -346,7 +344,6 @@ impl WorkspaceEngine {
                 .replace('\\', "/");
         let path = validate_raw_markdown_path(&self.root, &relative)?;
         let _guard = self.write_lock("raw_markdown_resolve")?;
-        self.collaboration_guard_file_mutation(&relative)?;
         if !path.exists() {
             return Err(CoreError::validation(
                 "raw_markdown_missing",

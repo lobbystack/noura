@@ -504,30 +504,6 @@ pub(super) fn compile_workspace_ignores(
     })
 }
 
-pub(super) fn workspace_walker(root: &Path, ignore_patterns: &[String]) -> Result<ignore::Walk> {
-    let ignores = compile_workspace_ignores(root, ignore_patterns)?;
-    let filter_root = root.to_owned();
-    Ok(WalkBuilder::new(root)
-        .hidden(false)
-        .ignore(false)
-        .git_ignore(false)
-        .git_global(false)
-        .git_exclude(false)
-        .parents(false)
-        .filter_entry(move |entry| {
-            let relative = entry
-                .path()
-                .strip_prefix(&filter_root)
-                .unwrap_or(entry.path());
-            is_visible_workspace_path(
-                relative,
-                entry.file_type().is_some_and(|kind| kind.is_dir()),
-                &ignores,
-            )
-        })
-        .build())
-}
-
 pub(super) fn is_visible_workspace_path(
     relative: &Path,
     is_directory: bool,

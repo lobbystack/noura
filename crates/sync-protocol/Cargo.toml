@@ -7,11 +7,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-# The primitives of docs/workspace-format/sync-v2.md §3, pinned exactly. The
-# workspace still pins older ed25519-dalek and chacha20poly1305 releases for
-# the legacy v1 code in local-core, so these are declared here, not in
-# [workspace.dependencies]. This crate holds no filesystem, socket or database
-# code and builds for wasm32-unknown-unknown (scripts/check-sync-protocol.sh).
+# The primitives of docs/workspace-format/sync-v2.md §3, pinned exactly here
+# rather than in [workspace.dependencies]. This crate holds no filesystem,
+# socket or database code and builds for wasm32-unknown-unknown
+# (scripts/check-sync-protocol.sh).
 [dependencies]
 aead-stream = { version = "=0.6.0", default-features = false, features = ["alloc"] }
 base64.workspace = true

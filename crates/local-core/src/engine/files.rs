@@ -277,7 +277,6 @@ impl WorkspaceEngine {
         const OPERATION: &str = "file_create";
         let path = resolve_for_write(&self.root, relative_path, OPERATION)?;
         let guard = self.write_lock(OPERATION)?;
-        self.collaboration_guard_file_mutation(relative_path)?;
         if std::fs::symlink_metadata(&path).is_ok() {
             return Err(CoreError::new(
                 "path_exists",
@@ -303,8 +302,6 @@ impl WorkspaceEngine {
         // Held until the walk below has indexed the move.
         let _changes = self.hold_changes();
         let guard = self.write_lock("folder_move")?;
-        self.collaboration_guard_tree_mutation(from)?;
-        self.collaboration_guard_tree_mutation(to)?;
         if !source.is_dir() {
             return Err(CoreError::validation(
                 "folder_not_found",
@@ -341,8 +338,6 @@ impl WorkspaceEngine {
         // Held until the walk below has indexed the move.
         let _changes = self.hold_changes();
         let guard = self.write_lock(operation)?;
-        self.collaboration_guard_file_mutation(from)?;
-        self.collaboration_guard_file_mutation(to)?;
         let metadata = std::fs::symlink_metadata(&source)
             .map_err(|error| CoreError::io(error, operation, Some(from)))?;
         if !metadata.is_file() {
@@ -411,7 +406,6 @@ impl WorkspaceEngine {
         // Held until the walk below has indexed the removal.
         let _changes = self.hold_changes();
         let guard = self.write_lock(operation)?;
-        self.collaboration_guard_tree_mutation(relative_path)?;
         std::fs::symlink_metadata(&source)
             .map_err(|error| CoreError::io(error, operation, Some(relative_path)))?;
         let relative = normalized_relative_path(&self.root, &source, operation)?;

@@ -465,29 +465,6 @@ impl WorkspaceEngine {
         )
     }
 
-    pub fn update_object_typed(
-        &self,
-        id: &str,
-        expected_type: &str,
-        patch: ObjectPatch,
-    ) -> Result<MutationResult<WorkspaceObject>> {
-        let object = self.get_object(id)?.ok_or_else(|| {
-            CoreError::validation(
-                "object_not_found",
-                "The object does not exist",
-                "object_update",
-            )
-        })?;
-        if object.object_type != expected_type {
-            return Err(CoreError::validation(
-                "object_type_mismatch",
-                "The object does not match this operation",
-                "object_update",
-            ));
-        }
-        self.update_object(id, patch)
-    }
-
     /// Move the object with the stable ID `id` to `destination`, which
     /// renames it when only the file name changes, then rewrite the links
     /// that led to it. The file must still hold `expected_revision`.
@@ -522,7 +499,6 @@ impl WorkspaceEngine {
         // already exists, so record that spelling.
         let destination = &crate::path::match_existing_folder_case(&self.root, destination);
         let destination_path = resolve_for_write(&self.root, destination, "object_move")?;
-        self.collaboration_guard_file_mutation(&object.relative_path)?;
         let bytes = read_downloaded(&source, &object.relative_path, "object_move")?;
         check_revision(&bytes, expected_revision, "object_move")?;
         if destination_path.exists() {
@@ -591,7 +567,6 @@ impl WorkspaceEngine {
         })?;
         let source = resolve_for_write(&self.root, &object.relative_path, "object_delete")?;
         let _guard = self.write_lock("object_delete")?;
-        self.collaboration_guard_file_mutation(&object.relative_path)?;
         let bytes = read_downloaded(&source, &object.relative_path, "object_delete")?;
         check_revision(&bytes, expected_revision, "object_delete")?;
         self.expect_own_write(&object.relative_path, None);
@@ -649,7 +624,6 @@ impl WorkspaceEngine {
         let destination = resolve_for_write(&self.root, &object.relative_path, operation)?;
         let _guard = self.write_lock(operation)?;
         let bytes = if let Some(expected) = expected {
-            self.collaboration_guard_file_mutation(&object.relative_path)?;
             let current = read_downloaded(&destination, &object.relative_path, operation)?;
             check_revision(&current, expected, operation)?;
             // Only what changed gets new bytes: the rest of the file, its

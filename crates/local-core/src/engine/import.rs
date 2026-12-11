@@ -232,7 +232,6 @@ impl Import<'_> {
         let operation = self.operation;
         let destination = resolve_for_write(&self.engine.root, relative, operation)?;
         let _guard = self.engine.write_lock(operation)?;
-        self.engine.collaboration_guard_file_mutation(relative)?;
         let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
             .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
         std::io::copy(reader, &mut file)

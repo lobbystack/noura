@@ -8,8 +8,6 @@ The repository includes Apollo GraphQL's unmodified `rust-best-practices` agent 
 
 The repository also includes the unmodified `shadcn-svelte` agent skill under the MIT license. See `docs/provenance/shadcn-svelte-skill.md` for its source record.
 
-Native encryption uses age, aes-gcm, ed25519-dalek, x25519-dalek (BSD-3-Clause), hkdf (MIT/Apache-2.0), and zeroize under their permissive Cargo-declared license options. These are dependencies, not copied donor implementations. `Cargo.lock` remains the complete dependency inventory.
-
 The v2 sync server (`sync-server`, `sync-store`, `sync-store-sqlite` and `sync-store-postgres`) uses axum (MIT), sqlx (MIT/Apache-2.0) with the SQLite it bundles (public domain) and its PostgreSQL driver, tokio and tracing (MIT), jiff (MIT/Unlicense), and hashlink (MIT/Apache-2.0) for its caches of verified chains. It reaches PostgreSQL over TLS through rustls (Apache-2.0/ISC/MIT) with ring (Apache-2.0 and ISC) and the Mozilla root certificates in `webpki-roots` (CDLA-Permissive-2.0). These are dependencies, not copied donor implementations. Atuin's server (MIT) served as a layout reference for running SQLite and PostgreSQL from one binary, and noura copied none of its code.
 
 The sync server's account pages run passkey ceremonies with `webauthn-rs`, `webauthn-rs-core`, `webauthn-attestation-ca` and `base64urlsafedata` 0.5.5 from https://github.com/kanidm/webauthn-rs, under MPL-2.0, unmodified, and render askama templates (MIT/Apache-2.0); they send mail with lettre (MIT) or Resend's API. `account-web`, the WebAssembly module those pages load, holds `webauthn-rs-proto` and `base64urlsafedata` 0.5.5 under MPL-2.0, unmodified, with wasm-bindgen, js-sys and web-sys (MIT/Apache-2.0). The module ships with `crates/account-web/THIRD_PARTY_NOTICES.txt`, which names those crates and carries the MPL-2.0 text, and the server serves it beside the module at `/account/assets/THIRD_PARTY_NOTICES.txt`. The server's container image carries `crates/sync-server/THIRD_PARTY_NOTICES.txt` at `/usr/share/noura/THIRD_PARTY_NOTICES.txt`, which names the crates the binary links and carries the MPL-2.0 text. The server's tests sign up with passkey-rs (`passkey-client` and `passkey-authenticator`, MIT/Apache-2.0), and account-web's browser test drives Chrome through chromiumoxide (MIT/Apache-2.0). These are dependencies, not copied donor implementations.
@@ -42,7 +40,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## yrs 0.26.0 (native text collaboration)
 
-Dependency source and verification: [Yrs provenance](docs/provenance/yrs.md). `crates/local-core` uses the crates.io package unchanged. The collaboration sandbox's guest module builds from a patched copy of the package in `crates/collab-sandbox-guest/vendor/yrs`; the provenance record lists each change.
+Dependency source and verification: [Yrs provenance](docs/provenance/yrs.md). The collaboration sandbox's tests use the crates.io package unchanged, and no shipped binary links it. The sandbox's guest module builds from a patched copy of the package in `crates/collab-sandbox-guest/vendor/yrs`; the provenance record lists each change.
 
 The MIT License (MIT)
 

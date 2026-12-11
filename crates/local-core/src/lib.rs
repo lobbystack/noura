@@ -23,7 +23,6 @@ pub use remote_images::{
     RemoteImageFetcher,
 };
 pub use text_files::is_plain_text_path;
-pub mod sync;
 mod watcher;
 mod web_access;
 mod web_search;
@@ -40,9 +39,9 @@ pub use engine::{
     Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, ImportResult, LinkMention,
     LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch,
     OutgoingLink, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
-    RawRestoreInput, RawSaveInput, RawSaveResult, SYNC_PLUGIN_ID, SkipReason, SkippedEntry,
-    SyncedEntry, SyncedExpect, SyncedFile, SyncedListing, SystemTrash, UnlinkedMention,
-    UnlinkedMentions, WatchPoll, WorkspaceEngine, is_online_only, os_trash,
+    RawRestoreInput, RawSaveInput, RawSaveResult, SkipReason, SkippedEntry, SyncedEntry,
+    SyncedExpect, SyncedFile, SyncedListing, SystemTrash, UnlinkedMention, UnlinkedMentions,
+    WatchPoll, WorkspaceEngine, is_online_only, os_trash,
 };
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{
