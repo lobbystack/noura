@@ -39,7 +39,10 @@ fn the_key_field_hides_the_key_and_no_prompt_asks_per_workspace() {
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system.clone());
     settle(&mut harness);
-    harness.state_mut().app_mut().open_settings_at("web-search");
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at(app_core::settings_section::AI);
     settle(&mut harness);
 
     assert!(labels_in(&harness, "Brave Search key").contains(&"No key".to_owned()));
@@ -103,7 +106,10 @@ fn the_brave_search_card_s_lines_never_overlap() {
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
-    harness.state_mut().app_mut().open_settings_at("web-search");
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at(app_core::settings_section::AI);
     settle(&mut harness);
     let card = harness.get_by_role_and_label(Role::Group, "Brave Search key");
     card.scroll_to_me();
