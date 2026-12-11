@@ -1,5 +1,6 @@
 //! The side panel's file browser through AccessKit: its own open folders,
-//! its filter, and a file that opens in the side panel.
+//! its filter, and a file that opens in the side panel as a tab drawn as
+//! the tab bar draws its tabs.
 
 use crate::support;
 use egui::accesskit::Role;
@@ -71,7 +72,30 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
         .get_by_role_and_label(Role::Button, "Garden")
         .click();
     settle(&mut harness);
-    harness
+    // The side tab is the tab bar's: selected, reached by the keyboard,
+    // and closed by its button.
+    let tab = harness
         .get_by_role_and_label(Role::Complementary, "Side panel")
         .get_by_role_and_label(Role::Tab, "Garden");
+    assert!(tab.accesskit_node().is_selected().unwrap_or(false));
+    tab.focus();
+    settle(&mut harness);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Complementary, "Side panel")
+            .get_by_role_and_label(Role::Tab, "Garden")
+            .accesskit_node()
+            .is_focused()
+    );
+    harness
+        .get_by_role_and_label(Role::Complementary, "Side panel")
+        .get_by_role_and_label(Role::Button, "Close Garden")
+        .click();
+    settle(&mut harness);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Complementary, "Side panel")
+            .query_by_role_and_label(Role::Tab, "Garden")
+            .is_none()
+    );
 }

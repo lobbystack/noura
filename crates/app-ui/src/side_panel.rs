@@ -5,11 +5,11 @@
 //! browser for files), and a top-right toggle button.
 
 use app_core::{
-    App, EntryKind, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH, SideFileRow, TabContent, TabId,
+    App, EntryKind, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH, SideFileRow, TabContent,
 };
 use egui::{
-    CornerRadius, FontId, Frame, Id, Margin, Panel, Popup, Rect, Response, RichText, ScrollArea,
-    Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, accesskit::Role,
+    CornerRadius, FontId, Frame, Margin, Panel, Popup, Rect, Response, RichText, ScrollArea, Sense,
+    Stroke, StrokeKind, TextEdit, Ui, UiBuilder, accesskit::Role,
     containers::scroll_area::ScrollBarVisibility, pos2, vec2,
 };
 
@@ -17,17 +17,13 @@ use crate::{
     NouraUi,
     common::{self, Btn, NodeBounds, Size, Variant, muted},
     icons,
-    tab_bar::BAR_HEIGHT,
+    tab_bar::{BAR_HEIGHT, Look, Shown, draw_tab},
     theme::{Palette, SIDEBAR_SIZE, Weight, font, radius},
     workspace,
 };
 
-/// Space above side tabs so they sit cleanly on the bar's bottom hairline.
-const TAB_TOP: f32 = 6.0;
-const TAB_RADIUS: u8 = 8;
 const TAB_MIN_WIDTH: f32 = 96.0;
 const TAB_MAX_WIDTH: f32 = 180.0;
-const CLOSE_SIZE: f32 = 16.0;
 const ICON_BTN_SIZE: f32 = 26.0;
 const INNER_MENU_WIDTH: f32 = 204.0;
 
@@ -211,11 +207,15 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     title_bar.min.x += ui.style().interaction.resize_grab_radius_side;
     common::title_bar_area(ui, title_bar, "side-panel-bar");
 
-    let tabs: Vec<(TabId, String)> = state
+    let tabs: Vec<Shown> = state
         .app
         .side_tabs()
         .iter()
-        .map(|tab| (tab.id(), tab.title().to_owned()))
+        .map(|tab| Shown {
+            id: tab.id(),
+            title: tab.title().to_owned(),
+            preview: tab.is_preview(),
+        })
         .collect();
     let active = state.app.active_side_tab().map(app_core::Tab::id);
 
@@ -260,14 +260,24 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
             .show(&mut strip_ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    for (id, title) in &tabs {
+                    for tab in &tabs {
+                        let id = &tab.id;
                         let is_active = Some(*id) == active;
-                        let (tab_resp, close_resp, rect) =
-                            draw_side_tab(ui, *id, title, tab_width, is_active, &palette);
+                        // The active tab is the one Tab focus reaches, as
+                        // in the tab bar. Every side tab can close.
+                        let look = Look {
+                            active: is_active,
+                            tab_stop: is_active,
+                            dragging: false,
+                            closable: true,
+                        };
+                        let drawn = draw_tab(ui, tab, tab_width, look, &palette);
+                        let (tab_resp, rect) = (drawn.tab, drawn.rect);
                         if is_active {
                             active_rect = Some(rect.intersect(ui.clip_rect()));
                         }
-                        if close_resp.clicked() || tab_resp.middle_clicked() {
+                        let close_clicked = drawn.close.as_ref().is_some_and(Response::clicked);
+                        if close_clicked || tab_resp.middle_clicked() {
                             close = Some(*id);
                         } else if tab_resp.clicked() {
                             activate = Some(*id);
@@ -318,115 +328,6 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     if let Some(id) = close {
         state.app.close_side_tab(id);
     }
-}
-
-/// One compact tab in the side panel's tab strip.
-fn draw_side_tab(
-    ui: &mut Ui,
-    id: TabId,
-    title: &str,
-    width: f32,
-    active: bool,
-    palette: &Palette,
-) -> (Response, Response, Rect) {
-    let top = ui.max_rect().top() + TAB_TOP;
-    let bottom = ui.max_rect().bottom();
-    let (slot, _) =
-        ui.allocate_exact_size(vec2(width, bottom - ui.max_rect().top()), Sense::hover());
-    let rect = Rect::from_min_max(pos2(slot.left(), top), pos2(slot.right(), bottom));
-    let close_rect = Rect::from_center_size(
-        pos2(rect.right() - 14.0, rect.center().y),
-        vec2(CLOSE_SIZE, CLOSE_SIZE),
-    );
-    // Register the tab surface first (taking drags too so the title bar under
-    // it never drags the window) and the close button second so the close
-    // button sits on top in egui's hit-testing and receives clicks cleanly.
-    let tab_resp = ui.interact(
-        rect,
-        Id::unique(("side-tab", id)),
-        Sense::CLICK | Sense::DRAG,
-    );
-    tab_resp.widget_info(|| egui::WidgetInfo::labeled(Role::Tab, true, title));
-    ui.ctx().accesskit_node_builder(tab_resp.id, |node| {
-        node.set_selected(active);
-    });
-    let close_label = format!("Close {title}");
-    let close_resp = ui.interact(close_rect, Id::unique(("side-tab-close", id)), Sense::CLICK);
-    close_resp.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &close_label));
-    let hovered = tab_resp.hovered() || close_resp.hovered();
-    let corners = CornerRadius {
-        nw: TAB_RADIUS,
-        ne: TAB_RADIUS,
-        sw: 0,
-        se: 0,
-    };
-    if active {
-        ui.painter().rect_filled(rect, corners, palette.background);
-        ui.painter().rect_stroke(
-            rect,
-            corners,
-            Stroke::new(1.0, palette.border),
-            StrokeKind::Inside,
-        );
-        // Erase the bottom stroke so tab and body read as one sheet.
-        ui.painter().hline(
-            (rect.left() + 1.0)..=(rect.right() - 1.0),
-            rect.bottom() - 0.5,
-            Stroke::new(1.5, palette.background),
-        );
-    } else if hovered {
-        ui.painter()
-            .rect_filled(rect.shrink2(vec2(2.0, 2.0)), radius(0.75), palette.accent);
-    }
-    let text_rect = Rect::from_min_max(
-        pos2(rect.left() + 10.0, rect.top()),
-        pos2(close_rect.left() - 4.0, rect.bottom()),
-    );
-    let color = if active {
-        palette.foreground
-    } else {
-        palette.muted_foreground
-    };
-    let mut job = egui::text::LayoutJob::single_section(
-        title.to_owned(),
-        egui::TextFormat {
-            font_id: FontId::proportional(SIDEBAR_SIZE),
-            color,
-            ..Default::default()
-        },
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: text_rect.width().max(1.0),
-        max_rows: 1,
-        break_anywhere: true,
-        ..Default::default()
-    };
-    let galley = ui.painter().layout_job(job);
-    let text_pos = pos2(
-        text_rect.left(),
-        text_rect.center().y - galley.size().y / 2.0,
-    );
-    ui.painter().galley(text_pos, galley, color);
-
-    if active || hovered {
-        if close_resp.hovered() {
-            ui.painter()
-                .rect_filled(close_rect, radius(0.5), palette.border);
-        }
-        let x_color = if close_resp.hovered() {
-            palette.foreground
-        } else {
-            palette.muted_foreground
-        };
-        icons::paint(
-            ui.painter(),
-            icons::CLOSE,
-            Rect::from_center_size(close_rect.center(), vec2(11.0, 11.0)),
-            x_color,
-            false,
-        );
-    }
-    (tab_resp, close_resp, rect)
 }
 
 /// `+` button that lets the user open any page or open file in the side panel.
