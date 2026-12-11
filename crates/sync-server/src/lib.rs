@@ -340,6 +340,21 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     }
 }
 
+/// What `serve` says at start when nobody can sign up: the mail transport
+/// is missing, or the allowlist admits nobody.
+fn sign_up_warnings(config: &Config) -> Vec<&'static str> {
+    let mut warnings = Vec::new();
+    if config.mail == MailConfig::None {
+        warnings.push(
+            "no mail transport, so nobody can sign up or sign in by email; set NOURA_SMTP_URL or NOURA_RESEND_API_KEY",
+        );
+    }
+    if Allowlist::parse(&config.allowed_emails).is_empty() {
+        warnings.push("NOURA_ALLOWED_EMAILS is empty, so nobody can sign up");
+    }
+    warnings
+}
+
 /// The rate gate `config` names.
 fn rate_gate(config: &Config) -> Result<RateGate, CommandError> {
     let header = config
@@ -369,6 +384,9 @@ pub async fn run<B: Backend>(store: Arc<Store<B>>, config: &Config) -> Result<()
         eprintln!(
             "sync-server: passkeys need a domain name in the public origin; the pages offer email links alone"
         );
+    }
+    for warning in sign_up_warnings(config) {
+        eprintln!("sync-server: {warning}");
     }
     let log_dir = config.data_dir.join(data::LOG_DIR);
     logs::init(&log_dir).map_err(|e| CommandError(format!("can't open the log: {e}")))?;

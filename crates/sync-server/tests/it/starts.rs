@@ -1,7 +1,10 @@
 //! `sync-server version` reports the native libraries the binary links:
-//! the SQLite that sqlx bundles and the vendored OpenSSL.
+//! the SQLite that sqlx bundles and the vendored OpenSSL. `serve` says at
+//! start when nobody can sign up.
 
-use std::process::Command;
+use crate::support;
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
 
 #[test]
 fn version_reports_the_linked_libraries() {
@@ -26,4 +29,63 @@ fn an_unknown_command_prints_the_usage() {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr).expect("UTF-8 output");
     assert!(stderr.contains("usage: sync-server"), "{stderr}");
+}
+
+/// What `serve` prints before it says it listens, with `vars` set and the
+/// mail and allowlist variables otherwise unset.
+fn startup_lines(vars: &[(&str, &str)]) -> Vec<String> {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let data = dir.path().join("data");
+    assert!(support::run(&["migrate"], &data).status.success());
+    let mut command = Command::new(support::BIN);
+    command
+        .args(["serve", "--listen", "127.0.0.1:0", "--data"])
+        .arg(&data);
+    for name in [
+        "NOURA_ALLOWED_EMAILS",
+        "NOURA_SMTP_URL",
+        "NOURA_RESEND_API_KEY",
+        "NOURA_RESEND_ENDPOINT",
+    ] {
+        command.env_remove(name);
+    }
+    let mut child = command
+        .envs(vars.iter().copied())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("serve starts");
+    let stderr = child.stderr.take().expect("stderr");
+    let mut before = Vec::new();
+    for line in BufReader::new(stderr).lines() {
+        let line = line.expect("a line");
+        if line.starts_with("sync-server listening on") {
+            break;
+        }
+        before.push(line);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    before
+}
+
+#[test]
+fn serve_says_when_nobody_can_sign_up() {
+    let lines = startup_lines(&[]);
+    let said = |text: &str| lines.iter().any(|line| line.contains(text));
+    assert!(said("sync-server: no mail transport"), "{lines:?}");
+    assert!(
+        said("sync-server: NOURA_ALLOWED_EMAILS is empty"),
+        "{lines:?}"
+    );
+
+    let lines = startup_lines(&[
+        ("NOURA_ALLOWED_EMAILS", "ana@example.com"),
+        ("NOURA_SMTP_URL", "smtp://127.0.0.1:2525"),
+    ]);
+    assert!(
+        !lines
+            .iter()
+            .any(|line| line.contains("mail transport") || line.contains("NOURA_ALLOWED_EMAILS")),
+        "{lines:?}"
+    );
 }
