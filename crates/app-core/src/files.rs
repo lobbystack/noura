@@ -1066,15 +1066,28 @@ pub(crate) fn remap(path: &str, from: &str, to: &str) -> Option<String> {
 
 /// Markdown files show without `.md`; everything else shows whole.
 pub(crate) fn shown_name(file_name: &str, kind: EntryKind) -> String {
-    let markdown = kind == EntryKind::File
-        && file_name.len() > 3
-        && file_name.is_char_boundary(file_name.len() - 3)
-        && file_name[file_name.len() - 3..].eq_ignore_ascii_case(".md");
-    if markdown {
+    if kind == EntryKind::File && is_markdown(file_name) {
         file_name[..file_name.len() - 3].to_owned()
     } else {
         file_name.to_owned()
     }
+}
+
+/// The last part of `relative_path`: the file or folder's own name.
+pub(crate) fn file_name(relative_path: &str) -> &str {
+    relative_path
+        .rsplit_once('/')
+        .map_or(relative_path, |(_, name)| name)
+}
+
+/// Whether the file at `relative_path` is Markdown, which opens as a note:
+/// its name ends in `.md`, in any case, after at least one character. A
+/// file named only `.md` is a hidden file without an extension.
+pub(crate) fn is_markdown(relative_path: &str) -> bool {
+    let name = file_name(relative_path);
+    name.len() > 3
+        && name.is_char_boundary(name.len() - 3)
+        && name[name.len() - 3..].eq_ignore_ascii_case(".md")
 }
 
 /// A name folded for sorting: lowercase and without accents, so "Émile"
@@ -1137,4 +1150,26 @@ fn digits(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
         run.push(digit);
     }
     run
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_markdown_file_is_named_something_dot_md_in_any_case() {
+        for path in ["Plan.md", "Docs/Plan.MD", "a/b/x.Md", "..md", "Docs/é.md"] {
+            assert!(is_markdown(path), "{path}");
+        }
+        // A file named only `.md` is a hidden file with no extension, at
+        // the top of the workspace or in a folder.
+        for path in [".md", "x/.md", "Plan.markdown", "Plan.md.txt", "md", "Docs.md/x"] {
+            assert!(!is_markdown(path), "{path}");
+        }
+        assert_eq!(shown_name("Plan.MD", EntryKind::File), "Plan");
+        assert_eq!(shown_name(".md", EntryKind::File), ".md");
+        assert_eq!(shown_name("Docs.md", EntryKind::Folder), "Docs.md");
+        assert_eq!(file_name("Docs/Plan.md"), "Plan.md");
+        assert_eq!(file_name("Plan.md"), "Plan.md");
+    }
 }

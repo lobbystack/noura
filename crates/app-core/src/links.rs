@@ -595,7 +595,7 @@ impl NoteLinks {
             let Some(path) = resolve_link_path(&self.source, note, index) else {
                 return Vec::new();
             };
-            if !crate::notes::is_markdown(&path) {
+            if !crate::files::is_markdown(&path) {
                 return Vec::new();
             }
             let headings = if path == self.source {
@@ -663,7 +663,7 @@ impl NoteLinks {
             .shown_names
             .get(&name.to_lowercase())
             .is_some_and(|count| *count > 1);
-        let without_md = if crate::notes::is_markdown(path) {
+        let without_md = if crate::files::is_markdown(path) {
             &path[..path.len() - 3]
         } else {
             path
@@ -711,7 +711,7 @@ impl NoteLinks {
     ) -> Option<NoteEmbedState> {
         let index = self.files.get();
         let path = resolve_link_path(&self.source, target, &index)?;
-        if !crate::notes::is_markdown(&path) {
+        if !crate::files::is_markdown(&path) {
             return None;
         }
         let fragment = link_fragment(target).unwrap_or_default().to_owned();

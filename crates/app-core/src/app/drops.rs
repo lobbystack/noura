@@ -4,12 +4,14 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
     time::Instant,
 };
 
 use super::{App, Change};
-use crate::{AppError, DropSpot, EntryKind, FileTree, PendingSaves, files::shown_name};
+use crate::{
+    AppError, DropSpot, EntryKind, FileTree,
+    files::{file_name, shown_name},
+};
 
 /// A native drag of a file or folder for the desktop shell to start, so
 /// the file manager or another app gets a copy.
@@ -198,8 +200,4 @@ fn same_file(left: &Path, right: &Path) -> bool {
         (Ok(left), Ok(right)) => left == right,
         _ => false,
     }
-}
-
-fn file_name(relative_path: &str) -> &str {
-    relative_path.rsplit('/').next().unwrap_or(relative_path)
 }

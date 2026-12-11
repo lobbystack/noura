@@ -4,14 +4,10 @@
 use super::{App, Change, Notice, NoticeKind};
 use crate::{
     AppError, EntryKind, OpenAs, Platform, TreeAction, TreeKey,
-    files::{remap, shown_name},
+    files::{file_name, remap, shown_name},
     operations::{join, renamed_path},
     watch::Snapshot,
 };
-
-fn file_name(relative_path: &str) -> &str {
-    relative_path.rsplit('/').next().unwrap_or(relative_path)
-}
 
 /// What Noura asks before an action that needs confirming.
 #[derive(Debug, Clone, PartialEq, Eq)]

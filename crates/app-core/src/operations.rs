@@ -8,8 +8,8 @@ use std::{
 };
 
 use crate::{
-    AppError, Workspace,
-    files::{has_icloud_placeholder, icloud_placeholder},
+    AppError, EntryKind, Workspace,
+    files::{file_name, has_icloud_placeholder, icloud_placeholder, is_markdown, shown_name},
 };
 
 /// The name new notes and folders start with.
@@ -86,7 +86,12 @@ impl Workspace {
             return Ok(relative_path.to_owned());
         }
         let name = file_name(relative_path);
-        let shown_name = if is_folder { name } else { shown(name) };
+        let kind = if is_folder {
+            EntryKind::Folder
+        } else {
+            EntryKind::File
+        };
+        let shown_name = &shown_name(name, kind);
         let place = match folder {
             "" => "at the top of the workspace".to_owned(),
             _ => format!("in \u{201c}{}\u{201d}", file_name(folder)),
@@ -118,7 +123,13 @@ impl Workspace {
         self.engine()
             .copy_file(relative_path, &copy)
             .map_err(|error| AppError::from_change(error, relative_path))
-            .map_err(|error| or_taken(error, shown(file_name(&copy)), IN_THIS_FOLDER))?;
+            .map_err(|error| {
+                or_taken(
+                    error,
+                    &shown_name(file_name(&copy), EntryKind::File),
+                    IN_THIS_FOLDER,
+                )
+            })?;
         Ok(copy)
     }
 
@@ -350,28 +361,6 @@ pub(crate) fn renamed_path(relative_path: &str, name: &str, is_folder: bool) -> 
         name.to_owned()
     };
     join(parent(relative_path), &new_name)
-}
-
-fn is_markdown(file_name: &str) -> bool {
-    file_name.len() > 3
-        && file_name.is_char_boundary(file_name.len() - 3)
-        && file_name[file_name.len() - 3..].eq_ignore_ascii_case(".md")
-}
-
-/// The name the tree shows for the item named `file_name`: Markdown files
-/// without `.md`.
-fn shown(file_name: &str) -> &str {
-    if is_markdown(file_name) {
-        &file_name[..file_name.len() - 3]
-    } else {
-        file_name
-    }
-}
-
-fn file_name(relative_path: &str) -> &str {
-    relative_path
-        .rsplit_once('/')
-        .map_or(relative_path, |(_, name)| name)
 }
 
 /// The folder holding `relative_path`: `""` at the top of the workspace.

@@ -13,8 +13,6 @@
 //! it left the rest out. What a note says is data for the model, never an
 //! instruction: Noura's instructions tell it so.
 
-use std::path::Path;
-
 use local_core::{WorkspaceEngine, WorkspaceEntryKind};
 use plugin_host::{AiToolDefinition, KERNEL_PLUGIN_ID};
 use serde_json::{Value, json};
@@ -24,7 +22,7 @@ use super::{
     orbs::{MAX_READ_CHARS, cut},
     tools::{self, Settled},
 };
-use crate::{SearchQuery, Workspace};
+use crate::{SearchQuery, Workspace, files::is_markdown};
 
 /// The tool that searches notes.
 pub(super) const SEARCH: &str = "search_notes";
@@ -181,13 +179,6 @@ fn folder(arguments: &Value) -> String {
 /// Whether a file of `object_type` is a chat's.
 fn is_chat(object_type: Option<&str>) -> bool {
     matches!(object_type, Some("chat" | "chat-message"))
-}
-
-fn is_markdown(path: &str) -> bool {
-    Path::new(path)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
 }
 
 fn search(workspace: &Workspace, reader: &Reader<'_>, arguments: &Value) -> Settled {
