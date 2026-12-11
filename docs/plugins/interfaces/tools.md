@@ -9,9 +9,9 @@ The `tools` interface is what a plugin offers the AI assistants that reach Noura
 
 ## Read-only tools
 
-List the tools that only read the workspace under `read-only` in the `tools` capability. In a chat, Noura asks you before each call to a tool that may change the workspace, and runs a read-only tool without asking. Noura treats a tool the list leaves out as one that changes the workspace. You can turn the question off in the AI plugin's settings with Ask before the AI changes your workspace.
+List the tools that only read the workspace under `read-only` in the `tools` capability. The install dialog names them, and once you approve the plugin, a chat runs them without asking. Noura asks you before each call to any other tool, and treats a tool the list leaves out as one that changes the workspace. You can turn the question off in the AI plugin's settings with Ask before the AI changes your workspace.
 
-`read-only` grants nothing: Noura still checks each call the tool makes against the capabilities you approved, and an update that changes the list doesn't wait for your approval.
+You approve each read-only tool like a network host, and you can revoke one in Settings > Plugins, after which its calls ask too. An update that adds a tool to the list waits for your approval, while one that removes a tool doesn't. Noura still checks each call a read-only tool makes against the capabilities you approved.
 
 ## Example
 
