@@ -630,6 +630,11 @@ fn turning_spell_check_off_stops_checking_the_open_note() {
         .get_by_role_and_label(Role::TreeItem, "Plan")
         .click();
     harness.run();
+    // The checker runs on a thread of its own.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !checker.asked_about("recieve") && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert!(
         checker.asked_about("recieve"),
         "the note's prose is checked"
