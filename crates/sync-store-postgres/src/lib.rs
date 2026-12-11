@@ -45,7 +45,8 @@ use sqlx::postgres::{PgConnectOptions, PgListener, PgPool, PgPoolOptions};
 use sqlx::{ConnectOptions, PgConnection};
 use sync_protocol::types::Id;
 use sync_store::{
-    Backend, BoxFut, Error, EventHub, Limiter, ReadJob, Relayed, Result, WriteGroup, WriteJob,
+    Backend, BoxFut, Error, EventHub, Limiter, Queued, ReadJob, Relayed, Request, Result,
+    WriteGroup, WriteJob,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -119,47 +120,8 @@ pub struct WriterCounts {
     pub queued: u64,
 }
 
-/// One queued write: its job, then its result once the transaction's
-/// commit is known.
-trait Queued: Send {
-    /// Runs the job; returns whether its writes stay.
-    fn run<'t>(&'t mut self, txn: &'t mut PgTxn) -> BoxFut<'t, bool>;
-    /// Delivers the result: `commit` says whether the transaction
-    /// committed.
-    fn finish(self: Box<Self>, commit: std::result::Result<(), String>);
-}
-
-struct Request<R> {
-    job: Option<WriteJob<PgTxn, R>>,
-    result: Option<Result<R>>,
-    reply: oneshot::Sender<Result<R>>,
-}
-
-impl<R: Send + 'static> Queued for Request<R> {
-    fn run<'t>(&'t mut self, txn: &'t mut PgTxn) -> BoxFut<'t, bool> {
-        let job = self.job.take();
-        Box::pin(async move {
-            let Some(job) = job else {
-                return false;
-            };
-            let result = job(txn).await;
-            let keep = result.is_ok();
-            self.result = Some(result);
-            keep
-        })
-    }
-
-    fn finish(self: Box<Self>, commit: std::result::Result<(), String>) {
-        let result = match (commit, self.result) {
-            (Ok(()), Some(result)) => result,
-            (Err(_), Some(Err(error))) => Err(error),
-            (Err(error), Some(Ok(_))) => Err(Error::Internal(error)),
-            (Err(error), None) => Err(Error::Internal(error)),
-            (Ok(()), None) => Err(Error::internal("the write job never ran")),
-        };
-        let _ = self.reply.send(result);
-    }
-}
+/// A write queued for the writer.
+type Job = Box<dyn Queued<PgTxn>>;
 
 /// Heads that wait for the announcer, the highest per domain, with no
 /// domain for a change that moved no domain's head, such as an envelope or
@@ -267,7 +229,7 @@ struct Inner {
     /// The task that sends them.
     relay_task: StdMutex<Option<JoinHandle<()>>>,
     /// Each domain's queue of pushes, while its worker runs.
-    groups: StdMutex<HashMap<WriteGroup, mpsc::UnboundedSender<Box<dyn Queued>>>>,
+    groups: StdMutex<HashMap<WriteGroup, mpsc::UnboundedSender<Job>>>,
     /// Identifies this instance's notifications, which it skips.
     instance: String,
     policy_read_delay: StdMutex<Option<Duration>>,
@@ -286,7 +248,7 @@ impl Inner {
 
     /// Runs `jobs` in one READ COMMITTED transaction, each in its own
     /// savepoint when there are several, and commits what stays.
-    async fn run(&self, jobs: &mut [Box<dyn Queued>]) -> std::result::Result<(), String> {
+    async fn run(&self, jobs: &mut [Job]) -> std::result::Result<(), String> {
         self.stats
             .jobs
             .fetch_add(jobs.len() as u64, Ordering::Relaxed);
@@ -309,11 +271,7 @@ impl Inner {
         outcome
     }
 
-    async fn run_in(
-        &self,
-        txn: &mut PgTxn,
-        jobs: &mut [Box<dyn Queued>],
-    ) -> std::result::Result<(), String> {
+    async fn run_in(&self, txn: &mut PgTxn, jobs: &mut [Job]) -> std::result::Result<(), String> {
         if let [job] = jobs {
             if !job.run(txn).await {
                 return Err("the write rolled back".into());
@@ -346,11 +304,7 @@ impl Inner {
 
 /// A domain's worker: commits its queued pushes in groups until the queue
 /// stays empty, then leaves.
-async fn group_loop(
-    inner: Arc<Inner>,
-    group: WriteGroup,
-    mut queue: mpsc::UnboundedReceiver<Box<dyn Queued>>,
-) {
+async fn group_loop(inner: Arc<Inner>, group: WriteGroup, mut queue: mpsc::UnboundedReceiver<Job>) {
     loop {
         let mut jobs = Vec::new();
         while jobs.len() < MAX_GROUP {
@@ -461,16 +415,12 @@ impl PgBackend {
         &self,
         job: WriteJob<PgTxn, R>,
     ) -> oneshot::Receiver<Result<R>> {
-        let (reply, result) = oneshot::channel();
+        let (request, result) = Request::new(job);
         let inner = self.inner.clone();
         // The write runs in its own task, so a caller that goes away leaves
         // it to commit or roll back whole.
         tokio::spawn(async move {
-            let mut jobs: Vec<Box<dyn Queued>> = vec![Box::new(Request {
-                job: Some(job),
-                result: None,
-                reply,
-            })];
+            let mut jobs: Vec<Job> = vec![Box::new(request)];
             let outcome = inner.run(&mut jobs).await;
             for job in jobs {
                 job.finish(outcome.clone());
@@ -597,12 +547,8 @@ impl Backend for PgBackend {
         job: WriteJob<PgTxn, R>,
     ) -> BoxFut<'_, Result<R>> {
         self.inner.stats.queued.fetch_add(1, Ordering::Relaxed);
-        let (reply, result) = oneshot::channel();
-        let request: Box<dyn Queued> = Box::new(Request {
-            job: Some(job),
-            result: None,
-            reply,
-        });
+        let (request, result) = Request::new(job);
+        let request: Job = Box::new(request);
         {
             let mut groups = self
                 .inner
