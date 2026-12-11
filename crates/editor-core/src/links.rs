@@ -18,24 +18,26 @@ const LINK_QUERY_REACH: usize = 200;
 /// The `[[` link being typed at the caret.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkQuery {
-    /// What follows `[[` up to the caret.
+    /// What follows `[[` up to the caret: a target, or a target, `#` and
+    /// the start of a heading, as in `Plan#Go`. In a table cell, it leaves
+    /// out the `\` of a `\|` that the caret splits.
     pub typed: String,
     /// Where `typed` sits: from just after `[[` to the caret.
     pub range: (Grapheme, Grapheme),
 }
 
-/// Whether `grapheme` ends the target of a `[[` link: a `#heading`, a
+/// Whether `grapheme` ends what a `[[` link query may hold: a
 /// `|display text`, a bracket or a new line.
-fn ends_link_target(grapheme: &str) -> bool {
-    matches!(grapheme, "[" | "]" | "|" | "#" | "\n" | "\r" | "\r\n")
+fn ends_link_query(grapheme: &str) -> bool {
+    matches!(grapheme, "[" | "]" | "|" | "\n" | "\r" | "\r\n")
 }
 
-/// Whether `grapheme`, after the caret, ends the part of a `[[` link's
-/// target that a pick may replace: what [`ends_link_target`] ends, or a
-/// backtick or `*` that may open code or emphasis the `]]` belongs to.
-/// Windows and Obsidian allow no `*` in a file name.
-fn ends_closed_link_target(grapheme: &str) -> bool {
-    ends_link_target(grapheme) || matches!(grapheme, "`" | "*")
+/// Whether `grapheme`, after the caret, ends the part of a `[[` link
+/// that a pick may replace: what [`ends_link_query`] ends, a backtick or
+/// `*` that may open code or emphasis the `]]` belongs to, and in a
+/// target, a `#heading`. Windows and Obsidian allow no `*` in a file name.
+fn ends_closed_link_target(grapheme: &str, in_heading: bool) -> bool {
+    ends_link_query(grapheme) || matches!(grapheme, "`" | "*") || (!in_heading && grapheme == "#")
 }
 
 pub fn node_link_url(node: &AstNode<'_>) -> String {
@@ -43,6 +45,18 @@ pub fn node_link_url(node: &AstNode<'_>) -> String {
         NodeValue::Link(link) | NodeValue::Image(link) => link.url.clone(),
         _ => String::new(),
     }
+}
+
+/// A wikilink's target as the workspace format reads it, from the URL
+/// comrak gives the link. comrak reads `\|` outside a table cell as an
+/// escaped `|` in the URL and drops the `\`, but the format reads `|` as
+/// the label separator there and keeps the `\` in the target, so
+/// `[[Garden\|garden]]` in a paragraph leads to `Garden\`, as the
+/// workspace's backlinks say. A `|` in the URL can only come from `\|`:
+/// comrak ends the URL at any other, and in a table cell it reads the
+/// `\|` as the separator. This puts the `\` back.
+pub fn wikilink_target(url: &str) -> String {
+    url.replace('|', "\\|")
 }
 
 impl<'ast> MdDoc {
@@ -64,7 +78,7 @@ impl<'ast> MdDoc {
     }
 
     /// The `[[` link being typed at the caret, in text that takes links:
-    /// the caret follows `[[` and what's typed after it, with no `#`, `|`,
+    /// the caret follows `[[` and what's typed after it, with no `|`,
     /// bracket or new line between them. `None` with a selection, in a
     /// read-only note, in plain text, and where text is literal, as in
     /// code, math and a link's destination.
@@ -87,7 +101,7 @@ impl<'ast> MdDoc {
             at -= 1;
             match grapheme(at) {
                 "[" if at > 0 && grapheme(at - 1) == "[" => break Grapheme(at + 1),
-                found if ends_link_target(found) => return None,
+                found if ends_link_query(found) => return None,
                 _ => {}
             }
         };
@@ -110,8 +124,20 @@ impl<'ast> MdDoc {
         if in_literal {
             return None;
         }
+        let mut typed = self.buffer[(start, caret)].to_owned();
+        // In a table cell, a `\` right before the `|` after the caret
+        // escapes the pipe, and isn't part of the target.
+        let last = self.buffer.current.segs.last_cursor_position();
+        let backslashes = typed.chars().rev().take_while(|&c| c == '\\').count();
+        if backslashes % 2 == 1
+            && caret < last
+            && &self.buffer[(caret, caret + 1)] == "|"
+            && self.in_table_cell(root, start)
+        {
+            typed.pop();
+        }
         Some(LinkQuery {
-            typed: self.buffer[(start, caret)].to_owned(),
+            typed,
             range: (start, caret),
         })
     }
@@ -120,10 +146,14 @@ impl<'ast> MdDoc {
     /// `root`. When `]]` closes the target, it replaces the whole target
     /// and keeps the `]]`. Inside a wikilink or an `![[embed]]` that `]]`
     /// closes on the line, it keeps the `|display text` or `#heading`
-    /// right after the target too, and the `\` of a table cell's `\|`.
-    /// Anywhere else, or when a backtick or `*` comes before the `]]`, it
-    /// replaces only what's typed and adds `]]`, so a later `#tag`, table
-    /// pipe, bracket or markup on the line stays where it is.
+    /// right after the target too, and the `\` of a table cell's `\|`. A
+    /// query past `#` replaces the heading after it whole, up to the `|`
+    /// or `]]`. Anywhere else, or when a backtick or `*` comes before the
+    /// `]]`, it replaces only what's typed and adds `]]`, so a later
+    /// `#tag`, table pipe, bracket or markup on the line stays where it
+    /// is. A `link` with a label, as an alias's `Garden|Backyard` holds,
+    /// replaces the link's own label too and keeps its `#heading`. In a
+    /// table cell, its `|` goes in as `\|`, so the cell stays whole.
     pub(crate) fn complete_link_event(
         &self,
         root: &'ast AstNode<'ast>,
@@ -131,12 +161,27 @@ impl<'ast> MdDoc {
     ) -> Option<crate::input::Event> {
         use crate::input::{Event, Location, Region};
         let LinkQuery {
+            typed,
             range: (start, caret),
-            ..
         } = self.link_query_in(root)?;
-        let (replaced_end, text) = match self.closed_link_target_end(root, start, caret) {
+        let separator = if link.contains('|') && self.in_table_cell(root, start) {
+            r"\|"
+        } else {
+            "|"
+        };
+        let labeled = link.split_once('|');
+        let link = link.replace('|', separator);
+        let in_heading = typed.contains('#');
+        let (replaced_end, text) = match self.closed_link_target_end(root, start, caret, in_heading)
+        {
             Some((end, true)) => (end + 2, format!("{link}]]")),
-            Some((end, false)) => (end, link.to_owned()),
+            Some((end, false)) => match labeled.zip(self.link_close(root, start, caret)) {
+                Some(((target, label), close)) => {
+                    let heading = self.link_heading(end, close);
+                    (close, format!("{target}{heading}{separator}{label}"))
+                }
+                None => (end, link),
+            },
             None => (caret, format!("{link}]]")),
         };
         Some(Event::Replace {
@@ -149,20 +194,52 @@ impl<'ast> MdDoc {
         })
     }
 
+    /// The `#heading` or `#^block` that starts at `end`, right after a
+    /// link's target, up to its label or the `]]` at `close`. Empty when
+    /// the label comes first.
+    fn link_heading(&self, end: Grapheme, close: Grapheme) -> String {
+        let rest = &self.buffer[(end, close)];
+        if !rest.starts_with('#') {
+            return String::new();
+        }
+        let heading = rest.split('|').next().unwrap_or(rest);
+        // A table cell's `\|` starts the label.
+        let backslashes = heading.chars().rev().take_while(|&c| c == '\\').count();
+        let heading = if backslashes % 2 == 1 && heading.len() < rest.len() {
+            &heading[..heading.len() - 1]
+        } else {
+            heading
+        };
+        heading.to_owned()
+    }
+
+    /// Whether `at` sits in a table cell of `root`.
+    fn in_table_cell(&self, root: &'ast AstNode<'ast>, at: Grapheme) -> bool {
+        root.descendants().any(|node| {
+            matches!(node.data.borrow().value, NodeValue::TableCell) && {
+                let range = self.node_range(node);
+                range.start() <= at && at <= range.end()
+            }
+        })
+    }
+
     /// Where the target that starts at `start` and holds `caret` ends,
     /// with whether `]]` comes right after it rather than the `|` or `#`
-    /// of a wikilink or embed that `]]` closes on the caret's line. `None`
-    /// when no `]]` closes the target there, or when code or emphasis
-    /// markup comes first: `]]` after it may belong to that markup.
+    /// of a wikilink or embed that `]]` closes on the caret's line. With
+    /// `in_heading`, the caret is past the target's `#`, and the heading
+    /// after it counts as part of the target. `None` when no `]]` closes
+    /// the target there, or when code or emphasis markup comes first:
+    /// `]]` after it may belong to that markup.
     fn closed_link_target_end(
         &self,
         root: &'ast AstNode<'ast>,
         start: Grapheme,
         caret: Grapheme,
+        in_heading: bool,
     ) -> Option<(Grapheme, bool)> {
         let last = self.buffer.current.segs.last_cursor_position();
         let mut end = caret;
-        while end < last && !ends_closed_link_target(&self.buffer[(end, end + 1)]) {
+        while end < last && !ends_closed_link_target(&self.buffer[(end, end + 1)], in_heading) {
             end += 1;
         }
         if end + 2 <= last && &self.buffer[(end, end + 2)] == "]]" {
@@ -230,7 +307,7 @@ impl<'ast> MdDoc {
         for node in root.descendants() {
             let (url, wikilink) = match &node.data.borrow().value {
                 NodeValue::Link(l) | NodeValue::Image(l) => (l.url.clone(), false),
-                NodeValue::WikiLink(nwl) => (nwl.url.clone(), true),
+                NodeValue::WikiLink(nwl) => (wikilink_target(&nwl.url), true),
                 _ => continue,
             };
             if !url.is_empty() && self.node_range(node).intersects(&selection, true) {

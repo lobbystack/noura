@@ -39,6 +39,9 @@ async fn the_server_names_itself_and_lists_todays_tools_and_the_new_project_tool
     assert_eq!(
         names,
         [
+            "links.backlinks",
+            "links.outgoing",
+            "links.unlinked",
             "notes.create",
             "notes.update",
             "projects.create",
@@ -372,5 +375,93 @@ async fn the_server_answers_before_a_plugins_code_loads_and_lists_its_tools_once
     assert!(names.contains(&"tasks.list".to_owned()), "{names:?}");
     assert!(names.contains(&"projects.list".to_owned()), "{names:?}");
     answer(&call(&client, "tasks.list", json!({})).await);
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_links_tools_read_a_files_links_by_id_or_path_and_only_read() {
+    let fixture = Fixture::new(&[
+        ("Garden.md", &note(A, "Beds.\n")),
+        ("Notes/Plan.md", b"Plant [[Garden]] soon.\n"),
+        ("Diary.md", b"The garden grew.\n"),
+    ]);
+    let _app = fixture.app();
+    let client = connect(NouraMcp::new(fixture.agent())).await;
+
+    let tools = client.list_all_tools().await.unwrap();
+    for name in ["links.backlinks", "links.outgoing", "links.unlinked"] {
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        assert_eq!(
+            tool.annotations
+                .as_ref()
+                .and_then(|hints| hints.read_only_hint),
+            Some(true),
+            "{name}"
+        );
+    }
+
+    let plan = answer(
+        &call(
+            &client,
+            "workspace.read",
+            json!({ "path": "Notes/Plan.md" }),
+        )
+        .await,
+    );
+    let by_id = answer(
+        &call(
+            &client,
+            "links.backlinks",
+            json!({ "id": format!("note_{A}") }),
+        )
+        .await,
+    );
+    assert_eq!(
+        by_id,
+        json!([{
+            "path": "Notes/Plan.md",
+            "title": "Plan",
+            "revision": plan["revision"],
+            "links": [{
+                "place": { "kind": "body" },
+                "range": { "start": 6, "end": 16 },
+                "snippet": { "before": "Plant ", "highlight": "[[Garden]]", "after": " soon." },
+            }],
+        }])
+    );
+    let by_path = answer(&call(&client, "links.backlinks", json!({ "path": "Garden.md" })).await);
+    assert_eq!(by_path, by_id);
+
+    let outgoing = answer(
+        &call(
+            &client,
+            "links.outgoing",
+            json!({ "path": "Notes/Plan.md" }),
+        )
+        .await,
+    );
+    assert_eq!(outgoing[0]["target"], "Garden");
+    assert_eq!(outgoing[0]["path"], "Garden.md");
+    assert_eq!(outgoing[0]["title"], "Garden");
+    assert_eq!(outgoing[0]["embed"], false);
+
+    let unlinked = answer(&call(&client, "links.unlinked", json!({ "path": "Garden.md" })).await);
+    assert_eq!(unlinked["complete"], true);
+    let unlinked = &unlinked["files"];
+    assert_eq!(unlinked[0]["path"], "Diary.md");
+    assert_eq!(unlinked[0]["mentions"][0]["text"], "garden");
+    assert_eq!(
+        unlinked[0]["mentions"][0]["snippet"],
+        json!({ "before": "The ", "highlight": "garden", "after": " grew." })
+    );
+    // Reading changed nothing.
+    assert_eq!(fixture.read("Diary.md"), "The garden grew.\n");
+
+    let missing = failure(&call(&client, "links.backlinks", json!({ "path": "Gone.md" })).await);
+    assert_eq!(missing["code"], "file_not_found");
+    let outside = failure(&call(&client, "links.outgoing", json!({ "path": "../Plan.md" })).await);
+    assert_eq!(outside["code"], "unsafe_path");
+    let neither = failure(&call(&client, "links.unlinked", json!({})).await);
+    assert_eq!(neither["code"], "id_or_path_required");
     client.cancel().await.unwrap();
 }

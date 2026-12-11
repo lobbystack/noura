@@ -2,9 +2,10 @@
 //! the way the file tree does, under the preview-tab rules, or in a new tab
 //! that keeps the current one. Web links go to the browser, other schemes
 //! do nothing, and a link to a missing note says so and writes nothing.
+//! The notice offers Create for a link that names a Markdown note.
 
 use crate::support;
-use app_core::{App, OpenAs};
+use app_core::{App, LinkedNote, OpenAs};
 use support::{Call, FakeSystem, Fixture, notice, open_from_tree};
 
 const FILES: &[(&str, &[u8])] = &[
@@ -234,11 +235,15 @@ fn a_link_to_a_missing_note_says_so_and_writes_nothing() {
     support::settle(&mut app);
     let before = fixture.snapshot();
 
-    for (target, name) in [
-        ("Plan B", "Plan B"),
-        ("Ideas/Later%20maybe.md#Top", "Ideas/Later maybe.md"),
-        ("Projects", "Projects"),
-        ("../Outside/Secret.md", "../Outside/Secret.md"),
+    for (target, name, create) in [
+        ("Plan B", "Plan B", Some("Plan B.md")),
+        (
+            "Ideas/Later%20maybe.md#Top",
+            "Ideas/Later maybe.md",
+            Some("Ideas/Later maybe.md"),
+        ),
+        ("Projects", "Projects", Some("Projects.md")),
+        ("../Outside/Secret.md", "../Outside/Secret.md", None),
     ] {
         for how in [OpenAs::Preview, OpenAs::Kept] {
             app.dismiss_notice();
@@ -251,6 +256,7 @@ fn a_link_to_a_missing_note_says_so_and_writes_nothing() {
                 )),
                 "{target:?}"
             );
+            assert_eq!(offered(&app), create.map(|path| (path.to_owned(), how)));
         }
     }
     support::settle(&mut app);
@@ -261,7 +267,7 @@ fn a_link_to_a_missing_note_says_so_and_writes_nothing() {
 }
 
 #[test]
-fn a_heading_or_block_fragment_opens_the_file_without_more() {
+fn a_heading_or_block_the_file_lacks_opens_the_file_without_more() {
     let fixture = Fixture::new(FILES);
     let mut app = fixture.app();
     let tab = open_from_tree(&mut app, "Inbox.md");
@@ -271,8 +277,170 @@ fn a_heading_or_block_fragment_opens_the_file_without_more() {
         app.follow_note_link(tab, target, OpenAs::Preview);
         assert_eq!(tabs(&app), [("Inbox.md".to_owned(), true)], "{target:?}");
         assert_eq!(notice(&app), None, "{target:?}");
+        assert_eq!(app.take_note_reveal(tab), None, "{target:?}");
     }
 
     app.follow_note_link(tab, "Plan#^block-1", OpenAs::Preview);
     assert_eq!(tabs(&app), [("Projects/Plan.md".to_owned(), true)]);
+    assert_eq!(app.take_note_reveal(app.active_tab().unwrap().id()), None);
+}
+
+/// The note the notice offers to create, and how it opens.
+fn offered(app: &App) -> Option<(String, OpenAs)> {
+    app.notice()
+        .and_then(|notice| notice.create_note.as_ref())
+        .map(|LinkedNote { relative_path, how }| (relative_path.clone(), *how))
+}
+
+/// Follow the link to `target` from the note at `from`, then Create.
+fn create_from(app: &mut App, from: &str, target: &str, how: OpenAs) {
+    let tab = open_from_tree(app, from);
+    app.follow_note_link(tab, target, how);
+    assert!(offered(app).is_some(), "{target:?} offers Create");
+    app.create_linked_note();
+}
+
+/// Whether `bytes` are a managed note, as Noura writes a new one.
+fn is_new_note(bytes: &[u8]) -> bool {
+    matches!(
+        local_core::parse_markdown("x.md", bytes),
+        local_core::ParsedMarkdown::Managed(object) if object.object_type == "note"
+    )
+}
+
+#[test]
+fn create_makes_a_bare_title_in_the_linking_note_s_folder_and_opens_it() {
+    for how in [OpenAs::Preview, OpenAs::Kept] {
+        let fixture = Fixture::new(FILES);
+        let mut app = fixture.app();
+
+        create_from(&mut app, "Projects/Plan.md", "New idea", how);
+
+        assert!(
+            is_new_note(&fixture.read("Projects/New idea.md")),
+            "{how:?}"
+        );
+        assert_eq!(active(&app).as_deref(), Some("Projects/New idea.md"));
+        assert_eq!(
+            app.active_tab().unwrap().is_preview(),
+            how == OpenAs::Preview
+        );
+        assert_eq!(notice(&app), None);
+
+        // The link leads to the new note now.
+        let plan = open_from_tree(&mut app, "Projects/Plan.md");
+        let links = app.note_links(plan).unwrap();
+        assert_eq!(
+            links.resolve("New idea").as_deref(),
+            Some("Projects/New idea.md")
+        );
+    }
+}
+
+#[test]
+fn create_makes_a_path_link_from_the_top_of_the_workspace_with_its_folders() {
+    for (from, target, path) in [
+        ("Projects/Plan.md", "Archive/Later", "Archive/Later.md"),
+        (
+            "Inbox.md",
+            "Projects/Sub/Deep idea",
+            "Projects/Sub/Deep idea.md",
+        ),
+        ("Projects/Plan.md", "/Top note", "Top note.md"),
+        ("Inbox.md", "Ideas/Later%20maybe.md", "Ideas/Later maybe.md"),
+        // A folder that differs only in letter case is the folder there.
+        ("Inbox.md", "projects/Idea", "Projects/Idea.md"),
+    ] {
+        let fixture = Fixture::new(FILES);
+        let mut app = fixture.app();
+
+        create_from(&mut app, from, target, OpenAs::Kept);
+
+        assert!(is_new_note(&fixture.read(path)), "{target:?}");
+        assert_eq!(active(&app).as_deref(), Some(path), "{target:?}");
+        assert!(!fixture.exists("Projects/Archive"), "{target:?}");
+    }
+}
+
+#[test]
+fn a_heading_a_label_or_a_block_in_the_link_is_left_out_of_the_name() {
+    let fixture = Fixture::new(FILES);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+
+    for target in [
+        "Idea#Top",
+        "Idea|Shown",
+        "Idea#^block-1",
+        "Idea.md#Top|Shown",
+    ] {
+        app.follow_note_link(tab, target, OpenAs::Kept);
+        assert_eq!(
+            offered(&app),
+            Some(("Idea.md".to_owned(), OpenAs::Kept)),
+            "{target:?}"
+        );
+    }
+    app.create_linked_note();
+    assert!(is_new_note(&fixture.read("Idea.md")));
+}
+
+#[test]
+fn a_link_to_another_kind_of_file_or_out_of_the_workspace_offers_no_create() {
+    let fixture = Fixture::new(FILES);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    support::settle(&mut app);
+    let before = fixture.snapshot();
+
+    for target in [
+        "Report.pdf",
+        "Data/missing.csv",
+        "../Outside/Secret",
+        "../Outside/Secret.md",
+        "Projects/../../Secret",
+        "/../Secret",
+        "./Here",
+        "Projects//Gap",
+        ".noura/Hidden",
+        "node_modules/Pkg",
+        ".hidden",
+        "What? notes",
+        "Back\\slash",
+        "/",
+    ] {
+        app.dismiss_notice();
+        app.follow_note_link(tab, target, OpenAs::Kept);
+        assert!(notice(&app).is_some(), "{target:?} says it's missing");
+        assert_eq!(offered(&app), None, "{target:?}");
+        // Create with nothing offered does nothing.
+        app.create_linked_note();
+    }
+    support::settle(&mut app);
+
+    assert_eq!(fixture.snapshot(), before);
+    assert_eq!(tabs(&app), [("Inbox.md".to_owned(), true)]);
+}
+
+#[test]
+fn create_says_so_when_another_app_took_the_name_and_keeps_its_file() {
+    let fixture = Fixture::new(FILES);
+    let mut app = fixture.app();
+    let tab = open_from_tree(&mut app, "Inbox.md");
+    app.follow_note_link(tab, "Plan B", OpenAs::Kept);
+    assert!(offered(&app).is_some());
+
+    support::write(&fixture.root, "Plan B.md", b"Theirs\n");
+    app.create_linked_note();
+
+    assert_eq!(
+        notice(&app),
+        Some((
+            "Couldn't create the note".to_owned(),
+            "Something named \u{201c}Plan B\u{201d} is already at the top of the workspace."
+                .to_owned(),
+        ))
+    );
+    assert_eq!(fixture.read("Plan B.md"), b"Theirs\n");
+    assert_eq!(tabs(&app), [("Inbox.md".to_owned(), true)]);
 }

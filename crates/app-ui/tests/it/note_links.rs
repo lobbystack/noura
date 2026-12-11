@@ -1,8 +1,10 @@
 //! Links in the open note, through the window: a click on a drawn link
-//! opens its target under the preview-tab rules, a click on visible link
+//! opens its target under the preview-tab rules, at the heading it names,
+//! a click on visible link
 //! source places the caret, Cmd-click, Ctrl-click and a middle-click open
-//! a new tab, Alt-Enter follows the link at the caret, and typing `[[`
-//! lists the workspace's files. Tab state comes from `app-core`.
+//! a new tab, Alt-Enter follows the link at the caret, typing `[[` lists
+//! the workspace's files, and a link that leads nowhere offers Create.
+//! Tab state comes from `app-core`.
 
 use crate::support;
 use std::path::Path;
@@ -138,22 +140,30 @@ fn listed(harness: &Ui) -> Vec<(String, bool)> {
 /// The caret's offset in the note's characters, as the editor reports it
 /// to assistive technology.
 fn caret(harness: &Ui) -> usize {
+    selection(harness).1
+}
+
+/// The note's selection in its characters, where it starts and where the
+/// caret is, as the editor reports it to assistive technology.
+fn selection(harness: &Ui) -> (usize, usize) {
     let note = harness.get_by_role_and_label(Role::MultilineTextInput, "Note text");
-    let focus = note
+    let selection = note
         .accesskit_node()
         .data()
         .text_selection()
-        .expect("the note reports its selection")
-        .focus;
-    let mut before = 0;
-    for run in note.children() {
-        let run = run.accesskit_node();
-        if run.locate().0 == focus.node {
-            return before + focus.character_index;
+        .expect("the note reports its selection");
+    let offset = |position: egui::accesskit::TextPosition| {
+        let mut before = 0;
+        for run in note.children() {
+            let run = run.accesskit_node();
+            if run.locate().0 == position.node {
+                return before + position.character_index;
+            }
+            before += run.data().character_lengths().len();
         }
-        before += run.data().character_lengths().len();
-    }
-    panic!("no text run holds the caret");
+        panic!("no text run holds the position");
+    };
+    (offset(selection.anchor), offset(selection.focus))
 }
 
 #[test]
@@ -172,6 +182,57 @@ fn a_click_on_a_drawn_link_opens_its_target_in_the_preview_tab() {
 
         assert_eq!(tabs(&harness), [(target.to_owned(), true)], "{needle:?}");
     }
+}
+
+/// A link to a heading opens its note with the heading selected, as the
+/// editor reports it.
+#[test]
+fn a_click_on_a_link_to_a_heading_selects_the_heading_in_the_opened_note() {
+    const OTHER: &str = "# Other\n\nIntro.\n\n## Beds\nSoil.\n";
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(folder.join("Plan.md"), "See [[Other#Beds]] soon.\n").unwrap();
+    std::fs::write(folder.join("Other.md"), OTHER).unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+
+    let pos = point_at(&harness, "Other", 1);
+    click_at(&mut harness, pos, PointerButton::Primary, Modifiers::NONE);
+
+    assert_eq!(tabs(&harness), [("Other".to_owned(), true)]);
+    let start = OTHER.find("## Beds").unwrap();
+    assert_eq!(selection(&harness), (start, start + "## Beds".len()));
+}
+
+#[test]
+fn a_click_on_a_labeled_link_in_a_table_cell_opens_its_target() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(
+        folder.join("Plan.md"),
+        "Intro.\n\n| a | b |\n| - | - |\n| see [[Other\\|the other]] | y |\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("Other.md"), "Other\n").unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+
+    let pos = point_at(&harness, "the other", 1);
+    click_at(&mut harness, pos, PointerButton::Primary, Modifiers::NONE);
+
+    assert_eq!(tabs(&harness), [("Other".to_owned(), true)]);
 }
 
 #[test]
@@ -563,6 +624,137 @@ fn typing_two_brackets_lists_files_and_picking_one_inserts_its_link() {
     );
 }
 
+/// Run frames, waiting in real time, until `done` holds.
+fn wait_until(harness: &mut Ui, mut done: impl FnMut(&Ui) -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done(harness) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the screen never got there"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        harness.step();
+    }
+    harness.run_steps(3);
+}
+
+#[test]
+fn typing_a_hash_lists_the_note_s_headings_and_picking_one_inserts_it() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(folder.join("Plan.md"), "See\n\n## Goals\n").unwrap();
+    std::fs::write(folder.join("Other.md"), "# Other\n\n## Beds\n\n## Paths\n").unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+    press_with(&mut harness, Modifiers::NONE, Key::End);
+
+    // Another note's headings show once they're read.
+    harness.event(Event::Text(" [[Other#".into()));
+    harness.run_steps(3);
+    wait_until(&mut harness, |harness| !listed(harness).is_empty());
+    assert_eq!(
+        listed(&harness),
+        [
+            ("Other".to_owned(), true),
+            ("Beds".to_owned(), false),
+            ("Paths".to_owned(), false),
+        ]
+    );
+    harness.event(Event::Text("pa".into()));
+    harness.run_steps(3);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(note_text(&harness), "See [[Other#Paths]]\n\n## Goals\n");
+
+    // `[[#` lists the note's own headings.
+    harness.event(Event::Text(" [[#".into()));
+    harness.run_steps(3);
+    assert_eq!(listed(&harness), [("Goals".to_owned(), true)]);
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
+    assert_eq!(
+        note_text(&harness),
+        "See [[Other#Paths]] [[#Goals]]\n\n## Goals\n"
+    );
+}
+
+#[test]
+fn an_alias_shows_beside_its_note_and_picking_it_links_the_note() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(folder.join("Plan.md"), "See\n").unwrap();
+    std::fs::write(
+        folder.join("Garden.md"),
+        "---\naliases: [Backyard]\n---\n# Garden\n",
+    )
+    .unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+    press_with(&mut harness, Modifiers::NONE, Key::End);
+
+    harness.event(Event::Text(" [[back".into()));
+    harness.run_steps(3);
+    wait_until(&mut harness, |harness| !listed(harness).is_empty());
+    assert_eq!(
+        listed(&harness),
+        [("Backyard, alias of Garden".to_owned(), true)]
+    );
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
+
+    assert_eq!(note_text(&harness), "See [[Garden|Backyard]]\n");
+}
+
+#[test]
+fn picking_an_alias_in_a_table_cell_keeps_the_cell_whole() {
+    const HEAD: &str = "| a | b |\n| - | - |\n";
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::write(folder.join("Plan.md"), format!("{HEAD}| x | y |\n")).unwrap();
+    std::fs::write(
+        folder.join("Garden.md"),
+        "---\naliases: [Backyard]\n---\n# Garden\n",
+    )
+    .unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+
+    // The caret goes after `x`, in the first cell of the last row.
+    let target = HEAD.len() + "| x".len();
+    for _ in 0..30 {
+        if caret(&harness) >= target {
+            break;
+        }
+        press_with(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    }
+    assert_eq!(caret(&harness), target);
+
+    harness.event(Event::Text(" [[back".into()));
+    harness.run_steps(3);
+    wait_until(&mut harness, |harness| !listed(harness).is_empty());
+    press_with(&mut harness, Modifiers::NONE, Key::Enter);
+
+    assert_eq!(
+        note_text(&harness),
+        format!("{HEAD}| x [[Garden\\|Backyard]] | y |\n")
+    );
+}
+
 #[test]
 fn a_pick_before_display_text_leaves_the_list_closed() {
     let app_data = tempfile::tempdir().unwrap();
@@ -658,5 +850,48 @@ fn the_list_takes_its_keys_only_with_no_modifier_held() {
             ("Other".to_owned(), true),
             ("Plan".to_owned(), false),
         ]
+    );
+}
+
+/// A click on a link to a note the workspace doesn't hold says so and
+/// writes nothing. The notice's Create button makes the note beside the
+/// linking note and opens it.
+#[test]
+fn a_link_that_leads_nowhere_offers_create_and_create_opens_the_new_note() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    create_workspace(app_data.path(), &folder);
+    std::fs::create_dir_all(folder.join("Docs")).unwrap();
+    std::fs::write(folder.join("Docs/Plan.md"), "See [[New idea]] soon.\n").unwrap();
+    let mut harness = harness_for(app_data.path(), Platform::Windows, |_| {});
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Docs")
+        .click();
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Plan")
+        .click();
+    harness.run_steps(4);
+
+    let pos = point_at(&harness, "New idea", 1);
+    click_at(&mut harness, pos, PointerButton::Primary, Modifiers::NONE);
+
+    harness.get_by_label("Couldn't open the link");
+    harness.get_by_label("\u{201c}New idea\u{201d} isn't in this workspace yet.");
+    assert!(!folder.join("Docs/New idea.md").exists());
+    harness
+        .get_by_role_and_label(Role::Button, "Create")
+        .click();
+    harness.run_steps(4);
+
+    assert!(folder.join("Docs/New idea.md").exists());
+    assert_eq!(active(&harness).as_deref(), Some("New idea"));
+    assert!(harness.query_by_label("Couldn't open the link").is_none());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Create")
+            .is_none()
     );
 }

@@ -113,6 +113,32 @@ impl Workspace {
         self.read_item_at(&relative_path)
     }
 
+    /// Create an empty managed note at `relative_path`, a `.md` path inside
+    /// the workspace, with any folders it needs. A folder that differs
+    /// from one on disk only in letter case is that folder. Returns the
+    /// note's workspace path once the note and its folders are on disk.
+    pub(crate) fn create_note_at(&self, relative_path: &str) -> Result<String, AppError> {
+        let created = self
+            .engine()
+            .create_object(CreateObjectInput {
+                object_type: NOTE.to_owned(),
+                title: local_core::title_from_path(relative_path),
+                body: String::new(),
+                relative_path: Some(relative_path.to_owned()),
+                properties: BTreeMap::new(),
+            })
+            .map_err(|error| {
+                if error.code == "path_exists" {
+                    let folder = relative_path
+                        .rsplit_once('/')
+                        .map_or("", |(folder, _)| folder);
+                    return name_taken(&local_core::title_from_path(relative_path), &place(folder));
+                }
+                AppError::from_change(error, relative_path)
+            })?;
+        Ok(created.value.relative_path)
+    }
+
     /// Create the managed note `name`, such as `Plan.md`, in `folder`.
     /// Returns its workspace path once it is on disk.
     pub(crate) fn create_note_file(
@@ -211,7 +237,7 @@ fn object_error(error: CoreError, id: &str) -> AppError {
 }
 
 /// Why the file at `relative_path` couldn't be read.
-fn read_error(error: CoreError, relative_path: &str) -> AppError {
+pub(crate) fn read_error(error: CoreError, relative_path: &str) -> AppError {
     let message = match error.code.as_str() {
         "empty_path" | "absolute_path" | "unsafe_path" => {
             "Noura only reads files inside this workspace.".to_owned()

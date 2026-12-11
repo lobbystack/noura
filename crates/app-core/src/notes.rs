@@ -13,6 +13,7 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
+    ops::Range,
     sync::{
         Arc,
         mpsc::{Receiver, Sender, channel},
@@ -444,6 +445,17 @@ impl NoteSession {
         &self.text
     }
 
+    /// The file's whole text as the editor has it now: the frontmatter
+    /// Noura read before a managed note's text, then the editor's text.
+    /// Its bytes are the ranges [`App::reveal_in_note`](crate::App::reveal_in_note)
+    /// takes.
+    pub(crate) fn whole_text(&self) -> std::borrow::Cow<'_, str> {
+        if self.whole_file {
+            return std::borrow::Cow::Borrowed(&self.text);
+        }
+        std::borrow::Cow::Owned(format!("{}{}", &self.base[..self.body_start], self.text))
+    }
+
     /// Whether the note's text opens with a level-1 heading that says its
     /// name, so a name shown above the text would say it twice. A
     /// plain-text or code file shows no headings.
@@ -456,6 +468,17 @@ impl NoteSession {
     /// An editor drawn for one layout starts again when the other shows.
     pub fn shows_whole_file(&self) -> bool {
         self.whole_file
+    }
+
+    /// `range`, bytes of the file's whole text as Noura last read it, as
+    /// bytes of the editor's text: after a managed note's frontmatter,
+    /// where a range inside the frontmatter shows the start of the text.
+    /// The range ends inside the text and on character boundaries.
+    pub(crate) fn editor_range(&self, range: Range<usize>) -> Range<usize> {
+        let text = self.text.as_str();
+        let start = text.floor_char_boundary(range.start.saturating_sub(self.body_start));
+        let end = text.ceil_char_boundary(range.end.saturating_sub(self.body_start));
+        start..end.max(start)
     }
 
     /// Whether the editor shows the text as source, without the live
@@ -751,6 +774,10 @@ pub(crate) struct Notes {
     pub(crate) sessions: HashMap<TabId, NoteSession>,
     /// Tabs whose Markdown file couldn't be read, and why.
     pub(crate) unreadable: HashMap<TabId, AppError>,
+    /// The range each note's editor shows next, as bytes of the file's
+    /// whole text. It waits while the note can't be read and drops when
+    /// its tab closes.
+    pub(crate) reveals: HashMap<TabId, Range<usize>>,
     sender: Sender<Finished>,
     pub(crate) results: Receiver<Finished>,
     /// How long a save that must finish first may take.
@@ -763,6 +790,7 @@ impl Default for Notes {
         Self {
             sessions: HashMap::new(),
             unreadable: HashMap::new(),
+            reveals: HashMap::new(),
             sender,
             results,
             flush_timeout: FLUSH_TIMEOUT,

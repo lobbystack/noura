@@ -721,6 +721,509 @@
 				"from": "Garden",
 				"to": "Backyard",
 				"expected": "[[Backyard]], [[Backyard#Beds|beds]] and [[Kitchen]]\r\n"
+			},
+			{
+				"name": "a link in a table row keeps its escaped pipe",
+				"body": "| [[Garden\\|garden]] | [[Garden#Beds\\|beds]] |\n|---|---|\n",
+				"from": "Garden",
+				"to": "Backyard",
+				"expected": "| [[Backyard\\|garden]] | [[Backyard#Beds\\|beds]] |\n|---|---|\n"
+			},
+			{
+				"name": "outside a table row, the backslash before a pipe is part of the target",
+				"body": "| [[Garden\\|garden]] |\n|---|\n\nSee [[Garden\\|garden]].\n",
+				"from": "Garden",
+				"to": "Backyard",
+				"expected": "| [[Backyard\\|garden]] |\n|---|\n\nSee [[Garden\\|garden]].\n"
+			}
+		],
+		"body_link_parts": [
+			{
+				"name": "whole links, embeds, fragments and labels",
+				"body": "See ![[Plan#Steps|the plan]], [[Garden^tip]] and [[Note#^block-1]].\n\\![[Escaped embed]] [[ Spaced # Head | label ]]\r\n",
+				"links": [
+					{
+						"whole": "![[Plan#Steps|the plan]]",
+						"target": "Plan",
+						"fragment": "Steps",
+						"label": "the plan",
+						"embed": true
+					},
+					{
+						"whole": "[[Garden^tip]]",
+						"target": "Garden",
+						"fragment": "^tip",
+						"label": null,
+						"embed": false
+					},
+					{
+						"whole": "[[Note#^block-1]]",
+						"target": "Note",
+						"fragment": "^block-1",
+						"label": null,
+						"embed": false
+					},
+					{
+						"whole": "[[Escaped embed]]",
+						"target": "Escaped embed",
+						"fragment": null,
+						"label": null,
+						"embed": false
+					},
+					{
+						"whole": "[[ Spaced # Head | label ]]",
+						"target": "Spaced",
+						"fragment": "Head",
+						"label": "label",
+						"embed": false
+					}
+				]
+			},
+			{
+				"name": "an escaped pipe separates the label in a table row",
+				"body": "| [[Garden\\|garden]] | ![[Plan#Steps \\| steps]] | [[Note\\|]] |\n| --- | --- | --- |\n",
+				"links": [
+					{
+						"whole": "[[Garden\\|garden]]",
+						"target": "Garden",
+						"fragment": null,
+						"label": "garden",
+						"embed": false
+					},
+					{
+						"whole": "![[Plan#Steps \\| steps]]",
+						"target": "Plan",
+						"fragment": "Steps",
+						"label": "steps",
+						"embed": true
+					},
+					{
+						"whole": "[[Note\\|]]",
+						"target": "Note",
+						"fragment": null,
+						"label": null,
+						"embed": false
+					}
+				]
+			},
+			{
+				"name": "outside a table row, a pipe separates the label and the backslash before it stays",
+				"body": "| a |\n\nSee [[Garden\\|garden]] and ![[Plan#Steps\\|steps]].\n",
+				"links": [
+					{
+						"whole": "[[Garden\\|garden]]",
+						"target": "Garden\\",
+						"fragment": null,
+						"label": "garden",
+						"embed": false
+					},
+					{
+						"whole": "![[Plan#Steps\\|steps]]",
+						"target": "Plan",
+						"fragment": "Steps\\",
+						"label": "steps",
+						"embed": true
+					}
+				]
+			}
+		],
+		"fragments": [
+			{
+				"name": "a heading matches ignoring case and spaces",
+				"text": "# Garden\n\n## Raised  Beds\nSoil.\n",
+				"fragment": " raised beds ",
+				"found": "## Raised  Beds",
+				"at": 10
+			},
+			{
+				"name": "a nested heading is found in the section of the heading before it",
+				"text": "# Spring\n## Tasks\nA\n# Autumn\n## Tasks\nB\n",
+				"fragment": "Autumn#Tasks",
+				"found": "## Tasks",
+				"at": 29
+			},
+			{
+				"name": "the first of two equal headings wins",
+				"text": "## Tasks\none\n## Tasks\ntwo\n",
+				"fragment": "Tasks",
+				"found": "## Tasks",
+				"at": 0
+			},
+			{
+				"name": "inline markup in a heading doesn't count",
+				"text": "# The **big** `plan`\n",
+				"fragment": "The big plan",
+				"found": "# The **big** `plan`",
+				"at": 0
+			},
+			{
+				"name": "a link in a heading counts as the text it shows",
+				"text": "## See [[Garden|the garden]]\n",
+				"fragment": "See the garden",
+				"found": "## See [[Garden|the garden]]",
+				"at": 0
+			},
+			{
+				"name": "a percent-encoded fragment",
+				"text": "## Next steps\n",
+				"fragment": "Next%20steps",
+				"found": "## Next steps",
+				"at": 0
+			},
+			{
+				"name": "a colon in a heading may stand as a space",
+				"text": "## Q3: goals\n",
+				"fragment": "Q3 goals",
+				"found": "## Q3: goals",
+				"at": 0
+			},
+			{
+				"name": "closing hashes aren't part of a heading",
+				"text": "### Beds ###\n",
+				"fragment": "Beds",
+				"found": "### Beds ###",
+				"at": 0
+			},
+			{
+				"name": "the frontmatter and fenced code hold no heading",
+				"text": "---\n# Garden\ntitle: x\n---\n```\n# Garden\n```\n",
+				"fragment": "Garden",
+				"found": null
+			},
+			{
+				"name": "a heading in a CRLF file",
+				"text": "intro\r\n## Beds\r\nSoil\r\n",
+				"fragment": "Beds",
+				"found": "## Beds",
+				"at": 7
+			},
+			{
+				"name": "a setext heading",
+				"text": "Garden\n======\ntext\n",
+				"fragment": "garden",
+				"found": "Garden\n======",
+				"at": 0
+			},
+			{
+				"name": "a heading in another script ignores case",
+				"text": "## Équipe Été\n",
+				"fragment": "équipe été",
+				"found": "## Équipe Été",
+				"at": 0
+			},
+			{
+				"name": "a hash without a space opens no heading",
+				"text": "#Garden\n",
+				"fragment": "Garden",
+				"found": null
+			},
+			{
+				"name": "a block ID at the end of a paragraph names the paragraph",
+				"text": "Intro.\n\nFirst line\nsecond line ^tip\n\nAfter.\n",
+				"fragment": "^tip",
+				"found": "First line\nsecond line ^tip",
+				"at": 8
+			},
+			{
+				"name": "a block ID on a list item names the item",
+				"text": "- one\n- two ^b2\n- three\n",
+				"fragment": "^B2",
+				"found": "- two ^b2",
+				"at": 6
+			},
+			{
+				"name": "a block ID on a list item's last line names that item",
+				"text": "- one\n- two\n  more ^id\n- three\n",
+				"fragment": "^id",
+				"found": "- two\n  more ^id",
+				"at": 6
+			},
+			{
+				"name": "a block ID alone on its line names the block above it",
+				"text": "| a | b |\n|---|---|\n^table\n",
+				"fragment": "^table",
+				"found": "| a | b |\n|---|---|\n^table",
+				"at": 0
+			},
+			{
+				"name": "a block ID in a CRLF file",
+				"text": "Para ^x\r\n\r\nNext\r\n",
+				"fragment": "^x",
+				"found": "Para ^x",
+				"at": 0
+			},
+			{
+				"name": "a block ID in fenced code doesn't count",
+				"text": "```\nx ^id\n```\n",
+				"fragment": "^id",
+				"found": null
+			},
+			{
+				"name": "a block ID needs a space before it",
+				"text": "word^id\n",
+				"fragment": "^id",
+				"found": null
+			},
+			{
+				"name": "a page number names nothing in a note",
+				"text": "# A\n",
+				"fragment": "page=3",
+				"found": null
+			}
+		],
+		"sections": [
+			{
+				"name": "a section runs to the next heading of its level or higher",
+				"text": "# Garden\n## Beds\nSoil.\n### Raised\nWood.\n## Paths\nGravel.\n",
+				"fragment": "Beds",
+				"found": "## Beds\nSoil.\n### Raised\nWood.\n",
+				"at": 9
+			},
+			{
+				"name": "the last section runs to the end",
+				"text": "# Garden\n## Beds\nSoil.\n### Raised\nWood.\n## Paths\nGravel.\n",
+				"fragment": "Paths",
+				"found": "## Paths\nGravel.\n",
+				"at": 40
+			},
+			{
+				"name": "a nested section",
+				"text": "# Garden\n## Beds\nSoil.\n### Raised\nWood.\n## Paths\nGravel.\n",
+				"fragment": "Garden#Beds#Raised",
+				"found": "### Raised\nWood.\n",
+				"at": 23
+			},
+			{
+				"name": "a top section holds the ones under it",
+				"text": "# Garden\n## Beds\nSoil.\n### Raised\nWood.\n## Paths\nGravel.\n",
+				"fragment": "garden",
+				"found": "# Garden\n## Beds\nSoil.\n### Raised\nWood.\n## Paths\nGravel.\n",
+				"at": 0
+			},
+			{
+				"name": "a section in a CRLF file keeps its line breaks",
+				"text": "# A\r\nx\r\n# B\r\n",
+				"fragment": "A",
+				"found": "# A\r\nx\r\n",
+				"at": 0
+			},
+			{
+				"name": "a block's section is the block",
+				"text": "Para ^x\n\nNext\n",
+				"fragment": "^x",
+				"found": "Para ^x",
+				"at": 0
+			},
+			{
+				"name": "a missing heading has no section",
+				"text": "# Garden\n## Beds\nSoil.\n### Raised\nWood.\n## Paths\nGravel.\n",
+				"fragment": "Lawn",
+				"found": null
+			}
+		],
+		"aliases": [
+			{
+				"name": "a list of aliases",
+				"properties": {
+					"aliases": [
+						" Backyard ",
+						"backyard",
+						"",
+						"Yard",
+						3
+					]
+				},
+				"aliases": [
+					"Backyard",
+					"Yard"
+				]
+			},
+			{
+				"name": "one alias as a string",
+				"properties": {
+					"aliases": "Plot"
+				},
+				"aliases": [
+					"Plot"
+				]
+			},
+			{
+				"name": "another property holds no alias",
+				"properties": {
+					"alias": "Plot"
+				},
+				"aliases": []
+			},
+			{
+				"name": "a number is no alias",
+				"properties": {
+					"aliases": 5
+				},
+				"aliases": []
+			}
+		],
+		"mentions": [
+			{
+				"name": "whole words, ignoring case",
+				"text": "The garden and Gardener and GARDEN.\n",
+				"names": [
+					"Garden"
+				],
+				"mentions": [
+					{
+						"found": "garden",
+						"at": 4
+					},
+					{
+						"found": "GARDEN",
+						"at": 28
+					}
+				]
+			},
+			{
+				"name": "links, code, URLs, tags, HTML and the frontmatter hold no mention",
+				"text": "---\naliases: [Garden]\n---\n[[Garden]] `Garden` [Garden](https://example.org/Garden) ![Garden](garden.png)\nhttps://garden.example/Garden www.Garden.org #Garden <span title=\"Garden\">\n```\nGarden\n```\nGarden\n",
+				"names": [
+					"Garden"
+				],
+				"mentions": [
+					{
+						"found": "Garden",
+						"at": 195
+					}
+				]
+			},
+			{
+				"name": "the longest of overlapping names wins",
+				"text": "Visit New York City today.\n",
+				"names": [
+					"New York",
+					"York City",
+					"New York City"
+				],
+				"mentions": [
+					{
+						"found": "New York City",
+						"at": 6
+					}
+				]
+			},
+			{
+				"name": "letters of any script are part of a word",
+				"text": "Éa café Café cafés\n",
+				"names": [
+					"CAFÉ"
+				],
+				"mentions": [
+					{
+						"found": "café",
+						"at": 4
+					},
+					{
+						"found": "Café",
+						"at": 10
+					}
+				]
+			},
+			{
+				"name": "an escaped link in a CRLF file",
+				"text": "Garden\r\n\\[[Garden]]\r\nsee Garden\r\n",
+				"names": [
+					"Garden"
+				],
+				"mentions": [
+					{
+						"found": "Garden",
+						"at": 0
+					},
+					{
+						"found": "Garden",
+						"at": 25
+					}
+				]
+			},
+			{
+				"name": "a closing line that ended with two carriage returns closes no frontmatter",
+				"text": "---\ntitle: Garden\n---\r\nGarden\n",
+				"names": [
+					"Garden"
+				],
+				"mentions": [
+					{
+						"found": "Garden",
+						"at": 11
+					},
+					{
+						"found": "Garden",
+						"at": 23
+					}
+				]
+			},
+			{
+				"name": "a table cell holds a mention, and a link with an escaped pipe or an escaped link holds none",
+				"text": "| Garden | [[Garden\\|garden]] | \\[[Garden]] |\n|---|---|---|\n",
+				"names": [
+					"Garden"
+				],
+				"mentions": [
+					{
+						"found": "Garden",
+						"at": 2
+					}
+				]
+			},
+			{
+				"name": "a link with an escaped pipe outside a table holds no mention",
+				"text": "See [[Garden\\|garden]] and the Garden.\n",
+				"names": [
+					"Garden"
+				],
+				"mentions": [
+					{
+						"found": "Garden",
+						"at": 31
+					}
+				]
+			},
+			{
+				"name": "an alias and a title",
+				"text": "Backyard work in the garden.\n",
+				"names": [
+					"Garden",
+					"Backyard"
+				],
+				"mentions": [
+					{
+						"found": "Backyard",
+						"at": 0
+					},
+					{
+						"found": "garden",
+						"at": 21
+					}
+				]
+			}
+		],
+		"table_rows": [
+			{
+				"name": "a header, a delimiter row and the rows after them up to a blank line",
+				"text": "Intro\n| Name | Note |\n| --- | :-: |\n| a | b |\nno pipes\n\nAfter\n",
+				"rows": [false, true, true, true, true, false, false]
+			},
+			{
+				"name": "a heading, a quote or a list item ends a table",
+				"text": "a | b\n--- | ---\n# Head\n| c |\n|---|\n> quote\n\n| d |\n|---|\n- item\n",
+				"rows": [true, true, false, true, true, false, false, true, true, false]
+			},
+			{
+				"name": "a delimiter row needs a pipe and as many cells as the header",
+				"text": "Title\n---\n\na | b\n--- | --- | ---\n\n| a \\| b |\n|---|\n",
+				"rows": [false, false, false, false, false, false, true, true]
+			},
+			{
+				"name": "fenced code and the frontmatter hold no table",
+				"text": "---\nx: '|'\n---\n```\n| a |\n|---|\n```\n",
+				"rows": [false, false, false, false, false, false, false]
 			}
 		]
 	},

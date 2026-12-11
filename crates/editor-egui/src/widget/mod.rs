@@ -87,7 +87,8 @@ impl<'ast> MdRender {
             NodeValue::Text(_) => parent_text_format(),
             NodeValue::Underline => self.text_format_underline(parent()),
             NodeValue::WikiLink(nwl) => {
-                self.text_format_link(parent(), self.link_state_for_wikilink(&nwl.url))
+                let target = editor_core::links::wikilink_target(&nwl.url);
+                self.text_format_link(parent(), self.link_state_for_wikilink(&target))
             }
 
             // leaf_block

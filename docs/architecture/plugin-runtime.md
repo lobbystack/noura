@@ -35,7 +35,7 @@ Uninstalling a plugin removes its code and approvals from the device and leaves 
 
 ## Capabilities
 
-`plugin.toml` declares capabilities as `[[capabilities]]` tables. The names are `workspace-read`, `views`, `object-types`, `network` with `hosts`, `commands` with optional `targets`, `inbox-sections`, `settings`, `tools` and `ai`. The [author guide](../plugins/README.md#declare-what-the-plugin-needs) says what each one allows.
+`plugin.toml` declares capabilities as `[[capabilities]]` tables. The names are `workspace-read`, `views`, `object-types`, `network` with `hosts`, `commands` with optional `targets`, `inbox-sections`, `settings`, `tools`, `ai`, `speech`, `global-shortcuts` with `shortcuts`, `paste`, `menu-bar-items`, `notifications` and `events` with `events`. The [author guide](../plugins/README.md#declare-what-the-plugin-needs) says what each one allows.
 
 You approve each capability, network host and command target when you install a plugin, and the install dialog lists them before any code runs. Approvals live in this device's app data, never in workspace files, so a workspace that lists a plugin runs none of its code on a device where you haven't approved it. An update that asks for more waits for your approval, and you can revoke any grant in Settings > Plugins.
 

@@ -43,16 +43,71 @@ enum Group {
     Exact,
 }
 
-struct Ranked {
+/// How well a name or path matches what you typed: a better match is
+/// greater.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct MatchScore {
     group: Group,
     score: u32,
+}
+
+/// Scores names against what you typed, as search ranks file names.
+pub(crate) struct NameScorer {
+    pattern: Pattern,
+    matcher: Matcher,
+    /// What you typed, folded as [`sort_key`] folds names.
+    folded: String,
+    buffer: Vec<char>,
+}
+
+impl NameScorer {
+    /// A scorer for `query`, or `None` when it holds nothing but spaces.
+    pub(crate) fn new(query: &str) -> Option<Self> {
+        let typed = query.split_whitespace().collect::<Vec<_>>().join(" ");
+        if typed.is_empty() {
+            return None;
+        }
+        Some(Self {
+            folded: sort_key(&typed),
+            pattern: Pattern::new(
+                &typed,
+                CaseMatching::Ignore,
+                Normalization::Smart,
+                AtomKind::Fuzzy,
+            ),
+            matcher: Matcher::new(Config::DEFAULT),
+            buffer: Vec::new(),
+        })
+    }
+
+    /// How well `name` matches: an exact name before a name that starts
+    /// with what you typed, and that before other matches. `None` when
+    /// `name` doesn't hold the typed letters in order.
+    pub(crate) fn score(&mut self, name: &str) -> Option<MatchScore> {
+        let score = self
+            .pattern
+            .score(Utf32Str::new(name, &mut self.buffer), &mut self.matcher)?;
+        let key = sort_key(name);
+        let group = if key == self.folded {
+            Group::Exact
+        } else if key.starts_with(&self.folded) {
+            Group::Prefix
+        } else {
+            Group::Name
+        };
+        Some(MatchScore { group, score })
+    }
+}
+
+struct Ranked {
+    score: MatchScore,
     found: QuickOpenMatch,
 }
 
 impl Ranked {
     fn cmp(&self, other: &Self) -> Ordering {
-        (Reverse(self.group), Reverse(self.score))
-            .cmp(&(Reverse(other.group), Reverse(other.score)))
+        Reverse(self.score)
+            .cmp(&Reverse(other.score))
             // A shorter name that matches as well is the closer match.
             .then_with(|| self.found.name.len().cmp(&other.found.name.len()))
             .then_with(|| self.found.relative_path.cmp(&other.found.relative_path))
@@ -75,18 +130,20 @@ pub(crate) fn rank<'a>(
     paths: impl IntoIterator<Item = &'a str>,
     query: &str,
 ) -> Vec<QuickOpenMatch> {
-    let typed = query.split_whitespace().collect::<Vec<_>>().join(" ");
-    if typed.is_empty() {
+    rank_scored(paths, query)
+        .into_iter()
+        .map(|(_, found)| found)
+        .collect()
+}
+
+/// [`rank`], with how well each file matches.
+pub(crate) fn rank_scored<'a>(
+    paths: impl IntoIterator<Item = &'a str>,
+    query: &str,
+) -> Vec<(MatchScore, QuickOpenMatch)> {
+    let Some(mut names) = NameScorer::new(query) else {
         return Vec::new();
-    }
-    let folded = sort_key(&typed);
-    let pattern = Pattern::new(
-        &typed,
-        CaseMatching::Ignore,
-        Normalization::Smart,
-        AtomKind::Fuzzy,
-    );
-    let mut names = Matcher::new(Config::DEFAULT);
+    };
     let mut paths_matcher = Matcher::new(Config::DEFAULT.match_paths());
     let mut buffer = Vec::new();
     let mut ranked: Vec<Ranked> = paths
@@ -95,27 +152,16 @@ pub(crate) fn rank<'a>(
             let file_name = path.rsplit('/').next().unwrap_or(path);
             let name = shown_name(file_name, EntryKind::File);
             let folder = parent_of(path).unwrap_or("");
-            let (group, score) = match pattern.score(Utf32Str::new(&name, &mut buffer), &mut names)
-            {
-                Some(score) => {
-                    let name = sort_key(&name);
-                    let group = if name == folded {
-                        Group::Exact
-                    } else if name.starts_with(&folded) {
-                        Group::Prefix
-                    } else {
-                        Group::Name
-                    };
-                    (group, score)
-                }
-                None => {
-                    let score =
-                        pattern.score(Utf32Str::new(path, &mut buffer), &mut paths_matcher)?;
-                    (Group::Path, score)
-                }
+            let score = match names.score(&name) {
+                Some(score) => score,
+                None => MatchScore {
+                    group: Group::Path,
+                    score: names
+                        .pattern
+                        .score(Utf32Str::new(path, &mut buffer), &mut paths_matcher)?,
+                },
             };
             Some(Ranked {
-                group,
                 score,
                 found: QuickOpenMatch {
                     name,
@@ -126,5 +172,8 @@ pub(crate) fn rank<'a>(
         })
         .collect();
     ranked.sort_by(Ranked::cmp);
-    ranked.into_iter().map(|ranked| ranked.found).collect()
+    ranked
+        .into_iter()
+        .map(|ranked| (ranked.score, ranked.found))
+        .collect()
 }

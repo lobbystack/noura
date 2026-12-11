@@ -4,6 +4,7 @@
 
 use std::{
     collections::{HashMap, VecDeque},
+    ops::Range,
     time::{Duration, Instant},
 };
 
@@ -286,6 +287,37 @@ impl App {
     /// after Discard changes dropped the edits that weren't on disk.
     pub fn take_note_reset(&mut self, tab: TabId) -> Option<String> {
         self.notes.sessions.get_mut(&tab)?.take_reset()
+    }
+
+    /// Select and scroll to `range` in the note open in `tab`, as a link
+    /// to one of its own headings does. `range` is bytes of the file's
+    /// whole text with LF line breaks and no byte-order mark, frontmatter
+    /// included, as Noura reads the file. The editor shows it once it
+    /// holds the note's text, through [`Self::take_note_reveal`]; a later
+    /// reveal replaces one still waiting, and closing the tab drops it.
+    pub fn reveal_in_note(&mut self, tab: TabId, range: Range<usize>) {
+        let open = self
+            .tabs
+            .get(tab)
+            .or_else(|| self.side_tabs.get(tab))
+            .and_then(crate::Tab::file)
+            .is_some_and(|file| opens_in_editor(&file.relative_path));
+        if open {
+            self.notes.reveals.insert(tab, range);
+            self.listeners.emit(Change::Note);
+        }
+    }
+
+    /// The range the editor of the note in `tab` selects and scrolls to
+    /// now, as bytes of the editor's text, once: what
+    /// [`Self::reveal_in_note`] or [`Self::open_file_at`] asked for. A
+    /// managed note's editor shows the text after its frontmatter, so a
+    /// range inside the frontmatter shows the start of the text, and a
+    /// range past the end shows the end. `None` until the note is read.
+    pub fn take_note_reveal(&mut self, tab: TabId) -> Option<Range<usize>> {
+        let session = self.notes.sessions.get(&tab)?;
+        let range = self.notes.reveals.remove(&tab)?;
+        Some(session.editor_range(range))
     }
 
     /// Wait at most `timeout` for a running save before a rename, a move
@@ -1208,6 +1240,7 @@ impl App {
             }
             self.notes.sessions.clear();
             self.notes.unreadable.clear();
+            self.notes.reveals.clear();
             return;
         };
         let files: Vec<(TabId, String)> = self
@@ -1228,6 +1261,7 @@ impl App {
             keep
         });
         self.notes.unreadable.retain(|tab, _| open(tab));
+        self.notes.reveals.retain(|tab, _| open(tab));
         for (tab, path) in &files {
             if let Some(session) = self.notes.sessions.get_mut(tab) {
                 if session.relative_path() != path {

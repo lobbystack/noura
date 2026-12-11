@@ -36,6 +36,7 @@ mod items;
 mod keys;
 mod layers;
 mod layout;
+mod link_report;
 mod links;
 mod login;
 mod mcp_setup;
@@ -82,9 +83,9 @@ pub use ai::{
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
 };
 pub use app::{
-    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, NameDraft, Notice, NoticeKind,
-    Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question, Rename,
-    Screen, SearchScope, UnsavedPrompt,
+    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, NameDraft, Notice,
+    NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
+    Rename, Screen, SearchScope, UnsavedPrompt,
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
@@ -111,11 +112,16 @@ pub use layout::{
     FILES_SECTION, Layout, SIDE_PANEL_DEFAULT_WIDTH, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH,
     SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,
 };
+pub use link_report::{
+    IncomingLink, LinkingFile, MentioningFile, MentioningFiles, OutgoingLink, SNIPPET_CHARS,
+    Snippet, UnlinkedMention, snippet,
+};
 pub use links::{
     EMBED_PREVIEW_CHARS, IMAGE_EXTENSIONS, ImageVersion, LINK_SUGGESTION_LIMIT, LinkSuggestion,
     MAX_IMAGE_BYTES, NoteEmbed, NoteEmbedState, NoteImage, NoteLinks, is_external_link, is_image,
     is_remote_image,
 };
+pub use local_core::LinkPlace;
 #[cfg(feature = "test-hooks")]
 pub use local_core::WatchFault;
 pub use local_core::chatgpt::ChatGptEndpoints;

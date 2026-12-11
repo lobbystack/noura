@@ -1,8 +1,9 @@
 //! Noura's MCP server. An AI tool such as Claude Desktop or Cursor starts
 //! it with a workspace folder and talks to it over stdio.
 //!
-//! The kernel tools `workspace.search`, `workspace.read`, `notes.create`
-//! and `notes.update` adapt `app-core`'s workspace services, and each
+//! The kernel tools `workspace.search`, `workspace.read`, `notes.create`,
+//! `notes.update`, `links.backlinks`, `links.outgoing` and
+//! `links.unlinked` adapt `app-core`'s workspace services, and each
 //! tool of a plugin the workspace enables becomes `<plugin>.<tool>`, such
 //! as `tasks.list`, which `app-core` runs through the plugin host with
 //! this device's approvals. The server answers MCP's initialize request
@@ -72,6 +73,15 @@ pub struct ReadParams {
     pub id: Option<String>,
     /// The workspace path of a Markdown or plain-text file, as search
     /// returns it.
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct LinksParams {
+    /// The stable ID of a note, task, project or other object.
+    pub id: Option<String>,
+    /// The workspace path of a file of any kind, such as `Notes/Plan.md`
+    /// or `Files/Report.pdf`.
     pub path: Option<String>,
 }
 
@@ -311,6 +321,81 @@ impl NouraMcp {
         })
         .await
     }
+
+    #[tool(
+        name = "links.backlinks",
+        description = "List the notes that link to a file, by its stable ID or its path. Each \
+                       note has its path, title and revision, and each link the text around it \
+                       as before, highlight and after, or the property that holds it.",
+        annotations(read_only_hint = true)
+    )]
+    async fn links_backlinks(
+        &self,
+        Parameters(input): Parameters<LinksParams>,
+    ) -> Result<String, String> {
+        self.run(move |agent| {
+            let path = links_path(agent, input)?;
+            to_json(&agent.workspace().backlinks(&path)?)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "links.outgoing",
+        description = "List the links a note holds, by its stable ID or its path, in order. \
+                       Each link has its target as written and the path and title of the file \
+                       it leads to, or no path when it leads to none.",
+        annotations(read_only_hint = true)
+    )]
+    async fn links_outgoing(
+        &self,
+        Parameters(input): Parameters<LinksParams>,
+    ) -> Result<String, String> {
+        self.run(move |agent| {
+            let path = links_path(agent, input)?;
+            to_json(&agent.workspace().outgoing_links(&path)?)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "links.unlinked",
+        description = "List the notes whose text names a file without linking to it, by the \
+                       file's stable ID or its path: its title or one of its aliases, with the \
+                       text around each mention. Returns `files`, at most 200 notes, and \
+                       `complete`, which is false when the search stopped before reading \
+                       every note, so other notes may name the file too.",
+        annotations(read_only_hint = true)
+    )]
+    async fn links_unlinked(
+        &self,
+        Parameters(input): Parameters<LinksParams>,
+    ) -> Result<String, String> {
+        self.run(move |agent| {
+            let path = links_path(agent, input)?;
+            to_json(&agent.workspace().unlinked_mentions(&path)?)
+        })
+        .await
+    }
+}
+
+/// The path of the file a links tool names, by its stable ID or its path.
+fn links_path(agent: &AgentWorkspace, input: LinksParams) -> Result<String, AppError> {
+    match (input.id, input.path) {
+        (Some(id), None) => Ok(agent.workspace().read_item(&id)?.relative_path),
+        (None, Some(path)) => Ok(path),
+        _ => Err(AppError::new(
+            "id_or_path_required",
+            "Pass either id or path.",
+        )),
+    }
+}
+
+fn to_json(value: &impl serde::Serialize) -> Result<Value, AppError> {
+    serde_json::to_value(value).map_err(|error| {
+        tracing::warn!(%error, "a tool's answer didn't turn into JSON");
+        AppError::new("tool_failed", "Noura couldn't write the answer.")
+    })
 }
 
 impl ServerHandler for NouraMcp {

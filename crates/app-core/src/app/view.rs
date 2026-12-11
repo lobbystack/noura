@@ -4,7 +4,7 @@
 //! `App::poll_listing`, after another window's or the watch thread's.
 //! Both make the tabs follow their files and save the open folders.
 
-use std::{collections::HashMap, time::Instant};
+use std::{collections::HashMap, ops::Range, time::Instant};
 
 use local_core::ChangeCounts;
 
@@ -27,14 +27,27 @@ impl App {
     /// `how` says. Notes, text and code files, PDFs and images open in a
     /// tab; any other file goes to the system's default app.
     pub fn open_file(&mut self, relative_path: &str, how: OpenAs) {
-        if self.workspace.is_none() {
-            return;
+        self.open_file_tab(relative_path, how);
+    }
+
+    /// Open the file at `relative_path` as [`Self::open_file`] does, and
+    /// select and scroll to `range` in it when it shows in the editor,
+    /// even when its tab was open already. `range` is bytes of the file's
+    /// whole text, as [`Self::reveal_in_note`] takes it.
+    pub fn open_file_at(&mut self, relative_path: &str, range: Range<usize>, how: OpenAs) {
+        if let Some(tab) = self.open_file_tab(relative_path, how) {
+            self.reveal_in_note(tab, range);
         }
-        let Some(workspace) = &self.workspace else {
-            return;
-        };
+    }
+
+    /// [`Self::open_file`], returning the tab that shows the file.
+    pub(super) fn open_file_tab(&mut self, relative_path: &str, how: OpenAs) -> Option<TabId> {
+        let workspace = self.workspace.as_ref()?;
         match workspace.open_file(relative_path) {
-            Ok(_) if !opens_in_tab(relative_path) => self.open_with_system(relative_path),
+            Ok(_) if !opens_in_tab(relative_path) => {
+                self.open_with_system(relative_path);
+                None
+            }
             Ok(file) => {
                 self.save_leaving_note();
                 let object_id = self
@@ -43,20 +56,27 @@ impl App {
                     .and_then(|tree| tree.followed_id(relative_path))
                     .map(str::to_owned);
                 let content = TabContent::File { file, object_id };
-                self.tabs.open(content, how);
+                let tab = self.tabs.open(content, how);
                 self.tabs_changed(true);
+                Some(tab)
             }
             Err(error) => {
-                let title = format!(
-                    "Couldn't open \u{201c}{}\u{201d}",
-                    shown_name(
-                        relative_path.rsplit('/').next().unwrap_or(relative_path),
-                        crate::EntryKind::File
-                    )
-                );
-                self.show_notice(&title, error, None);
+                self.couldnt_open(relative_path, error);
+                None
             }
         }
+    }
+
+    /// Say why the file at `relative_path` didn't open.
+    fn couldnt_open(&mut self, relative_path: &str, error: AppError) {
+        let title = format!(
+            "Couldn't open \u{201c}{}\u{201d}",
+            shown_name(
+                relative_path.rsplit('/').next().unwrap_or(relative_path),
+                crate::EntryKind::File
+            )
+        );
+        self.show_notice(&title, error, None);
     }
 
     /// Add a page to the rail. Kernel pages such as the Inbox and plugin
@@ -545,16 +565,7 @@ impl App {
                 self.set_side_panel_shown(true);
                 self.tabs_changed(true);
             }
-            Err(error) => {
-                let title = format!(
-                    "Couldn't open \u{201c}{}\u{201d}",
-                    shown_name(
-                        relative_path.rsplit('/').next().unwrap_or(relative_path),
-                        crate::EntryKind::File
-                    )
-                );
-                self.show_notice(&title, error, None);
-            }
+            Err(error) => self.couldnt_open(relative_path, error),
         }
     }
 

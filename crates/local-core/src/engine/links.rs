@@ -8,14 +8,158 @@
 //! Links are looked up among the workspace's Markdown files, which the
 //! index lists: a move of another kind of file, such as a PDF, rewrites
 //! nothing.
+//!
+//! Backlinks, outgoing links and unlinked mentions start from the index
+//! and then read each file, so what they report holds the file on disk,
+//! at the revision they report. Their ranges are byte ranges of the
+//! file's text as [`WorkspaceEngine::read_raw_markdown`] gives it:
+//! frontmatter included, without a byte-order mark, and with LF for each
+//! CRLF. The editor works in that text, so a range stays put in a CRLF
+//! file.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 
 use workspace_format::links::{
-    LinkTargets, link, names_of, rewrite_body_links, rewrite_property_links,
+    LinkTargets, aliases, body_links, link, link_path, link_title, mention_ranges, names_of,
+    property_link, rewrite_body_links, rewrite_property_links,
 };
 
 use super::*;
+
+/// How many files with unlinked mentions
+/// [`WorkspaceEngine::unlinked_mentions`] reports at most.
+pub const MAX_UNLINKED_MENTION_SOURCES: usize = 200;
+
+/// How many files [`WorkspaceEngine::unlinked_mentions`] reads at most to
+/// find them: search finds the files that hold a name's words, and some
+/// hold them only inside links or code.
+const MAX_MENTION_READS: usize = 1000;
+
+/// The largest Markdown file link reads read, in bytes. Backlinks and
+/// unlinked mentions leave a larger file out, so every range they report
+/// fits in 32 bits.
+pub const MAX_LINK_READ_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Where a link stands in a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "name", rename_all = "camelCase")]
+pub enum LinkPlace {
+    /// The body, after the frontmatter.
+    Body,
+    /// The property with this name, which holds the link alone or in a
+    /// list.
+    Property(String),
+}
+
+/// A link in a file that leads to the file whose backlinks you asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkMention {
+    pub place: LinkPlace,
+    /// The whole link, from `[[`, or from the `!` of an embed, through
+    /// `]]`, as a byte range of the linking file's text as
+    /// [`WorkspaceEngine::read_raw_markdown`] gives its `body`: frontmatter
+    /// included, without a byte-order mark, LF for each CRLF. `None` for a
+    /// link in a property.
+    pub range: Option<Range<usize>>,
+}
+
+/// A Markdown file that links to another file, as it is on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Backlink {
+    /// The linking file's path.
+    pub source: String,
+    /// The revision of the file's bytes, whose text the ranges index.
+    pub revision: String,
+    /// Its links to the file, body links in order and then property
+    /// links by property name.
+    pub mentions: Vec<LinkMention>,
+}
+
+/// A link a Markdown file holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutgoingLink {
+    /// The target as written, between `[[` and the `#`, `^`, `|` or `]]`
+    /// after it.
+    pub target: String,
+    /// The heading or block after the target, as
+    /// [`workspace_format::links::BodyLink::fragment`] describes it.
+    pub fragment: Option<String>,
+    /// The path of the file the link leads to, or `None` when no file
+    /// matches.
+    pub resolved: Option<String>,
+    /// Whether the link is an embed, `![[…]]`.
+    pub embed: bool,
+    pub place: LinkPlace,
+    /// The whole link as a byte range of the file's text as
+    /// [`WorkspaceEngine::read_raw_markdown`] gives its `body`, as in
+    /// [`LinkMention`]. `None` for a link in a property.
+    pub range: Option<Range<usize>>,
+}
+
+/// Text in a Markdown file that names another file without linking it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlinkedMention {
+    /// The path of the file that holds the text.
+    pub source: String,
+    /// The revision of the file's bytes, whose text the range indexes.
+    pub revision: String,
+    /// The text as a byte range of the file's text as
+    /// [`WorkspaceEngine::read_raw_markdown`] gives its `body`:
+    /// frontmatter included, without a byte-order mark, LF for each CRLF.
+    pub range: Range<usize>,
+    /// The text as written.
+    pub text: String,
+}
+
+/// The unlinked mentions of a file, as
+/// [`WorkspaceEngine::unlinked_mentions`] finds them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlinkedMentions {
+    /// The mentions, each file's together, files in path order.
+    pub mentions: Vec<UnlinkedMention>,
+    /// Whether the search read every file that could hold a mention.
+    /// `false` when it stopped at the most files it reads or reports, so
+    /// other files may hold mentions too.
+    pub complete: bool,
+}
+
+/// A Markdown file's text as a link read found it.
+struct LinkFile {
+    /// The revision of the file's bytes.
+    revision: String,
+    /// The file's text as [`WorkspaceEngine::read_raw_markdown`] gives
+    /// it: without a byte-order mark, with LF for each CRLF.
+    text: String,
+    /// The file's bytes as they are on disk.
+    bytes: Vec<u8>,
+}
+
+impl LinkFile {
+    /// The file that holds `bytes`, or `None` when they aren't UTF-8.
+    fn new(bytes: Vec<u8>) -> Option<Self> {
+        let (text, _) = workspace_format::raw_text::split_raw_bytes(&bytes).ok()?;
+        Some(Self {
+            revision: markdown::revision(&bytes),
+            text,
+            bytes,
+        })
+    }
+}
+
+/// A Markdown file as a link read finds it.
+enum LinkRead {
+    File(LinkFile),
+    /// Larger than [`MAX_LINK_READ_BYTES`].
+    TooLarge,
+    /// Not UTF-8.
+    NotText,
+}
 
 /// Test hook: runs with each file's path before a link rewrite writes it.
 #[cfg(any(test, feature = "test-hooks"))]
@@ -84,6 +228,239 @@ impl WorkspaceEngine {
             })
             .map(|(source, ..)| source)
             .collect())
+    }
+
+    /// The Markdown files that link to the file at `path`, as
+    /// [`backlinks`](Self::backlinks) finds them, each with the links it
+    /// holds now. The engine reads each file and keeps the links that
+    /// lead to `path` from it, in its body and its properties. Links in
+    /// code and a file's links to itself don't count. A file the engine
+    /// can't read, such as one only the cloud holds, is left out. `path`
+    /// may name a file of any kind, such as a PDF; the index lists only
+    /// Markdown files, so a link that another file of the same name would
+    /// take counts for this one.
+    pub fn backlink_details(&self, path: &str) -> Result<Vec<Backlink>> {
+        const OPERATION: &str = "links_read";
+        let targets = self.link_targets_with(path, OPERATION)?;
+        let sources = self
+            .index
+            .lock()
+            .map_err(|_| lock_error(OPERATION))?
+            .link_sources(&names_of(path))?;
+        let mut found = Vec::new();
+        for (source, ..) in sources {
+            if source == path {
+                continue;
+            }
+            let Some(file) = self.read_link_file(&source, OPERATION) else {
+                continue;
+            };
+            let mentions: Vec<LinkMention> = file_links(&source, &file)
+                .into_iter()
+                .filter(|link| targets.resolve(&source, &link.target).as_deref() == Some(path))
+                .map(|link| LinkMention {
+                    place: link.place,
+                    range: link.range,
+                })
+                .collect();
+            if !mentions.is_empty() {
+                found.push(Backlink {
+                    source,
+                    revision: file.revision,
+                    mentions,
+                });
+            }
+        }
+        Ok(found)
+    }
+
+    /// The links the Markdown file at `path` holds, in its body in order
+    /// and then in its properties by property name, each with the file it
+    /// leads to. Links in code don't count. A file of another kind holds
+    /// none. A link to a file of another kind, such as `[[Report.pdf]]`,
+    /// leads to it when it's at that path from the linking file's folder
+    /// or from the top of the workspace. Fails with `link_file_too_large`
+    /// for a file larger than [`MAX_LINK_READ_BYTES`].
+    pub fn outgoing_links(&self, path: &str) -> Result<Vec<OutgoingLink>> {
+        const OPERATION: &str = "links_read";
+        resolve_for_write(&self.root, path, OPERATION)?;
+        if !is_markdown_path(path) {
+            return Ok(Vec::new());
+        }
+        let targets = self.link_targets()?;
+        let file = match self.load_link_file(path, OPERATION)? {
+            LinkRead::File(file) => file,
+            LinkRead::TooLarge => {
+                return Err(CoreError::validation(
+                    "link_file_too_large",
+                    "The file is too large to read its links",
+                    OPERATION,
+                ));
+            }
+            LinkRead::NotText => {
+                return Err(CoreError::new(
+                    "invalid_utf8",
+                    ErrorCategory::Parse,
+                    "The Markdown file is not UTF-8",
+                    OPERATION,
+                ));
+            }
+        };
+        let mut links = file_links(path, &file);
+        for link in &mut links {
+            link.resolved = targets
+                .resolve(path, &link.target)
+                .or_else(|| self.attachment_at(path, &link.target));
+        }
+        Ok(links)
+    }
+
+    /// Every alias a file's `aliases` property gives it, with the file's
+    /// path, in path order: what `[[` can complete besides titles. An
+    /// alias doesn't change where a link leads, so a link written for one
+    /// is the file's own link with the alias as its label.
+    pub fn link_aliases(&self) -> Result<Vec<(String, String)>> {
+        self.reconcile_if_needed()?;
+        self.index
+            .lock()
+            .map_err(|_| lock_error("links_read"))?
+            .aliases()
+    }
+
+    /// The text in other Markdown files' bodies that names the file at
+    /// `path` without linking it: its title or one of the aliases its
+    /// `aliases` property gives it, as
+    /// [`workspace_format::links::mention_ranges`] finds them. Search
+    /// narrows the files to read, and the engine reads each one, so each
+    /// mention holds the bytes on disk at its revision. The engine reads
+    /// files that don't link to `path` first, at most 1,000 files in all,
+    /// and reports at most [`MAX_UNLINKED_MENTION_SOURCES`] files, in path
+    /// order. [`UnlinkedMentions::complete`] says whether it stopped at
+    /// either limit. A file the engine can't read is left out.
+    pub fn unlinked_mentions(&self, path: &str) -> Result<UnlinkedMentions> {
+        const OPERATION: &str = "links_read";
+        self.reconcile_if_needed()?;
+        let names = self.link_names(path, OPERATION)?;
+        let (candidates, mut complete) = self
+            .index
+            .lock()
+            .map_err(|_| lock_error(OPERATION))?
+            .mention_candidates(&names, path, &names_of(path), MAX_MENTION_READS)?;
+        let wanted: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut found = Vec::new();
+        let mut sources = 0;
+        for source in candidates {
+            if sources == MAX_UNLINKED_MENTION_SOURCES {
+                complete = false;
+                break;
+            }
+            let Some(file) = self.read_link_file(&source, OPERATION) else {
+                continue;
+            };
+            let ranges = mention_ranges(&file.text, &wanted);
+            if ranges.is_empty() {
+                continue;
+            }
+            sources += 1;
+            found.extend(ranges.into_iter().map(|range| UnlinkedMention {
+                source: source.clone(),
+                revision: file.revision.clone(),
+                text: file.text[range.clone()].to_owned(),
+                range,
+            }));
+        }
+        // Candidates come with the files that link to `path` last; the
+        // sort keeps each file's mentions in order.
+        found.sort_by(|left, right| left.source.cmp(&right.source));
+        Ok(UnlinkedMentions {
+            mentions: found,
+            complete,
+        })
+    }
+
+    /// The names that mention the file at `path`: its title, and the
+    /// aliases its `aliases` property gives a Markdown file. Fails when
+    /// no file is at `path`.
+    fn link_names(&self, path: &str, operation: &str) -> Result<Vec<String>> {
+        let file = resolve_for_write(&self.root, path, operation)?;
+        ensure_downloaded(&file, path, operation)?;
+        if !file.is_file() {
+            return Err(CoreError::validation(
+                "link_target_missing",
+                "The file no longer exists",
+                operation,
+            ));
+        }
+        let mut names = vec![link_title(path).to_owned()];
+        if is_markdown_path(path)
+            && let LinkRead::File(file) = self.load_link_file(path, operation)?
+        {
+            let properties = match markdown::parse_markdown(path, &file.bytes) {
+                ParsedMarkdown::Managed(object) => Some(object.properties),
+                ParsedMarkdown::Unmanaged { frontmatter, .. } => frontmatter,
+                ParsedMarkdown::Malformed { .. } => None,
+            };
+            names.extend(properties.as_ref().map(aliases).unwrap_or_default());
+        }
+        Ok(names)
+    }
+
+    /// The link targets, with the file at `path` among them when it is a
+    /// file of another kind than Markdown, which the index doesn't list.
+    fn link_targets_with(&self, path: &str, operation: &str) -> Result<LinkTargets> {
+        let file = resolve_for_write(&self.root, path, operation)?;
+        let mut targets = self.link_targets()?;
+        if !is_markdown_path(path) && !targets.contains(path) && file.is_file() {
+            targets.insert(path);
+        }
+        Ok(targets)
+    }
+
+    /// The file of another kind than Markdown that `target`, written in
+    /// the file at `source`, names by its path from `source`'s folder or
+    /// from the top of the workspace, if one is there.
+    fn attachment_at(&self, source: &str, target: &str) -> Option<String> {
+        let wanted = link_path(target);
+        let wanted = wanted.trim_start_matches('/');
+        if wanted.is_empty() || is_markdown_path(wanted) || Path::new(wanted).extension().is_none()
+        {
+            return None;
+        }
+        let folder = source.rfind('/').map_or("", |cut| &source[..cut]);
+        let mut candidates = Vec::new();
+        if !link_path(target).starts_with('/') && !folder.is_empty() {
+            candidates.push(format!("{folder}/{wanted}"));
+        }
+        candidates.push(wanted.to_owned());
+        candidates.into_iter().find(|candidate| {
+            resolve_for_write(&self.root, candidate, "links_read")
+                .is_ok_and(|file| std::fs::symlink_metadata(&file).is_ok_and(|meta| meta.is_file()))
+        })
+    }
+
+    /// The Markdown file at `source`, or `None` when the engine can't read
+    /// it, as when only the cloud holds it, or when it's larger than
+    /// [`MAX_LINK_READ_BYTES`] or not UTF-8.
+    fn read_link_file(&self, source: &str, operation: &str) -> Option<LinkFile> {
+        match self.load_link_file(source, operation) {
+            Ok(LinkRead::File(file)) => Some(file),
+            _ => None,
+        }
+    }
+
+    /// The Markdown file at `path`, read from disk.
+    fn load_link_file(&self, path: &str, operation: &str) -> Result<LinkRead> {
+        let file = resolve_for_write(&self.root, path, operation)?;
+        let metadata = std::fs::symlink_metadata(&file)
+            .map_err(|error| CoreError::io(error, operation, Some(path)))?;
+        if metadata.len() > MAX_LINK_READ_BYTES {
+            return Ok(LinkRead::TooLarge);
+        }
+        let bytes = read_downloaded(&file, path, operation)?;
+        if bytes.len() as u64 > MAX_LINK_READ_BYTES {
+            return Ok(LinkRead::TooLarge);
+        }
+        Ok(LinkFile::new(bytes).map_or(LinkRead::NotText, LinkRead::File))
     }
 
     /// Test hook: run `hook` with each file's path before a link rewrite
@@ -317,6 +694,61 @@ fn is_markdown_path(path: &str) -> bool {
         .next()
         .and_then(|name| name.rsplit_once('.'))
         .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("md"))
+}
+
+/// The links in the Markdown `file` at `source`: those in its body in
+/// order, with their ranges in its text, then those in its properties by
+/// property name. A file whose frontmatter Noura can't read has body links
+/// only, as the index reads it.
+fn file_links(source: &str, file: &LinkFile) -> Vec<OutgoingLink> {
+    let text = &file.text;
+    let start = workspace_format::body_start(text);
+    let body = &text[start..];
+    let mut links: Vec<OutgoingLink> = body_links(body)
+        .into_iter()
+        .map(|link| OutgoingLink {
+            target: body[link.target].to_owned(),
+            fragment: link.fragment.map(|range| body[range].to_owned()),
+            resolved: None,
+            embed: link.embed,
+            place: LinkPlace::Body,
+            range: Some(start + link.whole.start..start + link.whole.end),
+        })
+        .collect();
+    let properties = match markdown::parse_markdown(source, &file.bytes) {
+        ParsedMarkdown::Managed(object) => Some(object.properties),
+        ParsedMarkdown::Unmanaged { frontmatter, .. } => frontmatter,
+        ParsedMarkdown::Malformed { .. } => None,
+    };
+    for (name, value) in properties.iter().flatten() {
+        let items: Vec<&str> = match value {
+            serde_json::Value::String(item) => vec![item],
+            serde_json::Value::Array(items) => {
+                items.iter().filter_map(serde_json::Value::as_str).collect()
+            }
+            _ => Vec::new(),
+        };
+        for item in items {
+            let Some(target) = property_link(item) else {
+                continue;
+            };
+            let item = item.trim();
+            let fragment = body_links(item)
+                .into_iter()
+                .next()
+                .and_then(|link| link.fragment)
+                .map(|range| item[range].to_owned());
+            links.push(OutgoingLink {
+                target: target.to_owned(),
+                fragment,
+                resolved: None,
+                embed: false,
+                place: LinkPlace::Property(name.clone()),
+                range: None,
+            });
+        }
+    }
+    links
 }
 
 /// The bytes of the Markdown file at `source`, holding `bytes` now, with

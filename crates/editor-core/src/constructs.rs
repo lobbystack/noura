@@ -224,12 +224,13 @@ impl MdDoc {
                 )
             }
             NodeValue::WikiLink(wikilink) => {
+                let target = crate::links::wikilink_target(&wikilink.url);
                 link = Some(ConstructLink {
                     exists: !matches!(
-                        self.link_state_for_wikilink(&wikilink.url),
+                        self.link_state_for_wikilink(&target),
                         LinkState::Broken { .. }
                     ),
-                    target: wikilink.url.clone(),
+                    target,
                 });
                 (ConstructKind::WikiLink, edges(), self.node_revealed(node))
             }

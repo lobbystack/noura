@@ -414,6 +414,22 @@ pub fn frontmatter_end(text: &str) -> Option<usize> {
         .map(|index| index + 4 + "\n---\n".len())
 }
 
+/// Where the body of a Markdown file's LF `text` starts, as a byte offset
+/// into `text`: past a leading byte-order mark and past the frontmatter
+/// that [`frontmatter_end`] finds. `0`, or `3` after a byte-order mark,
+/// when the text has no complete frontmatter. Pass the text as
+/// [`raw_text::split_raw_bytes`] gives it, with LF for each CRLF: a line
+/// such as `---\r\n` that remains there ended `\r\r\n` on disk, and it
+/// closes no frontmatter for [`parse_markdown`] either.
+pub fn body_start(text: &str) -> usize {
+    let bom = if text.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    };
+    frontmatter_end(&text[bom..]).map_or(bom, |end| bom + end)
+}
+
 /// Reads a run of carriage returns right before a line feed as one line
 /// break, for the body. Reading only CRLF as LF would leave `\r\n` of a
 /// `\r\r\n` in the body. The serializer writes that back as it is, and the

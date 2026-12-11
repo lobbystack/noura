@@ -19,9 +19,9 @@ use std::{
 use local_core::{ChangeCounts, WorkspaceEngine};
 
 use crate::{
-    AppError, FileTree, Layout, LoginItem, NoLoginItem, NoPendingSaves, NoSystem, OpenedFile,
-    PendingSaves, PendingWrites, PluginInstall, Preferences, Problem, RecentWorkspace, Settings,
-    SettingsSection, System, Tab, UpdateSource, Updates, Workspace, WorkspaceService,
+    AppError, FileTree, Layout, LoginItem, NoLoginItem, NoPendingSaves, NoSystem, OpenAs,
+    OpenedFile, PendingSaves, PendingWrites, PluginInstall, Preferences, Problem, RecentWorkspace,
+    Settings, SettingsSection, System, Tab, UpdateSource, Updates, Workspace, WorkspaceService,
     commands::Registry,
     inbox::Sections,
     layout::LayoutStore,
@@ -91,7 +91,19 @@ pub struct Notice {
     /// The recent workspace that failed to open, which the notice offers to
     /// remove from the recent list.
     pub remove_recent: Option<String>,
+    /// The note a link that leads nowhere names, which the notice offers
+    /// to create with [`App::create_linked_note`].
+    pub create_note: Option<LinkedNote>,
     pub kind: NoticeKind,
+}
+
+/// A note that a link names and the workspace doesn't hold yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedNote {
+    /// Where the note goes, a `.md` path inside the workspace.
+    pub relative_path: String,
+    /// How the note opens once created, as following the link asked.
+    pub how: OpenAs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -905,6 +917,7 @@ impl App {
                 title: "Sync needs you".to_owned(),
                 message,
                 remove_recent: None,
+                create_note: None,
                 kind: NoticeKind::Done,
             });
             self.listeners.emit(Change::Notice);
@@ -1160,12 +1173,18 @@ impl App {
     }
 
     fn show_notice(&mut self, title: &str, error: AppError, remove_recent: Option<String>) {
-        self.notice = Some(Notice {
+        self.show_problem(Notice {
             title: title.to_owned(),
             message: error.message,
             remove_recent,
+            create_note: None,
             kind: NoticeKind::Problem,
         });
+    }
+
+    /// Show `notice`, which says why an action failed.
+    fn show_problem(&mut self, notice: Notice) {
+        self.notice = Some(notice);
         self.listeners.emit(Change::Notice);
         if self.screen == Screen::Loading {
             self.set_screen(Screen::Chooser { problem: None });

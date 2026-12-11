@@ -1,7 +1,7 @@
 //! Seam 2: completing a `[[` link. The text typed after `[[` is the query
-//! until a `#`, `|`, `]` or a new line ends it, and picking a file puts its
-//! link in place of the query and adds the closing `]]` unless it already
-//! follows.
+//! until a `|`, `]` or a new line ends it, `#` and a heading included, and
+//! picking a file or heading puts its link in place of the query and adds
+//! the closing `]]` unless it already follows.
 
 use editor_core::MdDoc;
 use editor_core::input::{Event, Location, NoLayout, Region};
@@ -57,11 +57,59 @@ fn the_query_is_what_follows_the_brackets_until_it_ends() {
     type_text(&mut doc, "Old no");
     assert_eq!(query(&mut doc).as_deref(), Some("Old no"));
 
-    for end in ["#", "|", "]", "\n"] {
+    for end in ["|", "]", "\n"] {
         let mut doc = MdDoc::new("");
         type_text(&mut doc, "See [[Plan");
         type_text(&mut doc, end);
         assert_eq!(query(&mut doc), None, "{end:?}");
+    }
+
+    // A heading after `#` stays in the query.
+    let mut doc = MdDoc::new("");
+    type_text(&mut doc, "See [[Plan#");
+    assert_eq!(query(&mut doc).as_deref(), Some("Plan#"));
+    type_text(&mut doc, "Go");
+    assert_eq!(query(&mut doc).as_deref(), Some("Plan#Go"));
+    let mut doc = MdDoc::new("");
+    type_text(&mut doc, "[[#be");
+    assert_eq!(query(&mut doc).as_deref(), Some("#be"));
+}
+
+#[test]
+fn picking_a_heading_replaces_the_heading_after_the_hash() {
+    // (text, caret, picked, text after, caret after)
+    for (text, caret, link, expected, after) in [
+        // Typed with nothing after it.
+        ("[[Plan#go", 9, "Plan#Goals", "[[Plan#Goals]]", 14),
+        // A closed link: the whole heading goes, the `]]` stays.
+        (
+            "[[Plan#go and]] x\n",
+            9,
+            "Plan#Goals",
+            "[[Plan#Goals]] x\n",
+            14,
+        ),
+        // Display text after the heading stays.
+        (
+            "[[Plan#go|the goals]]\n",
+            9,
+            "Plan#Goals",
+            "[[Plan#Goals|the goals]]\n",
+            12,
+        ),
+        // A nested heading counts as one heading.
+        ("[[Plan#A#b]]\n", 9, "Plan#A B", "[[Plan#A B]]\n", 12),
+        // The note's own headings.
+        ("See [[#be]]\n", 9, "#Beds", "See [[#Beds]]\n", 13),
+        // An embed.
+        ("![[Plan#go]]\n", 10, "Plan#Goals", "![[Plan#Goals]]\n", 15),
+    ] {
+        let mut doc = MdDoc::new(text);
+        caret_at(&mut doc, caret);
+        assert!(query(&mut doc).is_some(), "{text:?}");
+        pick(&mut doc, link);
+        assert_eq!(doc.text(), expected, "{text:?}");
+        assert_eq!(doc.selection(), (g(after), g(after)), "{text:?}");
     }
 }
 
@@ -273,7 +321,9 @@ fn picking_a_file_in_a_table_keeps_the_escaped_pipe() {
         for caret in carets {
             let mut doc = MdDoc::new(&format!("{HEAD}{row}\n"));
             caret_at(&mut doc, HEAD.len() + caret);
-            assert!(query(&mut doc).is_some(), "{row:?} at {caret}");
+            // The `\` of `\|` stays out of the query.
+            let typed = query(&mut doc).expect("a query");
+            assert!(!typed.ends_with('\\'), "{row:?} at {caret}: {typed:?}");
             pick(&mut doc, link);
             assert_eq!(
                 doc.text(),
@@ -291,6 +341,64 @@ fn picking_a_file_in_a_table_keeps_the_escaped_pipe() {
     caret_at(&mut doc, 4);
     pick(&mut doc, "Plan");
     assert_eq!(doc.text(), "[[Plan|alias]]");
+}
+
+#[test]
+fn picking_an_alias_in_a_table_escapes_its_pipe() {
+    const HEAD: &str = "| a | b |\n| - | - |\n";
+    // (row, caret, row after, caret after)
+    for (row, caret, expected, after) in [
+        // Typed, with the next cell after it.
+        ("| [[ga | y |", 6, r"| [[Garden\|Backyard]] | y |", 22),
+        // Inside a closed link.
+        ("| [[ga]] | y |", 5, r"| [[Garden\|Backyard]] | y |", 22),
+    ] {
+        let mut doc = MdDoc::new(&format!("{HEAD}{row}\n"));
+        caret_at(&mut doc, HEAD.len() + caret);
+        assert!(query(&mut doc).is_some(), "{row:?}");
+        pick(&mut doc, "Garden|Backyard");
+        assert_eq!(doc.text(), format!("{HEAD}{expected}\n"), "{row:?}");
+        let after = g(HEAD.len() + after);
+        assert_eq!(doc.selection(), (after, after), "{row:?}");
+    }
+
+    // Outside a table the pipe stays bare.
+    let mut doc = MdDoc::new("");
+    type_text(&mut doc, "See [[ga");
+    pick(&mut doc, "Garden|Backyard");
+    assert_eq!(doc.text(), "See [[Garden|Backyard]]");
+}
+
+#[test]
+fn picking_an_alias_replaces_the_link_s_label_and_keeps_its_heading() {
+    const HEAD: &str = "| a | b |\n| - | - |\n";
+    // (text, caret, text after, caret after)
+    for (text, caret, expected, after) in [
+        ("[[ga|old]] x\n", 4, "[[Garden|Backyard]] x\n", 17),
+        ("[[ga#Beds|old]]\n", 4, "[[Garden#Beds|Backyard]]\n", 22),
+        ("[[ga#Beds]]\n", 4, "[[Garden#Beds|Backyard]]\n", 22),
+        ("![[ga|300]]\n", 5, "![[Garden|Backyard]]\n", 18),
+        // In a table cell, with the cell's `\|`.
+        (
+            &format!("{HEAD}| [[ga\\|old]] | y |\n"),
+            HEAD.len() + 6,
+            &format!("{HEAD}| [[Garden\\|Backyard]] | y |\n"),
+            HEAD.len() + 20,
+        ),
+        (
+            &format!("{HEAD}| [[ga#Beds\\|old]] | y |\n"),
+            HEAD.len() + 6,
+            &format!("{HEAD}| [[Garden#Beds\\|Backyard]] | y |\n"),
+            HEAD.len() + 25,
+        ),
+    ] {
+        let mut doc = MdDoc::new(text);
+        caret_at(&mut doc, caret);
+        assert!(query(&mut doc).is_some(), "{text:?}");
+        pick(&mut doc, "Garden|Backyard");
+        assert_eq!(doc.text(), expected, "{text:?}");
+        assert_eq!(doc.selection(), (g(after), g(after)), "{text:?}");
+    }
 }
 
 #[test]
