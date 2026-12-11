@@ -1350,7 +1350,7 @@ impl SyncService {
     /// (§9, Re-wrapping): a device that accepted no earlier epoch of the
     /// domain asks for a re-wrap at once and reports `sync_key_mismatch`
     /// until a key holder answers. One that did reports `sync_key_mismatch`
-    /// too: the replacement it should sign isn't built.
+    /// too, and [`SyncService::refresh_keys_at`] then signs a replacement.
     pub(crate) async fn load_keys(
         &mut self,
         workspace: Id,
