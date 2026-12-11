@@ -83,11 +83,6 @@ ashpd.workspace = true
 futures.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
 
-# The S6 desktop trial (ticket 04) lives in examples/desktop_trial.
-[[example]]
-name = "desktop_trial"
-test = true
-
 [build-dependencies]
 # Embed the application icon in the Windows executable for Explorer and shortcuts.
 winresource = { version = "0.1.30", default-features = false }
