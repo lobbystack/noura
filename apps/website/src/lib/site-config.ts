@@ -104,8 +104,6 @@ export const siteConfig: SiteConfig = {
 			platform: 'macOS',
 			detail: 'Apple silicon and Intel',
 			url: `${latest}/Noura-macOS.dmg`,
-			installNote:
-				'The app isn’t notarized yet. If macOS blocks the first launch, open System Settings > Privacy & Security and choose Open Anyway.',
 		},
 		{
 			platform: 'Windows',
