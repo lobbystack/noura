@@ -118,7 +118,6 @@ pub struct Format {
 /// `Box` and `Glue` advance and (for `Glue`) admit breaks; `Pad`
 /// advances without a break opportunity; `StyleOpen`/`StyleClose`
 /// pass through the breaker and feed `build_rows`.
-#[allow(dead_code)] // `Pad` not constructed until walkers are migrated
 #[derive(Clone, Debug)]
 pub enum InlineItem {
     /// A shaped non-blank chunk. `buffer` is the pre-shaped glyph

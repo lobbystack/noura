@@ -334,10 +334,6 @@ impl Bounds {
             .find(|&(_, &range)| char_offset < range.end())
             .map(|(idx, _)| idx)
     }
-
-    // pub fn ast_ranges(&self) -> Vec<(Grapheme, Grapheme)> {
-    //     self.ast.iter().map(|text_range| text_range.range).collect()
-    // }
 }
 
 #[derive(Debug)]

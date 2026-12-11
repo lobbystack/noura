@@ -4,9 +4,8 @@
 //! cargo run -p editor-egui --example editor -- path/to/note.md
 //! ```
 //!
-//! Type to edit. Cmd+S (Ctrl+S elsewhere) writes the note back to the file;
-//! Cmd+Shift+S stays the editor's subscript shortcut. If another app changed
-//! the file since it was opened or last saved, the save merges those changes
+//! Type to edit. Cmd+S (Ctrl+S elsewhere) writes the note back to the file.
+//! If another app changed the file since it was opened or last saved, the save merges those changes
 //! in first instead of overwriting them, even after undo went back past the
 //! last save. Link lookups answer not found, and images draw as not found.
 
