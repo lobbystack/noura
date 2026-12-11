@@ -10,7 +10,7 @@ use std::{
 use super::{App, Change};
 use crate::{
     AppError, DropSpot, EntryKind, FileTree,
-    files::{file_name, shown_name},
+    files::{TreeEdit, file_name, shown_name},
 };
 
 /// A native drag of a file or folder for the desktop shell to start, so
@@ -153,15 +153,35 @@ impl App {
             return;
         };
         let imported = workspace.import(paths, &folder);
-        // Whatever landed before a failure is on disk, so the tree shows it.
-        self.refresh_tree(None);
         let imported = match imported {
             Ok(imported) => imported,
             Err(error) => {
+                // Whatever landed before the failure is on disk, so the
+                // tree shows it once the files are listed again.
+                self.relist();
                 self.show_notice("Couldn't copy the dropped files", error, None);
                 return;
             }
         };
+        // A copied folder shows empty until the listing shows what's in it.
+        let added: Vec<(String, EntryKind)> = imported
+            .paths
+            .iter()
+            .map(|path| {
+                let folder = workspace.path_of(path).is_ok_and(|path| path.is_dir());
+                let kind = if folder {
+                    EntryKind::Folder
+                } else {
+                    EntryKind::File
+                };
+                (path.clone(), kind)
+            })
+            .collect();
+        let edits: Vec<TreeEdit<'_>> = added
+            .iter()
+            .map(|(path, kind)| TreeEdit::Added(path, *kind))
+            .collect();
+        self.show_own_change(&edits);
         if let Some(first) = imported.paths.first() {
             self.select(first);
         }

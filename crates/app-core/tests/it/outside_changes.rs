@@ -778,7 +778,7 @@ fn a_listing_after_a_move_the_watcher_missed_keeps_one_object_at_the_new_path() 
     // Noura's own change lists the files again, and that listing finds
     // the note at its new path.
     live.app.new_folder(Some(""));
-    live.app.poll();
+    crate::support::settle(&mut live.app);
 
     assert!(live.app.problems().is_empty(), "{:?}", live.app.problems());
     let found = live.workspace().find_object(PLAN_ID).unwrap().unwrap();

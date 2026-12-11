@@ -157,10 +157,11 @@ impl NouraUi {
         self.notes.spell_checker = checker;
     }
 
-    /// Whether work runs in the background: a workspace opening, or
-    /// plugin calls whose answers the window hasn't shown yet.
+    /// Whether work runs in the background: a workspace opening, a
+    /// listing of the files, or plugin calls whose answers the window
+    /// hasn't shown yet.
     pub fn is_busy(&self) -> bool {
-        self.app.is_busy() || self.app.is_plugin_work_pending()
+        self.app.is_busy() || self.app.is_listing() || self.app.is_plugin_work_pending()
     }
 
     /// The app this window draws.

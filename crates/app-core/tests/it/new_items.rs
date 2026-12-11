@@ -126,3 +126,28 @@ fn new_items_refuse_a_folder_outside_the_workspace_and_change_nothing() {
     assert_eq!(fixture.snapshot(), before);
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
 }
+
+/// The new row shows and is current at once. The files are listed again
+/// on another thread, and once that listing lands the row stays current.
+#[test]
+fn a_new_row_stays_current_once_the_files_are_listed_again() {
+    let fixture = Fixture::new(&[("Docs/Guide.md", b"x"), ("Readme.md", b"r")]);
+    let mut app = fixture.app();
+
+    app.new_note(Some("Docs"));
+    assert_eq!(rows(&app), ["Docs", "Guide", "Untitled", "Readme"]);
+    assert_eq!(current(&app).as_deref(), Some("Docs/Untitled.md"));
+    app.duplicate("Docs/Guide.md");
+    assert_eq!(current(&app).as_deref(), Some("Docs/Guide 1.md"));
+    assert!(app.is_listing());
+
+    support::settle(&mut app);
+
+    assert!(!app.is_listing());
+    assert_eq!(current(&app).as_deref(), Some("Docs/Guide 1.md"));
+    assert_eq!(
+        rows(&app),
+        ["Docs", "Guide 1", "Guide", "Untitled", "Readme"]
+    );
+    assert_eq!(document(&app).as_deref(), Some("Docs/Guide 1.md"));
+}

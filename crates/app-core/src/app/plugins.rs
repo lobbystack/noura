@@ -448,7 +448,7 @@ impl App {
             // A plugin registered or released a type: the files of that
             // type are checked against its schema again, or no longer.
             self.types_seen = types;
-            self.refresh_tree(None);
+            self.relist();
         }
         if !frame.is_working() {
             self.settle_name_drafts();

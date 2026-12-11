@@ -207,6 +207,20 @@ pub(crate) struct TreeEntry {
     pub(crate) object_id: Option<String>,
 }
 
+impl TreeEntry {
+    fn of(entry: &WorkspaceEntry) -> Self {
+        Self {
+            kind: match entry.kind {
+                WorkspaceEntryKind::Folder => EntryKind::Folder,
+                WorkspaceEntryKind::File => EntryKind::File,
+            },
+            relative_path: entry.relative_path.clone(),
+            not_downloaded: entry.not_downloaded,
+            object_id: entry.object_id.clone(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Node {
     file_name: String,
@@ -220,6 +234,18 @@ struct Node {
     children: Vec<usize>,
 }
 
+/// A change Noura made to the files, which the tree shows before the next
+/// listing does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TreeEdit<'a> {
+    /// A file or folder appeared at this path. A folder shows empty.
+    Added(&'a str, EntryKind),
+    /// The file or folder at this path left, with everything inside it.
+    Removed(&'a str),
+    /// The file or folder at the first path moved to the second.
+    Moved(&'a str, &'a str),
+}
+
 /// The folders and files of a [`FileTree`], in order, without what one
 /// window shows of them.
 struct Shape {
@@ -231,7 +257,9 @@ struct Shape {
 }
 
 impl Shape {
-    fn new(entries: impl IntoIterator<Item = TreeEntry>) -> Self {
+    /// The shape of `entries`. Names that `reuse` holds at the same path
+    /// keep their sort keys, which take a while to fold.
+    fn new(entries: impl IntoIterator<Item = TreeEntry>, reuse: Option<&Shape>) -> Self {
         let mut shape = Self {
             nodes: Vec::new(),
             top: Vec::new(),
@@ -241,12 +269,12 @@ impl Shape {
         let mut folders: HashMap<String, usize> = HashMap::new();
         for entry in entries {
             if entry.kind == EntryKind::Folder {
-                shape.folder(&entry.relative_path, &mut folders);
+                shape.folder(&entry.relative_path, &mut folders, reuse);
                 continue;
             }
             let parent =
-                parent_of(&entry.relative_path).map(|path| shape.folder(path, &mut folders));
-            let index = shape.add(entry.relative_path, EntryKind::File, parent);
+                parent_of(&entry.relative_path).map(|path| shape.folder(path, &mut folders, reuse));
+            let index = shape.add(entry.relative_path, EntryKind::File, parent, reuse);
             shape.nodes[index].not_downloaded = entry.not_downloaded;
             shape.nodes[index].object_id = entry.object_id;
         }
@@ -262,25 +290,47 @@ impl Shape {
         shape
     }
 
-    fn folder(&mut self, path: &str, folders: &mut HashMap<String, usize>) -> usize {
+    fn folder(
+        &mut self,
+        path: &str,
+        folders: &mut HashMap<String, usize>,
+        reuse: Option<&Shape>,
+    ) -> usize {
         if let Some(index) = folders.get(path) {
             return *index;
         }
-        let parent = parent_of(path).map(|parent| self.folder(parent, folders));
-        let index = self.add(path.to_owned(), EntryKind::Folder, parent);
+        let parent = parent_of(path).map(|parent| self.folder(parent, folders, reuse));
+        let index = self.add(path.to_owned(), EntryKind::Folder, parent, reuse);
         folders.insert(path.to_owned(), index);
         index
     }
 
-    fn add(&mut self, relative_path: String, kind: EntryKind, parent: Option<usize>) -> usize {
+    fn add(
+        &mut self,
+        relative_path: String,
+        kind: EntryKind,
+        parent: Option<usize>,
+        reuse: Option<&Shape>,
+    ) -> usize {
         let file_name = relative_path
             .rsplit_once('/')
             .map_or(relative_path.as_str(), |(_, name)| name)
             .to_owned();
+        let known = reuse
+            .and_then(|old| {
+                old.by_path
+                    .get(&relative_path)
+                    .map(|node| &old.nodes[*node])
+            })
+            .filter(|node| node.kind == kind);
+        let (shown, sort_key) = match known {
+            Some(node) => (node.shown.clone(), node.sort_key.clone()),
+            None => (shown_name(&file_name, kind), sort_key(&file_name)),
+        };
         let index = self.nodes.len();
         self.nodes.push(Node {
-            shown: shown_name(&file_name, kind),
-            sort_key: sort_key(&file_name),
+            shown,
+            sort_key,
             file_name,
             relative_path,
             kind,
@@ -328,9 +378,10 @@ pub struct FileTree {
 }
 
 impl FileTree {
-    pub(crate) fn new(entries: impl IntoIterator<Item = TreeEntry>) -> Self {
+    /// The tree of `shape`, with every folder closed.
+    fn with_shape(shape: Shape) -> Self {
         let mut tree = Self {
-            shape: Arc::new(Shape::new(entries)),
+            shape: Arc::new(shape),
             expanded: HashSet::new(),
             rows: Vec::new(),
             row_nodes: Vec::new(),
@@ -343,17 +394,61 @@ impl FileTree {
         tree
     }
 
+    /// This tree after `edits`, changes Noura just made to the files in
+    /// order, with every folder closed, as a new listing would show it. The
+    /// names it keeps keep their sort keys.
+    pub(crate) fn edited(&self, edits: &[TreeEdit<'_>]) -> Self {
+        let old = &self.shape;
+        let mut entries = Vec::with_capacity(old.nodes.len() + edits.len());
+        'nodes: for node in &old.nodes {
+            let mut relative_path = node.relative_path.clone();
+            for edit in edits {
+                match *edit {
+                    TreeEdit::Removed(gone) => {
+                        if remap(&relative_path, gone, gone).is_some() {
+                            continue 'nodes;
+                        }
+                    }
+                    TreeEdit::Moved(from, to) => {
+                        if let Some(moved) = remap(&relative_path, from, to) {
+                            relative_path = moved;
+                        }
+                    }
+                    TreeEdit::Added(..) => {}
+                }
+            }
+            entries.push(TreeEntry {
+                relative_path,
+                kind: node.kind,
+                not_downloaded: node.not_downloaded,
+                object_id: node.object_id.clone(),
+            });
+        }
+        for edit in edits {
+            if let TreeEdit::Added(added, kind) = *edit {
+                entries.push(TreeEntry {
+                    relative_path: added.to_owned(),
+                    kind,
+                    not_downloaded: false,
+                    object_id: None,
+                });
+            }
+        }
+        Self::with_shape(Shape::new(entries, Some(old)))
+    }
+
+    /// [`Self::from_entries`], keeping the sort keys of the names `like`
+    /// holds at the same paths.
+    pub(crate) fn listed(entries: &[WorkspaceEntry], like: Option<&FileTree>) -> Self {
+        Self::with_shape(Shape::new(
+            entries.iter().map(TreeEntry::of),
+            like.map(|tree| tree.shape.as_ref()),
+        ))
+    }
+
     /// The tree of a workspace listing, with every folder closed.
     pub(crate) fn from_entries(entries: &[WorkspaceEntry]) -> Self {
-        Self::new(entries.iter().map(|entry| TreeEntry {
-            kind: match entry.kind {
-                WorkspaceEntryKind::Folder => EntryKind::Folder,
-                WorkspaceEntryKind::File => EntryKind::File,
-            },
-            relative_path: entry.relative_path.clone(),
-            not_downloaded: entry.not_downloaded,
-            object_id: entry.object_id.clone(),
-        }))
+        Self::listed(entries, None)
     }
 
     fn refresh_rows(&mut self) {

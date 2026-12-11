@@ -256,6 +256,11 @@ pub struct App {
     /// The versions of the shared listing, rail order, recent list and
     /// preferences this window shows.
     listing_seen: u64,
+    /// The engine's change counts right after this window's last own
+    /// change to the files, until a listing that counts it shows.
+    own_counts: Option<ChangeCounts>,
+    /// The listing of the files this window runs on another thread.
+    relisting: Arc<file_actions::Relisting>,
     rail_seen: u64,
     recents_seen: u64,
     preferences_seen: u64,
@@ -418,6 +423,8 @@ impl App {
             key,
             opening: session.opening(),
             listing_seen: 0,
+            own_counts: None,
+            relisting: Arc::default(),
             rail_seen: 0,
             recents_seen: 0,
             preferences_seen: 0,
@@ -932,7 +939,7 @@ impl App {
         let updated = self.updates.poll(now);
         let searched = self.take_search_answer();
         let opened = self.take_opened();
-        let listed = self.poll_listing();
+        let listed = self.poll_listing() | self.poll_relisting();
         let rail = self.poll_rail();
         let recents = self.poll_recents();
         let preferences = self.poll_preferences();
@@ -1141,7 +1148,7 @@ impl App {
         let folder = opened.workspace.root().to_owned();
         drop(opened);
         if !copy {
-            self.refresh_tree(None);
+            self.refresh_tree();
             return Ok(());
         }
         match self.service.remember(shown) {

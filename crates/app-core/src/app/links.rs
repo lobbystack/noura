@@ -108,7 +108,10 @@ impl App {
         };
         match workspace.create_note_at(&note.relative_path) {
             Ok(path) => {
-                self.refresh_tree(None);
+                self.show_own_change(&[crate::files::TreeEdit::Added(
+                    &path,
+                    crate::EntryKind::File,
+                )]);
                 self.open_file(&path, note.how);
             }
             Err(error) => self.show_notice("Couldn't create the note", error, None),

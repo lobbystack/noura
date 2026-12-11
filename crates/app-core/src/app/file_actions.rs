@@ -1,11 +1,16 @@
 //! What people do to files from the tree: each action runs through the
 //! files service, then updates the tree, the tabs and the notice.
 
+use std::sync::{Mutex, PoisonError};
+
+use local_core::WorkspaceEngine;
+
 use super::{App, Change, Notice, NoticeKind};
 use crate::{
-    AppError, EntryKind, OpenAs, Platform, TreeAction, TreeKey,
-    files::{file_name, remap, shown_name},
+    AppError, EntryKind, FileTree, OpenAs, Platform, TreeAction, TreeKey,
+    files::{TreeEdit, file_name, remap, shown_name},
     operations::{join, renamed_path},
+    session::Session,
     watch::Snapshot,
 };
 
@@ -38,7 +43,7 @@ impl App {
         let folder = folder.map_or_else(|| self.target_folder(), str::to_owned);
         match workspace.create_note(&folder) {
             Ok(path) => {
-                self.refresh_tree(None);
+                self.show_own_change(&[TreeEdit::Added(&path, EntryKind::File)]);
                 self.select(&path);
                 self.open_file(&path, OpenAs::Kept);
             }
@@ -57,7 +62,7 @@ impl App {
         let folder = folder.map_or_else(|| self.target_folder(), str::to_owned);
         match workspace.create_folder(&folder) {
             Ok(path) => {
-                self.refresh_tree(None);
+                self.show_own_change(&[TreeEdit::Added(&path, EntryKind::Folder)]);
                 self.select(&path);
                 self.start_rename(&path);
             }
@@ -103,7 +108,7 @@ impl App {
         };
         match workspace.duplicate(relative_path) {
             Ok(copy) => {
-                self.refresh_tree(None);
+                self.show_own_change(&[TreeEdit::Added(&copy, EntryKind::File)]);
                 self.select(&copy);
                 if crate::viewers::opens_in_tab(&copy) {
                     self.open_file(&copy, OpenAs::Kept);
@@ -114,7 +119,7 @@ impl App {
                 // The copy may be on disk even so, when only syncing its
                 // folder failed.
                 if !self.follow_failed_change(relative_path, None) {
-                    self.refresh_tree(None);
+                    self.refresh_tree();
                 }
                 self.show_notice(&title, error, None);
             }
@@ -319,7 +324,7 @@ impl App {
             Ok(place) => {
                 self.writes.forget(relative_path);
                 self.close_inside(relative_path);
-                self.refresh_tree(None);
+                self.show_own_change(&[TreeEdit::Removed(relative_path)]);
                 if let Some(next) = next {
                     self.select(&next);
                 }
@@ -503,9 +508,11 @@ impl App {
         match arrived {
             Some(to) => self.follow_move(from, to),
             None => {
+                // Another app moved it, so the tree reads the files now to
+                // show where.
                 self.writes.forget(from);
                 self.close_inside(from);
-                self.refresh_tree(None);
+                self.refresh_tree();
             }
         }
         true
@@ -528,7 +535,7 @@ impl App {
     pub(super) fn follow_move(&mut self, from: &str, to: &str) {
         self.writes.moved(from, to);
         self.move_tabs(from, to);
-        self.refresh_tree(Some((from, to)));
+        self.show_own_change(&[TreeEdit::Moved(from, to)]);
         self.select(to);
         if let Some(rename) = &mut self.renaming
             && let Some(path) = remap(&rename.relative_path, from, to)
@@ -537,17 +544,84 @@ impl App {
         }
     }
 
-    /// Read the tree again after a change Noura made, keeping open folders
-    /// and the current row. `moved` names an item that moved, so its open
-    /// folders and the current row follow it.
-    pub(super) fn refresh_tree(&mut self, moved: Option<(&str, &str)>) {
+    /// Read the tree again now, keeping open folders and the current row,
+    /// as after a change whose effect on the tree Noura can't tell.
+    pub(super) fn refresh_tree(&mut self) {
         let Some(workspace) = &self.workspace else {
             return;
         };
         // The session keeps a newer listing the watch thread made, and the
         // watch thread compares its next listings with this one.
         let listing = Snapshot::of(workspace.engine(), workspace.root());
-        self.replace_tree(listing, moved);
+        self.replace_tree(listing);
+    }
+
+    /// Show `edits`, changes Noura just made to the files, in this
+    /// window's tree at once, keeping open folders and the current row,
+    /// which follow an item that moved. The files are listed again on
+    /// another thread, and every window shows that listing, with its
+    /// problems, once it's done. Listing a large workspace takes a while,
+    /// so the window doesn't wait for it.
+    pub(super) fn show_own_change(&mut self, edits: &[TreeEdit<'_>]) {
+        let Some(workspace) = &self.workspace else {
+            return;
+        };
+        let counts = workspace.engine().change_counts();
+        let mut moves = Vec::new();
+        for edit in edits {
+            if let TreeEdit::Moved(from, to) = *edit {
+                self.session.record_move(self.opening, from, to, counts);
+                moves.push((from, to));
+            }
+        }
+        self.own_counts = Some(counts);
+        if let Some(tree) = &self.tree {
+            let tree = tree.edited(edits);
+            self.show_tree(tree, &moves);
+        }
+        self.relist();
+    }
+
+    /// List the files on another thread and publish the listing to every
+    /// window. A listing that starts while one runs waits for it, then
+    /// runs once.
+    pub(super) fn relist(&mut self) {
+        let Some(workspace) = &self.workspace else {
+            return;
+        };
+        if !self.relisting.start() {
+            return;
+        }
+        let relisting = self.relisting.clone();
+        let session = self.session.clone();
+        let engine = workspace.shared_engine();
+        let root = workspace.root().to_owned();
+        let opening = self.opening;
+        let spawned = std::thread::Builder::new()
+            .name("workspace-relist".into())
+            .spawn(move || relisting.run(&session, &engine, &root, opening));
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "could not start listing the files");
+            self.relisting.stop();
+            self.refresh_tree();
+        }
+    }
+
+    /// Whether this window waits for a listing of the files: one running
+    /// on another thread, or one the session holds that the window hasn't
+    /// shown yet.
+    pub fn is_listing(&self) -> bool {
+        self.relisting.is_running() || self.session.listing_version() > self.listing_seen
+    }
+
+    /// Say why the last listing on another thread failed.
+    pub(super) fn poll_relisting(&mut self) -> bool {
+        let Some(error) = self.relisting.take_failure() else {
+            return false;
+        };
+        self.own_counts = None;
+        self.show_notice("Couldn't read the files", error, None);
+        true
     }
 
     /// Say where an action's result went.
@@ -560,5 +634,76 @@ impl App {
             kind: NoticeKind::Done,
         });
         self.listeners.emit(Change::Notice);
+    }
+}
+
+/// The listing of the files a window runs on another thread after its own
+/// changes.
+#[derive(Default)]
+pub(crate) struct Relisting(Mutex<RelistState>);
+
+#[derive(Default)]
+struct RelistState {
+    running: bool,
+    /// Another listing was asked for while one ran.
+    again: bool,
+    /// Why the last listing failed, until the window says so.
+    failed: Option<AppError>,
+}
+
+impl Relisting {
+    fn lock(&self) -> std::sync::MutexGuard<'_, RelistState> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ask for a listing. Returns whether a thread must start for it, or
+    /// false when the running one lists again once it ends.
+    fn start(&self) -> bool {
+        let mut state = self.lock();
+        if state.running {
+            state.again = true;
+            return false;
+        }
+        state.running = true;
+        true
+    }
+
+    fn stop(&self) {
+        let mut state = self.lock();
+        state.running = false;
+        state.again = false;
+    }
+
+    fn is_running(&self) -> bool {
+        self.lock().running
+    }
+
+    fn take_failure(&self) -> Option<AppError> {
+        self.lock().failed.take()
+    }
+
+    /// List the files until no listing waits, publishing each to every
+    /// window of the workspace opening `opening`.
+    fn run(&self, session: &Session, engine: &WorkspaceEngine, root: &str, opening: u64) {
+        loop {
+            match Snapshot::of(engine, root) {
+                Ok((snapshot, counts)) => {
+                    let tree = FileTree::from_entries(&snapshot.entries);
+                    let problems = session.problems_with_schemas(engine, &snapshot.problems);
+                    session.publish_listing(None, opening, &tree, &snapshot, &problems, counts);
+                }
+                Err(error) => {
+                    tracing::warn!(code = %error.code, "could not list the workspace");
+                    self.lock().failed = Some(error);
+                    session.wake_windows();
+                }
+            }
+            let mut state = self.lock();
+            if !state.again {
+                state.running = false;
+                return;
+            }
+            state.again = false;
+        }
     }
 }
