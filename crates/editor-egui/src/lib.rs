@@ -621,10 +621,22 @@ impl Editor {
     }
 
     /// Checks spelling with `checker`, or stops checking it with `None`.
+    /// The checker runs on a thread of its own, and each answer draws the
+    /// editor again.
     pub fn set_spell_checker(&mut self, checker: Option<std::sync::Arc<dyn SpellChecker>>) {
         let renderer = &mut self.edit.renderer;
-        renderer.spelling.set_checker(checker);
+        let ctx = renderer.ctx.clone();
+        renderer
+            .spelling
+            .set_checker(checker, std::sync::Arc::new(move || ctx.request_repaint()));
         renderer.layout_cache.clear();
+    }
+
+    /// Waits up to `timeout` for the spell checker's pending answers, as a
+    /// test or benchmark does before it reads the marks. Returns whether
+    /// none is left.
+    pub fn wait_for_spelling(&self, timeout: std::time::Duration) -> bool {
+        self.edit.renderer.spelling.wait(timeout)
     }
 
     /// Replaces the embed resolver, which loads and paints images.
