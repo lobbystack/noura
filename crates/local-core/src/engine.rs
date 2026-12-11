@@ -39,7 +39,6 @@ struct CollaborationPresenceCacheEntry {
 mod chat_journal;
 mod chats;
 mod copy;
-mod drafts;
 mod durable;
 mod files;
 mod import;
@@ -57,7 +56,6 @@ mod trash;
 
 use chat_journal::*;
 use chats::FailedChatRecovery;
-use drafts::*;
 use durable::*;
 use manifest::*;
 use objects::*;
@@ -67,10 +65,6 @@ use scan::*;
 
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
-pub use drafts::{
-    ConflictResolution, DraftReconcileInput, DraftReconcileResult, ManagedConflictResolution,
-    ManagedConflictResolveInput, ManagedDraftInput, ManagedDraftResult, ResolveConflictInput,
-};
 pub use import::ImportResult;
 pub use links::{
     Backlink, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
@@ -79,8 +73,9 @@ pub use links::{
 pub use manifest::ManifestUpdateInput;
 pub use objects::{CreateObjectInput, ObjectPatch};
 pub use raw_markdown::{
-    MarkdownLinkTarget, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
-    RawReconcileInput, RawReconcileResult, RawRestoreInput, RawSaveInput, RawSaveResult,
+    ConflictResolution, MarkdownLinkTarget, RawConflictResolveInput, RawConflictResolveResult,
+    RawMarkdownRead, RawReconcileInput, RawReconcileResult, RawRestoreInput, RawSaveInput,
+    RawSaveResult,
 };
 pub use scan::is_online_only;
 pub(crate) use scan::{ensure_downloaded, not_downloaded};

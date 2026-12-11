@@ -20,8 +20,7 @@ WorkspaceEngine
 | Module | Contents |
 | --- | --- |
 | `objects.rs` | Create, adopt, read, update, move, and delete managed objects |
-| `drafts.rs` | Editor draft merges, conflict resolution, and recovery snapshots |
-| `raw_markdown.rs` | Markdown files without a managed ID, saved as raw text |
+| `raw_markdown.rs` | Markdown and text files saved as raw text, with draft merges and conflict resolution |
 | `chats.rs`, `chat_journal.rs` | Chats, messages, and the two-file mutation journal |
 | `files.rs`, `copy.rs`, `trash.rs` | Folders, ordinary files, PDFs, local assets, copies, and deletes |
 | `search.rs` | Object queries, full-text search, and the calendar |

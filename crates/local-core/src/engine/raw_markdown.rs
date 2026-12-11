@@ -4,6 +4,7 @@
 //! BOM.
 
 use super::*;
+pub(super) use workspace_format::merge::merge_text as merge_markdown_text;
 pub(super) use workspace_format::raw_text::{RawLayout, compose_raw_bytes, raw_history_dir};
 
 /// Complete current contents of one Markdown file addressed by relative path.
@@ -61,6 +62,14 @@ pub enum RawSaveResult {
         current: RawMarkdownRead,
         managed_object: Option<WorkspaceObject>,
     },
+}
+
+/// How to settle a conflict between the editor's text and the file.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConflictResolution {
+    UseExternal,
+    ReplaceExternal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -551,8 +551,8 @@ pub(super) fn is_visible_workspace_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CreateObjectInput;
     use crate::engine::reconcile::OBJECT_EVENT_BATCH_LIMIT;
-    use crate::{CreateObjectInput, ManagedDraftInput, ManagedDraftResult};
     use tempfile::tempdir;
 
     fn open() -> (tempfile::TempDir, tempfile::TempDir, WorkspaceEngine) {
@@ -763,68 +763,6 @@ mod tests {
         assert!(engine.dirty.load(Ordering::SeqCst));
         let files = engine.list_non_managed_markdown().unwrap();
         assert!(files.iter().any(|file| file.relative_path == "late.md"));
-    }
-
-    #[test]
-    fn autosave_sees_an_unreported_external_edit_to_its_own_file() {
-        let (workspace, _app, engine) = open();
-        let created = engine
-            .create_object(CreateObjectInput {
-                object_type: "note".into(),
-                title: "Draft".into(),
-                body: "First\n\nSecond\n\nThird\n\nFourth".into(),
-                relative_path: Some("draft.md".into()),
-                properties: BTreeMap::new(),
-            })
-            .unwrap();
-        let object = created.value;
-        let path = workspace.path().join("draft.md");
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, text.replace("Fourth", "Fourth External")).unwrap();
-        // Do not wait for the watcher: the save must check its own file.
-        engine.dirty.store(false, Ordering::SeqCst);
-        let result = engine
-            .save_managed_draft(ManagedDraftInput {
-                id: object.id.clone(),
-                base_revision: object.revision.clone(),
-                base_title: object.title.clone(),
-                base_body: object.body.clone(),
-                base_properties: BTreeMap::new(),
-                local_title: object.title.clone(),
-                local_body: object.body.replace("First", "First Local"),
-                local_properties: BTreeMap::new(),
-            })
-            .unwrap();
-        let ManagedDraftResult::Merged { body, .. } = result else {
-            panic!("the external edit must be merged, not overwritten");
-        };
-        assert!(body.contains("Local") && body.contains("External"));
-    }
-
-    #[test]
-    fn repeated_autosaves_from_returned_objects_never_conflict() {
-        let (_workspace, _app, engine) = open();
-        let mut current = note(&engine, "typing.md");
-        for step in 0..3 {
-            let result = engine
-                .save_managed_draft(ManagedDraftInput {
-                    id: current.id.clone(),
-                    base_revision: current.revision.clone(),
-                    base_title: current.title.clone(),
-                    base_body: current.body.clone(),
-                    base_properties: current.properties.clone(),
-                    local_title: current.title.clone(),
-                    // The file keeps the trailing newline as it is.
-                    local_body: format!("{}\nline {step}\n", current.body),
-                    local_properties: current.properties.clone(),
-                })
-                .unwrap();
-            current = match result {
-                ManagedDraftResult::Unchanged { current } => current,
-                other => panic!("step {step} must save cleanly, got {other:?}"),
-            };
-        }
-        assert!(current.body.ends_with("line 2\n"));
     }
 
     #[test]

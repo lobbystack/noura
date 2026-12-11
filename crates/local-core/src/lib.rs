@@ -35,15 +35,13 @@ pub use credentials::{CredentialStore, MemoryCredentials, NoCredentials, SystemC
 #[cfg(any(test, feature = "test-hooks"))]
 pub use engine::ChatRecoveryPoint;
 pub use engine::{
-    Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, DraftReconcileInput,
-    DraftReconcileResult, ImportResult, LinkMention, LinkPlace, MAX_LINK_READ_BYTES,
-    MAX_UNLINKED_MENTION_SOURCES, ManagedConflictResolution, ManagedConflictResolveInput,
-    ManagedDraftInput, ManagedDraftResult, ManifestUpdateInput, MarkdownLinkTarget, ObjectPatch,
-    OutgoingLink, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
-    RawReconcileInput, RawReconcileResult, RawRestoreInput, RawSaveInput, RawSaveResult,
-    ResolveConflictInput, SYNC_PLUGIN_ID, SkipReason, SkippedEntry, SyncedEntry, SyncedExpect,
-    SyncedFile, SyncedListing, SystemTrash, UnlinkedMention, UnlinkedMentions, WatchPoll,
-    WorkspaceEngine, is_online_only, os_trash,
+    Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, ImportResult, LinkMention,
+    LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput,
+    MarkdownLinkTarget, ObjectPatch, OutgoingLink, RawConflictResolveInput,
+    RawConflictResolveResult, RawMarkdownRead, RawReconcileInput, RawReconcileResult,
+    RawRestoreInput, RawSaveInput, RawSaveResult, SYNC_PLUGIN_ID, SkipReason, SkippedEntry,
+    SyncedEntry, SyncedExpect, SyncedFile, SyncedListing, SystemTrash, UnlinkedMention,
+    UnlinkedMentions, WatchPoll, WorkspaceEngine, is_online_only, os_trash,
 };
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{
