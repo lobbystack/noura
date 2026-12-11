@@ -228,7 +228,7 @@ parking_lot = "0.12.5"
 pbkdf2 = "=0.12.2"
 # Without default features proptest leaves out its process-forking runner.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
-pulldown-cmark = "0.13"
+pulldown-cmark = { version = "0.13", default-features = false }
 rand = "0.8"
 regex = "1.13.1"
 # Checks the RS256 signature on the ID token Sign in with ChatGPT returns.
