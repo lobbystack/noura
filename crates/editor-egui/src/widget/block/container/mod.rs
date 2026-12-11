@@ -100,16 +100,6 @@ impl<'ast> MdRender {
             // add block
             let child_height = self.height(child);
 
-            if self.debug {
-                self.show_debug_block_highlight(
-                    ui,
-                    child,
-                    top_left,
-                    self.width(child),
-                    child_height,
-                );
-            }
-
             let block_below_viewport = viewport.max.y < top_left.y;
             let block_above_viewport = viewport.min.y > top_left.y + child_height;
             let block_visible = !block_above_viewport && !block_below_viewport;

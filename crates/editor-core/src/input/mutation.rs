@@ -350,19 +350,6 @@ impl<'ast> MdDoc {
 
                 self.copied = Some(self.buffer[range].into());
             }
-            Event::ToggleDebug => {
-                self.debug = !self.debug;
-            }
-            Event::IncrementBaseFontSize => {
-                // self.appearance.base_font_size =
-                //     self.appearance.base_font_size.map(|size| size + 1.)
-            }
-            Event::DecrementBaseFontSize => {
-                // if self.appearance.font_size() > 2. {
-                //     self.appearance.base_font_size =
-                //         self.appearance.base_font_size.map(|size| size - 1.)
-                // }
-            }
             // Lockbook folded sections by writing a marker into the note.
             // Noura writes nothing to fold, so folding does nothing.
             Event::ToggleFold { .. } | Event::Unfold { .. } => {}

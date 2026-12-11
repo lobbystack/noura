@@ -291,24 +291,6 @@ impl<'ast> MdEdit {
                 }
                 Some(Event::ToggleFold { node: None })
             }
-
-            egui::Event::Key {
-                key: Key::F2,
-                pressed: true,
-                ..
-            } => Some(Event::ToggleDebug),
-            egui::Event::Key {
-                key: Key::Equals,
-                pressed: true,
-                modifiers,
-                ..
-            } if modifiers.command => Some(Event::IncrementBaseFontSize),
-            egui::Event::Key {
-                key: Key::Minus,
-                pressed: true,
-                modifiers,
-                ..
-            } if modifiers.command => Some(Event::DecrementBaseFontSize),
             _ => None,
         }
     }

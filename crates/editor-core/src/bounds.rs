@@ -851,51 +851,6 @@ impl<'r, const N: usize> Iterator for RangeJoinIter<'r, N> {
     }
 }
 
-impl MdDoc {
-    pub fn print_bounds(&self) {
-        self.print_words_bounds();
-        self.print_wrap_lines_bounds();
-        self.print_source_lines_bounds();
-        self.print_inline_paragraphs_bounds();
-    }
-
-    pub fn print_words_bounds(&self) {
-        println!("words: {:?}", self.bounds.words);
-        println!("words: {:?}", self.ranges_text(&self.bounds.words));
-    }
-
-    pub fn print_wrap_lines_bounds(&self) {
-        println!("wrap lines: {:?}", self.bounds.wrap_lines);
-        println!(
-            "wrap lines: {:?}",
-            self.ranges_text(&self.bounds.wrap_lines)
-        );
-    }
-
-    pub fn print_source_lines_bounds(&self) {
-        println!("source lines: {:?}", self.bounds.source_lines);
-        println!(
-            "source lines: {:?}",
-            self.ranges_text(&self.bounds.source_lines)
-        );
-    }
-
-    pub fn print_inline_paragraphs_bounds(&self) {
-        println!("inline paragraphs: {:?}", self.bounds.inline_paragraphs);
-        println!(
-            "inline paragraphs: {:?}",
-            self.ranges_text(&self.bounds.inline_paragraphs)
-        );
-    }
-
-    pub fn ranges_text(&self, ranges: &[(Grapheme, Grapheme)]) -> Vec<String> {
-        ranges
-            .iter()
-            .map(|&range| self.buffer[range].to_string())
-            .collect::<Vec<_>>()
-    }
-}
-
 #[cfg(test)]
 mod test {
     use crate::offset_types::Grapheme;

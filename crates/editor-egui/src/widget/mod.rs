@@ -7,7 +7,6 @@ use crate::widget::utils::wrap_layout::{FontFamily, Format};
 use super::MdRender;
 
 pub(crate) mod block;
-pub(crate) mod debug;
 pub(crate) mod inline;
 pub(crate) mod utils;
 

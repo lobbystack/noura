@@ -181,10 +181,6 @@ pub struct MdRender {
     pub width_seq: u64,
 
     pub viewport_height: f32,
-
-    // debug
-    pub frame_times: [Instant; 100],
-    pub frame_times_idx: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -363,8 +359,6 @@ pub struct Editor {
     label: String,
 }
 
-static PRINT: bool = false;
-
 pub struct MdLayout {
     pub margin: f32,
     pub max_width: f32,
@@ -472,8 +466,6 @@ impl MdRender {
             width: Default::default(),
             width_seq: 0,
             viewport_height: Default::default(),
-            frame_times: [Instant::now(); 100],
-            frame_times_idx: 0,
         }
     }
 
@@ -832,8 +824,6 @@ impl Editor {
             self.edit.renderer.dark_mode = dark_mode;
         }
 
-        let start = Instant::now();
-
         if height_updated {
             self.edit.renderer.layout_cache.clear();
         }
@@ -873,28 +863,11 @@ impl Editor {
             self.edit.pending_scroll = Some(ScrollTarget::Cursor);
         }
 
-        let ast_elapsed = start.elapsed();
-        let start = Instant::now();
-
         // --- draw phase (back to front) ---------------------------------------
         // The parse handle_input left, unless the text changed since.
         let ast = self.edit.renderer.take_ast();
         ast.with_root(|root| self.draw_parsed(ui, root, prior_selection, &mut resp));
         self.edit.renderer.put_ast(ast);
-        let render_elapsed = start.elapsed();
-
-        if self.edit.renderer.debug {
-            self.edit.renderer.show_debug_fps(ui);
-        }
-
-        if PRINT {
-            println!("{}", "-".repeat(80));
-            println!("document: {:?}", self.edit.renderer.buffer.current.text());
-            println!("{}", "-".repeat(80));
-            println!("ast: {ast_elapsed:?}");
-            println!("render: {render_elapsed:?}");
-        }
-
         // post-frame bookkeeping
         if embeds_updated || height_updated || width_updated {
             if embeds_updated {
@@ -952,11 +925,6 @@ impl Editor {
         resp: &mut Response,
     ) {
         self.update_formats(root);
-
-        if PRINT {
-            println!("{}", "=".repeat(80));
-            print_ast(root);
-        }
 
         ui.painter().rect_filled(
             ui.max_rect(),
@@ -1479,49 +1447,6 @@ fn endpoint_offset(
             intra_precise: content.precise(&row),
         },
     })
-}
-
-pub fn print_ast<'a>(root: &'a AstNode<'a>) {
-    print_recursive(root, "");
-}
-
-fn print_recursive<'a>(node: &'a AstNode<'a>, indent: &str) {
-    let last_child = node.next_sibling().is_none();
-    let data = node.data.borrow();
-    let kind = if data.value.block() { "□" } else { "☰" };
-    let children = node.children().count();
-    let child_count = if children > 0 {
-        format!(" +{children} ")
-    } else {
-        "".into()
-    };
-    let child_kind = if children > 0 {
-        if !data.value.block() || data.value.contains_inlines() {
-            "☰"
-        } else {
-            "□"
-        }
-    } else {
-        ""
-    };
-    let branch = if indent.is_empty() {
-        ""
-    } else if last_child {
-        "└>"
-    } else {
-        "├>"
-    };
-    println!(
-        "{indent}{branch}{kind} {:?} {}{child_count}{child_kind}",
-        data.value, data.sourcepos
-    );
-    drop(data);
-    for child in node.children() {
-        print_recursive(
-            child,
-            &format!("{}{}", indent, if last_child { "  " } else { "│ " }),
-        );
-    }
 }
 
 /// Headless `Context` with the editor's test fonts registered.

@@ -133,9 +133,6 @@ pub enum Event {
     Redo,
     Cut,
     Copy,
-    ToggleDebug,
-    IncrementBaseFontSize,
-    DecrementBaseFontSize,
     ToggleFold {
         node: Option<(Grapheme, Grapheme)>,
     }, // the block whose range this is, else the selection's blocks

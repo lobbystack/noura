@@ -120,7 +120,6 @@ pub struct MdDoc {
     /// Change events text mode took from the buffer, for
     /// [`Self::take_changes`].
     pub(crate) changes: Vec<crate::buffer::TextChange>,
-    pub debug: bool,
 }
 
 /// A node and one of its source lines.
@@ -208,7 +207,6 @@ impl MdDoc {
             composition: None,
             text_mode: None,
             changes: Vec::new(),
-            debug: false,
         }
     }
 
