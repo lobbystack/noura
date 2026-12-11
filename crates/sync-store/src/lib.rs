@@ -49,7 +49,9 @@ use std::time::Duration;
 
 use sync_protocol::account::AccountChain;
 use sync_protocol::codec::{Bytes, Decode, Text};
-use sync_protocol::live::{LiveError, LiveOp};
+#[cfg(feature = "conformance")]
+use sync_protocol::live::LiveError;
+use sync_protocol::live::LiveOp;
 use sync_protocol::messages::{
     ChainAppendResponse, ChainsRequest, ChainsResponse, ChallengeResponse, EpochsResponse,
     ErrorBody, HeadResponse, KeysResponse, LimitsResponse, MAX_BODY, MAX_WAIT_SECONDS,
@@ -2315,6 +2317,7 @@ impl<B: Backend> Store<B> {
 
     /// The session a bearer token names, also when a link removed its card:
     /// such a session keeps one right, reading its account's chains (§7).
+    #[cfg(feature = "conformance")]
     pub async fn session_reading_chains(&self, token: &str) -> Result<Session> {
         Ok(self.session_row(token).await?.0.session)
     }
@@ -3165,6 +3168,7 @@ impl<B: Backend> Store<B> {
     /// them, classing it as the server does, as `LiveSet::apply` does. The
     /// push path checks first; the conformance suite replays fixtures with
     /// this.
+    #[cfg(feature = "conformance")]
     pub async fn record_live(&self, workspace: Id, domain: Id, op: LiveOp) -> Result<OpClass> {
         self.backend
             .write(Box::new(move |txn: &mut B::Write| {
@@ -3174,6 +3178,7 @@ impl<B: Backend> Store<B> {
     }
 
     /// The live-set checks of §13 for `op`, as the push path runs them.
+    #[cfg(feature = "conformance")]
     pub async fn check_live(
         &self,
         workspace: Id,
@@ -3187,6 +3192,7 @@ impl<B: Backend> Store<B> {
     }
 
     /// The operations live on `rid` at sequence `at`.
+    #[cfg(feature = "conformance")]
     pub async fn live_at(&self, workspace: Id, rid: Id, at: u64) -> Result<Vec<(LiveOp, OpClass)>> {
         self.backend
             .read(Box::new(move |txn: &mut B::Read| {
@@ -3197,6 +3203,7 @@ impl<B: Backend> Store<B> {
 
     /// Applies a checkpoint's rising floor (§17) and returns the lone
     /// deletes it drops for good.
+    #[cfg(feature = "conformance")]
     pub async fn apply_floor(
         &self,
         workspace: Id,

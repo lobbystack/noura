@@ -538,6 +538,7 @@ impl<B: Backend> Store<B> {
 
     /// Raises the domain's floor as the `retained_bytes` rule says, and
     /// returns the published floor (§19).
+    #[cfg(feature = "conformance")]
     pub async fn raise_floor(&self, workspace: Id, domain: Id) -> Result<u64> {
         Ok(self.persist_floor(workspace, domain, None).await?.0)
     }
@@ -730,6 +731,7 @@ impl<B: Backend> Store<B> {
 
     /// Marks every domain of a closed workspace deleted and reclaims what
     /// it can (§14, §19). Returns whether every domain is gone.
+    #[cfg(feature = "conformance")]
     pub async fn reclaim_workspace(&self, workspace: Id, domains: Vec<Id>) -> Result<bool> {
         let mut sorted = domains.clone();
         sorted.sort();
