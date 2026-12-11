@@ -665,18 +665,8 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
     }
 }
 
+/// The icon of the page `page_id` in a menu: another plugin's page shows
+/// a page.
 pub(crate) fn page_icon(page_id: &str) -> icons::Icon {
-    if page_id == app_core::FILES_PAGE {
-        icons::FILES
-    } else if page_id.contains("tasks") {
-        icons::TASKS
-    } else if page_id.contains("calendar") {
-        icons::CALENDAR
-    } else if page_id.contains("projects") {
-        icons::PROJECTS
-    } else if page_id.contains(":ai:") {
-        icons::AI
-    } else {
-        icons::FILE
-    }
+    icons::of_page(page_id).unwrap_or(icons::FILE)
 }

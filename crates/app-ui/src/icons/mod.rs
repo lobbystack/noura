@@ -20,6 +20,26 @@ pub(crate) struct Icon {
     fill: &'static [&'static str],
 }
 
+/// The icon of a page or plugin of `kind`: the kernel's Files page and
+/// the plugins Noura ships have their own, and another plugin's has none.
+pub(crate) fn of_kind(kind: app_core::PageKind) -> Option<Icon> {
+    use app_core::PageKind;
+    Some(match kind {
+        PageKind::Files => FILES,
+        PageKind::Tasks => TASKS,
+        PageKind::Calendar => CALENDAR,
+        PageKind::Projects => PROJECTS,
+        PageKind::Ai => AI,
+        PageKind::Speech => BROADCAST,
+        PageKind::Other => return None,
+    })
+}
+
+/// The icon of the page `page_id`, or `None` for another plugin's page.
+pub(crate) fn of_page(page_id: &str) -> Option<Icon> {
+    of_kind(app_core::PageKind::of_page(page_id))
+}
+
 macro_rules! icons {
     ($($name:ident => $regular:ident, $fill:ident;)*) => {
         $(pub(crate) const $name: Icon = Icon {
@@ -153,6 +173,18 @@ fn render(paths: &[&str], side: u32) -> Option<ColorImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rail, the side panel's menus and the plugin list draw a page
+    /// with the same icon, chosen by its plugin, so a third-party page
+    /// whose ID holds a shipped page's name keeps its own symbol.
+    #[test]
+    fn a_page_s_icon_follows_its_plugin() {
+        assert_eq!(of_page(app_core::FILES_PAGE), Some(FILES));
+        assert_eq!(of_page("plugin:tasks:tasks"), Some(TASKS));
+        assert_eq!(of_page("plugin:calendar:calendar"), Some(CALENDAR));
+        assert_eq!(of_page("plugin:acme:tasks"), None);
+        assert_eq!(of_page("plugin:my-tasks:board"), None);
+    }
 
     #[test]
     fn every_icon_renders_something_in_both_forms() {
