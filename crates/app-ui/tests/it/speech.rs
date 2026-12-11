@@ -431,3 +431,24 @@ fn a_shortcut_whose_plugin_is_off_says_so_and_turns_it_on() {
     settle(&mut harness);
     assert_eq!(shortcut_keys(&harness).as_deref(), Some("\u{2325}Space"));
 }
+
+/// With no download under way, Settings > Speech asks for no frame of its
+/// own: a download's progress is the only change that comes without a
+/// wake.
+#[test]
+fn the_models_table_asks_for_no_frames_while_nothing_downloads() {
+    let app_data = tempfile::tempdir().unwrap();
+    let (mut harness, _parent) =
+        speech_settings(app_data.path(), FakeSystem::new(Platform::current()));
+
+    harness.step();
+
+    let delay = harness
+        .output()
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map(|output| output.repaint_delay)
+        .unwrap();
+    // Other parts of the window may ask for a frame much later.
+    assert!(delay >= std::time::Duration::from_secs(1), "{delay:?}");
+}
