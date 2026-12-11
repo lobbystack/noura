@@ -69,11 +69,6 @@ const TOOL_SEPARATOR: &str = "__";
 /// The longest avatar, in characters: an emoji or a few letters.
 const MAX_AVATAR_CHARS: usize = 16;
 
-/// The colors an Orb takes, Noura's palette.
-pub const ORB_COLORS: [&str; 8] = [
-    "red", "orange", "yellow", "green", "blue", "purple", "brown", "gray",
-];
-
 /// The schema of an Orb, in canonical order.
 pub const ORB_SCHEMA: &str = r#"{"properties":[
   {"name":"avatar","kind":"string","nullable":true},

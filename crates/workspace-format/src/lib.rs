@@ -58,10 +58,6 @@ pub enum FormatError {
     UnsupportedWorkspaceVersion,
     #[error(".noura/workspace.yaml could not be serialized")]
     ManifestSerialization,
-    #[error("A title is required")]
-    TitleRequired,
-    #[error("A timestamp must be an RFC 3339 instant")]
-    InvalidTimestamp,
 }
 
 /// Portable failures for a managed object destination path.
@@ -103,31 +99,6 @@ pub struct WorkspaceObject {
     pub created: Option<String>,
     pub updated: Option<String>,
     pub properties: BTreeMap<String, serde_json::Value>,
-}
-
-/// The portable input used to create a note without depending on a filesystem.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateNoteInput {
-    pub title: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub body: String,
-    pub relative_path: Option<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub properties: BTreeMap<String, serde_json::Value>,
-    pub now: String,
-}
-
-/// The portable edit shape for a managed note.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateNoteInput {
-    pub title: Option<String>,
-    pub body: Option<String>,
-    pub properties: Option<BTreeMap<String, serde_json::Value>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub remove_properties: Vec<String>,
-    pub now: String,
 }
 
 /// The result of parsing a Markdown file without reading it from a filesystem.
@@ -179,109 +150,6 @@ pub fn validate_managed_object_path(path: &str) -> Result<(), ManagedObjectPathE
         return Err(ManagedObjectPathError::UnsupportedExtension);
     }
     Ok(())
-}
-
-/// Constructs a canonical workspace manifest while retaining all durable format
-/// decisions in portable Rust. The caller supplies the current clock instant.
-pub fn create_workspace_manifest(
-    id: String,
-    now: String,
-) -> Result<WorkspaceManifest, FormatError> {
-    validate_timestamp(&now)?;
-    if !valid_object_id(&id, "workspace") {
-        return Err(FormatError::InvalidWorkspaceId);
-    }
-    Ok(WorkspaceManifest {
-        id,
-        format_version: 1,
-        created: now.clone(),
-        updated: now,
-        enabled_plugins: Vec::new(),
-        ignore: Vec::new(),
-    })
-}
-
-/// Constructs a note before canonical serialization. Path safety and collision
-/// checks stay with the filesystem adapter because they depend on its storage.
-pub fn create_note(id: String, input: CreateNoteInput) -> Result<WorkspaceObject, FormatError> {
-    create_managed_object(id, "note", input)
-}
-
-fn create_managed_object(
-    id: String,
-    object_type: &str,
-    mut input: CreateNoteInput,
-) -> Result<WorkspaceObject, FormatError> {
-    if input.title.trim().is_empty() {
-        return Err(FormatError::TitleRequired);
-    }
-    validate_timestamp(&input.now)?;
-    for key in ["id", "type", "created", "updated"] {
-        input.properties.remove(key);
-    }
-    if !valid_object_id(&id, object_type) {
-        return Err(FormatError::InvalidObjectId);
-    }
-    let relative_path = input
-        .relative_path
-        .unwrap_or_else(|| default_managed_object_path(object_type, &input.title));
-    Ok(WorkspaceObject {
-        id,
-        object_type: object_type.into(),
-        title: title_from_path(&relative_path),
-        body: input.body,
-        relative_path,
-        revision: String::new(),
-        created: Some(input.now.clone()),
-        updated: Some(input.now),
-        properties: input.properties,
-    })
-}
-
-/// Applies a note edit without allowing managed metadata to be overwritten.
-pub fn update_note(
-    note: WorkspaceObject,
-    input: UpdateNoteInput,
-) -> Result<WorkspaceObject, FormatError> {
-    update_managed_object(note, input, "note")
-}
-
-fn update_managed_object(
-    mut object: WorkspaceObject,
-    input: UpdateNoteInput,
-    object_type: &str,
-) -> Result<WorkspaceObject, FormatError> {
-    if object.object_type != object_type || !valid_object_id(&object.id, object_type) {
-        return Err(FormatError::InvalidObjectId);
-    }
-    validate_timestamp(&input.now)?;
-    // The title is the file name, so a new title moves the file to a new
-    // name in the same folder. The filesystem adapter carries out the move.
-    if let Some(title) = input.title {
-        let name = normalize_file_name(&title);
-        if name.is_empty() {
-            return Err(FormatError::TitleRequired);
-        }
-        object.relative_path = renamed_path(&object.relative_path, &name);
-        object.title = name;
-    }
-    if let Some(body) = input.body {
-        object.body = body;
-    }
-    for key in input.remove_properties {
-        if !is_managed_property(&key) {
-            object.properties.remove(&key);
-        }
-    }
-    if let Some(properties) = input.properties {
-        for (key, value) in properties {
-            if !is_managed_property(&key) {
-                object.properties.insert(key, value);
-            }
-        }
-    }
-    object.updated = Some(input.now);
-    Ok(object)
 }
 
 /// Checks for a civil date (`YYYY-MM-DD`) or an RFC 3339 instant with an
@@ -841,13 +709,6 @@ pub fn type_folder(object_type: &str) -> String {
     }
 }
 
-fn validate_timestamp(value: &str) -> Result<(), FormatError> {
-    value
-        .parse::<jiff::Timestamp>()
-        .map(|_| ())
-        .map_err(|_| FormatError::InvalidTimestamp)
-}
-
 fn is_managed_property(key: &str) -> bool {
     matches!(key, "id" | "type" | "created" | "updated")
 }
@@ -1339,25 +1200,6 @@ mod tests {
             parse_workspace_manifest(written.as_bytes()).unwrap(),
             manifest
         );
-    }
-
-    #[test]
-    fn note_creation_uses_native_compatible_defaults() {
-        let note = create_note(
-            "note_01j00000000000000000000000".into(),
-            CreateNoteInput {
-                title: " Browser note ".into(),
-                body: "Body".into(),
-                relative_path: None,
-                properties: BTreeMap::from([("id".into(), serde_json::json!("ignored"))]),
-                now: "2026-09-12T00:00:00Z".into(),
-            },
-        )
-        .unwrap();
-        assert!(valid_object_id(&note.id, "note"));
-        assert_eq!(note.title, "Browser note");
-        assert_eq!(note.relative_path, "Notes/Browser note.md");
-        assert!(!note.properties.contains_key("id"));
     }
 
     #[test]

@@ -323,14 +323,6 @@ fn map_format_error(error: workspace_format::FormatError, operation: &str) -> Co
             ".noura/workspace.yaml could not be serialized",
             operation,
         ),
-        workspace_format::FormatError::TitleRequired => {
-            CoreError::validation("title_required", "A title is required", operation)
-        }
-        workspace_format::FormatError::InvalidTimestamp => CoreError::validation(
-            "invalid_timestamp",
-            "A timestamp must be an RFC 3339 instant",
-            operation,
-        ),
     }
 }
 
