@@ -25,7 +25,7 @@ use support::{
 const HOME: &str = "calendar_01jbcdefghjkmnpqrstvwxyz0a";
 const WORK: &str = "calendar_01jbcdefghjkmnpqrstvwxyz0b";
 const GONE: &str = "calendar_01jbcdefghjkmnpqrstvwxyz0z";
-const SETTINGS: &str = "Calendars/Calendar settings.md";
+const SETTINGS: &str = ".noura/settings/calendar.yaml";
 
 fn calendar_file(id: &str, color: &str) -> Vec<u8> {
     format!("---\nid: {id}\ntype: calendar\ncolor: {color}\n---\n").into_bytes()
@@ -251,6 +251,59 @@ fn hiding_a_calendar_hides_its_entries_in_every_view_and_the_settings_file_keeps
     assert!(titles(&app).contains(&"Standup".to_owned()));
     let settings = text(&app, SETTINGS, &fixture).unwrap();
     assert!(settings.contains("hidden_calendars: []\n"), "{settings}");
+}
+
+#[test]
+fn an_edit_to_the_settings_in_another_app_shows_without_a_click() {
+    let fixture = workspace();
+    let mut app = app_on(&fixture);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    assert_eq!(listed(&app, "calendars")[1].2, Some(true));
+    support::write(
+        &fixture.root,
+        SETTINGS,
+        format!("hidden_calendars: [{WORK}]\n").as_bytes(),
+    );
+    wait_until(&mut app, "Work shows as hidden", |app| {
+        listed(app, "calendars")[1].2 == Some(false)
+    });
+    assert!(!titles(&app).contains(&"Standup".to_owned()));
+
+    // Your own change keeps what the other app wrote.
+    send_sidebar(&mut app, check("other-calendars", "type:task", false));
+    let settings = text(&app, SETTINGS, &fixture).unwrap();
+    assert_eq!(
+        settings,
+        format!("hidden_calendars:\n- {WORK}\nhidden_types:\n- task\n")
+    );
+}
+
+#[test]
+fn hidden_calendars_from_noura_0_4_move_when_the_workspace_opens() {
+    let fixture = Fixture::new(&[
+        ("Calendars/Home.md", &calendar_file(HOME, "blue")),
+        ("Calendars/Work.md", &calendar_file(WORK, "green")),
+        (
+            "Calendars/Calendar settings.md",
+            format!(
+                "---\nid: calendar-settings_01jbcdefghjkmnpqrstvwxyz4a\ntype: calendar-settings\n\
+                 hidden_calendars:\n- {WORK}\nhidden_types: []\n---\n"
+            )
+            .as_bytes(),
+        ),
+    ]);
+    let mut app = app_on(&fixture);
+    let Some(_folder) = with_calendar(&mut app) else {
+        return;
+    };
+    assert!(!fixture.exists("Calendars/Calendar settings.md"));
+    assert_eq!(
+        text(&app, SETTINGS, &fixture).as_deref(),
+        Some(format!("hidden_calendars:\n- {WORK}\nhidden_types: []\n").as_str())
+    );
+    assert_eq!(listed(&app, "calendars")[1].2, Some(false));
 }
 
 /// The titles of the Inbox's Next 7 days.

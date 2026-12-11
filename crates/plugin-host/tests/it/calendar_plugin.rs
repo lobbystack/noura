@@ -1,5 +1,5 @@
 //! Seam 3: the Calendar plugin's manifest in the real host. Calendar reads
-//! the workspace, registers its calendar, event and settings types, and
+//! the workspace, registers its calendar and event types, and
 //! adds a page and an Inbox section. Code running under its capabilities
 //! writes only objects of its own types. A file that fails to read is read again on the next draw, and
 //! a file read before the index saw an edit is read again once the
@@ -64,7 +64,7 @@ fn the_plugin_registers_the_fixtures_schemas() {
 
     let registered = running.register_object_types().unwrap();
 
-    let names = ["calendar", "event", "calendar-settings"];
+    let names = ["calendar", "event"];
     assert_eq!(
         registered,
         names.map(|name| (name.to_owned(), Ok(()))).to_vec()

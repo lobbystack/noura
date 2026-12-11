@@ -1,23 +1,19 @@
-//! The plugin's settings and its page in Settings. They live in one
-//! workspace file, `Meetings/Transcription settings.md` when Noura makes
-//! it, whose body is the Summary's prompt: anarlog's
-//! `custom_summary_instructions`, which replace the default format
-//! requirements. System audio is a choice of this device, which the
-//! kernel's speech preferences keep.
+//! The plugin's settings and its page in Settings. They live in the
+//! workspace's settings, which sync, with the Summary's prompt under
+//! `prompt`: anarlog's `custom_summary_instructions`, which replace the
+//! default format requirements. System audio is a choice of this device,
+//! which the kernel's speech preferences keep.
 
 use std::collections::BTreeSet;
 
 use plugin_sdk::{
     Error, Event, Node, Value, View, ai,
-    objects::{self, Changes, NewObject, Object},
+    config::{self, ConfigError, Scope},
     speech,
 };
 use serde_json::{Map, json};
 
-use crate::{prompt, types::SETTINGS};
-
-/// Where Noura writes the settings file when there is none.
-pub(crate) const SETTINGS_PATH: &str = "Meetings/Transcription settings.md";
+use crate::prompt;
 
 /// Where a new Transcription goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,22 +63,14 @@ impl Default for Settings {
     }
 }
 
-/// The settings file, the first by path when there are several.
-fn file() -> Option<Object> {
-    let mut files = objects::list(SETTINGS).ok()?;
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    files.into_iter().next()
-}
-
 impl Settings {
-    /// The settings now. A property that doesn't fit takes its default.
+    /// The settings now. A value that doesn't fit, or settings Noura can't
+    /// read, take their defaults.
     pub(crate) fn read() -> Self {
-        file().map_or_else(Self::default, |file| Self::of(&file))
+        Self::of(&config::load_object(Scope::Workspace).unwrap_or_default())
     }
 
-    fn of(file: &Object) -> Self {
-        let properties: Map<String, serde_json::Value> =
-            serde_json::from_str(&file.properties).unwrap_or_default();
+    fn of(properties: &Map<String, serde_json::Value>) -> Self {
         let text = |key: &str| {
             properties
                 .get(key)
@@ -110,7 +98,12 @@ impl Settings {
                 .and_then(|days| u32::try_from(days).ok())
                 .filter(|days| *days > 0)
                 .unwrap_or(defaults.audio_days),
-            prompt: file.body.trim().to_owned(),
+            prompt: properties
+                .get("prompt")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_owned(),
         }
     }
 
@@ -125,29 +118,31 @@ impl Settings {
     }
 }
 
-/// Write `properties` and, when given, `body` to the settings file,
-/// creating it when there is none.
-fn save(properties: serde_json::Value, body: Option<String>) -> Result<(), Error> {
-    match file() {
-        Some(file) => objects::update(
-            &file.id,
-            &file.revision,
-            &Changes {
-                body,
-                properties: properties.to_string(),
-                remove: Vec::new(),
-            },
-        )
-        .map(drop),
-        None => objects::create(&NewObject {
-            object_type: SETTINGS.to_owned(),
-            title: String::new(),
-            path: Some(SETTINGS_PATH.to_owned()),
-            body: body.unwrap_or_default(),
-            properties: properties.to_string(),
-        })
-        .map(drop),
-    }
+/// Set `properties` and, when given, the prompt, an empty one removing
+/// it, in the workspace's settings. Other keys keep their values.
+fn save(properties: serde_json::Value, prompt: Option<String>) -> Result<(), String> {
+    config::update(Scope::Workspace, |settings| {
+        if let serde_json::Value::Object(properties) = &properties {
+            settings.extend(properties.clone());
+        }
+        match &prompt {
+            Some(prompt) if prompt.is_empty() => {
+                settings.remove("prompt");
+            }
+            Some(prompt) => {
+                settings.insert("prompt".into(), json!(prompt));
+            }
+            None => {}
+        }
+    })
+    .map(drop)
+    .map_err(|error| match error {
+        ConfigError::SettingsInvalid(problem) => {
+            format!("Noura can't read .noura/settings/transcription.yaml: {problem}")
+        }
+        ConfigError::TooLarge => "Noura couldn't save the setting: it's too long.".to_owned(),
+        _ => "Noura couldn't save the setting. Try again.".to_owned(),
+    })
 }
 
 /// `text` as a JSON string, or `null` when it's empty or missing.
@@ -343,7 +338,9 @@ pub(crate) fn handle(event: Event) {
                     .unwrap_or(30);
                 save(json!({ "audio_days": days }), None)
             }
-            ("system-audio", Value::Checkbox(on)) => set_system_audio(*on),
+            ("system-audio", Value::Checkbox(on)) => set_system_audio(*on).map_err(|error| {
+                format!("Noura couldn't save the setting: {}", crate::reason(&error))
+            }),
             _ => Ok(()),
         },
         Event::Submitted(submission) if submission.node == "prompt-form" => {
@@ -371,18 +368,11 @@ pub(crate) fn handle(event: Event) {
         Event::Pressed(node) if node == "reset-prompt" => save_prompt(String::new()),
         _ => Ok(()),
     };
-    page().notice = result
-        .err()
-        .map(|error| format!("Noura couldn't save the setting: {}", crate::reason(&error)));
+    page().notice = result.err();
 }
 
-fn save_prompt(text: String) -> Result<(), Error> {
-    let body = if text.is_empty() {
-        String::new()
-    } else {
-        format!("{text}\n")
-    };
-    save(json!({}), Some(body))
+fn save_prompt(text: String) -> Result<(), String> {
+    save(json!({}), Some(text))
 }
 
 fn set_system_audio(on: bool) -> Result<(), Error> {

@@ -46,10 +46,10 @@ pub use instance::{
     Submission, Table, Target, Tool, Value, VirtualList, VirtualRow,
 };
 pub use instance::{
-    AiCompletion, AiCompletionRequest, KernelEvent, MenuBarEntry, MenuBarEntryKind, MicrophoneUse,
-    Notification, NotificationAction, NotificationChoice, PasteMethod, Recording, RecordingOptions,
-    RecordingState, ShortcutEvent, ShortcutState, SpeechChannel, SpeechMicrophone, SpeechModel,
-    SpeechPreferences, SpeechSegment, SpeechSource,
+    AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,
+    MenuBarEntryKind, MicrophoneUse, Notification, NotificationAction, NotificationChoice,
+    PasteMethod, Recording, RecordingOptions, RecordingState, ShortcutEvent, ShortcutState,
+    SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment, SpeechSource,
 };
 pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,
@@ -67,7 +67,7 @@ pub use runtime::{Backend, Limits, StoreLimiter, wasmtime_config};
 pub use services::{
     AiChats, ClockReading, DeviceClock, Entry, EntryKind, FileRead, Listed, MenuBarService,
     Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead, ObjectRecord,
-    PasteService, PluginEvents, PropertyProblem, ServiceError, ShortcutService, SpeechService,
-    WorkspaceObjects, WorkspacePath, WorkspaceReads,
+    PasteService, PluginConfig, PluginEvents, PropertyProblem, ServiceError, ShortcutService,
+    SpeechService, WorkspaceObjects, WorkspacePath, WorkspaceReads,
 };
 pub use view::{MAX_DEPTH, MAX_NODES, MAX_ROWS, View, ViewError, ViewKind, ViewNode, check_rows};

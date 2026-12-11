@@ -30,7 +30,8 @@
 //! Each capability interface the plugin calls sits in its own module, such
 //! as [`workspace`], [`objects`] and [`network`], and works only when the
 //! plugin holds its capability. [`clock`] needs none: it gives the instant
-//! now and this device's time zone, the plugin's only clock.
+//! now and this device's time zone, the plugin's only clock. Nor does
+//! [`config`], which keeps the plugin's own settings.
 
 // The generated bindings and their `export!` macro name this crate as
 // `plugin_sdk`, so plugin crates need no dependency on `wit-bindgen`.
@@ -48,9 +49,9 @@ wit_bindgen::generate!({
 #[doc(hidden)]
 pub mod __private {
     pub use crate::exports::noura::plugin::{
-        commands::Guest as Commands, inbox::Guest as Inbox, kernel_events::Guest as KernelEvents,
-        object_types::Guest as ObjectTypes, settings::Guest as Settings, tools::Guest as Tools,
-        view::Guest as View,
+        commands::Guest as Commands, config_events::Guest as ConfigEvents, inbox::Guest as Inbox,
+        kernel_events::Guest as KernelEvents, object_types::Guest as ObjectTypes,
+        settings::Guest as Settings, tools::Guest as Tools, view::Guest as View,
     };
     pub use wit_bindgen::rt;
 }
@@ -252,6 +253,84 @@ pub mod events {
     pub use crate::noura::plugin::events::emit;
 }
 
+/// The plugin's own settings, which Noura keeps for it as a JSON object:
+/// the workspace's, in `.noura/settings/<plugin-id>.yaml`, which syncs, and
+/// this device's, in Noura's app data, the same in every workspace. Needs
+/// no capability. A save fails with [`ConfigError::SettingsChanged`] when
+/// the settings changed since the plugin last loaded or saved them, and
+/// [`update`](config::update) loads them again and retries once.
+///
+/// ```no_run
+/// use plugin_sdk::config::{self, Scope};
+/// use serde_json::json;
+///
+/// // Read a setting, with its default when it's missing or unreadable.
+/// let settings = config::load_object(Scope::Workspace).unwrap_or_default();
+/// let week_starts = settings.get("week_starts").and_then(|v| v.as_str()).unwrap_or("monday");
+///
+/// // Change one key and keep the others, including keys you don't know.
+/// config::update(Scope::Device, |settings| {
+///     settings.insert("paste".into(), json!("typing"));
+/// })
+/// .unwrap();
+/// # let _ = week_starts;
+/// ```
+///
+/// [`ConfigError::SettingsChanged`]: config::ConfigError::SettingsChanged
+pub mod config {
+    pub use crate::noura::plugin::config::{
+        ConfigError, Scope, load as load_json, save as save_json,
+    };
+    use serde::{Serialize, de::DeserializeOwned};
+    use serde_json::{Map, Value};
+
+    /// The settings in `scope` read as `T`, or `None` when nothing is saved
+    /// there. JSON that doesn't fit `T` fails with
+    /// [`ConfigError::SettingsInvalid`].
+    pub fn load<T: DeserializeOwned>(scope: Scope) -> Result<Option<T>, ConfigError> {
+        load_json(scope)?
+            .map(|json| {
+                serde_json::from_str(&json)
+                    .map_err(|error| ConfigError::SettingsInvalid(error.to_string()))
+            })
+            .transpose()
+    }
+
+    /// Save `value`, which must serialize to a JSON object, as the settings
+    /// in `scope`.
+    pub fn save<T: Serialize>(scope: Scope, value: &T) -> Result<(), ConfigError> {
+        let json = serde_json::to_string(value)
+            .map_err(|error| ConfigError::SettingsInvalid(error.to_string()))?;
+        save_json(scope, &json)
+    }
+
+    /// The settings in `scope` as a JSON object, empty when nothing is
+    /// saved there.
+    pub fn load_object(scope: Scope) -> Result<Map<String, Value>, ConfigError> {
+        Ok(load(scope)?.unwrap_or_default())
+    }
+
+    /// Load the settings in `scope`, let `change` change them, and save
+    /// them. Keys `change` leaves alone keep their values, including keys
+    /// this plugin doesn't know. When they changed meanwhile, as through
+    /// sync, it loads them and runs `change` once more. Returns the
+    /// settings saved.
+    pub fn update(
+        scope: Scope,
+        change: impl Fn(&mut Map<String, Value>),
+    ) -> Result<Map<String, Value>, ConfigError> {
+        let attempt = || {
+            let mut settings = load_object(scope)?;
+            change(&mut settings);
+            save(scope, &settings).map(|()| settings)
+        };
+        match attempt() {
+            Err(ConfigError::SettingsChanged) => attempt(),
+            other => other,
+        }
+    }
+}
+
 /// What a plugin adds to Noura. Noura calls each method only when the
 /// plugin holds the capability it needs; the defaults add nothing.
 pub trait Plugin {
@@ -354,6 +433,11 @@ pub trait Plugin {
     /// Answer a kernel event: a shortcut press or release, a menu bar
     /// entry, the microphone or a recording. Each needs its capability.
     fn handle_kernel_event(_event: KernelEvent) {}
+
+    /// The plugin's settings in `scope` changed from outside it: in another
+    /// app, by hand or through sync. Noura draws the plugin's views again
+    /// afterwards.
+    fn config_changed(_scope: config::Scope) {}
 }
 
 /// Exports a type that implements [`Plugin`] as the plugin's component.
@@ -453,6 +537,12 @@ macro_rules! export {
             impl $crate::__private::KernelEvents for __NouraExports {
                 fn handle_kernel_event(event: $crate::KernelEvent) {
                     <$ty as $crate::Plugin>::handle_kernel_event(event)
+                }
+            }
+
+            impl $crate::__private::ConfigEvents for __NouraExports {
+                fn config_changed(scope: $crate::config::Scope) {
+                    <$ty as $crate::Plugin>::config_changed(scope)
                 }
             }
 

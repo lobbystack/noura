@@ -17,7 +17,16 @@ fn may_use_internal_paths(operation: &str) -> bool {
     )
 }
 
+/// Sync and the plugin settings store reach one folder under `.noura`: the
+/// workspace's plugin settings, which sync carries (v1.md, Plugin
+/// settings).
+fn may_use_settings_folder(path: &str, operation: &str) -> bool {
+    matches!(operation, "sync_apply" | "plugin_settings")
+        && workspace_format::is_in_plugin_settings_folder(path)
+}
+
 pub fn validate_relative(path: &str, operation: &str) -> Result<PathBuf> {
+    let settings = may_use_settings_folder(path, operation);
     if operation.contains("object") {
         validate_managed_object_path(path)
             .map_err(|error| managed_object_path_error(error, operation))?;
@@ -47,6 +56,7 @@ pub fn validate_relative(path: &str, operation: &str) -> Result<PathBuf> {
             ));
         }
         if !may_use_internal_paths(operation)
+            && !settings
             && index == 0
             && matches!(
                 component.as_os_str().to_str(),

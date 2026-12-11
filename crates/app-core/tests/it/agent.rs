@@ -378,3 +378,24 @@ fn a_folder_without_a_workspace_opens_nothing_and_stays_as_it_is() {
         recents
     );
 }
+
+#[test]
+fn an_agent_reaches_no_plugin_settings() {
+    let settings: &[u8] = b"hidden_types: [task] # zucchini\n";
+    let fixture = Fixture::new(&[(".noura/settings/calendar.yaml", settings)]);
+    let agent = agent(&fixture);
+    let workspace = agent.workspace();
+    assert!(
+        workspace
+            .read_item_at(".noura/settings/calendar.yaml")
+            .is_err()
+    );
+    assert!(
+        workspace
+            .create_named_note(".noura/settings", "calendar", "x")
+            .is_err()
+    );
+    assert!(workspace.search(&query("zucchini")).unwrap().is_empty());
+    assert_eq!(fixture.read(".noura/settings/calendar.yaml"), settings);
+    assert!(!fixture.exists(".noura/settings/calendar.md"));
+}

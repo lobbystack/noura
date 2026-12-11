@@ -10,6 +10,8 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Capability**: A permission a plugin declares, such as reading the workspace or calling a network host, that you approve when you install the plugin. _Avoid_: permission scope, grant
 
+**Plugin settings**: The choices a plugin keeps through Noura, such as the calendars you hid. The workspace's sync with it, and this device's serve every workspace you open on the device. _Avoid_: preferences, plugin data
+
 **Title**: The name of a note, task or project, which is its file name without the extension. A heading inside the file is ordinary text. _Avoid_: heading
 
 **Link**: A reference from one file to another by its title, written `[[Title]]` in a body or a property. Noura keeps it pointing at the same file when that file moves or gets a new title. _Avoid_: wikilink, reference ID

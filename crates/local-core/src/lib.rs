@@ -33,8 +33,10 @@ pub use credentials::{
     CredentialStore, MemoryCredentials, NoCredentials, SyncCredentials, SystemCredentials,
 };
 pub use device_keychain::{DEVICE_SERVICE, DeviceKeychain};
+pub use durable_settings::write as write_device_settings;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use engine::ChatRecoveryPoint;
+pub use engine::PluginSettingsFile;
 pub use engine::{
     Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, ImportResult, LinkMention,
     LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch,

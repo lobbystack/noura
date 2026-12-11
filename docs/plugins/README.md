@@ -97,11 +97,11 @@ Each `[[capabilities]]` table asks for one capability:
 | `notifications` | Show notifications with actions in the system's notification center | [`notifications`](interfaces/notifications.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `events` with `events` | Tell Noura when the events it lists happen, so Orbs can act on them | [`events`](interfaces/events.md) |
 
-A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md) needs no capability. You approve each capability, network host, command target and read-only tool on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
+A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md) and [`config`](interfaces/config.md), which keeps your plugin's own settings, need no capability. You approve each capability, network host, command target and read-only tool on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
 
 ## Write the plugin
 
-`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools` and `kernelEvents`, typed with `@noura/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
+`src/plugin.ts` imports what it calls from the modules `noura:plugin/<interface>@0.1.0`, and exports an object for each interface it offers Noura: `view`, `objectTypes`, `commands`, `inbox`, `settings`, `tools`, `kernelEvents` and `configEvents`, typed with `@noura/plugin-types/0.1.0`. Each function is optional, since the build fills in one that returns nothing:
 
 ```ts
 import type { ViewExports } from '@noura/plugin-types/0.1.0';
@@ -121,8 +121,8 @@ export const view: ViewExports = {
 
 Each interface has a page with an example that CI builds and runs in Noura:
 
-- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
-- Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md) and [`tools`](interfaces/tools.md).
+- Imports: [`workspace`](interfaces/workspace.md), [`objects`](interfaces/objects.md), [`network`](interfaces/network.md), [`command-calls`](interfaces/command-calls.md), [`clock`](interfaces/clock.md), [`config`](interfaces/config.md), [`navigation`](interfaces/navigation.md) and [`ai`](interfaces/ai.md).
+- Exports: [`view`](interfaces/view.md), [`object-types`](interfaces/object-types.md), [`commands`](interfaces/commands.md), [`inbox`](interfaces/inbox.md), [`settings`](interfaces/settings.md), [`tools`](interfaces/tools.md) and [`config-events`](interfaces/config-events.md).
 - Types: [`ui`](interfaces/ui.md), the nodes and events of views, and [`types`](interfaces/types.md), the errors calls throw.
 
 The [interface reference](reference/noura-plugin-0.1.0.md) lists every type and function, from the WIT's own comments.
@@ -164,6 +164,7 @@ The mock host implements every interface of `noura:plugin` from the same WIT the
 - `fetch`: answers to the requests that pass the manifest's hosts.
 - `commands`: other plugins' commands, by `plugin/command`.
 - `providers`: the AI providers that `ai` lists.
+- `settings`: the plugin's saved settings, by scope, that `config` loads.
 
 The host's methods drive each export:
 
@@ -173,6 +174,7 @@ The host's methods drive each export:
 - Tools: `tools` and `callTool`.
 - Object types: `objectTypes`, `panel` and `sendPanel`.
 - Kernel events: `kernelEvent`, as a shortcut, a menu bar item or the microphone sends one. `host.pastes`, `host.copies` and `host.menuEntries` show what the plugin pasted, copied and put in the menu bar.
+- Settings: `savedSettings` reads what the plugin saved through `config`, and `changeSettings` changes it as another app would.
 
 `host.objects()` lists the objects the plugin wrote, and `host.openings` what it asked Noura to open. Without its capability, a listing method such as `pages` returns nothing, since Noura never asks, and the other methods throw a `CapabilityError` that names the capability.
 

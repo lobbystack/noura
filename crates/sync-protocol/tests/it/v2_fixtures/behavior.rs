@@ -759,6 +759,14 @@ pub fn run(kind: &str, case: &Value) -> Outcome {
             validate_path(&hex(&case["path"])).is_ok(),
             expect.as_bool().unwrap(),
         ),
+        "file_path" => {
+            let path = hex(&case["path"]);
+            same(
+                validate_path(&path).is_ok(),
+                case["text_path"].as_bool().unwrap(),
+            )?;
+            same(validate_file_path(&path).is_ok(), expect.as_bool().unwrap())
+        }
 
         // Device chains.
         "chain_schedule" => {

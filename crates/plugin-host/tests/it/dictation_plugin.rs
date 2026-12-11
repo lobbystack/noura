@@ -1,13 +1,13 @@
 //! Seam 3: the Dictation plugin in the real host. Its manifest passes the
 //! host's check with the speech capabilities, its shortcut and its
-//! settings, and it registers its settings type and its page in Settings.
-//! The app-core suite dictates with it through the fake engine.
+//! settings page, it registers no object type, and its page in Settings
+//! draws. The app-core suite dictates with it through the fake engine.
 
 use crate::support;
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 use plugin_host::{Capability, ObjectTypes, Services, ShortcutDeclaration, Surface, read_manifest};
-use support::plugins::{self, FakeObjects};
+use support::plugins;
 
 /// The Dictation plugin's manifest, as its crate ships it.
 const MANIFEST: &str = include_str!("../../../plugins/dictation/plugin.toml");
@@ -39,13 +39,12 @@ fn the_manifest_declares_speech_the_shortcut_paste_the_menu_and_settings() {
             Capability::MenuBarItems,
             Capability::Notifications,
             Capability::Settings,
-            Capability::ObjectTypes,
         ]
     );
 }
 
 #[test]
-fn the_plugin_installs_and_registers_its_settings_type_and_page() {
+fn the_plugin_installs_and_registers_its_page_and_no_type() {
     let Some(component) = plugins::built("dictation_plugin") else {
         return;
     };
@@ -56,25 +55,22 @@ fn the_plugin_installs_and_registers_its_settings_type_and_page() {
     host.install(&host.inspect(folder.path()).unwrap()).unwrap();
     let loaded = host.load("dictation").unwrap();
     let types = ObjectTypes::new();
-    let objects: Arc<dyn plugin_host::WorkspaceObjects> = Arc::new(FakeObjects::default());
     let plugin = host.start(
         &loaded,
         &loaded.manifest().capabilities,
         Services {
-            objects: Some(objects),
             types: types.clone(),
             ..Services::default()
         },
     );
 
     assert_eq!(
-        plugin.register_object_types().unwrap(),
-        [("dictation-settings".to_owned(), Ok(()))]
+        plugin.register_object_types(),
+        Err(plugin_host::PluginError::CapabilityNotDeclared {
+            capability: "object-types"
+        })
     );
-    assert_eq!(
-        types.owner("dictation-settings").as_deref(),
-        Some("dictation")
-    );
+    assert_eq!(types.owner("dictation-settings"), None);
     // Without the kernel's speech services the page still draws.
     assert_eq!(
         plugin.settings_page().unwrap().as_deref(),

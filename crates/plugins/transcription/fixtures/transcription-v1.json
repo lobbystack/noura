@@ -1,5 +1,5 @@
 {
-	"description": "The transcription, transcript and transcription-settings types the Transcription plugin declares. The plugin's tests run each case through workspace-format's generic validator and serializer with the plugin's schemas, and plugin-host's tests check that the running plugin registers these schemas.",
+	"description": "The transcription and transcript types the Transcription plugin declares. The plugin's tests run each case through workspace-format's generic validator and serializer with the plugin's schemas, and plugin-host's tests check that the running plugin registers these schemas.",
 	"schemas": {
 		"transcription": {
 			"properties": [
@@ -12,15 +12,6 @@
 		"transcript": {
 			"properties": [
 				{ "name": "transcription", "kind": { "reference": "transcription" }, "nullable": true }
-			]
-		},
-		"transcription-settings": {
-			"properties": [
-				{ "name": "folder", "kind": { "enum": ["project", "meetings"] }, "default": "project" },
-				{ "name": "provider", "kind": "string", "nullable": true },
-				{ "name": "language", "kind": "string", "nullable": true },
-				{ "name": "audio", "kind": { "enum": ["none", "folder", "device"] }, "default": "none" },
-				{ "name": "audio_days", "kind": "number", "default": 30 }
 			]
 		}
 	},
@@ -72,24 +63,6 @@
 			"type": "transcript",
 			"properties": { "transcription": "[[Meetings/Standup/Standup]]" },
 			"expected": { "transcription": "[[Meetings/Standup/Standup]]" }
-		},
-		{
-			"name": "settings defaults",
-			"type": "transcription-settings",
-			"properties": {},
-			"expected": { "folder": "project", "audio": "none", "audio_days": 30 }
-		},
-		{
-			"name": "an unknown audio choice",
-			"type": "transcription-settings",
-			"properties": { "audio": "cloud" },
-			"error": { "code": "not_allowed", "property": "audio" }
-		},
-		{
-			"name": "days must be a number",
-			"type": "transcription-settings",
-			"properties": { "audio": "device", "audio_days": "7" },
-			"error": { "code": "wrong_type", "property": "audio_days" }
 		}
 	],
 	"serialization": [

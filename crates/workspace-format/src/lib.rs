@@ -18,12 +18,19 @@ pub mod links;
 pub mod merge;
 mod object_type;
 pub mod orb;
+pub mod plugin_settings;
 pub mod raw_text;
 pub mod text_note;
 
 pub use object_type::{
     ANY_TYPE, DeclaredLink, ObjectTypeRegistry, PropertyDeclaration, PropertyError, PropertyKind,
     PropertySchema, RegistrationError,
+};
+pub use plugin_settings::{
+    PLUGIN_SETTINGS_EXTENSION, PLUGIN_SETTINGS_FOLDER, PLUGIN_SETTINGS_MAX_BYTES,
+    PluginSettingsError, is_in_plugin_settings_folder, parse_plugin_settings,
+    plugin_of_settings_path, plugin_settings_file_name, plugin_settings_from_json,
+    plugin_settings_path, plugin_settings_to_json, serialize_plugin_settings,
 };
 
 /// Canonical workspace-relative location of Noura's durable manifest.

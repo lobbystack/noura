@@ -404,7 +404,7 @@ impl SyncPath {
     /// Validates `path`.
     pub fn new(path: impl Into<String>) -> Result<Self, DecodeErrorKind> {
         let path = path.into();
-        validate_path(path.as_bytes())?;
+        file_path_rule(path.as_bytes())?;
         Ok(Self(path))
     }
 
@@ -425,7 +425,7 @@ impl Decode for SyncPath {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let offset = r.offset();
         let bytes = r.bytes(MAX_PATH_LEN)?;
-        let path = validate_path(bytes).map_err(|kind| r.error_at(kind, offset))?;
+        let path = file_path_rule(bytes).map_err(|kind| r.error_at(kind, offset))?;
         Ok(Self(path.to_owned()))
     }
 }
@@ -685,3 +685,44 @@ impl Decode for Payload {
         Ok(Self { rid, kind })
     }
 }
+
+/// The folder whose files sync carries although it lies under the reserved
+/// root `.noura`: each plugin's workspace settings (§13).
+pub const SETTINGS_FOLDER: &str = ".noura/settings";
+
+/// Checks the path of a `file` payload against §13: [`validate_path`]'s
+/// rules, with one exception. A file directly in `.noura/settings`, whose
+/// name doesn't start with a dot, passes. A text-mode note's `path` takes
+/// no exception, so the collaboration sandbox keeps [`validate_path`].
+pub fn validate_file_path(bytes: &[u8]) -> Result<&str, DecodeErrorKind> {
+    match validate_path(bytes) {
+        Err(DecodeErrorKind::InvalidPath) if is_settings_file(bytes) => {
+            Ok(std::str::from_utf8(bytes).map_err(|_| DecodeErrorKind::InvalidUtf8)?)
+        }
+        other => other,
+    }
+}
+
+/// Whether `bytes` names a file directly in [`SETTINGS_FOLDER`] whose name
+/// passes the path rules and doesn't start with a dot.
+pub fn is_settings_file(bytes: &[u8]) -> bool {
+    let Some(name) = bytes
+        .strip_prefix(SETTINGS_FOLDER.as_bytes())
+        .and_then(|rest| rest.strip_prefix(b"/"))
+    else {
+        return false;
+    };
+    bytes.len() <= MAX_PATH_LEN
+        && !name.contains(&b'/')
+        && !name.starts_with(b".")
+        && validate_path(name).is_ok()
+}
+
+// The collaboration sandbox's guest module builds this crate without the
+// `plugin-settings` feature, so its `SyncPath` keeps the rule it was pinned
+// with. It judges only text records, and refuses a `file` payload whatever
+// its path (§22), so its verdicts don't change.
+#[cfg(feature = "plugin-settings")]
+use validate_file_path as file_path_rule;
+#[cfg(not(feature = "plugin-settings"))]
+use validate_path as file_path_rule;

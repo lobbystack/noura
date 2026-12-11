@@ -5,8 +5,7 @@
 //! the text. Its menu bar or tray entries copy the last dictation and
 //! pick the model and the language. Its page in Settings holds your
 //! custom words, how the shortcut starts and stops a recording, and how
-//! the text goes in, all kept in the workspace file
-//! `Settings/Dictation.md`.
+//! the text goes in, which this device keeps for every workspace.
 //!
 //! Build it with `crates/plugin-sdk/build-plugins.sh`, then install the
 //! folder holding `plugin.toml` and the built `dictation_plugin.wasm`.
@@ -21,11 +20,10 @@ mod words;
 
 use std::sync::Mutex;
 
-use plugin_sdk::{Event, KernelEvent, Node, ObjectType, Plugin, View};
+use plugin_sdk::{Event, KernelEvent, Node, Plugin};
 
 use dictation::{Dictation, SHORTCUT};
 use host::Kernel;
-use settings::{SCHEMA, SETTINGS_TYPE};
 
 static STATE: Mutex<Dictation> = Mutex::new(Dictation::new());
 
@@ -36,18 +34,6 @@ fn state() -> std::sync::MutexGuard<'static, Dictation> {
 struct DictationPlugin;
 
 impl Plugin for DictationPlugin {
-    fn object_types() -> Vec<ObjectType> {
-        vec![ObjectType {
-            name: SETTINGS_TYPE.into(),
-            schema: SCHEMA.into(),
-        }]
-    }
-
-    /// The settings file needs no panel beside it.
-    fn render_panel(_object: String) -> Vec<Node> {
-        View::panel("root", None).into_nodes()
-    }
-
     fn settings_page() -> Option<String> {
         // Noura asks for the page when the plugin starts, which is when the
         // menu first shows.

@@ -1,32 +1,43 @@
 //! What Dictation asks of Noura, behind a trait so the tests can stand in
 //! for the kernel: a fake engine's recordings, a paste that writes down
-//! what it pasted, and a settings file in memory. [`Kernel`] is the real
-//! one, through the plugin interface.
+//! what it pasted, and settings in memory. [`Kernel`] is the real one,
+//! through the plugin interface.
 
 use plugin_sdk::{
     Error,
+    config::{self, ConfigError, Scope},
     menu_bar::{self, Entry},
     navigation::{self, SettingsSection},
     notifications::{self, Action, Notification},
-    objects::{self, Changes, NewObject},
     paste::{self, Method},
     speech::{self, Model, Preferences, Recording, RecordingOptions, Source},
 };
+use serde_json::{Map, Value};
 
-use crate::settings::{SETTINGS_PATH, SETTINGS_TYPE, Settings};
+use crate::settings::Settings;
 
-/// The settings file as the plugin read it.
+/// The settings as the plugin read them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Stored {
-    pub(crate) id: String,
+    /// What the tests' kernel checks a write against. Noura keeps its own.
     pub(crate) revision: String,
+    /// The keys this version doesn't know, which a write keeps.
+    pub(crate) others: Map<String, Value>,
     pub(crate) settings: Settings,
 }
 
-/// Why writing the settings file failed.
+/// Why reading the settings failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ReadError {
+    /// The file holds nothing Noura can read. Holds what is wrong.
+    Invalid(String),
+    Failed,
+}
+
+/// Why writing the settings failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum WriteError {
-    /// The file changed since the plugin read it, or appeared meanwhile.
+    /// The settings changed since the plugin read them.
     Changed,
     Failed,
 }
@@ -53,15 +64,10 @@ pub(crate) trait Host {
     fn withdraw(&self, id: &str);
     /// Open Settings on Speech, where you download models.
     fn open_speech_settings(&self);
-    /// The settings file, or `None` when there is none yet.
-    fn read_settings(&self) -> Result<Option<Stored>, ()>;
-    fn create_settings(&self, settings: &Settings) -> Result<(), WriteError>;
-    fn update_settings(
-        &self,
-        id: &str,
-        revision: &str,
-        settings: &Settings,
-    ) -> Result<(), WriteError>;
+    /// This device's settings, or `None` when none are saved yet.
+    fn read_settings(&self) -> Result<Option<Stored>, ReadError>;
+    /// Save `settings` over `read`, what [`Self::read_settings`] gave.
+    fn write_settings(&self, read: Option<&Stored>, settings: &Settings) -> Result<(), WriteError>;
 }
 
 /// Noura, through the plugin interface.
@@ -72,13 +78,6 @@ fn words(error: Error) -> String {
         Error::Failed(message) => message,
         Error::CapabilityNotDeclared(_) => "Noura's speech isn't allowed for Dictation.".to_owned(),
         _ => "Dictation couldn't start. Try again.".to_owned(),
-    }
-}
-
-fn write_error(error: &Error) -> WriteError {
-    match error {
-        Error::RevisionConflict(_) | Error::AlreadyExists(_) => WriteError::Changed,
-        _ => WriteError::Failed,
     }
 }
 
@@ -168,48 +167,36 @@ impl Host for Kernel {
         let _ = navigation::open_settings(SettingsSection::Speech);
     }
 
-    fn read_settings(&self) -> Result<Option<Stored>, ()> {
-        let mut files = objects::list(SETTINGS_TYPE).map_err(|_| ())?;
-        // The file at the usual path wins, then the first by path, as
-        // after a copy in another app.
-        files.sort_by(|a, b| {
-            (a.path != SETTINGS_PATH, &a.path).cmp(&(b.path != SETTINGS_PATH, &b.path))
-        });
-        Ok(files.into_iter().next().map(|file| Stored {
-            settings: Settings::from_properties(&file.properties),
-            id: file.id,
-            revision: file.revision,
+    /// Dictation works across the whole computer, so its settings are
+    /// this device's, the same in every workspace.
+    fn read_settings(&self) -> Result<Option<Stored>, ReadError> {
+        let json = match config::load_json(Scope::Device) {
+            Ok(Some(json)) => json,
+            Ok(None) => return Ok(None),
+            Err(ConfigError::SettingsInvalid(problem)) => return Err(ReadError::Invalid(problem)),
+            Err(_) => return Err(ReadError::Failed),
+        };
+        let mut others: Map<String, Value> = serde_json::from_str(&json).unwrap_or_default();
+        for key in Settings::KEYS {
+            others.remove(key);
+        }
+        Ok(Some(Stored {
+            revision: String::new(),
+            others,
+            settings: Settings::from_properties(&json),
         }))
     }
 
-    fn create_settings(&self, settings: &Settings) -> Result<(), WriteError> {
-        objects::create(&NewObject {
-            object_type: SETTINGS_TYPE.to_owned(),
-            title: String::new(),
-            path: Some(SETTINGS_PATH.to_owned()),
-            body: String::new(),
-            properties: settings.to_properties(),
+    fn write_settings(&self, read: Option<&Stored>, settings: &Settings) -> Result<(), WriteError> {
+        let mut written = read.map(|read| read.others.clone()).unwrap_or_default();
+        if let Ok(Value::Object(known)) = serde_json::from_str(&settings.to_properties()) {
+            written.extend(known);
+        }
+        config::save_json(Scope::Device, &Value::Object(written).to_string()).map_err(|error| {
+            match error {
+                ConfigError::SettingsChanged => WriteError::Changed,
+                _ => WriteError::Failed,
+            }
         })
-        .map(|_| ())
-        .map_err(|error| write_error(&error))
-    }
-
-    fn update_settings(
-        &self,
-        id: &str,
-        revision: &str,
-        settings: &Settings,
-    ) -> Result<(), WriteError> {
-        objects::update(
-            id,
-            revision,
-            &Changes {
-                body: None,
-                properties: settings.to_properties(),
-                remove: Vec::new(),
-            },
-        )
-        .map(|_| ())
-        .map_err(|error| write_error(&error))
     }
 }

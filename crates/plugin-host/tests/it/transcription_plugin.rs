@@ -85,7 +85,7 @@ fn the_plugin_registers_the_fixtures_schemas() {
 
     let registered = running.register_object_types().unwrap();
 
-    let names = ["transcription", "transcript", "transcription-settings"];
+    let names = ["transcription", "transcript"];
     assert_eq!(
         registered,
         names.map(|name| (name.to_owned(), Ok(()))).to_vec()

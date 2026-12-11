@@ -31,8 +31,3 @@ name = "notifications"
 # Custom words, the shortcut's behavior and the paste method.
 [[capabilities]]
 name = "settings"
-
-# The settings file, Settings/Dictation.md, which holds those settings in
-# the workspace.
-[[capabilities]]
-name = "object-types"

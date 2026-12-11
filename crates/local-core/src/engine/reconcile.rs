@@ -513,6 +513,9 @@ impl WorkspaceEngine {
         // A name with no UTF-8 form can't be indexed or reported by path. The
         // walk below records it as a problem and handles the rest.
         let mut unrepresentable = false;
+        // Plugins' workspace settings sit under `.noura`, outside the index,
+        // and only their own report tells the app another app changed one.
+        let mut settings = Vec::new();
         let mut journal = self
             .self_writes
             .lock()
@@ -525,6 +528,16 @@ impl WorkspaceEngine {
             if relative.as_os_str().is_empty() {
                 // The watcher can report the workspace root itself, which is not
                 // an object and must never surface as an external change.
+                continue;
+            }
+            if let Some(relative) = relative
+                .to_str()
+                .map(|value| value.replace('\\', "/"))
+                .filter(|value| workspace_format::is_in_plugin_settings_folder(value))
+            {
+                if !journal.reported(&relative, &path, now) {
+                    settings.push(relative);
+                }
                 continue;
             }
             // Dot paths (.DS_Store, .obsidian/workspace.json, editor swap
@@ -549,6 +562,15 @@ impl WorkspaceEngine {
             external.push(relative);
         }
         drop(journal);
+        settings.sort();
+        settings.dedup();
+        if !settings.is_empty() {
+            self.emit(
+                "file:changed",
+                EventSource::External,
+                serde_json::json!({ "paths": settings }),
+            );
+        }
         external.sort();
         external.dedup();
         if unrepresentable {

@@ -3254,7 +3254,6 @@ dependencies = [
  "plugin-sdk",
  "serde_json",
  "strsim",
- "workspace-format",
 ]
 
 [[package]]
@@ -8568,6 +8567,8 @@ dependencies = [
 name = "plugin-sdk"
 version = "0.4.7"
 dependencies = [
+ "serde",
+ "serde_json",
  "wit-bindgen 0.63.0",
 ]
 

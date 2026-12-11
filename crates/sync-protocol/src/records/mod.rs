@@ -34,8 +34,8 @@ pub use link::{AccountHead, AccountLink, ByAccount, LinkKind, MAX_ACTIVE_CARDS, 
 pub use operation::{
     BlobRef, ByDevice, ByKey, Content, Cover, DeleteReason, MAX_BLOBS, MAX_COVERS, MAX_LOAD,
     MAX_OPERATION_CIPHERTEXT, MAX_PATH_LEN, MAX_PAYLOAD_LEN, Meta, MetaList, OpClass, OpenError,
-    Operation, Origin, Payload, PayloadKind, Regressed, SealError, SyncPath, check_monotonic,
-    operation_ciphertext_len, validate_path,
+    Operation, Origin, Payload, PayloadKind, Regressed, SETTINGS_FOLDER, SealError, SyncPath,
+    check_monotonic, is_settings_file, operation_ciphertext_len, validate_file_path, validate_path,
 };
 pub use policy::{
     Access, AccessList, ByWorkspace, Level, MAX_ACCESS, PolicyChange, PolicyKind, Role,

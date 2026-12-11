@@ -1,7 +1,8 @@
 //! The Dictation plugin's page in Settings through AccessKit: the
 //! shortcut's behavior and the paste method as radio buttons, and custom
 //! words you add from a form and remove from each word's menu. Every
-//! change lands in the workspace file `Settings/Dictation.md`.
+//! change lands in this device's settings, `plugin-settings/dictation.yaml`
+//! in the app data folder, and none in the workspace.
 
 use crate::support;
 use std::path::PathBuf;
@@ -18,6 +19,8 @@ type Ui = Harness<'static, app_ui::NouraUi>;
 struct Opened {
     harness: Ui,
     workspace: PathBuf,
+    /// This device's settings for Dictation.
+    settings: PathBuf,
     _folders: (tempfile::TempDir, tempfile::TempDir),
 }
 
@@ -35,6 +38,7 @@ fn opened() -> Option<Opened> {
     Some(Opened {
         harness,
         workspace,
+        settings: app_data.path().join("plugin-settings/dictation.yaml"),
         _folders: (app_data, parent),
     })
 }
@@ -65,7 +69,7 @@ fn page(harness: &Ui) -> egui_kittest::Node<'_> {
 }
 
 fn file(opened: &Opened) -> String {
-    std::fs::read_to_string(opened.workspace.join("Settings/Dictation.md")).unwrap_or_default()
+    std::fs::read_to_string(&opened.settings).unwrap_or_default()
 }
 
 fn add_word(harness: &mut Ui, word: &str) {
@@ -113,7 +117,7 @@ fn the_page_holds_the_shortcut_behavior_the_paste_method_and_custom_words() {
         "no list before the first word"
     );
     assert!(
-        !opened.workspace.join("Settings/Dictation.md").exists(),
+        !opened.settings.exists(),
         "the page writes nothing until you change something"
     );
 
@@ -129,11 +133,12 @@ fn the_page_holds_the_shortcut_behavior_the_paste_method_and_custom_words() {
     add_word(harness, "ChargeBee");
 
     let text = file(&opened);
-    assert!(text.contains("type: dictation-settings"), "{text}");
     assert!(text.contains("activation: toggle"), "{text}");
     assert!(text.contains("paste: typing"), "{text}");
     assert!(text.contains("- Noura"), "{text}");
     assert!(text.contains("- ChargeBee"), "{text}");
+    assert!(!opened.workspace.join("Settings").exists());
+    assert!(!opened.workspace.join(".noura/settings").exists());
 
     let harness = &mut opened.harness;
     let words: Vec<String> = page(harness)

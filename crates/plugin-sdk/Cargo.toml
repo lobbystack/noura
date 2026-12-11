@@ -7,4 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# The typed helpers of `config`, which reads and writes settings as JSON.
+serde.workspace = true
+serde_json.workspace = true
 wit-bindgen.workspace = true

@@ -14,7 +14,7 @@ use plugin_sdk::{
 use super::{Dictation, SHORTCUT};
 use crate::{
     activation::Mode,
-    host::{Host, Stored, WriteError},
+    host::{Host, ReadError, Stored, WriteError},
     menu::tests::{model, preferences},
     settings::{PasteMethod, Settings},
 };
@@ -41,6 +41,8 @@ struct Fake {
     settings: RefCell<Option<Stored>>,
     /// Writes that find the file changed, as after an edit elsewhere.
     conflicts: Cell<u32>,
+    /// Why the settings can't be read, as after an edit gone wrong.
+    unreadable: RefCell<Option<String>>,
 }
 
 impl Fake {
@@ -60,8 +62,8 @@ impl Fake {
     fn with_settings(settings: Settings) -> Self {
         let fake = Self::new();
         *fake.settings.borrow_mut() = Some(Stored {
-            id: "dictation-settings_01".into(),
             revision: "r1".into(),
+            others: serde_json::Map::new(),
             settings,
         });
         fake
@@ -232,38 +234,33 @@ impl Host for Fake {
         self.push("open Settings > Speech".into());
     }
 
-    fn read_settings(&self) -> Result<Option<Stored>, ()> {
+    fn read_settings(&self) -> Result<Option<Stored>, ReadError> {
+        if let Some(problem) = self.unreadable.borrow().clone() {
+            return Err(ReadError::Invalid(problem));
+        }
         Ok(self.settings.borrow().clone())
     }
 
-    fn create_settings(&self, settings: &Settings) -> Result<(), WriteError> {
-        *self.settings.borrow_mut() = Some(Stored {
-            id: "dictation-settings_01".into(),
-            revision: "r1".into(),
-            settings: settings.clone(),
-        });
-        Ok(())
-    }
-
-    fn update_settings(
-        &self,
-        id: &str,
-        revision: &str,
-        settings: &Settings,
-    ) -> Result<(), WriteError> {
+    fn write_settings(&self, read: Option<&Stored>, settings: &Settings) -> Result<(), WriteError> {
         let mut stored = self.settings.borrow_mut();
-        let Some(file) = stored.as_mut().filter(|file| file.id == id) else {
-            return Err(WriteError::Failed);
-        };
-        if self.conflicts.get() > 0 || file.revision != revision {
+        if self.conflicts.get() > 0
+            || stored.as_ref().map(|file| &file.revision) != read.map(|read| &read.revision)
+        {
             self.conflicts.set(self.conflicts.get().saturating_sub(1));
             // Someone added a word in another app meanwhile.
-            file.settings.words.push("Elsewhere".into());
-            file.revision.push('+');
+            if let Some(file) = stored.as_mut() {
+                file.settings.words.push("Elsewhere".into());
+                file.revision.push('+');
+            }
             return Err(WriteError::Changed);
         }
-        file.settings = settings.clone();
-        file.revision.push('+');
+        let others = read.map(|read| read.others.clone()).unwrap_or_default();
+        let revision = read.map_or_else(|| "r1".to_owned(), |read| format!("{}+", read.revision));
+        *stored = Some(Stored {
+            revision,
+            others,
+            settings: settings.clone(),
+        });
         Ok(())
     }
 }
@@ -718,4 +715,41 @@ fn a_file_that_keeps_changing_says_to_try_again() {
     add(&mut dictation, &fake, "Noura");
     let nodes = dictation.render_settings(&fake);
     assert!(labels(&nodes).contains(&"Dictation couldn't save the change. Try again.".to_owned()));
+}
+
+#[test]
+fn settings_noura_cant_read_stay_as_they_are() {
+    let fake = Fake::with_settings(Settings::default());
+    *fake.unreadable.borrow_mut() = Some("Invalid YAML: unclosed list".into());
+    let mut dictation = Dictation::new();
+    add(&mut dictation, &fake, "Noura");
+    assert!(
+        fake.settings
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .settings
+            .words
+            .is_empty()
+    );
+    let nodes = dictation.render_settings(&fake);
+    assert!(
+        labels(&nodes)
+            .contains(&"Dictation can't read its settings: Invalid YAML: unclosed list".to_owned())
+    );
+}
+
+#[test]
+fn a_change_keeps_the_keys_this_version_doesnt_know() {
+    let fake = Fake::with_settings(Settings::default());
+    if let Some(stored) = fake.settings.borrow_mut().as_mut() {
+        stored
+            .others
+            .insert("language_hint".into(), serde_json::json!("fr"));
+    }
+    let mut dictation = Dictation::new();
+    add(&mut dictation, &fake, "Noura");
+    let stored = fake.settings.borrow().clone().unwrap();
+    assert_eq!(stored.settings.words, ["Noura"]);
+    assert_eq!(stored.others["language_hint"], "fr");
 }

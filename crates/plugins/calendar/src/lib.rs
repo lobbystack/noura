@@ -8,10 +8,10 @@
 //! the `event` type that name their calendar by ID. Every other type with
 //! dates gets a built-in calendar of its own, such as Tasks. The sidebar
 //! lists them all with a checkbox that hides a calendar's entries in every
-//! view, and the settings file keeps what you hid. Selecting an entry
-//! opens a popover beside it: an event of yours edits in place there, and
-//! any other entry shows what it is and when, with Open. Calendar writes
-//! only files of its own types.
+//! view, and the workspace's settings keep what you hid. Selecting an
+//! entry opens a popover beside it: an event of yours edits in place
+//! there, and any other entry shows what it is and when, with Open.
+//! Calendar writes only files of its own types and its settings.
 //!
 //! The rules that pick and order a range's entries are the kernel's,
 //! moved here from `workspace-format` in [`rules`].
@@ -34,6 +34,7 @@ use jiff::{ToSpan, civil::Date};
 use plugin_sdk::{
     CalendarMode, Color, Event, Icon, InboxSection, Node, ObjectType, Page, Plugin, Target, Value,
     View,
+    config::ConfigError,
     navigation::{self, Placement},
     objects,
 };
@@ -597,7 +598,12 @@ fn handle(event: Event) {
             if let Some(key) = Key::of_node(&check.item) {
                 let notice = Settings::set_hidden(&key, !check.checked)
                     .err()
-                    .map(|_| "Noura couldn't save which calendars show. Try again.".to_owned());
+                    .map(|error| match error {
+                        ConfigError::SettingsInvalid(problem) => {
+                            format!("Noura can't read .noura/settings/calendar.yaml: {problem}")
+                        }
+                        _ => "Noura couldn't save which calendars show. Try again.".to_owned(),
+                    });
                 state().sidebar_notice = notice;
             }
         }

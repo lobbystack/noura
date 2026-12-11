@@ -428,6 +428,42 @@ impl WorkspaceEngine {
         self.announce_own_change(&[&relative]);
         Ok(trashed)
     }
+
+    /// Move the file at `relative_path` to the trash when its bytes still
+    /// have `expected_revision`, else fail with `revision_conflict` and
+    /// leave it. Unlike [`Self::trash_path`], it leaves the folders around
+    /// it alone.
+    pub fn trash_file_if_unchanged(
+        &self,
+        relative_path: &str,
+        expected_revision: &str,
+    ) -> Result<()> {
+        let operation = "file_trash";
+        let source = resolve_for_write(&self.root, relative_path, operation)?;
+        let _changes = self.hold_changes();
+        let guard = self.write_lock(operation)?;
+        let bytes = read_downloaded(&source, relative_path, operation)?;
+        check_revision(&bytes, expected_revision, operation)?;
+        let relative = normalized_relative_path(&self.root, &source, operation)?;
+        let noted = self.expect_own_move(&relative, None);
+        self.discard(&source, relative_path, operation)
+            .inspect_err(|_| {
+                if std::fs::symlink_metadata(&source).is_ok() {
+                    self.forget_own_writes(&noted);
+                }
+            })?;
+        drop(guard);
+        self.reconcile_after_change(operation, Some(std::slice::from_ref(&relative)));
+        self.announce_own_change(&[&relative]);
+        Ok(())
+    }
+
+    pub fn remove_empty_folder(&self, relative_path: &str) -> Result<()> {
+        let path = resolve_for_write(&self.root, relative_path, "folder_remove")?;
+        let _guard = self.write_lock("folder_remove")?;
+        std::fs::remove_dir(path)
+            .map_err(|error| CoreError::io(error, "folder_remove", Some(relative_path)))
+    }
 }
 
 /// The error for a read of `relative_path` that finds no file there.

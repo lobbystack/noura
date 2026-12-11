@@ -30,6 +30,10 @@ zeroize.workspace = true
 # guest module builds for the same target without it, because that module
 # may import nothing (crates/collab-sandbox-guest/build.sh).
 wasm-js = ["getrandom/wasm_js"]
+# A `file` payload's path may name a plugin's workspace settings under
+# `.noura/settings` (§13). Clients turn it on. The guest module doesn't, so
+# its pinned hash stays (crates/collab-sandbox-guest/build.sh).
+plugin-settings = []
 
 [dev-dependencies]
 proptest.workspace = true

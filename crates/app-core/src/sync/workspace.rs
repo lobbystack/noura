@@ -208,6 +208,9 @@ pub struct WorkspaceSync {
     /// The verified policy and keys, once the device reached the server.
     remote: Option<RemoteWorkspace>,
     skipped: Vec<Skipped>,
+    /// Whether a test signs a path without checking it.
+    #[cfg(feature = "test-hooks")]
+    any_path: bool,
     /// Why the device stopped writing the domain, such as
     /// `sync_reseal_limit` (§14).
     stopped: Option<&'static str>,
@@ -565,6 +568,8 @@ impl WorkspaceSync {
             confirmed_moves: BTreeSet::new(),
             skipped_now: Vec::new(),
             finding: Finding::default(),
+            #[cfg(feature = "test-hooks")]
+            any_path: false,
             move_wait: MOVE_WAIT,
             rotation_wait: super::upkeep::KEY_HOLDER_WAIT.end,
             rotation_due: BTreeMap::new(),
@@ -712,6 +717,8 @@ impl WorkspaceSync {
             confirmed_moves: BTreeSet::new(),
             skipped_now: Vec::new(),
             finding: Finding::default(),
+            #[cfg(feature = "test-hooks")]
+            any_path: false,
             move_wait: MOVE_WAIT,
             rotation_wait: super::upkeep::KEY_HOLDER_WAIT.end,
             rotation_due: BTreeMap::new(),
@@ -1033,6 +1040,28 @@ impl WorkspaceSync {
         self.state.objects.get_mut(&rid).expect("signed").local = None;
         self.save()?;
         Ok(rid)
+    }
+
+    /// Signs a file operation at `path` as [`Self::sign_file_at`] does,
+    /// without checking the path, as a client whose path rule is wider
+    /// would. A reader whose rule refuses the path, as Noura 0.4.6 refuses
+    /// `.noura/settings`, counts the record as unreadable (§13).
+    #[cfg(feature = "test-hooks")]
+    pub fn sign_file_at_any_path(&mut self, path: &str, bytes: &[u8]) -> Result<Id, SyncError> {
+        self.any_path = true;
+        let signed = self.sign_file_at(path, bytes);
+        self.any_path = false;
+        signed
+    }
+
+    /// `synced` as a payload's path, once it passes §13's rules.
+    fn sync_path(&self, synced: &str) -> Result<SyncPath, SyncError> {
+        #[cfg(feature = "test-hooks")]
+        if self.any_path {
+            return serde_json::from_value(serde_json::Value::String(synced.to_owned()))
+                .map_err(|_| super::bad_path("invalid_path"));
+        }
+        SyncPath::new(synced.to_owned()).map_err(|e| super::bad_path(e.name()))
     }
 
     /// Signs into the outbox an operation whose ciphertext opens under no
@@ -2456,7 +2485,7 @@ impl WorkspaceSync {
         } else {
             found.file.relative_path.clone()
         };
-        let path = SyncPath::new(synced.clone()).map_err(|e| super::bad_path(e.name()))?;
+        let path = self.sync_path(&synced)?;
         let size = found
             .bytes
             .as_ref()

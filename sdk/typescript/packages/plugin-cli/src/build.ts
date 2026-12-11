@@ -89,6 +89,9 @@ export const settings = part(exported('settings'), {
 export const kernelEvents = part(exported('kernelEvents'), {
 	handleKernelEvent: ignore,
 });
+export const configEvents = part(exported('configEvents'), {
+	configChanged: ignore,
+});
 export const tools = part(exported('tools'), {
 	tools: nothing,
 	callTool: (name) => {

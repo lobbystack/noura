@@ -1,0 +1,56 @@
+{
+  "description": "Plugin settings files (v1.md, Plugin settings): where a plugin's workspace settings live, the bytes Noura writes for settings a plugin saves as JSON, and the files Noura reads back or refuses. `paths` maps a workspace path to the plugin whose settings it holds, or null. `writes` gives a plugin's JSON and the file's bytes. `reads` gives a file's bytes and the JSON it reads as, or the error code: `invalid` or `too_large`.",
+  "paths": [
+    { "path": ".noura/settings/calendar.yaml", "plugin": "calendar" },
+    { "path": ".noura/settings/word-count2.yaml", "plugin": "word-count2" },
+    { "path": ".noura/settings/calendar (2).yaml", "plugin": null },
+    { "path": ".noura/settings/Calendar.yaml", "plugin": null },
+    { "path": ".noura/settings/calendar.yml", "plugin": null },
+    { "path": ".noura/settings/calendar.json", "plugin": null },
+    { "path": ".noura/settings/sub/calendar.yaml", "plugin": null },
+    { "path": ".noura/calendar.yaml", "plugin": null },
+    { "path": "Settings/calendar.yaml", "plugin": null }
+  ],
+  "writes": [
+    {
+      "name": "keys_sort_at_every_depth",
+      "json": "{\"hidden_types\":[\"task\"],\"hidden_calendars\":[],\"view\":{\"week\":true,\"days\":7}}",
+      "yaml": "hidden_calendars: []\nhidden_types:\n- task\nview:\n  days: 7\n  week: true\n"
+    },
+    {
+      "name": "no_settings",
+      "json": "{}",
+      "yaml": "{}\n"
+    },
+    {
+      "name": "a_multi_line_string_is_a_literal_block",
+      "json": "{\"prompt\":\"Write a summary.\\nKeep it short.\\n\",\"provider\":null}",
+      "yaml": "prompt: |\n  Write a summary.\n  Keep it short.\nprovider: null\n"
+    },
+    {
+      "name": "strings_that_look_like_other_values_are_quoted",
+      "json": "{\"a\":\"true\",\"b\":\"1\",\"c\":\"null\",\"d\":\"\"}",
+      "yaml": "a: 'true'\nb: '1'\nc: 'null'\nd: ''\n"
+    },
+    {
+      "name": "a_last_string_that_ends_in_a_line_separator_is_double_quoted",
+      "json": "{\"note\":\"a\\nb\\u2028\"}",
+      "yaml": "note: \"a\\nb\\L\"\n"
+    }
+  ],
+  "reads": [
+    {
+      "name": "unknown_keys_and_comments",
+      "yaml": "# Hidden by hand\nhidden_calendars: [calendar_01j00000000000000000000000]\nfuture_key: {nested: yes}\n",
+      "json": "{\"future_key\":{\"nested\":\"yes\"},\"hidden_calendars\":[\"calendar_01j00000000000000000000000\"]}"
+    },
+    { "name": "an_empty_file", "yaml": "", "json": "{}" },
+    { "name": "only_a_comment", "yaml": "# nothing yet\n", "json": "{}" },
+    { "name": "a_byte_order_mark", "yaml": "﻿words: [Noura]\n", "json": "{\"words\":[\"Noura\"]}" },
+    { "name": "crlf_line_breaks", "yaml": "paste: typing\r\nactivation: toggle\r\n", "json": "{\"activation\":\"toggle\",\"paste\":\"typing\"}" },
+    { "name": "a_list", "yaml": "- a\n- b\n", "error": "invalid" },
+    { "name": "a_string", "yaml": "settings\n", "error": "invalid" },
+    { "name": "unclosed_flow", "yaml": "words: [a, b\n", "error": "invalid" },
+    { "name": "a_tagged_value", "yaml": "words: !custom [a]\n", "error": "invalid" }
+  ]
+}

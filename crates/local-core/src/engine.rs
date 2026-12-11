@@ -36,6 +36,7 @@ mod links;
 mod manifest;
 mod objects;
 mod own_writes;
+mod plugin_settings;
 mod raw_markdown;
 mod reconcile;
 #[cfg(test)]
@@ -63,6 +64,7 @@ pub use links::{
 };
 pub use manifest::ManifestUpdateInput;
 pub use objects::{CreateObjectInput, ObjectPatch};
+pub use plugin_settings::PluginSettingsFile;
 pub use raw_markdown::{
     ConflictResolution, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
     RawRestoreInput, RawSaveInput, RawSaveResult,

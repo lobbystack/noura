@@ -96,7 +96,15 @@ export interface MockHostOptions {
 	commands?: Record<string, (input: string) => string>;
 	/** The AI providers that `ai` lists. Defaults to none. */
 	providers?: Provider[];
+	/** The plugin's settings that `config` loads at the start, by scope. Defaults to none. */
+	settings?: { workspace?: Record<string, unknown>; device?: Record<string, unknown> };
 }
+
+/** Where a plugin's settings live: the workspace's, which sync, or this device's. */
+export type SettingsScope = 'workspace' | 'device';
+
+/** The largest settings Noura keeps, in bytes. */
+const MAX_SETTINGS_BYTES = 1 << 20;
 
 /** A call the manifest doesn't allow: Noura never makes it. */
 export class CapabilityError extends Error {
@@ -130,6 +138,7 @@ interface Interfaces {
 	'noura:plugin/menu-bar': typeof import('noura:plugin/menu-bar@0.1.0');
 	'noura:plugin/notifications': typeof import('noura:plugin/notifications@0.1.0');
 	'noura:plugin/events': typeof import('noura:plugin/events@0.1.0');
+	'noura:plugin/config': typeof import('noura:plugin/config@0.1.0');
 }
 
 type MenuEntry = import('noura:plugin/menu-bar@0.1.0').Entry;
@@ -379,6 +388,10 @@ export class MockHost {
 	readonly emitted: { event: string; object?: string }[] = [];
 	/** The dictation the plugin kept last. */
 	private lastDictation: string | undefined;
+	/** The plugin's settings as JSON, by scope. */
+	private readonly saved: Partial<Record<SettingsScope, string>> = {};
+	/** The settings the plugin last loaded or saved, by scope, so a save over a change fails. */
+	private readonly seen: Partial<Record<SettingsScope, string | null>> = {};
 
 	private constructor(
 		readonly manifest: Manifest,
@@ -386,6 +399,12 @@ export class MockHost {
 		private readonly options: MockHostOptions,
 	) {
 		this.workspace = new MockWorkspace(options.files);
+		for (const scope of ['workspace', 'device'] as const) {
+			const settings = options.settings?.[scope];
+			if (settings !== undefined) {
+				this.saved[scope] = JSON.stringify(settings);
+			}
+		}
 	}
 
 	/** Load the plugin built in `options.folder` and start it. */
@@ -934,6 +953,32 @@ export class MockHost {
 					this.menuEntries = entries.map((entry) => ({ ...entry }));
 				},
 			},
+			'noura:plugin/config': {
+				load: (scope: SettingsScope) => {
+					this.seen[scope] = this.saved[scope] ?? null;
+					return this.saved[scope];
+				},
+				save: (scope: SettingsScope, json: string) => {
+					let settings: unknown;
+					try {
+						settings = JSON.parse(json);
+					} catch (error) {
+						throw { tag: 'settings-invalid', val: `Invalid JSON: ${String(error)}` };
+					}
+					if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) {
+						throw { tag: 'settings-invalid', val: 'Settings must be a JSON object.' };
+					}
+					if (new TextEncoder().encode(json).length > MAX_SETTINGS_BYTES) {
+						throw { tag: 'too-large' };
+					}
+					const seen = this.seen[scope];
+					if (seen !== undefined && seen !== (this.saved[scope] ?? null)) {
+						throw { tag: 'settings-changed' };
+					}
+					this.saved[scope] = JSON.stringify(settings);
+					this.seen[scope] = this.saved[scope];
+				},
+			},
 			'noura:plugin/events': {
 				emit: (event: string, object?: string) => {
 					if (!this.declares('events')) {
@@ -1044,6 +1089,30 @@ export class MockHost {
 						: 'speech';
 		this.needs(needed);
 		this.act(() => this.call('kernelEvents', 'handleKernelEvent', event));
+	}
+
+	/** The plugin's settings in `scope` as they are saved now, or `undefined` when none are. */
+	savedSettings(scope: SettingsScope = 'workspace'): Record<string, unknown> | undefined {
+		const json = this.saved[scope];
+		return json === undefined ? undefined : (JSON.parse(json) as Record<string, unknown>);
+	}
+
+	/**
+	 * Change the plugin's settings in `scope` from outside it, as your edit
+	 * in another app or sync does, or remove them with `undefined`. The
+	 * plugin hears it through `config-events`, and its next save over what
+	 * it loaded before fails with `settings-changed`.
+	 */
+	async changeSettings(
+		scope: SettingsScope,
+		settings: Record<string, unknown> | undefined,
+	): Promise<void> {
+		if (settings === undefined) {
+			delete this.saved[scope];
+		} else {
+			this.saved[scope] = JSON.stringify(settings);
+		}
+		this.call('configEvents', 'configChanged', scope);
 	}
 
 	/**

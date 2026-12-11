@@ -1955,8 +1955,8 @@ interface inbox {
 }
 
 // The plugin's page in Settings, drawn from its nodes. Noura calls these
-// only when the manifest declares the `settings` capability. Noura keeps
-// no setting values for a plugin: the plugin keeps them in workspace files.
+// only when the manifest declares the `settings` capability. The plugin
+// keeps the values the page sets through `config`.
 interface settings {
   use ui.{node, event};
 
@@ -1969,6 +1969,62 @@ interface settings {
   // Something happened on the page. Noura draws the plugin's views again
   // afterwards.
   handle-settings-event: func(event: event);
+}
+
+// The plugin's own settings, which Noura keeps for it as a JSON object in
+// one of two places. The plugin never names a path and reaches no other
+// plugin's settings, so this needs no capability.
+interface config {
+  // Where settings live.
+  enum scope {
+    // The workspace's, in `.noura/settings/<plugin-id>.yaml`. They sync
+    // with the workspace, so your other devices and the workspace's other
+    // members see them, and anyone who can change the workspace's files
+    // can change them: keep nothing here that grants access.
+    workspace,
+    // This device's, in Noura's app data. They stay on this device and are
+    // the same in every workspace you open on it, as for a choice that
+    // belongs to the computer, such as how a shortcut behaves.
+    device,
+  }
+
+  // Why a call failed.
+  variant config-error {
+    // The settings changed since the plugin last loaded or saved them: you
+    // edited the file, or sync brought another device's change. Nothing
+    // was written. Load them again.
+    settings-changed,
+    // The file holds no YAML mapping Noura can read, as after an edit gone
+    // wrong, or the JSON the plugin saved isn't an object. Holds what is
+    // wrong. Noura never replaces a file by itself.
+    settings-invalid(string),
+    // The settings would take more than 1 MiB.
+    too-large,
+    // Noura couldn't read or write the settings. Holds a message for the
+    // plugin's author.
+    failed(string),
+  }
+
+  // The settings in `scope`, as a JSON object, or none when nothing is
+  // saved there.
+  load: func(scope: scope) -> result<option<string>, config-error>;
+
+  // Replace the settings in `scope` with `json`, a JSON object, and return
+  // once they are on disk. Fails with `settings-changed` when they changed
+  // since this plugin last loaded or saved them; a plugin that never
+  // loaded them replaces whatever is there.
+  save: func(scope: scope, json: string) -> result<_, config-error>;
+}
+
+// What Noura tells the plugin about its settings. Noura calls this only
+// when the plugin exports it.
+interface config-events {
+  use config.{scope};
+
+  // The settings in `scope` changed from outside the plugin: in another
+  // app, by hand or through sync. Noura draws the plugin's views again
+  // afterwards.
+  config-changed: func(scope: scope);
 }
 
 // Tools that AI assistants call through MCP and in Noura's chats. Noura
@@ -2198,6 +2254,7 @@ world plugin {
   import menu-bar;
   import notifications;
   import events;
+  import config;
   export view;
   export object-types;
   export commands;
@@ -2205,4 +2262,5 @@ world plugin {
   export settings;
   export tools;
   export kernel-events;
+  export config-events;
 }
