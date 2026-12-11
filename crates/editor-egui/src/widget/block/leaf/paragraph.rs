@@ -83,7 +83,10 @@ impl<'ast> MdRender {
         node: &'ast AstNode<'ast>,
         span: &InlineSpan,
         note: &EmbeddedNote,
-    ) -> (WrapUnitLayout, WrapUnitLayout) {
+    ) -> (
+        std::sync::Arc<WrapUnitLayout>,
+        std::sync::Arc<WrapUnitLayout>,
+    ) {
         let width = self.width(node) - 2.0 * self.layout.block_padding;
         let row_height = self.layout.row_height;
         let format = self.text_format(node);

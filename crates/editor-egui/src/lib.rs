@@ -174,6 +174,8 @@ pub struct MdRender {
 
     // caches
     pub layout_cache: LayoutCache,
+    /// Wrap units laid out in recent passes.
+    pub(crate) wrap_cache: widget::utils::wrap_layout::WrapCache,
     /// Each top-level block's estimated row height.
     pub(crate) row_approx: std::cell::RefCell<widget::block::RowApprox>,
 
@@ -471,6 +473,7 @@ impl MdRender {
             spelling: Default::default(),
             accesskit_runs: Default::default(),
             layout_cache: Default::default(),
+            wrap_cache: Default::default(),
             row_approx: Default::default(),
             width: Default::default(),
             width_seq: 0,

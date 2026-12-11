@@ -24,6 +24,16 @@ impl TestEditor {
         Self::with_embeds(md, Box::new(()))
     }
 
+    /// Like [`Self::new`], with its first frame `size` big.
+    pub fn new_at(md: &str, size: Vec2) -> Self {
+        let mut harness = Self {
+            editor: build_editor(md, "md", Box::new(())),
+            pending: vec![],
+        };
+        harness.enter_frame_at(size);
+        harness
+    }
+
     /// Build with a custom `EmbedResolver`. Used by tests that exercise
     /// image-load layout behavior.
     pub fn with_embeds(md: &str, embeds: Box<dyn EmbedResolver>) -> Self {

@@ -1966,3 +1966,134 @@ fn accessibility_runs_are_reused_until_the_text_or_layout_changes() {
     ws.enter_frame();
     assert!(!std::sync::Arc::ptr_eq(&first, &runs(&ws)));
 }
+
+/// The layout cache. A cached editor must paint and hit-test exactly as
+/// an editor that lays everything out afresh, after edits, after caret
+/// moves that show or hide syntax, and after resizes.
+mod wrap_cache {
+    use super::*;
+    use editor_core::input::TextLayout as _;
+
+    const NOTE: &str = "# A **heading** with `code`\n\n\
+        A paragraph with *emphasis*, a [link](https://example.com) and \
+        enough words that it wraps onto a second row and then a third row \
+        at the narrow width.\n\n\
+        - [ ] a task with **bold**\n- an item\n  - nested `code` item\n\n\
+        > a quote with ~~strike~~ text\n\n\
+        | a | b |\n|---|---|\n| 1 | 2 |\n";
+
+    fn select(ws: &mut TestEditor, at: usize) {
+        ws.push(Event::Select {
+            region: Region::Location(Location::Grapheme(Grapheme(at))),
+        });
+    }
+
+    fn insert(ws: &mut TestEditor, at: usize, text: &str) {
+        ws.push(Event::Replace {
+            region: Region::BetweenLocations {
+                start: Location::Grapheme(Grapheme(at)),
+                end: Location::Grapheme(Grapheme(at)),
+            },
+            text: text.into(),
+            advance_cursor: true,
+        });
+    }
+
+    /// The painted fragments, as source ranges and rects.
+    fn painted(ws: &TestEditor) -> Vec<((Grapheme, Grapheme), egui::Rect)> {
+        ws.editor
+            .edit
+            .renderer
+            .fragments
+            .iter()
+            .map(|fragment| (fragment.source_range, fragment.rect))
+            .collect()
+    }
+
+    /// Where clicks over a grid of points land, and where the caret
+    /// draws at each offset.
+    fn hits(ws: &TestEditor) -> (Vec<(Grapheme, Grapheme)>, Vec<Option<u32>>) {
+        let layout = ws.editor.edit.renderer.text_layout();
+        let mut clicks = Vec::new();
+        for y in (0..600).step_by(9) {
+            for x in (0..800).step_by(23) {
+                clicks.push(layout.pos_to_range(egui::pos2(x as f32, y as f32)));
+            }
+        }
+        let carets = (0..=ws.get_text().chars().count())
+            .map(|offset| layout.offset_x(Grapheme(offset)).map(f32::to_bits))
+            .collect();
+        (clicks, carets)
+    }
+
+    /// `ws` against a new editor with its text, selection and width.
+    fn assert_matches_fresh(ws: &mut TestEditor, size: egui::Vec2, step: &str) {
+        ws.enter_frame_at(size);
+        let selection = ws.editor.edit.renderer.buffer.current.selection;
+        let mut fresh = TestEditor::new_at(ws.get_text(), size);
+        fresh.push(Event::Select {
+            region: Region::BetweenLocations {
+                start: Location::Grapheme(selection.0),
+                end: Location::Grapheme(selection.1),
+            },
+        });
+        fresh.enter_frame_at(size);
+        fresh.enter_frame_at(size);
+        assert_eq!(painted(ws), painted(&fresh), "fragments after {step}");
+        assert!(hits(ws) == hits(&fresh), "hit-testing after {step}");
+    }
+
+    #[test]
+    fn a_cached_layout_paints_and_hit_tests_like_a_fresh_one() {
+        let wide = egui::vec2(800.0, 600.0);
+        let narrow = egui::vec2(420.0, 600.0);
+        let mut ws = TestEditor::new(NOTE);
+        ws.enter_frame_at(wide);
+        assert_matches_fresh(&mut ws, wide, "opening");
+
+        // The caret into the heading shows its syntax, then leaves.
+        select(&mut ws, 6);
+        assert_matches_fresh(&mut ws, wide, "a caret in the heading");
+        select(&mut ws, 40);
+        assert_matches_fresh(&mut ws, wide, "a caret in the paragraph");
+
+        insert(&mut ws, 40, "typed ");
+        assert_matches_fresh(&mut ws, wide, "typing");
+        insert(&mut ws, 0, "x");
+        assert_matches_fresh(&mut ws, wide, "typing before every block");
+
+        ws.enter_frame_at(narrow);
+        assert_matches_fresh(&mut ws, narrow, "narrowing the window");
+        select(&mut ws, 3);
+        assert_matches_fresh(&mut ws, narrow, "a caret back in the heading");
+        ws.enter_frame_at(wide);
+        assert_matches_fresh(&mut ws, wide, "widening the window again");
+    }
+
+    #[test]
+    fn an_idle_frame_lays_nothing_out_again() {
+        let mut ws = TestEditor::new(NOTE);
+        ws.enter_frame();
+        ws.enter_frame();
+        let cache = &ws.editor.edit.renderer.wrap_cache;
+        let held = cache.len();
+        let before = painted(&ws);
+        ws.enter_frame();
+        ws.enter_frame();
+        assert_eq!(ws.editor.edit.renderer.wrap_cache.len(), held);
+        assert_eq!(painted(&ws), before);
+    }
+
+    #[test]
+    fn the_layout_cache_stays_bounded_while_typing_and_resizing() {
+        let mut ws = TestEditor::new(NOTE);
+        let mut most = 0;
+        for step in 0..600usize {
+            let end = ws.get_text().chars().count();
+            insert(&mut ws, end, if step % 5 == 4 { " " } else { "w" });
+            ws.enter_frame_at(egui::vec2(400.0 + (step % 50) as f32 * 8.0, 600.0));
+            most = most.max(ws.editor.edit.renderer.wrap_cache.len());
+        }
+        assert!(most < 4_000, "the layout cache grew to {most} wrap units");
+    }
+}
