@@ -34,16 +34,16 @@ impl<'ast> MdRender {
         let value = &node.data.borrow().value;
         let sp = &node.data.borrow().sourcepos;
         match value {
-            NodeValue::FrontMatter(_) => self.width,
+            NodeValue::FrontMatter(_) => unimplemented!("extension disabled"),
             NodeValue::Raw(_) => unreachable!("can only be created programmatically"),
 
             // container_block
-            NodeValue::Alert(_) => indented_width(),
+            NodeValue::Alert(_) => unimplemented!("extension disabled"),
             NodeValue::BlockQuote => indented_width(),
             NodeValue::DescriptionItem(_) => unimplemented!("extension disabled"),
             NodeValue::DescriptionList => unimplemented!("extension disabled"),
             NodeValue::Document => self.width,
-            NodeValue::FootnoteDefinition(_) => indented_width(),
+            NodeValue::FootnoteDefinition(_) => unimplemented!("extension disabled"),
             NodeValue::Item(_) => indented_width(),
             NodeValue::List(_) => indented_width(), // indentation handled by items
             NodeValue::MultilineBlockQuote(_) => unimplemented!("extension disabled"),
@@ -108,16 +108,16 @@ impl<'ast> MdRender {
         let value = &node.data.borrow().value;
         let sp = &node.data.borrow().sourcepos;
         let height = match value {
-            NodeValue::FrontMatter(_) => self.height_front_matter(node),
+            NodeValue::FrontMatter(_) => unimplemented!("extension disabled"),
             NodeValue::Raw(_) => unreachable!("can only be created programmatically"),
 
             // container_block
-            NodeValue::Alert(node_alert) => self.height_alert(node, node_alert),
+            NodeValue::Alert(_) => unimplemented!("extension disabled"),
             NodeValue::BlockQuote => self.height_block_quote(node),
             NodeValue::DescriptionItem(_) => unimplemented!("extension disabled"),
             NodeValue::DescriptionList => unimplemented!("extension disabled"),
             NodeValue::Document => self.height_document(node),
-            NodeValue::FootnoteDefinition(_) => self.height_footnote_definition(node),
+            NodeValue::FootnoteDefinition(_) => unimplemented!("extension disabled"),
             NodeValue::Item(_) => self.height_item(node),
             NodeValue::List(_) => self.block_children_height(node),
             NodeValue::MultilineBlockQuote(_) => unimplemented!("extension disabled"),
@@ -188,10 +188,8 @@ impl<'ast> MdRender {
             | NodeValue::BlockQuote
             | NodeValue::Item(_)
             | NodeValue::TaskItem(_)
-            | NodeValue::Alert(_)
             | NodeValue::Table(_)
-            | NodeValue::TableRow(_)
-            | NodeValue::FootnoteDefinition(_) => {
+            | NodeValue::TableRow(_) => {
                 let mut total = 0.;
                 for child in node.children() {
                     total += self.block_pre_spacing_height_approx(child);
@@ -234,9 +232,6 @@ impl<'ast> MdRender {
                 n * row_height + (n - 1.0).max(0.0) * self.layout.row_spacing
             }
             NodeValue::ThematicBreak => self.height_thematic_break(),
-            // Front matter lays out like a code block, whose fences show
-            // with the caret in it: measured, not estimated or kept.
-            NodeValue::FrontMatter(_) => return self.height_front_matter(node),
             _ => 0.,
         };
         self.set_cached_node_height_approx(node, height);
@@ -260,16 +255,16 @@ impl<'ast> MdRender {
         let value = &node.data.borrow().value;
         let sp = &node.data.borrow().sourcepos;
         match value {
-            NodeValue::FrontMatter(_) => self.show_front_matter(ui, node, top_left),
+            NodeValue::FrontMatter(_) => unimplemented!("extension disabled"),
             NodeValue::Raw(_) => unreachable!("can only be created programmatically"),
 
             // container_block
-            NodeValue::Alert(node_alert) => self.show_alert(ui, node, top_left, node_alert),
+            NodeValue::Alert(_) => unimplemented!("extension disabled"),
             NodeValue::BlockQuote => self.show_block_quote(ui, node, top_left),
             NodeValue::DescriptionItem(_) => unimplemented!("extension disabled"),
             NodeValue::DescriptionList => unimplemented!("extension disabled"),
             NodeValue::Document => self.show_document(ui, node, top_left),
-            NodeValue::FootnoteDefinition(_) => self.show_footnote_definition(ui, node, top_left),
+            NodeValue::FootnoteDefinition(_) => unimplemented!("extension disabled"),
             NodeValue::Item(_) => self.show_item(ui, node, top_left),
             NodeValue::List(_) => self.show_block_children(ui, node, top_left),
             NodeValue::MultilineBlockQuote(_) => unimplemented!("extension disabled"),

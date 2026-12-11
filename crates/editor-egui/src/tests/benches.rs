@@ -95,9 +95,6 @@ fn bench_shape() {
         strikethrough: false,
         background: egui::Color32::TRANSPARENT,
         border: egui::Color32::TRANSPARENT,
-        spoiler: false,
-        superscript: false,
-        subscript: false,
     };
     let inputs: &[(&str, &str)] = &[
         ("ascii_short", "foo bar baz"),

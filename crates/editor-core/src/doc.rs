@@ -3,7 +3,7 @@
 //! one and adds layout, painting and input translation.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -78,9 +78,6 @@ pub struct MdDoc {
     /// Read-only search-preview highlight: the snippet range to reveal.
     pub preview_match: Option<(Grapheme, Grapheme)>,
     pub reveal_seq: u64, // includes selection and find matches
-    /// Spoilers the user has revealed, by source range. Cleared whenever the
-    /// text changes so a fresh edit re-hides every spoiler.
-    pub revealed_spoilers: HashSet<(Grapheme, Grapheme)>,
 
     // modes
     pub readonly: bool,  // disables task checkboxes and saving
@@ -189,7 +186,6 @@ impl MdDoc {
             find_current_match: None,
             preview_match: None,
             reveal_seq: 0,
-            revealed_spoilers: Default::default(),
             readonly: false,
             plaintext: false,
             disable_images: false,
@@ -288,7 +284,6 @@ impl MdDoc {
     /// text — caches and find-match invalidation key off this counter.
     pub fn bump_text_seq(&mut self) {
         self.text_seq = self.next_seq();
-        self.revealed_spoilers.clear();
     }
 
     /// Bump `reveal_seq` after the reveal inputs change.

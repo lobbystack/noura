@@ -72,10 +72,10 @@ To the workspace crate's editor:
 - Removed Lockbook's fonts. `register_font_system` takes a font database from the embedding app, and `fonts::default_font_database` offers egui's bundled fonts. Phosphor and Nerd Font icon glyphs became painted shapes (the heading fold caret, the alert dot) or text (the `…` fold chip), and emoji no longer route to Twemoji.
 - Removed the editor's chrome: the toolbar, find bar, emoji and link completions, context menus, link hover cards and link sheets. Removed the mobile host command surface, `MdLabel`, and the workspace persistence of scroll position and selection.
 - The palette falls back to Lockbook's default light or dark theme when the app sets none.
-- `alert_type_title_ranges` gives a callout whose first line names no known type an empty type and uses the whole line as its title. Lockbook panicked there. You can reach that case by typing `---` above a line that holds a lone carriage return, which makes frontmatter that comrak counts one line short.
+- `alert_type_title_ranges` gave a callout whose first line names no known type an empty type and used the whole line as its title. Lockbook panicked there. You could reach that case by typing `---` above a line that holds a lone carriage return, which made frontmatter that comrak counted one line short. The 2026-12-11 cleanup removed the function with the alert widget.
 - `own_prefix_len_task_item` keeps a task item's prefix inside its line. A parent item's padding counts columns, so after a tab it can claim part of the task's marker, as in `-\t- [ ] `. Lockbook then read past the end of the line and panicked.
 - Ticket 23 made the plain-text mode leave Markdown out of editing too. Return only breaks the line, Backspace only deletes, Tab nests nothing, and the mode reports no constructs, folds or images. Lockbook's plain-text mode drew the source as it is but still continued lists and quotes on Return and removed their markers on Backspace.
-- Spoilers remember their reveal by source range instead of by egui id.
+- Spoilers remembered their reveal by source range instead of by egui id, until the 2026-12-11 cleanup removed the spoiler widget.
 - Copied and cut text leaves `editor-core` through `MdDoc::copied`, and `editor-egui` hands it to egui's clipboard.
 - Ticket 22 shows an input method's marked text inline at the caret, underlined, and keeps it out of the buffer: `editor-core` holds the composition, and the commit replaces the selection as one edit. Lockbook's desktop path ignored egui's input method events.
 - Ticket 22 parses a note once per text version, where Lockbook parsed it three or four times a frame. `editor-core`'s `Ast` owns its comrak arena, so a parse outlives the call that made it. In a note of 64 KiB or more, an edit reparses the top-level blocks it reaches and rebuilds their bounds, and a background thread makes the full parse that replaces them.
@@ -207,6 +207,7 @@ The cleanup on 2026-12-11 removed code that came from Lockbook and that nothing 
 | Source | Reason |
 |---|---|
 | `tab/markdown_editor/text_units.rs` | The UIKit text tokenizer had no caller. A mobile host can bring it back from Git history |
+| `tab/markdown_editor/widget/block/container/alert.rs`, `footnote_definition.rs`, `widget/block/leaf/front_matter.rs`, and `widget/inline/footnote_reference.rs`, `short_code.rs`, `spoilered_text.rs`, `subscript.rs`, `superscript.rs`, `underline.rs` | They drew syntax whose comrak extensions Noura turns off, so the parser never produces their nodes. Their dispatch arms now panic as unreachable, as the description-list arms did. `alert_type_title_ranges`, the `ToggleSpoiler` event and the spoiler, superscript and subscript text formats went with them |
 
 ## Notices
 

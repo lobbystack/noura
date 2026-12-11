@@ -137,9 +137,6 @@ pub enum Event {
         node: Option<(Grapheme, Grapheme)>,
     }, // the block whose range this is, else the selection's blocks
     EnterAtom, // select the URL inside the selected atom (e.g. image), revealing its source; the touch path in, since mobile has no arrow keys
-    ToggleSpoiler {
-        node: (Grapheme, Grapheme),
-    }, // reveal or hide the spoiler whose range this is
     /// Report the link to `url` as opened, in a new tab when `new_tab`;
     /// see [`crate::resolvers::OpenedLink`].
     OpenLink {

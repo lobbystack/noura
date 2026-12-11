@@ -353,18 +353,6 @@ impl<'ast> MdDoc {
             // Lockbook folded sections by writing a marker into the note.
             // Noura writes nothing to fold, so folding does nothing.
             Event::ToggleFold { .. } | Event::Unfold { .. } => {}
-            Event::ToggleSpoiler { node: range } => {
-                let Some(node) = root
-                    .descendants()
-                    .find(|node| self.node_range(node) == range)
-                else {
-                    return response;
-                };
-                let range = self.node_range(node);
-                if !self.revealed_spoilers.insert(range) {
-                    self.revealed_spoilers.remove(&range);
-                }
-            }
             Event::OpenLink {
                 url,
                 wikilink,

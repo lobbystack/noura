@@ -92,9 +92,6 @@ pub struct Format {
     pub strikethrough: bool,
     pub background: egui::Color32,
     pub border: egui::Color32,
-    pub spoiler: bool,
-    pub superscript: bool,
-    pub subscript: bool,
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -1205,7 +1202,7 @@ fn shape_chunk(
             b.set_size(Some(w), None);
             b.set_wrap(glyphon::Wrap::None);
             b.set_tab_width(4);
-            let attrs = format_to_attrs(&format, metric);
+            let attrs = format_to_attrs(&format);
             let plain = attrs.as_attrs();
             // Emoji shape with the format's font like any other text; font
             // fallback finds a color emoji font when the embedding app
@@ -1259,25 +1256,17 @@ fn shape_chunk(
     (buffer, advance)
 }
 
-/// Build the `GlyphonCache` key for a single-span shape. Super/sub
-/// scales the per-span metric to 0.75×, so we mirror that into the
-/// key's `font_size_bits` to keep cache entries separate from same-
-/// text non-super/sub shapes. `width_bits ^ 1` matches the
-/// `Wrap::None` marker convention from `block::height_buffer`.
+/// Build the `GlyphonCache` key for a single-span shape. `width_bits ^ 1`
+/// matches the `Wrap::None` marker convention from `block::height_buffer`.
 fn shape_cache_key(text: &str, format: &Format, metric: f32, width_px: f32) -> GlyphonCacheKey {
-    let key_metric = if format.superscript || format.subscript {
-        metric * 0.75
-    } else {
-        metric
-    };
     GlyphonCacheKey::single(
         text,
         format.family.glyphon_cache_family(),
         format.bold,
         format.italic,
         Some(format.color.to_array()),
-        key_metric.to_bits(),
-        key_metric.to_bits(),
+        metric.to_bits(),
+        metric.to_bits(),
         width_px.to_bits() ^ 1,
     )
 }
@@ -1353,9 +1342,6 @@ fn default_format() -> Format {
         strikethrough: false,
         background: egui::Color32::TRANSPARENT,
         border: egui::Color32::TRANSPARENT,
-        spoiler: false,
-        superscript: false,
-        subscript: false,
     }
 }
 
@@ -1586,13 +1572,13 @@ fn draws_nothing(c: char) -> bool {
         )
 }
 
-fn format_to_attrs(format: &Format, base_row_height: f32) -> glyphon::AttrsOwned {
+fn format_to_attrs(format: &Format) -> glyphon::AttrsOwned {
     let color = {
         let [r, g, b, a] = format.color.to_array();
         glyphon::Color::rgba(r, g, b, a)
     };
     let family = format.family.glyphon_family();
-    let mut attrs = glyphon::Attrs::new()
+    let attrs = glyphon::Attrs::new()
         .color(color)
         .family(family)
         .weight(if format.bold {
@@ -1605,10 +1591,6 @@ fn format_to_attrs(format: &Format, base_row_height: f32) -> glyphon::AttrsOwned
         } else {
             glyphon::Style::Normal
         });
-    if format.superscript || format.subscript {
-        let size = base_row_height * 0.75;
-        attrs = attrs.metrics(glyphon::Metrics::new(size, size));
-    }
     glyphon::AttrsOwned::new(&attrs)
 }
 
@@ -1878,18 +1860,7 @@ pub fn build_rows(
         for (rel_idx, it) in items[start..end].iter().enumerate() {
             let abs_idx = start + rel_idx;
             let is_wrap_break = wrap_break_idx == Some(abs_idx);
-            // Super/sub stick to text-band edges, not `ascent` extremes —
-            // an image-inflated row would otherwise drag them outward.
-            let (item_y_min, item_y_max) = {
-                let f = style_stack.last().map(|s| &s.format);
-                let text_height = default_ascent + default_descent;
-                let small = text_height * 0.75;
-                match f {
-                    Some(f) if f.superscript => (text_top, text_top + small),
-                    Some(f) if f.subscript => (text_bottom - small, text_bottom),
-                    _ => (text_top, text_bottom),
-                }
-            };
+            let (item_y_min, item_y_max) = (text_top, text_bottom);
             match it {
                 InlineItem::Box {
                     advance,

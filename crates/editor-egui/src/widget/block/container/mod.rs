@@ -10,10 +10,8 @@ use egui::{Pos2, Rect, Ui};
 use crate::MdRender;
 use crate::widget::utils::wrap_layout::{Fragment, FragmentContent, FragmentInset};
 
-pub(crate) mod alert;
 pub(crate) mod block_quote;
 pub(crate) mod document;
-pub(crate) mod footnote_definition;
 pub(crate) mod item;
 pub(crate) mod list;
 pub(crate) mod table;

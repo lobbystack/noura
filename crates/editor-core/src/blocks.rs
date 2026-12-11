@@ -781,51 +781,6 @@ impl<'ast> MdDoc {
             }
         }
     }
-
-    pub fn alert_type_title_ranges(
-        &self,
-        node: &'ast AstNode<'ast>,
-    ) -> ((Grapheme, Grapheme), (Grapheme, Grapheme)) {
-        let line = self.node_first_line(node);
-        let line_content = self.line_content(node, line);
-        let line_content_text = &self.buffer[line_content].to_uppercase();
-
-        let type_len = if line_content_text.starts_with("[!NOTE]") {
-            "[!NOTE]".len()
-        } else if line_content_text.starts_with("[!TIP]") {
-            "[!TIP]".len()
-        } else if line_content_text.starts_with("[!IMPORTANT]") {
-            "[!IMPORTANT]".len()
-        } else if line_content_text.starts_with("[!WARNING]") {
-            "[!WARNING]".len()
-        } else if line_content_text.starts_with("[!CAUTION]") {
-            "[!CAUTION]".len()
-        } else {
-            // comrak found an alert whose first line the editor reads
-            // elsewhere, as after frontmatter that holds a lone carriage
-            // return: the type is empty and the whole line is the title.
-            0
-        };
-        let _type = (line_content.start(), line_content.start() + type_len);
-
-        // todo: empty title
-        let untrimmed_title = (line_content.start() + type_len, line_content.end());
-        let untrimmed_title_text = &self.buffer[untrimmed_title];
-        let title = if untrimmed_title_text.trim().is_empty() {
-            untrimmed_title
-        } else {
-            let title_leading_whitespace_len = untrimmed_title_text.chars().count()
-                - untrimmed_title_text.trim_start().chars().count();
-            let title_trailing_whitespace_len = untrimmed_title_text.chars().count()
-                - untrimmed_title_text.trim_end().chars().count();
-            (
-                untrimmed_title.start() + title_leading_whitespace_len,
-                untrimmed_title.end() - title_trailing_whitespace_len,
-            )
-        };
-
-        (_type, title)
-    }
 }
 
 impl<'ast> MdDoc {
