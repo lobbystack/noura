@@ -888,6 +888,95 @@ fn an_object_the_index_missed_shows_on_the_next_read_once_the_index_takes_writes
     );
 }
 
+/// Another app rewrites a task's file in place: it writes the first
+/// `written` bytes of `text`, the index reads the file then, and the app
+/// writes the rest unless `finish` is false. The watcher hasn't reported
+/// the write yet, so nothing marks the index stale.
+fn rewrite_caught_halfway(
+    workspace: &std::path::Path,
+    engine: &WorkspaceEngine,
+    relative: &str,
+    text: &[u8],
+    written: usize,
+    finish: bool,
+) {
+    engine.force_watch_fault(WatchFault::Silent);
+    let path = workspace.join(relative);
+    std::fs::write(&path, &text[..written]).unwrap();
+    engine.reconcile().unwrap();
+    assert!(engine.list_objects("task").unwrap().is_empty());
+    if finish {
+        std::fs::write(&path, text).unwrap();
+    }
+}
+
+fn weed(engine: &WorkspaceEngine) -> local_core::WorkspaceObject {
+    engine
+        .create_object(CreateObjectInput {
+            object_type: "task".into(),
+            title: "Weed".into(),
+            body: "Before".into(),
+            relative_path: None,
+            properties: BTreeMap::new(),
+        })
+        .unwrap()
+        .value
+}
+
+#[test]
+fn an_object_whose_file_the_index_read_half_written_lists_once_the_file_is_whole() {
+    // Emptied, and cut off inside the frontmatter.
+    for written in [0, 12] {
+        let (workspace, _app_data, engine) = engine();
+        let created = weed(&engine);
+        let relative = created.relative_path.clone();
+        let rewritten = std::fs::read_to_string(workspace.path().join(&relative))
+            .unwrap()
+            .replace("Before", "After");
+
+        rewrite_caught_halfway(
+            workspace.path(),
+            &engine,
+            &relative,
+            rewritten.as_bytes(),
+            written,
+            true,
+        );
+
+        let listed = engine.list_objects("task").unwrap();
+        assert_eq!(
+            listed
+                .iter()
+                .map(|object| (object.id.as_str(), object.body.trim()))
+                .collect::<Vec<_>>(),
+            [(created.id.as_str(), "After")],
+            "{written} bytes"
+        );
+        // Once the index reads the whole file, the task lists from it alone.
+        engine.reconcile().unwrap();
+        assert_eq!(engine.list_objects("task").unwrap(), listed);
+    }
+}
+
+#[test]
+fn an_object_whose_file_stays_cut_short_lists_nowhere() {
+    let (workspace, _app_data, engine) = engine();
+    let created = weed(&engine);
+    let text = std::fs::read(workspace.path().join(&created.relative_path)).unwrap();
+
+    rewrite_caught_halfway(
+        workspace.path(),
+        &engine,
+        &created.relative_path,
+        &text,
+        12,
+        false,
+    );
+
+    assert!(engine.list_objects("task").unwrap().is_empty());
+    assert!(engine.list_objects("note").unwrap().is_empty());
+}
+
 #[test]
 fn chat_reads_sort_rfc3339_offsets_by_instant() {
     let (workspace, _app_data, engine) = engine();

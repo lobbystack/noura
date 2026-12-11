@@ -4,13 +4,13 @@
 //! bytes and doesn't run, and two files with one ID both stop. Changes
 //! keep the bytes nobody changed and refuse a stale revision. An Orb moved
 //! in another app keeps its thread and its runs, an outside edit shows
-//! before the index catches up, and a deleted index rebuilds the same
-//! Orbs and runs from the files.
+//! before the index catches up, even one the index read half written, and
+//! a deleted index rebuilds the same Orbs and runs from the files.
 
 use crate::support;
 use std::{path::Path, sync::Arc};
 
-use app_core::{AiOrbChanges, AiOrbState, App};
+use app_core::{AiOrbChanges, AiOrbState, App, WatchFault};
 use support::{
     FakeSystem, Fixture, ai,
     orbs::{self, MEETINGS, MEETINGS_FILE, Reply, Scripted},
@@ -320,6 +320,33 @@ fn an_outside_edit_shows_before_the_index_catches_up() {
     let read = orbs::runs(&app, MEETINGS);
     assert_eq!(read[0].id, runs[0].id);
     assert!(read[0].quiet);
+}
+
+#[test]
+fn an_orb_the_index_read_half_written_shows_once_its_file_is_whole() {
+    let fixture = fixture_with(&orbs::meetings(&[], &[], "2026-11-01T10:00:00Z"));
+    let mut app = launch(&fixture);
+    support::settle(&mut app);
+    app.workspace()
+        .unwrap()
+        .force_watch_fault(WatchFault::Silent);
+
+    // Another app rewrites the Orb in place: it empties the file, Noura
+    // reads it then, and the app writes the new text before the watcher
+    // reports it.
+    let orb =
+        text(&fixture.root, MEETINGS_FILE).replace("triggers: []", "triggers:\n- schedule @daily");
+    std::fs::write(fixture.root.join(MEETINGS_FILE), b"").unwrap();
+    app.rescan();
+    assert!(
+        app.orbs()
+            .unwrap()
+            .iter()
+            .all(|listed| listed.id != MEETINGS)
+    );
+    std::fs::write(fixture.root.join(MEETINGS_FILE), orb).unwrap();
+
+    assert_eq!(orbs::orb(&app, MEETINGS).triggers, ["schedule @daily"]);
 }
 
 #[test]

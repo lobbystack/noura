@@ -207,7 +207,8 @@ impl WorkspaceEngine {
     /// Every object of `object_type`, each as its file holds it now. The
     /// index finds the files, and a file that changed since the index read
     /// it is read again; one that no longer holds an object of this type is
-    /// left out.
+    /// left out. A file the index read cut short, as another app rewrote
+    /// it, is read again too, so its object lists once the file is whole.
     pub fn list_objects(&self, object_type: &str) -> Result<Vec<WorkspaceObject>> {
         const OPERATION: &str = "object_list";
         self.reconcile_if_needed()?;
@@ -235,6 +236,8 @@ impl WorkspaceEngine {
                 objects.push(current);
             }
         }
+        let mut listed = objects.iter().map(|object| object.id.clone()).collect();
+        objects.extend(self.objects_cut_short(object_type, &mut listed));
         Ok(objects)
     }
 

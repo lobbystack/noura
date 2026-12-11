@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// Whether `bytes`, read as `parsed`, look like a file another app has
+/// begun to rewrite: empty, a start of the opening `---` line, or
+/// frontmatter cut off before it closes.
+fn looks_cut_short(bytes: &[u8], parsed: &ParsedMarkdown) -> bool {
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    matches!(parsed, ParsedMarkdown::Malformed { .. })
+        || b"---\n".starts_with(text)
+        || b"---\r\n".starts_with(text)
+}
+
 /// More object changes than this in one reconciliation go out as a single
 /// `objects:changed` event, so bulk edits cannot flood the event channel.
 pub(super) const OBJECT_EVENT_BATCH_LIMIT: usize = 32;
@@ -393,6 +403,7 @@ impl WorkspaceEngine {
         index.reconcile_markdown(&changed, &removed)?;
         let after = index.object_heads(&ids)?;
         drop(index);
+        self.note_cut_short(&before, &after, &changed, &removed);
         // Sync brings the rewrites the device that moved the file made, so
         // only this device's moves and other apps' move links here.
         if source != EventSource::Sync {
@@ -409,6 +420,72 @@ impl WorkspaceEngine {
             serde_json::json!({ "paths": touched }),
         );
         Ok(())
+    }
+
+    /// Remember each file whose object just left the index because the
+    /// index read the file cut short, and forget a file once a read finds
+    /// it whole or gone.
+    fn note_cut_short(
+        &self,
+        before: &HashMap<String, crate::index::ObjectHead>,
+        after: &HashMap<String, crate::index::ObjectHead>,
+        changed: &[MarkdownIndexEntry],
+        removed: &[String],
+    ) {
+        let Ok(mut cut_short) = self.cut_short.lock() else {
+            return;
+        };
+        let mut short = HashSet::new();
+        for (path, bytes, _, parsed) in changed {
+            if looks_cut_short(bytes, parsed) {
+                short.insert(path.as_str());
+            } else {
+                cut_short.remove(path);
+            }
+        }
+        for path in removed {
+            cut_short.remove(path);
+        }
+        for (id, head) in before {
+            if !after.contains_key(id) && short.contains(head.relative_path.as_str()) {
+                cut_short.insert(head.relative_path.clone(), head.object_type.clone());
+            }
+        }
+    }
+
+    /// The objects of `object_type` in the files the index read cut short,
+    /// as the files hold them now, leaving out the IDs in `listed` and
+    /// adding theirs.
+    pub(super) fn objects_cut_short(
+        &self,
+        object_type: &str,
+        listed: &mut HashSet<String>,
+    ) -> Vec<WorkspaceObject> {
+        let paths: Vec<String> = match self.cut_short.lock() {
+            Ok(cut_short) => cut_short
+                .iter()
+                .filter(|(_, kind)| *kind == object_type)
+                .map(|(path, _)| path.clone())
+                .collect(),
+            Err(_) => return Vec::new(),
+        };
+        let mut objects = Vec::new();
+        for relative in paths {
+            let Ok(path) = resolve_for_write(&self.root, &relative, "object_list") else {
+                continue;
+            };
+            let Ok(bytes) = read_downloaded(&path, &relative, "object_list") else {
+                continue;
+            };
+            if let ParsedMarkdown::Managed(object) = markdown::parse_markdown(&relative, &bytes)
+                && object.object_type == object_type
+                && listed.insert(object.id.clone())
+            {
+                objects.push(object);
+            }
+        }
+        objects.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+        objects
     }
 
     /// Wait up to `wait` for the native watcher and reconcile what it

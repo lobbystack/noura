@@ -95,6 +95,12 @@ pub struct WorkspaceEngine {
     /// Set by the watcher thread when a visible path changes, and cleared
     /// when a walk starts or a poll takes the watcher's reports.
     watched: Arc<AtomicBool>,
+    /// The files whose object left the index because the index read them
+    /// cut short, by path, with the object's type. Another app that
+    /// rewrites a file in place empties it first, and the index can read it
+    /// then. [`Self::list_objects`] reads these files again, so the object
+    /// still lists before the watcher reports the rest of the write.
+    cut_short: Mutex<HashMap<String, String>>,
     /// What the walks found beyond the index itself.
     scan_state: Mutex<ScanState>,
     /// The workspace's ignore patterns, compiled, with the list they came
@@ -292,6 +298,7 @@ impl WorkspaceEngine {
             self_writes,
             dirty,
             watched,
+            cut_short: Mutex::new(HashMap::new()),
             scan_state: Mutex::new(ScanState::default()),
             ignores: Mutex::new(None),
             link_targets: Mutex::new(None),
