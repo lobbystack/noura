@@ -104,6 +104,7 @@ impl WorkspaceSync {
     }
 
     /// Sets how often a following device walks the workspace anyway.
+    #[cfg(feature = "test-hooks")]
     pub fn set_walk_every(&mut self, every: Duration) {
         self.finding.every = Some(every);
     }

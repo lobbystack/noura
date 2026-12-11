@@ -48,6 +48,7 @@ mod layers;
 mod links;
 mod mcp;
 mod notes;
+#[cfg(feature = "test-hooks")]
 mod orbs;
 mod palette;
 mod plugins;

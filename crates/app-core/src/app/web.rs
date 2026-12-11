@@ -1,10 +1,6 @@
 //! Web search in Settings: the Brave Search key. Adding it is your say-so,
 //! so Noura asks nothing per workspace.
 
-use std::sync::Arc;
-
-use local_core::WebClient;
-
 use super::App;
 use crate::{AppError, WebSearchRow};
 
@@ -39,7 +35,8 @@ impl App {
     /// Search the web and read pages through `client` from the next call
     /// on. Noura uses Brave Search until a client sets another, as tests
     /// do with a fake.
-    pub fn set_web_client(&mut self, client: Arc<dyn WebClient>) {
+    #[cfg(feature = "test-hooks")]
+    pub fn set_web_client(&mut self, client: std::sync::Arc<dyn local_core::WebClient>) {
         self.session.ai.set_web_client(client);
     }
 }

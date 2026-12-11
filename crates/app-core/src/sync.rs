@@ -549,6 +549,7 @@ impl RemoteWorkspace {
 
     /// Whether the device holds the key of the workspace domain's epoch
     /// `epoch`.
+    #[cfg(feature = "test-hooks")]
     pub fn holds_key(&self, epoch: u64) -> bool {
         self.keys.contains_key(&epoch)
     }

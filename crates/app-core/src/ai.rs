@@ -468,6 +468,7 @@ impl Ai {
     }
 
     /// Talk to providers through `client` from the next request on.
+    #[cfg(feature = "test-hooks")]
     pub(crate) fn set_client(&self, client: Arc<dyn AiStreamer>) {
         *lock(&self.client) = client;
     }
@@ -2652,6 +2653,7 @@ fn uuid_v4() -> String {
 }
 
 /// The kinds of provider Noura offers, each with the name Settings shows.
+#[cfg(feature = "test-hooks")]
 pub(crate) fn provider_kinds() -> &'static [(&'static str, &'static str)] {
     &AI_PROVIDER_KINDS
 }

@@ -290,6 +290,7 @@ impl Ai {
 
     /// Check every trigger now: take up the runs a quit left, catch up on
     /// missed schedules, and start the Orbs that waiting events name.
+    #[cfg(feature = "test-hooks")]
     pub(crate) fn check_orbs(self: &Arc<Self>) {
         self.check_orbs_with(true);
     }

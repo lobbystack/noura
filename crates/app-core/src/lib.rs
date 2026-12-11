@@ -136,6 +136,7 @@ pub use speech_kernel::{
 /// What a client passes to [`App::set_ai_client`] talks to providers in
 /// these terms. Noura uses `genai`'s client unless a client sets another,
 /// as tests do with a fake provider.
+#[cfg(feature = "test-hooks")]
 pub mod ai_client {
     pub use local_core::{
         AiContentPart, AiProviderConfig, AiProviderEventStream, AiProviderStreamEvent,
@@ -147,6 +148,7 @@ pub mod ai_client {
 /// What a client passes to [`App::set_web_client`] searches the web and
 /// reads pages in these terms. Noura uses Brave Search unless a client
 /// sets another, as tests do with a fake web provider.
+#[cfg(feature = "test-hooks")]
 pub mod web_client {
     pub use local_core::{
         BraveClient, WebAccessFuture, WebAccessProvider, WebClient, WebFetchRequest,

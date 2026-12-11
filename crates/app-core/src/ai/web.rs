@@ -111,6 +111,7 @@ impl Ai {
 
     /// Search the web and read pages through `client` from the next call
     /// on.
+    #[cfg(feature = "test-hooks")]
     pub(crate) fn set_web_client(&self, client: Arc<dyn WebClient>) {
         *lock(&self.web.client) = client;
     }

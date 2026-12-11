@@ -327,6 +327,7 @@ impl App {
     }
 
     /// Where you were in a tab: the default for a tab that isn't open.
+    #[cfg(feature = "test-hooks")]
     pub fn tab_place(&self, id: TabId) -> TabPlace {
         self.tabs
             .get(id)

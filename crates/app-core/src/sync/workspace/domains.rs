@@ -1024,6 +1024,7 @@ impl WorkspaceSync {
     }
 
     /// The latest epoch of `domain` this device accepted.
+    #[cfg(feature = "test-hooks")]
     pub fn domain_epoch(&self, domain: &Id) -> u64 {
         let epochs = match self.active {
             Some(active) if active == *domain => &self.state.epochs,
@@ -1036,6 +1037,7 @@ impl WorkspaceSync {
     }
 
     /// The latest checkpoint of `domain` this device accepted.
+    #[cfg(feature = "test-hooks")]
     pub fn domain_checkpoint(
         &self,
         domain: &Id,

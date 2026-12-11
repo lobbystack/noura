@@ -994,6 +994,7 @@ impl FileTree {
 
 impl Workspace {
     /// The workspace's file tree with every folder closed.
+    #[cfg(feature = "test-hooks")]
     pub fn file_tree(&self) -> Result<FileTree, AppError> {
         let entries = self
             .engine()

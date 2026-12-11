@@ -753,6 +753,7 @@ impl PdfView {
     }
 
     /// How many tiles the tab keeps.
+    #[cfg(feature = "test-hooks")]
     pub fn tile_count(&self) -> usize {
         self.tiles.len()
     }
@@ -868,6 +869,7 @@ impl PdfView {
     }
 
     /// The pages the thumbnails panel lists, one each.
+    #[cfg(feature = "test-hooks")]
     pub fn thumbnail_pages(&self) -> impl Iterator<Item = usize> + use<> {
         1..=self.pages.len()
     }
