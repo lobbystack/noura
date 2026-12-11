@@ -512,6 +512,7 @@ impl MdRender {
 
         let fs = Arc::clone(&font_system);
         let mut cache = glyphon_cache.lock().unwrap();
+        cache.observe(CacheStamp::of(&self.ctx));
         cache.get_or_shape(key, move || {
             let attrs = glyphon::Attrs::new()
                 .family(format.family.glyphon_family())

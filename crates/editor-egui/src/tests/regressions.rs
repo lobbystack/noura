@@ -1894,3 +1894,38 @@ fn vertical_arrow_at_doc_edge_snaps_to_edge() {
     ws.enter_frame();
     assert_eq!(ws.editor.edit.renderer.buffer.current.selection.1.0, 0);
 }
+
+/// Typing and resizing leave the shaped-text cache bounded: each typed
+/// word and each window width shapes new buffers, and the cache drops
+/// the ones the screen stopped using.
+#[test]
+fn shaped_text_cache_stays_bounded_while_typing_and_resizing() {
+    use crate::widgets::glyphon_cache::GlyphonCache;
+    use std::sync::{Arc, Mutex};
+
+    let mut ws = TestEditor::new("# Title\n\nA paragraph that stays on screen.\n\n");
+    let ctx = ws.editor.edit.renderer.ctx.clone();
+    let cache = ctx
+        .data(|d| d.get_temp::<Arc<Mutex<GlyphonCache>>>(egui::Id::NULL))
+        .unwrap();
+    let mut most = 0;
+    for step in 0..1_500usize {
+        let end = Grapheme(ws.get_text().chars().count());
+        ws.push(Event::Replace {
+            region: Region::BetweenLocations {
+                start: Location::Grapheme(end),
+                end: Location::Grapheme(end),
+            },
+            text: if step % 7 == 6 {
+                " ".into()
+            } else {
+                "w".into()
+            },
+            advance_cursor: true,
+        });
+        let width = 500.0 + (step % 200) as f32 * 2.0;
+        ws.enter_frame_at(egui::vec2(width, 600.0));
+        most = most.max(cache.lock().unwrap().len());
+    }
+    assert!(most < 2_000, "the shaped-text cache grew to {most} entries");
+}

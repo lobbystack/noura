@@ -5,7 +5,7 @@ use editor_core::offset_types::{Grapheme, RangeExt as _};
 use crate::MdRender;
 use crate::TextBufferArea;
 use crate::TouchTarget;
-use crate::widgets::glyphon_cache::{GlyphonCache, GlyphonCacheKey, GlyphonFontFamily};
+use crate::widgets::glyphon_cache::{CacheStamp, GlyphonCache, GlyphonCacheKey, GlyphonFontFamily};
 
 pub trait BufferExt {
     fn shaped_size(&self, ppi: f32) -> Vec2;
@@ -979,6 +979,7 @@ fn shape_to_items(
     let cache: Arc<Mutex<GlyphonCache>> = renderer
         .ctx
         .data(|d| d.get_temp::<Arc<Mutex<GlyphonCache>>>(egui::Id::NULL))?;
+    cache.lock().unwrap().observe(CacheStamp::of(&renderer.ctx));
     let ppi = renderer.ctx.pixels_per_point();
 
     // Build the set of byte positions where a chunk *must* end.
