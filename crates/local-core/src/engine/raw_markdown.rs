@@ -605,6 +605,39 @@ fn markdown_target_path(target: &str, allow_fragment: bool) -> &str {
     }
 }
 
+/// Percent-decode a link target's path.
+fn decode_target(target: &str) -> Result<String> {
+    const OP: &str = "markdown_target_resolve";
+    let mut bytes = Vec::with_capacity(target.len());
+    let mut source = target.as_bytes().iter().copied();
+    while let Some(byte) = source.next() {
+        if byte == b'%' {
+            let high = source.next().and_then(|c| (c as char).to_digit(16));
+            let low = source.next().and_then(|c| (c as char).to_digit(16));
+            let (Some(high), Some(low)) = (high, low) else {
+                return Err(CoreError::validation(
+                    "invalid_markdown_target",
+                    "Invalid URL escape in file link",
+                    OP,
+                ));
+            };
+            bytes.push((high * 16 + low) as u8);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    let value = String::from_utf8(bytes)
+        .map_err(|_| CoreError::validation("non_utf8_path", "The file path is not UTF-8", OP))?;
+    if value.contains('\0') || value.contains('\\') {
+        return Err(CoreError::validation(
+            "unsafe_path",
+            "The file link contains an unsupported path",
+            OP,
+        ));
+    }
+    Ok(value)
+}
+
 pub(super) fn resolve_markdown_target(
     source_relative_path: &str,
     target: &str,
@@ -618,7 +651,7 @@ pub(super) fn resolve_markdown_target(
             "markdown_target_resolve",
         ));
     }
-    let decoded = crate::pdf::decode_target(target);
+    let decoded = decode_target(target);
     let target = match &decoded {
         Ok(decoded) if decoded.to_ascii_lowercase().ends_with(".pdf") => decoded.as_str(),
         Err(error) if target.to_ascii_lowercase().ends_with(".pdf") => return Err(error.clone()),

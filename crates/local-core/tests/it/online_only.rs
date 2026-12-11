@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use local_core::{
-    AppendChatUserMessageInput, CreateChatInput, CreateObjectInput, ObjectPatch, PdfRangeInput,
-    RawSaveInput, WorkspaceEngine,
+    AppendChatUserMessageInput, CreateChatInput, CreateObjectInput, ObjectPatch, RawSaveInput,
+    WorkspaceEngine,
 };
 use tempfile::tempdir;
 
@@ -146,29 +146,6 @@ fn evict(root: &Path, relative: &str) {
 }
 
 #[test]
-fn a_pdf_only_an_icloud_placeholder_stands_for_is_never_read() {
-    let (workspace, _app_data, engine) = engine();
-    std::fs::write(workspace.path().join(".Scan.pdf.icloud"), b"bplist00").unwrap();
-
-    let inspected = engine.inspect_pdf("Scan.pdf").unwrap_err();
-    let read = engine
-        .read_pdf_range(&PdfRangeInput {
-            relative_path: "Scan.pdf".into(),
-            workspace_id: engine.manifest().id,
-            version: "any".into(),
-            offset: 0,
-            length: 5,
-        })
-        .unwrap_err();
-
-    for error in [inspected, read] {
-        assert_eq!(error.code, "file_not_downloaded", "{error:?}");
-        assert_eq!(error.path.as_deref(), Some("Scan.pdf"));
-    }
-    assert_eq!(listing(workspace.path()), [".Scan.pdf.icloud"]);
-}
-
-#[test]
 fn chat_files_only_an_icloud_placeholder_stands_for_are_never_read() {
     let (workspace, _app_data, engine) = engine();
     let chat = engine
@@ -263,6 +240,4 @@ fn a_note_the_cloud_provider_marks_online_only_is_never_read() {
     let error = engine.copy_file("Scan.pdf", "Scan 1.pdf").unwrap_err();
     assert_eq!(error.code, "file_not_downloaded");
     assert!(!workspace.path().join("Scan 1.pdf").exists());
-    let error = engine.inspect_pdf("Scan.pdf").unwrap_err();
-    assert_eq!(error.code, "file_not_downloaded");
 }

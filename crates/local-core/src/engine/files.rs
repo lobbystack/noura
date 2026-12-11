@@ -1,17 +1,9 @@
-//! Folders and ordinary files: listings, moves, trash, PDFs, and local
-//! assets referenced from notes.
+//! Folders and ordinary files: listings, moves, trash, and local assets
+//! referenced from notes.
 
 use super::*;
 
 impl WorkspaceEngine {
-    pub fn inspect_pdf(&self, relative_path: &str) -> Result<crate::PdfInfo> {
-        crate::pdf::inspect(&self.root, &self.manifest().id, relative_path)
-    }
-
-    pub fn read_pdf_range(&self, input: &crate::PdfRangeInput) -> Result<Vec<u8>> {
-        crate::pdf::read_range(&self.root, &self.manifest().id, input)
-    }
-
     /// Read one non-Markdown file (image or other asset) for inline preview.
     /// Workspace containment is validated; total size is capped by the caller.
     pub fn read_local_asset(
