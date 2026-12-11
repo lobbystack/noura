@@ -277,16 +277,6 @@ fn content_coverage_check_md(md: &str) -> Result<(), &'static str> {
         if !bears_text {
             continue;
         }
-        // Folded nodes (and their descendants) intentionally render
-        // nothing — `<!-- {"fold":true} -->` after a heading hides
-        // following siblings, so a Text inside a hidden paragraph
-        // having no fragment is correct.
-        if node
-            .ancestors()
-            .any(|a| a.parent().is_some() && r.hidden_by_fold(a))
-        {
-            continue;
-        }
         let range = r.node_range(node);
         let text = &r.buffer[range];
         // Whitespace-only text nodes (e.g. a single-space `Text` between

@@ -19,7 +19,6 @@ pub mod constructs;
 pub mod diff;
 pub mod doc;
 pub mod find;
-pub mod fold;
 pub mod highlight;
 pub mod images;
 pub mod ime;

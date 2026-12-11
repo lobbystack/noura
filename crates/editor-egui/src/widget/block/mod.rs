@@ -100,11 +100,6 @@ impl<'ast> MdRender {
             return 0.0;
         }
 
-        // hide folded nodes only if they are not revealed
-        if self.hidden_by_fold(node) {
-            return 0.;
-        }
-
         let value = &node.data.borrow().value;
         let sp = &node.data.borrow().sourcepos;
         let height = match value {
@@ -173,10 +168,6 @@ impl<'ast> MdRender {
         if let Some(cached) = self.get_cached_node_height_approx(node) {
             return cached;
         }
-        if self.hidden_by_fold(node) {
-            self.set_cached_node_height_approx(node, 0.);
-            return 0.;
-        }
         if self.width(node) < self.layout.row_height {
             self.set_cached_node_height_approx(node, 0.);
             return 0.;
@@ -244,11 +235,6 @@ impl<'ast> MdRender {
         // Block too narrow to fit anything meaningful: skip. `height`
         // returns 0 for the same condition so the layout stays aligned.
         if self.width(node) < self.layout.row_height {
-            return;
-        }
-
-        // hide folded nodes only if they are not revealed
-        if self.hidden_by_fold(node) {
             return;
         }
 
@@ -331,8 +317,8 @@ pub struct LayoutCache {
     /// The document's `bounds_seq` this cache was last consistent with,
     /// which moves when the text changes or a new parse of it arrives.
     /// Drives wholesale invalidation in [`Self::ensure_text_consistent`] —
-    /// text changes can affect any entry (fold tag insertions move distant
-    /// sibling heights, AST re-parse shifts sourcepos keys), so per-entry
+    /// text changes can affect any entry (an AST re-parse shifts sourcepos
+    /// keys), so per-entry
     /// stamping wouldn't help. Text-derived values live in `editor-core`'s
     /// `TextCache`.
     pub text_seq: std::cell::Cell<u64>,
@@ -533,8 +519,8 @@ impl<'ast> MdRender {
     }
 
     /// An estimate counts characters rather than laying text out, so the
-    /// syntax the caret reveals doesn't change it, and nothing folds, so
-    /// moving the caret keeps every estimate.
+    /// syntax the caret reveals doesn't change it, and moving the caret
+    /// keeps every estimate.
     fn approx_deps(&self) -> HeightDeps {
         [self.width_seq, self.embeds.seq(), 0]
     }

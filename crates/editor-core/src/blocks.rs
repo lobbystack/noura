@@ -1,7 +1,6 @@
 //! Block structure: each block's source lines, the prefixes container
 //! blocks own on each line (list markers, quote markers, indentation), the
-//! prefixes Return and Tab insert, folding, and the bounds that blocks
-//! contribute.
+//! prefixes Return and Tab insert, and the bounds that blocks contribute.
 
 use std::ops::Range;
 
@@ -9,8 +8,6 @@ use comrak::nodes::{AstNode, NodeAlert, NodeCodeBlock, NodeList, NodeValue};
 
 use crate::bounds::RangesExt as _;
 use crate::doc::{MdDoc, NodeKey};
-use crate::fold::FOLD_TAG;
-use crate::input::Event;
 use crate::nodes::{
     NodeValueExt as _, consume_indent_columns, consume_indent_columns_ceil,
     leading_indent_cols_ceil,
@@ -150,159 +147,6 @@ impl<'ast> MdDoc {
         self.bounds.source_lines[self.node_last_line_idx(node)]
     }
 
-    /// The node a fold marker would follow to fold `node`. Lockbook folded
-    /// a section by writing an HTML comment into the note; Noura never
-    /// writes one, so nothing folds and a marker already in a file is
-    /// ordinary text.
-    pub fn foldable(&self, _node: &'ast AstNode<'ast>) -> Option<&'ast AstNode<'ast>> {
-        None
-    }
-
-    /// Returns the fold node - the node that is causing this node to be folded - if there is one
-    pub fn fold(&self, node: &'ast AstNode<'ast>) -> Option<&'ast AstNode<'ast>> {
-        if let Some(foldable) = self.foldable(node) {
-            for inline in foldable.children() {
-                if let NodeValue::HtmlInline(html) = &inline.data.borrow().value
-                    && html == FOLD_TAG
-                {
-                    return Some(inline);
-                }
-            }
-        }
-        None
-    }
-
-    #[allow(clippy::collapsible_else_if)]
-    pub fn apply_fold(
-        &mut self,
-        node: &'ast AstNode<'ast>,
-        contents: (Grapheme, Grapheme),
-        unapply: bool,
-    ) {
-        if unapply {
-            if let Some(fold) = self.fold(node) {
-                self.deferred_events.push(Event::Replace {
-                    region: self.node_range(fold).into(),
-                    text: "".into(),
-                    advance_cursor: false,
-                });
-            }
-        } else {
-            if let Some(foldable) = self.foldable(node) {
-                self.deferred_events.push(Event::Replace {
-                    region: self.node_range(foldable).end().into_range().into(),
-                    text: FOLD_TAG.into(),
-                    advance_cursor: false,
-                });
-
-                // when folding a section that intersects the cursor, adjust the selection
-                // this ensures the folded section appears folded / avoids immediate selection reveal
-                let selection = self.buffer.current.selection;
-
-                if contents.intersects(&selection, true)
-                    && !selection.contains_range(&contents, true, true)
-                {
-                    self.deferred_events.push(Event::Select {
-                        region: (
-                            selection.start().min(contents.start()),
-                            selection.end().min(contents.start()),
-                        )
-                            .into(),
-                    });
-                }
-            }
-        }
-    }
-
-    pub fn hidden_by_fold(&self, node: &'ast AstNode<'ast>) -> bool {
-        if !self.bounds.has_folds {
-            return false;
-        }
-        self.get_cached_hidden_by_fold(node)
-            .expect("hidden_by_fold queried for a node not in the current AST")
-    }
-
-    /// One DFS over the tree. Carries `item_fold_active` down through
-    /// the recursion (any folded-unrevealed Item/TaskItem ancestor
-    /// turns it on, hiding all but the first child). Per parent,
-    /// maintains a stack of currently-open headings as we walk
-    /// children left-to-right; each entry is `(level, folded_unrevealed)`.
-    pub fn populate_hidden_by_fold(&self, root: &'ast AstNode<'ast>) {
-        let deps = self.reveal_seq;
-        if self.cache.hidden_by_fold_deps.get() == Some(deps) {
-            return;
-        }
-        self.cache.hidden_by_fold_deps.set(Some(deps));
-        if !self.bounds.has_folds {
-            return;
-        }
-
-        // The root is never hidden; cache it directly so a query for
-        // `hidden_by_fold(root)` doesn't fall back to the unwrap
-        // default.
-        self.set_cached_hidden_by_fold(root, false);
-        self.populate_hidden_by_fold_subtree(root, false);
-    }
-
-    pub fn populate_hidden_by_fold_subtree(
-        &self,
-        parent: &'ast AstNode<'ast>,
-        item_fold_active: bool,
-    ) {
-        // Per-parent state. Stack invariant: levels strictly
-        // increasing from bottom to top.
-        let mut heading_stack: Vec<(u8, bool)> = Vec::new();
-        let mut sibling_index: usize = 0;
-        let mut child = parent.first_child();
-        while let Some(c) = child {
-            // Pull only the bits we need out of the borrow — copying
-            // the heading level and the variant kind avoids cloning
-            // the whole `NodeValue` (which carries owned `String`s
-            // for inline payloads).
-            let (heading_level, is_item_or_task) = {
-                let value = &c.data.borrow().value;
-                (
-                    if let NodeValue::Heading(h) = value {
-                        Some(h.level)
-                    } else {
-                        None
-                    },
-                    matches!(value, NodeValue::Item(_) | NodeValue::TaskItem(_)),
-                )
-            };
-
-            // Headings end prior headings at >= their level — pop
-            // before the visibility check so the popped headings
-            // don't count as containers of this heading.
-            if let Some(level) = heading_level {
-                while heading_stack.last().is_some_and(|&(lvl, _)| lvl >= level) {
-                    heading_stack.pop();
-                }
-            }
-
-            let hidden_by_item = sibling_index > 0 && item_fold_active;
-            // Any folded heading currently on the stack hides us.
-            let hidden_by_heading = heading_stack.iter().any(|&(_, folded)| folded);
-            self.set_cached_hidden_by_fold(c, hidden_by_item || hidden_by_heading);
-
-            // Push self onto the heading stack so subsequent siblings
-            // know we exist as a section container. Even unfolded
-            // headings get pushed — they "block" prior less-significant
-            // folded headings from contributing past us.
-            if let Some(level) = heading_level {
-                let folded = self.fold(c).is_some() && !self.heading_fold_reveal(c);
-                heading_stack.push((level, folded));
-            }
-
-            let child_item_fold_active = item_fold_active
-                || (is_item_or_task && self.fold(c).is_some() && !self.item_fold_reveal(c));
-            self.populate_hidden_by_fold_subtree(c, child_item_fold_active);
-
-            child = c.next_sibling();
-            sibling_index += 1;
-        }
-    }
-
     pub fn get_cached_line_prefix_len(
         &self,
         node: &'ast AstNode<'ast>,
@@ -341,16 +185,6 @@ impl<'ast> MdDoc {
         self.cache.node_range.borrow_mut().insert(key_hash, range);
     }
 
-    pub fn get_cached_hidden_by_fold(&self, node: &'ast AstNode<'ast>) -> Option<bool> {
-        let key = Self::pack_node_key(node);
-        self.cache.hidden_by_fold.borrow().get(&key).copied()
-    }
-
-    pub fn set_cached_hidden_by_fold(&self, node: &'ast AstNode<'ast>, hidden: bool) {
-        let key = Self::pack_node_key(node);
-        self.cache.hidden_by_fold.borrow_mut().insert(key, hidden);
-    }
-
     /// A node's cache key: its kind and source position, which a parse of
     /// the same text gives it again. Lines get 32 bits and columns 24, so
     /// keys stay apart in notes far longer than 16,384 lines.
@@ -387,17 +221,13 @@ impl<'ast> MdDoc {
 
     /// Returns the source line index range for the pre-spacing of `node`, i.e.
     /// the empty lines between the previous sibling (or parent start) and this
-    /// node. Returns `None` when there is no pre-spacing (document root, table
-    /// rows, folded nodes).
+    /// node. Returns `None` when there is no pre-spacing (document root and
+    /// table rows).
     pub fn pre_spacing_lines(&self, node: &'ast AstNode<'ast>) -> Option<Range<usize>> {
         let parent = node.parent()?;
         if matches!(node.data.borrow().value, NodeValue::TableRow(_)) {
             return None;
         }
-        if self.hidden_by_fold(node) {
-            return None;
-        }
-
         let first = match node.previous_sibling() {
             None => {
                 let mut first = self.node_first_line_idx(parent);
@@ -711,28 +541,6 @@ impl<'ast> MdDoc {
             // heading is empty - show the syntax regardless if cursored (Obsidian-inspired)
             self.bounds.inline_paragraphs.push(node_line);
         }
-    }
-
-    /// Contents end at the last contained sibling's last line: blank
-    /// lines past that — before the next section or at doc end — render
-    /// as visible spacing rows.
-    pub fn heading_contents(&self, node: &'ast AstNode<'ast>) -> (Grapheme, Grapheme) {
-        let NodeValue::Heading(heading) = &node.data.borrow().value else {
-            panic!("heading_contents() invoked for non-heading")
-        };
-
-        let mut contents = self.node_range(node).end().into_range();
-        let mut sibling = node.next_sibling();
-        while let Some(s) = sibling {
-            if let NodeValue::Heading(sib_h) = &s.data.borrow().value
-                && sib_h.level <= heading.level
-            {
-                break;
-            }
-            contents.1 = self.node_last_line(s).end();
-            sibling = s.next_sibling();
-        }
-        contents
     }
 }
 
@@ -1049,80 +857,6 @@ impl<'ast> MdDoc {
 
             self.bounds.inline_paragraphs.push(line_content);
         }
-    }
-
-    pub fn item_contents(&self, node: &'ast AstNode<'ast>) -> (Grapheme, Grapheme) {
-        // contents start at the end of the first child, which acts as a sort of section title
-        // if no children, start at end of node first line
-        let mut contents: (Grapheme, Grapheme) = if let Some(first_child) = node.children().next() {
-            self.node_range(first_child).end().into_range()
-        } else {
-            self.node_first_line(node).end().into_range()
-        };
-
-        // Contents end at the last child's last line — the end of the
-        // hidden subtree. Blank lines past that render as visible
-        // spacing rows.
-        if let Some(last_child) = node.children().last() {
-            contents.1 = contents.1.max(self.node_last_line(last_child).end());
-        }
-
-        contents
-    }
-
-    /// Returns true if the item is selected for folding; specialized adaptation of self.selected_block()
-    pub fn selected_fold_item(&self, node: &'ast AstNode<'ast>) -> bool {
-        // any items selected -> those items selected for fold
-        let root = node.ancestors().last().unwrap();
-        if self.any_item_selected(root) {
-            return self.selected_block(node);
-        }
-
-        // else -> parent item of any selected items selected for fold
-        node.first_child()
-            .map(|c| self.selected_block(c))
-            .unwrap_or_default()
-    }
-
-    /// Whether any list item under `root` is a selected block. Only blocks
-    /// on the selection's lines can be, so the walk skips the rest; the
-    /// answer holds until the text or the selection changes.
-    fn any_item_selected(&self, root: &'ast AstNode<'ast>) -> bool {
-        let selection = self.buffer.current.selection;
-        if let Some((at, answer)) = self.cache.any_item_selected.get()
-            && at == selection
-        {
-            return answer;
-        }
-        let first = self.offset_line_number(selection.start());
-        let last = self.offset_line_number(selection.end());
-        let mut answer = false;
-        let mut stack = vec![root];
-        'walk: while let Some(node) = stack.pop() {
-            for child in node.children() {
-                let pos = child.data.borrow().sourcepos;
-                if pos.start.line > last {
-                    break;
-                }
-                if pos.end.line != 0 && pos.end.line < first {
-                    continue;
-                }
-                if self.selected_block(child)
-                    && matches!(
-                        child.data().value,
-                        NodeValue::Item(_) | NodeValue::TaskItem(_)
-                    )
-                {
-                    answer = true;
-                    break 'walk;
-                }
-                if child.is_container_block() {
-                    stack.push(child);
-                }
-            }
-        }
-        self.cache.any_item_selected.set(Some((selection, answer)));
-        answer
     }
 }
 

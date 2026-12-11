@@ -133,9 +133,6 @@ pub enum Event {
     Redo,
     Cut,
     Copy,
-    ToggleFold {
-        node: Option<(Grapheme, Grapheme)>,
-    }, // the block whose range this is, else the selection's blocks
     EnterAtom, // select the URL inside the selected atom (e.g. image), revealing its source; the touch path in, since mobile has no arrow keys
     /// Report the link to `url` as opened, in a new tab when `new_tab`;
     /// see [`crate::resolvers::OpenedLink`].
@@ -159,9 +156,6 @@ pub enum Event {
     ToggleTask {
         node: (Grapheme, Grapheme),
     }, // check or uncheck the task item whose range this is
-    Unfold {
-        tag: (Grapheme, Grapheme),
-    }, // remove the fold tag at this range, showing the section it hid
     /// An input method's marked text: shown at the caret while you
     /// compose, and kept out of the text and its change events. Empty
     /// text ends the composition and inserts nothing, as Escape does.

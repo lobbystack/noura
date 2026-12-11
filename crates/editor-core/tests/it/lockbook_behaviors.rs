@@ -16,6 +16,18 @@ fn source(text: &str, range: (Grapheme, Grapheme)) -> &str {
     &text[range.0.0..range.1.0]
 }
 
+fn select(doc: &mut MdDoc, start: usize, end: usize) {
+    doc.apply(
+        [Event::Select {
+            region: Region::BetweenLocations {
+                start: Location::Grapheme(Grapheme(start)),
+                end: Location::Grapheme(Grapheme(end)),
+            },
+        }],
+        &NoLayout,
+    );
+}
+
 fn caret_at(doc: &mut MdDoc, offset: usize) {
     doc.apply(
         [Event::Select {
@@ -100,38 +112,53 @@ fn pasted_non_breaking_spaces_stay_non_breaking() {
 }
 
 #[test]
-fn folding_commands_write_nothing() {
-    let text = "# Heading\n\nbody\n\n- item\n  - child\n";
-    let mut doc = MdDoc::new(text);
-
-    caret_at(&mut doc, 3);
-    doc.apply([Event::ToggleFold { node: None }], &NoLayout);
-    caret_at(&mut doc, 18);
-    doc.apply([Event::ToggleFold { node: None }], &NoLayout);
-    doc.apply(
-        [Event::ToggleFold {
-            node: Some((Grapheme(0), Grapheme(9))),
-        }],
-        &NoLayout,
-    );
-
-    assert_eq!(doc.text(), text);
-}
-
-#[test]
 fn a_fold_marker_in_the_file_stays_as_written() {
     let text = "# Heading <!-- {\"fold\":true} -->\n\nbody\n";
     let mut doc = MdDoc::new(text);
 
     for offset in 0..=text.len() {
         caret_at(&mut doc, offset);
-        doc.apply(
-            [Event::Unfold {
-                tag: (Grapheme(10), Grapheme(32)),
-            }],
-            &NoLayout,
-        );
     }
 
     assert_eq!(doc.text(), text);
+}
+
+/// A fold marker is text like any other: a selection over it, made in
+/// either direction, copies, cuts, deletes and replaces just what it
+/// covers.
+#[test]
+fn a_selection_over_a_fold_marker_edits_only_what_it_covers() {
+    let text = "# Heading <!-- {\"fold\":true} -->\n\nbody\n";
+    let marker = "<!-- {\"fold\":true} -->";
+    let without = "# Heading \n\nbody\n";
+    for (start, end) in [(10, 32), (32, 10)] {
+        let edits = [
+            (Event::Copy, text),
+            (Event::Cut, without),
+            (
+                Event::Delete {
+                    region: Region::Selection,
+                },
+                without,
+            ),
+            (
+                Event::Replace {
+                    region: Region::Selection,
+                    text: "x".into(),
+                    advance_cursor: true,
+                },
+                "# Heading x\n\nbody\n",
+            ),
+        ];
+        for (event, expected) in edits {
+            let mut doc = MdDoc::new(text);
+            select(&mut doc, start, end);
+            let copies = matches!(event, Event::Copy | Event::Cut);
+            doc.apply([event], &NoLayout);
+            assert_eq!(doc.text(), expected, "{start}..{end}");
+            if copies {
+                assert_eq!(doc.copied.as_deref(), Some(marker), "{start}..{end}");
+            }
+        }
+    }
 }

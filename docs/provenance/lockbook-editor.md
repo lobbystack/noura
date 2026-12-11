@@ -17,7 +17,7 @@ The first version of this record said Noura copied no `lb-rs` source and that `e
 
 ## Destination
 
-- `crates/editor-core`: the text side. It owns the buffer, offsets, comrak parsing, bounds, node ranges, block prefixes, reveal rules, folding rules, image and link atoms, list reordering and the edit commands, and depends on no UI crate.
+- `crates/editor-core`: the text side. It owns the buffer, offsets, comrak parsing, bounds, node ranges, block prefixes, reveal rules, image and link atoms, list reordering and the edit commands, and depends on no UI crate.
 - `crates/editor-egui`: layout, painting, scrolling and input translation on egui and eframe 0.37. It shapes text with glyphon and paints it with a paint callback through eframe's own egui-wgpu renderer.
 
 ## Files taken from the workspace crate (Unlicense)
@@ -28,7 +28,6 @@ Paths on the left are relative to `libs/content/workspace/src/`.
 |---|---|
 | `tab/markdown_editor/mod.rs` | `crates/editor-egui/src/lib.rs`, with the parse and sequence logic in `crates/editor-core/src/doc.rs` |
 | `tab/markdown_editor/bounds.rs` | `crates/editor-core/src/bounds.rs` |
-| `tab/markdown_editor/fold.rs` | `crates/editor-core/src/fold.rs` (rules) and `crates/editor-egui/src/fold.rs` (chip drawing and clicks) |
 | `tab/markdown_editor/input/mod.rs`, `advance.rs`, `mutation.rs` | `crates/editor-core/src/input/`, with pointer hit-testing and row navigation in `crates/editor-egui/src/input/layout.rs` |
 | `tab/markdown_editor/input/canonical.rs`, `cursor.rs` | `crates/editor-egui/src/input/`, with the paste rules in `crates/editor-core/src/input/mutation.rs` |
 | `tab/markdown_editor/show.rs`, `scroll_content.rs`, `theme.rs` | `crates/editor-egui/src/` |
@@ -97,7 +96,7 @@ To the `lb-rs` text model:
 
 Ticket 18 changed the fork so notes from Obsidian-style workspaces read as they do in today's editor:
 
-- Nothing folds. `foldable` answers `None`, so `ToggleFold` and `Unfold` change no text, and a fold marker already in a file shows as written. The code that reads fold markers stays, inert.
+- Nothing folds. `foldable` answers `None`, so `ToggleFold` and `Unfold` change no text, and a fold marker already in a file shows as written. The code that reads fold markers stayed, inert, until the 2026-12-11 cleanup removed it.
 - A paste keeps its non-breaking spaces.
 - comrak reads setext headings, and reads `__text__` as strong. Its alerts, spoilers, emoji shortcodes, superscript, subscript, code math and front matter extension are off, so their text shows as written. comrak reads `~x~` as strikethrough and has no option to stop, so the editor draws single-tilde strikethrough as written.
 - HTML the editor doesn't draw shows as written. Lockbook hid it away from the caret.
@@ -207,6 +206,7 @@ The cleanup on 2026-12-11 removed code that came from Lockbook and that nothing 
 | Source | Reason |
 |---|---|
 | `tab/markdown_editor/text_units.rs` | The UIKit text tokenizer had no caller. A mobile host can bring it back from Git history |
+| `tab/markdown_editor/fold.rs`, taken into `crates/editor-core/src/fold.rs` and `crates/editor-egui/src/fold.rs` | Nothing folded since ticket 18. The cleanup removed the fold rules, the chip, the fold buttons on headings and list items, the hidden-by-fold cache, the fold branches in the edit paths, the `ToggleFold` and `Unfold` events and the Cmd-Shift-D binding. A fold marker in a file still shows as written |
 | `tab/markdown_editor/widget/block/container/alert.rs`, `footnote_definition.rs`, `widget/block/leaf/front_matter.rs`, and `widget/inline/footnote_reference.rs`, `short_code.rs`, `spoilered_text.rs`, `subscript.rs`, `superscript.rs`, `underline.rs` | They drew syntax whose comrak extensions Noura turns off, so the parser never produces their nodes. Their dispatch arms now panic as unreachable, as the description-list arms did. `alert_type_title_ranges`, the `ToggleSpoiler` event and the spoiler, superscript and subscript text formats went with them |
 
 ## Notices

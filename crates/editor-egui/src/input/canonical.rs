@@ -280,17 +280,6 @@ impl<'ast> MdEdit {
             } if modifiers.command && !modifiers.shift && !cfg!(target_os = "ios") => {
                 Some(Event::Copy)
             }
-            egui::Event::Key {
-                key: Key::D,
-                pressed: true,
-                modifiers,
-                ..
-            } if modifiers.command && modifiers.shift => {
-                if self.renderer.readonly {
-                    return None;
-                }
-                Some(Event::ToggleFold { node: None })
-            }
             _ => None,
         }
     }

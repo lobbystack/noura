@@ -93,8 +93,7 @@ pub struct MdDoc {
     /// Text a copy or cut put on the clipboard, for the UI to hand to the
     /// system clipboard.
     pub copied: Option<String>,
-    /// Events an edit queued to apply after the current batch, such as the
-    /// fold-tag edit a fold command makes.
+    /// Events an edit queued to apply after the current batch.
     pub deferred_events: Vec<crate::input::Event>,
     /// The parse of the current text, between calls that use it.
     ast: Option<Ast>,
@@ -136,24 +135,14 @@ pub type LinePrefixValue = (Graphemes, bool);
 pub struct TextCache {
     pub line_prefix_len: RefCell<NodeMap<LinePrefixKey, LinePrefixValue>>,
     pub node_range: RefCell<NodeMap<NodeKey, (Grapheme, Grapheme)>>,
-    /// Depends on `reveal_seq` too: `hidden_by_fold_deps` holds the
-    /// `reveal_seq` it was last populated at, or `None` if never.
-    pub hidden_by_fold: RefCell<NodeMap<NodeKey, bool>>,
-    pub hidden_by_fold_deps: Cell<Option<u64>>,
     /// The `text_seq` this cache was last consistent with.
     pub text_seq: Cell<u64>,
-    /// Whether a list item is selected, and the selection that answer is
-    /// for.
-    pub any_item_selected: Cell<Option<((Grapheme, Grapheme), bool)>>,
 }
 
 impl TextCache {
     pub fn clear(&self) {
         self.line_prefix_len.borrow_mut().clear();
         self.node_range.borrow_mut().clear();
-        self.hidden_by_fold.borrow_mut().clear();
-        self.hidden_by_fold_deps.set(None);
-        self.any_item_selected.set(None);
     }
 
     /// Wipe and re-stamp if `current` differs from the recorded text_seq.
@@ -229,8 +218,7 @@ impl MdDoc {
     /// Applies a batch of events the way one frame of input applies them:
     /// the edits they make undo together. `layout` answers the questions an
     /// edit asks about where text was drawn; [`NoLayout`] answers for a
-    /// document with no UI. Events an edit defers, such as the tag a fold
-    /// command writes, apply in further batches.
+    /// document with no UI. Events an edit defers apply in further batches.
     ///
     /// [`NoLayout`]: crate::input::NoLayout
     pub fn apply(
@@ -257,10 +245,8 @@ impl MdDoc {
     ) -> buffer::Response {
         let mut ops = Vec::new();
         let mut response = buffer::Response::default();
-        let mut undo_redo = false;
         self.with_ast(|doc, root| {
             for event in events {
-                undo_redo |= matches!(event, Event::Undo | Event::Redo);
                 response |= doc.calc_operations(root, event, &mut ops, layout);
             }
         });
@@ -268,9 +254,11 @@ impl MdDoc {
         response |= self.buffer.update();
         if response.text_updated {
             self.bump_text_seq();
+            // Parse the new text now, so a large note reparses the edit in
+            // place and starts its background parse with the edit.
+            let ast = self.take_ast();
+            self.put_ast(ast);
         }
-        let edited = response.text_updated || response.selection_user_moved;
-        response |= self.unfold_after_edit(edited, undo_redo);
         self.send_text_mode_edits();
         response
     }
@@ -370,9 +358,7 @@ impl MdDoc {
     }
 
     /// Whether an edit to the text `ast` parsed can reparse in place: the
-    /// note is large and the bounds are `ast`'s. Nothing folds, so no edit
-    /// hides or shows blocks far from it, whatever fold markers a file
-    /// holds as text.
+    /// note is large and the bounds are `ast`'s.
     fn reparses_in_place(&self, ast: &Ast) -> bool {
         self.buffer.current.len_bytes() >= self.large_note_bytes
             && self.bounds.text_seq == ast.text_seq()
@@ -471,34 +457,22 @@ impl MdDoc {
     }
 
     /// Rebuilds the bounds `root`, a parse of the current text, gives when
-    /// the text changed since they were built, and the fold state when the
-    /// reveal state changed.
+    /// the text changed since they were built.
     fn ensure_bounds<'a>(&mut self, root: &'a AstNode<'a>) {
         // Bounds depend only on text. Skip rebuild + bump bounds_seq
         // when text hasn't changed.
         if self.bounds.text_seq != self.text_seq {
             self.bounds.inline_paragraphs.clear();
             self.calc_source_lines();
-            self.calc_fold_bounds(root);
-            self.bounds.has_folds = !self.bounds.folds.is_empty();
             self.calc_atom_bounds(root);
             self.calc_inline_spans(root);
             self.bounds.frontmatter = self.frontmatter_range();
-            // Populate before compute_bounds: pre_spacing_lines (called
-            // from compute_bounds_block_pre_spacing) queries
-            // hidden_by_fold, which expects every node already cached.
-            self.populate_hidden_by_fold(root);
             self.compute_bounds(root);
             self.bounds.inline_paragraphs.sort();
             self.calc_words();
             self.calc_syntax_words(root);
             self.bounds.text_seq = self.text_seq;
             self.bounds_seq = self.next_seq();
-        } else {
-            // Still call populate — its own deps check skips when
-            // text+reveal haven't moved, but this catches reveal-only
-            // changes (text seq same, reveal_seq advanced).
-            self.populate_hidden_by_fold(root);
         }
     }
 

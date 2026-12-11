@@ -124,6 +124,19 @@ fn callouts_after_unusual_line_endings_keep_their_bytes() {
     }
 }
 
+/// Fold markers that Lockbook wrote after headings and list items are
+/// HTML comments to Noura, and keep their bytes.
+#[test]
+fn fold_markers_keep_their_bytes() {
+    for note in [
+        "# Heading <!-- {\"fold\":true} -->\n\nbody\n\n## Next\n",
+        "- item <!-- {\"fold\":true} -->\n  - child\n- [ ] task <!-- {\"fold\":true} -->\n  more\n",
+        "<!-- {\"fold\":true} -->\n",
+    ] {
+        assert_eq!(open_display_close(note), Outcome::Identical, "{note:?}");
+    }
+}
+
 /// A line of a setext heading can hold no inline child: here the backslash
 /// before the line break, which drew as a panic.
 #[test]

@@ -88,12 +88,11 @@ impl MdEdit {
         let Some(x_target) = self.renderer.text_layout().x(offset) else {
             return offset;
         };
-        let result = (0..n).fold(offset, |result, _| {
+        (0..n).fold(offset, |result, _| {
             self.renderer
                 .text_layout()
                 .advance_by_line(result, x_target, backwards)
-        });
-        self.renderer.snap_offset_out_of_folds(result, backwards)
+        })
     }
 }
 

@@ -22,7 +22,6 @@ pub use editor_core::{bounds, commands, keymap};
 mod accesskit;
 mod chrome;
 mod completion;
-pub mod fold;
 pub mod fonts;
 mod ime;
 pub mod input;
@@ -113,9 +112,6 @@ pub struct MdRender {
     /// Whether shortcuts work and read as on macOS, with ⌘ and without
     /// Ctrl-Y, or `None` to follow egui's operating system.
     pub mac_keys: Option<bool>,
-    /// Set only while painting the floating drag-reorder card, so chrome
-    /// that shouldn't travel with it (the fold button) can opt out.
-    pub painting_drag_float: bool,
 
     /// The text side: buffer, parse, bounds, reveal state and edit
     /// commands. The renderer derefs to it.
@@ -151,7 +147,7 @@ pub struct MdRender {
     /// The platform text system's marked text (dictation in progress, an
     /// IME composition), painted so provisional text reads as such.
     pub platform_marked: Option<(Grapheme, Grapheme)>,
-    pub interactive: bool, // enables fold buttons
+    pub interactive: bool, // enables block drag
     /// Password mode: render every source byte as `*` while the buffer keeps
     /// the real text. Only meaningful with `plaintext` — masking a parsed
     /// markdown tree isn't defined. Byte-length preserving, so
@@ -441,7 +437,6 @@ impl MdRender {
             ext: ext.into(),
             touch_mode,
             mac_keys: None,
-            painting_drag_float: false,
             doc,
             fragments: Vec::new(),
             block_boxes: Vec::new(),
@@ -976,8 +971,8 @@ impl Editor {
         matches!(self.edit.touch_reorder, TouchReorder::Armed { .. })
     }
 
-    /// Whether `pos` is over an interactive element (checkbox, fold button,
-    /// link, spoiler, scrollbar, popup).
+    /// Whether `pos` is over an interactive element (checkbox, link,
+    /// scrollbar, popup).
     pub fn touches_interactive_element(&self, pos: Pos2) -> bool {
         self.edit
             .renderer

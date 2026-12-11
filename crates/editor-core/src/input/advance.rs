@@ -15,7 +15,7 @@ impl MdDoc {
         layout: &dyn TextLayout,
     ) -> Grapheme {
         let maybe_x_target_value = std::mem::take(&mut self.cursor.x_target);
-        let result = match advance {
+        match advance {
             Advance::To(bound) => offset.advance_to_bound(bound, backwards, &self.bounds),
             Advance::Next(bound) => offset.advance_to_next_bound(bound, backwards, &self.bounds),
             Advance::By(Increment::Char) => {
@@ -47,8 +47,7 @@ impl MdDoc {
                 }
                 result
             }
-        };
-        self.snap_offset_out_of_folds(result, backwards)
+        }
     }
 
     /// `n` source lines from `offset`, holding its column in graphemes, or

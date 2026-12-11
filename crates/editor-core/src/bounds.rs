@@ -1,5 +1,5 @@
-//! Text bounds: source lines, words, wrap lines, inline paragraphs, folds
-//! and image atoms, which cursor movement and selection step over.
+//! Text bounds: source lines, words, wrap lines, inline paragraphs and
+//! image atoms, which cursor movement and selection step over.
 
 use crate::doc::MdDoc;
 use crate::input::Bound;
@@ -52,11 +52,6 @@ pub struct Bounds {
     /// * Inline paragraphs cannot touch.
     pub inline_paragraphs: Paragraphs,
 
-    /// One entry per actively folded section, sorted by tag position.
-    /// * Documents may have no folds.
-    /// * Fold contents can nest (an inner fold within an outer section).
-    pub folds: Vec<FoldBounds>,
-
     /// Source range of each collapsed inline image, sorted. Atoms for
     /// navigation: the cursor steps past a whole image rather than into its
     /// `![alt](url)` source, and a backspace against one selects it.
@@ -69,38 +64,6 @@ pub struct Bounds {
     /// The frontmatter the note starts with, delimiters included, when it
     /// closes within the lookahead.
     pub frontmatter: Option<(Grapheme, Grapheme)>,
-
-    /// Whether a section is folded. Nothing folds
-    /// ([`MdDoc::foldable`](crate::MdDoc::foldable)), so this stays false
-    /// and no node needs to know whether a fold hides it.
-    pub has_folds: bool,
-}
-
-/// Tag + hidden-contents ranges of one actively folded section. Both act
-/// as atoms: the cursor never rests strictly inside the tag, navigation
-/// steps past the contents (a cursor right of the `···` chip has cursored
-/// *past* the section), and edits against either resolve whole-fold
-/// (engulf the tag / unfold) rather than touching hidden text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FoldBounds {
-    /// The fold tag's range. Never empty.
-    pub tag: (Grapheme, Grapheme),
-    /// The hidden contents: `(start, end]` is invisible while folded.
-    pub contents: (Grapheme, Grapheme),
-}
-
-impl FoldBounds {
-    /// True if `offset` is strictly inside the tag — a cursor position
-    /// that would split the tag's source text.
-    pub fn tag_interior(&self, offset: Grapheme) -> bool {
-        self.tag.start() < offset && offset < self.tag.end()
-    }
-
-    /// True if a cursor at `offset` would sit in the hidden contents.
-    /// `contents.start()` itself is visible (right of the chip).
-    pub fn conceals(&self, offset: Grapheme) -> bool {
-        self.contents.start() < offset && offset <= self.contents.end()
-    }
 }
 
 impl Bounds {
@@ -108,11 +71,9 @@ impl Bounds {
     /// the wrap lines, which come from layout.
     pub fn same_text_bounds(&self, other: &Bounds) -> bool {
         self.text_seq == other.text_seq
-            && self.has_folds == other.has_folds
             && self.source_lines == other.source_lines
             && self.words == other.words
             && self.inline_paragraphs == other.inline_paragraphs
-            && self.folds == other.folds
             && self.images == other.images
             && self.spans == other.spans
             && self.frontmatter == other.frontmatter
@@ -127,11 +88,9 @@ impl Default for Bounds {
             words: Words::default(),
             wrap_lines: Lines::default(),
             inline_paragraphs: Paragraphs::default(),
-            folds: Vec::default(),
             images: Vec::default(),
             spans: Vec::default(),
             frontmatter: None,
-            has_folds: false,
         }
     }
 }

@@ -438,7 +438,6 @@ fn a_lockbook_fold_marker_in_the_text_keeps_edits_in_place() {
     let stats = doc.parse_stats();
     assert_eq!(stats.full_parses, opened.full_parses, "{stats:?}");
     assert_eq!(stats.in_place, 2, "{stats:?}");
-    assert!(doc.bounds.folds.is_empty());
 }
 
 /// A note of blocks that commonly sit side by side.

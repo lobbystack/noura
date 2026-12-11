@@ -1,11 +1,8 @@
-use comrak::nodes::{AstNode, NodeValue};
+use comrak::nodes::AstNode;
 use editor_core::offset_types::{Grapheme, RangeExt as _, RangeIterExt as _};
-use egui::{Pos2, Rect, Stroke, Ui, Vec2};
+use egui::{Pos2, Ui};
 
 use crate::MdRender;
-use crate::TouchTarget;
-use crate::input::Event;
-use crate::style::{FG_HOVER, FG_PRESS, HOVER_ANIM_SECS, Radius, ThemeExt as _, sense_click};
 use crate::widget::inline::Response;
 use crate::widget::utils::wrap_layout::Layout;
 
@@ -192,39 +189,6 @@ impl<'ast> MdRender {
         } else {
             self.show_atx_heading(ui, node, top_left);
         }
-
-        let pointer = ui.input(|i| i.pointer.latest_pos().unwrap_or_default());
-        // Whether the pointer is over the heading or the section under it,
-        // measured only as far down as the pointer: a section can run on
-        // for most of a long note.
-        let hovered = {
-            let x = top_left.x..=top_left.x + self.width(node);
-            x.contains(&pointer.x)
-                && pointer.y >= top_left.y
-                && self.heading_section_reaches(node, pointer.y - top_left.y)
-        };
-
-        // fold button
-        // todo: proper hit-testing (this ignores anything covering the space)
-        let first_line = self.node_first_line(node);
-        let row_height = self.node_line_row_height(node, first_line);
-
-        let (fold_button_size, fold_button_icon_size, fold_button_space) =
-            Self::fold_button_size_icon_size_space(top_left, row_height, self.layout.indent);
-        let show_fold_button = self.interactive
-            && (self.touch_mode
-                || hovered
-                || fold_button_space.contains(pointer)
-                || self.fold(node).is_some()
-                || self.selected_block(node));
-        if show_fold_button {
-            self.show_fold_button(
-                ui,
-                node,
-                (fold_button_size, fold_button_icon_size, fold_button_space),
-                self.heading_fold_reveal(node),
-            );
-        }
     }
 
     // https://github.github.com/gfm/#setext-headings
@@ -289,133 +253,5 @@ impl<'ast> MdRender {
         self.show_wrap_layout(ui, top_left, &result);
         self.show_block_line_prefixes(ui, node, line, top_left, row_height);
         resp
-    }
-
-    /// Whether the heading and the blocks of its section reach `depth`
-    /// points below the heading's top.
-    fn heading_section_reaches(&self, node: &'ast AstNode<'ast>, depth: f32) -> bool {
-        let NodeValue::Heading(heading) = &node.data.borrow().value else {
-            panic!("heading_section_reaches() invoked for non-heading")
-        };
-        let level = heading.level;
-        let mut height_sum = self.height(node);
-        let mut sibling = node.next_sibling();
-        while height_sum < depth
-            && let Some(s) = sibling
-        {
-            if let NodeValue::Heading(sib_h) = &s.data.borrow().value
-                && sib_h.level <= level
-            {
-                break;
-            }
-            height_sum += self.block_pre_spacing_height(s);
-            height_sum += self.height(s);
-            height_sum += self.block_post_spacing_height(s);
-            sibling = s.next_sibling();
-        }
-        height_sum >= depth
-    }
-
-    pub fn fold_button_size_icon_size_space(
-        top_left: Pos2,
-        row_height: f32,
-        indent: f32,
-    ) -> (f32, f32, Rect) {
-        let fold_button_size = indent * 0.8;
-        let fold_button_icon_size = fold_button_size * 0.6;
-        let fold_button_space = Rect::from_min_size(
-            top_left + Vec2::new(-indent, (row_height - fold_button_size) / 2.),
-            Vec2::splat(fold_button_size),
-        );
-        (fold_button_size, fold_button_icon_size, fold_button_space)
-    }
-
-    pub fn show_fold_button(
-        &mut self,
-        ui: &mut Ui,
-        node: &'ast AstNode<'ast>,
-        size_icon_size_space: (f32, f32, Rect),
-        fold_reveal: bool,
-    ) {
-        let (_size, icon_size, space) = size_icon_size_space;
-        let folded = self.fold(node).is_some();
-        let toggle = Event::ToggleFold {
-            node: Some(self.node_range(node)),
-        };
-        // A finger's target: the gutter around the button, the row's height.
-        let target = Rect::from_min_max(
-            space.min - Vec2::new(6.0, 4.0),
-            space.max + Vec2::new(6.0, 4.0),
-        );
-        self.touch_targets
-            .push((target, TouchTarget::Tap(toggle.clone())));
-
-        if !folded && self.foldable(node).is_none() {
-            return;
-        }
-
-        // Interact on the gutter rect — do not allocate in the parent ui
-        // (off-screen neighbor rows would displace the mobile toolbar, #4892).
-        let range = self.node_range(node);
-        let id = ui
-            .scope_id()
-            .with(("md_fold_btn", range.start().0, range.end().0));
-        let resp = ui.interact(space, id, sense_click());
-        if resp.hovered() {
-            ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::PointingHand);
-        }
-
-        let t = self.ctx.get_lb_theme();
-        let over = resp.hovered() || ui.ctx().rect_contains_pointer(ui.layer_id(), space);
-        let hover = if over {
-            ui.ctx()
-                .animate_bool_with_time(resp.id.with("icon_hov"), true, HOVER_ANIM_SECS)
-        } else {
-            let _ = ui
-                .ctx()
-                .animate_bool_with_time(resp.id.with("icon_hov"), false, 0.0);
-            0.0
-        };
-        if hover > 0.0 {
-            let amt = if folded && !fold_reveal {
-                FG_PRESS * hover
-            } else {
-                FG_HOVER * hover
-            };
-            ui.painter().rect_filled(
-                space,
-                Radius::Sm.corner(),
-                t.wash_toward_neutral_fg(t.neutral_bg(), amt),
-            );
-        }
-
-        let color = if folded && !fold_reveal {
-            t.accent()
-        } else {
-            t.neutral_fg_secondary()
-                .lerp_to_gamma(t.neutral_fg(), hover)
-        };
-        // A caret pointing right when folded and down when open.
-        let c = space.center();
-        let r = icon_size * 0.3;
-        let points = if folded {
-            vec![
-                Pos2::new(c.x - r * 0.5, c.y - r),
-                Pos2::new(c.x + r * 0.7, c.y),
-                Pos2::new(c.x - r * 0.5, c.y + r),
-            ]
-        } else {
-            vec![
-                Pos2::new(c.x - r, c.y - r * 0.5),
-                Pos2::new(c.x + r, c.y - r * 0.5),
-                Pos2::new(c.x, c.y + r * 0.7),
-            ]
-        };
-        ui.painter()
-            .add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
-
-        if resp.clicked() {
-            self.render_events.push(toggle);
-        }
     }
 }

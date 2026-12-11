@@ -180,12 +180,3 @@ fn a_read_only_note_ignores_task_toggles() {
 
     assert_eq!(doc.text(), "- [ ] stay\n");
 }
-
-#[test]
-fn unfolding_a_range_that_holds_no_fold_tag_changes_nothing() {
-    let mut doc = MdDoc::new("# Heading\n\ntext\n");
-
-    doc.apply([Event::Unfold { tag: (g(2), g(9)) }], &NoLayout);
-
-    assert_eq!(doc.text(), "# Heading\n\ntext\n");
-}

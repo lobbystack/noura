@@ -61,15 +61,9 @@ impl MdEdit {
         // must be merged with the queued-op response so reparse & cache
         // invalidation fire when undo changes the text.
         let mut direct_resp = buffer::Response::default();
-        // Undo/redo restore the selection exactly, possibly into folded
-        // contents (undoing an auto-unfold restores both the tag and the
-        // triggering selection); the fold check below stands down for the
-        // frame so undo isn't immediately re-undone.
-        let mut undo_redo = false;
 
         ast.with_root(|root| {
             for event in std::mem::take(&mut self.event.internal_events) {
-                undo_redo |= matches!(event, Event::Undo | Event::Redo);
                 direct_resp |= self.calc_operations(ctx, root, event, &mut ops);
             }
 
@@ -83,7 +77,6 @@ impl MdEdit {
                 let key_events: Vec<egui::Event> = ctx.input(|r| r.filtered_events(&filter));
                 for e in key_events {
                     if let Some(edit_event) = self.translate_egui_keyboard_event(e, root) {
-                        undo_redo |= matches!(edit_event, Event::Undo | Event::Redo);
                         direct_resp |= self.calc_operations(ctx, root, edit_event, &mut ops);
                     }
                 }
@@ -100,9 +93,6 @@ impl MdEdit {
             self.renderer.bump_text_seq();
             self.renderer.parse();
         }
-
-        let edited = buf_resp.text_updated || buf_resp.selection_user_moved;
-        buf_resp |= self.renderer.unfold_after_edit(edited, undo_redo);
 
         // An entered atom stays revealed only while the selection remains
         // within it; the range is re-resolved against the (possibly edited)
@@ -174,7 +164,6 @@ impl MdEdit {
     pub fn apply_platform(&mut self, event: Event, reveal: bool) -> buffer::Response {
         let ctx = self.renderer.ctx.clone();
         let ast = self.renderer.take_ast();
-        let undo_redo = matches!(event, Event::Undo | Event::Redo);
         let mut ops = Vec::new();
         let mut resp = ast.with_root(|root| self.calc_operations(&ctx, root, event, &mut ops));
         self.renderer.put_ast(ast);
@@ -184,10 +173,6 @@ impl MdEdit {
             self.renderer.bump_text_seq();
             self.renderer.parse();
         }
-        // The frame's own edits get this in `show`; a platform's edit is
-        // applied here, before that frame sees anything to unfold for.
-        let edited = resp.text_updated || resp.selection_user_moved;
-        resp |= self.renderer.unfold_after_edit(edited, undo_redo);
         if reveal && (resp.text_updated || resp.selection_user_moved) {
             self.pending_scroll = Some(ScrollTarget::Cursor);
             self.cursor_last_interact = Some(ctx.input(|i| i.time));
@@ -612,7 +597,6 @@ impl MdEdit {
             })
             .map(|b| (b.rect, b.node_range))
             .collect();
-        self.renderer.painting_drag_float = true;
         ui.push_id("md_block_drag_float", |ui| {
             for (rect, nr) in &constituents {
                 if let Some(node) = root
@@ -623,7 +607,6 @@ impl MdEdit {
                 }
             }
         });
-        self.renderer.painting_drag_float = false;
         let floating_text = std::mem::take(&mut self.renderer.text_areas);
         let floating_deco = std::mem::take(&mut self.renderer.deco_lines);
         self.renderer.fragments.truncate(frag_len);
@@ -685,7 +668,6 @@ impl MdEdit {
         self.renderer.interact_fragments(ui);
         self.renderer.handle_link_interactions(root, ui);
         self.renderer.handle_image_load_buttons(root, ui);
-        self.renderer.handle_fold_interactions(ui);
 
         let mut ops = Vec::new();
 

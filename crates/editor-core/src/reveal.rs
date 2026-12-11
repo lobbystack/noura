@@ -393,16 +393,4 @@ impl<'ast> MdDoc {
         }
         false
     }
-
-    /// Returns true if the heading contents should be revealed whether the heading is folded or not
-    pub fn heading_fold_reveal(&self, node: &'ast AstNode<'ast>) -> bool {
-        self.range_contains_fold_revealed(self.heading_contents(node), false, true)
-    }
-}
-
-impl<'ast> MdDoc {
-    /// Returns true if the item contents should be revealed whether the item is folded or not
-    pub fn item_fold_reveal(&self, node: &'ast AstNode<'ast>) -> bool {
-        self.range_contains_fold_revealed(self.item_contents(node), false, true)
-    }
 }

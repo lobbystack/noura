@@ -24,12 +24,6 @@ impl<'ast> MdRender {
         if node_range.is_empty() {
             return;
         }
-        // A tag that's actively folding a section renders as a `···`
-        // chip, never as source.
-        if let Some(fold) = self.active_fold_at_tag(self.node_range(node)) {
-            self.layout_fold_chip(layout, node.parent().unwrap(), fold, node_range);
-            return;
-        }
         // HTML the editor doesn't draw (`<span>`, `<!-- -->` and the like)
         // stays visible as the text you wrote, as today's editor shows it.
         layout.push_source(
