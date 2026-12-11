@@ -1066,10 +1066,19 @@ pub(crate) fn remap(path: &str, from: &str, to: &str) -> Option<String> {
 
 /// Markdown files show without `.md`; everything else shows whole.
 pub(crate) fn shown_name(file_name: &str, kind: EntryKind) -> String {
-    if kind == EntryKind::File && is_markdown(file_name) {
-        file_name[..file_name.len() - 3].to_owned()
+    match kind {
+        EntryKind::File => without_md(file_name).to_owned(),
+        EntryKind::Folder => file_name.to_owned(),
+    }
+}
+
+/// The name a file named `file_name` shows: without `.md` when it is
+/// Markdown.
+pub(crate) fn without_md(file_name: &str) -> &str {
+    if is_markdown(file_name) {
+        &file_name[..file_name.len() - 3]
     } else {
-        file_name.to_owned()
+        file_name
     }
 }
 
