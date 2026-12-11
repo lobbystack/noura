@@ -29,7 +29,6 @@ Paths on the left are relative to `libs/content/workspace/src/`.
 | `tab/markdown_editor/mod.rs` | `crates/editor-egui/src/lib.rs`, with the parse and sequence logic in `crates/editor-core/src/doc.rs` |
 | `tab/markdown_editor/bounds.rs` | `crates/editor-core/src/bounds.rs` |
 | `tab/markdown_editor/fold.rs` | `crates/editor-core/src/fold.rs` (rules) and `crates/editor-egui/src/fold.rs` (chip drawing and clicks) |
-| `tab/markdown_editor/text_units.rs` | `crates/editor-core/src/text_units.rs` |
 | `tab/markdown_editor/input/mod.rs`, `advance.rs`, `mutation.rs` | `crates/editor-core/src/input/`, with pointer hit-testing and row navigation in `crates/editor-egui/src/input/layout.rs` |
 | `tab/markdown_editor/input/canonical.rs`, `cursor.rs` | `crates/editor-egui/src/input/`, with the paste rules in `crates/editor-core/src/input/mutation.rs` |
 | `tab/markdown_editor/show.rs`, `scroll_content.rs`, `theme.rs` | `crates/editor-egui/src/` |
@@ -200,6 +199,14 @@ Ticket 19 removed seven ported tests that checked Lockbook's Tab handling, which
 | `src/tests/edit_props.rs`: `indent_is_permissive`, `shift_tab_strips_one_bq` | Shift-Tab removed a quote marker |
 | `src/tests/regressions.rs`: `tab_promotes_target_child_becomes_sibling`, `tab_indent_no_list_child_uses_one_unit`, `tab_indents_parent_to_child_keeps_child_level` | Tab left an item's children in place, or aligned the item with its child |
 | `src/tests/regressions.rs`: `shift_tab_mixed_container_cases` | Shift-Tab removed quote and callout markers |
+
+## Removed after the port
+
+The cleanup on 2026-12-11 removed code that came from Lockbook and that nothing in Noura called.
+
+| Source | Reason |
+|---|---|
+| `tab/markdown_editor/text_units.rs` | The UIKit text tokenizer had no caller. A mobile host can bring it back from Git history |
 
 ## Notices
 
