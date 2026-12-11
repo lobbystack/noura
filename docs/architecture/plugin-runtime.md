@@ -84,7 +84,3 @@ The `navigation` interface opens pages and objects only in answer to something y
 ## MCP
 
 `crates/mcp-server` offers the kernel's tools plus `<plugin>.<tool>` for each enabled plugin's tools, such as `tasks.list`. It starts the plugins through `app-core`'s plugin service with this device's approvals, and drops a plugin's tools when the workspace turns the plugin off.
-
-## Legacy sync switch
-
-The legacy app kept a `sync` plugin that turned v1 sync on per workspace. `crates/local-core` still holds its gate: `SYNC_PLUGIN_ID`, `require_sync_plugin`, the `sync_plugin_disabled` error and the `.noura/sync/plugin.json` marker. The desktop app doesn't call it, and no Rust plugin has the ID `sync`. You turn on v2 sync in Settings > Sync and devices.

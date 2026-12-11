@@ -27,7 +27,6 @@ WorkspaceEngine
 | `manifest.rs` | `.noura/workspace.yaml` |
 | `scan.rs`, `reconcile.rs` | Workspace walks, index rebuilds, and external-change reconciliation |
 | `durable.rs` | Path normalization, atomic writes, and fsync helpers |
-| `sync.rs`, `sync/` | The encrypted sync replica, with collaborative documents in `sync/collaboration/` |
 
 `src/ai.rs` holds the AI provider API. The `genai` adapter, stream operations, and input checks live in `src/ai/`.
 
@@ -39,7 +38,7 @@ Deleting a note, task, or project moves its file to the operating system trash: 
 
 Some systems have no trash, and some volumes refuse the move. In that case the engine moves the file to `.noura/trash/<timestamp>/` in the workspace, so a delete never destroys data. On macOS the engine calls `NSFileManager`, because the Finder method asks for permission to control Finder.
 
-The desktop app and the MCP server turn the system trash on with `WorkspaceEngine::set_system_trash`. Other embedders and the tests use `.noura/trash` unless they opt in. Collaboration deletes keep their own recoverable copies under `.noura/trash/collaboration/`, because sync recovery reads them back.
+The desktop app and the MCP server turn the system trash on with `WorkspaceEngine::set_system_trash`. Other embedders and the tests use `.noura/trash` unless they opt in.
 
 ## Duplicate a file
 
