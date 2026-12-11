@@ -1007,6 +1007,27 @@ async fn run(database: Option<&Database>) {
     let mut open = Channel::open(a.desktop.service.client(), a.sync.workspace())
         .await
         .expect("the channel opens");
+    // A raw socket beside it reads the close code, which the app's channel
+    // doesn't keep.
+    let mut raw = {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let url = format!(
+            "{}/v2/workspaces/{}/realtime",
+            base.replace("http://", "ws://"),
+            a.sync.workspace().to_base64url()
+        );
+        let mut request = url.into_client_request().expect("a request");
+        request.headers_mut().insert(
+            "authorization",
+            format!("Bearer {}", a.desktop.credentials.session_token)
+                .parse()
+                .expect("a header"),
+        );
+        tokio_tungstenite::connect_async(request)
+            .await
+            .expect("the raw channel opens")
+            .0
+    };
     let stopping = Instant::now();
     let status = server.terminate().await;
     eprintln!(
@@ -1024,6 +1045,25 @@ async fn run(database: Option<&Database>) {
     .await;
     eprintln!("e2e[{backend}]: the open channel ended with {ended:?}");
     assert!(ended.is_ok(), "the open channel ends with the server");
+    let close = tokio::time::timeout(Duration::from_secs(5), async {
+        use futures::StreamExt;
+        use tokio_tungstenite::tungstenite::Message;
+        loop {
+            match raw.next().await {
+                Some(Ok(Message::Close(frame))) => return frame,
+                Some(Ok(_)) => {}
+                ended => panic!("the raw channel ended without a close frame: {ended:?}"),
+            }
+        }
+    })
+    .await
+    .expect("a close frame")
+    .expect("a close code");
+    eprintln!("e2e[{backend}]: the server closed the channel with {close:?}");
+    assert_eq!(
+        close.code,
+        tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Away
+    );
     a.folder
         .write("Notes/Offline.md", b"# Written while the server was down\n");
     let offline = a.sync.round(&mut a.desktop.service, 0).await;

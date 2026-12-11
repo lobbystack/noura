@@ -18,7 +18,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::{
-    Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
+    CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code,
+    rejection::WebSocketUpgradeRejection,
 };
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
@@ -42,6 +43,64 @@ const PRESENCE_WINDOW: Duration = Duration::from_secs(1);
 /// The most sessions of one connection the server remembers for
 /// `presence_gone`. A device draws one session per connection (§23).
 const MAX_SESSIONS: usize = 8;
+
+/// How long a shutdown waits for open channels to send their close frame.
+pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
+
+/// The channels open on this instance. A shutdown closes each one with
+/// 1001 (going away), so a device can tell a server that stops from a lost
+/// connection.
+#[derive(Clone)]
+pub struct Channels(Arc<ChannelsInner>);
+
+struct ChannelsInner {
+    stopping: tokio::sync::watch::Sender<bool>,
+    open: tokio::sync::watch::Sender<usize>,
+}
+
+impl Default for Channels {
+    fn default() -> Self {
+        Self(Arc::new(ChannelsInner {
+            stopping: tokio::sync::watch::channel(false).0,
+            open: tokio::sync::watch::channel(0).0,
+        }))
+    }
+}
+
+/// A channel's place in [`Channels`] until it ends.
+struct Open(Channels);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.0.open.send_modify(|open| *open -= 1);
+    }
+}
+
+impl Channels {
+    fn enter(&self) -> (Open, tokio::sync::watch::Receiver<bool>) {
+        self.0.open.send_modify(|open| *open += 1);
+        (Open(self.clone()), self.0.stopping.subscribe())
+    }
+
+    /// Tells every open channel, and any that opens later, to close.
+    pub fn close(&self) {
+        self.0.stopping.send_replace(true);
+    }
+
+    /// Waits until no channel is open.
+    pub async fn closed(&self) {
+        let mut open = self.0.open.subscribe();
+        let _ = open.wait_for(|open| *open == 0).await;
+    }
+}
+
+/// Resolves once a shutdown asks the channels to close.
+async fn stopped(stopping: &mut tokio::sync::watch::Receiver<bool>) {
+    let asked = stopping.wait_for(|stop| *stop).await.is_ok();
+    if !asked {
+        std::future::pending::<()>().await;
+    }
+}
 
 /// The bearer token and the device it names.
 pub(crate) struct Device {
@@ -83,10 +142,12 @@ pub(crate) async fn open<B: Backend>(
     let limit = MAX_FRAME + 5;
     let presence_per_second = store.limits().presence_per_second;
     let idle = state.rate.channel_idle();
+    let channels = state.channels.clone();
     Ok(upgrade
         .max_message_size(limit)
         .max_frame_size(limit)
         .on_upgrade(move |socket| {
+            let (open, stopping) = channels.enter();
             Connection {
                 store,
                 device,
@@ -95,7 +156,9 @@ pub(crate) async fn open<B: Backend>(
                 notifies: Notifies::default(),
                 presence: PresenceState::new(presence_per_second),
                 idle,
+                stopping,
                 _slot: slot,
+                _open: open,
             }
             .run(socket, changes, relayed)
         }))
@@ -217,8 +280,12 @@ struct Connection<B: Backend> {
     presence: PresenceState,
     /// How long the client may stay silent.
     idle: Duration,
+    /// Turns true when the server shuts down.
+    stopping: tokio::sync::watch::Receiver<bool>,
     /// The channel's place in its device's count.
     _slot: ChannelSlot,
+    /// The channel's place among the instance's open channels.
+    _open: Open,
 }
 
 /// Why a connection ends.
@@ -244,9 +311,15 @@ impl<B: Backend> Connection<B> {
             return;
         }
         let mut heard = Instant::now();
+        let mut stopping = self.stopping.clone();
+        let mut going_away = false;
         loop {
             let next = self.notifies.next();
             let step = tokio::select! {
+                () = stopped(&mut stopping) => {
+                    going_away = true;
+                    Err(Closed)
+                }
                 changed = changes.changed() => match changed {
                     Ok(()) => self.changed(&mut socket, &mut generation).await,
                     Err(_) => Err(Closed),
@@ -272,7 +345,11 @@ impl<B: Backend> Connection<B> {
             };
             if step.is_err() {
                 self.say_gone();
-                let _ = socket.send(Message::Close(None)).await;
+                let frame = going_away.then(|| CloseFrame {
+                    code: close_code::AWAY,
+                    reason: "the server is stopping".into(),
+                });
+                let _ = socket.send(Message::Close(frame)).await;
                 return;
             }
         }

@@ -247,6 +247,9 @@ pub struct AppState<B: Backend> {
     pub blobs: Arc<dyn crate::blobs::SegmentStore>,
     /// The rate limits (§26).
     pub rate: Arc<crate::rate::RateGate>,
+    /// The realtime channels open on this instance, which a shutdown
+    /// closes.
+    pub channels: crate::realtime::Channels,
 }
 
 impl<B: Backend> Clone for AppState<B> {
@@ -256,6 +259,7 @@ impl<B: Backend> Clone for AppState<B> {
             accounts: self.accounts.clone(),
             blobs: self.blobs.clone(),
             rate: self.rate.clone(),
+            channels: self.channels.clone(),
         }
     }
 }

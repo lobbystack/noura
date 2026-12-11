@@ -236,14 +236,37 @@ pub fn accounts_for(config: &Config, origin: PublicOrigin) -> Result<Accounts, C
     })
 }
 
-/// Serves `state` on `listener` until `shutdown` resolves.
+/// Serves `state` on `listener` until `shutdown` resolves. A shutdown then
+/// closes the realtime channels with 1001 (going away) and waits up to
+/// [`realtime::CLOSE_WAIT`] for them, beside the wait for requests in
+/// flight.
 pub async fn serve_on<B: Backend>(
     state: AppState<B>,
     listener: TcpListener,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
     limits: ConnectionLimits,
 ) {
-    listen::serve(http::router(state), listener, shutdown, limits).await;
+    let channels = state.channels.clone();
+    let (stopped, stopping) = tokio::sync::oneshot::channel::<()>();
+    let shutdown = async move {
+        shutdown.await;
+        let _ = stopped.send(());
+    };
+    let closing = async {
+        if stopping.await.is_ok() {
+            channels.close();
+            if tokio::time::timeout(realtime::CLOSE_WAIT, channels.closed())
+                .await
+                .is_err()
+            {
+                tracing::warn!("a shutdown left realtime channels open");
+            }
+        }
+    };
+    tokio::join!(
+        listen::serve(http::router(state), listener, shutdown, limits),
+        closing
+    );
 }
 
 /// Serves `store` on a new listener at `address` in the background, for
@@ -294,6 +317,7 @@ pub async fn spawn_limited<B: Backend>(
         accounts: Arc::new(accounts(origin)),
         blobs,
         rate: Arc::new(rate),
+        channels: realtime::Channels::default(),
     };
     let limits = ConnectionLimits::default();
     tokio::spawn(serve_on(state, listener, std::future::pending(), limits));
@@ -413,6 +437,7 @@ pub async fn run<B: Backend>(store: Arc<Store<B>>, config: &Config) -> Result<()
         accounts,
         blobs,
         rate: Arc::new(rate),
+        channels: realtime::Channels::default(),
     };
     let (failure, failed) = tokio::sync::oneshot::channel();
     let watched = store.clone();

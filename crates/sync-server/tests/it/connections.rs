@@ -49,6 +49,7 @@ async fn serve(
         accounts: Arc::new(sync_server::Accounts::local(origin)),
         blobs: Arc::new(sync_server::blobs::Objects::memory()),
         rate: Arc::new(RateGate::unlimited()),
+        channels: Default::default(),
     };
     let served = tokio::spawn(sync_server::listen::serve(
         sync_server::http::router(state),
