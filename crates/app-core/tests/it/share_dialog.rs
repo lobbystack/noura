@@ -1,11 +1,14 @@
 //! Seam 1: Share Link on a note opens the share dialog. On a computer
 //! without a sync account, the dialog says that sharing needs an account
-//! and offers nothing else (sync-v2.md §24).
+//! and offers nothing else (sync-v2.md §24). Done closes the dialog at
+//! once, even while the account is busy.
 
-use crate::support;
+use crate::{support, sync_support};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use app_core::account::live::LiveAccount;
+use app_core::account::{AccountAction, AccountBackend};
 use app_core::shares::{NEEDS_ACCOUNT, ShareAction, ShareBackend, ShareScreen};
 use app_core::{CommandSource, command_id};
 use support::{Fixture, open_from_tree};
@@ -88,4 +91,85 @@ fn share_link_hands_the_backend_the_note_it_shares() {
     assert_eq!(path, "Garden/Plan.md");
     assert_eq!(name, "Plan");
     assert!(text.contains("# Plan"));
+}
+
+fn wait<T: std::fmt::Debug>(what: &str, read: impl Fn() -> T, done: impl Fn(&T) -> bool) -> T {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let value = read();
+        if done(&value) {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "{what} never came: {value:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The share dialog of `account`, open on `Plan.md`.
+fn open_plan(account: &LiveAccount) {
+    ShareBackend::act(
+        account,
+        ShareAction::Open {
+            path: "Plan.md".into(),
+            name: "Plan".into(),
+            text: "# Plan\n".into(),
+        },
+    );
+    wait(
+        "the dialog",
+        || ShareBackend::screen(account),
+        |screen| screen.open && !screen.busy,
+    );
+}
+
+#[test]
+fn done_closes_the_share_dialog_at_once_while_the_account_is_busy() {
+    let data = tempfile::tempdir().unwrap();
+    let account = Arc::new(LiveAccount::start(
+        data.path().to_owned(),
+        Arc::new(sync_support::MemorySecrets::default()),
+        Arc::new(|_| Ok(())),
+    ));
+    open_plan(&account);
+    // Every time the dialog changes, whether it's open.
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let watched = Arc::downgrade(&account);
+    let record = shown.clone();
+    ShareBackend::set_wake(
+        &*account,
+        Arc::new(move || {
+            if let Some(account) = watched.upgrade() {
+                record
+                    .lock()
+                    .unwrap()
+                    .push(ShareBackend::screen(&*account).open);
+            }
+        }),
+    );
+
+    // A server that takes the sign-in request and doesn't answer keeps
+    // the account's thread busy.
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.local_addr().unwrap());
+    AccountBackend::act(&*account, AccountAction::SetServer(base.clone()));
+    wait(
+        "the address",
+        || AccountBackend::screen(&*account),
+        |screen| screen.server == base,
+    );
+    AccountBackend::act(&*account, AccountAction::SignIn);
+    let (request, _) = server.accept().unwrap();
+
+    // The window took a link, then you click Done.
+    ShareBackend::act(&*account, ShareAction::Copied);
+    ShareBackend::act(&*account, ShareAction::Close);
+    assert!(!ShareBackend::screen(&*account).open, "Done closes at once");
+
+    // The thread catches up, and only opening the dialog again shows it.
+    shown.lock().unwrap().clear();
+    drop((request, server));
+    open_plan(&account);
+    let shown = shown.lock().unwrap().clone();
+    assert_eq!(shown.iter().filter(|open| **open).count(), 1, "{shown:?}");
+    assert_eq!(shown.last(), Some(&true));
 }

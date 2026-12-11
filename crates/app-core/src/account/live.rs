@@ -75,7 +75,7 @@ pub type OpenBrowser = Arc<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;
 struct Shared {
     screen: Mutex<AccountScreen>,
     folder: Mutex<FolderSyncScreen>,
-    share: Mutex<ShareScreen>,
+    share: Mutex<ShareShown>,
     members: Mutex<MembersScreen>,
     wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Ends a round's waiting pull when a message arrives.
@@ -84,11 +84,23 @@ struct Shared {
     text: Arc<crate::text_bridge::TextBridge>,
 }
 
+/// The share dialog as the windows see it, and the order of what you did
+/// in it.
+#[derive(Default)]
+struct ShareShown {
+    screen: ShareScreen,
+    /// The number of your latest share action.
+    latest: u64,
+    /// The number of your latest Close.
+    closed: u64,
+}
+
 /// What the backend's thread hears from the windows.
 enum Message {
     Account(AccountAction),
     Folder(FolderSyncAction),
-    Share(ShareAction),
+    /// A share action, with its number.
+    Share(u64, ShareAction),
     Members(MembersAction),
     Attach(Option<Arc<local_core::WorkspaceEngine>>),
     /// A window waits for a turn of the note documents.
@@ -109,12 +121,14 @@ impl Shared {
         self.wake();
     }
 
-    fn show_share(&self, screen: ShareScreen) {
+    /// Shows the dialog as share action `number` left it, unless you
+    /// closed the dialog after that action.
+    fn show_share(&self, number: u64, screen: ShareScreen) {
         let mut shown = self.share.lock().unwrap_or_else(PoisonError::into_inner);
-        if *shown == screen {
+        if number < shown.closed || shown.screen == screen {
             return;
         }
-        *shown = screen;
+        shown.screen = screen;
         drop(shown);
         self.wake();
     }
@@ -197,7 +211,7 @@ impl LiveAccount {
                 ..AccountScreen::default()
             }),
             folder: Mutex::new(FolderSyncScreen::default()),
-            share: Mutex::new(ShareScreen::default()),
+            share: Mutex::new(ShareShown::default()),
             members: Mutex::new(MembersScreen::default()),
             wake: Mutex::new(None),
             interrupt: tokio::sync::Notify::new(),
@@ -375,18 +389,32 @@ impl ShareBackend for LiveAccount {
             .share
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .screen
             .clone()
     }
 
+    /// Close takes the dialog away at once, so what you type next reaches
+    /// the note even while the backend's thread is busy, and no action
+    /// from before brings the dialog back.
     fn act(&self, action: ShareAction) {
-        if !matches!(action, ShareAction::Copied | ShareAction::Close) {
-            self.shared
-                .share
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .busy = true;
+        let mut shown = self
+            .shared
+            .share
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        shown.latest += 1;
+        let number = shown.latest;
+        match action {
+            ShareAction::Close => {
+                shown.closed = number;
+                shown.screen = ShareScreen::default();
+            }
+            ShareAction::Copied => {}
+            _ => shown.screen.busy = true,
         }
-        self.send(Message::Share(action));
+        // Sent under the lock, so the thread takes the actions in the order
+        // of their numbers.
+        self.send(Message::Share(number, action));
     }
 
     fn set_wake(&self, wake: Arc<dyn Fn() + Send + Sync>) {
@@ -721,7 +749,7 @@ impl Driver {
                         self.handle(AccountAction::StartReset).await;
                     }
                 }),
-                Ok(Message::Share(action)) => {
+                Ok(Message::Share(number, action)) => {
                     self.sharing.reaching = self.reconnect.is_some();
                     runtime.block_on(self.sharing.act(
                         action,
@@ -729,7 +757,7 @@ impl Driver {
                         &mut self.folder,
                         &self.app_data,
                     ));
-                    self.shared.show_share(self.sharing.screen.clone());
+                    self.shared.show_share(number, self.sharing.screen.clone());
                 }
                 Ok(Message::Members(action)) => {
                     self.membership.reaching = self.reconnect.is_some();
