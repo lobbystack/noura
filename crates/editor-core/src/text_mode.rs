@@ -62,6 +62,11 @@ pub trait CollabDocument: Send {
     /// edits, undo and redo, in order, each against the editor's text once
     /// the ones before it apply.
     fn poll(&mut self) -> Vec<Utf16Splice>;
+
+    /// Asks the document to call `wake` when it has changes for
+    /// [`Self::poll`], so the editor need not poll it each frame. A
+    /// document that can't keeps polling.
+    fn set_waker(&mut self, _wake: std::sync::Arc<dyn Fn() + Send + Sync>) {}
 }
 
 pub(crate) struct TextMode {
@@ -91,7 +96,10 @@ impl TextMode {
 impl MdDoc {
     /// Puts the note in text mode: from now on its edits go to `document`,
     /// and undo and redo too.
-    pub fn enter_text_mode(&mut self, document: Box<dyn CollabDocument>) {
+    pub fn enter_text_mode(&mut self, mut document: Box<dyn CollabDocument>) {
+        if let Some(wake) = &self.wake {
+            document.set_waker(wake.clone());
+        }
         // Changes made before text mode aren't the document's.
         let earlier = self.buffer.take_changes();
         self.changes.extend(earlier);

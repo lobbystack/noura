@@ -100,7 +100,7 @@ pub struct MdDoc {
     /// Full parses of a large note's text, made on another thread.
     background: Option<BackgroundParser>,
     /// What a background parse calls when it finishes.
-    wake: Option<Wake>,
+    pub(crate) wake: Option<Wake>,
     /// Notes at least this many bytes long reparse an edit in place and
     /// parse in full in the background.
     large_note_bytes: usize,

@@ -288,6 +288,8 @@ impl AccountBackend for LiveAccount {
     }
 
     fn set_wake(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        // Text-mode notes' news reaches the windows the same way.
+        self.shared.text.set_window_wake(wake.clone());
         *self
             .shared
             .wake

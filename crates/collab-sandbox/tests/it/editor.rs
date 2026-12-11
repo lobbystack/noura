@@ -428,6 +428,34 @@ fn remote_text_never_goes_back_to_the_sandbox_as_a_local_edit() {
     assert_eq!(outside[0], "");
 }
 
+/// A collaborator's edit wakes the editor: the document calls the waker
+/// the editor gave it when it sends a change, so a window needn't poll the
+/// document each frame.
+#[test]
+fn a_remote_change_wakes_the_editor() {
+    let (handle, text) = NoteHandle::open(
+        sandbox(),
+        vec![insert(0, 0, "x")],
+        device(3, MemoryReservation::default()),
+    )
+    .unwrap();
+    let woken = Arc::new(AtomicBool::new(false));
+    let mut doc = MdDoc::new(&text);
+    let flag = woken.clone();
+    doc.on_background_parse(move || flag.store(true, Ordering::SeqCst));
+    let document = SandboxDocument::new(handle);
+    let note = document.handle();
+    doc.enter_text_mode(Box::new(document));
+
+    let yrs = insert_after(support::client(2, 1), 0, (0, 0), "r");
+    note.receive(update_record(0, 2, 3, 1, &yrs)).unwrap();
+    note.settle().unwrap();
+
+    assert!(woken.load(Ordering::SeqCst), "the change woke the editor");
+    doc.sync_text_mode();
+    assert_eq!(doc.text(), "xr");
+}
+
 #[test]
 fn each_load_takes_a_new_load_number_and_its_updates_name_it() {
     let reservation = MemoryReservation::default();
