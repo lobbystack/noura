@@ -977,20 +977,6 @@ impl MdEdit {
         self.renderer.layout.row_height
     }
 
-    /// Measure the rendered height at the given `width` without drawing.
-    /// Chat composers call this between `handle_input` and `show` to size
-    /// the composer bubble for this frame — otherwise the bubble tracks
-    /// content a frame late. The parse is cheap (~µs); `height()` is
-    /// memoized by `LayoutCache`, so the subsequent `show` re-uses the
-    /// cached work.
-    pub fn measure_height(&mut self, width: f32) -> f32 {
-        self.renderer.set_width(width);
-        let ast = self.renderer.take_ast();
-        let height = ast.with_root(|root| self.renderer.height(root));
-        self.renderer.put_ast(ast);
-        height
-    }
-
     /// Reset the buffer to empty state. Chat composers call this after
     /// capturing outgoing text in response to `handle_input` returning
     /// `true`.

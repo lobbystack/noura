@@ -64,19 +64,6 @@ impl<'ast> MdDoc {
         self.reveal_ranges()
             .any(|rr| range.contains_range(&rr, allow_empty_range, allow_empty_selection))
     }
-
-    /// Returns true if any reveal range start or end falls within `range`.
-    pub fn range_contains_reveal_endpoint(
-        &self,
-        range: (Grapheme, Grapheme),
-        start_inclusive: bool,
-        end_inclusive: bool,
-    ) -> bool {
-        self.reveal_ranges().any(|rr| {
-            range.contains(rr.start(), start_inclusive, end_inclusive)
-                || range.contains(rr.end(), start_inclusive, end_inclusive)
-        })
-    }
 }
 
 impl<'ast> MdDoc {

@@ -54,7 +54,7 @@ Paths on the left are relative to `libs/lb/lb-rs/src/model/text/`. Each destinat
 | `mod.rs` (the word diff `diff`) | `crates/editor-core/src/diff.rs` |
 | `offset_types.rs` | `crates/editor-core/src/offset_types.rs` |
 | `operation_types.rs` | `crates/editor-core/src/operation_types.rs` |
-| `unicode_segs.rs`, and `measure_replace` and `last_grapheme` from `units.rs` | `crates/editor-core/src/unicode_segs.rs` |
+| `unicode_segs.rs`, and `measure_replace` from `units.rs` | `crates/editor-core/src/unicode_segs.rs` |
 
 ## Modifications
 
@@ -91,7 +91,7 @@ To the `lb-rs` text model:
 - `lb-rs` merged a reload by diffing the file against the last text loaded or saved, then applying the diff at the version that held that text. Undo past that version, followed by any edit or reload, drops the version from the history. A merge into unsaved edits leaves no version holding the file's text. In both cases `lb-rs` applied the diff to the wrong text and mangled the note. Noura's buffer merges on its next update instead. While a version still holds the last text loaded or saved, it transforms the diff through the edits made since. Otherwise it merges three texts: that one, the buffer's and the file's. Offsets that still run past the text clamp to it instead of panicking.
 - Undo takes back your own edits only. `lb-rs` undid a merged outside edit as it undid typing. When an outside edit arrived after your last unit, Noura's undo first rewrites that stretch of the history so the outside edit comes before your unit. It then takes your unit back. Where the outside edit changed text your unit wrote, the outside edit stays.
 - `lb-rs` moved both ends of a replacement past text an earlier edit inserted there. Merging another app's edit of a word then deleted a keystroke you typed right after it. Noura keeps a replacement's end before such an insertion, and `buffer_merge_insert_replace` now expects your keystroke to stay.
-- Restructured the word diff around a `Side` helper with the same algorithm, and took only `measure_replace` and `last_grapheme` from `units.rs`.
+- Restructured the word diff around a `Side` helper with the same algorithm, and took only `measure_replace` and `last_grapheme` from `units.rs`. The 2026-12-11 cleanup removed `last_grapheme`, which nothing called.
 - Uses `std::time` in place of `web_time`, and renamed identifiers throughout.
 - Ticket 22 updates the contiguous copy and the grapheme index around each replacement instead of rebuilding them from the rope. A cluster never crosses a line ending, so the buffer segments only the lines next to the edit again.
 

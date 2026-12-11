@@ -1319,29 +1319,6 @@ impl Editor {
         self.edit.pending_scroll = Some(ScrollTarget::Cursor);
     }
 
-    pub fn preview_navigate(&mut self, byte_range: Option<std::ops::Range<usize>>) {
-        let segs = &self.edit.renderer.buffer.current.segs;
-        let new_match = byte_range.map(|r| {
-            (
-                segs.byte_to_char_floor(Byte(r.start)),
-                segs.byte_to_char_ceil(Byte(r.end)),
-            )
-        });
-
-        if self.edit.renderer.preview_match != new_match {
-            self.edit.renderer.preview_match = new_match;
-            // reveal state feeds cached block heights; invalidate like find does
-            self.edit.renderer.reveal_seq = self
-                .edit
-                .renderer
-                .ws_seq
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if new_match.is_some() {
-                self.edit.pending_scroll = Some(ScrollTarget::Preview);
-            }
-        }
-    }
-
     /// Scrolls `range`, a find match or a search preview, to the middle of
     /// the view.
     fn scroll_to_range_parsed<'a>(

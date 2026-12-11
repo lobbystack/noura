@@ -82,11 +82,6 @@ impl UnicodeSegs {
         Grapheme(self.grapheme_indexes.len() - 1)
     }
 
-    /// Same as [`Self::last_cursor_position`].
-    pub fn last_grapheme(&self) -> Grapheme {
-        self.last_cursor_position()
-    }
-
     /// Updates the index of a text whose bytes `replaced` gave way to
     /// `inserted` bytes, making it the index of `text`, the text after the
     /// replacement. Only the lines around the replacement are segmented

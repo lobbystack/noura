@@ -243,35 +243,6 @@ impl<'ast> MdRender {
         height
     }
 
-    /// Approx-y of the top of the last top-level block — i.e., the
-    /// scroll offset at which the last block's top sits at viewport
-    /// top. Function of doc + width only.
-    pub fn approx_y_top_last_block(&self, root: &'ast AstNode<'ast>) -> f32 {
-        let last = match root.last_child() {
-            Some(l) => l,
-            None => return 0.,
-        };
-        let mut y = 0.;
-        let mut child = root.first_child();
-        while let Some(c) = child {
-            if std::ptr::eq(c, last) {
-                break;
-            }
-            y += self.block_pre_spacing_height_approx(c);
-            y += self.height_approx(c);
-            y += self.block_post_spacing_height_approx(c);
-            child = c.next_sibling();
-        }
-        y += self.block_pre_spacing_height_approx(last);
-        y
-    }
-
-    /// Approx scroll extent — used to seed the affine widget's
-    /// `max_offset` when reading persisted state.
-    pub fn scroll_extent(&self, root: &'ast AstNode<'ast>, viewport_height: f32) -> f32 {
-        self.approx_y_top_last_block(root) + viewport_height
-    }
-
     pub(crate) fn show_block(&mut self, ui: &mut Ui, node: &'ast AstNode<'ast>, top_left: Pos2) {
         let ui = &mut self.node_ui(ui, node);
 
@@ -412,52 +383,6 @@ impl MdRender {
             width,
             format,
             glyphon::Wrap::WordOrGlyph,
-        )
-    }
-
-    /// Glyph-level wrap. Used as a fallback by `split_rows` when
-    /// `WordOrGlyph` produces a layout run wider than the wrap width — a
-    /// known cosmic-text quirk on some bold mixed-script content. Glyph
-    /// mode breaks at any glyph boundary, which means mid-word splits, but
-    /// that's better than overflowing a cell.
-    pub fn upsert_glyphon_buffer_glyph(
-        &self,
-        text: &str,
-        font_size: f32,
-        line_height: f32,
-        width: f32,
-        format: &Format,
-    ) -> Arc<RwLock<glyphon::Buffer>> {
-        self.upsert_glyphon_buffer_inner(
-            text,
-            font_size,
-            line_height,
-            width,
-            format,
-            glyphon::Wrap::Glyph,
-        )
-    }
-
-    /// Like [`Self::upsert_glyphon_buffer`] but with `Wrap::None`. Use for
-    /// already-split text when you want a stable single-row shape; the
-    /// wrapped variant's break-point decisions vary subtly with input
-    /// context (a known cosmic-text quirk), so a piece chosen by one call
-    /// may re-wrap differently on a second call at the same width.
-    pub fn upsert_glyphon_buffer_unwrapped(
-        &self,
-        text: &str,
-        font_size: f32,
-        line_height: f32,
-        width: f32,
-        format: &Format,
-    ) -> Arc<RwLock<glyphon::Buffer>> {
-        self.upsert_glyphon_buffer_inner(
-            text,
-            font_size,
-            line_height,
-            width,
-            format,
-            glyphon::Wrap::None,
         )
     }
 

@@ -2,10 +2,8 @@
 //! the overlay scrollbar. Cut down from Lockbook's `style` module to what the
 //! editor uses.
 
-use egui::epaint::Shadow;
-use egui::{Color32, FontFamily, FontId, Frame, Margin, Sense, Stroke};
+use egui::{FontFamily, FontId, Sense};
 
-use crate::palette::Mode;
 pub use crate::palette::{Theme, ThemeExt};
 
 pub mod overlay_scroll;
@@ -17,9 +15,6 @@ pub const FG_PRESS: f32 = Theme::PRESS_WASH;
 
 /// Hover fade-in.
 pub const HOVER_ANIM_SECS: f32 = 0.20;
-
-/// Resting outline width.
-pub const STROKE_HAIRLINE: f32 = 1.0;
 
 /// Corner radius steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -125,39 +120,6 @@ pub fn tracking(points: f32) -> f32 {
     }
 }
 
-/// Control height: vertical pad + line box + vertical pad.
-pub fn control_height() -> f32 {
-    Space::Xs.pts() * 2.0 + TypeRole::Body.line_height()
-}
-
 pub fn sense_click() -> Sense {
     Sense::CLICK
-}
-
-fn shadow_ink(t: &Theme) -> Color32 {
-    match t.current {
-        Mode::Light => Color32::from_black_alpha(36),
-        Mode::Dark => Color32::from_black_alpha(160),
-    }
-}
-
-/// Soft float under menus, pickers, floating plates.
-pub fn overlay_shadow(t: &Theme) -> Shadow {
-    Shadow {
-        offset: [0, 4],
-        blur: 12,
-        spread: 0,
-        color: shadow_ink(t),
-    }
-}
-
-/// A floating plate over the canvas.
-pub fn canvas_overlay_frame(t: &Theme, inner_pad: Space) -> Frame {
-    let p = inner_pad.pts() as i8;
-    Frame::new()
-        .fill(t.neutral_bg())
-        .stroke(Stroke::new(STROKE_HAIRLINE, t.neutral()))
-        .corner_radius(Radius::Control.corner())
-        .inner_margin(Margin::same(p))
-        .shadow(overlay_shadow(t))
 }
