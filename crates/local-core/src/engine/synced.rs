@@ -461,8 +461,6 @@ fn write_new_with(
     let mut file = atomic_write_file::AtomicWriteFile::open(path)
         .map_err(|error| CoreError::io(error, OPERATION, Some(relative)))?;
     write(&mut file)?;
-    file.sync_all()
-        .map_err(|error| CoreError::io(error, OPERATION, Some(relative)))?;
     if std::fs::symlink_metadata(path).is_ok() {
         return Err(CoreError::new(
             "revision_conflict",

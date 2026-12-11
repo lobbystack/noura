@@ -235,7 +235,6 @@ impl Import<'_> {
         let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
             .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
         std::io::copy(reader, &mut file)
-            .and_then(|_| file.sync_all())
             .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
         // Checked under the lock, just before the rename, so a file that
         // appeared meanwhile is never replaced.

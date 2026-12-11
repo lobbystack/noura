@@ -65,14 +65,14 @@ pub(super) fn atomic_write_checked_with(
     let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
         .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
     write(&mut file)?;
-    file.sync_all()
-        .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
     if let Some(expected) = expected_revision {
         let shown = relative.to_string_lossy().replace('\\', "/");
         // The file may have gone online-only since the caller read it.
         let current = revision_of_file(&destination, &shown, operation)?;
         revision_matches(current, expected, operation)?;
     }
+    // `commit` syncs the file's bytes before it renames the file into
+    // place, so the bytes are on disk before the name points at them.
     file.commit()
         .map_err(|error| CoreError::io(error, operation, destination.to_str()))?;
     sync_parent(&destination, operation)?;
@@ -425,6 +425,52 @@ mod durability_tests {
         let written =
             std::fs::read_to_string(engine.root().join(&begun.value.relative_path)).unwrap();
         assert!(written.contains("status: completed") && written.ends_with("\nHi.\n"));
+    }
+
+    #[test]
+    fn an_atomic_write_puts_its_bytes_in_place_and_syncs_their_folder_before_it_returns() {
+        let root = tempfile::tempdir().unwrap();
+        let canonical = root.path().canonicalize().unwrap();
+        let relative = Path::new("Notes/Plan.md");
+        let listing = || {
+            let mut names = std::fs::read_dir(canonical.join("Notes"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect::<Vec<_>>();
+            names.sort();
+            names
+        };
+
+        let (written, synced) =
+            durability_probe::record(|| atomic_write(&canonical, relative, b"first", "test_write"));
+        written.unwrap();
+        assert_eq!(std::fs::read(canonical.join(relative)).unwrap(), b"first");
+        assert!(synced.contains(&canonical.join("Notes")), "{synced:?}");
+        assert_eq!(listing(), ["Plan.md"]);
+
+        // A stale revision writes nothing and leaves no temporary file.
+        let error = atomic_write_checked(
+            &canonical,
+            relative,
+            b"second",
+            Some(&markdown::revision(b"other")),
+            "test_write",
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "revision_conflict");
+        assert_eq!(std::fs::read(canonical.join(relative)).unwrap(), b"first");
+        assert_eq!(listing(), ["Plan.md"]);
+
+        atomic_write_checked(
+            &canonical,
+            relative,
+            b"second",
+            Some(&markdown::revision(b"first")),
+            "test_write",
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(canonical.join(relative)).unwrap(), b"second");
+        assert_eq!(listing(), ["Plan.md"]);
     }
 
     #[test]
