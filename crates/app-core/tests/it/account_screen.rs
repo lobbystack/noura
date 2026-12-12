@@ -394,9 +394,7 @@ fn a_lost_session_offers_to_try_again_and_signing_in_keeps_the_device() {
     account.act(AccountAction::SetServer(server.base.clone()));
     wait_for(&account, "the address", |s| s.server == server.base);
     let before = sign_in(&account);
-    drop(account);
-    // The backend's thread ends once it finishes what it was doing.
-    std::thread::sleep(Duration::from_secs(3));
+    account.stop();
 
     let device = StoredDevice::load(&*secrets, &server.base)
         .unwrap()
@@ -522,8 +520,7 @@ fn a_forged_device_removed_answer_keeps_the_account() {
         matches!(screen.phase, AccountPhase::SignedIn(_)),
         "{screen:?}"
     );
-    drop(account);
-    std::thread::sleep(Duration::from_secs(3));
+    account.stop();
 
     // On the next launch, an answer that names no link.
     proxy.forge(forge(None));
@@ -1530,8 +1527,7 @@ fn a_stopped_workspace_stays_out_of_the_account_backend() {
         std::thread::sleep(Duration::from_millis(100));
     }
     // A relaunch opens the workspaces before any folder.
-    drop(account);
-    std::thread::sleep(Duration::from_millis(300));
+    account.stop();
     let account = LiveAccount::start(
         app.a.app_data.path().to_owned(),
         app.laptop.secrets.clone(),
@@ -1718,6 +1714,16 @@ fn the_account_backend_sets_up_sync_again_after_a_reset() {
     let AccountPhase::SigningIn { user_code } = screen.phase else {
         unreachable!()
     };
+    // The account's periodic refresh leaves the reset's screens alone.
+    account.refresh_now();
+    assert!(
+        matches!(
+            AccountBackend::screen(&account).phase,
+            AccountPhase::SigningIn { .. }
+        ),
+        "{:?}",
+        AccountBackend::screen(&account)
+    );
     runtime
         .block_on(
             app.server
@@ -1728,6 +1734,15 @@ fn the_account_backend_sets_up_sync_again_after_a_reset() {
     wait_for(&account, "the code field", |s| {
         matches!(s.phase, AccountPhase::ResetCode)
     });
+    account.refresh_now();
+    assert!(
+        matches!(
+            AccountBackend::screen(&account).phase,
+            AccountPhase::ResetCode
+        ),
+        "{:?}",
+        AccountBackend::screen(&account)
+    );
     let code = app
         .server
         .mail
@@ -1753,8 +1768,7 @@ fn the_account_backend_sets_up_sync_again_after_a_reset() {
 
     // A restart leaves nothing in memory: the wait comes back from the
     // server, and with it what this folder offers (§7, §14).
-    drop(account);
-    std::thread::sleep(Duration::from_millis(300));
+    account.stop();
     let account = LiveAccount::start(
         app.a.app_data.path().to_owned(),
         app.laptop.secrets.clone(),
@@ -1854,8 +1868,7 @@ fn a_sign_out_lets_go_of_the_folders_sync() {
         s.phase == FolderSyncPhase::Unavailable
     });
     assert!(!items.iter().any(held), "the sign-out deletes them");
-    drop(account);
-    std::thread::sleep(Duration::from_millis(300));
+    account.stop();
 }
 
 /// A device of the account removes this computer: its folder stops
@@ -1882,8 +1895,7 @@ fn a_removal_lets_go_of_the_folders_sync() {
     wait_for_folder(&account, "the folder let go", |s| {
         s.phase == FolderSyncPhase::Unavailable
     });
-    drop(account);
-    std::thread::sleep(Duration::from_millis(300));
+    account.stop();
 }
 
 /// A server restore loses this computer's session while the app runs: the
@@ -1920,8 +1932,7 @@ fn a_session_lost_while_running_offers_to_sign_in_again() {
     wait_for_folder(&account, "the folder let go", |s| {
         s.phase == FolderSyncPhase::Unavailable
     });
-    drop(account);
-    std::thread::sleep(Duration::from_millis(300));
+    account.stop();
 }
 
 /// Noura starts before the network: the screens say so and offer no false
@@ -1978,8 +1989,7 @@ fn a_start_without_a_network_connects_once_the_server_answers() {
     // The last failed try's message goes with the next round.
     wait_for(&account, "the message goes", |s| s.problem.is_none());
     wait_for_folder(&account, "sync on", |s| s.phase == FolderSyncPhase::On);
-    drop(account);
-    std::thread::sleep(Duration::from_millis(300));
+    account.stop();
 }
 
 /// The desktop of `pair` as a second computer runs it: its device, in an
@@ -2054,8 +2064,7 @@ fn a_second_computer_downloads_from_the_account_screen() {
     wait_for(&account, "the folder on the row", |s| {
         workspace_rows(s).iter().any(|row| row.folder.is_some())
     });
-    drop(account);
-    std::thread::sleep(Duration::from_millis(300));
+    account.stop();
 }
 
 /// Turn on sync finds the workspace the account already has: an empty
@@ -2116,8 +2125,7 @@ fn turn_on_sync_makes_no_duplicate_of_a_workspace_the_account_has() {
         .block_on(pair.desktop.service.client().workspaces())
         .unwrap();
     assert_eq!(listed.workspaces.0.len(), 1, "one workspace on the server");
-    drop(account);
-    std::thread::sleep(Duration::from_millis(300));
+    account.stop();
 }
 
 /// Waits until the folder's changes went out once it's back within the

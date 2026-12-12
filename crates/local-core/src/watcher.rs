@@ -23,11 +23,19 @@ const QUEUE_CAPACITY: usize = 1024;
 /// without delay.
 const BURST_EVENTS: usize = 32;
 
-/// A burst has settled when no event arrives for this long.
-const SETTLE_QUIET: Duration = Duration::from_millis(150);
+/// How a drain waits for a burst to settle.
+#[derive(Clone, Copy, Debug)]
+struct Settle {
+    /// A burst has settled when no event arrives for this long.
+    quiet: Duration,
+    /// The longest a drain keeps taking events once a burst shows.
+    max: Duration,
+}
 
-/// The longest a drain keeps taking events after the first one.
-const SETTLE_MAX: Duration = Duration::from_secs(1);
+const SETTLE: Settle = Settle {
+    quiet: Duration::from_millis(150),
+    max: Duration::from_secs(1),
+};
 
 /// More distinct paths than this in one batch cost more to check one by
 /// one than a full rescan, so the batch counts as lost.
@@ -67,6 +75,7 @@ pub struct WatchCoordinator {
     receiver: Mutex<mpsc::Receiver<notify::Result<Event>>>,
     overflowed: Arc<AtomicBool>,
     available: AtomicBool,
+    settle: Settle,
     #[cfg(any(test, feature = "test-hooks"))]
     fault: Arc<std::sync::atomic::AtomicU8>,
     #[cfg(any(test, feature = "test-hooks"))]
@@ -122,6 +131,7 @@ impl WatchCoordinator {
             .ok();
         Self {
             available: AtomicBool::new(watcher.is_some()),
+            settle: SETTLE,
             _watcher: watcher,
             receiver: Mutex::new(receiver),
             overflowed,
@@ -180,8 +190,7 @@ impl WatchCoordinator {
 
     /// Wait up to `wait` for the first event, then take every queued event.
     /// When that makes a burst of [`BURST_EVENTS`] or more, keep taking
-    /// events until none arrives for [`SETTLE_QUIET`], for at most
-    /// [`SETTLE_MAX`]. Returns the distinct paths in sorted order. A batch
+    /// events until none arrives for 150 ms, for at most a second. Returns the distinct paths in sorted order. A batch
     /// of more than [`MAX_BATCH_PATHS`] paths returns none and counts as an
     /// overflow.
     pub fn drain_coalesced(&self, wait: Duration) -> Result<Vec<PathBuf>> {
@@ -208,7 +217,7 @@ impl WatchCoordinator {
             let event = match (events, settle_by) {
                 (0, _) => receiver.recv_timeout(first_by.saturating_duration_since(Instant::now())),
                 (count, None) if count >= BURST_EVENTS => {
-                    settle_by = Some(Instant::now() + SETTLE_MAX);
+                    settle_by = Some(Instant::now() + self.settle.max);
                     continue;
                 }
                 (_, None) => match receiver.try_recv() {
@@ -220,7 +229,7 @@ impl WatchCoordinator {
                     if now >= limit {
                         break;
                     }
-                    receiver.recv_timeout(SETTLE_QUIET.min(limit - now))
+                    receiver.recv_timeout(self.settle.quiet.min(limit - now))
                 }
             };
             let Ok(event) = event else {
@@ -282,11 +291,19 @@ impl WatchCoordinator {
 
     #[cfg(test)]
     fn from_receiver(receiver: mpsc::Receiver<notify::Result<Event>>) -> Self {
+        Self::settling(receiver, SETTLE)
+    }
+
+    /// A coordinator over `receiver` that waits for bursts as `settle`
+    /// says, so a test can make the wait longer than any thread's delay.
+    #[cfg(test)]
+    fn settling(receiver: mpsc::Receiver<notify::Result<Event>>, settle: Settle) -> Self {
         Self {
             _watcher: None,
             receiver: Mutex::new(receiver),
             overflowed: Arc::new(AtomicBool::new(false)),
             available: AtomicBool::new(true),
+            settle,
             fault: Arc::new(std::sync::atomic::AtomicU8::new(NO_FAULT)),
             injector: mpsc::sync_channel(1).0,
         }
@@ -378,17 +395,26 @@ mod tests {
         Ok(Event::new(EventKind::Any).add_path(PathBuf::from(path)))
     }
 
+    /// A settle wait no thread's delay outlasts, so a test that ends the
+    /// burst by dropping its sender never waits for it.
+    const PATIENT: Settle = Settle {
+        quiet: Duration::from_secs(60),
+        max: Duration::from_secs(120),
+    };
+
     #[test]
     fn a_burst_with_short_pauses_comes_out_as_one_batch() {
         let (sender, receiver) = mpsc::sync_channel(BURST_EVENTS * 4);
         for index in 0..BURST_EVENTS {
             sender.send(path_event(&format!("/w/{index}.md"))).unwrap();
         }
+        // A pause well inside the quiet time, however late this thread
+        // runs. Dropping the sender then ends the drain.
         let writer = std::thread::spawn(move || {
-            std::thread::sleep(SETTLE_QUIET / 3);
+            std::thread::sleep(Duration::from_millis(50));
             sender.send(path_event("/w/late.md")).unwrap();
         });
-        let watcher = WatchCoordinator::from_receiver(receiver);
+        let watcher = WatchCoordinator::settling(receiver, PATIENT);
         let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
         writer.join().unwrap();
         assert_eq!(paths.len(), BURST_EVENTS + 1);
@@ -399,11 +425,15 @@ mod tests {
     fn a_single_edit_comes_out_without_waiting_for_quiet() {
         let (sender, receiver) = mpsc::sync_channel(4);
         sender.send(path_event("/w/a.md")).unwrap();
-        let watcher = WatchCoordinator::from_receiver(receiver);
+        let watcher = WatchCoordinator::settling(receiver, PATIENT);
         let started = Instant::now();
         let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
         assert_eq!(paths, [PathBuf::from("/w/a.md")]);
-        assert!(started.elapsed() < SETTLE_QUIET, "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() < PATIENT.quiet / 2,
+            "{:?}",
+            started.elapsed()
+        );
         drop(sender);
     }
 
@@ -427,14 +457,21 @@ mod tests {
                 }
             }
         });
-        let watcher = WatchCoordinator::from_receiver(receiver);
+        // Events never pause for the quiet time, so only the limit ends
+        // the drain.
+        let settle = Settle {
+            quiet: Duration::from_secs(60),
+            max: Duration::from_millis(300),
+        };
+        let watcher = WatchCoordinator::settling(receiver, settle);
         let started = Instant::now();
         let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
         let took = started.elapsed();
         stop.store(true, Ordering::SeqCst);
         writer.join().unwrap();
         assert!(!paths.is_empty());
-        assert!(took < SETTLE_MAX + Duration::from_millis(500), "{took:?}");
+        assert!(took >= settle.max, "{took:?}");
+        assert!(took < settle.quiet / 2, "{took:?}");
     }
 
     #[test]

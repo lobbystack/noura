@@ -129,14 +129,20 @@ mod tests {
 
     #[test]
     fn work_that_started_before_the_deadline_finishes() {
+        let (started, running) = mpsc::channel();
         let answer = hop(
-            || {
+            move || {
+                started.send(()).unwrap();
+                // Runs past the deadline.
                 std::thread::sleep(Duration::from_millis(150));
                 7
             },
             Duration::from_millis(50),
             |job: Job| {
                 std::thread::spawn(job);
+                // The main thread takes the work before the caller starts
+                // to wait, however late the thread runs.
+                running.recv().unwrap();
             },
         );
         assert_eq!(answer, Ok(7));

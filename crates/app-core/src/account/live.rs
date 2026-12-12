@@ -108,6 +108,10 @@ enum Message {
     /// Moves the clock of waiting requests, for a test.
     #[cfg(feature = "test-hooks")]
     MoveRequestClock(Duration),
+    /// Makes the account's refresh due and runs a tick, for a test, then
+    /// answers.
+    #[cfg(feature = "test-hooks")]
+    RefreshNow(std::sync::mpsc::SyncSender<()>),
 }
 
 impl Shared {
@@ -306,6 +310,14 @@ impl LiveAccount {
     /// Moves the clock that waiting requests compare their age with.
     pub fn move_request_clock(&self, by: Duration) {
         self.send(Message::MoveRequestClock(by));
+    }
+
+    /// Runs the account's periodic refresh now, as 10 seconds without one
+    /// would, and waits for it.
+    pub fn refresh_now(&self) {
+        let (done, finished) = std::sync::mpsc::sync_channel(1);
+        self.send(Message::RefreshNow(done));
+        let _ = finished.recv();
     }
 
     /// Stops the backend and waits for its thread to end, as quitting the
@@ -771,6 +783,12 @@ impl Driver {
                 }
                 #[cfg(feature = "test-hooks")]
                 Ok(Message::MoveRequestClock(by)) => self.request_clock_ahead += by,
+                #[cfg(feature = "test-hooks")]
+                Ok(Message::RefreshNow(done)) => {
+                    self.last_refresh = None;
+                    runtime.block_on(self.tick());
+                    let _ = done.send(());
+                }
                 Ok(Message::Attach(engine)) => {
                     self.folder
                         .attach(engine, self.service.as_ref(), &self.store, &self.app_data);
@@ -1338,7 +1356,17 @@ impl Driver {
                 fingerprint: fingerprint(&request.fingerprint),
             })
             .collect();
+        // A sign-in, reset or recovery under way keeps its screen, such as
+        // the field for the emailed code; the refresh after it ends shows
+        // the account.
+        let under_way = self.sign_in.is_some()
+            || self.reset.is_some()
+            || self.recovery.is_some()
+            || self.candidate.is_some();
         self.shared.update(|screen| {
+            if under_way && !matches!(screen.phase, AccountPhase::SignedIn(_)) {
+                return;
+            }
             screen.busy = false;
             let mut view = match std::mem::take(&mut screen.phase) {
                 AccountPhase::SignedIn(view) => view,

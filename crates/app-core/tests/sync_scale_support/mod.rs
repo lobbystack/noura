@@ -398,18 +398,24 @@ fn checkpoint(connection: &rusqlite::Connection, mode: &str) -> Option<(i64, i64
 ///
 /// A reader that began on an empty log blocks nothing, so the log must hold
 /// frames when the read starts, as it does under load.
+///
+/// The window starts once the first checkpoint has run, and only a
+/// checkpoint that runs after the window ends can say the read stayed
+/// open: the first one may take longer than the window to copy what the
+/// writes left, and then it saw the read only once.
 pub fn reader_stayed_open(file: &Path, window: Duration) -> bool {
     let connection = rusqlite::Connection::open(file).expect("the database");
     connection
         .busy_timeout(Duration::ZERO)
         .expect("no busy timeout");
-    let started = Instant::now();
-    let mut began = None;
+    let called = Instant::now();
+    let mut began: Option<(i64, Instant)> = None;
     loop {
+        let at = Instant::now();
         // A checkpoint that finds the database busy reports a log of -1.
         let pass = checkpoint(&connection, "PASSIVE").filter(|(_, log, _)| *log >= 0);
         if let Some((_, log, copied)) = pass {
-            let start = *began.get_or_insert(log);
+            let (start, since) = *began.get_or_insert((log, at));
             if log < start || copied > start {
                 return false;
             }
@@ -418,10 +424,14 @@ pub fn reader_stayed_open(file: &Path, window: Duration) -> bool {
             {
                 return false;
             }
+            if at.duration_since(since) >= window {
+                return true;
+            }
         }
-        if started.elapsed() >= window {
-            return true;
-        }
+        assert!(
+            began.is_some() || called.elapsed() < Duration::from_secs(60),
+            "no checkpoint could run for a minute"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
 }

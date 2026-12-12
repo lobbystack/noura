@@ -2061,25 +2061,26 @@ async fn presence_goes_out_on_the_tick_while_frames_keep_arriving() {
         listener.send(&frame).await.unwrap();
     }
 
-    // Records frames arrive every 100 ms, faster than the tick.
+    // A records frame waits before each step, so every step could end on
+    // a frame before the tick. The step runs to its end, as the account's
+    // loop runs it; a step cut short could drop the tick's frames.
     let started = Instant::now();
     let mut presence = 0;
     let mut steps = 0;
-    while started.elapsed() < Duration::from_millis(1_600) {
+    while presence == 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the tick never ran in {steps} steps"
+        );
         type_at(&mut b, 0, "b");
         pair.sync_b
             .round(&mut pair.desktop.service, 0)
             .await
             .expect("a round");
-        let step = tokio::time::timeout(
-            Duration::from_millis(100),
-            live.step(&mut pair.sync_a, &mut pair.service, &wake),
-        )
-        .await;
-        if let Ok(step) = step {
-            step.expect("a step");
-            steps += 1;
-        }
+        live.step(&mut pair.sync_a, &mut pair.service, &wake)
+            .await
+            .expect("a step");
+        steps += 1;
         while let Ok(frame) = tokio::time::timeout(Duration::from_millis(1), listener.next()).await
         {
             if matches!(frame, Ok(Frame::Presence { .. })) {
@@ -2095,7 +2096,6 @@ async fn presence_goes_out_on_the_tick_while_frames_keep_arriving() {
             true,
         );
     }
-    assert!(presence >= 1, "the tick ran under {steps} steps");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

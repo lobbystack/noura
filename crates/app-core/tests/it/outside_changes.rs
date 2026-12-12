@@ -968,8 +968,11 @@ fn a_link_another_app_adds_to_a_folder_outside_the_workspace_brings_nothing_in()
     std::os::unix::fs::symlink(outside.path(), live.path("Linked")).unwrap();
     write(&live.folder, "Fresh.md", "# Fresh\n\nSaffron.\n");
 
-    live.wait_until("the new note shows", |app| {
+    // The row can show while the write is still under way, and the index
+    // takes the text in with the write's next event.
+    live.wait_until("search finds the new note", |app| {
         rows(app).contains(&"Fresh.md".to_owned())
+            && hit_paths(app, "saffron").contains(&"Fresh.md".to_owned())
     });
     assert!(!rows(&live.app).iter().any(|row| row.starts_with("Linked")));
     assert_eq!(hit_paths(&live.app, "saffron"), ["Fresh.md"]);
