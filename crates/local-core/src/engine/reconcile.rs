@@ -1407,15 +1407,39 @@ mod tests {
             .is_empty()
         {}
         let walks = engine.workspace_walks_for_testing();
+        // FSEvents can still report the fixture's files after a quiet half
+        // second, as on a loaded runner; a report of them comes along here.
+        let fixture = [
+            "Docs",
+            "Docs/Photos",
+            "Docs/Photos/cat.jpg",
+            "Docs/Spec.md",
+            "scan.pdf",
+        ];
+        engine.inject_watch_event(
+            fixture
+                .iter()
+                .map(|path| engine.root().join(path))
+                .collect(),
+        );
         std::fs::write(workspace.path().join("Plan.md"), "# Plan\n\nEdited\n").unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut changed = Vec::new();
-        while changed.is_empty() && std::time::Instant::now() < deadline {
-            changed = engine
-                .poll_external_changes(std::time::Duration::from_millis(100))
-                .unwrap();
+        while !changed.iter().any(|path| path == "Plan.md") && std::time::Instant::now() < deadline
+        {
+            changed.extend(
+                engine
+                    .poll_external_changes(std::time::Duration::from_millis(100))
+                    .unwrap(),
+            );
         }
-        assert_eq!(changed, ["Plan.md"]);
+        assert!(changed.iter().any(|path| path == "Plan.md"), "{changed:?}");
+        assert!(
+            changed
+                .iter()
+                .all(|path| path == "Plan.md" || fixture.contains(&path.as_str())),
+            "{changed:?}"
+        );
         // Later reports of the same edit may still arrive; take them too.
         while !engine
             .poll_external_changes(std::time::Duration::from_millis(300))
