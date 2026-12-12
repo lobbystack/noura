@@ -830,8 +830,21 @@ async fn run(database: Option<&Database>) {
     a.folder
         .write("Notes/Monday.md", b"# Monday\n\nCall the printer at 9.\n");
     b.folder.write("Notes/Wednesday.md", b"# Wednesday\n");
+    // A plugin's workspace settings, which sync from `.noura/settings`.
+    a.folder
+        .engine
+        .write_plugin_settings(
+            "calendar",
+            b"hidden_types:\n- task\n",
+            &local_core::SyncedExpect::Absent,
+        )
+        .expect("the settings save");
     rounds(&mut [&mut a, &mut b]).await;
     assert!(a.folder.files() == b.folder.files());
+    assert_eq!(
+        std::fs::read(b.folder.path(".noura/settings/calendar.yaml")).ok(),
+        Some(b"hidden_types:\n- task\n".to_vec())
+    );
     assert_eq!(
         read(&b.folder, "Notes/Monday.md"),
         "# Monday\n\nCall the printer at 9.\n"

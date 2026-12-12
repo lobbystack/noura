@@ -2,7 +2,7 @@
 //! the workspace's settings in `.noura/settings` sync both ways like any
 //! file, the rest of `.noura` and this device's settings never do, two
 //! devices that create one plugin's settings keep both, and a reader whose
-//! path rule refuses a settings path, as Noura 0.4.6's does, keeps syncing.
+//! path rule refuses a settings path, as Noura 0.4.7's does, keeps syncing.
 //! A desktop that moves the settings of Noura 0.4 out of your folders hands
 //! the workspace's to the other desktop and keeps Dictation's to itself.
 
@@ -167,10 +167,10 @@ async fn a_reader_that_refuses_a_settings_path_keeps_syncing_everything_else() {
         b,
         mut sync_b,
     } = pair().await;
-    // Noura 0.4.6 refuses `.noura/settings/calendar.yaml` exactly as this
+    // Noura 0.4.7 refuses `.noura/settings/calendar.yaml` exactly as this
     // build refuses `.noura/sync/calendar.yaml`: its path rule takes no
     // exception under `.noura`. The desktop signs such a path, as a newer
-    // client signs a settings file, and the laptop reads it as 0.4.6 would.
+    // client signs a settings file, and the laptop reads it as 0.4.7 would.
     let rid = sync_b
         .sign_file_at_any_path(".noura/sync/calendar.yaml", b"hidden_types: [task]\n")
         .expect("signed");

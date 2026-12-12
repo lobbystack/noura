@@ -1044,7 +1044,7 @@ impl WorkspaceSync {
 
     /// Signs a file operation at `path` as [`Self::sign_file_at`] does,
     /// without checking the path, as a client whose path rule is wider
-    /// would. A reader whose rule refuses the path, as Noura 0.4.6 refuses
+    /// would. A reader whose rule refuses the path, as Noura 0.4.7 refuses
     /// `.noura/settings`, counts the record as unreadable (§13).
     #[cfg(feature = "test-hooks")]
     pub fn sign_file_at_any_path(&mut self, path: &str, bytes: &[u8]) -> Result<Id, SyncError> {
