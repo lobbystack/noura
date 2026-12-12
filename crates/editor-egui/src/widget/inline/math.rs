@@ -2,7 +2,6 @@ use comrak::nodes::AstNode;
 use editor_core::offset_types::{Grapheme, IntoRangeExt as _, RangeExt as _};
 
 use crate::MdRender;
-use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::{Format, Layout};
 
 impl<'ast> MdRender {
@@ -11,7 +10,7 @@ impl<'ast> MdRender {
     pub fn text_format_math(&self, parent: &AstNode<'_>) -> Format {
         Format {
             italic: true,
-            color: self.ctx.get_lb_theme().fg().magenta,
+            color: self.theme.fg().magenta,
             ..self.text_format_code_block(parent)
         }
     }

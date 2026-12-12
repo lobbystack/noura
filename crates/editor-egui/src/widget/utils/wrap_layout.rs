@@ -5,7 +5,7 @@ use editor_core::offset_types::{Grapheme, RangeExt as _};
 use crate::MdRender;
 use crate::TextBufferArea;
 use crate::TouchTarget;
-use crate::widgets::glyphon_cache::{GlyphonCache, GlyphonCacheKey, GlyphonFontFamily};
+use crate::widgets::glyphon_cache::{CacheStamp, GlyphonCache, GlyphonCacheKey, GlyphonFontFamily};
 
 pub trait BufferExt {
     fn shaped_size(&self, ppi: f32) -> Vec2;
@@ -81,7 +81,7 @@ impl FontFamily {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Format {
     pub family: FontFamily,
     pub bold: bool,
@@ -92,9 +92,6 @@ pub struct Format {
     pub strikethrough: bool,
     pub background: egui::Color32,
     pub border: egui::Color32,
-    pub spoiler: bool,
-    pub superscript: bool,
-    pub subscript: bool,
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -118,7 +115,6 @@ pub struct Format {
 /// `Box` and `Glue` advance and (for `Glue`) admit breaks; `Pad`
 /// advances without a break opportunity; `StyleOpen`/`StyleClose`
 /// pass through the breaker and feed `build_rows`.
-#[allow(dead_code)] // `Pad` not constructed until walkers are migrated
 #[derive(Clone, Debug)]
 pub enum InlineItem {
     /// A shaped non-blank chunk. `buffer` is the pre-shaped glyph
@@ -180,7 +176,7 @@ pub enum InlineItem {
 /// An embed's painted box and source span. `advance` is the box width; the
 /// box sits `ascent` above and `descent` below the row's text baseline.
 /// `source_range` covers the full source syntax (`![alt](url)` for an image).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EmbedSpec {
     pub advance: f32,
     pub ascent: f32,
@@ -204,7 +200,7 @@ pub enum EmbedKind {
 /// Style record for one inline-box instance. Snapshotted into each
 /// `Fragment::style_stack` at emit time. Sense routing reads the
 /// innermost entry's `source_range` to identify the AST node.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct StyleInfo {
     pub format: Format,
     /// The inline-box's full source span (e.g. for `**bold**`, the
@@ -385,6 +381,7 @@ pub struct Anchor {
 /// Walker output. Accumulates the wrap unit's visible text + format
 /// runs + source-byte mapping + style events. Consumed by
 /// `compute_layout_from`.
+#[derive(Clone, PartialEq)]
 pub struct Layout {
     visible: String,
     /// `(byte_start, byte_end, Format)` runs over `visible`. Non-
@@ -412,14 +409,14 @@ pub struct Layout {
     tab_positions: Vec<usize>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct SourceSegment {
     visible: std::ops::Range<usize>,
     source: (Grapheme, Grapheme),
     one_to_one: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum FlowEvent {
     Open(StyleInfo),
     Close,
@@ -718,6 +715,132 @@ fn push_sanitised(out: &mut String, tabs: &mut Vec<usize>, text: &str) {
     }
 }
 
+// ─── layout cache ────────────────────────────────────────────────────
+
+/// What a wrap unit's layout depends on: the walked [`Layout`], with any
+/// marked text, the width and row height, the display's scale, and the
+/// text's version, since shaping maps visible bytes to the note's
+/// graphemes.
+#[derive(PartialEq)]
+struct WrapKey {
+    layout: Layout,
+    width: u32,
+    row_height: u32,
+    pixels_per_point: u32,
+    text_seq: u64,
+}
+
+impl WrapKey {
+    fn hash(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut state = std::collections::hash_map::DefaultHasher::new();
+        let layout = &self.layout;
+        layout.visible.hash(&mut state);
+        for (start, end, format) in &layout.format_runs {
+            (start, end).hash(&mut state);
+            hash_format(format, &mut state);
+        }
+        for segment in &layout.source_segments {
+            (&segment.visible, segment.source, segment.one_to_one).hash(&mut state);
+        }
+        for (at, event) in &layout.events {
+            at.hash(&mut state);
+            std::mem::discriminant(event).hash(&mut state);
+            match event {
+                FlowEvent::Open(style) => {
+                    hash_format(&style.format, &mut state);
+                    (style.source_range, style.chip, style.misspelled).hash(&mut state);
+                }
+                FlowEvent::Break(range) => range.hash(&mut state),
+                FlowEvent::Embed(spec) => {
+                    for value in [spec.advance, spec.ascent, spec.descent] {
+                        value.to_bits().hash(&mut state);
+                    }
+                    (spec.source_range, &spec.url).hash(&mut state);
+                    (spec.kind == EmbedKind::Image).hash(&mut state);
+                }
+                FlowEvent::InteractionOpen(id, _) => id.hash(&mut state),
+                FlowEvent::Close | FlowEvent::InteractionClose => {}
+            }
+        }
+        (layout.source_range, &layout.tab_positions).hash(&mut state);
+        (
+            self.width,
+            self.row_height,
+            self.pixels_per_point,
+            self.text_seq,
+        )
+            .hash(&mut state);
+        state.finish()
+    }
+}
+
+fn hash_format(format: &Format, state: &mut impl std::hash::Hasher) {
+    use std::hash::Hash as _;
+    (
+        format.family,
+        format.bold,
+        format.italic,
+        format.color,
+        format.underline,
+        format.strikethrough,
+        format.background,
+        format.border,
+    )
+        .hash(state);
+}
+
+struct WrapEntry {
+    key: WrapKey,
+    layout: std::sync::Arc<WrapUnitLayout>,
+    /// The pass that last used it.
+    pass: std::cell::Cell<u64>,
+}
+
+/// Passes a laid-out wrap unit survives without a use.
+const WRAP_KEEP_PASSES: u64 = 120;
+
+/// Wrap units laid out in recent passes, so a frame that draws the same
+/// text the same way, such as a caret's blink or a scroll, paints and
+/// hit-tests from the layout it made before instead of shaping, breaking
+/// and building rows again.
+#[derive(Default)]
+pub struct WrapCache {
+    entries: std::cell::RefCell<std::collections::HashMap<u64, Vec<WrapEntry>>>,
+    last_sweep: std::cell::Cell<u64>,
+}
+
+impl WrapCache {
+    fn get(&self, hash: u64, key: &WrapKey, pass: u64) -> Option<std::sync::Arc<WrapUnitLayout>> {
+        let entries = self.entries.borrow();
+        let entry = entries.get(&hash)?.iter().find(|entry| entry.key == *key)?;
+        entry.pass.set(pass);
+        Some(std::sync::Arc::clone(&entry.layout))
+    }
+
+    fn insert(&self, hash: u64, key: WrapKey, layout: std::sync::Arc<WrapUnitLayout>, pass: u64) {
+        let mut entries = self.entries.borrow_mut();
+        if pass.saturating_sub(self.last_sweep.get()) >= WRAP_KEEP_PASSES / 4 {
+            self.last_sweep.set(pass);
+            entries.retain(|_, list| {
+                list.retain(|entry| pass.saturating_sub(entry.pass.get()) <= WRAP_KEEP_PASSES);
+                !list.is_empty()
+            });
+        }
+        entries.entry(hash).or_default().push(WrapEntry {
+            key,
+            layout,
+            pass: std::cell::Cell::new(pass),
+        });
+    }
+
+    /// How many wrap units it holds.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.borrow().values().map(Vec::len).sum()
+    }
+}
+
 impl MdRender {
     /// `layout` with an input method's marked text at the caret, when one
     /// is composing there: underlined in the format of the text around
@@ -751,13 +874,31 @@ impl MdRender {
         layout: Layout,
         width: f32,
         row_height: f32,
-    ) -> WrapUnitLayout {
-        let layout = self.with_marked_text(layout);
+    ) -> std::sync::Arc<WrapUnitLayout> {
+        let key = WrapKey {
+            layout: self.with_marked_text(layout),
+            width: width.to_bits(),
+            row_height: row_height.to_bits(),
+            pixels_per_point: self.ctx.pixels_per_point().to_bits(),
+            text_seq: self.text_seq,
+        };
+        let hash = key.hash();
+        let pass = self.ctx.cumulative_pass_nr();
+        if let Some(layout) = self.wrap_cache.get(hash, &key, pass) {
+            return layout;
+        }
+        let layout = std::sync::Arc::new(self.lay_out(&key.layout, width, row_height));
+        self.wrap_cache
+            .insert(hash, key, std::sync::Arc::clone(&layout), pass);
+        layout
+    }
+
+    /// Shapes, breaks and builds the rows of `layout`.
+    fn lay_out(&self, layout: &Layout, width: f32, row_height: f32) -> WrapUnitLayout {
         let row_spacing = self.layout.row_spacing;
         let inline_pad = self.layout.inline_padding;
         let source_range = layout.source_range();
-        let items =
-            shape_to_items(self, &layout, row_height, width, inline_pad).unwrap_or_default();
+        let items = shape_to_items(self, layout, row_height, width, inline_pad).unwrap_or_default();
         let rows = if items.is_empty() {
             // Empty unit (no items): emit one empty row so the wrap
             // unit still takes vertical space and contributes a
@@ -797,14 +938,7 @@ impl MdRender {
             }]
         } else {
             let breaks = greedy_break(&items, width, inline_pad);
-            build_rows(
-                &breaks,
-                &items,
-                &layout,
-                row_height,
-                row_spacing,
-                inline_pad,
-            )
+            build_rows(&breaks, &items, layout, row_height, row_spacing, inline_pad)
         };
         // Wrap unit height = stacked row glyph rects, no extra padding
         // for bg-styled rows. Per design, inline backgrounds contribute
@@ -834,7 +968,7 @@ impl MdRender {
         width: f32,
         row_height: f32,
         format: Format,
-    ) -> WrapUnitLayout {
+    ) -> std::sync::Arc<WrapUnitLayout> {
         let mut l = Layout::new(range);
         l.push_source(range, &self.buffer[range], format);
         self.compute_layout_from(l, width, row_height)
@@ -849,7 +983,7 @@ impl MdRender {
         width: f32,
         row_height: f32,
         format: Format,
-    ) -> WrapUnitLayout {
+    ) -> std::sync::Arc<WrapUnitLayout> {
         let mut l = Layout::new(source);
         l.push_override(source, text, format);
         self.compute_layout_from(l, width, row_height)
@@ -979,6 +1113,7 @@ fn shape_to_items(
     let cache: Arc<Mutex<GlyphonCache>> = renderer
         .ctx
         .data(|d| d.get_temp::<Arc<Mutex<GlyphonCache>>>(egui::Id::NULL))?;
+    cache.lock().unwrap().observe(CacheStamp::of(&renderer.ctx));
     let ppi = renderer.ctx.pixels_per_point();
 
     // Build the set of byte positions where a chunk *must* end.
@@ -1205,7 +1340,7 @@ fn shape_chunk(
             b.set_size(Some(w), None);
             b.set_wrap(glyphon::Wrap::None);
             b.set_tab_width(4);
-            let attrs = format_to_attrs(&format, metric);
+            let attrs = format_to_attrs(&format);
             let plain = attrs.as_attrs();
             // Emoji shape with the format's font like any other text; font
             // fallback finds a color emoji font when the embedding app
@@ -1259,25 +1394,17 @@ fn shape_chunk(
     (buffer, advance)
 }
 
-/// Build the `GlyphonCache` key for a single-span shape. Super/sub
-/// scales the per-span metric to 0.75×, so we mirror that into the
-/// key's `font_size_bits` to keep cache entries separate from same-
-/// text non-super/sub shapes. `width_bits ^ 1` matches the
-/// `Wrap::None` marker convention from `block::height_buffer`.
+/// Build the `GlyphonCache` key for a single-span shape. `width_bits ^ 1`
+/// matches the `Wrap::None` marker convention from `block::height_buffer`.
 fn shape_cache_key(text: &str, format: &Format, metric: f32, width_px: f32) -> GlyphonCacheKey {
-    let key_metric = if format.superscript || format.subscript {
-        metric * 0.75
-    } else {
-        metric
-    };
     GlyphonCacheKey::single(
         text,
         format.family.glyphon_cache_family(),
         format.bold,
         format.italic,
         Some(format.color.to_array()),
-        key_metric.to_bits(),
-        key_metric.to_bits(),
+        metric.to_bits(),
+        metric.to_bits(),
         width_px.to_bits() ^ 1,
     )
 }
@@ -1300,19 +1427,13 @@ fn cluster_advances_from_buffer(
         return Vec::new();
     }
     let segs = &renderer.buffer.current.segs;
+    let sorted = layout.segments_sorted();
     let mut advances = vec![0.0f32; grapheme_count];
     let buf = buffer.read().unwrap();
     for run in buf.layout_runs() {
         for g in run.glyphs.iter() {
             let abs_byte = chunk_lo + g.start;
-            let mapped = layout.source_segments.iter().find_map(|seg| {
-                if !seg.one_to_one || abs_byte < seg.visible.start || abs_byte >= seg.visible.end {
-                    return None;
-                }
-                let seg_byte_start = segs.offset_to_byte(seg.source.start());
-                let head_bytes = abs_byte - seg.visible.start;
-                Some(segs.byte_to_char_floor(seg_byte_start + head_bytes))
-            });
+            let mapped = layout.source_grapheme(segs, sorted, abs_byte);
             let Some(grapheme) = mapped else { continue };
             let Some(idx) = grapheme.0.checked_sub(source_range.start().0) else {
                 continue;
@@ -1324,6 +1445,39 @@ fn cluster_advances_from_buffer(
         }
     }
     advances
+}
+
+impl Layout {
+    /// Whether the source segments run in order without overlapping, so a
+    /// visible byte's segment can be found by binary search.
+    fn segments_sorted(&self) -> bool {
+        self.source_segments
+            .windows(2)
+            .all(|pair| pair[0].visible.end <= pair[1].visible.start)
+    }
+
+    /// The source grapheme the visible byte `byte` came from, when a
+    /// one-to-one segment holds it. `sorted` is [`Self::segments_sorted`].
+    fn source_grapheme(
+        &self,
+        segs: &editor_core::unicode_segs::UnicodeSegs,
+        sorted: bool,
+        byte: usize,
+    ) -> Option<Grapheme> {
+        let maps = |seg: &&SourceSegment| {
+            seg.one_to_one && seg.visible.start <= byte && byte < seg.visible.end
+        };
+        let seg = if sorted {
+            let first = self
+                .source_segments
+                .partition_point(|seg| seg.visible.end <= byte);
+            self.source_segments.get(first).filter(maps)
+        } else {
+            self.source_segments.iter().find(maps)
+        }?;
+        let seg_byte_start = segs.offset_to_byte(seg.source.start());
+        Some(segs.byte_to_char_floor(seg_byte_start + (byte - seg.visible.start)))
+    }
 }
 
 /// Find the `Format` covering `[lo, hi)` in `format_runs`. Returns
@@ -1353,9 +1507,6 @@ fn default_format() -> Format {
         strikethrough: false,
         background: egui::Color32::TRANSPARENT,
         border: egui::Color32::TRANSPARENT,
-        spoiler: false,
-        superscript: false,
-        subscript: false,
     }
 }
 
@@ -1384,18 +1535,12 @@ fn emit_cluster_split_boxes(
         return;
     }
     let segs = &renderer.buffer.current.segs;
+    let sorted = layout.segments_sorted();
     let mut cluster_byte_lo: Vec<usize> = vec![usize::MAX; cluster_count];
     let mut cluster_byte_hi: Vec<usize> = vec![0usize; cluster_count];
     for (chunk_byte, _ch) in chunk_text.char_indices() {
         let abs_byte = chunk_lo + chunk_byte;
-        let mapped = layout.source_segments.iter().find_map(|seg| {
-            if !seg.one_to_one || abs_byte < seg.visible.start || abs_byte >= seg.visible.end {
-                return None;
-            }
-            let seg_byte_start = segs.offset_to_byte(seg.source.start());
-            let head_bytes = abs_byte - seg.visible.start;
-            Some(segs.byte_to_char_floor(seg_byte_start + head_bytes))
-        });
+        let mapped = layout.source_grapheme(segs, sorted, abs_byte);
         let Some(grapheme) = mapped else { continue };
         let Some(idx) = grapheme.0.checked_sub(source_range.start().0) else {
             continue;
@@ -1586,13 +1731,13 @@ fn draws_nothing(c: char) -> bool {
         )
 }
 
-fn format_to_attrs(format: &Format, base_row_height: f32) -> glyphon::AttrsOwned {
+fn format_to_attrs(format: &Format) -> glyphon::AttrsOwned {
     let color = {
         let [r, g, b, a] = format.color.to_array();
         glyphon::Color::rgba(r, g, b, a)
     };
     let family = format.family.glyphon_family();
-    let mut attrs = glyphon::Attrs::new()
+    let attrs = glyphon::Attrs::new()
         .color(color)
         .family(family)
         .weight(if format.bold {
@@ -1605,10 +1750,6 @@ fn format_to_attrs(format: &Format, base_row_height: f32) -> glyphon::AttrsOwned
         } else {
             glyphon::Style::Normal
         });
-    if format.superscript || format.subscript {
-        let size = base_row_height * 0.75;
-        attrs = attrs.metrics(glyphon::Metrics::new(size, size));
-    }
     glyphon::AttrsOwned::new(&attrs)
 }
 
@@ -1878,18 +2019,7 @@ pub fn build_rows(
         for (rel_idx, it) in items[start..end].iter().enumerate() {
             let abs_idx = start + rel_idx;
             let is_wrap_break = wrap_break_idx == Some(abs_idx);
-            // Super/sub stick to text-band edges, not `ascent` extremes —
-            // an image-inflated row would otherwise drag them outward.
-            let (item_y_min, item_y_max) = {
-                let f = style_stack.last().map(|s| &s.format);
-                let text_height = default_ascent + default_descent;
-                let small = text_height * 0.75;
-                match f {
-                    Some(f) if f.superscript => (text_top, text_top + small),
-                    Some(f) if f.subscript => (text_bottom - small, text_bottom),
-                    _ => (text_top, text_bottom),
-                }
-            };
+            let (item_y_min, item_y_max) = (text_top, text_bottom);
             match it {
                 InlineItem::Box {
                     advance,
@@ -2170,13 +2300,12 @@ impl MdRender {
     /// square off the touching corners so the joined visual looks
     /// like one continuous pill instead of a chain of pills.
     pub fn show_wrap_layout(&mut self, ui: &mut Ui, top_left: Pos2, layout: &WrapUnitLayout) {
-        use crate::palette::ThemeExt as _;
         let ppi = self.ctx.pixels_per_point();
         let row_height = layout.row_height;
         let inline_pad = self.layout.inline_padding;
         let paint_top_left = top_left;
         let neutral_color = {
-            let c = self.ctx.get_lb_theme().neutral_fg();
+            let c = self.theme.neutral_fg();
             let [r, g, b, a] = c.to_array();
             glyphon::Color::rgba(r, g, b, a)
         };
@@ -2331,7 +2460,7 @@ impl MdRender {
                         EmbedKind::Missing => crate::widget::inline::image::paint_missing_image(
                             embed_ui.painter(),
                             screen_rect,
-                            &self.ctx.get_lb_theme(),
+                            &self.theme,
                         ),
                     }
                     // Screen readers find the image by what it names.
@@ -2357,13 +2486,12 @@ impl MdRender {
                     // so tint it when the selection covers it (a partial overlap
                     // reveals it to raw text instead). iOS draws this natively.
                     if ui.ctx().os() != egui::os::OperatingSystem::IOS {
-                        use crate::palette::ThemeExt as _;
                         let sel = self
                             .in_progress_selection
                             .unwrap_or(self.buffer.current.selection);
                         let sr = frag.source_range;
                         if !sel.is_empty() && sel.contains_range(&sr, true, true) {
-                            let theme = self.ctx.get_lb_theme();
+                            let theme = self.theme;
                             let accent = theme.bg().get_color(theme.prefs().primary);
                             let tint = egui::Color32::from_rgba_unmultiplied(
                                 accent.r(),
@@ -2398,11 +2526,10 @@ impl MdRender {
                         });
                     }
                     if frag.style_stack.iter().any(|style| style.misspelled) {
-                        use crate::palette::ThemeExt as _;
                         self.deco_lines.push(DecoLine {
                             x,
                             y: baseline_top + row_height * 1.05,
-                            color: self.ctx.get_lb_theme().fg().red,
+                            color: self.theme.fg().red,
                             wavy: true,
                         });
                     }

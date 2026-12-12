@@ -81,7 +81,6 @@ impl<'ast> MdDoc {
         match event {
             Event::Select { region } => {
                 let range = self.region_to_range(region, layout);
-                let range = self.snap_selection_out_of_fold_tags(range);
                 operations.push(Operation::Select(range));
             }
             Event::Replace {
@@ -91,9 +90,7 @@ impl<'ast> MdDoc {
             } => {
                 let mut range = self.region_to_range(region, layout);
                 if matches!(region, Region::Selection) {
-                    // selecting a fold chip is just selecting a fold tag, but
-                    // replacing it should delete folded content
-                    range = self.grow_range_over_fold_contents(range);
+                    range = (range.start(), range.end());
                 }
                 operations.push(Operation::Replace(Replace { range, text }));
                 if advance_cursor {
@@ -124,13 +121,6 @@ impl<'ast> MdDoc {
                 response |= self.run_toggle_task_line();
             }
             Event::Newline { shift } => {
-                // Enter after a `···` fold chip creates the new heading / list
-                // item after the hidden contents
-                let handled = !shift && self.newline_at_fold(root, operations);
-                if handled {
-                    return response;
-                }
-
                 // insert/extend/terminate container blocks
                 let mut handled = || {
                     // A plain-text file has no Markdown blocks: Return only
@@ -223,14 +213,6 @@ impl<'ast> MdDoc {
                 operations.push(Operation::Select(current_selection.start().to_range()));
             }
             Event::Delete { region } => {
-                // Deleting against a folded region unfolds it rather than
-                // editing hidden text; delete_at_fold pushes its own ops,
-                // cursor placement included.
-                let handled = self.delete_at_fold(region, operations);
-                if handled {
-                    return response;
-                }
-
                 // Deleting against a collapsed image selects it (a second
                 // press deletes) rather than erasing a char of its source.
                 if self.delete_at_image(region, operations) {
@@ -285,15 +267,8 @@ impl<'ast> MdDoc {
                 };
                 if !handled() {
                     // default -> delete region
-                    let mut range = self.region_to_range(region, layout);
-
-                    // selecting a fold chip is just selecting a fold tag, but
-                    // deleting it should delete folded content
-                    if !current_selection.is_empty() {
-                        range = self.grow_range_over_fold_contents(range);
-                    }
-
-                    let range = self.grow_delete_over_fold_tags(range);
+                    let range = self.region_to_range(region, layout);
+                    let range = (range.start(), range.end());
                     operations.push(Operation::Replace(Replace {
                         range,
                         text: "".into(),
@@ -330,9 +305,7 @@ impl<'ast> MdDoc {
                 } else {
                     self.clipboard_current_line()
                 };
-                // selecting a fold chip is just selecting a fold tag, but
-                // copying it should copy folded content
-                let range = self.grow_range_over_fold_contents(range);
+                let range = (range.start(), range.end());
 
                 self.copied = Some(self.buffer[range].into());
                 operations.push(Operation::Replace(Replace {
@@ -346,37 +319,9 @@ impl<'ast> MdDoc {
                 } else {
                     self.clipboard_current_line()
                 };
-                let range = self.grow_range_over_fold_contents(range);
+                let range = (range.start(), range.end());
 
                 self.copied = Some(self.buffer[range].into());
-            }
-            Event::ToggleDebug => {
-                self.debug = !self.debug;
-            }
-            Event::IncrementBaseFontSize => {
-                // self.appearance.base_font_size =
-                //     self.appearance.base_font_size.map(|size| size + 1.)
-            }
-            Event::DecrementBaseFontSize => {
-                // if self.appearance.font_size() > 2. {
-                //     self.appearance.base_font_size =
-                //         self.appearance.base_font_size.map(|size| size - 1.)
-                // }
-            }
-            // Lockbook folded sections by writing a marker into the note.
-            // Noura writes nothing to fold, so folding does nothing.
-            Event::ToggleFold { .. } | Event::Unfold { .. } => {}
-            Event::ToggleSpoiler { node: range } => {
-                let Some(node) = root
-                    .descendants()
-                    .find(|node| self.node_range(node) == range)
-                else {
-                    return response;
-                };
-                let range = self.node_range(node);
-                if !self.revealed_spoilers.insert(range) {
-                    self.revealed_spoilers.remove(&range);
-                }
             }
             Event::OpenLink {
                 url,
@@ -796,30 +741,6 @@ impl<'ast> MdDoc {
                 .deepest_container_block_at_offset(root, self.buffer.current.selection.start())
                 .node_type()
                 == style;
-        }
-
-        unapply
-    }
-
-    /// Returns true if a fold command should unfold instead of fold
-    pub fn unapply_fold(&self, root: &'ast AstNode<'ast>) -> bool {
-        let mut unapply = false;
-        for node in root.descendants() {
-            if matches!(node.data().value, NodeValue::Heading(_))
-                && self.selected_block(node)
-                && self.fold(node).is_some()
-            {
-                unapply = true;
-            }
-
-            if matches!(
-                node.data().value,
-                NodeValue::Item(_) | NodeValue::TaskItem(_)
-            ) && self.selected_fold_item(node)
-                && self.fold(node).is_some()
-            {
-                unapply = true;
-            }
         }
 
         unapply

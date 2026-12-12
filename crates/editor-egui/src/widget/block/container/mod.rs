@@ -10,10 +10,8 @@ use egui::{Pos2, Rect, Ui};
 use crate::MdRender;
 use crate::widget::utils::wrap_layout::{Fragment, FragmentContent, FragmentInset};
 
-pub(crate) mod alert;
 pub(crate) mod block_quote;
 pub(crate) mod document;
-pub(crate) mod footnote_definition;
 pub(crate) mod item;
 pub(crate) mod list;
 pub(crate) mod table;
@@ -99,16 +97,6 @@ impl<'ast> MdRender {
 
             // add block
             let child_height = self.height(child);
-
-            if self.debug {
-                self.show_debug_block_highlight(
-                    ui,
-                    child,
-                    top_left,
-                    self.width(child),
-                    child_height,
-                );
-            }
 
             let block_below_viewport = viewport.max.y < top_left.y;
             let block_above_viewport = viewport.min.y > top_left.y + child_height;

@@ -4,14 +4,12 @@ use egui::{Color32, Rangef, Rect, Ui, pos2};
 
 const WIDTH: f32 = 2.0;
 
-// Mac insertion-point: 500ms opaque, 150ms fade out, 200ms off, 150ms fade in.
-const HOLD: f32 = 0.50;
-const FADE_OUT: f32 = 0.15;
-const OFF: f32 = 0.20;
-const FADE_IN: f32 = 0.15;
-const PERIOD: f32 = HOLD + FADE_OUT + OFF + FADE_IN;
-// 50ms during ramps → 4 samples over 150ms.
-const FADE_STEP: f32 = 0.05;
+/// How long the caret shows, then hides, in each blink. Two states, so a
+/// blink wakes the window twice a second and draws from the layout it
+/// already made.
+const ON: f32 = 0.5;
+const OFF: f32 = 0.5;
+const PERIOD: f32 = ON + OFF;
 
 pub fn paint_caret(ui: &Ui, x: f32, y: Rangef, color: Color32) {
     let rect = Rect::from_min_max(pos2(x - WIDTH * 0.5, y.min), pos2(x + WIDTH * 0.5, y.max));
@@ -20,31 +18,30 @@ pub fn paint_caret(ui: &Ui, x: f32, y: Rangef, color: Color32) {
 
 pub fn with_blinking_caret(ui: &Ui, time_since_interact: f64, paint: impl FnOnce(f32)) {
     let t = (time_since_interact as f32).rem_euclid(PERIOD);
-    let (alpha, fade) = if t < HOLD {
-        (1.0, false)
-    } else if t < HOLD + FADE_OUT {
-        (1.0 - (t - HOLD) / FADE_OUT, true)
-    } else if t < HOLD + FADE_OUT + OFF {
-        (0.0, false)
+    let delay = if t < ON {
+        paint(1.0);
+        ON - t
     } else {
-        ((t - HOLD - FADE_OUT - OFF) / FADE_IN, true)
-    };
-
-    if alpha > 0.0 {
-        paint(alpha);
-    }
-
-    let delay = if fade {
-        let remaining = if t < HOLD + FADE_OUT {
-            HOLD + FADE_OUT - t
-        } else {
-            PERIOD - t
-        };
-        remaining.min(FADE_STEP)
-    } else if t < HOLD {
-        HOLD - t
-    } else {
-        HOLD + FADE_OUT + OFF - t
+        PERIOD - t
     };
     ui.ctx().request_repaint_after_secs(delay);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The caret shows for `ON`, hides for `OFF`, and asks for a frame
+    /// only when it changes.
+    #[test]
+    fn the_caret_blinks_in_two_states() {
+        let ctx = egui::Context::default();
+        let mut seen = Vec::new();
+        for time in [0.0, 0.2, 0.6, 0.9, 1.1] {
+            crate::tests::run_frame(&ctx, egui::RawInput::default(), |ui| {
+                with_blinking_caret(ui, time, |alpha| seen.push((time, alpha)));
+            });
+        }
+        assert_eq!(seen, [(0.0, 1.0), (0.2, 1.0), (1.1, 1.0)]);
+    }
 }

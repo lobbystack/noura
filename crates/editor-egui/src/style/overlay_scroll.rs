@@ -4,8 +4,8 @@
 //! Idle hidden; reveal on content scroll or thumb hover/drag; fade after leave.
 //! A host may set [`SIDEBAR_RESIZING_LATCH`] to force-hide while a split is dragged.
 //!
-//! egui `ScrollArea`: wrap with [`with_overlay_scroll`].
-//! Custom bars (affine markdown): [`tick`] + [`paint`].
+//! egui `ScrollArea`: [`prepare`], then [`note_offset`] and
+//! [`note_bar_interaction`]. Custom bars (affine markdown): [`tick`] + [`paint`].
 
 use std::time::Duration;
 
@@ -143,8 +143,8 @@ fn apply_egui_style(ui: &mut Ui, show: bool) {
     }
 }
 
-/// Call inside a `ui.scope` so widget visuals stay local. Prefer [`with_overlay_scroll`]
-/// for egui `ScrollArea`. Custom bars should use [`tick`] + [`paint`] instead.
+/// Call inside a `ui.scope` so widget visuals stay local. Custom bars
+/// should use [`tick`] + [`paint`] instead.
 pub fn prepare(ui: &mut Ui, id: Id) {
     request_hide_repaint(ui, id);
     apply_egui_style(ui, is_shown(ui, id));
@@ -210,27 +210,4 @@ pub fn paint(ui: &Ui, track: Rect, thumb: Rect, interact: bool) {
     let thumb_a = if interact { THUMB_INTERACT } else { THUMB_IDLE };
     ui.painter()
         .rect_filled(thumb, BAR_RADIUS, ink.gamma_multiply(thumb_a));
-}
-
-/// Scope + prepare style, run `f`, then note offset and bar hold.
-///
-/// `f` returns `(result, offset_y, scroll_area_id)`.
-pub fn with_overlay_scroll<R>(ui: &mut Ui, id: Id, f: impl FnOnce(&mut Ui) -> (R, f32, Id)) -> R {
-    ui.scope(|ui| {
-        prepare(ui, id);
-        let outer = ui.max_rect();
-        let (result, offset_y, scroll_area_id) = f(ui);
-        note_offset(ui, id, offset_y);
-        let held = bar_held(ui.ctx(), scroll_area_id);
-        note_bar_interaction(ui, id, held);
-        if held {
-            let track = Rect::from_min_max(
-                egui::pos2(outer.max.x - BAR_INSET - BAR_WIDTH, outer.min.y),
-                egui::pos2(outer.max.x - BAR_INSET, outer.max.y),
-            );
-            ui.painter().rect_filled(track, BAR_RADIUS, track_ink(ui));
-        }
-        result
-    })
-    .inner
 }

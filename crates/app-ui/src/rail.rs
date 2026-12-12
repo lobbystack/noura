@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use app_core::{App, CommandSource, FILES_PAGE, OpenAs, Platform, command_id};
+use app_core::{App, CommandSource, OpenAs, Platform, command_id};
 use egui::{
     Align, Align2, Color32, DragAndDrop, FontId, Id, Key, Layout, Modifiers, Rect, Sense, Stroke,
     Ui, UiBuilder, WidgetInfo,
@@ -85,20 +85,6 @@ pub(crate) fn has_focus(ctx: &egui::Context, app: &App) -> bool {
         .is_some_and(|focused| app.rail().iter().any(|page| item_id(&page.id) == focused))
 }
 
-/// The icon of a page: the kernel's pages and the plugins Noura ships
-/// have their own. Another plugin's page shows its title's first letter.
-fn page_icon(page_id: &str) -> Option<icons::Icon> {
-    let shipped = |page| page_id.ends_with(&format!(":{page}"));
-    Some(match page_id {
-        FILES_PAGE => icons::FILES,
-        _ if shipped("tasks") => icons::TASKS,
-        _ if shipped("calendar") => icons::CALENDAR,
-        _ if shipped("projects") => icons::PROJECTS,
-        _ if shipped("ai") => icons::AI,
-        _ => return None,
-    })
-}
-
 /// Draw a page's symbol in `rect`: its icon, filled while it shows, or
 /// else the first letter of its title.
 fn paint_symbol(
@@ -109,7 +95,8 @@ fn paint_symbol(
     color: Color32,
     current: bool,
 ) {
-    if let Some(icon) = page_icon(page_id) {
+    // Another plugin's page shows its title's first letter.
+    if let Some(icon) = icons::of_page(page_id) {
         let square = Rect::from_center_size(rect.center(), vec2(ICON_SIZE, ICON_SIZE));
         icons::paint(painter, icon, square, color, current);
         return;
@@ -303,10 +290,7 @@ enum Move {
 
 /// The shortcut of the command `id`, as the platform writes it.
 fn shortcut_text(app: &App, id: &str) -> Option<String> {
-    app.commands()
-        .into_iter()
-        .find(|command| command.id == id)
-        .and_then(|command| command.shortcuts.first().copied())
+    app.shortcut_of(id)
         .map(|shortcut| keys::shortcut_text(&shortcut, app.platform()))
 }
 

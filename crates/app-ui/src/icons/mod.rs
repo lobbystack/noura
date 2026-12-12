@@ -2,8 +2,6 @@
 //! are on. Each icon renders once per size and stays as a texture, tinted
 //! where it draws.
 
-// The generated table holds icons the interface doesn't draw yet.
-#[allow(dead_code)]
 mod phosphor;
 
 use std::{collections::HashMap, sync::Arc};
@@ -22,10 +20,29 @@ pub(crate) struct Icon {
     fill: &'static [&'static str],
 }
 
+/// The icon of a page or plugin of `kind`: the kernel's Files page and
+/// the plugins Noura ships have their own, and another plugin's has none.
+pub(crate) fn of_kind(kind: app_core::PageKind) -> Option<Icon> {
+    use app_core::PageKind;
+    Some(match kind {
+        PageKind::Files => FILES,
+        PageKind::Tasks => TASKS,
+        PageKind::Calendar => CALENDAR,
+        PageKind::Projects => PROJECTS,
+        PageKind::Ai => AI,
+        PageKind::Speech => BROADCAST,
+        PageKind::Other => return None,
+    })
+}
+
+/// The icon of the page `page_id`, or `None` for another plugin's page.
+pub(crate) fn of_page(page_id: &str) -> Option<Icon> {
+    of_kind(app_core::PageKind::of_page(page_id))
+}
+
 macro_rules! icons {
     ($($name:ident => $regular:ident, $fill:ident;)*) => {
-        $(#[allow(dead_code)]
-        pub(crate) const $name: Icon = Icon {
+        $(pub(crate) const $name: Icon = Icon {
             name: stringify!($name),
             regular: phosphor::$regular,
             fill: phosphor::$fill,
@@ -34,7 +51,6 @@ macro_rules! icons {
 }
 
 icons! {
-    INBOX => TRAY_REGULAR, TRAY_FILL;
     FILES => FILES_REGULAR, FILES_FILL;
     TASKS => CHECKS_REGULAR, CHECKS_FILL;
     CALENDAR => CALENDAR_REGULAR, CALENDAR_FILL;
@@ -64,7 +80,6 @@ icons! {
     PUZZLE_PIECE => PUZZLE_PIECE_REGULAR, PUZZLE_PIECE_FILL;
     PLUGS_CONNECTED => PLUGS_CONNECTED_REGULAR, PLUGS_CONNECTED_FILL;
     ARROWS_CLOCKWISE => ARROWS_CLOCKWISE_REGULAR, ARROWS_CLOCKWISE_FILL;
-    USERS => USERS_REGULAR, USERS_FILL;
     INFO => INFO_REGULAR, INFO_FILL;
     SUN => SUN_REGULAR, SUN_FILL;
     MOON => MOON_REGULAR, MOON_FILL;
@@ -74,17 +89,13 @@ icons! {
     CHECK => CHECK_REGULAR, CHECK_FILL;
     WARNING => WARNING_REGULAR, WARNING_FILL;
     CIRCLE => CIRCLE_REGULAR, CIRCLE_FILL;
-    KANBAN => KANBAN_REGULAR, KANBAN_FILL;
     FILE => FILE_REGULAR, FILE_FILL;
     SEND => PAPER_PLANE_TILT_REGULAR, PAPER_PLANE_TILT_FILL;
-    CHATS => CHATS_CIRCLE_REGULAR, CHATS_CIRCLE_FILL;
     MORE => DOTS_THREE_REGULAR, DOTS_THREE_FILL;
     TRASH => TRASH_REGULAR, TRASH_FILL;
     FOLDER_PLUS => FOLDER_PLUS_REGULAR, FOLDER_PLUS_FILL;
     REVEAL => ARROW_SQUARE_OUT_REGULAR, ARROW_SQUARE_OUT_FILL;
-    UPLOAD => UPLOAD_SIMPLE_REGULAR, UPLOAD_SIMPLE_FILL;
     STOP => STOP_REGULAR, STOP_FILL;
-    RETRY => ARROW_COUNTER_CLOCKWISE_REGULAR, ARROW_COUNTER_CLOCKWISE_FILL;
     SPINNER => SPINNER_REGULAR, SPINNER_FILL;
     BACK => ARROW_LEFT_REGULAR, ARROW_LEFT_FILL;
     FAILED => X_CIRCLE_REGULAR, X_CIRCLE_FILL;
@@ -162,10 +173,21 @@ fn render(paths: &[&str], side: u32) -> Option<ColorImage> {
 mod tests {
     use super::*;
 
+    /// The rail, the side panel's menus and the plugin list draw a page
+    /// with the same icon, chosen by its plugin, so a third-party page
+    /// whose ID holds a shipped page's name keeps its own symbol.
+    #[test]
+    fn a_page_s_icon_follows_its_plugin() {
+        assert_eq!(of_page(app_core::FILES_PAGE), Some(FILES));
+        assert_eq!(of_page("plugin:tasks:tasks"), Some(TASKS));
+        assert_eq!(of_page("plugin:calendar:calendar"), Some(CALENDAR));
+        assert_eq!(of_page("plugin:acme:tasks"), None);
+        assert_eq!(of_page("plugin:my-tasks:board"), None);
+    }
+
     #[test]
     fn every_icon_renders_something_in_both_forms() {
         for icon in [
-            INBOX,
             FILES,
             TASKS,
             CALENDAR,
@@ -194,7 +216,6 @@ mod tests {
             PUZZLE_PIECE,
             PLUGS_CONNECTED,
             ARROWS_CLOCKWISE,
-            USERS,
             INFO,
             SUN,
             MOON,
@@ -204,17 +225,13 @@ mod tests {
             CHECK,
             WARNING,
             CIRCLE,
-            KANBAN,
             FILE,
             SEND,
-            CHATS,
             MORE,
             TRASH,
             FOLDER_PLUS,
             REVEAL,
-            UPLOAD,
             STOP,
-            RETRY,
             SPINNER,
             BACK,
             FAILED,

@@ -6,7 +6,7 @@
 
 use app_core::{
     App, Platform, PluginAction, SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter,
-    SpeechModelRow, SpeechModelSection, SpeechShortcut, speech_language_name,
+    SpeechModelRow, SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
 use egui::{
     Align, Color32, Event, Frame, Key, Layout, Margin, Modifiers, RichText, Sense, Stroke,
@@ -30,6 +30,51 @@ pub(crate) struct SpeechSettingsView {
     shortcut_problem: Option<(String, String)>,
     /// The search and the filters over the models.
     filter: SpeechModelFilter,
+    /// The models page last built, with the speech version, filter and
+    /// language it was built for.
+    page: Option<ModelsPage>,
+}
+
+/// A built models page and what it was built for.
+struct ModelsPage {
+    version: u64,
+    filter: SpeechModelFilter,
+    language: Option<String>,
+    page: SpeechModelsPage,
+}
+
+impl ModelsPage {
+    fn downloading(&self) -> bool {
+        self.page
+            .sections
+            .iter()
+            .flat_map(|(_, rows)| rows)
+            .any(|row| row.downloading.is_some())
+    }
+}
+
+/// The models page for `filter`, built again only when the speech
+/// version, the filter or the language changed, or while a download
+/// moves on, which changes no version.
+fn models_page(app: &App, cached: Option<ModelsPage>, filter: &SpeechModelFilter) -> ModelsPage {
+    let version = app.speech_version();
+    let language = app.speech_language();
+    match cached {
+        Some(page)
+            if page.version == version
+                && page.filter == *filter
+                && page.language == language
+                && !page.downloading() =>
+        {
+            page
+        }
+        _ => ModelsPage {
+            version,
+            filter: filter.clone(),
+            language,
+            page: app.speech_models(filter),
+        },
+    }
 }
 
 const ROW_HEIGHT: f32 = 58.0;
@@ -505,10 +550,6 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
 
 /// The Speech section of Settings.
 pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
-    // Downloads move on outside any frame.
-    let _ = app.speech_version();
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(500));
     let palette = Palette::of(ui.ctx());
     if let Some(problem) = &view.problem {
         alert(ui, problem);
@@ -517,7 +558,13 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
     let mut changed = title_row(ui, app);
     ui.add_space(8.0);
 
-    let page = app.speech_models(&view.filter);
+    let built = models_page(app, view.page.take(), &view.filter);
+    // A download moves on outside any frame and changes no version.
+    if built.downloading() {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(500));
+    }
+    let page = &built.page;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("Models");
@@ -573,6 +620,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
             });
     });
     ui.add_space(24.0);
+    view.page = Some(built);
 
     shortcuts_group(ui, app, view);
 

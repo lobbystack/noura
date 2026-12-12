@@ -4,7 +4,6 @@ use editor_core::offset_types::{Grapheme, RangeExt};
 use editor_core::spans::{InlineSpan, SpanKind};
 
 use crate::MdRender;
-use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::{EmbedSpec, Format, Layout, StyleInfo};
 
 impl<'ast> MdRender {
@@ -131,13 +130,9 @@ impl<'ast> MdRender {
                 .filter(|span| span.range.contains_range(&piece, true, true))
             {
                 match &span.kind {
-                    SpanKind::Tag => format.color = self.ctx.get_lb_theme().accent(),
-                    SpanKind::BlockId => {
-                        format.color = self.ctx.get_lb_theme().neutral_fg_secondary()
-                    }
-                    SpanKind::Comment => {
-                        format.color = self.ctx.get_lb_theme().neutral_fg_secondary()
-                    }
+                    SpanKind::Tag => format.color = self.theme.accent(),
+                    SpanKind::BlockId => format.color = self.theme.neutral_fg_secondary(),
+                    SpanKind::Comment => format.color = self.theme.neutral_fg_secondary(),
                     SpanKind::Underline => {
                         let tags = span
                             .syntax
@@ -163,7 +158,7 @@ impl<'ast> MdRender {
                 && search_range.contains_range(&piece, true, true)
                 && !search_range.is_empty()
             {
-                let theme = self.ctx.get_lb_theme();
+                let theme = self.theme;
                 format.color = theme.fg().get_color(theme.prefs().primary);
             }
             match misspelled
@@ -207,7 +202,7 @@ impl<'ast> MdRender {
 
     /// The color a callout of `family` draws its bar, label and title in.
     pub fn callout_color(&self, family: CalloutFamily) -> egui::Color32 {
-        let fg = self.ctx.get_lb_theme().fg();
+        let fg = self.theme.fg();
         match family {
             CalloutFamily::Note => fg.blue,
             CalloutFamily::Tip => fg.cyan,
@@ -215,7 +210,7 @@ impl<'ast> MdRender {
             CalloutFamily::Question | CalloutFamily::Warning => fg.yellow,
             CalloutFamily::Danger => fg.red,
             CalloutFamily::Example => fg.magenta,
-            CalloutFamily::Quote => self.ctx.get_lb_theme().neutral_fg_secondary(),
+            CalloutFamily::Quote => self.theme.neutral_fg_secondary(),
         }
     }
 

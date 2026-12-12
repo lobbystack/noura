@@ -5,11 +5,7 @@
 //! preview, and plain-text and code files and notes with broken properties
 //! as source.
 
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, sync::Arc, time::Instant};
 
 use app_core::sync::workspace::presence::SelectionRange;
 use app_core::{
@@ -69,6 +65,12 @@ struct OpenNote {
     links_source: Option<String>,
     /// Whether the editor checks spelling.
     checks_spelling: bool,
+    /// The selection last sent to the note's collaborators, and whether
+    /// you were typing.
+    sent_selection: Option<((usize, usize), bool)>,
+    /// The collaborators' cursors as the editor last placed them, and the
+    /// text version it placed them in.
+    shown_cursors: (Vec<app_core::sync::workspace::presence::Cursor>, u64),
     /// What the note's view shares with the PDF embeds its editor draws.
     pdfs: Arc<crate::note_images::NotePdfs>,
 }
@@ -231,6 +233,8 @@ pub(crate) fn show(
             },
             links_source: None,
             checks_spelling: false,
+            sent_selection: None,
+            shown_cursors: (Vec::new(), 0),
             pdfs: Arc::default(),
         }
     });
@@ -308,32 +312,47 @@ pub(crate) fn show(
     {
         note.editor.edit.renderer.enter_text_mode(document);
     }
+    // Remote edits and cursors arrive without any input: the note's
+    // document and the sync thread wake the window when they do.
     if note.editor.edit.renderer.in_text_mode() {
         note.editor.edit.renderer.sync_text_mode();
-        let (anchor, head) = note.editor.edit.renderer.selection_utf16();
-        app.set_note_selections(
-            tab,
-            vec![SelectionRange {
-                anchor: anchor as u32,
-                head: head as u32,
-            }],
+        let selection = (
+            note.editor.edit.renderer.selection_utf16(),
             note.editor.focused(ui.ctx()),
         );
-        note.editor.edit.remote_cursors = app
-            .note_cursors(tab)
-            .iter()
-            .flat_map(|cursor| {
-                let color = cursor_color(cursor.color);
-                let edit = &note.editor.edit;
-                cursor.selections.iter().map(move |range| RemoteCursor {
-                    anchor: edit.renderer.offset_of_utf16(range.anchor as usize),
-                    head: edit.renderer.offset_of_utf16(range.head as usize),
-                    color,
+        if note.sent_selection != Some(selection) {
+            note.sent_selection = Some(selection);
+            let ((anchor, head), typing) = selection;
+            app.set_note_selections(
+                tab,
+                vec![SelectionRange {
+                    anchor: anchor as u32,
+                    head: head as u32,
+                }],
+                typing,
+            );
+        }
+        let cursors = app.note_cursors(tab);
+        let text_seq = note.editor.edit.renderer.text_seq;
+        // A cursor's place in the text moves with the text.
+        if (&cursors, text_seq) != (&note.shown_cursors.0, note.shown_cursors.1) {
+            note.editor.edit.remote_cursors = cursors
+                .iter()
+                .flat_map(|cursor| {
+                    let color = cursor_color(cursor.color);
+                    let edit = &note.editor.edit;
+                    cursor.selections.iter().map(move |range| RemoteCursor {
+                        anchor: edit.renderer.offset_of_utf16(range.anchor as usize),
+                        head: edit.renderer.offset_of_utf16(range.head as usize),
+                        color,
+                    })
                 })
-            })
-            .collect();
-        // Remote edits and cursors arrive without any input.
-        ui.ctx().request_repaint_after(Duration::from_millis(100));
+                .collect();
+            note.shown_cursors = (cursors, text_seq);
+        }
+    } else {
+        note.sent_selection = None;
+        note.shown_cursors = (Vec::new(), 0);
     }
     // A link opened the note at a heading or a block.
     if let Some(range) = app.take_note_reveal(tab) {

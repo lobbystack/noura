@@ -114,8 +114,7 @@ impl<'ast> MdDoc {
 
     /// Backspace/forward-delete against a collapsed image selects it rather
     /// than erasing a character of its source; a second press then deletes the
-    /// selection. Mirrors [`Self::delete_at_fold`]'s non-destructive edit. True
-    /// if handled (ops pushed).
+    /// selection. True if handled (ops pushed).
     pub fn delete_at_image(&self, region: Region, operations: &mut Vec<Operation>) -> bool {
         let Region::SelectionOrAdvance {
             advance: Advance::Next(Bound::Word) | Advance::By(Increment::Char),

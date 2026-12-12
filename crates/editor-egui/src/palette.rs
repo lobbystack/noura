@@ -2,11 +2,9 @@ use egui::{
     Color32, Id, Stroke, Visuals,
     style::{self},
 };
-use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy)]
 pub struct Theme {
-    #[serde(skip)]
     pub current: Mode,
 
     pub dim: ThemeVariant,
@@ -15,92 +13,46 @@ pub struct Theme {
     pub bright: ThemeVariant,
     pub dark_prefs: Preferences,
 
-    #[serde(default)]
     pub code: Option<CodeTheme>,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy)]
 pub struct CodeTheme {
     pub light: CodeVariant,
     pub dark: CodeVariant,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy)]
 pub struct CodeVariant {
-    #[serde(with = "color32_hex")]
     pub background: Color32,
-    #[serde(with = "color32_hex")]
     pub text: Color32,
-    #[serde(with = "color32_hex")]
     pub comment: Color32,
-    #[serde(with = "color32_hex")]
     pub class: Color32,
-    #[serde(with = "color32_hex")]
     pub function: Color32,
-    #[serde(with = "color32_hex")]
     pub keyword: Color32,
-    #[serde(with = "color32_hex")]
     pub string: Color32,
-    #[serde(with = "color32_hex")]
     pub number: Color32,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy)]
 pub struct ThemeVariant {
-    #[serde(with = "color32_hex")]
     pub black: Color32,
-    #[serde(with = "color32_hex")]
     pub grey: Color32,
-    #[serde(with = "color32_hex")]
     pub red: Color32,
-    #[serde(with = "color32_hex")]
     pub green: Color32,
-    #[serde(with = "color32_hex")]
     pub yellow: Color32,
-    #[serde(with = "color32_hex")]
     pub blue: Color32,
-    #[serde(with = "color32_hex")]
     pub magenta: Color32,
-    #[serde(with = "color32_hex")]
     pub cyan: Color32,
-    #[serde(with = "color32_hex")]
     pub white: Color32,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy)]
 pub struct Preferences {
     pub primary: Palette,
     pub secondary: Palette,
     pub tertiary: Palette,
     pub quaternary: Palette,
-}
-
-mod color32_hex {
-    use egui::Color32;
-    use serde::{self, Deserialize, Deserializer, Serializer};
-
-    pub fn serialize<S>(color: &Color32, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let hex = format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b());
-        serializer.serialize_str(&hex)
-    }
-
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Color32, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let s = String::deserialize(deserializer)?;
-        let s = s.trim_start_matches('#');
-        if s.len() != 6 {
-            return Err(serde::de::Error::custom("expected 6 hex digits"));
-        }
-        let r = u8::from_str_radix(&s[0..2], 16).map_err(serde::de::Error::custom)?;
-        let g = u8::from_str_radix(&s[2..4], 16).map_err(serde::de::Error::custom)?;
-        let b = u8::from_str_radix(&s[4..6], 16).map_err(serde::de::Error::custom)?;
-        Ok(Color32::from_rgb(r, g, b))
-    }
 }
 
 impl Theme {
@@ -312,15 +264,14 @@ fn relative_luminance(color: Color32) -> f32 {
     0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
     #[default]
     Light,
     Dark,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Palette {
     Black,
     Red,
@@ -347,49 +298,9 @@ impl ThemeVariant {
     }
 }
 
-impl TryFrom<&str> for Palette {
-    type Error = ();
-
-    fn try_from(name: &str) -> Result<Self, Self::Error> {
-        match name {
-            "black" => Ok(Palette::Black),
-            "red" => Ok(Palette::Red),
-            "green" => Ok(Palette::Green),
-            "yellow" => Ok(Palette::Yellow),
-            "blue" => Ok(Palette::Blue),
-            "magenta" => Ok(Palette::Magenta),
-            "cyan" => Ok(Palette::Cyan),
-            "white" => Ok(Palette::White),
-            _ => Err(()),
-        }
-    }
-}
-
 impl Theme {
     pub fn default(current: Mode) -> Self {
         Self::default_theme(current)
-    }
-
-    pub fn from_android_material(
-        current: Mode,
-        dim: ThemeVariant,
-        light_prefs: Preferences,
-        bright: ThemeVariant,
-        dark_prefs: Preferences,
-    ) -> Self {
-        Self {
-            current,
-            dim,
-            light_prefs,
-            bright,
-            dark_prefs,
-            code: None,
-        }
-    }
-
-    pub fn with_mode(mut self, mode: Mode) -> Self {
-        self.current = mode;
-        self
     }
 
     /// The default theme is mnemonic by travis
@@ -495,176 +406,6 @@ impl Theme {
             }),
         }
     }
-
-    pub fn apple_macos(current: Mode) -> Self {
-        let mut theme = Self::apple(current);
-        theme.dim.black = Color32::from_rgb(0x10, 0x10, 0x10);
-        theme
-    }
-
-    pub fn darcula(current: Mode) -> Self {
-        Self {
-            current,
-            dim: ThemeVariant {
-                black: Color32::from_rgb(0x1C, 0x1B, 0x22),
-                grey: Color32::from_rgb(0x35, 0x37, 0x45),
-                white: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                red: Color32::from_rgb(0xCB, 0x3A, 0x2A),
-                green: Color32::from_rgb(0x14, 0x71, 0x0A),
-                yellow: Color32::from_rgb(0xFF, 0xB8, 0x6C),
-                blue: Color32::from_rgb(0x64, 0x4A, 0xC9),
-                magenta: Color32::from_rgb(0xA3, 0x14, 0x4D),
-                cyan: Color32::from_rgb(0x03, 0x6A, 0x96),
-            },
-            dark_prefs: Preferences {
-                primary: Palette::Blue,
-                secondary: Palette::Green,
-                tertiary: Palette::Yellow,
-                quaternary: Palette::Cyan,
-            },
-            bright: ThemeVariant {
-                black: Color32::from_rgb(0x1F, 0x1F, 0x1F),
-                white: Color32::from_rgb(0xFF, 0xFB, 0xEB),
-                grey: Color32::from_rgb(0xCF, 0xCF, 0xDE),
-                red: Color32::from_rgb(0xFF, 0x55, 0x55),
-                green: Color32::from_rgb(0x50, 0xFA, 0x7B),
-                yellow: Color32::from_rgb(0xF1, 0xFA, 0x8C),
-                blue: Color32::from_rgb(0xBD, 0x93, 0xF9),
-                magenta: Color32::from_rgb(0xFF, 0x79, 0xC6),
-                cyan: Color32::from_rgb(0x8B, 0xE9, 0xFD),
-            },
-            light_prefs: Preferences {
-                primary: Palette::Blue,
-                secondary: Palette::Green,
-                tertiary: Palette::Yellow,
-                quaternary: Palette::Cyan,
-            },
-            code: None,
-        }
-    }
-
-    pub fn intellij(current: Mode) -> Self {
-        Self {
-            current,
-            dim: ThemeVariant {
-                black: Color32::from_rgb(0x1E, 0x1F, 0x22),
-                grey: Color32::from_rgb(0x2B, 0x2D, 0x30),
-                white: Color32::from_rgb(0xDF, 0xE1, 0xE5),
-                red: Color32::from_rgb(0xDB, 0x58, 0x60),
-                green: Color32::from_rgb(0x59, 0xA8, 0x69),
-                yellow: Color32::from_rgb(0xC5, 0x68, 0x23),
-                blue: Color32::from_rgb(0x35, 0x74, 0xF0),
-                magenta: Color32::from_rgb(0x87, 0x10, 0x94),
-                cyan: Color32::from_rgb(0x00, 0x62, 0x7A),
-            },
-            dark_prefs: Preferences {
-                primary: Palette::Blue,
-                secondary: Palette::Green,
-                tertiary: Palette::Yellow,
-                quaternary: Palette::Cyan,
-            },
-            bright: ThemeVariant {
-                black: Color32::from_rgb(0x27, 0x28, 0x2E),
-                grey: Color32::from_rgb(0xEB, 0xEC, 0xF0),
-                white: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                red: Color32::from_rgb(0xFF, 0x6B, 0x68),
-                green: Color32::from_rgb(0xA5, 0xC2, 0x61),
-                yellow: Color32::from_rgb(0xCC, 0x78, 0x32),
-                blue: Color32::from_rgb(0x68, 0x97, 0xBB),
-                magenta: Color32::from_rgb(0x98, 0x76, 0xAA),
-                cyan: Color32::from_rgb(0xA9, 0xB7, 0xC6),
-            },
-            light_prefs: Preferences {
-                primary: Palette::Blue,
-                secondary: Palette::Green,
-                tertiary: Palette::Yellow,
-                quaternary: Palette::Cyan,
-            },
-            code: None,
-        }
-    }
-
-    pub fn vscode(current: Mode) -> Self {
-        Self {
-            current,
-            dim: ThemeVariant {
-                black: Color32::from_rgb(0x1E, 0x1E, 0x1E),
-                grey: Color32::from_rgb(0x33, 0x33, 0x33),
-                white: Color32::from_rgb(0xff, 0xff, 0xff),
-                red: Color32::from_rgb(0xD0, 0x37, 0x2D),
-                green: Color32::from_rgb(0x37, 0x7E, 0x22),
-                yellow: Color32::from_rgb(0x6F, 0x55, 0x29),
-                blue: Color32::from_rgb(0x00, 0x00, 0xF5),
-                magenta: Color32::from_rgb(0x96, 0x26, 0x1F),
-                cyan: Color32::from_rgb(0x34, 0x78, 0xC6),
-            },
-            dark_prefs: Preferences {
-                primary: Palette::Cyan,
-                secondary: Palette::Blue,
-                tertiary: Palette::Green,
-                quaternary: Palette::Magenta,
-            },
-            bright: ThemeVariant {
-                black: Color32::from_rgb(0x00, 0x00, 0x00),
-                grey: Color32::from_rgb(0xF3, 0xF3, 0xF3),
-                white: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                red: Color32::from_rgb(0xD0, 0x37, 0x2D),
-                green: Color32::from_rgb(0x6B, 0xA4, 0x56),
-                yellow: Color32::from_rgb(0xDC, 0xDC, 0xAF),
-                blue: Color32::from_rgb(0x67, 0x9B, 0xD1),
-                magenta: Color32::from_rgb(0xC5, 0x94, 0x7C),
-                cyan: Color32::from_rgb(0x34, 0x78, 0xC6),
-            },
-            light_prefs: Preferences {
-                primary: Palette::Cyan,
-                secondary: Palette::Blue,
-                tertiary: Palette::Green,
-                quaternary: Palette::Magenta,
-            },
-            code: None,
-        }
-    }
-
-    pub fn catppuccin(current: Mode) -> Self {
-        Self {
-            current,
-            bright: ThemeVariant {
-                black: Color32::from_rgb(0x4c, 0x4f, 0x69),
-                grey: Color32::from_rgb(0xe6, 0xe9, 0xef),
-                white: Color32::from_rgb(0xef, 0xf1, 0xf5),
-                red: Color32::from_rgb(0xf3, 0x8b, 0xa8),
-                green: Color32::from_rgb(0xa6, 0xe3, 0xa1),
-                yellow: Color32::from_rgb(0xf9, 0xe2, 0xaf),
-                blue: Color32::from_rgb(0x89, 0xb4, 0xfa),
-                magenta: Color32::from_rgb(0xeb, 0xa0, 0xac),
-                cyan: Color32::from_rgb(0x94, 0xe2, 0xd5),
-            },
-            dark_prefs: Preferences {
-                primary: Palette::Red,
-                secondary: Palette::Blue,
-                tertiary: Palette::Green,
-                quaternary: Palette::Yellow,
-            },
-            dim: ThemeVariant {
-                black: Color32::from_rgb(0x11, 0x11, 0x1b),
-                grey: Color32::from_rgb(0x1e, 0x1e, 0x2e),
-                white: Color32::from_rgb(0xcd, 0xd6, 0xf4),
-                red: Color32::from_rgb(0xd2, 0x0f, 0x39),
-                green: Color32::from_rgb(0x40, 0xa0, 0x2b),
-                yellow: Color32::from_rgb(0xdf, 0x8e, 0x1d),
-                blue: Color32::from_rgb(0x1e, 0x66, 0xf5),
-                magenta: Color32::from_rgb(0xe6, 0x45, 0x53),
-                cyan: Color32::from_rgb(0x17, 0x92, 0x99),
-            },
-            light_prefs: Preferences {
-                primary: Palette::Red,
-                secondary: Palette::Blue,
-                tertiary: Palette::Green,
-                quaternary: Palette::Yellow,
-            },
-            code: None,
-        }
-    }
 }
 
 pub trait ThemeExt {
@@ -753,23 +494,6 @@ impl Theme {
 
         base
     }
-}
-
-/// Deterministic palette for a username — FNV-like rolling hash picks one of
-/// six hues so a user has a stable color across sessions without persistence.
-pub fn username_color(name: &str) -> Palette {
-    const COLORS: [Palette; 6] = [
-        Palette::Red,
-        Palette::Green,
-        Palette::Yellow,
-        Palette::Blue,
-        Palette::Magenta,
-        Palette::Cyan,
-    ];
-    let hash = name
-        .bytes()
-        .fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
-    COLORS[hash as usize % COLORS.len()]
 }
 
 #[cfg(test)]

@@ -146,10 +146,11 @@ fn take_key(ui: &Ui, index: usize, count: usize) -> Option<Move> {
     })
 }
 
-struct Shown {
-    id: TabId,
-    title: String,
-    preview: bool,
+/// A tab as its strip draws it.
+pub(crate) struct Shown {
+    pub(crate) id: TabId,
+    pub(crate) title: String,
+    pub(crate) preview: bool,
 }
 
 /// Draw the tab bar's tabs in `ui`'s row, up to `end`. Returns where the
@@ -678,31 +679,38 @@ fn list_button(
     picked
 }
 
-struct DrawnTab {
-    tab: Response,
-    close: Option<Response>,
+pub(crate) struct DrawnTab {
+    pub(crate) tab: Response,
+    pub(crate) close: Option<Response>,
     /// Where the tab drew, from its top to the row's bottom.
-    rect: Rect,
-    hovered: bool,
+    pub(crate) rect: Rect,
+    pub(crate) hovered: bool,
 }
 
 /// How a tab draws, besides its name.
 #[derive(Clone, Copy)]
-struct Look {
-    active: bool,
+pub(crate) struct Look {
+    pub(crate) active: bool,
     /// The one tab Tab focus reaches.
-    tab_stop: bool,
+    pub(crate) tab_stop: bool,
     /// You're dragging the tab to a new place.
-    dragging: bool,
+    pub(crate) dragging: bool,
     /// Whether this tab can be closed (false when it is the only open tab).
-    closable: bool,
+    pub(crate) closable: bool,
 }
 
 /// One tab, `width` wide: its name, in Public Sans Italic while it's the
 /// preview, and a close button that shows on the active tab and under the
 /// pointer when more than one tab is open. The active tab is the page's
-/// sheet; another tab has no box. Its name fades while you drag it.
-fn draw_tab(ui: &mut Ui, tab: &Shown, width: f32, look: Look, palette: &Palette) -> DrawnTab {
+/// sheet; another tab has no box. Its name fades while you drag it. The
+/// tab bar and the side panel's strip both draw their tabs with it.
+pub(crate) fn draw_tab(
+    ui: &mut Ui,
+    tab: &Shown,
+    width: f32,
+    look: Look,
+    palette: &Palette,
+) -> DrawnTab {
     let Look {
         active,
         tab_stop,

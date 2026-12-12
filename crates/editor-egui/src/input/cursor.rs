@@ -4,7 +4,6 @@ use comrak::nodes::AstNode;
 use editor_core::offset_types::{Grapheme, RangeExt as _};
 use egui::{Color32, Pos2, Rangef, Rect, Sense, Ui, Vec2};
 
-use crate::palette::ThemeExt as _;
 use crate::{MdEdit, MdRender};
 
 use super::{Event, Region};
@@ -84,7 +83,7 @@ impl MdEdit {
     }
 
     pub fn show_selection_handles(&mut self, ui: &mut Ui) {
-        let theme = self.renderer.ctx.get_lb_theme();
+        let theme = self.renderer.theme;
         let color = theme.fg().get_color(theme.prefs().primary);
         let selection = self
             .in_progress_selection

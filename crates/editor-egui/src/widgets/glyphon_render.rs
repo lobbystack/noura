@@ -12,6 +12,13 @@ use glyphon::{
 
 use super::glyphon_cache::GlyphonCache;
 
+/// Whether the editor has the fonts it shapes text with in `ctx`, so an
+/// app can skip building a font database it would throw away.
+pub fn has_font_system(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<Arc<Mutex<FontSystem>>>(egui::Id::NULL))
+        .is_some()
+}
+
 /// Gives the editor the fonts it shapes text with. The embedding app
 /// chooses them; [`crate::fonts::default_font_database`] offers egui's
 /// bundled fonts.
@@ -265,5 +272,16 @@ impl egui_wgpu::CallbackTrait for GlyphonRendererCallback {
                 .render(&r.text_atlas, &r.viewport, render_pass)
                 .unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_context_has_a_font_system_once_one_registers() {
+        let ctx = egui::Context::default();
+        assert!(!super::has_font_system(&ctx));
+        super::register_font_system(&ctx, glyphon::fontdb::Database::new());
+        assert!(super::has_font_system(&ctx));
     }
 }

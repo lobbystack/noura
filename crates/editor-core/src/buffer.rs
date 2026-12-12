@@ -810,10 +810,6 @@ impl Buffer {
     pub fn is_empty(&self) -> bool {
         self.current.len_bytes() == 0
     }
-
-    pub fn selection_text(&self) -> String {
-        self.current.slice_to_string(self.current.selection)
-    }
 }
 
 impl From<&str> for Buffer {

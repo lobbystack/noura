@@ -22,7 +22,6 @@ pub use editor_core::{bounds, commands, keymap};
 mod accesskit;
 mod chrome;
 mod completion;
-pub mod fold;
 pub mod fonts;
 mod ime;
 pub mod input;
@@ -44,8 +43,8 @@ mod tests;
 pub use input::Event;
 pub use spelling::SpellChecker;
 pub use widgets::glyphon_render::{
-    GlyphonRenderCallbackResources, GlyphonRendererCallback, TextBufferArea, install_font_system,
-    register_font_system, register_render_callback_resources,
+    GlyphonRenderCallbackResources, GlyphonRendererCallback, TextBufferArea, has_font_system,
+    install_font_system, register_font_system, register_render_callback_resources,
 };
 
 use crate::palette::ThemeExt as _;
@@ -108,14 +107,14 @@ pub struct MdRender {
     pub ctx: Context,
     pub layout: MdLayout,
     pub dark_mode: bool,
+    /// The theme, read from the context once a frame by
+    /// [`Self::refresh_theme`]: reading it locks the context's memory.
+    pub theme: crate::palette::Theme,
     pub ext: String,
     pub touch_mode: bool,
     /// Whether shortcuts work and read as on macOS, with ⌘ and without
     /// Ctrl-Y, or `None` to follow egui's operating system.
     pub mac_keys: Option<bool>,
-    /// Set only while painting the floating drag-reorder card, so chrome
-    /// that shouldn't travel with it (the fold button) can opt out.
-    pub painting_drag_float: bool,
 
     /// The text side: buffer, parse, bounds, reveal state and edit
     /// commands. The renderer derefs to it.
@@ -151,7 +150,7 @@ pub struct MdRender {
     /// The platform text system's marked text (dictation in progress, an
     /// IME composition), painted so provisional text reads as such.
     pub platform_marked: Option<(Grapheme, Grapheme)>,
-    pub interactive: bool, // enables fold buttons
+    pub interactive: bool, // enables block drag
     /// Password mode: render every source byte as `*` while the buffer keeps
     /// the real text. Only meaningful with `plaintext` — masking a parsed
     /// markdown tree isn't defined. Byte-length preserving, so
@@ -170,9 +169,13 @@ pub struct MdRender {
     /// Marks misspelled words, when the app hands the editor a spell
     /// checker.
     pub(crate) spelling: spelling::Spelling,
+    /// The note's text runs as the accessibility tree last got them.
+    pub(crate) accesskit_runs: accesskit::RunCache,
 
     // caches
     pub layout_cache: LayoutCache,
+    /// Wrap units laid out in recent passes.
+    pub(crate) wrap_cache: widget::utils::wrap_layout::WrapCache,
     /// Each top-level block's estimated row height.
     pub(crate) row_approx: std::cell::RefCell<widget::block::RowApprox>,
 
@@ -181,10 +184,6 @@ pub struct MdRender {
     pub width_seq: u64,
 
     pub viewport_height: f32,
-
-    // debug
-    pub frame_times: [Instant; 100],
-    pub frame_times_idx: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -363,8 +362,6 @@ pub struct Editor {
     label: String,
 }
 
-static PRINT: bool = false;
-
 pub struct MdLayout {
     pub margin: f32,
     pub max_width: f32,
@@ -423,6 +420,12 @@ impl MdLayout {
 }
 
 impl MdRender {
+    /// Reads the theme the app set, or egui's light or dark default, for
+    /// this frame.
+    pub fn refresh_theme(&mut self) {
+        self.theme = self.ctx.get_lb_theme();
+    }
+
     /// Renderer for `md` with no resolvers, the `md` extension, and the
     /// given read-only setting. Touch-mode and layout are derived from `ctx`.
     pub fn new(ctx: Context, md: &str, ext: &str, readonly: bool) -> Self {
@@ -433,6 +436,7 @@ impl MdRender {
             MdLayout::desktop()
         };
         let dark_mode = ctx.global_style().visuals.dark_mode;
+        let theme = ctx.get_lb_theme();
         let mut doc = MdDoc::with_seq(md, crate::seq::ws_seq(&ctx));
         // A large note's full parse finishes in the background; the next
         // frame takes it in.
@@ -444,10 +448,10 @@ impl MdRender {
             ctx,
             layout,
             dark_mode,
+            theme,
             ext: ext.into(),
             touch_mode,
             mac_keys: None,
-            painting_drag_float: false,
             doc,
             fragments: Vec::new(),
             block_boxes: Vec::new(),
@@ -467,13 +471,13 @@ impl MdRender {
             search_range: None,
             embeds: Box::new(()),
             spelling: Default::default(),
+            accesskit_runs: Default::default(),
             layout_cache: Default::default(),
+            wrap_cache: Default::default(),
             row_approx: Default::default(),
             width: Default::default(),
             width_seq: 0,
             viewport_height: Default::default(),
-            frame_times: [Instant::now(); 100],
-            frame_times_idx: 0,
         }
     }
 
@@ -623,10 +627,22 @@ impl Editor {
     }
 
     /// Checks spelling with `checker`, or stops checking it with `None`.
+    /// The checker runs on a thread of its own, and each answer draws the
+    /// editor again.
     pub fn set_spell_checker(&mut self, checker: Option<std::sync::Arc<dyn SpellChecker>>) {
         let renderer = &mut self.edit.renderer;
-        renderer.spelling.set_checker(checker);
+        let ctx = renderer.ctx.clone();
+        renderer
+            .spelling
+            .set_checker(checker, std::sync::Arc::new(move || ctx.request_repaint()));
         renderer.layout_cache.clear();
+    }
+
+    /// Waits up to `timeout` for the spell checker's pending answers, as a
+    /// test or benchmark does before it reads the marks. Returns whether
+    /// none is left.
+    pub fn wait_for_spelling(&self, timeout: std::time::Duration) -> bool {
+        self.edit.renderer.spelling.wait(timeout)
     }
 
     /// Replaces the embed resolver, which loads and paints images.
@@ -831,8 +847,7 @@ impl Editor {
         if dark_mode != self.edit.renderer.dark_mode {
             self.edit.renderer.dark_mode = dark_mode;
         }
-
-        let start = Instant::now();
+        self.edit.renderer.refresh_theme();
 
         if height_updated {
             self.edit.renderer.layout_cache.clear();
@@ -873,28 +888,11 @@ impl Editor {
             self.edit.pending_scroll = Some(ScrollTarget::Cursor);
         }
 
-        let ast_elapsed = start.elapsed();
-        let start = Instant::now();
-
         // --- draw phase (back to front) ---------------------------------------
         // The parse handle_input left, unless the text changed since.
         let ast = self.edit.renderer.take_ast();
         ast.with_root(|root| self.draw_parsed(ui, root, prior_selection, &mut resp));
         self.edit.renderer.put_ast(ast);
-        let render_elapsed = start.elapsed();
-
-        if self.edit.renderer.debug {
-            self.edit.renderer.show_debug_fps(ui);
-        }
-
-        if PRINT {
-            println!("{}", "-".repeat(80));
-            println!("document: {:?}", self.edit.renderer.buffer.current.text());
-            println!("{}", "-".repeat(80));
-            println!("ast: {ast_elapsed:?}");
-            println!("render: {render_elapsed:?}");
-        }
-
         // post-frame bookkeeping
         if embeds_updated || height_updated || width_updated {
             if embeds_updated {
@@ -953,16 +951,8 @@ impl Editor {
     ) {
         self.update_formats(root);
 
-        if PRINT {
-            println!("{}", "=".repeat(80));
-            print_ast(root);
-        }
-
-        ui.painter().rect_filled(
-            ui.max_rect(),
-            0.,
-            self.edit.renderer.ctx.get_lb_theme().neutral_bg(),
-        );
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0., self.edit.renderer.theme.neutral_bg());
         self.edit.renderer.apply_theme(ui);
         ui.spacing_mut().item_spacing.x = 0.;
 
@@ -1008,8 +998,8 @@ impl Editor {
         matches!(self.edit.touch_reorder, TouchReorder::Armed { .. })
     }
 
-    /// Whether `pos` is over an interactive element (checkbox, fold button,
-    /// link, spoiler, scrollbar, popup).
+    /// Whether `pos` is over an interactive element (checkbox, link,
+    /// scrollbar, popup).
     pub fn touches_interactive_element(&self, pos: Pos2) -> bool {
         self.edit
             .renderer
@@ -1076,7 +1066,7 @@ impl Editor {
                         ui.painter().rect_filled(
                             canvas_rect,
                             0.0,
-                            self.edit.renderer.ctx.get_lb_theme().neutral_bg(),
+                            self.edit.renderer.theme.neutral_bg(),
                         );
                         self.edit.scroll_area.touch_scroll = touch_scroll;
                         // An armed touch reorder owns the gesture — don't
@@ -1275,13 +1265,13 @@ impl Editor {
 
                         // read-only search-preview snippet highlight
                         if let Some(range) = self.edit.renderer.preview_match {
-                            let theme = self.edit.renderer.ctx.get_lb_theme();
+                            let theme = self.edit.renderer.theme;
                             let color = theme.fg().yellow.lerp_to_gamma(theme.neutral_bg(), 0.5);
                             self.edit.show_range(ui, range, color);
                         }
 
                         if let Some(range) = self.edit.renderer.platform_marked {
-                            let theme = self.edit.renderer.ctx.get_lb_theme();
+                            let theme = self.edit.renderer.theme;
                             let color = theme.accent().lerp_to_gamma(theme.neutral_bg(), 0.75);
                             self.edit.show_range(ui, range, color);
                         }
@@ -1349,29 +1339,6 @@ impl Editor {
             .ws_seq
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.edit.pending_scroll = Some(ScrollTarget::Cursor);
-    }
-
-    pub fn preview_navigate(&mut self, byte_range: Option<std::ops::Range<usize>>) {
-        let segs = &self.edit.renderer.buffer.current.segs;
-        let new_match = byte_range.map(|r| {
-            (
-                segs.byte_to_char_floor(Byte(r.start)),
-                segs.byte_to_char_ceil(Byte(r.end)),
-            )
-        });
-
-        if self.edit.renderer.preview_match != new_match {
-            self.edit.renderer.preview_match = new_match;
-            // reveal state feeds cached block heights; invalidate like find does
-            self.edit.renderer.reveal_seq = self
-                .edit
-                .renderer
-                .ws_seq
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if new_match.is_some() {
-                self.edit.pending_scroll = Some(ScrollTarget::Preview);
-            }
-        }
     }
 
     /// Scrolls `range`, a find match or a search preview, to the middle of
@@ -1479,49 +1446,6 @@ fn endpoint_offset(
             intra_precise: content.precise(&row),
         },
     })
-}
-
-pub fn print_ast<'a>(root: &'a AstNode<'a>) {
-    print_recursive(root, "");
-}
-
-fn print_recursive<'a>(node: &'a AstNode<'a>, indent: &str) {
-    let last_child = node.next_sibling().is_none();
-    let data = node.data.borrow();
-    let kind = if data.value.block() { "□" } else { "☰" };
-    let children = node.children().count();
-    let child_count = if children > 0 {
-        format!(" +{children} ")
-    } else {
-        "".into()
-    };
-    let child_kind = if children > 0 {
-        if !data.value.block() || data.value.contains_inlines() {
-            "☰"
-        } else {
-            "□"
-        }
-    } else {
-        ""
-    };
-    let branch = if indent.is_empty() {
-        ""
-    } else if last_child {
-        "└>"
-    } else {
-        "├>"
-    };
-    println!(
-        "{indent}{branch}{kind} {:?} {}{child_count}{child_kind}",
-        data.value, data.sourcepos
-    );
-    drop(data);
-    for child in node.children() {
-        print_recursive(
-            child,
-            &format!("{}{}", indent, if last_child { "  " } else { "│ " }),
-        );
-    }
 }
 
 /// Headless `Context` with the editor's test fonts registered.

@@ -2,7 +2,6 @@ use comrak::nodes::{AstNode, NodeTaskItem};
 use egui::{CursorIcon, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2};
 
 use crate::TouchTarget;
-use crate::palette::ThemeExt;
 use crate::{Event, MdRender};
 
 impl<'ast> MdRender {
@@ -17,7 +16,7 @@ impl<'ast> MdRender {
         top_left: Pos2,
         node_task_item: &NodeTaskItem,
     ) {
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
         let maybe_check = node_task_item.symbol;
         let checked = maybe_check.is_some();
 
@@ -134,14 +133,8 @@ impl<'ast> MdRender {
         }
 
         let any_children = node.children().next().is_some();
-        let hovered = if any_children {
+        if any_children {
             self.show_block_children(ui, node, top_left + self.layout.indent * Vec2::X);
-
-            // todo: proper hit-testing (this ignores anything covering the space)
-            let children_height = self.block_children_height(node);
-            let children_space =
-                Rect::from_min_size(top_left, Vec2::new(self.width(node), children_height));
-            children_space.contains(ui.input(|i| i.pointer.latest_pos().unwrap_or_default()))
         } else {
             let line = self.node_first_line(node);
             let line_content = self.line_content(node, line);
@@ -160,33 +153,6 @@ impl<'ast> MdRender {
                 top_left + self.layout.indent * Vec2::X,
                 row_height,
             );
-            false
-        };
-
-        // fold button
-        // todo: proper hit-testing (this ignores anything covering the space)
-        let pointer = ui.input(|i| i.pointer.latest_pos().unwrap_or_default());
-
-        let (fold_button_size, fold_button_icon_size, fold_button_space) =
-            Self::fold_button_size_icon_size_space(top_left, row_height, self.layout.indent);
-        let show_fold_button = self.interactive
-            && !self.painting_drag_float // chrome shouldn't travel with the drag card
-            && !self.reveal_line(node, first_line) // the revealed marker occupies the gutter
-            && (self.touch_mode
-                || hovered
-                || fold_button_space.contains(pointer)
-                || annotation_space.contains(pointer)
-                || self.fold(node).is_some()
-                || self.selected_fold_item(node));
-        if !show_fold_button {
-            return;
         }
-
-        self.show_fold_button(
-            ui,
-            node,
-            (fold_button_size, fold_button_icon_size, fold_button_space),
-            self.item_fold_reveal(node),
-        );
     }
 }

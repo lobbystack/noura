@@ -14,7 +14,6 @@ use egui::os::OperatingSystem;
 use egui::{Context, EventFilter, Id, Pos2, Rect, Sense, Stroke, Ui, UiBuilder};
 
 use crate::ScrollTarget;
-use crate::palette::ThemeExt as _;
 
 use super::MdEdit;
 use super::input::{Bound, Event, Location, Region};
@@ -61,15 +60,9 @@ impl MdEdit {
         // must be merged with the queued-op response so reparse & cache
         // invalidation fire when undo changes the text.
         let mut direct_resp = buffer::Response::default();
-        // Undo/redo restore the selection exactly, possibly into folded
-        // contents (undoing an auto-unfold restores both the tag and the
-        // triggering selection); the fold check below stands down for the
-        // frame so undo isn't immediately re-undone.
-        let mut undo_redo = false;
 
         ast.with_root(|root| {
             for event in std::mem::take(&mut self.event.internal_events) {
-                undo_redo |= matches!(event, Event::Undo | Event::Redo);
                 direct_resp |= self.calc_operations(ctx, root, event, &mut ops);
             }
 
@@ -83,7 +76,6 @@ impl MdEdit {
                 let key_events: Vec<egui::Event> = ctx.input(|r| r.filtered_events(&filter));
                 for e in key_events {
                     if let Some(edit_event) = self.translate_egui_keyboard_event(e, root) {
-                        undo_redo |= matches!(edit_event, Event::Undo | Event::Redo);
                         direct_resp |= self.calc_operations(ctx, root, edit_event, &mut ops);
                     }
                 }
@@ -100,9 +92,6 @@ impl MdEdit {
             self.renderer.bump_text_seq();
             self.renderer.parse();
         }
-
-        let edited = buf_resp.text_updated || buf_resp.selection_user_moved;
-        buf_resp |= self.renderer.unfold_after_edit(edited, undo_redo);
 
         // An entered atom stays revealed only while the selection remains
         // within it; the range is re-resolved against the (possibly edited)
@@ -174,7 +163,6 @@ impl MdEdit {
     pub fn apply_platform(&mut self, event: Event, reveal: bool) -> buffer::Response {
         let ctx = self.renderer.ctx.clone();
         let ast = self.renderer.take_ast();
-        let undo_redo = matches!(event, Event::Undo | Event::Redo);
         let mut ops = Vec::new();
         let mut resp = ast.with_root(|root| self.calc_operations(&ctx, root, event, &mut ops));
         self.renderer.put_ast(ast);
@@ -184,10 +172,6 @@ impl MdEdit {
             self.renderer.bump_text_seq();
             self.renderer.parse();
         }
-        // The frame's own edits get this in `show`; a platform's edit is
-        // applied here, before that frame sees anything to unfold for.
-        let edited = resp.text_updated || resp.selection_user_moved;
-        resp |= self.renderer.unfold_after_edit(edited, undo_redo);
         if reveal && (resp.text_updated || resp.selection_user_moved) {
             self.pending_scroll = Some(ScrollTarget::Cursor);
             self.cursor_last_interact = Some(ctx.input(|i| i.time));
@@ -511,7 +495,7 @@ impl MdEdit {
         let Some(p) = self.drag_pointer(ui) else {
             return;
         };
-        let theme = self.renderer.ctx.get_lb_theme();
+        let theme = self.renderer.theme;
         let primary = theme.bg().get_color(theme.prefs().primary);
 
         // Drop-gap indicator: soft capsule with a hollow leading dot.
@@ -612,7 +596,6 @@ impl MdEdit {
             })
             .map(|b| (b.rect, b.node_range))
             .collect();
-        self.renderer.painting_drag_float = true;
         ui.push_id("md_block_drag_float", |ui| {
             for (rect, nr) in &constituents {
                 if let Some(node) = root
@@ -623,7 +606,6 @@ impl MdEdit {
                 }
             }
         });
-        self.renderer.painting_drag_float = false;
         let floating_text = std::mem::take(&mut self.renderer.text_areas);
         let floating_deco = std::mem::take(&mut self.renderer.deco_lines);
         self.renderer.fragments.truncate(frag_len);
@@ -651,6 +633,7 @@ impl MdEdit {
         root: &'a comrak::nodes::AstNode<'a>,
     ) -> PreRenderState {
         self.renderer.dark_mode = ui.style().visuals.dark_mode;
+        self.renderer.refresh_theme();
         self.renderer.set_viewport_height(ui.clip_rect().height());
         let prior_entered_atom = self.renderer.entered_atom;
 
@@ -684,9 +667,7 @@ impl MdEdit {
         // interact above so they sit on top in z-order.
         self.renderer.interact_fragments(ui);
         self.renderer.handle_link_interactions(root, ui);
-        self.renderer.handle_spoiler_interactions(root, ui);
         self.renderer.handle_image_load_buttons(root, ui);
-        self.renderer.handle_fold_interactions(ui);
 
         let mut ops = Vec::new();
 
@@ -818,7 +799,7 @@ impl MdEdit {
             let selection = self
                 .in_progress_selection
                 .unwrap_or(self.renderer.buffer.current.selection);
-            let theme = self.renderer.ctx.get_lb_theme();
+            let theme = self.renderer.theme;
             let color = theme.bg().get_color(theme.prefs().primary);
 
             // Fill the reserved slot so the highlight paints behind the
@@ -975,20 +956,6 @@ impl MdEdit {
     /// content height, before any vertical padding the caller wraps it in.
     pub fn row_height(&self) -> f32 {
         self.renderer.layout.row_height
-    }
-
-    /// Measure the rendered height at the given `width` without drawing.
-    /// Chat composers call this between `handle_input` and `show` to size
-    /// the composer bubble for this frame — otherwise the bubble tracks
-    /// content a frame late. The parse is cheap (~µs); `height()` is
-    /// memoized by `LayoutCache`, so the subsequent `show` re-uses the
-    /// cached work.
-    pub fn measure_height(&mut self, width: f32) -> f32 {
-        self.renderer.set_width(width);
-        let ast = self.renderer.take_ast();
-        let height = ast.with_root(|root| self.renderer.height(root));
-        self.renderer.put_ast(ast);
-        height
     }
 
     /// Reset the buffer to empty state. Chat composers call this after

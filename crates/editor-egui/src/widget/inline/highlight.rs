@@ -3,12 +3,11 @@ use editor_core::offset_types::Grapheme;
 use egui::Color32;
 
 use crate::MdRender;
-use crate::palette::ThemeExt;
 use crate::widget::utils::wrap_layout::{Format, Layout};
 
 impl<'ast> MdRender {
     pub fn background_color_highlight(&self) -> Color32 {
-        self.ctx.get_lb_theme().bg().yellow.gamma_multiply(0.35)
+        self.theme.bg().yellow.gamma_multiply(0.35)
     }
 
     pub fn text_format_highlight(&self, parent: &AstNode<'_>) -> Format {

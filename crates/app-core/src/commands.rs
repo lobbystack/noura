@@ -416,6 +416,8 @@ struct Entry {
 #[derive(Default)]
 pub(crate) struct Registry {
     commands: Vec<Entry>,
+    /// Each command's place in `commands`, by ID.
+    index: HashMap<String, usize>,
     recent: RecentRuns,
 }
 
@@ -424,8 +426,31 @@ impl Registry {
     pub(crate) fn copy(&self) -> Self {
         Self {
             commands: self.commands.clone(),
+            index: self.index.clone(),
             recent: RecentRuns::default(),
         }
+    }
+
+    /// Feeds `state` what the menus read from the registry: how many
+    /// commands registered, which only grows, and whether each kernel
+    /// command can act in `app` now.
+    pub(crate) fn hash_menu_state(&self, app: &App, state: &mut impl std::hash::Hasher) {
+        state.write_usize(self.commands.len());
+        for entry in &self.commands {
+            if let Some(kernel) = &entry.kernel {
+                state.write_u8(u8::from((kernel.when)(app)));
+            }
+        }
+    }
+
+    fn entry(&self, id: &str) -> Option<&Entry> {
+        self.index.get(id).map(|&place| &self.commands[place])
+    }
+
+    /// The keys of the command `id`, when one with that ID registered.
+    pub(crate) fn shortcuts_of(&self, id: &str) -> Option<&[Shortcut]> {
+        self.entry(id)
+            .map(|entry| entry.command.shortcuts.as_slice())
     }
 
     /// Add a kernel command, with its keys on `platform`. Fails as
@@ -453,10 +478,7 @@ impl Registry {
     ) -> Result<(), AppError> {
         let taken = command.id.starts_with(command_id::GO_TO_PAGE)
             || command.id.starts_with(command_id::GO_TO_TAB)
-            || self
-                .commands
-                .iter()
-                .any(|other| other.command.id == command.id);
+            || self.index.contains_key(&command.id);
         if taken {
             return Err(AppError::new(
                 "command_exists",
@@ -481,6 +503,7 @@ impl Registry {
                 ));
             }
         }
+        self.index.insert(command.id.clone(), self.commands.len());
         self.commands.push(Entry {
             command,
             run,
@@ -517,10 +540,7 @@ impl Registry {
     /// The kernel's declaration of the command `id`, when it is one of
     /// the kernel's commands.
     fn kernel(&self, id: &str) -> Option<&KernelCommand> {
-        self.commands
-            .iter()
-            .find(|entry| entry.command.id == id)
-            .and_then(|entry| entry.kernel.as_ref())
+        self.entry(id).and_then(|entry| entry.kernel.as_ref())
     }
 
     /// Whether the command `id` can act in `app` now. Commands that
@@ -590,10 +610,7 @@ impl Registry {
             };
             return Some(Arc::new(move |app: &mut App| app.show_tab_number(number)));
         }
-        self.commands
-            .iter()
-            .find(|entry| entry.command.id == id)
-            .map(|entry| entry.run.clone())
+        self.entry(id).map(|entry| entry.run.clone())
     }
 
     /// The command a key press runs on `platform` while `focus` has the

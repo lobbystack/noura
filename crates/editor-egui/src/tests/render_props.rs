@@ -159,8 +159,9 @@ fn cached_font_system() -> Arc<Mutex<glyphon::FontSystem>> {
 /// Builds a minimally-configured `MdRender` suitable for test calls. Mirrors
 /// the setup `MdLabel` expects from its caller (theme + font system).
 pub(super) fn test_renderer(md: &str) -> MdRender {
-    let r = MdRender::test(md);
+    let mut r = MdRender::test(md);
     r.ctx.set_lb_theme(Theme::default(Mode::Dark));
+    r.refresh_theme();
     r.ctx
         .data_mut(|d| d.insert_temp(egui::Id::NULL, cached_font_system()));
     let glyphon_cache = Arc::new(Mutex::new(
@@ -275,16 +276,6 @@ fn content_coverage_check_md(md: &str) -> Result<(), &'static str> {
             Text(_) | Code(_) | CodeBlock(_) | HtmlBlock(_) | HtmlInline(_) | Math(_) | Raw(_)
         );
         if !bears_text {
-            continue;
-        }
-        // Folded nodes (and their descendants) intentionally render
-        // nothing — `<!-- {"fold":true} -->` after a heading hides
-        // following siblings, so a Text inside a hidden paragraph
-        // having no fragment is correct.
-        if node
-            .ancestors()
-            .any(|a| a.parent().is_some() && r.hidden_by_fold(a))
-        {
             continue;
         }
         let range = r.node_range(node);

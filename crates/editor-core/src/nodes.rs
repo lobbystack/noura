@@ -473,7 +473,6 @@ pub fn leading_indent_cols_ceil(text: &str, target: usize) -> usize {
     cols
 }
 
-#[allow(dead_code)]
 pub trait NodeValueExt {
     fn is_leaf_block(&self) -> bool;
     fn is_container_block(&self) -> bool;

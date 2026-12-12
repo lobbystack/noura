@@ -54,8 +54,18 @@ fn harness_on(note: &'static str, checker: Option<Arc<dyn SpellChecker>>) -> Edi
             },
             None,
         );
-    harness.run_steps(2);
+    settle(&mut harness);
     harness
+}
+
+/// Runs frames until the spell checker has answered for what they show.
+fn settle(harness: &mut EditorHarness) {
+    harness.run_steps(2);
+    for _ in 0..4 {
+        let waited = editor(harness).wait_for_spelling(std::time::Duration::from_secs(10));
+        assert!(waited, "the spell checker answered");
+        harness.run_steps(1);
+    }
 }
 
 fn editor(harness: &EditorHarness) -> &Editor {
@@ -89,7 +99,7 @@ fn place_caret(harness: &mut EditorHarness, offset: usize) {
         .push_event(Event::Select {
             region: Region::Location(Location::Grapheme(Grapheme(offset))),
         });
-    harness.run_steps(1);
+    settle(harness);
 }
 
 #[test]
@@ -187,4 +197,54 @@ fn tags_block_ids_and_hidden_comments_are_not_marked() {
             SYNTAX.find("==teh").unwrap() + 2
         ]
     );
+}
+
+/// A spell checker that answers only once the test lets it, as a slow
+/// system checker would.
+struct Gated {
+    open: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl SpellChecker for Gated {
+    fn misspelled(&self, text: &str) -> Vec<Range<usize>> {
+        let _ = self.open.lock().unwrap().recv();
+        Fake.misspelled(text)
+    }
+}
+
+/// The checker runs beside the frames: a frame draws while the checker
+/// still works, and the marks show once it answers.
+#[test]
+fn a_slow_spell_checker_never_holds_up_a_frame() {
+    let (open, gate) = std::sync::mpsc::channel();
+    let checker = Arc::new(Gated {
+        open: std::sync::Mutex::new(gate),
+    });
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(800.0, 600.0))
+        .with_context_setup(|ctx| {
+            editor_egui::register_font_system(ctx, editor_egui::fonts::default_font_database());
+        })
+        .build_ui_state(
+            move |ui, editor: &mut Option<Editor>| {
+                editor
+                    .get_or_insert_with(|| {
+                        let mut editor = Editor::new(ui.ctx(), NOTE, MdConfig::default());
+                        editor.set_spell_checker(Some(checker.clone()));
+                        editor
+                    })
+                    .show(ui);
+            },
+            None,
+        );
+    // The checker answers nothing yet, and the frames still come.
+    harness.run_steps(3);
+    assert_eq!(marked(&harness), Vec::<String>::new());
+
+    for _ in 0..64 {
+        let _ = open.send(());
+    }
+    settle(&mut harness);
+    place_caret(&mut harness, NOTE.len() - 1);
+    assert!(marked(&harness).contains(&"recieve".to_owned()));
 }

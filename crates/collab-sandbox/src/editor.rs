@@ -56,6 +56,10 @@ fn from_splice(splice: Splice) -> Utf16Splice {
 }
 
 impl CollabDocument for SandboxDocument {
+    fn set_waker(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.handle.set_waker(wake);
+    }
+
     fn edit(&mut self, splices: Vec<Utf16Splice>, undoable: bool) {
         let result = (|| {
             let splices: Vec<Splice> = splices

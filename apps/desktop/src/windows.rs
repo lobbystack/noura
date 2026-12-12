@@ -169,6 +169,10 @@ pub struct Windows {
     file_drags: Arc<Mutex<HashMap<ViewportId, FileDrag>>>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     native_menu: Option<crate::menu::native::NativeMenu>,
+    /// The window whose menus the menu bar shows, and its app's
+    /// [`app_core::App::menu_key`] when they were built.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    menu_key: Option<(ViewportId, u64)>,
     /// Asks from another thread to end the app as Quit does.
     quit_request: QuitRequest,
     /// The smoke run, until it has reported.
@@ -237,6 +241,8 @@ impl Windows {
             file_drags: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             native_menu: None,
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            menu_key: None,
             quit_request: QuitRequest::default(),
             smoke: None,
             spell_checker: None,
@@ -316,7 +322,7 @@ impl Windows {
             }
         }));
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if let Some(menus) = self.menu_bar() {
+        if let Some(menus) = self.changed_menu_bar() {
             self.native_menu = match crate::menu::native::install(cc, &menus) {
                 Ok(native_menu) => Some(native_menu),
                 Err(error) => {
@@ -657,14 +663,24 @@ impl Windows {
 
     /// The menu bar of the window that had focus last. Every window lists
     /// the same commands.
+    /// The recent window's menus, when they changed since the menu bar
+    /// last showed them.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    fn menu_bar(&self) -> Option<Vec<app_core::Menu>> {
+    fn changed_menu_bar(&mut self) -> Option<Vec<app_core::Menu>> {
         let id = self.recent_window()?;
-        if id == ViewportId::ROOT {
-            return self.first.as_ref().map(NouraUi::menu_bar);
-        }
-        let window = self.others.iter().find(|window| window.id == id)?;
-        window.state.lock().ui.as_ref().map(NouraUi::menu_bar)
+        let menus = |ui: &NouraUi, shown: Option<(ViewportId, u64)>| {
+            let key = (id, ui.menu_key());
+            (shown != Some(key)).then(|| (key, ui.menu_bar()))
+        };
+        let (key, menus) = if id == ViewportId::ROOT {
+            menus(self.first.as_ref()?, self.menu_key)?
+        } else {
+            let window = self.others.iter().find(|window| window.id == id)?;
+            let state = window.state.lock();
+            menus(state.ui.as_ref()?, self.menu_key)?
+        };
+        self.menu_key = Some(key);
+        Some(menus)
     }
 
     /// Show the menus the registry lists now, as when a command registered,
@@ -673,7 +689,10 @@ impl Windows {
     fn update_menu_bar(&mut self, ctx: &Context) {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
-            let menus = self.menu_bar();
+            if self.native_menu.is_none() {
+                return;
+            }
+            let menus = self.changed_menu_bar();
             let Some(native_menu) = &mut self.native_menu else {
                 return;
             };

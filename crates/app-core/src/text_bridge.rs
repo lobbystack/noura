@@ -181,6 +181,10 @@ struct Waiting {
 pub struct TextBridge {
     waiting: Mutex<Waiting>,
     wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Wakes the windows when the sync thread has news for them: a note
+    /// left its document, a document is ready, or the collaborators'
+    /// cursors moved.
+    wake_windows: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Whether a sync thread answers the windows' requests: the open
     /// workspace syncs.
     served: AtomicBool,
@@ -205,6 +209,25 @@ impl TextBridge {
     fn wake(&self) {
         let wake = self
             .wake
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+
+    /// Calls `wake` when the windows have news from the sync thread.
+    pub fn set_window_wake(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        *self
+            .wake_windows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(wake);
+    }
+
+    fn wake_windows(&self) {
+        let wake = self
+            .wake_windows
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
@@ -387,6 +410,7 @@ impl TextBridge {
                 self.waiting()
                     .ready
                     .insert(path, TextDocument::new(rid, document, text));
+                self.wake_windows();
             }
             // Another window holds the document: its edits reach the note,
             // and this one saves its own.
@@ -476,6 +500,7 @@ impl TextBridge {
             }
             drop(waiting);
             self.wake();
+            self.wake_windows();
         }
         let now = Instant::now();
         let mut cursors = BTreeMap::new();
@@ -491,6 +516,7 @@ impl TextBridge {
         };
         if changed {
             self.wake();
+            self.wake_windows();
         }
     }
 

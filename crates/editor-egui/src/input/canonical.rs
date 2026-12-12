@@ -280,35 +280,6 @@ impl<'ast> MdEdit {
             } if modifiers.command && !modifiers.shift && !cfg!(target_os = "ios") => {
                 Some(Event::Copy)
             }
-            egui::Event::Key {
-                key: Key::D,
-                pressed: true,
-                modifiers,
-                ..
-            } if modifiers.command && modifiers.shift => {
-                if self.renderer.readonly {
-                    return None;
-                }
-                Some(Event::ToggleFold { node: None })
-            }
-
-            egui::Event::Key {
-                key: Key::F2,
-                pressed: true,
-                ..
-            } => Some(Event::ToggleDebug),
-            egui::Event::Key {
-                key: Key::Equals,
-                pressed: true,
-                modifiers,
-                ..
-            } if modifiers.command => Some(Event::IncrementBaseFontSize),
-            egui::Event::Key {
-                key: Key::Minus,
-                pressed: true,
-                modifiers,
-                ..
-            } if modifiers.command => Some(Event::DecrementBaseFontSize),
             _ => None,
         }
     }

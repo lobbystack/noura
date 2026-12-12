@@ -279,6 +279,11 @@ impl NouraUi {
         self.app.menu_bar()
     }
 
+    /// A number that changes whenever [`Self::menu_bar`] could.
+    pub fn menu_key(&self) -> u64 {
+        self.app.menu_key()
+    }
+
     /// Run the command a native menu item stands for, chosen at `at`.
     /// What you typed in a note's name or property field goes in first.
     pub fn run_menu_command(&mut self, id: &str, at: Instant) -> bool {
@@ -313,9 +318,11 @@ impl NouraUi {
             // The desktop app registers a font system with the system's
             // fonts behind Public Sans first; without one, the editor uses
             // Public Sans and egui's own.
-            let mut fonts = editor_egui::fonts::default_font_database();
-            editor_egui::fonts::prefer_sans(&mut fonts, fonts::editor_faces());
-            editor_egui::register_font_system(ui.ctx(), fonts);
+            if !editor_egui::has_font_system(ui.ctx()) {
+                let mut fonts = editor_egui::fonts::default_font_database();
+                editor_egui::fonts::prefer_sans(&mut fonts, fonts::editor_faces());
+                editor_egui::register_font_system(ui.ctx(), fonts);
+            }
             let ctx = ui.ctx().clone();
             // Each window is its own viewport, which repaints on its own.
             let viewport = ctx.viewport_id();

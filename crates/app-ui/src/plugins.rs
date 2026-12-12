@@ -63,14 +63,7 @@ fn plugin_summary(row: &PluginRow) -> String {
 
 /// The icon a plugin shows: its page's, or a puzzle piece.
 fn plugin_icon(row: &PluginRow) -> icons::Icon {
-    match row.id.rsplit(':').next().unwrap_or(&row.id) {
-        "ai" => icons::AI,
-        "tasks" => icons::TASKS,
-        "projects" => icons::PROJECTS,
-        "calendar" => icons::CALENDAR,
-        "dictation" | "transcription" => icons::BROADCAST,
-        _ => icons::PUZZLE_PIECE,
-    }
+    icons::of_kind(app_core::PageKind::of_plugin(&row.id)).unwrap_or(icons::PUZZLE_PIECE)
 }
 
 /// What plugin details pages keep between frames: what plugin settings

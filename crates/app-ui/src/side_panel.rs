@@ -4,14 +4,12 @@
 //! sidebar — Tasks views, Calendars, Projects, Chats — or a filterable file
 //! browser for files), and a top-right toggle button.
 
-use std::collections::BTreeSet;
-
 use app_core::{
-    App, EntryKind, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH, TabContent, TabId, TreeRow,
+    App, EntryKind, SIDE_PANEL_MAX_WIDTH, SIDE_PANEL_MIN_WIDTH, SideFileRow, TabContent,
 };
 use egui::{
-    CornerRadius, FontId, Frame, Id, Margin, Panel, Popup, Rect, Response, RichText, ScrollArea,
-    Sense, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, accesskit::Role,
+    CornerRadius, FontId, Frame, Margin, Panel, Popup, Rect, Response, RichText, ScrollArea, Sense,
+    Stroke, StrokeKind, TextEdit, Ui, UiBuilder, accesskit::Role,
     containers::scroll_area::ScrollBarVisibility, pos2, vec2,
 };
 
@@ -19,17 +17,13 @@ use crate::{
     NouraUi,
     common::{self, Btn, NodeBounds, Size, Variant, muted},
     icons,
-    tab_bar::BAR_HEIGHT,
+    tab_bar::{BAR_HEIGHT, Look, Shown, draw_tab},
     theme::{Palette, SIDEBAR_SIZE, Weight, font, radius},
     workspace,
 };
 
-/// Space above side tabs so they sit cleanly on the bar's bottom hairline.
-const TAB_TOP: f32 = 6.0;
-const TAB_RADIUS: u8 = 8;
 const TAB_MIN_WIDTH: f32 = 96.0;
 const TAB_MAX_WIDTH: f32 = 180.0;
-const CLOSE_SIZE: f32 = 16.0;
 const ICON_BTN_SIZE: f32 = 26.0;
 const INNER_MENU_WIDTH: f32 = 204.0;
 
@@ -38,11 +32,8 @@ const INNER_MENU_WIDTH: f32 = 204.0;
 pub(crate) struct SidePanelView {
     /// Whether the inner menu/browser drawer inside the side panel is open.
     menu_open: bool,
-    /// Filter text for the side panel's file browser.
+    /// What the file browser's filter field holds, as you type it.
     file_filter: String,
-    /// Folders expanded inside the side panel's own file browser (independent
-    /// of the main left sidebar's open folders).
-    expanded_folders: BTreeSet<String>,
 }
 
 /// Draw the crisp dock-right side panel toggle icon button (used in the main
@@ -216,11 +207,15 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     title_bar.min.x += ui.style().interaction.resize_grab_radius_side;
     common::title_bar_area(ui, title_bar, "side-panel-bar");
 
-    let tabs: Vec<(TabId, String)> = state
+    let tabs: Vec<Shown> = state
         .app
         .side_tabs()
         .iter()
-        .map(|tab| (tab.id(), tab.title().to_owned()))
+        .map(|tab| Shown {
+            id: tab.id(),
+            title: tab.title().to_owned(),
+            preview: tab.is_preview(),
+        })
         .collect();
     let active = state.app.active_side_tab().map(app_core::Tab::id);
 
@@ -265,14 +260,24 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
             .show(&mut strip_ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    for (id, title) in &tabs {
+                    for tab in &tabs {
+                        let id = &tab.id;
                         let is_active = Some(*id) == active;
-                        let (tab_resp, close_resp, rect) =
-                            draw_side_tab(ui, *id, title, tab_width, is_active, &palette);
+                        // The active tab is the one Tab focus reaches, as
+                        // in the tab bar. Every side tab can close.
+                        let look = Look {
+                            active: is_active,
+                            tab_stop: is_active,
+                            dragging: false,
+                            closable: true,
+                        };
+                        let drawn = draw_tab(ui, tab, tab_width, look, &palette);
+                        let (tab_resp, rect) = (drawn.tab, drawn.rect);
                         if is_active {
                             active_rect = Some(rect.intersect(ui.clip_rect()));
                         }
-                        if close_resp.clicked() || tab_resp.middle_clicked() {
+                        let close_clicked = drawn.close.as_ref().is_some_and(Response::clicked);
+                        if close_clicked || tab_resp.middle_clicked() {
                             close = Some(*id);
                         } else if tab_resp.clicked() {
                             activate = Some(*id);
@@ -323,115 +328,6 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     if let Some(id) = close {
         state.app.close_side_tab(id);
     }
-}
-
-/// One compact tab in the side panel's tab strip.
-fn draw_side_tab(
-    ui: &mut Ui,
-    id: TabId,
-    title: &str,
-    width: f32,
-    active: bool,
-    palette: &Palette,
-) -> (Response, Response, Rect) {
-    let top = ui.max_rect().top() + TAB_TOP;
-    let bottom = ui.max_rect().bottom();
-    let (slot, _) =
-        ui.allocate_exact_size(vec2(width, bottom - ui.max_rect().top()), Sense::hover());
-    let rect = Rect::from_min_max(pos2(slot.left(), top), pos2(slot.right(), bottom));
-    let close_rect = Rect::from_center_size(
-        pos2(rect.right() - 14.0, rect.center().y),
-        vec2(CLOSE_SIZE, CLOSE_SIZE),
-    );
-    // Register the tab surface first (taking drags too so the title bar under
-    // it never drags the window) and the close button second so the close
-    // button sits on top in egui's hit-testing and receives clicks cleanly.
-    let tab_resp = ui.interact(
-        rect,
-        Id::unique(("side-tab", id)),
-        Sense::CLICK | Sense::DRAG,
-    );
-    tab_resp.widget_info(|| egui::WidgetInfo::labeled(Role::Tab, true, title));
-    ui.ctx().accesskit_node_builder(tab_resp.id, |node| {
-        node.set_selected(active);
-    });
-    let close_label = format!("Close {title}");
-    let close_resp = ui.interact(close_rect, Id::unique(("side-tab-close", id)), Sense::CLICK);
-    close_resp.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, &close_label));
-    let hovered = tab_resp.hovered() || close_resp.hovered();
-    let corners = CornerRadius {
-        nw: TAB_RADIUS,
-        ne: TAB_RADIUS,
-        sw: 0,
-        se: 0,
-    };
-    if active {
-        ui.painter().rect_filled(rect, corners, palette.background);
-        ui.painter().rect_stroke(
-            rect,
-            corners,
-            Stroke::new(1.0, palette.border),
-            StrokeKind::Inside,
-        );
-        // Erase the bottom stroke so tab and body read as one sheet.
-        ui.painter().hline(
-            (rect.left() + 1.0)..=(rect.right() - 1.0),
-            rect.bottom() - 0.5,
-            Stroke::new(1.5, palette.background),
-        );
-    } else if hovered {
-        ui.painter()
-            .rect_filled(rect.shrink2(vec2(2.0, 2.0)), radius(0.75), palette.accent);
-    }
-    let text_rect = Rect::from_min_max(
-        pos2(rect.left() + 10.0, rect.top()),
-        pos2(close_rect.left() - 4.0, rect.bottom()),
-    );
-    let color = if active {
-        palette.foreground
-    } else {
-        palette.muted_foreground
-    };
-    let mut job = egui::text::LayoutJob::single_section(
-        title.to_owned(),
-        egui::TextFormat {
-            font_id: FontId::proportional(SIDEBAR_SIZE),
-            color,
-            ..Default::default()
-        },
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: text_rect.width().max(1.0),
-        max_rows: 1,
-        break_anywhere: true,
-        ..Default::default()
-    };
-    let galley = ui.painter().layout_job(job);
-    let text_pos = pos2(
-        text_rect.left(),
-        text_rect.center().y - galley.size().y / 2.0,
-    );
-    ui.painter().galley(text_pos, galley, color);
-
-    if active || hovered {
-        if close_resp.hovered() {
-            ui.painter()
-                .rect_filled(close_rect, radius(0.5), palette.border);
-        }
-        let x_color = if close_resp.hovered() {
-            palette.foreground
-        } else {
-            palette.muted_foreground
-        };
-        icons::paint(
-            ui.painter(),
-            icons::CLOSE,
-            Rect::from_center_size(close_rect.center(), vec2(11.0, 11.0)),
-            x_color,
-            false,
-        );
-    }
-    (tab_resp, close_resp, rect)
 }
 
 /// `+` button that lets the user open any page or open file in the side panel.
@@ -601,8 +497,12 @@ fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
     });
 }
 
+/// Height of a file browser row, before the gap between rows.
+const BROWSER_ROW_HEIGHT: f32 = 24.0;
+
 /// Compact filterable workspace file browser inside the side panel. Clicking
-/// any file opens it directly in the side panel.
+/// any file opens it directly in the side panel. `app-core` keeps the rows
+/// and filters them; only the rows in view are drawn.
 fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
     let workspace_name = state
@@ -617,41 +517,39 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
                 .font(font(ui.ctx(), SIDEBAR_SIZE, Weight::Semibold))
                 .color(palette.foreground),
         );
-        ui.add(
-            TextEdit::singleline(&mut state.side_panel.file_filter)
-                .hint_text("Filter files")
-                .desired_width(ui.available_width()),
-        )
-        .accessible_name("Filter files");
-        let query = state.side_panel.file_filter.trim().to_lowercase();
+        let filter = ui
+            .add(
+                TextEdit::singleline(&mut state.side_panel.file_filter)
+                    .hint_text("Filter files")
+                    .desired_width(ui.available_width()),
+            )
+            .accessible_name("Filter files");
+        if filter.changed() {
+            state
+                .app
+                .set_side_files_filter(&state.side_panel.file_filter);
+        }
+        let filtering = !state.app.side_files_filter().trim().is_empty();
+        let active_path = state
+            .app
+            .active_side_tab()
+            .and_then(|tab| tab.file())
+            .map(|file| file.relative_path.clone());
         let mut open_path = None;
         let mut toggle_folder = None;
-        let entries =
-            collect_browser_rows(state.app.tree(), &state.side_panel.expanded_folders, &query);
+        let rows = state.app.side_files();
+        if rows.is_empty() {
+            muted(ui, if filtering { "No matches" } else { "No files" });
+            return;
+        }
+        ui.spacing_mut().item_spacing.y = 1.0;
         ScrollArea::vertical()
             .id_salt("side-panel-files")
             .auto_shrink(false)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                if entries.is_empty() {
-                    muted(
-                        ui,
-                        if query.is_empty() {
-                            "No files"
-                        } else {
-                            "No matches"
-                        },
-                    );
-                    return;
-                }
-                let active_path = state
-                    .app
-                    .active_side_tab()
-                    .and_then(|tab| tab.file())
-                    .map(|file| file.relative_path.as_str());
-                for (row, depth, expanded) in &entries {
-                    let selected = active_path == Some(row.relative_path.as_str());
-                    if draw_browser_row(ui, row, *depth, *expanded, selected, &palette).clicked() {
+            .show_rows(ui, BROWSER_ROW_HEIGHT, rows.len(), |ui, range| {
+                for row in &rows[range] {
+                    let selected = active_path.as_deref() == Some(row.relative_path.as_str());
+                    if draw_browser_row(ui, row, selected, &palette).clicked() {
                         if row.kind == EntryKind::Folder {
                             toggle_folder = Some(row.relative_path.clone());
                         } else {
@@ -660,10 +558,8 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
                     }
                 }
             });
-        if let Some(folder) = toggle_folder
-            && !state.side_panel.expanded_folders.remove(&folder)
-        {
-            state.side_panel.expanded_folders.insert(folder);
+        if let Some(folder) = toggle_folder {
+            state.app.toggle_side_folder(&folder);
         }
         if let Some(path) = open_path {
             state.app.open_file_in_side_panel(&path);
@@ -671,78 +567,9 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
     });
 }
 
-/// Collect visible file-browser rows for the side panel (hierarchical tree
-/// when `query` is empty, flat filtered file list when searching).
-fn collect_browser_rows(
-    tree: Option<&app_core::FileTree>,
-    expanded: &BTreeSet<String>,
-    query: &str,
-) -> Vec<(TreeRow, usize, bool)> {
-    let Some(tree) = tree else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    if query.is_empty() {
-        walk_tree(tree, "", 0, expanded, &mut out);
-    } else {
-        walk_filtered(tree, "", query, &mut out);
-    }
-    out
-}
-
-fn walk_tree(
-    tree: &app_core::FileTree,
-    folder: &str,
-    depth: usize,
-    expanded: &BTreeSet<String>,
-    out: &mut Vec<(TreeRow, usize, bool)>,
-) {
-    let Some(children) = tree.children(folder) else {
-        return;
-    };
-    for child in children {
-        let is_folder = child.kind == EntryKind::Folder;
-        let is_open = is_folder && expanded.contains(&child.relative_path);
-        let path = child.relative_path.clone();
-        out.push((child, depth, is_open));
-        if is_open {
-            walk_tree(tree, &path, depth + 1, expanded, out);
-        }
-    }
-}
-
-fn walk_filtered(
-    tree: &app_core::FileTree,
-    folder: &str,
-    query: &str,
-    out: &mut Vec<(TreeRow, usize, bool)>,
-) {
-    let Some(children) = tree.children(folder) else {
-        return;
-    };
-    for child in children {
-        if child.kind == EntryKind::Folder {
-            let path = child.relative_path.clone();
-            walk_filtered(tree, &path, query, out);
-        } else if child.name.to_lowercase().contains(query)
-            || child.relative_path.to_lowercase().contains(query)
-        {
-            out.push((child, 0, false));
-        }
-    }
-}
-
-fn draw_browser_row(
-    ui: &mut Ui,
-    row: &TreeRow,
-    depth: usize,
-    expanded: bool,
-    selected: bool,
-    palette: &Palette,
-) -> Response {
-    let height = 24.0;
+fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Palette) -> Response {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, BROWSER_ROW_HEIGHT), Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(Role::Button);
         node.set_label(row.name.clone());
@@ -753,19 +580,19 @@ fn draw_browser_row(
     } else if response.hovered() {
         ui.painter().rect_filled(rect, radius(0.75), palette.accent);
     }
-    let indent = 6.0 + depth as f32 * 12.0;
+    let indent = 6.0 + row.depth as f32 * 12.0;
     let icon_color = if selected {
         palette.foreground
     } else {
         palette.muted_foreground
     };
     let icon = if row.kind == EntryKind::Folder {
-        if expanded {
+        if row.expanded {
             icons::CARET_DOWN
         } else {
             icons::CARET_RIGHT
         }
-    } else if row.relative_path.to_lowercase().ends_with(".pdf") {
+    } else if row.pdf {
         icons::PDF
     } else {
         icons::NOTE
@@ -838,18 +665,8 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
     }
 }
 
+/// The icon of the page `page_id` in a menu: another plugin's page shows
+/// a page.
 pub(crate) fn page_icon(page_id: &str) -> icons::Icon {
-    if page_id == app_core::FILES_PAGE {
-        icons::FILES
-    } else if page_id.contains("tasks") {
-        icons::TASKS
-    } else if page_id.contains("calendar") {
-        icons::CALENDAR
-    } else if page_id.contains("projects") {
-        icons::PROJECTS
-    } else if page_id.contains(":ai:") {
-        icons::AI
-    } else {
-        icons::FILE
-    }
+    icons::of_page(page_id).unwrap_or(icons::FILE)
 }

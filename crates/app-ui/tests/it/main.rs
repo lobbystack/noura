@@ -48,6 +48,7 @@ mod restore;
 mod scenes;
 mod settings;
 mod share;
+mod side_panel;
 mod sidebar;
 mod speech;
 mod switcher;

@@ -64,19 +64,6 @@ impl<'ast> MdDoc {
         self.reveal_ranges()
             .any(|rr| range.contains_range(&rr, allow_empty_range, allow_empty_selection))
     }
-
-    /// Returns true if any reveal range start or end falls within `range`.
-    pub fn range_contains_reveal_endpoint(
-        &self,
-        range: (Grapheme, Grapheme),
-        start_inclusive: bool,
-        end_inclusive: bool,
-    ) -> bool {
-        self.reveal_ranges().any(|rr| {
-            range.contains(rr.start(), start_inclusive, end_inclusive)
-                || range.contains(rr.end(), start_inclusive, end_inclusive)
-        })
-    }
 }
 
 impl<'ast> MdDoc {
@@ -405,17 +392,5 @@ impl<'ast> MdDoc {
             }
         }
         false
-    }
-
-    /// Returns true if the heading contents should be revealed whether the heading is folded or not
-    pub fn heading_fold_reveal(&self, node: &'ast AstNode<'ast>) -> bool {
-        self.range_contains_fold_revealed(self.heading_contents(node), false, true)
-    }
-}
-
-impl<'ast> MdDoc {
-    /// Returns true if the item contents should be revealed whether the item is folded or not
-    pub fn item_fold_reveal(&self, node: &'ast AstNode<'ast>) -> bool {
-        self.range_contains_fold_revealed(self.item_contents(node), false, true)
     }
 }

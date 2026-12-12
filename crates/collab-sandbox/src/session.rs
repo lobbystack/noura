@@ -180,6 +180,9 @@ struct Shared {
     /// The errors the editor's calls met and nobody took yet.
     errors: Mutex<Vec<HandleError>>,
     hold: Hold,
+    /// What the thread calls after it sends the editor a change, so the
+    /// editor's window draws it.
+    wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 /// The editor's side of a text-mode note whose document lives in the
@@ -294,6 +297,13 @@ impl NoteHandle {
     /// The sync client's side of the note.
     pub fn shared(&self) -> SharedNote {
         self.shared.clone()
+    }
+
+    /// Calls `wake` whenever the thread sends this side a change, from a
+    /// collaborator, undo or redo, so the editor's window draws it
+    /// without asking each frame.
+    pub fn set_waker(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        *lock(&self.shared.shared.wake) = Some(wake);
     }
 
     /// Lets the thread run on after this side drops, until the last
@@ -862,15 +872,24 @@ fn serve(mut note: Note, inbox: &Receiver<Request>, outbox: &Sender<Reply>, shar
                 lock(&shared.merged).extend(merged);
             }
         }
+        let mut replied = false;
         for op in effects.changes {
-            if !op.is_identity() && outbox.send(Reply::Change(server.send_out(op))).is_err() {
+            if op.is_identity() {
+                continue;
+            }
+            if outbox.send(Reply::Change(server.send_out(op))).is_err() {
                 return;
             }
+            replied = true;
         }
-        if let Some(error) = failed
-            && outbox.send(Reply::Failed(error)).is_err()
-        {
-            return;
+        if let Some(error) = failed {
+            if outbox.send(Reply::Failed(error)).is_err() {
+                return;
+            }
+            replied = true;
+        }
+        if replied && let Some(wake) = lock(&shared.wake).clone() {
+            wake();
         }
         if !effects.events.is_empty() {
             lock(&shared.events).extend(effects.events);

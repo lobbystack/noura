@@ -28,9 +28,6 @@ impl<'ast> MdRender {
     /// `row_height`; plus inter-block `block_spacing`. Used by
     /// `height_approx` for off-screen content.
     pub fn block_pre_spacing_height_approx(&self, node: &'ast AstNode<'ast>) -> f32 {
-        if self.hidden_by_fold(node) {
-            return 0.;
-        }
         let Some(line_range) = self.pre_spacing_lines(node) else {
             return 0.;
         };

@@ -6,7 +6,7 @@ use egui::{Pos2, Rect, Stroke, Ui, Vec2};
 use crate::MdRender;
 use crate::widget::utils::wrap_layout::{FontFamily, Format, Layout};
 
-use crate::palette::{ThemeExt as _, translucent_over};
+use crate::palette::translucent_over;
 
 impl<'ast> MdRender {
     pub fn text_format_code_block(&self, parent: &AstNode<'_>) -> Format {
@@ -98,7 +98,7 @@ impl<'ast> MdRender {
         let row_height = self.layout.row_height;
 
         let rect = Rect::from_min_size(top_left, Vec2::new(width, height));
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
         if let Some(code) = theme.code_variant() {
             let fill = translucent_over(code.background, theme.neutral_bg(), 0.5);
             ui.painter().rect_filled(rect, 2., fill);
@@ -219,7 +219,7 @@ impl<'ast> MdRender {
         let height = self.height_indented_code_block(node, node_code_block, synthetic);
 
         let rect = Rect::from_min_size(top_left, Vec2::new(width, height));
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
         if let Some(code) = theme.code_variant() {
             let fill = translucent_over(code.background, theme.neutral_bg(), 0.5);
             ui.painter().rect_filled(rect, 2., fill);
@@ -327,7 +327,7 @@ impl<'ast> MdRender {
     /// The color highlighted code of `style` draws in, kept readable on
     /// the block's fill or, without one, on the note's background.
     fn code_color(&self, style: CodeStyle) -> egui::Color32 {
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
         let (color, background) = if let Some(code) = theme.code_variant() {
             let color = match style {
                 CodeStyle::Keyword => code.keyword,

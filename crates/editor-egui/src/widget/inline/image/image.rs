@@ -8,7 +8,6 @@ use egui::{self, Vec2};
 use crate::TouchTarget;
 use crate::input::{Event, Location, Region};
 use crate::palette::Theme;
-use crate::palette::ThemeExt as _;
 use crate::resolvers::EmbedState;
 use crate::widget::utils::NodeValueExt as _;
 use crate::widget::utils::wrap_layout::{EmbedKind, EmbedSpec, Format, Layout};
@@ -197,7 +196,7 @@ impl<'ast> MdRender {
         source_range: (Grapheme, Grapheme),
         label: &str,
     ) {
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
         let format = Format {
             color: theme.accent(),
             background: theme.neutral_bg_secondary(),

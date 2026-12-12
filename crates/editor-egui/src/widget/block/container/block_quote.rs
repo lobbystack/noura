@@ -5,13 +5,11 @@ use egui::{Pos2, Rect, Stroke, Ui, Vec2};
 use crate::MdRender;
 use crate::widget::utils::wrap_layout::Format;
 
-use crate::palette::ThemeExt as _;
-
 impl<'ast> MdRender {
     pub fn text_format_block_quote(&self, parent: &AstNode<'_>) -> Format {
         let parent_text_format = self.text_format(parent);
         Format {
-            color: self.ctx.get_lb_theme().neutral_fg_secondary(),
+            color: self.theme.neutral_fg_secondary(),
             ..parent_text_format
         }
     }
@@ -65,7 +63,7 @@ impl<'ast> MdRender {
                         .rect_filled(tint, 2., color.gamma_multiply(0.08));
                     color
                 }
-                None => self.ctx.get_lb_theme().neutral_bg_tertiary(),
+                None => self.theme.neutral_bg_tertiary(),
             };
             ui.painter().vline(
                 annotation_space.center().x,

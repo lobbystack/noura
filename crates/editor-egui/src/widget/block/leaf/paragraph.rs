@@ -5,7 +5,6 @@ use editor_core::spans::{InlineSpan, SpanKind};
 use egui::{Pos2, Ui};
 
 use crate::MdRender;
-use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::{Format, Layout, WrapUnitLayout};
 
 impl<'ast> MdRender {
@@ -84,7 +83,10 @@ impl<'ast> MdRender {
         node: &'ast AstNode<'ast>,
         span: &InlineSpan,
         note: &EmbeddedNote,
-    ) -> (WrapUnitLayout, WrapUnitLayout) {
+    ) -> (
+        std::sync::Arc<WrapUnitLayout>,
+        std::sync::Arc<WrapUnitLayout>,
+    ) {
         let width = self.width(node) - 2.0 * self.layout.block_padding;
         let row_height = self.layout.row_height;
         let format = self.text_format(node);
@@ -105,7 +107,7 @@ impl<'ast> MdRender {
             width,
             row_height,
             Format {
-                color: self.ctx.get_lb_theme().neutral_fg_secondary(),
+                color: self.theme.neutral_fg_secondary(),
                 ..format
             },
         );
@@ -132,7 +134,7 @@ impl<'ast> MdRender {
     ) {
         let height = self.height_embed_block(node, span, note);
         let rect = egui::Rect::from_min_size(top_left, egui::vec2(self.width(node), height));
-        let theme = self.ctx.get_lb_theme();
+        let theme = self.theme;
         ui.painter()
             .rect_filled(rect, 4.0, theme.neutral_bg_secondary().gamma_multiply(0.5));
         ui.painter().rect_stroke(

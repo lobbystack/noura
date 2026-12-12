@@ -1,13 +1,11 @@
 use comrak::nodes::{AstNode, NodeHeading, NodeValue};
 use egui::{Ui, UiBuilder};
 
-use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::{FontFamily, Format};
 
 use super::MdRender;
 
 pub(crate) mod block;
-pub(crate) mod debug;
 pub(crate) mod inline;
 pub(crate) mod utils;
 
@@ -39,16 +37,16 @@ impl<'ast> MdRender {
         let parent_text_format = || self.text_format(parent());
 
         match &node.data.borrow().value {
-            NodeValue::FrontMatter(_) => parent_text_format(),
+            NodeValue::FrontMatter(_) => unimplemented!("extension disabled"),
             NodeValue::Raw(_) => unreachable!("can only be created programmatically"),
 
             // container_block
-            NodeValue::Alert(node_alert) => self.text_format_alert(parent(), node_alert),
+            NodeValue::Alert(_) => unimplemented!("extension disabled"),
             NodeValue::BlockQuote => self.text_format_block_quote(parent()),
             NodeValue::DescriptionItem(_) => unimplemented!("extension disabled"),
             NodeValue::DescriptionList => unimplemented!("extension disabled"),
             NodeValue::Document => self.text_format_document(),
-            NodeValue::FootnoteDefinition(_) => self.text_format_footnote_definition(parent()),
+            NodeValue::FootnoteDefinition(_) => unimplemented!("extension disabled"),
             NodeValue::Item(_) => parent_text_format(),
             NodeValue::List(_) => parent_text_format(),
             NodeValue::MultilineBlockQuote(_) => unimplemented!("extension disabled"),
@@ -62,7 +60,7 @@ impl<'ast> MdRender {
             NodeValue::Emph => self.text_format_emph(parent()),
             NodeValue::Escaped => self.text_format_escaped(parent()),
             NodeValue::EscapedTag(_) => self.text_format_escaped_tag(parent()),
-            NodeValue::FootnoteReference(_) => self.text_format_footnote_reference(parent()),
+            NodeValue::FootnoteReference(_) => unimplemented!("extension disabled"),
             NodeValue::Highlight => self.text_format_highlight(parent()),
             NodeValue::HtmlInline(_) => self.text_format_html_inline(parent()),
             NodeValue::Image(ni) => {
@@ -73,19 +71,19 @@ impl<'ast> MdRender {
                 self.text_format_link(parent(), self.link_state_for_url(&nl.url))
             }
             NodeValue::Math(_) => self.text_format_math(parent()),
-            NodeValue::ShortCode(_) => self.text_format_short_code(parent()),
+            NodeValue::ShortCode(_) => unimplemented!("extension disabled"),
             NodeValue::SoftBreak => parent_text_format(),
-            NodeValue::SpoileredText => self.text_format_spoilered_text(node, parent()),
+            NodeValue::SpoileredText => unimplemented!("extension disabled"),
             NodeValue::Strikethrough if editor_core::nodes::is_single_tilde_strikethrough(node) => {
                 parent_text_format()
             }
             NodeValue::Strikethrough => self.text_format_strikethrough(parent()),
             NodeValue::Strong => self.text_format_strong(parent()),
-            NodeValue::Subscript => self.text_format_subscript(parent()),
+            NodeValue::Subscript => unimplemented!("extension disabled"),
             NodeValue::Subtext => unimplemented!("extension disabled"),
-            NodeValue::Superscript => self.text_format_superscript(parent()),
+            NodeValue::Superscript => unimplemented!("extension disabled"),
             NodeValue::Text(_) => parent_text_format(),
-            NodeValue::Underline => self.text_format_underline(parent()),
+            NodeValue::Underline => unimplemented!("extension disabled"),
             NodeValue::WikiLink(nwl) => {
                 let target = editor_core::links::wikilink_target(&nwl.url);
                 self.text_format_link(parent(), self.link_state_for_wikilink(&target))
@@ -113,14 +111,11 @@ impl<'ast> MdRender {
             family: FontFamily::Mono,
             bold: false,
             italic: false,
-            color: self.ctx.get_lb_theme().neutral_fg_secondary(),
+            color: self.theme.neutral_fg_secondary(),
             underline: false,
             strikethrough: false,
             background: egui::Color32::TRANSPARENT,
             border: egui::Color32::TRANSPARENT,
-            spoiler: false,
-            superscript: false,
-            subscript: false,
         }
     }
 

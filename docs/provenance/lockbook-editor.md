@@ -17,7 +17,7 @@ The first version of this record said Noura copied no `lb-rs` source and that `e
 
 ## Destination
 
-- `crates/editor-core`: the text side. It owns the buffer, offsets, comrak parsing, bounds, node ranges, block prefixes, reveal rules, folding rules, image and link atoms, list reordering and the edit commands, and depends on no UI crate.
+- `crates/editor-core`: the text side. It owns the buffer, offsets, comrak parsing, bounds, node ranges, block prefixes, reveal rules, image and link atoms, list reordering and the edit commands, and depends on no UI crate.
 - `crates/editor-egui`: layout, painting, scrolling and input translation on egui and eframe 0.37. It shapes text with glyphon and paints it with a paint callback through eframe's own egui-wgpu renderer.
 
 ## Files taken from the workspace crate (Unlicense)
@@ -28,8 +28,6 @@ Paths on the left are relative to `libs/content/workspace/src/`.
 |---|---|
 | `tab/markdown_editor/mod.rs` | `crates/editor-egui/src/lib.rs`, with the parse and sequence logic in `crates/editor-core/src/doc.rs` |
 | `tab/markdown_editor/bounds.rs` | `crates/editor-core/src/bounds.rs` |
-| `tab/markdown_editor/fold.rs` | `crates/editor-core/src/fold.rs` (rules) and `crates/editor-egui/src/fold.rs` (chip drawing and clicks) |
-| `tab/markdown_editor/text_units.rs` | `crates/editor-core/src/text_units.rs` |
 | `tab/markdown_editor/input/mod.rs`, `advance.rs`, `mutation.rs` | `crates/editor-core/src/input/`, with pointer hit-testing and row navigation in `crates/editor-egui/src/input/layout.rs` |
 | `tab/markdown_editor/input/canonical.rs`, `cursor.rs` | `crates/editor-egui/src/input/`, with the paste rules in `crates/editor-core/src/input/mutation.rs` |
 | `tab/markdown_editor/show.rs`, `scroll_content.rs`, `theme.rs` | `crates/editor-egui/src/` |
@@ -55,7 +53,7 @@ Paths on the left are relative to `libs/lb/lb-rs/src/model/text/`. Each destinat
 | `mod.rs` (the word diff `diff`) | `crates/editor-core/src/diff.rs` |
 | `offset_types.rs` | `crates/editor-core/src/offset_types.rs` |
 | `operation_types.rs` | `crates/editor-core/src/operation_types.rs` |
-| `unicode_segs.rs`, and `measure_replace` and `last_grapheme` from `units.rs` | `crates/editor-core/src/unicode_segs.rs` |
+| `unicode_segs.rs`, and `measure_replace` from `units.rs` | `crates/editor-core/src/unicode_segs.rs` |
 
 ## Modifications
 
@@ -73,10 +71,10 @@ To the workspace crate's editor:
 - Removed Lockbook's fonts. `register_font_system` takes a font database from the embedding app, and `fonts::default_font_database` offers egui's bundled fonts. Phosphor and Nerd Font icon glyphs became painted shapes (the heading fold caret, the alert dot) or text (the `…` fold chip), and emoji no longer route to Twemoji.
 - Removed the editor's chrome: the toolbar, find bar, emoji and link completions, context menus, link hover cards and link sheets. Removed the mobile host command surface, `MdLabel`, and the workspace persistence of scroll position and selection.
 - The palette falls back to Lockbook's default light or dark theme when the app sets none.
-- `alert_type_title_ranges` gives a callout whose first line names no known type an empty type and uses the whole line as its title. Lockbook panicked there. You can reach that case by typing `---` above a line that holds a lone carriage return, which makes frontmatter that comrak counts one line short.
+- `alert_type_title_ranges` gave a callout whose first line names no known type an empty type and used the whole line as its title. Lockbook panicked there. You could reach that case by typing `---` above a line that holds a lone carriage return, which made frontmatter that comrak counted one line short. The 2026-12-11 cleanup removed the function with the alert widget.
 - `own_prefix_len_task_item` keeps a task item's prefix inside its line. A parent item's padding counts columns, so after a tab it can claim part of the task's marker, as in `-\t- [ ] `. Lockbook then read past the end of the line and panicked.
 - Ticket 23 made the plain-text mode leave Markdown out of editing too. Return only breaks the line, Backspace only deletes, Tab nests nothing, and the mode reports no constructs, folds or images. Lockbook's plain-text mode drew the source as it is but still continued lists and quotes on Return and removed their markers on Backspace.
-- Spoilers remember their reveal by source range instead of by egui id.
+- Spoilers remembered their reveal by source range instead of by egui id, until the 2026-12-11 cleanup removed the spoiler widget.
 - Copied and cut text leaves `editor-core` through `MdDoc::copied`, and `editor-egui` hands it to egui's clipboard.
 - Ticket 22 shows an input method's marked text inline at the caret, underlined, and keeps it out of the buffer: `editor-core` holds the composition, and the commit replaces the selection as one edit. Lockbook's desktop path ignored egui's input method events.
 - Ticket 22 parses a note once per text version, where Lockbook parsed it three or four times a frame. `editor-core`'s `Ast` owns its comrak arena, so a parse outlives the call that made it. In a note of 64 KiB or more, an edit reparses the top-level blocks it reaches and rebuilds their bounds, and a background thread makes the full parse that replaces them.
@@ -92,13 +90,13 @@ To the `lb-rs` text model:
 - `lb-rs` merged a reload by diffing the file against the last text loaded or saved, then applying the diff at the version that held that text. Undo past that version, followed by any edit or reload, drops the version from the history. A merge into unsaved edits leaves no version holding the file's text. In both cases `lb-rs` applied the diff to the wrong text and mangled the note. Noura's buffer merges on its next update instead. While a version still holds the last text loaded or saved, it transforms the diff through the edits made since. Otherwise it merges three texts: that one, the buffer's and the file's. Offsets that still run past the text clamp to it instead of panicking.
 - Undo takes back your own edits only. `lb-rs` undid a merged outside edit as it undid typing. When an outside edit arrived after your last unit, Noura's undo first rewrites that stretch of the history so the outside edit comes before your unit. It then takes your unit back. Where the outside edit changed text your unit wrote, the outside edit stays.
 - `lb-rs` moved both ends of a replacement past text an earlier edit inserted there. Merging another app's edit of a word then deleted a keystroke you typed right after it. Noura keeps a replacement's end before such an insertion, and `buffer_merge_insert_replace` now expects your keystroke to stay.
-- Restructured the word diff around a `Side` helper with the same algorithm, and took only `measure_replace` and `last_grapheme` from `units.rs`.
+- Restructured the word diff around a `Side` helper with the same algorithm, and took only `measure_replace` and `last_grapheme` from `units.rs`. The 2026-12-11 cleanup removed `last_grapheme`, which nothing called.
 - Uses `std::time` in place of `web_time`, and renamed identifiers throughout.
 - Ticket 22 updates the contiguous copy and the grapheme index around each replacement instead of rebuilding them from the rope. A cluster never crosses a line ending, so the buffer segments only the lines next to the edit again.
 
 Ticket 18 changed the fork so notes from Obsidian-style workspaces read as they do in today's editor:
 
-- Nothing folds. `foldable` answers `None`, so `ToggleFold` and `Unfold` change no text, and a fold marker already in a file shows as written. The code that reads fold markers stays, inert.
+- Nothing folds. `foldable` answers `None`, so `ToggleFold` and `Unfold` change no text, and a fold marker already in a file shows as written. The code that reads fold markers stayed, inert, until the 2026-12-11 cleanup removed it.
 - A paste keeps its non-breaking spaces.
 - comrak reads setext headings, and reads `__text__` as strong. Its alerts, spoilers, emoji shortcodes, superscript, subscript, code math and front matter extension are off, so their text shows as written. comrak reads `~x~` as strikethrough and has no option to stop, so the editor draws single-tilde strikethrough as written.
 - HTML the editor doesn't draw shows as written. Lockbook hid it away from the caret.
@@ -200,6 +198,16 @@ Ticket 19 removed seven ported tests that checked Lockbook's Tab handling, which
 | `src/tests/edit_props.rs`: `indent_is_permissive`, `shift_tab_strips_one_bq` | Shift-Tab removed a quote marker |
 | `src/tests/regressions.rs`: `tab_promotes_target_child_becomes_sibling`, `tab_indent_no_list_child_uses_one_unit`, `tab_indents_parent_to_child_keeps_child_level` | Tab left an item's children in place, or aligned the item with its child |
 | `src/tests/regressions.rs`: `shift_tab_mixed_container_cases` | Shift-Tab removed quote and callout markers |
+
+## Removed after the port
+
+The cleanup on 2026-12-11 removed code that came from Lockbook and that nothing in Noura called.
+
+| Source | Reason |
+|---|---|
+| `tab/markdown_editor/text_units.rs` | The UIKit text tokenizer had no caller. A mobile host can bring it back from Git history |
+| `tab/markdown_editor/fold.rs`, taken into `crates/editor-core/src/fold.rs` and `crates/editor-egui/src/fold.rs` | Nothing folded since ticket 18. The cleanup removed the fold rules, the chip, the fold buttons on headings and list items, the hidden-by-fold cache, the fold branches in the edit paths, the `ToggleFold` and `Unfold` events and the Cmd-Shift-D binding. A fold marker in a file still shows as written |
+| `tab/markdown_editor/widget/block/container/alert.rs`, `footnote_definition.rs`, `widget/block/leaf/front_matter.rs`, and `widget/inline/footnote_reference.rs`, `short_code.rs`, `spoilered_text.rs`, `subscript.rs`, `superscript.rs`, `underline.rs` | They drew syntax whose comrak extensions Noura turns off, so the parser never produces their nodes. Their dispatch arms now panic as unreachable, as the description-list arms did. `alert_type_title_ranges`, the `ToggleSpoiler` event and the spoiler, superscript and subscript text formats went with them |
 
 ## Notices
 

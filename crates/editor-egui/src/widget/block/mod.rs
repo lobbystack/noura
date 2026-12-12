@@ -34,16 +34,16 @@ impl<'ast> MdRender {
         let value = &node.data.borrow().value;
         let sp = &node.data.borrow().sourcepos;
         match value {
-            NodeValue::FrontMatter(_) => self.width,
+            NodeValue::FrontMatter(_) => unimplemented!("extension disabled"),
             NodeValue::Raw(_) => unreachable!("can only be created programmatically"),
 
             // container_block
-            NodeValue::Alert(_) => indented_width(),
+            NodeValue::Alert(_) => unimplemented!("extension disabled"),
             NodeValue::BlockQuote => indented_width(),
             NodeValue::DescriptionItem(_) => unimplemented!("extension disabled"),
             NodeValue::DescriptionList => unimplemented!("extension disabled"),
             NodeValue::Document => self.width,
-            NodeValue::FootnoteDefinition(_) => indented_width(),
+            NodeValue::FootnoteDefinition(_) => unimplemented!("extension disabled"),
             NodeValue::Item(_) => indented_width(),
             NodeValue::List(_) => indented_width(), // indentation handled by items
             NodeValue::MultilineBlockQuote(_) => unimplemented!("extension disabled"),
@@ -100,24 +100,19 @@ impl<'ast> MdRender {
             return 0.0;
         }
 
-        // hide folded nodes only if they are not revealed
-        if self.hidden_by_fold(node) {
-            return 0.;
-        }
-
         let value = &node.data.borrow().value;
         let sp = &node.data.borrow().sourcepos;
         let height = match value {
-            NodeValue::FrontMatter(_) => self.height_front_matter(node),
+            NodeValue::FrontMatter(_) => unimplemented!("extension disabled"),
             NodeValue::Raw(_) => unreachable!("can only be created programmatically"),
 
             // container_block
-            NodeValue::Alert(node_alert) => self.height_alert(node, node_alert),
+            NodeValue::Alert(_) => unimplemented!("extension disabled"),
             NodeValue::BlockQuote => self.height_block_quote(node),
             NodeValue::DescriptionItem(_) => unimplemented!("extension disabled"),
             NodeValue::DescriptionList => unimplemented!("extension disabled"),
             NodeValue::Document => self.height_document(node),
-            NodeValue::FootnoteDefinition(_) => self.height_footnote_definition(node),
+            NodeValue::FootnoteDefinition(_) => unimplemented!("extension disabled"),
             NodeValue::Item(_) => self.height_item(node),
             NodeValue::List(_) => self.block_children_height(node),
             NodeValue::MultilineBlockQuote(_) => unimplemented!("extension disabled"),
@@ -173,10 +168,6 @@ impl<'ast> MdRender {
         if let Some(cached) = self.get_cached_node_height_approx(node) {
             return cached;
         }
-        if self.hidden_by_fold(node) {
-            self.set_cached_node_height_approx(node, 0.);
-            return 0.;
-        }
         if self.width(node) < self.layout.row_height {
             self.set_cached_node_height_approx(node, 0.);
             return 0.;
@@ -188,10 +179,8 @@ impl<'ast> MdRender {
             | NodeValue::BlockQuote
             | NodeValue::Item(_)
             | NodeValue::TaskItem(_)
-            | NodeValue::Alert(_)
             | NodeValue::Table(_)
-            | NodeValue::TableRow(_)
-            | NodeValue::FootnoteDefinition(_) => {
+            | NodeValue::TableRow(_) => {
                 let mut total = 0.;
                 for child in node.children() {
                     total += self.block_pre_spacing_height_approx(child);
@@ -234,42 +223,10 @@ impl<'ast> MdRender {
                 n * row_height + (n - 1.0).max(0.0) * self.layout.row_spacing
             }
             NodeValue::ThematicBreak => self.height_thematic_break(),
-            // Front matter lays out like a code block, whose fences show
-            // with the caret in it: measured, not estimated or kept.
-            NodeValue::FrontMatter(_) => return self.height_front_matter(node),
             _ => 0.,
         };
         self.set_cached_node_height_approx(node, height);
         height
-    }
-
-    /// Approx-y of the top of the last top-level block — i.e., the
-    /// scroll offset at which the last block's top sits at viewport
-    /// top. Function of doc + width only.
-    pub fn approx_y_top_last_block(&self, root: &'ast AstNode<'ast>) -> f32 {
-        let last = match root.last_child() {
-            Some(l) => l,
-            None => return 0.,
-        };
-        let mut y = 0.;
-        let mut child = root.first_child();
-        while let Some(c) = child {
-            if std::ptr::eq(c, last) {
-                break;
-            }
-            y += self.block_pre_spacing_height_approx(c);
-            y += self.height_approx(c);
-            y += self.block_post_spacing_height_approx(c);
-            child = c.next_sibling();
-        }
-        y += self.block_pre_spacing_height_approx(last);
-        y
-    }
-
-    /// Approx scroll extent — used to seed the affine widget's
-    /// `max_offset` when reading persisted state.
-    pub fn scroll_extent(&self, root: &'ast AstNode<'ast>, viewport_height: f32) -> f32 {
-        self.approx_y_top_last_block(root) + viewport_height
     }
 
     pub(crate) fn show_block(&mut self, ui: &mut Ui, node: &'ast AstNode<'ast>, top_left: Pos2) {
@@ -281,24 +238,19 @@ impl<'ast> MdRender {
             return;
         }
 
-        // hide folded nodes only if they are not revealed
-        if self.hidden_by_fold(node) {
-            return;
-        }
-
         let value = &node.data.borrow().value;
         let sp = &node.data.borrow().sourcepos;
         match value {
-            NodeValue::FrontMatter(_) => self.show_front_matter(ui, node, top_left),
+            NodeValue::FrontMatter(_) => unimplemented!("extension disabled"),
             NodeValue::Raw(_) => unreachable!("can only be created programmatically"),
 
             // container_block
-            NodeValue::Alert(node_alert) => self.show_alert(ui, node, top_left, node_alert),
+            NodeValue::Alert(_) => unimplemented!("extension disabled"),
             NodeValue::BlockQuote => self.show_block_quote(ui, node, top_left),
             NodeValue::DescriptionItem(_) => unimplemented!("extension disabled"),
             NodeValue::DescriptionList => unimplemented!("extension disabled"),
             NodeValue::Document => self.show_document(ui, node, top_left),
-            NodeValue::FootnoteDefinition(_) => self.show_footnote_definition(ui, node, top_left),
+            NodeValue::FootnoteDefinition(_) => unimplemented!("extension disabled"),
             NodeValue::Item(_) => self.show_item(ui, node, top_left),
             NodeValue::List(_) => self.show_block_children(ui, node, top_left),
             NodeValue::MultilineBlockQuote(_) => unimplemented!("extension disabled"),
@@ -365,8 +317,8 @@ pub struct LayoutCache {
     /// The document's `bounds_seq` this cache was last consistent with,
     /// which moves when the text changes or a new parse of it arrives.
     /// Drives wholesale invalidation in [`Self::ensure_text_consistent`] —
-    /// text changes can affect any entry (fold tag insertions move distant
-    /// sibling heights, AST re-parse shifts sourcepos keys), so per-entry
+    /// text changes can affect any entry (an AST re-parse shifts sourcepos
+    /// keys), so per-entry
     /// stamping wouldn't help. Text-derived values live in `editor-core`'s
     /// `TextCache`.
     pub text_seq: std::cell::Cell<u64>,
@@ -412,52 +364,6 @@ impl MdRender {
             width,
             format,
             glyphon::Wrap::WordOrGlyph,
-        )
-    }
-
-    /// Glyph-level wrap. Used as a fallback by `split_rows` when
-    /// `WordOrGlyph` produces a layout run wider than the wrap width — a
-    /// known cosmic-text quirk on some bold mixed-script content. Glyph
-    /// mode breaks at any glyph boundary, which means mid-word splits, but
-    /// that's better than overflowing a cell.
-    pub fn upsert_glyphon_buffer_glyph(
-        &self,
-        text: &str,
-        font_size: f32,
-        line_height: f32,
-        width: f32,
-        format: &Format,
-    ) -> Arc<RwLock<glyphon::Buffer>> {
-        self.upsert_glyphon_buffer_inner(
-            text,
-            font_size,
-            line_height,
-            width,
-            format,
-            glyphon::Wrap::Glyph,
-        )
-    }
-
-    /// Like [`Self::upsert_glyphon_buffer`] but with `Wrap::None`. Use for
-    /// already-split text when you want a stable single-row shape; the
-    /// wrapped variant's break-point decisions vary subtly with input
-    /// context (a known cosmic-text quirk), so a piece chosen by one call
-    /// may re-wrap differently on a second call at the same width.
-    pub fn upsert_glyphon_buffer_unwrapped(
-        &self,
-        text: &str,
-        font_size: f32,
-        line_height: f32,
-        width: f32,
-        format: &Format,
-    ) -> Arc<RwLock<glyphon::Buffer>> {
-        self.upsert_glyphon_buffer_inner(
-            text,
-            font_size,
-            line_height,
-            width,
-            format,
-            glyphon::Wrap::None,
         )
     }
 
@@ -512,6 +418,7 @@ impl MdRender {
 
         let fs = Arc::clone(&font_system);
         let mut cache = glyphon_cache.lock().unwrap();
+        cache.observe(CacheStamp::of(&self.ctx));
         cache.get_or_shape(key, move || {
             let attrs = glyphon::Attrs::new()
                 .family(format.family.glyphon_family())
@@ -612,8 +519,8 @@ impl<'ast> MdRender {
     }
 
     /// An estimate counts characters rather than laying text out, so the
-    /// syntax the caret reveals doesn't change it, and nothing folds, so
-    /// moving the caret keeps every estimate.
+    /// syntax the caret reveals doesn't change it, and moving the caret
+    /// keeps every estimate.
     fn approx_deps(&self) -> HeightDeps {
         [self.width_seq, self.embeds.seq(), 0]
     }

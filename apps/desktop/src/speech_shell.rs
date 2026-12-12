@@ -52,6 +52,9 @@ pub struct SpeechShell {
     shortcuts: Vec<GlobalShortcut>,
     /// Whether the shortcuts step aside while Settings records keys.
     paused: bool,
+    /// The app's [`App::speech_shell_key`] when the shortcuts and the
+    /// tray last followed it.
+    followed: Option<(u64, u64)>,
     tray: Option<TrayIcon>,
     /// The plugin entries the tray shows, by item ID.
     entries: BTreeMap<String, (String, String)>,
@@ -120,6 +123,7 @@ impl SpeechShell {
             registered: BTreeMap::new(),
             shortcuts: Vec::new(),
             paused: false,
+            followed: None,
             tray: None,
             entries: BTreeMap::new(),
             menus: Vec::new(),
@@ -143,8 +147,12 @@ impl SpeechShell {
     /// entries, and hand presses and choices to it. Returns what the
     /// windows should do.
     pub fn pass(&mut self, app: &mut App) -> Asked {
-        self.register(app);
-        self.update_tray(app);
+        let key = Some(app.speech_shell_key());
+        if key != self.followed || self.pause_changed(app) {
+            self.followed = key;
+            self.register(app);
+            self.update_tray(app);
+        }
         let mut asked = Asked::default();
         while let Ok(heard) = self.heard.try_recv() {
             match heard {
@@ -184,14 +192,25 @@ impl SpeechShell {
         asked
     }
 
-    fn register(&mut self, app: &mut App) {
-        let wanted = app.global_shortcuts();
-        // While Settings records new keys, the system's shortcuts step
-        // aside so the keys reach Settings, then come back.
+    /// Whether the shortcuts step aside while Settings records new keys,
+    /// so the keys reach Settings.
+    fn paused(app: &App) -> bool {
         #[cfg(target_os = "linux")]
         let paused = !portal() && app.global_shortcuts_paused();
         #[cfg(not(target_os = "linux"))]
         let paused = app.global_shortcuts_paused();
+        paused
+    }
+
+    fn pause_changed(&self, app: &App) -> bool {
+        Self::paused(app) != self.paused
+    }
+
+    fn register(&mut self, app: &mut App) {
+        let wanted = app.global_shortcuts();
+        // While Settings records new keys, the system's shortcuts step
+        // aside so the keys reach Settings, then come back.
+        let paused = Self::paused(app);
         if paused != self.paused {
             self.paused = paused;
             if let Some(manager) = &self.hotkeys {

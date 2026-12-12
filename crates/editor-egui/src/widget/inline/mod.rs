@@ -1,4 +1,4 @@
-use comrak::nodes::{AstNode, NodeFootnoteReference, NodeValue};
+use comrak::nodes::{AstNode, NodeValue};
 use editor_core::offset_types::{Grapheme, IntoRangeExt, RangeExt as _};
 
 use crate::MdRender;
@@ -7,22 +7,16 @@ pub(crate) mod code;
 pub(crate) mod emph;
 pub(crate) mod escaped;
 pub(crate) mod escaped_tag;
-pub(crate) mod footnote_reference;
 pub(crate) mod highlight;
 pub(crate) mod html_inline;
 pub(crate) mod image;
 pub(crate) mod line_break;
 pub(crate) mod link;
 pub(crate) mod math;
-pub(crate) mod short_code;
 pub(crate) mod soft_break;
-pub(crate) mod spoilered_text;
 pub(crate) mod strikethrough;
 pub(crate) mod strong;
-pub(crate) mod subscript;
-pub(crate) mod superscript;
 pub(crate) mod text;
-pub(crate) mod underline;
 pub(crate) mod wiki_link;
 
 #[derive(Default, Debug)]
@@ -70,7 +64,7 @@ impl<'ast> MdRender {
             }
         }
         match &node.data.borrow().value {
-            NodeValue::FrontMatter(_) => {}
+            NodeValue::FrontMatter(_) => unimplemented!("extension disabled"),
             NodeValue::Raw(_) => unreachable!("can only be created programmatically"),
 
             NodeValue::Alert(_)
@@ -95,33 +89,28 @@ impl<'ast> MdRender {
             | NodeValue::ThematicBreak => {
                 unimplemented!("not an inline: {:?}", node.data.borrow().value)
             }
-            NodeValue::Subtext => unimplemented!("extension disabled"),
+            NodeValue::FootnoteReference(_)
+            | NodeValue::ShortCode(_)
+            | NodeValue::SpoileredText
+            | NodeValue::Subscript
+            | NodeValue::Subtext
+            | NodeValue::Superscript
+            | NodeValue::Underline => unimplemented!("extension disabled"),
 
             NodeValue::Code(_) => self.layout_code(layout, node, range),
             NodeValue::Emph => self.layout_emph(layout, node, range),
             NodeValue::Escaped => self.layout_escaped(layout, node, range),
             NodeValue::EscapedTag(_) => self.layout_escaped_tag(layout, node, range),
-            NodeValue::FootnoteReference(node_footnote_reference) => {
-                let NodeFootnoteReference { ix, .. } = &**node_footnote_reference;
-                self.layout_footnote_reference(layout, node, *ix, range)
-            }
             NodeValue::Highlight => self.layout_highlight(layout, node, range),
             NodeValue::HtmlInline(_) => self.layout_html_inline(layout, node, range),
             NodeValue::Image(_) => self.layout_image(layout, node, range),
             NodeValue::LineBreak => self.layout_line_break(layout, node, range),
             NodeValue::Link(_) => self.layout_link(layout, node, range),
             NodeValue::Math(_) => self.layout_math(layout, node, range),
-            NodeValue::ShortCode(node_short_code) => {
-                self.layout_short_code(layout, node, range, node_short_code)
-            }
             NodeValue::SoftBreak => self.layout_soft_break(layout, node, range),
-            NodeValue::SpoileredText => self.layout_spoilered_text(layout, node, range),
             NodeValue::Strikethrough => self.layout_strikethrough(layout, node, range),
             NodeValue::Strong => self.layout_strong(layout, node, range),
-            NodeValue::Subscript => self.layout_subscript(layout, node, range),
-            NodeValue::Superscript => self.layout_superscript(layout, node, range),
             NodeValue::Text(_) => self.layout_text(layout, node, range),
-            NodeValue::Underline => self.layout_underline(layout, node, range),
             NodeValue::WikiLink(_) => self.layout_wikilink(layout, node, range),
         }
     }

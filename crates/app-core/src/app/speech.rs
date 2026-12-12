@@ -202,6 +202,16 @@ impl App {
         self.speech_kernel().version()
     }
 
+    /// Numbers that change whenever [`Self::tray_menu`] or
+    /// [`Self::global_shortcuts`] could: the speech kernel's version and
+    /// the running plugins'.
+    pub fn speech_shell_key(&self) -> (u64, u64) {
+        (
+            self.speech_kernel().version(),
+            self.session.plugins().frame().version(),
+        )
+    }
+
     /// The language you speak, as an ISO 639-1 code.
     pub fn speech_language(&self) -> Option<String> {
         self.speech_kernel().speech.state().language

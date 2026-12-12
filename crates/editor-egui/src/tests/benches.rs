@@ -95,9 +95,6 @@ fn bench_shape() {
         strikethrough: false,
         background: egui::Color32::TRANSPARENT,
         border: egui::Color32::TRANSPARENT,
-        spoiler: false,
-        superscript: false,
-        subscript: false,
     };
     let inputs: &[(&str, &str)] = &[
         ("ascii_short", "foo bar baz"),
@@ -112,13 +109,13 @@ fn bench_shape() {
     let n = 2000;
     // warm-up — first call pays font fallback init etc.
     for (_, text) in inputs {
-        let _ = r.upsert_glyphon_buffer_unwrapped(text, 16.0, 16.0, 100.0, &format);
+        let _ = r.upsert_glyphon_buffer(text, 16.0, 16.0, 100.0, &format);
     }
     for (label, text) in inputs {
         let start = Instant::now();
         for i in 0..n {
             let width = 200.0 + (i as f32);
-            let _ = r.upsert_glyphon_buffer_unwrapped(text, 16.0, 16.0, width, &format);
+            let _ = r.upsert_glyphon_buffer(text, 16.0, 16.0, width, &format);
         }
         let elapsed = start.elapsed();
         eprintln!(

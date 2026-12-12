@@ -45,6 +45,24 @@ struct Run {
     continues_row: bool,
 }
 
+/// A text run as AccessKit gets it, worked out once per text and layout.
+pub(crate) struct RunNode {
+    run: Run,
+    character_lengths: Vec<u8>,
+    word_starts: Option<Vec<u8>>,
+    /// The run's bounds, and each character's position in it and width,
+    /// when the frame drew it.
+    geometry: Option<(accesskit::Rect, Vec<f32>, Vec<f32>)>,
+    previous_on_line: bool,
+    next_on_line: bool,
+}
+
+/// The runs worked out for a text version and the fragments a frame drew,
+/// so frames that change neither, such as a caret's blink, don't work
+/// them out again.
+#[derive(Default)]
+pub(crate) struct RunCache(pub(crate) std::cell::RefCell<Option<(u64, std::sync::Arc<[RunNode]>)>>);
+
 impl MdRender {
     /// Reports the note to AccessKit as the node `id`: a multi-line text
     /// input called `label` whose value is the note's text, with text runs
@@ -63,7 +81,7 @@ impl MdRender {
             return;
         }
 
-        let runs = self.accesskit_runs();
+        let runs = self.accesskit_run_nodes();
         if runs.is_empty() {
             return;
         }
@@ -76,7 +94,7 @@ impl MdRender {
                 .sense(Sense::empty());
             let _run_ui = ui.new_child(builder);
             ui.ctx().accesskit_node_builder(run_id, |node| {
-                self.fill_run(node, run, text, index, id, &runs);
+                fill_run(node, run, text, index, id);
             });
         }
 
@@ -84,9 +102,9 @@ impl MdRender {
             let byte = self.buffer.current.segs.offset_to_byte(offset).0;
             let index = runs
                 .iter()
-                .position(|run| run.bytes.start <= byte && byte < run.bytes.end)
+                .position(|node| node.run.bytes.start <= byte && byte < node.run.bytes.end)
                 .unwrap_or(runs.len().saturating_sub(1));
-            let run = &runs[index];
+            let run = &runs[index].run;
             let into = byte.saturating_sub(run.bytes.start);
             let character_index = match run.char_starts.binary_search(&into) {
                 Ok(index) => index,
@@ -106,63 +124,59 @@ impl MdRender {
         });
     }
 
-    fn fill_run(
-        &self,
-        node: &mut accesskit::Node,
-        run: &Run,
-        text: &str,
-        index: usize,
-        id: Id,
-        runs: &[Run],
-    ) {
-        let value = &text[run.bytes.clone()];
-        node.set_text_direction(accesskit::TextDirection::LeftToRight);
-        node.set_value(value);
-        let lengths: Vec<u8> = run
-            .char_starts
-            .iter()
-            .zip(run.char_starts.iter().skip(1).chain([&value.len()]))
-            .map(|(start, end)| (end - start) as u8)
+    /// The runs for this frame: the ones worked out before when neither
+    /// the text nor what the frame drew changed since.
+    fn accesskit_run_nodes(&self) -> std::sync::Arc<[RunNode]> {
+        let key = self.accesskit_key();
+        if let Some((cached, nodes)) = &*self.accesskit_runs.0.borrow()
+            && *cached == key
+        {
+            return std::sync::Arc::clone(nodes);
+        }
+        let text = self.buffer.current.text();
+        let runs = self.accesskit_runs();
+        let continues: Vec<bool> = runs.iter().map(|run| run.continues_row).collect();
+        let nodes: std::sync::Arc<[RunNode]> = runs
+            .into_iter()
+            .enumerate()
+            .map(|(index, run)| {
+                let next_on_line = continues.get(index + 1).copied().unwrap_or(false);
+                run_node(run, text, index, next_on_line)
+            })
             .collect();
-        node.set_character_lengths(lengths);
+        *self.accesskit_runs.0.borrow_mut() = Some((key, std::sync::Arc::clone(&nodes)));
+        nodes
+    }
 
-        if run.char_starts.len() <= MAX_CHARS_PER_RUN {
-            let mut word_starts = Vec::new();
-            let mut previous_word = false;
-            for (character, start) in run.char_starts.iter().enumerate() {
-                let word = value[*start..]
-                    .chars()
-                    .next()
-                    .is_some_and(char::is_alphanumeric);
-                if word && !previous_word && character > 0 {
-                    word_starts.push(character as u8);
-                }
-                previous_word = word;
+    /// What the runs depend on: the text's version and where the frame
+    /// drew each fragment, with its characters' advances.
+    fn accesskit_key(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut state = std::collections::hash_map::DefaultHasher::new();
+        self.text_seq.hash(&mut state);
+        self.bounds_seq.hash(&mut state);
+        for fragment in &self.fragments {
+            fragment.source_range.hash(&mut state);
+            for value in [
+                fragment.rect.min.x,
+                fragment.rect.min.y,
+                fragment.rect.max.x,
+                fragment.rect.max.y,
+                fragment.content_inset.left,
+            ] {
+                value.to_bits().hash(&mut state);
             }
-            node.set_word_starts(word_starts);
+            fragment.atomic.hash(&mut state);
+            if let FragmentContent::Glyphs {
+                cluster_advances, ..
+            } = &fragment.content
+            {
+                for advance in cluster_advances {
+                    advance.to_bits().hash(&mut state);
+                }
+            }
         }
-
-        if let (Some(geometry), Some((top, bottom))) = (&run.geometry, run.rows) {
-            let x0 = geometry.first().map_or(0.0, |(x, _)| *x);
-            let x1 = geometry
-                .iter()
-                .map(|(x, width)| x + width)
-                .fold(x0, f32::max);
-            node.set_bounds(accesskit::Rect {
-                x0: x0.into(),
-                y0: top.into(),
-                x1: x1.into(),
-                y1: bottom.into(),
-            });
-            node.set_character_positions(geometry.iter().map(|(x, _)| x - x0).collect::<Vec<_>>());
-            node.set_character_widths(geometry.iter().map(|(_, width)| *width).collect::<Vec<_>>());
-        }
-        if run.continues_row && index > 0 {
-            node.set_previous_on_line(id.with(("text-run", index - 1)).accesskit_id());
-        }
-        if runs.get(index + 1).is_some_and(|next| next.continues_row) {
-            node.set_next_on_line(id.with(("text-run", index + 1)).accesskit_id());
-        }
+        state.finish()
     }
 
     /// Where each grapheme the frame drew sits, by grapheme offset.
@@ -376,5 +390,83 @@ impl MdRender {
         if !run.char_starts.is_empty() {
             runs.push(run);
         }
+    }
+}
+
+/// Works out what AccessKit gets for `run`, the `index`th, which the next
+/// run continues on its row when `next_on_line`.
+fn run_node(run: Run, text: &str, index: usize, next_on_line: bool) -> RunNode {
+    let value = &text[run.bytes.clone()];
+    let character_lengths: Vec<u8> = run
+        .char_starts
+        .iter()
+        .zip(run.char_starts.iter().skip(1).chain([&value.len()]))
+        .map(|(start, end)| (end - start) as u8)
+        .collect();
+
+    let word_starts = (run.char_starts.len() <= MAX_CHARS_PER_RUN).then(|| {
+        let mut word_starts = Vec::new();
+        let mut previous_word = false;
+        for (character, start) in run.char_starts.iter().enumerate() {
+            let word = value[*start..]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric);
+            if word && !previous_word && character > 0 {
+                word_starts.push(character as u8);
+            }
+            previous_word = word;
+        }
+        word_starts
+    });
+
+    let geometry = match (&run.geometry, run.rows) {
+        (Some(geometry), Some((top, bottom))) => {
+            let x0 = geometry.first().map_or(0.0, |(x, _)| *x);
+            let x1 = geometry
+                .iter()
+                .map(|(x, width)| x + width)
+                .fold(x0, f32::max);
+            Some((
+                accesskit::Rect {
+                    x0: x0.into(),
+                    y0: top.into(),
+                    x1: x1.into(),
+                    y1: bottom.into(),
+                },
+                geometry.iter().map(|(x, _)| x - x0).collect(),
+                geometry.iter().map(|(_, width)| *width).collect(),
+            ))
+        }
+        _ => None,
+    };
+    let previous_on_line = run.continues_row && index > 0;
+    RunNode {
+        run,
+        character_lengths,
+        word_starts,
+        geometry,
+        previous_on_line,
+        next_on_line,
+    }
+}
+
+fn fill_run(node: &mut accesskit::Node, run: &RunNode, text: &str, index: usize, id: Id) {
+    node.set_text_direction(accesskit::TextDirection::LeftToRight);
+    node.set_value(&text[run.run.bytes.clone()]);
+    node.set_character_lengths(run.character_lengths.clone());
+    if let Some(word_starts) = &run.word_starts {
+        node.set_word_starts(word_starts.clone());
+    }
+    if let Some((bounds, positions, widths)) = &run.geometry {
+        node.set_bounds(*bounds);
+        node.set_character_positions(positions.clone());
+        node.set_character_widths(widths.clone());
+    }
+    if run.previous_on_line {
+        node.set_previous_on_line(id.with(("text-run", index - 1)).accesskit_id());
+    }
+    if run.next_on_line {
+        node.set_next_on_line(id.with(("text-run", index + 1)).accesskit_id());
     }
 }

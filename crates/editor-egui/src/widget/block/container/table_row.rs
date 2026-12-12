@@ -3,7 +3,6 @@ use egui::accesskit::Role;
 use egui::{Pos2, Rangef, Rect, Sense, Stroke, Ui, Vec2};
 
 use crate::MdRender;
-use crate::palette::ThemeExt as _;
 use crate::widget::utils::wrap_layout::Format;
 
 impl<'ast> MdRender {
@@ -102,17 +101,14 @@ impl<'ast> MdRender {
             // draw row backgrounds
             let row_rect = Rect::from_min_size(top_left, Vec2::new(width, height));
             if is_header_row {
-                ui.painter().rect_filled(
-                    row_rect,
-                    1.,
-                    self.ctx.get_lb_theme().neutral_bg_secondary(),
-                );
+                ui.painter()
+                    .rect_filled(row_rect, 1., self.theme.neutral_bg_secondary());
             }
 
             // draw interior decorations
             let stroke = Stroke {
                 width: 1.,
-                color: self.ctx.get_lb_theme().neutral_bg_tertiary(),
+                color: self.theme.neutral_bg_tertiary(),
             };
             if !is_header_row {
                 ui.painter().hline(

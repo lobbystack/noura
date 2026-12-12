@@ -5,8 +5,6 @@ use egui::{Pos2, Rect, Stroke, Ui, Vec2};
 use crate::MdRender;
 use crate::widget::utils::wrap_layout::Layout;
 
-use crate::palette::ThemeExt as _;
-
 impl<'ast> MdRender {
     pub fn height_thematic_break(&self) -> f32 {
         self.layout.row_height
@@ -42,7 +40,7 @@ impl<'ast> MdRender {
                 rect.center().y,
                 Stroke {
                     width: 1.0,
-                    color: self.ctx.get_lb_theme().neutral(),
+                    color: self.theme.neutral(),
                 },
             );
 
