@@ -354,45 +354,63 @@ impl Worker {
                     continue;
                 }
             };
-            self.take_app_listing();
-            // The app listed the files after this listing, so the views
-            // show a newer state. The changes since then make the next
-            // round list again.
-            if counts.is_before(self.shown.1) {
-                continue;
+            if !self.show(snapshot, counts) {
+                return;
             }
-            // Compared with what the views show too: after the app lists
-            // the files itself, another app can put them back the way this
-            // thread saw them last.
-            let stale = snapshot != self.shown.0;
-            let mut origins = origins_between(self.heard, counts);
-            // Another app's edit of a file outside the index, such as a
-            // plain-text file, leaves the listing as it was. The views still
-            // hear of it, so an open file shows the edit.
-            if snapshot == self.seen && !stale && !origins.contains(&Origin::Outside) {
-                self.heard = counts;
-                continue;
-            }
-            // Only another app changes files without a count, so a listing
-            // that differs with nothing counted in between shows its change.
-            let unannounced = stale && origins_between(self.shown.1, counts).is_empty();
-            if (origins.is_empty() || unannounced) && !origins.contains(&Origin::Outside) {
-                origins.push(Origin::Outside);
-            }
-            let tree = FileTree::from_entries(&snapshot.entries);
+        }
+    }
+
+    /// Hand the views `snapshot`, listed at `counts`, and who made the
+    /// changes it shows. Returns false once nobody shows the workspace.
+    fn show(&mut self, snapshot: Snapshot, counts: ChangeCounts) -> bool {
+        self.take_app_listing();
+        // The app listed the files after this listing, so the views show
+        // a newer state. Its listing doesn't say who made the changes, so
+        // the views still hear that from this one, and the changes since
+        // then make the next round list again.
+        if counts.is_before(self.shown.1) {
+            let origins = origins_between(self.heard, counts);
             self.seen = snapshot.clone();
             self.heard = counts;
-            self.shown = (snapshot.clone(), counts);
-            let update = Update {
+            if origins.is_empty() {
+                return true;
+            }
+            let tree = FileTree::from_entries(&snapshot.entries);
+            return (self.publish)(Update {
                 snapshot,
                 tree,
                 origins,
                 counts,
-            };
-            if !(self.publish)(update) {
-                return;
-            }
+            });
         }
+        // Compared with what the views show too: after the app lists the
+        // files itself, another app can put them back the way this thread
+        // saw them last.
+        let stale = snapshot != self.shown.0;
+        let mut origins = origins_between(self.heard, counts);
+        // Another app's edit of a file outside the index, such as a
+        // plain-text file, leaves the listing as it was. The views still
+        // hear of it, so an open file shows the edit.
+        if snapshot == self.seen && !stale && !origins.contains(&Origin::Outside) {
+            self.heard = counts;
+            return true;
+        }
+        // Only another app changes files without a count, so a listing
+        // that differs with nothing counted in between shows its change.
+        let unannounced = stale && origins_between(self.shown.1, counts).is_empty();
+        if (origins.is_empty() || unannounced) && !origins.contains(&Origin::Outside) {
+            origins.push(Origin::Outside);
+        }
+        let tree = FileTree::from_entries(&snapshot.entries);
+        self.seen = snapshot.clone();
+        self.heard = counts;
+        self.shown = (snapshot.clone(), counts);
+        (self.publish)(Update {
+            snapshot,
+            tree,
+            origins,
+            counts,
+        })
     }
 
     /// Take the app's newest own listing, unless the views will show a
@@ -463,6 +481,62 @@ fn origins_between(earlier: ChangeCounts, later: ChangeCounts) -> Vec<Origin> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The thread lists the files after another app's change, and the app
+    /// lists them again after a change of its own before the thread shows
+    /// its listing. The views keep the app's newer listing, and still hear
+    /// that another app changed the files.
+    #[test]
+    fn the_views_hear_of_another_app_s_change_the_app_listed_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let engine = Arc::new(
+            WorkspaceEngine::create_with_app_data(folder.path(), app_data.path()).unwrap(),
+        );
+        let root = engine.root().to_string_lossy().into_owned();
+        let (snapshot, counts) = Snapshot::of(&engine, &root).unwrap();
+        let published = Arc::new(Mutex::new(Vec::new()));
+        let publishing = published.clone();
+        let listed = Arc::new(Mutex::new(None));
+        let mut worker = Worker {
+            events: engine.subscribe(),
+            engine: engine.clone(),
+            root: root.clone(),
+            seen: snapshot.clone(),
+            heard: counts,
+            shown: (snapshot, counts),
+            listed: listed.clone(),
+            rescans: Rescans::default(),
+            stop: Arc::default(),
+            publish: Box::new(move |update: Update| {
+                publishing
+                    .lock()
+                    .unwrap()
+                    .push((update.origins, update.counts));
+                true
+            }),
+        };
+        let fresh = engine.root().join("Fresh.md");
+        std::fs::write(&fresh, "# Fresh\n").unwrap();
+        engine.inject_watch_event(vec![fresh]);
+        let changed = engine
+            .poll_external_changes(Duration::from_millis(100))
+            .unwrap();
+        assert!(changed.contains(&"Fresh.md".to_owned()), "{changed:?}");
+        let (thread_s, thread_counts) = worker
+            .seen
+            .after(worker.heard, &engine, &root, &mut worker.events, false)
+            .unwrap();
+        engine.create_file("Own.md", b"# Own\n").unwrap();
+        *listed.lock().unwrap() = Some(Snapshot::of(&engine, &root).unwrap());
+
+        assert!(worker.show(thread_s, thread_counts));
+
+        assert_eq!(
+            *published.lock().unwrap(),
+            [(vec![Origin::Outside], thread_counts)]
+        );
+    }
 
     /// After each of Noura's own changes, the listing that follows lists
     /// only the paths the change names, and shows what a full listing
