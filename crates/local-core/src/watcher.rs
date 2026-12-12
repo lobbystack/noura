@@ -17,9 +17,13 @@ use crate::{CoreError, ErrorCategory, Result};
 /// Capacity of the queue between the native watcher thread and the poller.
 const QUEUE_CAPACITY: usize = 1024;
 
-/// After the first event, a drain keeps taking events until none arrives
-/// for this long, so a burst such as a git checkout or a cloud download
-/// comes out as one batch.
+/// A drain that finds this many events queued at once takes it for a
+/// burst, such as a git checkout or a cloud download, and waits for it to
+/// settle. Fewer events return at once, so the views follow a single edit
+/// without delay.
+const BURST_EVENTS: usize = 32;
+
+/// A burst has settled when no event arrives for this long.
 const SETTLE_QUIET: Duration = Duration::from_millis(150);
 
 /// The longest a drain keeps taking events after the first one.
@@ -179,10 +183,12 @@ impl WatchCoordinator {
         self.overflowed.swap(false, Ordering::SeqCst)
     }
 
-    /// Wait up to `wait` for the first event, then take events until none
-    /// arrives for [`SETTLE_QUIET`], for at most [`SETTLE_MAX`]. Returns
-    /// the distinct paths in sorted order. A batch of more than
-    /// [`MAX_BATCH_PATHS`] paths returns none and counts as an overflow.
+    /// Wait up to `wait` for the first event, then take every queued event.
+    /// When that makes a burst of [`BURST_EVENTS`] or more, keep taking
+    /// events until none arrives for [`SETTLE_QUIET`], for at most
+    /// [`SETTLE_MAX`]. Returns the distinct paths in sorted order. A batch
+    /// of more than [`MAX_BATCH_PATHS`] paths returns none and counts as an
+    /// overflow.
     pub fn drain_coalesced(&self, wait: Duration) -> Result<Vec<PathBuf>> {
         let receiver = self.receiver.lock().map_err(|_| {
             CoreError::new(
@@ -199,20 +205,33 @@ impl WatchCoordinator {
         }
         let mut paths = BTreeSet::new();
         let first_by = Instant::now() + wait;
-        // Set once the first event arrives. Events that arrive after this
-        // limit wait for the next drain.
+        let mut events = 0;
+        // Set once a burst shows. Events that arrive after this limit wait
+        // for the next drain.
         let mut settle_by: Option<Instant> = None;
         loop {
-            let now = Instant::now();
-            let timeout = match settle_by {
-                None => first_by.saturating_duration_since(now),
-                Some(limit) if now >= limit => break,
-                Some(limit) => SETTLE_QUIET.min(limit - now),
+            let event = match (events, settle_by) {
+                (0, _) => receiver.recv_timeout(first_by.saturating_duration_since(Instant::now())),
+                (count, None) if count >= BURST_EVENTS => {
+                    settle_by = Some(Instant::now() + SETTLE_MAX);
+                    continue;
+                }
+                (_, None) => match receiver.try_recv() {
+                    Ok(event) => Ok(event),
+                    Err(_) => break,
+                },
+                (_, Some(limit)) => {
+                    let now = Instant::now();
+                    if now >= limit {
+                        break;
+                    }
+                    receiver.recv_timeout(SETTLE_QUIET.min(limit - now))
+                }
             };
-            let Ok(event) = receiver.recv_timeout(timeout) else {
+            let Ok(event) = event else {
                 break;
             };
-            settle_by.get_or_insert_with(|| Instant::now() + SETTLE_MAX);
+            events += 1;
             match event {
                 Ok(event) => {
                     // The platform lost track of changes and asks for a
@@ -339,22 +358,41 @@ mod tests {
 
     #[test]
     fn a_burst_with_short_pauses_comes_out_as_one_batch() {
-        let (sender, receiver) = mpsc::sync_channel(16);
+        let (sender, receiver) = mpsc::sync_channel(BURST_EVENTS * 4);
+        for index in 0..BURST_EVENTS {
+            sender.send(path_event(&format!("/w/{index}.md"))).unwrap();
+        }
         let writer = std::thread::spawn(move || {
-            for path in ["/w/a.md", "/w/b.md", "/w/c.md"] {
-                sender.send(path_event(path)).unwrap();
-                std::thread::sleep(SETTLE_QUIET / 3);
-            }
+            std::thread::sleep(SETTLE_QUIET / 3);
+            sender.send(path_event("/w/late.md")).unwrap();
         });
         let watcher = WatchCoordinator::from_receiver(receiver);
         let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
         writer.join().unwrap();
-        assert_eq!(paths, ["/w/a.md", "/w/b.md", "/w/c.md"].map(PathBuf::from));
+        assert_eq!(paths.len(), BURST_EVENTS + 1);
+        assert!(paths.contains(&PathBuf::from("/w/late.md")));
+    }
+
+    #[test]
+    fn a_single_edit_comes_out_without_waiting_for_quiet() {
+        let (sender, receiver) = mpsc::sync_channel(4);
+        sender.send(path_event("/w/a.md")).unwrap();
+        let watcher = WatchCoordinator::from_receiver(receiver);
+        let started = Instant::now();
+        let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
+        assert_eq!(paths, [PathBuf::from("/w/a.md")]);
+        assert!(started.elapsed() < SETTLE_QUIET, "{:?}", started.elapsed());
+        drop(sender);
     }
 
     #[test]
     fn an_endless_burst_still_ends_the_drain_at_the_settle_limit() {
-        let (sender, receiver) = mpsc::sync_channel(16);
+        let (sender, receiver) = mpsc::sync_channel(BURST_EVENTS * 4);
+        for index in 0..BURST_EVENTS {
+            sender
+                .send(path_event(&format!("/w/first {index}.md")))
+                .unwrap();
+        }
         let stop = Arc::new(AtomicBool::new(false));
         let writer = std::thread::spawn({
             let stop = stop.clone();
