@@ -95,7 +95,7 @@ fn app_with(source: &FakeSource, app_data: &std::path::Path) -> App {
 
 /// The window with Settings open on General, which shows Updates.
 fn section(mut app: App) -> Harness<'static, NouraUi> {
-    app.open_settings_at(settings_section::UPDATES);
+    app.open_settings_at(settings_section::GENERAL);
     let ui = NouraUi::new(app, Box::new(FakePicker::default()));
     let mut harness = Harness::builder()
         .with_size([1000.0, 700.0])

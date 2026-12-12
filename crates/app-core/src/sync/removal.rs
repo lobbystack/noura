@@ -38,8 +38,7 @@ pub struct RemovalPreview {
 }
 
 /// A workspace change that a removed card signed, which stays in force
-/// (§7, §30), with the undo the viewer's role allows; ticket 50 builds the
-/// undos.
+/// (§7, §30), with the undo the viewer's role allows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemovedCardChange {
     /// The workspace.
@@ -354,8 +353,7 @@ pub fn last_device(chain: &AccountChain, device: &Id) -> bool {
 mod tests {
     //! The list of a removed card's policy changes, with the undo each role
     //! of the viewer's account allows (§7, §8 Roles and authority). The
-    //! server takes these change kinds through ticket 50, so the policies
-    //! here are built and verified locally.
+    //! policies here are built and verified locally.
 
     use std::collections::BTreeSet;
 

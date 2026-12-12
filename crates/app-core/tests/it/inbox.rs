@@ -3,14 +3,11 @@
 
 use crate::support;
 use std::{
-    sync::{
-        Arc,
-        mpsc::{Receiver, channel},
-    },
+    sync::mpsc::{Receiver, channel},
     time::{Duration, Instant, SystemTime},
 };
 
-use app_core::{App, AppError, Change, InboxSectionProvider, LinkAction, ViewKind};
+use app_core::{App, Change, LinkAction, ViewKind};
 use support::Fixture;
 
 /// Give the file at `relative` the modification time `seconds` after the
@@ -353,9 +350,8 @@ fn the_inbox_follows_changes_other_apps_make_with_no_refresh() {
 }
 
 /// A plugin's Inbox section that shows `lines`.
-fn showing(lines: &[&str]) -> Arc<dyn InboxSectionProvider> {
-    let lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
-    Arc::new(move || Ok(lines.clone()))
+fn showing(lines: &[&str]) -> Result<Vec<String>, String> {
+    Ok(lines.iter().map(|line| (*line).to_owned()).collect())
 }
 
 /// The plugin sections as (title, the lines of text they show).
@@ -384,7 +380,7 @@ fn titles(app: &App) -> Vec<String> {
 }
 
 #[test]
-fn plugin_sections_follow_their_plugins_rail_order_and_leave_when_a_plugin_turns_off() {
+fn plugin_sections_follow_their_plugins_rail_order() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
     let (sender, changes) = channel();
@@ -428,10 +424,6 @@ fn plugin_sections_follow_their_plugins_rail_order_and_leave_when_a_plugin_turns
 
     app.move_page("test-calendar", 0);
     assert_eq!(titles(&app), ["Next 7 days", "Due today", "Weather"]);
-
-    app.remove_inbox_section("calendar");
-    assert_eq!(titles(&app), ["Due today", "Weather"]);
-    assert!(changes.try_iter().any(|change| change == Change::Inbox));
 }
 
 #[test]
@@ -448,7 +440,7 @@ fn a_section_that_fails_shows_its_error_in_its_own_place_while_the_rest_loads() 
         "tasks",
         Some("test-tasks"),
         "Due today",
-        Arc::new(|| Err(AppError::new("plugin_failed", "Tasks stopped responding."))),
+        Err("Tasks stopped responding.".to_owned()),
     );
     app.add_inbox_section(
         "calendar",
@@ -472,35 +464,6 @@ fn a_section_that_fails_shows_its_error_in_its_own_place_while_the_rest_loads() 
     );
     assert_eq!(attention_paths(&app), ["Broken.md"]);
     assert_eq!(recent(&app).len(), 2);
-}
-
-#[test]
-fn plugin_sections_load_again_when_the_files_change() {
-    let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
-    let mut app = fixture.app();
-    let (sender, changes) = channel();
-    app.subscribe(move |change| {
-        let _ = sender.send(change);
-    });
-    let root = fixture.root.clone();
-    app.add_inbox_section(
-        "counter",
-        None,
-        "Files",
-        Arc::new(move || {
-            let files = std::fs::read_dir(&root).unwrap().count();
-            Ok(vec![format!("{files} entries")])
-        }),
-    );
-    let before = std::fs::read_dir(&fixture.root).unwrap().count();
-    assert_eq!(sections(&app)[0].1, Ok(vec![format!("{before} entries")]));
-
-    support::write(&fixture.root, "Fresh.md", b"# Fresh\n");
-
-    let after = Ok(vec![format!("{} entries", before + 1)]);
-    wait_until(&mut app, &changes, "the section loads again", |app| {
-        sections(app)[0].1 == after
-    });
 }
 
 /// The files of the shared `queries-v1` conformance fixture, as

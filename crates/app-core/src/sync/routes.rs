@@ -31,11 +31,6 @@ impl SyncClient {
         &self.base
     }
 
-    /// Uses `token` as the session from now on.
-    pub fn set_token(&mut self, token: &str) {
-        self.token = token.to_owned();
-    }
-
     /// The server's public origin as an enrollment or recovery proof names
     /// it (§7): lowercase scheme and host, the port only when it isn't the
     /// default, and no trailing slash.

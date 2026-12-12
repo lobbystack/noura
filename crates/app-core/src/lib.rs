@@ -58,7 +58,6 @@ mod quick_open;
 mod rail;
 mod recents;
 mod remote_images;
-mod saves;
 mod search;
 mod session;
 mod settings;
@@ -83,7 +82,7 @@ pub use ai::{
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
 };
 pub use app::{
-    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, NameDraft, Notice,
+    App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
     Rename, Screen, SearchScope, UnsavedPrompt,
 };
@@ -98,13 +97,10 @@ pub use commands::{
 pub use diagnostics::{LOG_FILE, log_folder};
 pub use error::AppError;
 pub use files::{
-    DropSpot, EntryKind, FileTree, FilesEntry, FilesListing, FolderStep, OpenedFile,
-    SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction, TreeKey, TreeRow,
+    DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
+    TreeKey, TreeRow,
 };
-pub use inbox::{
-    Attention, FileLink, Inbox, InboxSection, InboxSectionProvider, LinkAction, RECENT_NOTES,
-    RecentNote,
-};
+pub use inbox::{Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote};
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;
@@ -140,6 +136,7 @@ pub use speech_kernel::{
 /// What a client passes to [`App::set_ai_client`] talks to providers in
 /// these terms. Noura uses `genai`'s client unless a client sets another,
 /// as tests do with a fake provider.
+#[cfg(feature = "test-hooks")]
 pub mod ai_client {
     pub use local_core::{
         AiContentPart, AiProviderConfig, AiProviderEventStream, AiProviderStreamEvent,
@@ -151,6 +148,7 @@ pub mod ai_client {
 /// What a client passes to [`App::set_web_client`] searches the web and
 /// reads pages in these terms. Noura uses Brave Search unless a client
 /// sets another, as tests do with a fake web provider.
+#[cfg(feature = "test-hooks")]
 pub mod web_client {
     pub use local_core::{
         BraveClient, WebAccessFuture, WebAccessProvider, WebClient, WebFetchRequest,
@@ -162,8 +160,8 @@ pub use login::{LoginItem, NoLoginItem, OpenAtLogin};
 pub use mcp_setup::{MCP_TEST_WAIT, McpProbe, McpSetup, McpTest};
 pub use menus::{Menu, MenuItem, MenuName, SystemItem};
 pub use notes::{
-    ConflictChoice, NoteConflict, NoteSession, NoteSync, Property, PropertyValue,
-    SAVE_AT_LEAST_EVERY, SAVE_PAUSE, SaveProblem,
+    ConflictChoice, NoteConflict, NoteSession, NoteSync, SAVE_AT_LEAST_EVERY, SAVE_PAUSE,
+    SaveProblem,
 };
 /// A note's save as events and effects, for tests that drive a
 /// [`NoteSession`] through its phases without an app.
@@ -203,10 +201,9 @@ pub use plugins::{
 pub use preferences::{ACTUAL_SIZE, Appearance, LineWidth, Preferences, TextSize, ZOOM_LEVELS};
 pub use problems::Problem;
 pub use quick_open::QuickOpenMatch;
-pub use rail::{FILES_PAGE, INBOX_PAGE, Page};
+pub use rail::{FILES_PAGE, Page};
 pub use recents::{RECENT_LIMIT, RecentWorkspace};
 pub use remote_images::RemoteImageState;
-pub use saves::{NoPendingSaves, PendingSaves};
 pub use search::{SEARCH_LIMIT, SEARCH_PAGE, SearchHit, SearchQuery, SearchState};
 pub use settings::{
     ABOUT_LINKS, AI_PLUGIN, AboutLink, LICENSE, Settings, SettingsGroup, SettingsSection,

@@ -3,7 +3,7 @@
 use crate::support::settle;
 use std::path::Path;
 
-use app_core::{App, FILES_PAGE, INBOX_PAGE};
+use app_core::{App, FILES_PAGE};
 use tempfile::TempDir;
 
 /// Until plugins (ticket 24) add pages, tests register their own.
@@ -70,7 +70,7 @@ fn a_moved_page_keeps_its_place_in_the_workspace_after_a_relaunch() {
 
     app.move_page("test-beta", 0);
     assert_eq!(rail(&app), ["Beta", "Files", "Alpha"]);
-    app.move_page(INBOX_PAGE, 2);
+    app.move_page(FILES_PAGE, 2);
     assert_eq!(rail(&app), ["Beta", "Alpha", "Files"]);
     let app = relaunch(app, app_data.path(), with_pages);
 

@@ -2,13 +2,9 @@
 //! macOS and Windows.
 
 use crate::support;
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-    time::Instant,
-};
+use std::{path::PathBuf, time::Instant};
 
-use app_core::{App, AppError, DropSpot, NoticeKind, PendingSaves, Platform};
+use app_core::{App, DropSpot, NoticeKind, Platform};
 use support::{FakeSystem, Fixture, notice};
 
 fn row_of(app: &App, relative_path: &str) -> usize {
@@ -41,69 +37,18 @@ fn target_over(app: &mut App, paths: &[PathBuf], relative_path: &str) -> Option<
     app.tree().unwrap().drop_target().map(str::to_owned)
 }
 
-/// A save still waiting to reach disk, as the editor keeps one while you
-/// type. Finishing it writes `bytes` to the file at `relative_path`.
-struct FakePendingSave {
-    root: std::path::PathBuf,
-    relative_path: String,
-    bytes: Vec<u8>,
-    refuse: bool,
-    finished: Mutex<Vec<String>>,
-}
-
-impl FakePendingSave {
-    fn new(fixture: &Fixture, relative_path: &str, bytes: &[u8]) -> Arc<Self> {
-        Arc::new(Self {
-            root: fixture.root.clone(),
-            relative_path: relative_path.to_owned(),
-            bytes: bytes.to_vec(),
-            refuse: false,
-            finished: Mutex::new(Vec::new()),
-        })
-    }
-
-    fn refusing(fixture: &Fixture) -> Arc<Self> {
-        Arc::new(Self {
-            refuse: true,
-            ..Arc::into_inner(Self::new(fixture, "Plan.md", b"")).unwrap()
-        })
-    }
-
-    fn finished(&self) -> Vec<String> {
-        self.finished.lock().unwrap().clone()
-    }
-}
-
-impl PendingSaves for FakePendingSave {
-    fn save_now(&self, relative_path: &str) -> Result<(), AppError> {
-        self.finished.lock().unwrap().push(relative_path.to_owned());
-        if self.refuse {
-            return Err(AppError::new("save_failed", "The disk is full."));
-        }
-        let inside = self.relative_path == relative_path
-            || self.relative_path.starts_with(&format!("{relative_path}/"));
-        if inside {
-            std::fs::write(self.root.join(&self.relative_path), &self.bytes).unwrap();
-        }
-        Ok(())
-    }
-}
-
 #[test]
-fn a_row_dragged_past_the_window_edge_becomes_a_native_drag_once_its_pending_save_lands() {
+fn a_row_dragged_past_the_window_edge_becomes_a_native_drag() {
     for platform in [Platform::MacOs, Platform::Windows] {
         let fixture = Fixture::new(&[("Plan.md", b"old"), ("Readme.md", b"r")]);
         let mut app = fixture.app_with(FakeSystem::on(platform));
-        let saves = FakePendingSave::new(&fixture, "Plan.md", b"typed");
-        app.set_pending_saves(saves.clone());
 
         drag_out(&mut app, "Plan.md");
 
         let drag = app.take_drag_out().expect("a native drag starts");
         assert_eq!(drag.path, fixture.root.join("Plan.md"));
         assert_eq!(drag.name, "Plan");
-        assert_eq!(saves.finished(), ["Plan.md"]);
-        assert_eq!(std::fs::read(&drag.path).unwrap(), b"typed");
+        assert_eq!(std::fs::read(&drag.path).unwrap(), b"old");
         assert_eq!(app.tree().unwrap().dragging(), None);
         assert!(app.take_drag_out().is_none(), "the drag starts once");
         assert_eq!(notice(&app), None);
@@ -111,37 +56,15 @@ fn a_row_dragged_past_the_window_edge_becomes_a_native_drag_once_its_pending_sav
 }
 
 #[test]
-fn a_folder_dragged_out_saves_the_files_inside_it_first() {
+fn a_folder_dragged_out_becomes_a_native_drag_of_the_folder() {
     let fixture = Fixture::new(&[("Docs/Plan.md", b"old")]);
     let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));
-    let saves = FakePendingSave::new(&fixture, "Docs/Plan.md", b"typed");
-    app.set_pending_saves(saves.clone());
 
     drag_out(&mut app, "Docs");
 
     let drag = app.take_drag_out().unwrap();
     assert_eq!(drag.path, fixture.root.join("Docs"));
     assert_eq!(drag.name, "Docs");
-    assert_eq!(saves.finished(), ["Docs"]);
-    assert_eq!(fixture.read("Docs/Plan.md"), b"typed");
-}
-
-#[test]
-fn a_pending_save_that_fails_keeps_the_row_in_the_window_and_says_why() {
-    let fixture = Fixture::new(&[("Plan.md", b"old")]);
-    let mut app = fixture.app_with(FakeSystem::on(Platform::MacOs));
-    app.set_pending_saves(FakePendingSave::refusing(&fixture));
-
-    drag_out(&mut app, "Plan.md");
-
-    assert!(app.take_drag_out().is_none());
-    assert_eq!(
-        notice(&app),
-        Some((
-            "Couldn't save \u{201c}Plan\u{201d} before dragging it out".to_owned(),
-            "The disk is full.".to_owned()
-        ))
-    );
 }
 
 #[test]

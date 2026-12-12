@@ -460,6 +460,12 @@ pub enum FolderSyncAction {
 pub trait FolderSyncBackend: Send + Sync {
     /// What the section shows now.
     fn screen(&self) -> FolderSyncScreen;
+    /// What sync needs you to do, as [`FolderSyncScreen::attention`] says.
+    /// Windows ask on every poll, so a backend that keeps a large screen
+    /// answers without copying it.
+    fn attention(&self) -> Option<String> {
+        self.screen().attention
+    }
     /// Starts `action`; the screen changes once it runs.
     fn act(&self, action: FolderSyncAction);
     /// Calls `wake` whenever the screen changes.

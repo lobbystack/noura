@@ -123,7 +123,7 @@ fn cmd_1_to_8_show_that_tab_cmd_9_the_last_and_ctrl_cmd_a_digit_a_page() {
 
     // ⌃⌘1 shows the Inbox, in a tab of its own.
     press_with(&mut harness, CMD.plus(Modifiers::CTRL), Key::Num1);
-    assert_eq!(harness.state().app().current_page(), app_core::INBOX_PAGE);
+    assert_eq!(harness.state().app().current_page(), app_core::FILES_PAGE);
     assert_eq!(titles(&harness).len(), 4);
 }
 

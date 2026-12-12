@@ -327,7 +327,8 @@ fn create_makes_a_bare_title_in_the_linking_note_s_folder_and_opens_it() {
         );
         assert_eq!(notice(&app), None);
 
-        // The link leads to the new note now.
+        // The link leads to the new note once the files are listed again.
+        support::settle(&mut app);
         let plan = open_from_tree(&mut app, "Projects/Plan.md");
         let links = app.note_links(plan).unwrap();
         assert_eq!(

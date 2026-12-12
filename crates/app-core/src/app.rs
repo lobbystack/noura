@@ -19,11 +19,10 @@ use std::{
 use local_core::{ChangeCounts, WorkspaceEngine};
 
 use crate::{
-    AppError, FileTree, Layout, LoginItem, NoLoginItem, NoPendingSaves, NoSystem, OpenAs,
-    OpenedFile, PendingSaves, PendingWrites, PluginInstall, Preferences, Problem, RecentWorkspace,
-    Settings, SettingsSection, System, Tab, UpdateSource, Updates, Workspace, WorkspaceService,
+    AppError, FileTree, Layout, LoginItem, NoLoginItem, NoSystem, OpenAs, OpenedFile,
+    PendingWrites, PluginInstall, Preferences, Problem, RecentWorkspace, Settings, SettingsSection,
+    System, Tab, UpdateSource, Updates, Workspace, WorkspaceService,
     commands::Registry,
-    inbox::Sections,
     layout::LayoutStore,
     preferences::PreferencesStore,
     rail::Rail,
@@ -49,6 +48,7 @@ mod layers;
 mod links;
 mod mcp;
 mod notes;
+#[cfg(feature = "test-hooks")]
 mod orbs;
 mod palette;
 mod plugins;
@@ -66,7 +66,8 @@ pub use notes::UnsavedPrompt;
 pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };
-pub use plugins::{NameDraft, PluginPlace};
+use plugins::NameDraft;
+pub use plugins::PluginPlace;
 pub use speech::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
     SpeechModelsPage, SpeechShortcut, speech_language_name,
@@ -255,6 +256,11 @@ pub struct App {
     /// The versions of the shared listing, rail order, recent list and
     /// preferences this window shows.
     listing_seen: u64,
+    /// The engine's change counts right after this window's last own
+    /// change to the files, until a listing that counts it shows.
+    own_counts: Option<ChangeCounts>,
+    /// The listing of the files this window runs on another thread.
+    relisting: Arc<file_actions::Relisting>,
     rail_seen: u64,
     recents_seen: u64,
     preferences_seen: u64,
@@ -287,11 +293,6 @@ pub struct App {
     /// searches share.
     workspace: Option<Arc<Workspace>>,
     tree: Option<FileTree>,
-    /// The folder the Files page lists when the tree has no current
-    /// folder: `""` is the top of the workspace.
-    files_folder: String,
-    /// The Files page's listing, until the tree or the folder changes.
-    files_listing: Option<crate::FilesListing>,
     tabs: Tabs,
     /// Tabs open in the right side panel, using disjoint tab IDs (`1 << 32`+).
     side_tabs: Tabs,
@@ -336,9 +337,6 @@ pub struct App {
     writes: PendingWrites,
     updates: Updates,
     listeners: Listeners,
-    /// Changes waiting to be saved, which a drag out of the window saves
-    /// first.
-    pending_saves: Arc<dyn PendingSaves>,
     /// The native drag waiting for the desktop shell to start it.
     drag_out: Option<DragOut>,
     /// The item the last native drag carried, so a drop of it back on the
@@ -365,8 +363,9 @@ pub struct App {
     problems: Vec<Problem>,
     /// The paths of the notes changed last, newest first.
     recent: Vec<String>,
-    /// The Inbox sections enabled plugins add.
-    inbox_sections: Sections,
+    /// The Inbox sections tests add, beside the running plugins'.
+    #[cfg(feature = "test-hooks")]
+    test_inbox_sections: Vec<crate::plugins::PluginSection>,
     /// What you typed in plugins' name fields that hasn't reached them.
     name_drafts: Vec<NameDraft>,
     /// The MCP server AI tools start, once a client offers it.
@@ -424,6 +423,8 @@ impl App {
             key,
             opening: session.opening(),
             listing_seen: 0,
+            own_counts: None,
+            relisting: Arc::default(),
             rail_seen: 0,
             recents_seen: 0,
             preferences_seen: 0,
@@ -441,8 +442,6 @@ impl App {
             recents: Vec::new(),
             workspace: None,
             tree: None,
-            files_folder: String::new(),
-            files_listing: None,
             tabs: Tabs::default(),
             side_tabs: Tabs::with_start_id(1 << 32),
             rail: Rail::default(),
@@ -469,7 +468,6 @@ impl App {
             updates: session.updates.clone(),
             writes: session.writes.clone(),
             listeners,
-            pending_saves: Arc::new(NoPendingSaves),
             drag_out: None,
             dragged_out: None,
             registry: Registry::default(),
@@ -482,7 +480,8 @@ impl App {
             departure_seen: 0,
             problems: Vec::new(),
             recent: Vec::new(),
-            inbox_sections: Sections::default(),
+            #[cfg(feature = "test-hooks")]
+            test_inbox_sections: Vec::new(),
             name_drafts: Vec::new(),
             mcp: None,
             mcp_test: crate::mcp_setup::McpTest::default(),
@@ -546,8 +545,10 @@ impl App {
         window.hides_when_last = self.hides_when_last;
         window.settings_sections = self.settings_sections.clone();
         window.plugin_settings_sections = self.plugin_settings_sections.clone();
-        window.inbox_sections = self.inbox_sections.clone();
-        window.pending_saves = self.pending_saves.clone();
+        #[cfg(feature = "test-hooks")]
+        window
+            .test_inbox_sections
+            .clone_from(&self.test_inbox_sections);
         window.login_item = self.login_item.clone();
         window.mcp.clone_from(&self.mcp);
         window
@@ -660,7 +661,6 @@ impl App {
         self.pending = None;
         self.workspace = None;
         self.tree = None;
-        self.forget_files_folder();
         self.renaming = None;
         self.ignored_files = None;
         self.pending_trash = None;
@@ -904,11 +904,11 @@ impl App {
     /// Says once what sync's review waits for, so a file held from more
     /// people doesn't wait unseen in Settings (§9).
     fn poll_sync_attention(&mut self) -> bool {
-        let attention = self.session.folder_sync().screen().attention;
+        let attention = self.session.folder_sync().attention();
         if attention == self.sync_attention {
             return false;
         }
-        self.sync_attention = attention.clone();
+        self.sync_attention.clone_from(&attention);
         let Some(message) = attention else {
             return false;
         };
@@ -939,7 +939,7 @@ impl App {
         let updated = self.updates.poll(now);
         let searched = self.take_search_answer();
         let opened = self.take_opened();
-        let listed = self.poll_listing();
+        let listed = self.poll_listing() | self.poll_relisting();
         let rail = self.poll_rail();
         let recents = self.poll_recents();
         let preferences = self.poll_preferences();
@@ -1104,7 +1104,6 @@ impl App {
         self.close_palette();
         self.workspace = Some(workspace.clone());
         self.tree = Some(opened.tree);
-        self.forget_files_folder();
         self.problems = opened.snapshot.problems;
         self.recent = opened.snapshot.recent;
         self.rail.set_saved_order(adopted.view.rail_order);
@@ -1128,7 +1127,6 @@ impl App {
         self.listeners.emit(Change::Document);
         self.listeners.emit(Change::Notice);
         self.listeners.emit(Change::Problems);
-        self.inbox_sections.reload();
         self.listeners.emit(Change::Inbox);
         self.set_screen(Screen::Workspace);
         // The workspace's other saved windows come back too.
@@ -1150,7 +1148,7 @@ impl App {
         let folder = opened.workspace.root().to_owned();
         drop(opened);
         if !copy {
-            self.refresh_tree(None);
+            self.refresh_tree();
             return Ok(());
         }
         match self.service.remember(shown) {

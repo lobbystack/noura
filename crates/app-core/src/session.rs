@@ -146,6 +146,9 @@ struct State {
     listing: u64,
     /// Items that moved, each with the listing that first showed it.
     moves: VecDeque<(u64, String, String)>,
+    /// Items that moved, with the engine's change counts right after the
+    /// move, until a listing that counts it shows it.
+    pending_moves: Vec<(ChangeCounts, String, String)>,
     /// The rail order the open workspace's windows share.
     rail_order: Vec<String>,
     /// Counts the changes to the rail order.
@@ -204,6 +207,8 @@ pub(crate) struct Listing {
     pub(crate) tree: FileTree,
     pub(crate) problems: Vec<Problem>,
     pub(crate) recent: Vec<String>,
+    /// The engine's change counts when the listing was made.
+    pub(crate) counts: ChangeCounts,
     /// What moved since the window's listing, in order.
     pub(crate) moves: Vec<(String, String)>,
 }
@@ -312,6 +317,7 @@ impl Session {
                 watch: None,
                 listing: 0,
                 moves: VecDeque::new(),
+                pending_moves: Vec::new(),
                 rail_order: Vec::new(),
                 rail: 0,
                 recents: 0,
@@ -540,6 +546,7 @@ impl Session {
         snapshot: &Snapshot,
         counts: ChangeCounts,
     ) -> Adopted {
+        let index = LinkFiles::index(tree, snapshot);
         let mut state = self.lock();
         // The previous workspace's watch thread publishes nothing once the
         // opening changes, and stops below, once the lock is free for it.
@@ -547,11 +554,12 @@ impl Session {
         state.opening += 1;
         state.listing += 1;
         state.tree = Some(tree.clone());
-        self.link_files.list(tree, snapshot);
+        self.link_files.list(index);
         state.problems.clone_from(&snapshot.problems);
         state.recent.clone_from(&snapshot.recent);
         state.counts = counts;
         state.moves.clear();
+        state.pending_moves.clear();
         state.watch = self.watch(&workspace, snapshot, counts, state.opening);
         let view = state.views.load(workspace.id());
         let engine = workspace.shared_engine();
@@ -612,25 +620,28 @@ impl Session {
         problems::with_schema(listed, problems::schema(engine, &types, &names))
     }
 
-    /// The window `key` listed the files again as `snapshot`, shown as
-    /// `tree`, when the engine's change counts were `counts`, after the
-    /// item at `moved.0` moved to `moved.1`. `problems` are the listing's,
-    /// with the schema problems of [`Self::problems_with_schemas`]. The
-    /// other windows wake to show it, and the watch thread compares its
-    /// next listings with it. Returns the listing version the window
-    /// shows. When the watch thread published a newer listing meanwhile,
-    /// the session keeps that one, and the window wakes to show it too.
+    /// A window listed the files again as `snapshot`, shown as `tree`,
+    /// when the engine's change counts were `counts`. `problems` are the
+    /// listing's, with the schema problems of
+    /// [`Self::problems_with_schemas`]. Every window except `key` wakes to
+    /// show it, or every window when `key` is `None`, as for a listing made
+    /// on another thread. The watch thread compares its next listings with
+    /// it. Returns the listing version. When the watch thread published a
+    /// newer listing meanwhile, the session keeps that one, and the window
+    /// wakes to show it too.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn publish_listing(
         &self,
-        key: WindowKey,
+        key: Option<WindowKey>,
         opening: u64,
         tree: &FileTree,
-        moved: Option<(&str, &str)>,
         snapshot: &Snapshot,
         problems: &[Problem],
         counts: ChangeCounts,
     ) -> u64 {
+        // The index is built before the lock, which every window's poll
+        // takes.
+        let index = LinkFiles::index(tree, snapshot);
         let mut state = self.lock();
         if opening != state.opening {
             return state.listing;
@@ -639,31 +650,49 @@ impl Session {
         let newest = !counts.is_before(state.counts);
         if newest {
             state.tree = Some(tree.clone());
-            self.link_files.list(tree, snapshot);
+            self.link_files.list(index);
             state.problems = problems.to_vec();
             state.recent.clone_from(&snapshot.recent);
             state.counts = counts;
+            state.show_moves();
         }
         if let Some(watch) = &state.watch {
             watch.show(snapshot, counts);
         }
-        if let Some((from, to)) = moved {
-            let listing = state.listing;
-            state
-                .moves
-                .push_back((listing, from.to_owned(), to.to_owned()));
-            if state.moves.len() > MOVES_KEPT {
-                state.moves.pop_front();
-            }
-        }
         let listing = state.listing;
-        let mut woken = state.others(key);
-        if !newest {
-            woken.extend(state.listeners(key));
-        }
+        let woken = match key {
+            Some(key) if newest => state.others(key),
+            _ => state.all_listeners(),
+        };
         drop(state);
         wake(woken);
-        if newest { listing } else { listing - 1 }
+        if newest || key.is_none() {
+            listing
+        } else {
+            listing - 1
+        }
+    }
+
+    /// The item at `from` moved to `to`, and the engine's change counts
+    /// were `counts` right after. The windows hear of it with the first
+    /// listing that shows it.
+    pub(crate) fn record_move(&self, opening: u64, from: &str, to: &str, counts: ChangeCounts) {
+        let mut state = self.lock();
+        if opening != state.opening {
+            return;
+        }
+        state
+            .pending_moves
+            .push((counts, from.to_owned(), to.to_owned()));
+        // A listing may already show it, while the move waited for the
+        // lock.
+        if !state.counts.is_before(counts) {
+            state.listing += 1;
+            state.show_moves();
+            let woken = state.all_listeners();
+            drop(state);
+            wake(woken);
+        }
     }
 
     /// Start the thread that keeps `workspace` in step with its folder,
@@ -699,17 +728,19 @@ impl Session {
     /// own. Returns false once that workspace has closed.
     fn publish_watch(&self, opening: u64, update: Update, engine: &WorkspaceEngine) -> bool {
         let problems = self.problems_with_schemas(engine, &update.snapshot.problems);
+        let index = LinkFiles::index(&update.tree, &update.snapshot);
         let mut state = self.lock();
         if opening != state.opening {
             return false;
         }
         if !update.counts.is_before(state.counts) {
             state.listing += 1;
-            self.link_files.list(&update.tree, &update.snapshot);
+            self.link_files.list(index);
             state.tree = Some(update.tree);
             state.problems = problems;
             state.recent = update.snapshot.recent;
             state.counts = update.counts;
+            state.show_moves();
         }
         let windows: Vec<Listeners> = state
             .windows
@@ -725,6 +756,17 @@ impl Session {
         true
     }
 
+    /// The version of the newest listing.
+    pub(crate) fn listing_version(&self) -> u64 {
+        self.lock().listing
+    }
+
+    /// Wake every open window, as when work on another thread ended.
+    pub(crate) fn wake_windows(&self) {
+        let woken = self.lock().all_listeners();
+        wake(woken);
+    }
+
     /// The newest listing, when it is newer than `seen`.
     pub(crate) fn listing_since(&self, seen: u64) -> Option<Listing> {
         let state = self.lock();
@@ -736,6 +778,7 @@ impl Session {
             tree: state.tree.clone()?,
             problems: state.problems.clone(),
             recent: state.recent.clone(),
+            counts: state.counts,
             moves: state
                 .moves
                 .iter()
@@ -1002,6 +1045,31 @@ impl State {
             .iter()
             .find(|window| window.key == key)
             .and_then(|window| window.listeners.clone())
+    }
+
+    /// The moves the newest listing shows, which windows apply with it,
+    /// tagged with that listing.
+    fn show_moves(&mut self) {
+        let (listing, counts) = (self.listing, self.counts);
+        let pending = std::mem::take(&mut self.pending_moves);
+        for (moved, from, to) in pending {
+            if counts.is_before(moved) {
+                self.pending_moves.push((moved, from, to));
+                continue;
+            }
+            self.moves.push_back((listing, from, to));
+            if self.moves.len() > MOVES_KEPT {
+                self.moves.pop_front();
+            }
+        }
+    }
+
+    /// How to wake every open window.
+    fn all_listeners(&self) -> Vec<Listeners> {
+        self.windows
+            .iter()
+            .filter_map(|window| window.listeners.clone())
+            .collect()
     }
 
     /// How to wake every open window except `key`.

@@ -4,12 +4,14 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
     time::Instant,
 };
 
 use super::{App, Change};
-use crate::{AppError, DropSpot, EntryKind, FileTree, PendingSaves, files::shown_name};
+use crate::{
+    AppError, DropSpot, EntryKind, FileTree,
+    files::{TreeEdit, file_name, shown_name},
+};
 
 /// A native drag of a file or folder for the desktop shell to start, so
 /// the file manager or another app gets a copy.
@@ -22,12 +24,6 @@ pub struct DragOut {
 }
 
 impl App {
-    /// Use `saves` to save changes that are still waiting, before a file
-    /// goes to another app.
-    pub fn set_pending_saves(&mut self, saves: Arc<dyn PendingSaves>) {
-        self.pending_saves = saves;
-    }
-
     /// The row being dragged left the window. On macOS and Windows the
     /// in-tree drag ends, any pending save of the item reaches disk, and
     /// [`App::take_drag_out`] then hands the desktop shell a native drag of
@@ -54,11 +50,6 @@ impl App {
             .as_ref()
             .is_some_and(|tree| tree.is_folder(&relative_path));
         if !self.save_before(&relative_path, "dragging it out") {
-            return;
-        }
-        if let Err(error) = self.pending_saves.save_now(&relative_path) {
-            let title = format!("Couldn't save {quoted} before dragging it out");
-            self.show_notice(&title, error, None);
             return;
         }
         let Some(workspace) = &self.workspace else {
@@ -162,15 +153,35 @@ impl App {
             return;
         };
         let imported = workspace.import(paths, &folder);
-        // Whatever landed before a failure is on disk, so the tree shows it.
-        self.refresh_tree(None);
         let imported = match imported {
             Ok(imported) => imported,
             Err(error) => {
+                // Whatever landed before the failure is on disk, so the
+                // tree shows it once the files are listed again.
+                self.relist();
                 self.show_notice("Couldn't copy the dropped files", error, None);
                 return;
             }
         };
+        // A copied folder shows empty until the listing shows what's in it.
+        let added: Vec<(String, EntryKind)> = imported
+            .paths
+            .iter()
+            .map(|path| {
+                let folder = workspace.path_of(path).is_ok_and(|path| path.is_dir());
+                let kind = if folder {
+                    EntryKind::Folder
+                } else {
+                    EntryKind::File
+                };
+                (path.clone(), kind)
+            })
+            .collect();
+        let edits: Vec<TreeEdit<'_>> = added
+            .iter()
+            .map(|(path, kind)| TreeEdit::Added(path, *kind))
+            .collect();
+        self.show_own_change(&edits);
         if let Some(first) = imported.paths.first() {
             self.select(first);
         }
@@ -209,8 +220,4 @@ fn same_file(left: &Path, right: &Path) -> bool {
         (Ok(left), Ok(right)) => left == right,
         _ => false,
     }
-}
-
-fn file_name(relative_path: &str) -> &str {
-    relative_path.rsplit('/').next().unwrap_or(relative_path)
 }

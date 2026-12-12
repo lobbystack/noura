@@ -362,6 +362,7 @@ impl WorkspaceSync {
     }
 
     /// The generation the app alerts you to, once.
+    #[cfg(feature = "test-hooks")]
     pub fn restore_alert(&self) -> Option<u64> {
         self.state.restore.alerted
     }
@@ -392,6 +393,7 @@ impl WorkspaceSync {
     }
 
     /// Sets the longest wait before the device writes lost objects again.
+    #[cfg(feature = "test-hooks")]
     pub fn set_restore_wait(&mut self, wait: std::time::Duration) {
         self.restore_wait = wait;
     }

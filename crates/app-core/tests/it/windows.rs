@@ -99,6 +99,8 @@ fn files_one_window_creates_renames_or_deletes_show_in_the_other_without_a_refre
 
     first.new_note(Some(""));
     let created = first.document().unwrap().relative_path.clone();
+    // The files are listed again on another thread.
+    settle(&mut first);
     assert!(
         woken.try_iter().count() > 0,
         "the other window wasn't woken"
@@ -108,6 +110,7 @@ fn files_one_window_creates_renames_or_deletes_show_in_the_other_without_a_refre
 
     first.start_rename("Plan.md");
     assert!(first.commit_rename("Brief"));
+    settle(&mut first);
     second.poll();
     assert_eq!(rows(&second), ["Docs", "Brief.md", created.as_str()]);
     assert_eq!(titles(&second), ["Brief"]);
@@ -115,6 +118,7 @@ fn files_one_window_creates_renames_or_deletes_show_in_the_other_without_a_refre
 
     first.request_trash("Docs");
     first.confirm_trash();
+    settle(&mut first);
     second.poll();
     assert_eq!(rows(&second), ["Brief.md", created.as_str()]);
     assert_eq!(rows(&first), rows(&second));
@@ -572,6 +576,7 @@ fn each_window_has_its_own_palette_and_quick_open_follows_the_shared_files() {
 
     first.start_rename("Plan.md");
     assert!(first.commit_rename("Planning"));
+    settle(&mut first);
     second.poll();
     assert_eq!(quick_open_paths(&second), ["Planning.md"]);
     assert!(first.palette().is_none());

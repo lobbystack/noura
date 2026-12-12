@@ -38,14 +38,11 @@ pub(crate) struct LinkFiles {
 }
 
 impl LinkFiles {
-    /// Take the files `tree` lists, whose revisions `snapshot` holds.
-    pub(crate) fn list(&self, tree: &FileTree, snapshot: &Snapshot) {
-        let mut current = self
-            .index
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    /// The index of the files `tree` lists, whose revisions `snapshot`
+    /// holds, for [`Self::list`]. It takes no lock, so a caller builds it
+    /// before taking its own.
+    pub(crate) fn index(tree: &FileTree, snapshot: &Snapshot) -> LinkIndex {
         let mut index = LinkIndex::new(tree.file_paths());
-        index.seq = current.seq + 1;
         index.revisions = snapshot
             .entries
             .iter()
@@ -54,6 +51,16 @@ impl LinkFiles {
                 Some((entry.relative_path.clone(), revision))
             })
             .collect();
+        index
+    }
+
+    /// Take `index`, which [`Self::index`] built from the newest listing.
+    pub(crate) fn list(&self, mut index: LinkIndex) {
+        let mut current = self
+            .index
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        index.seq = current.seq + 1;
         // A note or PDF that left the workspace takes what its embeds
         // showed with it.
         self.embeds
@@ -75,6 +82,11 @@ impl LinkFiles {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    /// The newest listing's index, to look up revisions.
+    pub(crate) fn listing(&self) -> Arc<LinkIndex> {
+        self.get()
     }
 }
 
@@ -102,6 +114,12 @@ impl LinkIndex {
             index.paths.insert(file.to_owned());
         }
         index
+    }
+
+    /// The revision of the file at `path` in this listing, when the index
+    /// holds one.
+    pub(crate) fn revision(&self, path: &str) -> Option<&str> {
+        self.revisions.get(path).map(String::as_str)
     }
 
     /// Which version of the file at `path` this listing shows: its
@@ -493,7 +511,8 @@ impl NoteLinks {
         match crate::quick_open::NameScorer::new(typed) {
             None => {
                 for path in &index.paths {
-                    let name = crate::files::sort_key(&embed_title(path));
+                    let file_name = path.rsplit('/').next().unwrap_or(path);
+                    let name = crate::files::sort_key(crate::files::without_md(file_name));
                     ranked.push((Rank::Name(name), "", path, None));
                 }
                 for (alias, path) in aliases.iter() {
@@ -503,18 +522,10 @@ impl NoteLinks {
             }
             Some(mut scorer) => {
                 let files =
-                    crate::quick_open::rank_scored(index.paths.iter().map(String::as_str), typed);
-                for (score, found) in files {
-                    let path = index
-                        .paths
-                        .get(&found.relative_path)
-                        .map_or("", String::as_str);
-                    ranked.push((
-                        Rank::Score(Reverse(score), found.name.len()),
-                        "",
-                        path,
-                        None,
-                    ));
+                    crate::quick_open::scored(index.paths.iter().map(String::as_str), typed);
+                for found in files {
+                    let rank = Rank::Score(Reverse(found.score), found.name.len());
+                    ranked.push((rank, "", found.path, None));
                 }
                 for (alias, path) in aliases.iter() {
                     if let Some(score) = scorer.score(alias) {
@@ -524,17 +535,23 @@ impl NoteLinks {
                 }
             }
         }
-        ranked.sort_by(|left, right| {
+        let order = |left: &(Rank, &str, &str, Option<&str>),
+                     right: &(Rank, &str, &str, Option<&str>)| {
             (&left.0, left.3.is_some(), left.2, left.1).cmp(&(
                 &right.0,
                 right.3.is_some(),
                 right.2,
                 right.1,
             ))
-        });
+        };
+        // Only the suggestions shown need their order.
+        if ranked.len() > LINK_SUGGESTION_LIMIT {
+            ranked.select_nth_unstable_by(LINK_SUGGESTION_LIMIT - 1, order);
+            ranked.truncate(LINK_SUGGESTION_LIMIT);
+        }
+        ranked.sort_by(order);
         ranked
             .into_iter()
-            .take(LINK_SUGGESTION_LIMIT)
             .map(|(_, _, path, alias)| {
                 let file = self.suggestion(&index, path);
                 match alias {
@@ -595,7 +612,7 @@ impl NoteLinks {
             let Some(path) = resolve_link_path(&self.source, note, index) else {
                 return Vec::new();
             };
-            if !crate::notes::is_markdown(&path) {
+            if !crate::files::is_markdown(&path) {
                 return Vec::new();
             }
             let headings = if path == self.source {
@@ -663,7 +680,7 @@ impl NoteLinks {
             .shown_names
             .get(&name.to_lowercase())
             .is_some_and(|count| *count > 1);
-        let without_md = if crate::notes::is_markdown(path) {
+        let without_md = if crate::files::is_markdown(path) {
             &path[..path.len() - 3]
         } else {
             path
@@ -711,7 +728,7 @@ impl NoteLinks {
     ) -> Option<NoteEmbedState> {
         let index = self.files.get();
         let path = resolve_link_path(&self.source, target, &index)?;
-        if !crate::notes::is_markdown(&path) {
+        if !crate::files::is_markdown(&path) {
             return None;
         }
         let fragment = link_fragment(target).unwrap_or_default().to_owned();

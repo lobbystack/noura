@@ -6,8 +6,8 @@ use std::ops::Range;
 use super::{App, Notice, NoticeKind};
 use crate::{
     LinkedNote, OpenAs, TabId,
+    files::is_markdown,
     links::{is_external_link, link_fragment, link_path, new_note_path, web_address},
-    notes::is_markdown,
     pdf::{is_pdf, page_in_link},
 };
 
@@ -108,7 +108,10 @@ impl App {
         };
         match workspace.create_note_at(&note.relative_path) {
             Ok(path) => {
-                self.refresh_tree(None);
+                self.show_own_change(&[crate::files::TreeEdit::Added(
+                    &path,
+                    crate::EntryKind::File,
+                )]);
                 self.open_file(&path, note.how);
             }
             Err(error) => self.show_notice("Couldn't create the note", error, None),

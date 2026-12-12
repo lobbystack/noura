@@ -42,7 +42,7 @@ pub enum PluginPlace {
 /// What you typed in a plugin's name field, until its plugin took the
 /// name and the field went away.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NameDraft {
+pub(crate) struct NameDraft {
     pub place: PluginPlace,
     /// The name field's node ID.
     pub node: String,
@@ -291,11 +291,6 @@ impl App {
             .retain(|draft| !(draft.place == *place && draft.node == node_id));
     }
 
-    /// The name fields whose typing waits to reach their plugins.
-    pub fn plugin_name_drafts(&self) -> &[NameDraft] {
-        &self.name_drafts
-    }
-
     /// A cancel from a name field ends what it held. A name it sent waits
     /// for the plugin's answer: the field may stay with the name in it, as
     /// after a create that failed.
@@ -421,8 +416,8 @@ impl App {
 
     /// The properties panel the plugin that holds the type of the object
     /// open in `tab` draws beside its body, or why it can't be drawn.
-    /// `None` when the tab shows no object of a running plugin's type, so
-    /// the kernel's panel shows. The plugin draws on its own thread, so the
+    /// `None` when the tab shows no object of a running plugin's type. The
+    /// plugin draws on its own thread, so the
     /// panel it drew last shows until its new one arrives.
     pub fn plugin_panel(&self, tab: TabId) -> Option<PluginView> {
         let session = self.notes.sessions.get(&tab)?;
@@ -453,7 +448,7 @@ impl App {
             // A plugin registered or released a type: the files of that
             // type are checked against its schema again, or no longer.
             self.types_seen = types;
-            self.refresh_tree(None);
+            self.relist();
         }
         if !frame.is_working() {
             self.settle_name_drafts();

@@ -553,14 +553,15 @@ pub fn settle(app: &mut App) {
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         app.poll();
-        if !app.is_busy() && !app.is_plugin_work_pending() {
+        if !app.is_busy() && !app.is_plugin_work_pending() && !app.is_listing() {
             return;
         }
         assert!(
             Instant::now() < deadline,
-            "background work never finished: busy {}, plugin work pending {}",
+            "background work never finished: busy {}, plugin work pending {}, listing {}",
             app.is_busy(),
-            app.is_plugin_work_pending()
+            app.is_plugin_work_pending(),
+            app.is_listing()
         );
         std::thread::sleep(Duration::from_millis(5));
     }

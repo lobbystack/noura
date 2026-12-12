@@ -200,7 +200,7 @@ fn new_task_in_the_command_palette_opens_tasks_with_the_add_field_ready() {
     harness
         .state_mut()
         .app_mut()
-        .open_page(app_core::INBOX_PAGE, app_core::OpenAs::Kept);
+        .open_page(app_core::FILES_PAGE, app_core::OpenAs::Kept);
     settle(&mut harness);
 
     press_with(&mut harness, Modifiers::COMMAND, Key::K);

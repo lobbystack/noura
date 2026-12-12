@@ -44,10 +44,11 @@ impl Default for Rescans {
     }
 }
 
-/// What the views show of the workspace's files at one moment.
+/// What the views show of the workspace's files at one moment. Copies
+/// share the entries, which a large workspace holds many of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Snapshot {
-    pub(crate) entries: Vec<WorkspaceEntry>,
+    pub(crate) entries: Arc<[WorkspaceEntry]>,
     pub(crate) problems: Vec<Problem>,
     /// The paths of the notes changed last, newest first.
     pub(crate) recent: Vec<String>,
@@ -69,7 +70,7 @@ impl Snapshot {
             let problems = problems::collect(engine, root)?;
             let recent = engine.recent_notes(RECENT_NOTES).map_err(failed)?;
             Ok::<_, AppError>(Self {
-                entries,
+                entries: entries.into(),
                 problems,
                 recent,
             })

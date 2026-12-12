@@ -1024,6 +1024,7 @@ impl WorkspaceSync {
     }
 
     /// The latest epoch of `domain` this device accepted.
+    #[cfg(feature = "test-hooks")]
     pub fn domain_epoch(&self, domain: &Id) -> u64 {
         let epochs = match self.active {
             Some(active) if active == *domain => &self.state.epochs,
@@ -1036,20 +1037,13 @@ impl WorkspaceSync {
     }
 
     /// The latest checkpoint of `domain` this device accepted.
+    #[cfg(feature = "test-hooks")]
     pub fn domain_checkpoint(
         &self,
         domain: &Id,
     ) -> Option<Signed<sync_protocol::records::Checkpoint>> {
         let log = self.log_of(Some(*domain));
         log.checkpoints.accepted.as_ref().map(|a| a.record.clone())
-    }
-
-    /// The checkpoints of `domain` that failed their checks here.
-    pub fn domain_checkpoint_failures(
-        &self,
-        domain: &Id,
-    ) -> Vec<crate::sync::checkpoints::Failure> {
-        self.log_of(Some(*domain)).checkpoints.failures.clone()
     }
 
     /// The domain roots this device recorded.

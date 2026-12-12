@@ -136,14 +136,8 @@ impl App {
         }
     }
 
-    /// Show a rail page in its own tab, or open it as `how` says. Legacy
-    /// `"inbox"` IDs map to [`FILES_PAGE`], whose overview shows the Inbox.
+    /// Show a rail page in its own tab, or open it as `how` says.
     pub fn open_page(&mut self, page_id: &str, how: OpenAs) {
-        let page_id = if page_id == "inbox" {
-            FILES_PAGE
-        } else {
-            page_id
-        };
         let Some(page) = self.rail.page(page_id) else {
             return;
         };
@@ -175,11 +169,6 @@ impl App {
     /// tab for Files, or adds/activates a kept tab for another page without
     /// replacing the current tab.
     pub fn open_page_in_new_tab(&mut self, page_id: &str) {
-        let page_id = if page_id == "inbox" {
-            FILES_PAGE
-        } else {
-            page_id
-        };
         if page_id == FILES_PAGE {
             self.new_tab();
             return;
@@ -338,6 +327,7 @@ impl App {
     }
 
     /// Where you were in a tab: the default for a tab that isn't open.
+    #[cfg(feature = "test-hooks")]
     pub fn tab_place(&self, id: TabId) -> TabPlace {
         self.tabs
             .get(id)
@@ -530,11 +520,6 @@ impl App {
 
     /// Open a rail page in the right side panel and show the panel.
     pub fn open_page_in_side_panel(&mut self, page_id: &str) {
-        let page_id = if page_id == "inbox" {
-            FILES_PAGE
-        } else {
-            page_id
-        };
         let Some(page) = self.rail.page(page_id) else {
             return;
         };
@@ -724,23 +709,17 @@ impl App {
             self.show_notice("Couldn't read the files", error, None);
             return;
         }
-        self.refresh_tree(None);
+        self.refresh_tree();
     }
 
-    /// Show the files listed again after Noura's own change, as
-    /// `snapshot` when the engine's change counts were `counts`: the tree
-    /// keeps the old tree's open folders, current row and drag, which
-    /// follow the item that moved from `moved.0` to `moved.1`, the tabs
-    /// follow their files into it, and the problems update. The other
-    /// windows show the new tree too.
-    pub(super) fn replace_tree(
-        &mut self,
-        listing: Result<(Snapshot, ChangeCounts), AppError>,
-        moved: Option<(&str, &str)>,
-    ) {
+    /// Show the files listed again, as `snapshot` when the engine's change
+    /// counts were `counts`: the tree keeps the old tree's open folders,
+    /// current row and drag, the tabs follow their files into it, and the
+    /// problems update. The other windows show the new tree too.
+    pub(super) fn replace_tree(&mut self, listing: Result<(Snapshot, ChangeCounts), AppError>) {
         match listing {
             Ok((snapshot, counts)) => {
-                let tree = FileTree::from_entries(&snapshot.entries);
+                let tree = FileTree::listed(&snapshot.entries, self.tree.as_ref());
                 let problems = match &self.workspace {
                     Some(workspace) => self
                         .session
@@ -748,15 +727,17 @@ impl App {
                     None => snapshot.problems.clone(),
                 };
                 self.listing_seen = self.session.publish_listing(
-                    self.key,
+                    Some(self.key),
                     self.opening,
                     &tree,
-                    moved,
                     &snapshot,
                     &problems,
                     counts,
                 );
-                self.show_tree(tree, moved.as_slice());
+                if self.own_counts.is_some_and(|own| !counts.is_before(own)) {
+                    self.own_counts = None;
+                }
+                self.show_tree(tree, &[]);
                 self.set_problems(problems);
                 self.set_recent(snapshot.recent);
                 self.reload_inbox_sections();
@@ -780,6 +761,15 @@ impl App {
                 rename.relative_path = path;
             }
         }
+        // This window's tree shows its own last change already. A listing
+        // made before that change would take it away until the next one.
+        if self
+            .own_counts
+            .is_some_and(|own| listing.counts.is_before(own))
+        {
+            return true;
+        }
+        self.own_counts = None;
         let moves: Vec<(&str, &str)> = listing
             .moves
             .iter()
@@ -817,7 +807,7 @@ impl App {
     /// their files into it. Search ranks the files again when they
     /// changed. The watch thread may list files that look as they did, so
     /// only what changed is announced and saved.
-    fn show_tree(&mut self, mut tree: FileTree, moves: &[(&str, &str)]) {
+    pub(super) fn show_tree(&mut self, mut tree: FileTree, moves: &[(&str, &str)]) {
         let (items_changed, shown_changed, folders_changed) = match &self.tree {
             Some(old) => {
                 tree.carry_over(old, moves);
@@ -832,7 +822,6 @@ impl App {
             None => (true, true, true),
         };
         self.tree = Some(tree);
-        self.files_changed();
         if shown_changed {
             self.listeners.emit(Change::Tree);
         }
@@ -841,7 +830,7 @@ impl App {
         }
         self.follow_files();
         self.retry_unreadable_notes();
-        self.check_notes_on_disk();
+        self.check_listed_notes();
         self.check_viewers_on_disk();
         if folders_changed {
             self.save_view();
@@ -1054,6 +1043,8 @@ impl App {
                         })
                 }
                 (None, Some(page_id)) if !page_id.is_empty() => {
+                    // Before 0.4.4 the Inbox had a page of its own, which
+                    // the Files page's overview replaced.
                     let page_id = if page_id == "inbox" {
                         FILES_PAGE.to_owned()
                     } else {

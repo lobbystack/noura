@@ -1,12 +1,10 @@
 //! The Inbox page's view state, which follows the files through the
-//! change stream, and the slot where enabled plugins add their sections.
-
-use std::sync::Arc;
+//! change stream, and the running plugins' sections.
 
 use super::{App, Change};
 use crate::{
-    FileLink, Inbox, InboxSectionProvider, LinkAction, OpenAs, PluginFrame,
-    inbox::{Attention, RecentNote, greeting},
+    FileLink, Inbox, LinkAction, OpenAs, PluginFrame,
+    inbox::{Attention, RecentNote, greeting, ordered},
 };
 
 impl App {
@@ -21,9 +19,7 @@ impl App {
                 .iter()
                 .map(|problem| Attention::of(problem, platform))
                 .collect(),
-            sections: self
-                .inbox_sections
-                .ordered(&self.rail.ordered(), frame.inbox_sections()),
+            sections: ordered(&self.rail.ordered(), self.plugin_sections(frame)),
             recent: RecentNote::list(&self.recent),
         }
     }
@@ -37,40 +33,43 @@ impl App {
         }
     }
 
-    /// Add the Inbox section of the plugin `plugin_id`, headed `title`,
-    /// while the plugin is on, or replace the one it has. `provider` fills
-    /// it with lines of text now and again whenever the files change.
-    /// Running plugins add theirs through the `inbox-sections` capability. The section takes the
-    /// place of the plugin's rail page `page_id` among the sections, and a
-    /// plugin without a page puts its section after the others. A section
-    /// that fails shows why in its own place.
+    /// `frame`'s Inbox sections, and in tests the ones they added.
+    fn plugin_sections(&self, frame: &PluginFrame) -> Vec<crate::plugins::PluginSection> {
+        #[cfg_attr(not(feature = "test-hooks"), allow(unused_mut))]
+        let mut sections = frame.inbox_sections();
+        #[cfg(feature = "test-hooks")]
+        sections.extend(self.test_inbox_sections.iter().cloned());
+        sections
+    }
+
+    /// Show an Inbox section of the plugin `plugin_id`, headed `title`,
+    /// with a line of text for each of `lines` or the error it holds. The
+    /// section takes the place of the rail page `page_id`, as a running
+    /// plugin's does.
+    #[cfg(feature = "test-hooks")]
     pub fn add_inbox_section(
         &mut self,
         plugin_id: &str,
         page_id: Option<&str>,
         title: &str,
-        provider: Arc<dyn InboxSectionProvider>,
+        lines: Result<Vec<String>, String>,
     ) {
-        self.inbox_sections.add(plugin_id, page_id, title, provider);
+        let content = lines.and_then(|lines| crate::inbox::lines_view(&lines));
+        self.test_inbox_sections
+            .push(crate::plugins::PluginSection {
+                plugin_id: plugin_id.to_owned(),
+                section_id: plugin_id.to_owned(),
+                title: title.to_owned(),
+                page_id: page_id.map(str::to_owned),
+                content: std::sync::Arc::new(content),
+            });
         self.listeners.emit(Change::Inbox);
     }
 
-    /// Take the plugin `plugin_id`'s section out of the Inbox, as when you
-    /// turn the plugin off.
-    pub fn remove_inbox_section(&mut self, plugin_id: &str) {
-        if self.inbox_sections.remove(plugin_id) {
-            self.listeners.emit(Change::Inbox);
-        }
-    }
-
-    /// Fill the plugin sections again after the files changed. Running
-    /// plugins draw their views again on their own threads, once for each
-    /// listing of the files.
+    /// Running plugins draw their Inbox sections again on their own
+    /// threads, once for each listing of the files.
     pub(super) fn reload_inbox_sections(&mut self) {
         self.session.plugins().files_changed(self.listing_seen);
-        if self.inbox_sections.reload() {
-            self.listeners.emit(Change::Inbox);
-        }
     }
 
     /// Show the notes changed last in a new listing of the files.

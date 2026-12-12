@@ -1006,6 +1006,7 @@ impl WorkspaceSync {
 
     /// The objects the device refuses to write, such as one at a
     /// `.noura-domain` path that no domain names as its marker (§9).
+    #[cfg(feature = "test-hooks")]
     pub fn refused_objects(&self) -> &[Id] {
         &self.state.refused
     }
@@ -3663,6 +3664,7 @@ impl WorkspaceSync {
 
     /// Sets the longest random wait before the device signs a checkpoint
     /// that fell due; [`CHECKPOINT_WAIT`] by default.
+    #[cfg(feature = "test-hooks")]
     pub fn set_checkpoint_wait(&mut self, wait: std::time::Duration) {
         self.checkpoint_wait = wait;
         let latest = unix_now() + wait.as_secs();
@@ -3686,23 +3688,27 @@ impl WorkspaceSync {
     }
 
     /// The checkpoints in the log that failed a check, as reported (§17).
+    #[cfg(feature = "test-hooks")]
     pub fn checkpoint_failures(&self) -> &[crate::sync::checkpoints::Failure] {
         &self.state.log.checkpoints.failures
     }
 
     /// How many records the chain verifier keeps state for, which stays
     /// within one checkpoint interval (§14).
+    #[cfg(feature = "test-hooks")]
     pub fn verifier_retained(&self) -> usize {
         self.state.log.verifier.retained()
     }
 
     /// The devices whose forked chain holds the cursor (§14).
+    #[cfg(feature = "test-hooks")]
     pub fn forked_devices(&self) -> Vec<Id> {
         self.state.log.forked.keys().copied().collect()
     }
 
     /// Whether the chain verifier ignores `digest`, a record of `device` on
     /// the other branch of a settled fork (§14).
+    #[cfg(feature = "test-hooks")]
     pub fn ignores_record(&self, device: &Id, digest: &Digest) -> bool {
         self.state.log.verifier.ignores(device, digest)
     }
@@ -3790,6 +3796,7 @@ impl WorkspaceSync {
 
     /// Sets the longest random wait before the device writes again other
     /// devices' records under a skipped epoch; [`REWRITE_WAIT`] by default.
+    #[cfg(feature = "test-hooks")]
     pub fn set_rewrite_wait(&mut self, wait: std::time::Duration) {
         self.rewrite_wait = wait;
         if self.state.rewrite_due > unix_now() + wait.as_secs() {

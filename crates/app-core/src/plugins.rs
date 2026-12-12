@@ -377,6 +377,7 @@ pub struct PluginTool {
 pub type PluginView = Result<View, String>;
 
 /// A running plugin's Inbox section.
+#[derive(Clone)]
 pub(crate) struct PluginSection {
     pub(crate) plugin_id: String,
     pub(crate) section_id: String,

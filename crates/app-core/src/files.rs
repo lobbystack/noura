@@ -3,6 +3,7 @@
 use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -206,6 +207,20 @@ pub(crate) struct TreeEntry {
     pub(crate) object_id: Option<String>,
 }
 
+impl TreeEntry {
+    fn of(entry: &WorkspaceEntry) -> Self {
+        Self {
+            kind: match entry.kind {
+                WorkspaceEntryKind::Folder => EntryKind::Folder,
+                WorkspaceEntryKind::File => EntryKind::File,
+            },
+            relative_path: entry.relative_path.clone(),
+            not_downloaded: entry.not_downloaded,
+            object_id: entry.object_id.clone(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Node {
     file_name: String,
@@ -219,97 +234,103 @@ struct Node {
     children: Vec<usize>,
 }
 
-/// The file tree of one workspace: its folders and files, which folders are
-/// open, the visible rows and the keyboard focus.
-#[derive(Clone)]
-pub struct FileTree {
+/// A change Noura made to the files, which the tree shows before the next
+/// listing does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TreeEdit<'a> {
+    /// A file or folder appeared at this path. A folder shows empty.
+    Added(&'a str, EntryKind),
+    /// The file or folder at this path left, with everything inside it.
+    Removed(&'a str),
+    /// The file or folder at the first path moved to the second.
+    Moved(&'a str, &'a str),
+}
+
+/// The folders and files of a [`FileTree`], in order, without what one
+/// window shows of them.
+struct Shape {
     nodes: Vec<Node>,
     top: Vec<usize>,
-    expanded: HashSet<usize>,
-    rows: Vec<TreeRow>,
-    /// The node behind each visible row.
-    row_nodes: Vec<usize>,
     parents: Vec<Option<usize>>,
     /// The node at each workspace path.
     by_path: HashMap<String, usize>,
-    focused: Option<usize>,
-    typed: String,
-    typed_at: Option<Instant>,
-    drag: Option<Drag>,
 }
 
-impl FileTree {
-    pub(crate) fn new(entries: impl IntoIterator<Item = TreeEntry>) -> Self {
-        let mut tree = Self {
+impl Shape {
+    /// The shape of `entries`. Names that `reuse` holds at the same path
+    /// keep their sort keys, which take a while to fold.
+    fn new(entries: impl IntoIterator<Item = TreeEntry>, reuse: Option<&Shape>) -> Self {
+        let mut shape = Self {
             nodes: Vec::new(),
             top: Vec::new(),
-            expanded: HashSet::new(),
-            rows: Vec::new(),
-            row_nodes: Vec::new(),
             parents: Vec::new(),
             by_path: HashMap::new(),
-            focused: None,
-            typed: String::new(),
-            typed_at: None,
-            drag: None,
         };
         let mut folders: HashMap<String, usize> = HashMap::new();
         for entry in entries {
             if entry.kind == EntryKind::Folder {
-                tree.folder(&entry.relative_path, &mut folders);
+                shape.folder(&entry.relative_path, &mut folders, reuse);
                 continue;
             }
             let parent =
-                parent_of(&entry.relative_path).map(|path| tree.folder(path, &mut folders));
-            let index = tree.add(entry.relative_path, EntryKind::File, parent);
-            tree.nodes[index].not_downloaded = entry.not_downloaded;
-            tree.nodes[index].object_id = entry.object_id;
+                parent_of(&entry.relative_path).map(|path| shape.folder(path, &mut folders, reuse));
+            let index = shape.add(entry.relative_path, EntryKind::File, parent, reuse);
+            shape.nodes[index].not_downloaded = entry.not_downloaded;
+            shape.nodes[index].object_id = entry.object_id;
         }
-        let order: Vec<usize> = (0..tree.nodes.len()).collect();
+        let order: Vec<usize> = (0..shape.nodes.len()).collect();
         for index in order {
-            let mut children = std::mem::take(&mut tree.nodes[index].children);
-            children.sort_by(|left, right| tree.compare(*left, *right));
-            tree.nodes[index].children = children;
+            let mut children = std::mem::take(&mut shape.nodes[index].children);
+            children.sort_by(|left, right| shape.compare(*left, *right));
+            shape.nodes[index].children = children;
         }
-        let mut top = std::mem::take(&mut tree.top);
-        top.sort_by(|left, right| tree.compare(*left, *right));
-        tree.top = top;
-        tree.refresh_rows();
-        tree
+        let mut top = std::mem::take(&mut shape.top);
+        top.sort_by(|left, right| shape.compare(*left, *right));
+        shape.top = top;
+        shape
     }
 
-    /// The tree of a workspace listing, with every folder closed.
-    pub(crate) fn from_entries(entries: &[WorkspaceEntry]) -> Self {
-        Self::new(entries.iter().map(|entry| TreeEntry {
-            kind: match entry.kind {
-                WorkspaceEntryKind::Folder => EntryKind::Folder,
-                WorkspaceEntryKind::File => EntryKind::File,
-            },
-            relative_path: entry.relative_path.clone(),
-            not_downloaded: entry.not_downloaded,
-            object_id: entry.object_id.clone(),
-        }))
-    }
-
-    fn folder(&mut self, path: &str, folders: &mut HashMap<String, usize>) -> usize {
+    fn folder(
+        &mut self,
+        path: &str,
+        folders: &mut HashMap<String, usize>,
+        reuse: Option<&Shape>,
+    ) -> usize {
         if let Some(index) = folders.get(path) {
             return *index;
         }
-        let parent = parent_of(path).map(|parent| self.folder(parent, folders));
-        let index = self.add(path.to_owned(), EntryKind::Folder, parent);
+        let parent = parent_of(path).map(|parent| self.folder(parent, folders, reuse));
+        let index = self.add(path.to_owned(), EntryKind::Folder, parent, reuse);
         folders.insert(path.to_owned(), index);
         index
     }
 
-    fn add(&mut self, relative_path: String, kind: EntryKind, parent: Option<usize>) -> usize {
+    fn add(
+        &mut self,
+        relative_path: String,
+        kind: EntryKind,
+        parent: Option<usize>,
+        reuse: Option<&Shape>,
+    ) -> usize {
         let file_name = relative_path
             .rsplit_once('/')
             .map_or(relative_path.as_str(), |(_, name)| name)
             .to_owned();
+        let known = reuse
+            .and_then(|old| {
+                old.by_path
+                    .get(&relative_path)
+                    .map(|node| &old.nodes[*node])
+            })
+            .filter(|node| node.kind == kind);
+        let (shown, sort_key) = match known {
+            Some(node) => (node.shown.clone(), node.sort_key.clone()),
+            None => (shown_name(&file_name, kind), sort_key(&file_name)),
+        };
         let index = self.nodes.len();
         self.nodes.push(Node {
-            shown: shown_name(&file_name, kind),
-            sort_key: sort_key(&file_name),
+            shown,
+            sort_key,
             file_name,
             relative_path,
             kind,
@@ -338,14 +359,106 @@ impl FileTree {
             .then_with(|| natural_cmp(&left.sort_key, &right.sort_key))
             .then_with(|| left.file_name.cmp(&right.file_name))
     }
+}
+
+/// The file tree of one workspace: its folders and files, which folders are
+/// open, the visible rows and the keyboard focus.
+#[derive(Clone)]
+pub struct FileTree {
+    /// The folders and files, which copies of the tree share.
+    shape: Arc<Shape>,
+    expanded: HashSet<usize>,
+    rows: Vec<TreeRow>,
+    /// The node behind each visible row.
+    row_nodes: Vec<usize>,
+    focused: Option<usize>,
+    typed: String,
+    typed_at: Option<Instant>,
+    drag: Option<Drag>,
+}
+
+impl FileTree {
+    /// The tree of `shape`, with every folder closed.
+    fn with_shape(shape: Shape) -> Self {
+        let mut tree = Self {
+            shape: Arc::new(shape),
+            expanded: HashSet::new(),
+            rows: Vec::new(),
+            row_nodes: Vec::new(),
+            focused: None,
+            typed: String::new(),
+            typed_at: None,
+            drag: None,
+        };
+        tree.refresh_rows();
+        tree
+    }
+
+    /// This tree after `edits`, changes Noura just made to the files in
+    /// order, with every folder closed, as a new listing would show it. The
+    /// names it keeps keep their sort keys.
+    pub(crate) fn edited(&self, edits: &[TreeEdit<'_>]) -> Self {
+        let old = &self.shape;
+        let mut entries = Vec::with_capacity(old.nodes.len() + edits.len());
+        'nodes: for node in &old.nodes {
+            let mut relative_path = node.relative_path.clone();
+            for edit in edits {
+                match *edit {
+                    TreeEdit::Removed(gone) => {
+                        if remap(&relative_path, gone, gone).is_some() {
+                            continue 'nodes;
+                        }
+                    }
+                    TreeEdit::Moved(from, to) => {
+                        if let Some(moved) = remap(&relative_path, from, to) {
+                            relative_path = moved;
+                        }
+                    }
+                    TreeEdit::Added(..) => {}
+                }
+            }
+            entries.push(TreeEntry {
+                relative_path,
+                kind: node.kind,
+                not_downloaded: node.not_downloaded,
+                object_id: node.object_id.clone(),
+            });
+        }
+        for edit in edits {
+            if let TreeEdit::Added(added, kind) = *edit {
+                entries.push(TreeEntry {
+                    relative_path: added.to_owned(),
+                    kind,
+                    not_downloaded: false,
+                    object_id: None,
+                });
+            }
+        }
+        Self::with_shape(Shape::new(entries, Some(old)))
+    }
+
+    /// [`Self::from_entries`], keeping the sort keys of the names `like`
+    /// holds at the same paths.
+    pub(crate) fn listed(entries: &[WorkspaceEntry], like: Option<&FileTree>) -> Self {
+        Self::with_shape(Shape::new(
+            entries.iter().map(TreeEntry::of),
+            like.map(|tree| tree.shape.as_ref()),
+        ))
+    }
+
+    /// The tree of a workspace listing, with every folder closed.
+    pub(crate) fn from_entries(entries: &[WorkspaceEntry]) -> Self {
+        Self::listed(entries, None)
+    }
 
     fn refresh_rows(&mut self) {
         let focused_node = self.focused.map(|row| self.row_nodes[row]);
         self.rows.clear();
         self.row_nodes.clear();
-        let mut stack: Vec<(usize, usize)> = self.top.iter().rev().map(|node| (*node, 0)).collect();
+        let mut stack: Vec<(usize, usize)> =
+            self.shape.top.iter().rev().map(|node| (*node, 0)).collect();
         while let Some((index, depth)) = stack.pop() {
-            let node = &self.nodes[index];
+            let node = &self.shape.nodes[index];
             let open = self.expanded.contains(&index);
             self.rows.push(TreeRow {
                 name: node.shown.clone(),
@@ -371,7 +484,8 @@ impl FileTree {
 
     /// Every file and folder name in the tree, as on disk and as shown.
     pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
-        self.nodes
+        self.shape
+            .nodes
             .iter()
             .flat_map(|node| [node.file_name.as_str(), node.shown.as_str()])
     }
@@ -382,15 +496,17 @@ impl FileTree {
     }
 
     fn file(&self, relative_path: &str) -> Option<&Node> {
-        self.by_path
+        self.shape
+            .by_path
             .get(relative_path)
-            .map(|node| &self.nodes[*node])
+            .map(|node| &self.shape.nodes[*node])
             .filter(|node| node.kind == EntryKind::File)
     }
 
     /// Every file's workspace path, in no particular order.
     pub(crate) fn file_paths(&self) -> impl Iterator<Item = &str> {
-        self.nodes
+        self.shape
+            .nodes
             .iter()
             .filter(|node| node.kind == EntryKind::File)
             .map(|node| node.relative_path.as_str())
@@ -410,6 +526,7 @@ impl FileTree {
     pub(crate) fn followed_id(&self, relative_path: &str) -> Option<&str> {
         let object_id = self.object_id(relative_path)?;
         let holders = self
+            .shape
             .nodes
             .iter()
             .filter(|node| {
@@ -436,7 +553,7 @@ impl FileTree {
         if at_path.is_some_and(|node| node.object_id.as_deref() == Some(object_id)) {
             return Some(relative_path.to_owned());
         }
-        let mut holders = self.nodes.iter().filter(|node| {
+        let mut holders = self.shape.nodes.iter().filter(|node| {
             node.kind == EntryKind::File && node.object_id.as_deref() == Some(object_id)
         });
         match (holders.next(), holders.next()) {
@@ -451,7 +568,7 @@ impl FileTree {
         let mut paths: Vec<String> = self
             .expanded
             .iter()
-            .map(|node| self.nodes[*node].relative_path.clone())
+            .map(|node| self.shape.nodes[*node].relative_path.clone())
             .collect();
         paths.sort();
         paths
@@ -461,8 +578,8 @@ impl FileTree {
     /// out.
     pub(crate) fn expand_folders<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
         for path in paths {
-            if let Some(&node) = self.by_path.get(path)
-                && self.nodes[node].kind == EntryKind::Folder
+            if let Some(&node) = self.shape.by_path.get(path)
+                && self.shape.nodes[node].kind == EntryKind::Folder
             {
                 self.expanded.insert(node);
             }
@@ -492,9 +609,9 @@ impl FileTree {
     /// depth 0. `None` when the tree has no such folder.
     pub fn children(&self, relative_path: &str) -> Option<Vec<TreeRow>> {
         let children = if relative_path.is_empty() {
-            &self.top
+            &self.shape.top
         } else {
-            let node = &self.nodes[*self.by_path.get(relative_path)?];
+            let node = &self.shape.nodes[*self.shape.by_path.get(relative_path)?];
             if node.kind != EntryKind::Folder {
                 return None;
             }
@@ -504,7 +621,7 @@ impl FileTree {
             children
                 .iter()
                 .map(|index| {
-                    let node = &self.nodes[*index];
+                    let node = &self.shape.nodes[*index];
                     TreeRow {
                         name: node.shown.clone(),
                         relative_path: node.relative_path.clone(),
@@ -535,13 +652,13 @@ impl FileTree {
     /// Open the folders above the item at `relative_path` and make its row
     /// the current row. Returns whether the tree shows the item.
     pub fn select(&mut self, relative_path: &str) -> bool {
-        let Some(&node) = self.by_path.get(relative_path) else {
+        let Some(&node) = self.shape.by_path.get(relative_path) else {
             return false;
         };
-        let mut parent = self.parents[node];
+        let mut parent = self.shape.parents[node];
         while let Some(folder) = parent {
             self.expanded.insert(folder);
-            parent = self.parents[folder];
+            parent = self.shape.parents[folder];
         }
         self.refresh_rows();
         self.focused = self.row_of(node);
@@ -566,7 +683,7 @@ impl FileTree {
     pub fn collapse_all(&mut self) {
         let focused = self.focused.map(|row| {
             let mut node = self.row_nodes[row];
-            while let Some(parent) = self.parents[node] {
+            while let Some(parent) = self.shape.parents[node] {
                 node = parent;
             }
             node
@@ -596,7 +713,7 @@ impl FileTree {
             .as_ref()
             .filter(|drag| !drag.from_outside)
             .and_then(|drag| drag.node)
-            .map(|node| self.nodes[node].relative_path.as_str())
+            .map(|node| self.shape.nodes[node].relative_path.as_str())
     }
 
     /// The pointer is at `spot` at time `at` while a row is dragged. Over a
@@ -626,7 +743,7 @@ impl FileTree {
                 opened: Vec::new(),
             });
         }
-        let returning = returning.and_then(|path| self.by_path.get(path).copied());
+        let returning = returning.and_then(|path| self.shape.by_path.get(path).copied());
         if let Some(drag) = &mut self.drag
             && drag.from_outside
         {
@@ -673,18 +790,18 @@ impl FileTree {
         let folder = match (spot, over) {
             (DropSpot::Away, _) | (DropSpot::Row(_), None) => None,
             (DropSpot::Blank, _) => Some(String::new()),
-            (DropSpot::Row(_), Some(node)) => Some(match self.nodes[node].kind {
-                EntryKind::Folder => self.nodes[node].relative_path.clone(),
-                EntryKind::File => parent_of(&self.nodes[node].relative_path)
+            (DropSpot::Row(_), Some(node)) => Some(match self.shape.nodes[node].kind {
+                EntryKind::Folder => self.shape.nodes[node].relative_path.clone(),
+                EntryKind::File => parent_of(&self.shape.nodes[node].relative_path)
                     .unwrap_or("")
                     .to_owned(),
             }),
         };
         let target = folder.filter(|folder| {
-            dragged.is_none_or(|node| can_move_into(&self.nodes[node].relative_path, folder))
+            dragged.is_none_or(|node| can_move_into(&self.shape.nodes[node].relative_path, folder))
         });
         let closed_folder = over.filter(|node| {
-            self.nodes[*node].kind == EntryKind::Folder && !self.expanded.contains(node)
+            self.shape.nodes[*node].kind == EntryKind::Folder && !self.expanded.contains(node)
         });
         let Some(drag) = &mut self.drag else {
             return;
@@ -732,7 +849,7 @@ impl FileTree {
         let target = drag.target.clone();
         self.close_opened(&drag.opened, target.as_deref());
         target.map(|folder| TreeAction::Move {
-            relative_path: self.nodes[node].relative_path.clone(),
+            relative_path: self.shape.nodes[node].relative_path.clone(),
             folder,
         })
     }
@@ -751,7 +868,7 @@ impl FileTree {
             return;
         }
         for folder in opened {
-            let path = &self.nodes[*folder].relative_path;
+            let path = &self.shape.nodes[*folder].relative_path;
             let holds_drop = kept.is_some_and(|kept| remap(kept, path, path).is_some());
             if !holds_drop {
                 self.expanded.remove(folder);
@@ -762,21 +879,26 @@ impl FileTree {
 
     /// Whether the item at `relative_path` is a folder in the tree.
     pub fn is_folder(&self, relative_path: &str) -> bool {
-        self.by_path
+        self.shape
+            .by_path
             .get(relative_path)
-            .is_some_and(|node| self.nodes[*node].kind == EntryKind::Folder)
+            .is_some_and(|node| self.shape.nodes[*node].kind == EntryKind::Folder)
     }
 
     /// Whether this tree lists the same files and folders as `other`, each
     /// with the same object ID and download state.
     pub(crate) fn lists_same_items(&self, other: &FileTree) -> bool {
-        self.nodes.len() == other.nodes.len()
-            && self.nodes.iter().all(|node| {
+        if Arc::ptr_eq(&self.shape, &other.shape) {
+            return true;
+        }
+        self.shape.nodes.len() == other.shape.nodes.len()
+            && self.shape.nodes.iter().all(|node| {
                 other
+                    .shape
                     .by_path
                     .get(&node.relative_path)
                     .is_some_and(|&index| {
-                        let theirs = &other.nodes[index];
+                        let theirs = &other.shape.nodes[index];
                         theirs.kind == node.kind
                             && theirs.not_downloaded == node.not_downloaded
                             && theirs.object_id == node.object_id
@@ -799,7 +921,7 @@ impl FileTree {
         let open: Vec<usize> = old
             .expanded
             .iter()
-            .filter_map(|node| self.folder_at(&follow(&old.nodes[*node].relative_path)))
+            .filter_map(|node| self.folder_at(&follow(&old.shape.nodes[*node].relative_path)))
             .collect();
         self.expanded.extend(open);
         self.refresh_rows();
@@ -819,15 +941,16 @@ impl FileTree {
         let opened: Vec<usize> = drag
             .opened
             .iter()
-            .filter_map(|node| self.folder_at(&follow(&old.nodes[*node].relative_path)))
+            .filter_map(|node| self.folder_at(&follow(&old.shape.nodes[*node].relative_path)))
             .collect();
         // The row a drop would move, found again by its path.
         let node = drag.node.map(|node| {
-            let dragged = &old.nodes[node];
-            self.by_path
+            let dragged = &old.shape.nodes[node];
+            self.shape
+                .by_path
                 .get(&follow(&dragged.relative_path))
                 .copied()
-                .filter(|node| self.nodes[*node].kind == dragged.kind)
+                .filter(|node| self.shape.nodes[*node].kind == dragged.kind)
         });
         let node = match node {
             Some(Some(node)) => Some(node),
@@ -842,13 +965,14 @@ impl FileTree {
             Some(None) | None => None,
         };
         let resting = drag.resting.and_then(|(folder, since)| {
-            self.folder_at(&follow(&old.nodes[folder].relative_path))
+            self.folder_at(&follow(&old.shape.nodes[folder].relative_path))
                 .filter(|folder| !self.expanded.contains(folder))
                 .map(|folder| (folder, since))
         });
         let target = drag.target.as_deref().map(follow).filter(|folder| {
             (folder.is_empty() || self.folder_at(folder).is_some())
-                && node.is_none_or(|node| can_move_into(&self.nodes[node].relative_path, folder))
+                && node
+                    .is_none_or(|node| can_move_into(&self.shape.nodes[node].relative_path, folder))
         });
         self.drag = Some(Drag {
             node,
@@ -861,10 +985,11 @@ impl FileTree {
 
     /// The folder at `relative_path`.
     fn folder_at(&self, relative_path: &str) -> Option<usize> {
-        self.by_path
+        self.shape
+            .by_path
             .get(relative_path)
             .copied()
-            .filter(|node| self.nodes[*node].kind == EntryKind::Folder)
+            .filter(|node| self.shape.nodes[*node].kind == EntryKind::Folder)
     }
 
     /// Open or close the folder at `row`. Focus inside a folder that closes
@@ -873,7 +998,7 @@ impl FileTree {
         let Some(&node) = self.row_nodes.get(row) else {
             return;
         };
-        if self.nodes[node].kind != EntryKind::Folder {
+        if self.shape.nodes[node].kind != EntryKind::Folder {
             return;
         }
         if !self.expanded.remove(&node) {
@@ -928,7 +1053,7 @@ impl FileTree {
             TreeKey::Left => {
                 if row.expanded == Some(true) {
                     self.toggle(current);
-                } else if let Some(parent) = self.parents[self.row_nodes[current]] {
+                } else if let Some(parent) = self.shape.parents[self.row_nodes[current]] {
                     self.focused = self.row_of(parent);
                 }
             }
@@ -994,6 +1119,7 @@ impl FileTree {
 
 impl Workspace {
     /// The workspace's file tree with every folder closed.
+    #[cfg(feature = "test-hooks")]
     pub fn file_tree(&self) -> Result<FileTree, AppError> {
         let entries = self
             .engine()
@@ -1023,50 +1149,6 @@ impl Workspace {
         }
         Ok(OpenedFile::at(relative_path))
     }
-
-    /// When the file or folder at `relative_path` last changed on disk, or
-    /// `None` when it can't be read.
-    pub(crate) fn modified(&self, relative_path: &str) -> Option<jiff::Timestamp> {
-        let path = self
-            .engine()
-            .resolve_managed_path(relative_path, "file_modified")
-            .ok()?;
-        let modified = std::fs::symlink_metadata(path).ok()?.modified().ok()?;
-        jiff::Timestamp::try_from(modified).ok()
-    }
-}
-
-/// What the Files page lists: one folder's items, and the folders above
-/// it, from the top of the workspace down.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FilesListing {
-    /// The folder listed: `""` is the top of the workspace.
-    pub folder: String,
-    /// The folders from the top of the workspace down to the one listed,
-    /// each with the name it shows: the workspace's name, then each folder.
-    pub path: Vec<FolderStep>,
-    /// The folder's items, folders first, then files.
-    pub entries: Vec<FilesEntry>,
-}
-
-/// A folder on the way down to the listed one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FolderStep {
-    pub name: String,
-    pub relative_path: String,
-}
-
-/// One item the Files page lists.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FilesEntry {
-    /// The name the tree shows: Markdown files appear without `.md`.
-    pub name: String,
-    pub relative_path: String,
-    pub kind: EntryKind,
-    /// When it last changed on disk.
-    pub modified: Option<jiff::Timestamp>,
-    /// It lives only in cloud storage and isn't on this device yet.
-    pub not_downloaded: bool,
 }
 
 /// Whether iCloud keeps `.Name.icloud` in place of the missing `Name`, as
@@ -1109,15 +1191,37 @@ pub(crate) fn remap(path: &str, from: &str, to: &str) -> Option<String> {
 
 /// Markdown files show without `.md`; everything else shows whole.
 pub(crate) fn shown_name(file_name: &str, kind: EntryKind) -> String {
-    let markdown = kind == EntryKind::File
-        && file_name.len() > 3
-        && file_name.is_char_boundary(file_name.len() - 3)
-        && file_name[file_name.len() - 3..].eq_ignore_ascii_case(".md");
-    if markdown {
-        file_name[..file_name.len() - 3].to_owned()
-    } else {
-        file_name.to_owned()
+    match kind {
+        EntryKind::File => without_md(file_name).to_owned(),
+        EntryKind::Folder => file_name.to_owned(),
     }
+}
+
+/// The name a file named `file_name` shows: without `.md` when it is
+/// Markdown.
+pub(crate) fn without_md(file_name: &str) -> &str {
+    if is_markdown(file_name) {
+        &file_name[..file_name.len() - 3]
+    } else {
+        file_name
+    }
+}
+
+/// The last part of `relative_path`: the file or folder's own name.
+pub(crate) fn file_name(relative_path: &str) -> &str {
+    relative_path
+        .rsplit_once('/')
+        .map_or(relative_path, |(_, name)| name)
+}
+
+/// Whether the file at `relative_path` is Markdown, which opens as a note:
+/// its name ends in `.md`, in any case, after at least one character. A
+/// file named only `.md` is a hidden file without an extension.
+pub(crate) fn is_markdown(relative_path: &str) -> bool {
+    let name = file_name(relative_path);
+    name.len() > 3
+        && name.is_char_boundary(name.len() - 3)
+        && name[name.len() - 3..].eq_ignore_ascii_case(".md")
 }
 
 /// A name folded for sorting: lowercase and without accents, so "Émile"
@@ -1180,4 +1284,33 @@ fn digits(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
         run.push(digit);
     }
     run
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_markdown_file_is_named_something_dot_md_in_any_case() {
+        for path in ["Plan.md", "Docs/Plan.MD", "a/b/x.Md", "..md", "Docs/é.md"] {
+            assert!(is_markdown(path), "{path}");
+        }
+        // A file named only `.md` is a hidden file with no extension, at
+        // the top of the workspace or in a folder.
+        for path in [
+            ".md",
+            "x/.md",
+            "Plan.markdown",
+            "Plan.md.txt",
+            "md",
+            "Docs.md/x",
+        ] {
+            assert!(!is_markdown(path), "{path}");
+        }
+        assert_eq!(shown_name("Plan.MD", EntryKind::File), "Plan");
+        assert_eq!(shown_name(".md", EntryKind::File), ".md");
+        assert_eq!(shown_name("Docs.md", EntryKind::Folder), "Docs.md");
+        assert_eq!(file_name("Docs/Plan.md"), "Plan.md");
+        assert_eq!(file_name("Plan.md"), "Plan.md");
+    }
 }

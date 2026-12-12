@@ -18,7 +18,7 @@
 
 use std::{
     collections::{HashSet, VecDeque},
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Condvar, Mutex, Weak},
     time::{Duration, Instant},
 };
@@ -31,6 +31,7 @@ use workspace_format::orb::{self, StartedBy, Trigger};
 
 use super::{INTERRUPTED, Listed, ORB_PLUGIN, OrbJob, Start, list, runs, update_record};
 use crate::ai::{Ai, Ask, lock, service_error};
+use crate::store::JsonStore;
 
 /// How often the runner checks the triggers while Noura is open.
 const TICK: Duration = Duration::from_secs(30);
@@ -94,7 +95,7 @@ pub(crate) struct State {
     recovered: bool,
     activity: Activity,
     /// Where `activity` lives.
-    file: PathBuf,
+    store: Option<JsonStore<Activity>>,
 }
 
 /// Wakes the runner thread, and tells it to stop.
@@ -150,29 +151,19 @@ impl Signal {
 impl State {
     /// The triggers' state, with the activity this device's app data holds.
     pub(crate) fn load(app_data: &Path) -> Self {
-        let file = app_data.join(ACTIVITY_FILE);
-        let activity = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let store = JsonStore::new(app_data.join(ACTIVITY_FILE), "when you last used Noura");
         Self {
-            activity,
-            file,
+            activity: store.load(),
+            store: Some(store),
             ..Self::default()
         }
     }
 
     fn save_activity(&self) {
-        let written = (|| {
-            if let Some(folder) = self.file.parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            let bytes = serde_json::to_vec_pretty(&self.activity).map_err(std::io::Error::other)?;
-            let partial = self.file.with_extension("json.partial");
-            std::fs::write(&partial, bytes)?;
-            std::fs::rename(&partial, &self.file)
-        })();
-        if let Err(error) = written {
+        let Some(store) = &self.store else {
+            return;
+        };
+        if let Err(error) = store.save(&self.activity) {
             tracing::warn!(%error, "when you last used Noura wasn't saved");
         }
     }
@@ -290,6 +281,7 @@ impl Ai {
 
     /// Check every trigger now: take up the runs a quit left, catch up on
     /// missed schedules, and start the Orbs that waiting events name.
+    #[cfg(feature = "test-hooks")]
     pub(crate) fn check_orbs(self: &Arc<Self>) {
         self.check_orbs_with(true);
     }

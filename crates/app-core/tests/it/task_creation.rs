@@ -218,7 +218,7 @@ fn new_task_from_the_command_palette_opens_the_tasks_page_with_the_add_field_rea
     let Some(_folder) = with_tasks(&mut app) else {
         return;
     };
-    app.open_page(app_core::INBOX_PAGE, OpenAs::Kept);
+    app.open_page(app_core::FILES_PAGE, OpenAs::Kept);
     let before = fixture.snapshot();
 
     assert!(app.run_command(

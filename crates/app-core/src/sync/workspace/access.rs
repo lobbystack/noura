@@ -238,12 +238,14 @@ impl WorkspaceSync {
 
     /// Sets how long this device waits before it rotates a restricted
     /// domain another device's change made due.
+    #[cfg(feature = "test-hooks")]
     pub fn set_rotation_wait(&mut self, wait: std::time::Duration) {
         self.rotation_wait = wait;
     }
 
     /// Sets how long this device leaves another device's moves before it
     /// finishes them itself.
+    #[cfg(feature = "test-hooks")]
     pub fn set_move_wait(&mut self, wait: std::time::Duration) {
         self.move_wait = wait;
         self.state.move_due.clear();

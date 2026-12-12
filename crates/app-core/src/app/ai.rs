@@ -2,14 +2,10 @@
 //! runs. Every window shares the session's AI service. Noura draws the
 //! prompt itself, so no plugin can draw one that allows a call.
 
-use std::sync::Arc;
-
-use local_core::AiStreamer;
-
 use super::{App, Change};
 use crate::{
     AiProviderChoice, AiProviderInput, AiProviderRow, AiToolPrompt, AppError, ChatGptStatus,
-    ai::{chatgpt::CHATGPT_USAGE_URL, provider_choices, provider_kinds},
+    ai::{chatgpt::CHATGPT_USAGE_URL, provider_choices},
 };
 
 impl App {
@@ -21,8 +17,9 @@ impl App {
 
     /// The kinds of provider Noura connects to, each with the name
     /// Settings shows.
+    #[cfg(feature = "test-hooks")]
     pub fn ai_provider_kinds(&self) -> &'static [(&'static str, &'static str)] {
-        provider_kinds()
+        crate::ai::provider_kinds()
     }
 
     /// The providers you connect with only a key, each with whether it is
@@ -123,6 +120,7 @@ impl App {
 
     /// Sign in with ChatGPT at `endpoints` in place of OpenAI's. Tests
     /// point it at a fake on this computer.
+    #[cfg(feature = "test-hooks")]
     pub fn set_chatgpt_endpoints(&mut self, endpoints: crate::ChatGptEndpoints) {
         self.session.ai.set_chatgpt_endpoints(endpoints);
     }
@@ -192,7 +190,8 @@ impl App {
     /// Talk to AI providers through `client` from the next request on.
     /// Noura uses the `genai` client until a client sets another, as tests
     /// do with a fake provider.
-    pub fn set_ai_client(&mut self, client: Arc<dyn AiStreamer>) {
+    #[cfg(feature = "test-hooks")]
+    pub fn set_ai_client(&mut self, client: std::sync::Arc<dyn local_core::AiStreamer>) {
         self.session.ai.set_client(client);
     }
 

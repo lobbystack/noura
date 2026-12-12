@@ -14,8 +14,8 @@ use crate::{
     files::remap,
     links::NoteLinks,
     notes::{
-        ConflictChoice, Finished, NoteSession, NoteSync, PropertyValue, SaveEffect, SaveEvent,
-        SaveProblem, Write, opens_in_editor,
+        ConflictChoice, Finished, NoteSession, NoteSync, SaveEffect, SaveEvent, SaveProblem, Write,
+        opens_in_editor,
     },
 };
 
@@ -438,6 +438,25 @@ impl App {
         self.check_note_files(&tabs);
     }
 
+    /// [`Self::check_notes_on_disk`] after a new listing of the files. A
+    /// note whose file the newest listing shows at the revision the note
+    /// holds has nothing new on disk, so Noura doesn't read it again.
+    pub(super) fn check_listed_notes(&mut self) {
+        let listing = self.session.link_files.listing();
+        let tabs: Vec<TabId> = self
+            .notes
+            .sessions
+            .iter()
+            .filter(|(_, session)| {
+                !listing
+                    .revision(session.relative_path())
+                    .is_some_and(|revision| session.holds_revision(revision))
+            })
+            .map(|(tab, _)| *tab)
+            .collect();
+        self.check_note_files(&tabs);
+    }
+
     fn check_note_files(&mut self, tabs: &[TabId]) {
         if self.workspace.is_none() {
             return;
@@ -547,9 +566,13 @@ impl App {
         if effects.is_empty() {
             return;
         }
+        let path = session.relative_path().to_owned();
         for effect in self.run_note_effects(tab, effects) {
             match effect {
-                SaveEffect::Restored => self.refresh_tree(None),
+                SaveEffect::Restored => self.show_own_change(&[crate::files::TreeEdit::Added(
+                    &path,
+                    crate::EntryKind::File,
+                )]),
                 SaveEffect::CheckFile => self.check_note_files(&[tab]),
                 _ => {}
             }
@@ -587,30 +610,6 @@ impl App {
             .filter(|(_, session)| session.is_unsaved())
             .map(|(tab, _)| *tab)
             .collect()
-    }
-
-    /// Set the property `key` of the managed note in the tab `tab`. The
-    /// write waits for a running save, and only a file still as Noura read
-    /// it takes it.
-    pub fn set_note_property(&mut self, tab: TabId, key: &str, value: PropertyValue) {
-        let Some(session) = self.notes.sessions.get_mut(&tab) else {
-            return;
-        };
-        let Some(json) = value.to_json() else {
-            return;
-        };
-        let effects = session.step(
-            SaveEvent::PropertyEdited { key, value: json },
-            Instant::now(),
-        );
-        if !has(&effects, |effect| matches!(effect, SaveEffect::Edited)) {
-            return;
-        }
-        // Like typing, a property edit keeps a preview tab open.
-        self.keep_tab(tab);
-        self.start_note_write(tab);
-        self.listeners.emit(Change::Note);
-        self.edited_while_leaving();
     }
 
     /// Rename the note in the tab `tab` from its name field to `typed`. The
@@ -986,7 +985,7 @@ impl App {
                 self.listeners.emit(Change::Window);
             }
             Departure::Open(job) => self.start(job),
-            Departure::Restart => self.updates.restart(self.pending_saves.clone()),
+            Departure::Restart => self.updates.restart(),
         }
     }
 

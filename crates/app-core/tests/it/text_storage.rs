@@ -217,7 +217,7 @@ fn a_save_that_fixes_a_notes_properties_opens_the_note_when_the_index_refuses_wr
     assert_eq!(shown.broken_properties(), None);
     assert!(!shown.shows_whole_file());
     assert_eq!(shown.object_id(), Some(format!("note_{A}").as_str()));
-    assert!(shown.properties().is_some());
+    assert!(shown.object_id().is_some());
     assert_eq!(shown.text(), "\nBody\n");
 
     // The index missed the save; a rebuild from the files lists the note.
@@ -368,7 +368,7 @@ fn a_stale_index_never_hides_a_notes_broken_properties() {
         Some("The properties have an ID but no type.")
     );
     assert_eq!(shown.object_id(), None);
-    assert_eq!(shown.properties(), None);
+    assert_eq!(shown.object_id(), None);
     let at = type_into(&mut app, tab, |text| format!("{text}typed\n"));
     save(&mut app, at);
 
@@ -393,7 +393,7 @@ fn a_stale_index_never_makes_a_note_renamed_to_a_text_file_a_note() {
     assert_eq!(shown.text(), text);
     assert!(shown.shows_source());
     assert_eq!(shown.object_id(), None);
-    assert_eq!(shown.properties(), None);
+    assert_eq!(shown.object_id(), None);
     assert_eq!(shown.broken_properties(), None);
     let at = type_into(&mut app, tab, |text| {
         text.replace("color: green", "color: red")

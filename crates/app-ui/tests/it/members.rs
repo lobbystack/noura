@@ -53,7 +53,7 @@ impl MembersBackend for FakeMembers {
 fn harness(app_data: &std::path::Path, members: Arc<FakeMembers>) -> Harness<'static, NouraUi> {
     let app = App::launch(app_data);
     app.set_members_backend(members);
-    let section = Some(settings_section::MEMBERS);
+    let section = Some(settings_section::SYNC);
     support::settings_window(app, section, FakePicker::default())
 }
 

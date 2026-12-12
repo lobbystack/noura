@@ -964,11 +964,9 @@ fn body(ui: &mut Ui, app: &mut App, note: &mut OpenNote, tab: TabId) {
     if let Some(id) = note.give_focus_back.take() {
         ui.memory_mut(|memory| memory.request_focus(id));
     }
-    if response.text_updated
-        && app
-            .note(tab)
-            .is_some_and(|session| session.text() != note.editor.text())
-    {
+    // The note's session compares the text itself and ignores an edit
+    // that changed nothing.
+    if response.text_updated {
         app.edit_note(
             tab,
             note.editor.version(),

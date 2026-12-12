@@ -4,7 +4,7 @@
 use crate::support;
 use std::{path::Path, sync::Arc};
 
-use app_core::{App, AppError, Platform};
+use app_core::{App, Platform};
 use egui::{Key, Modifiers, PointerButton, accesskit::Role};
 use egui_kittest::{
     Harness,
@@ -57,13 +57,8 @@ fn write(root: &Path, relative: &str, text: &str) {
 fn plugin(app: &mut App, id: &str, page: &str, title: &str, lines: &[&str]) {
     let page_id = format!("test-{id}");
     app.register_page(&page_id, page);
-    let lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
-    app.add_inbox_section(
-        id,
-        Some(&page_id),
-        title,
-        Arc::new(move || Ok(lines.clone())),
-    );
+    let lines = lines.iter().map(|line| (*line).to_owned()).collect();
+    app.add_inbox_section(id, Some(&page_id), title, Ok(lines));
 }
 
 fn rail_page<'a>(harness: &'a Ui, title: &'a str) -> egui_kittest::Node<'a> {
@@ -355,7 +350,7 @@ fn a_section_that_fails_shows_its_error_in_its_own_place_while_the_rest_draws() 
             "tasks",
             Some("test-tasks"),
             "Due today",
-            Arc::new(|| Err(AppError::new("plugin_failed", "Tasks stopped responding."))),
+            Err("Tasks stopped responding.".to_owned()),
         );
         plugin(
             app,

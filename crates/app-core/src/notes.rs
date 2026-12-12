@@ -2,8 +2,8 @@
 //! in a tab, what the editor shows of it, and the saves that bring its edits
 //! to disk.
 //!
-//! A managed note's editor shows the text after its frontmatter, and the
-//! properties panel shows the frontmatter. A Markdown file without an ID
+//! A managed note's editor shows the text after its frontmatter. A
+//! Markdown file without an ID
 //! shows its whole text, frontmatter included. A plain-text or code file
 //! shows its whole text as source, with no Markdown drawn. Saves write the
 //! file's whole text through `local-core`, which keeps the bytes nobody
@@ -12,7 +12,7 @@
 //! returns.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     ops::Range,
     sync::{
         Arc,
@@ -22,11 +22,10 @@ use std::{
 };
 
 use local_core::{
-    CoreError, ErrorCategory, ObjectPatch, ParsedMarkdown, RawSaveInput, RawSaveResult,
-    WorkspaceEngine,
+    CoreError, ErrorCategory, ParsedMarkdown, RawSaveInput, RawSaveResult, WorkspaceEngine,
 };
 
-use crate::{AppError, TabId};
+use crate::{AppError, TabId, files::is_markdown};
 
 mod save;
 
@@ -43,85 +42,6 @@ pub const SAVE_AT_LEAST_EVERY: Duration = Duration::from_secs(2);
 
 /// How long a save that must finish first, as before a rename, may take.
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// A frontmatter property as the properties panel shows it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Property {
-    pub key: String,
-    pub value: PropertyValue,
-    /// ID, type, created and updated belong to Noura, and values the panel
-    /// can't edit in place show as text.
-    pub read_only: bool,
-}
-
-/// A property's value, by the kind the panel edits it as.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PropertyValue {
-    Text(String),
-    Number(serde_json::Number),
-    Bool(bool),
-    /// A civil date, `YYYY-MM-DD`.
-    Date(String),
-    /// Any other value, such as a list, written as the panel shows it.
-    Other(String),
-}
-
-impl PropertyValue {
-    /// The number typed in `text`, or `None` when it isn't one.
-    pub fn number(text: &str) -> Option<Self> {
-        let text = text.trim();
-        text.parse::<i64>()
-            .map(serde_json::Number::from)
-            .ok()
-            .or_else(|| {
-                text.parse::<f64>()
-                    .ok()
-                    .and_then(serde_json::Number::from_f64)
-            })
-            .map(Self::Number)
-    }
-
-    fn of(value: &serde_json::Value) -> Self {
-        match value {
-            serde_json::Value::String(text) if is_civil_date(text) => Self::Date(text.clone()),
-            serde_json::Value::String(text) => Self::Text(text.clone()),
-            serde_json::Value::Number(number) => Self::Number(number.clone()),
-            serde_json::Value::Bool(value) => Self::Bool(*value),
-            serde_json::Value::Null => Self::Other(String::new()),
-            other => Self::Other(other.to_string()),
-        }
-    }
-
-    /// The JSON value to write, or `None` for a value the panel doesn't
-    /// edit.
-    pub(crate) fn to_json(&self) -> Option<serde_json::Value> {
-        match self {
-            Self::Text(text) => Some(serde_json::Value::String(text.clone())),
-            Self::Number(number) => Some(serde_json::Value::Number(number.clone())),
-            Self::Bool(value) => Some(serde_json::Value::Bool(*value)),
-            Self::Date(date) if is_civil_date(date) => {
-                Some(serde_json::Value::String(date.clone()))
-            }
-            Self::Date(_) | Self::Other(_) => None,
-        }
-    }
-}
-
-/// Whether `text` is a day on the calendar written `YYYY-MM-DD`, which the
-/// panel edits with a date picker.
-fn is_civil_date(text: &str) -> bool {
-    text.len() == 10
-        && text.as_bytes().get(4) == Some(&b'-')
-        && text.as_bytes().get(7) == Some(&b'-')
-        && text
-            .bytes()
-            .enumerate()
-            .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit())
-        && text.parse::<jiff::civil::Date>().is_ok()
-}
-
-/// The properties Noura keeps for itself, which the panel shows read-only.
-const NOURA_PROPERTIES: [&str; 4] = ["id", "type", "created", "updated"];
 
 /// Why a save failed, in words for the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,34 +123,11 @@ pub enum ConflictChoice {
     File,
 }
 
-/// A property edit waiting to be written.
-#[derive(Debug, Clone)]
-struct PropertyEdit {
-    key: String,
-    value: serde_json::Value,
-    /// The value the panel showed when you made the edit, `None` standing
-    /// for no such property. Only a file that still holds it takes the
-    /// edit, so an edit never overwrites another program's.
-    base: Option<serde_json::Value>,
-}
-
 /// The managed object a note's frontmatter describes.
 #[derive(Debug, Clone, PartialEq)]
 struct Managed {
     id: String,
     object_type: String,
-    created: Option<String>,
-    updated: Option<String>,
-    properties: BTreeMap<String, serde_json::Value>,
-}
-
-impl Managed {
-    /// Whether the kernel's panel edits this object's properties. Notes
-    /// only: another type's plugin supplies its own panel (ticket 25), and
-    /// until then its properties show read-only.
-    fn edits_in_place(&self) -> bool {
-        self.object_type == "note"
-    }
 }
 
 /// A Markdown file open in a tab.
@@ -383,9 +280,6 @@ impl NoteSession {
             Some(ParsedMarkdown::Managed(object)) if !self.whole_file => Some(Managed {
                 id: object.id,
                 object_type: object.object_type,
-                created: object.created,
-                updated: object.updated,
-                properties: object.properties,
             }),
             _ => None,
         };
@@ -541,39 +435,6 @@ impl NoteSession {
         self.name_problem.as_deref()
     }
 
-    /// The frontmatter of a managed note for the properties panel: ID,
-    /// type, the other properties sorted by key, then created and updated.
-    /// `None` for a file without an ID.
-    pub fn properties(&self) -> Option<Vec<Property>> {
-        let managed = self.managed.as_ref()?;
-        let fixed = |key: &str, value: Option<&str>| {
-            value.map(|value| Property {
-                key: key.to_owned(),
-                value: PropertyValue::Text(value.to_owned()),
-                read_only: true,
-            })
-        };
-        let mut properties: Vec<Property> = [
-            fixed("id", Some(&managed.id)),
-            fixed("type", Some(&managed.object_type)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        for (key, value) in &managed.properties {
-            let shown = self.save.waiting_value(key).unwrap_or(value);
-            let value = PropertyValue::of(shown);
-            properties.push(Property {
-                key: key.clone(),
-                read_only: !managed.edits_in_place() || value.to_json().is_none(),
-                value,
-            });
-        }
-        properties.extend(fixed("created", managed.created.as_deref()));
-        properties.extend(fixed("updated", managed.updated.as_deref()));
-        Some(properties)
-    }
-
     /// The part of `file`, a whole LF text, that the editor shows: after
     /// the frontmatter of a managed note, or all of it.
     fn shown_part<'a>(&self, file: &'a str) -> &'a str {
@@ -585,7 +446,7 @@ impl NoteSession {
 
     /// Show the file as it would open now, once nothing is unsaved. A
     /// Markdown file shown whole whose properties hold an ID and a type
-    /// shows as a note with its properties panel: the file opened with
+    /// shows as a note, after its frontmatter: the file opened with
     /// them broken, they broke while you typed, or another app broke them.
     /// A file shown as source for its broken properties whose properties
     /// now read without an ID shows in the live preview. A move that
@@ -622,14 +483,6 @@ impl NoteSession {
 
     pub(crate) fn take_reset(&mut self) -> Option<String> {
         self.reset.take()
-    }
-
-    /// Whether the panel edits the property `key` in place.
-    fn has_property(&self, key: &str) -> bool {
-        self.managed
-            .as_ref()
-            .is_some_and(|managed| managed.edits_in_place() && managed.properties.contains_key(key))
-            && !NOURA_PROPERTIES.contains(&key)
     }
 
     pub(crate) fn set_name_problem(&mut self, problem: Option<String>) {
@@ -683,26 +536,12 @@ pub enum Write {
     /// The file's whole new text, merged with outside edits made since
     /// `base_revision`.
     Text(RawSaveInput),
-    /// Property edits for the file at `relative_path`, which go into the
-    /// file as it is when the write runs, but only while its edited
-    /// properties still hold the values in `before`. `count` edits are in
-    /// the patch.
-    Properties {
-        relative_path: String,
-        before: BTreeMap<String, Option<serde_json::Value>>,
-        patch: ObjectPatch,
-        count: usize,
-    },
 }
 
 /// What a write did.
 #[derive(Debug)]
 pub enum Written {
     Text(Result<RawSaveResult, CoreError>),
-    /// How many property edits went in, and the file as it is now.
-    Properties(Result<(usize, local_core::RawMarkdownRead), CoreError>),
-    /// Another program changed this edited property, and its value stays.
-    PropertyChanged(String),
 }
 
 impl Write {
@@ -711,55 +550,7 @@ impl Write {
     pub(crate) fn run(self, engine: &WorkspaceEngine) -> Written {
         match self {
             Self::Text(input) => Written::Text(engine.save_raw_markdown(input)),
-            Self::Properties {
-                relative_path,
-                before,
-                patch,
-                count,
-            } => {
-                // The file as it is now: another program may have changed it
-                // since Noura read it, and a text save may have merged that
-                // in since you made the edits.
-                let current = match engine.read_raw_markdown(&relative_path) {
-                    Ok(current) => current,
-                    Err(error) => return Written::Properties(Err(error)),
-                };
-                if let Some(key) = changed_property(&relative_path, &current.body, &before) {
-                    return Written::PropertyChanged(key);
-                }
-                // The edits go into the file as it is now, keeping every
-                // other change, and only while it still holds what Noura
-                // just read.
-                let patch = ObjectPatch {
-                    expected_revision: current.revision,
-                    ..patch
-                };
-                Written::Properties(match engine.update_object_at(&relative_path, patch) {
-                    Ok(_) => engine
-                        .read_raw_markdown(&relative_path)
-                        .map(|read| (count, read)),
-                    Err(error) => Err(error),
-                })
-            }
         }
-    }
-}
-
-/// The first property in `values` to which the managed note `text` no
-/// longer gives that value, `None` standing for no such property. `None`
-/// when they all hold, or when `text` holds no managed note, which the
-/// write then reports.
-fn changed_property(
-    relative_path: &str,
-    text: &str,
-    values: &BTreeMap<String, Option<serde_json::Value>>,
-) -> Option<String> {
-    match local_core::parse_markdown(relative_path, text.as_bytes()) {
-        ParsedMarkdown::Managed(object) => values
-            .iter()
-            .find(|(key, value)| object.properties.get(*key) != value.as_ref())
-            .map(|(key, _)| key.clone()),
-        _ => None,
     }
 }
 
@@ -910,13 +701,6 @@ pub(crate) fn opens_in_editor(relative_path: &str) -> bool {
     is_markdown(relative_path) || local_core::is_plain_text_path(relative_path)
 }
 
-/// Whether the file at `relative_path` is Markdown, which opens as a note.
-pub(crate) fn is_markdown(relative_path: &str) -> bool {
-    relative_path.len() > 3
-        && relative_path.is_char_boundary(relative_path.len() - 3)
-        && relative_path[relative_path.len() - 3..].eq_ignore_ascii_case(".md")
-}
-
 /// The text of the level-1 heading `text` opens with, after any blank
 /// lines: an ATX heading (`# Title`, its closing `#`s dropped) or a setext
 /// heading (`Title` over a line of `=`).
@@ -1013,43 +797,5 @@ mod tests {
         for (error, reason) in cases {
             assert_eq!(save_reason(&error), reason, "{}", error.code);
         }
-    }
-
-    #[test]
-    fn typed_numbers_read_as_json_numbers() {
-        assert_eq!(
-            PropertyValue::number(" 42 "),
-            Some(PropertyValue::Number(42.into()))
-        );
-        assert_eq!(
-            PropertyValue::number("4.5"),
-            Some(PropertyValue::Number(
-                serde_json::Number::from_f64(4.5).unwrap()
-            ))
-        );
-        assert_eq!(PropertyValue::number("four"), None);
-        assert_eq!(PropertyValue::number("NaN"), None);
-    }
-
-    #[test]
-    fn only_civil_dates_edit_as_dates() {
-        assert!(is_civil_date("2026-10-21"));
-        assert!(is_civil_date("2028-02-29"));
-        assert!(!is_civil_date("2026-10-21T10:00:00Z"));
-        assert!(!is_civil_date("21-10-2026"));
-        assert!(!is_civil_date("2026-99-99"));
-        assert!(!is_civil_date("2026-02-30"));
-        assert_eq!(
-            PropertyValue::of(&serde_json::json!("2026-99-99")),
-            PropertyValue::Text("2026-99-99".into())
-        );
-        assert_eq!(
-            PropertyValue::of(&serde_json::json!("2026-10-21")),
-            PropertyValue::Date("2026-10-21".into())
-        );
-        assert_eq!(
-            PropertyValue::of(&serde_json::json!(["a"])),
-            PropertyValue::Other("[\"a\"]".into())
-        );
     }
 }

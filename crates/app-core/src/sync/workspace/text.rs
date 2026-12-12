@@ -723,6 +723,7 @@ impl WorkspaceSync {
     }
 
     /// The note at `path`, by its object.
+    #[cfg(feature = "test-hooks")]
     pub fn text_rid(&self, path: &str) -> Option<Id> {
         self.rid_at(path)
     }
@@ -737,11 +738,13 @@ impl WorkspaceSync {
 
     /// The body the note's document merged, for a note whose document is
     /// open.
+    #[cfg(feature = "test-hooks")]
     pub fn text_body(&self, rid: &Id) -> Option<&str> {
         self.text.sessions.get(rid).map(|s| s.body.as_str())
     }
 
     /// Where the note's lineage stands, for a note whose document is open.
+    #[cfg(feature = "test-hooks")]
     pub fn text_status(&self, rid: &Id) -> Option<LineageStatus> {
         self.text.sessions.get(rid).map(|s| s.shared.status())
     }
@@ -2239,6 +2242,7 @@ impl WorkspaceSync {
     }
 
     /// Sets how old the last pull may be for a snapshot rule to run.
+    #[cfg(feature = "test-hooks")]
     pub fn set_pulled_within(&mut self, within: Duration) {
         self.text.pulled_within = Some(within);
     }

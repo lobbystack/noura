@@ -116,6 +116,53 @@ fn the_header_creates_a_note_that_opens_and_a_folder_you_name_in_place() {
     );
 }
 
+/// A row Noura just made or renamed shows at once, and stays the current
+/// row once the files are listed again on another thread.
+#[test]
+fn a_new_or_renamed_row_stays_current_once_the_files_are_listed_again() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    let mut harness = opened(app_data.path(), &folder);
+    // The open file's row is selected, and the current row has focus.
+    let selected = |harness: &Ui| {
+        harness
+            .get_all_by_role(Role::TreeItem)
+            .filter(|node| node.accesskit_node().is_selected() == Some(true))
+            .filter_map(|node| node.accesskit_node().label())
+            .collect::<Vec<_>>()
+    };
+    let focused = |harness: &Ui| {
+        harness
+            .get_all_by_role(Role::TreeItem)
+            .find(|node| node.is_focused())
+            .and_then(|node| node.accesskit_node().label())
+    };
+
+    click(&mut harness, "New note");
+    assert_eq!(selected(&harness), ["Untitled"]);
+    settle(&mut harness);
+    assert_eq!(rows(&harness), ["Docs", "Readme", "Todo", "Untitled"]);
+    assert_eq!(selected(&harness), ["Untitled"]);
+
+    click(&mut harness, "New folder");
+    settle(&mut harness);
+    // The name field waits for a name through the listing.
+    let field = harness.get_by_role_and_label(Role::TextInput, "New name for Untitled");
+    assert!(field.is_focused());
+    field.type_text("Projects");
+    harness.run();
+    press(&mut harness, Key::Enter);
+    assert_eq!(focused(&harness).as_deref(), Some("Projects"));
+    settle(&mut harness);
+    assert_eq!(
+        rows(&harness),
+        ["Docs", "Projects", "Readme", "Todo", "Untitled"]
+    );
+    assert_eq!(focused(&harness).as_deref(), Some("Projects"));
+    assert_eq!(selected(&harness), ["Untitled"]);
+}
+
 #[test]
 fn f2_renames_in_place_where_enter_saves_and_escape_cancels() {
     let app_data = tempfile::tempdir().unwrap();

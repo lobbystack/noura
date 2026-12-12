@@ -185,10 +185,9 @@ impl WorkspaceObjects for ObjectStore {
                     "The folder holds another folder.".to_owned(),
                 ));
             }
-            let markdown = std::path::Path::new(rest)
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
-            if markdown && !entry.object_type.as_deref().is_some_and(may_write) {
+            if crate::files::is_markdown(rest)
+                && !entry.object_type.as_deref().is_some_and(may_write)
+            {
                 return Err(ServiceError::Failed(
                     "The folder holds a note the plugin can't move.".to_owned(),
                 ));

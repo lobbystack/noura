@@ -2,13 +2,12 @@
 //! file, and provider IDs belong to each device, so this device keeps
 //! them in its app data beside the providers.
 
-use std::{
-    io::Write,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use workspace_format::orb::Effort;
+
+use crate::store::JsonStore;
 
 /// Where the default Orb's settings live in the app data.
 const FILE: &str = "ai/default-orb.json";
@@ -40,7 +39,7 @@ impl DefaultOrb {
 
 /// The default Orb's settings and the file that holds them.
 pub(crate) struct Settings {
-    file: PathBuf,
+    store: JsonStore<DefaultOrb>,
     current: DefaultOrb,
 }
 
@@ -48,12 +47,9 @@ impl Settings {
     /// The settings `app_data` holds, or none chosen when it holds none or
     /// they can't be read.
     pub(crate) fn load(app_data: &Path) -> Self {
-        let file = app_data.join(FILE);
-        let current = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        Self { file, current }
+        let store = JsonStore::new(app_data.join(FILE), "the default Orb's settings");
+        let current = store.load();
+        Self { store, current }
     }
 
     pub(crate) fn current(&self) -> &DefaultOrb {
@@ -62,16 +58,7 @@ impl Settings {
 
     /// Keep `next`, once its bytes are on disk.
     pub(crate) fn save(&mut self, next: DefaultOrb) -> std::io::Result<()> {
-        if let Some(folder) = self.file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let bytes = serde_json::to_vec_pretty(&next).map_err(std::io::Error::other)?;
-        let partial = self.file.with_extension("json.partial");
-        let mut written = std::fs::File::create(&partial)?;
-        written.write_all(&bytes)?;
-        written.sync_all()?;
-        drop(written);
-        std::fs::rename(&partial, &self.file)?;
+        self.store.save(&next)?;
         self.current = next;
         Ok(())
     }

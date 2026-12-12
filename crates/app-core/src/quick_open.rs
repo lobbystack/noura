@@ -15,10 +15,7 @@ use nucleo_matcher::{
     pattern::{AtomKind, CaseMatching, Normalization, Pattern},
 };
 
-use crate::{
-    EntryKind,
-    files::{parent_of, shown_name, sort_key},
-};
+use crate::files::{parent_of, sort_key, without_md};
 
 /// One file search lists by name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,18 +96,32 @@ impl NameScorer {
     }
 }
 
-struct Ranked {
-    score: MatchScore,
-    found: QuickOpenMatch,
+/// A file that matches what you typed, borrowed from the list it came
+/// from, so ranking allocates nothing for the files it leaves out.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Scored<'a> {
+    pub(crate) score: MatchScore,
+    pub(crate) path: &'a str,
+    /// The name the file tree shows.
+    pub(crate) name: &'a str,
 }
 
-impl Ranked {
-    fn cmp(&self, other: &Self) -> Ordering {
+impl Scored<'_> {
+    /// Better matches first. A shorter name that matches as well is the
+    /// closer match.
+    pub(crate) fn cmp(&self, other: &Self) -> Ordering {
         Reverse(self.score)
             .cmp(&Reverse(other.score))
-            // A shorter name that matches as well is the closer match.
-            .then_with(|| self.found.name.len().cmp(&other.found.name.len()))
-            .then_with(|| self.found.relative_path.cmp(&other.found.relative_path))
+            .then_with(|| self.name.len().cmp(&other.name.len()))
+            .then_with(|| self.path.cmp(other.path))
+    }
+
+    fn found(&self) -> QuickOpenMatch {
+        QuickOpenMatch {
+            name: self.name.to_owned(),
+            folder: parent_of(self.path).unwrap_or("").to_owned(),
+            relative_path: self.path.to_owned(),
+        }
     }
 }
 
@@ -118,7 +129,7 @@ impl Ranked {
 pub(crate) fn file_match(path: &str) -> QuickOpenMatch {
     let file_name = path.rsplit('/').next().unwrap_or(path);
     QuickOpenMatch {
-        name: shown_name(file_name, EntryKind::File),
+        name: without_md(file_name).to_owned(),
         folder: parent_of(path).unwrap_or("").to_owned(),
         relative_path: path.to_owned(),
     }
@@ -130,29 +141,24 @@ pub(crate) fn rank<'a>(
     paths: impl IntoIterator<Item = &'a str>,
     query: &str,
 ) -> Vec<QuickOpenMatch> {
-    rank_scored(paths, query)
-        .into_iter()
-        .map(|(_, found)| found)
-        .collect()
+    let mut scored = scored(paths, query);
+    scored.sort_by(Scored::cmp);
+    scored.iter().map(Scored::found).collect()
 }
 
-/// [`rank`], with how well each file matches.
-pub(crate) fn rank_scored<'a>(
-    paths: impl IntoIterator<Item = &'a str>,
-    query: &str,
-) -> Vec<(MatchScore, QuickOpenMatch)> {
+/// Every file among `paths` that matches `query`, with how well it
+/// matches, in no order.
+pub(crate) fn scored<'a>(paths: impl IntoIterator<Item = &'a str>, query: &str) -> Vec<Scored<'a>> {
     let Some(mut names) = NameScorer::new(query) else {
         return Vec::new();
     };
     let mut paths_matcher = Matcher::new(Config::DEFAULT.match_paths());
     let mut buffer = Vec::new();
-    let mut ranked: Vec<Ranked> = paths
+    paths
         .into_iter()
         .filter_map(|path| {
-            let file_name = path.rsplit('/').next().unwrap_or(path);
-            let name = shown_name(file_name, EntryKind::File);
-            let folder = parent_of(path).unwrap_or("");
-            let score = match names.score(&name) {
+            let name = without_md(path.rsplit('/').next().unwrap_or(path));
+            let score = match names.score(name) {
                 Some(score) => score,
                 None => MatchScore {
                     group: Group::Path,
@@ -161,19 +167,7 @@ pub(crate) fn rank_scored<'a>(
                         .score(Utf32Str::new(path, &mut buffer), &mut paths_matcher)?,
                 },
             };
-            Some(Ranked {
-                score,
-                found: QuickOpenMatch {
-                    name,
-                    folder: folder.to_owned(),
-                    relative_path: path.to_owned(),
-                },
-            })
+            Some(Scored { score, path, name })
         })
-        .collect();
-    ranked.sort_by(Ranked::cmp);
-    ranked
-        .into_iter()
-        .map(|ranked| (ranked.score, ranked.found))
         .collect()
 }

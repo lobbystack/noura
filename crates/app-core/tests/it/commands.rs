@@ -11,8 +11,8 @@ use std::{
 };
 
 use app_core::{
-    App, Area, Command, CommandSource, FILES_PAGE, INBOX_PAGE, Key, KeyPress, OpenAs, Platform,
-    Shortcut, command_id,
+    App, Area, Command, CommandSource, FILES_PAGE, Key, KeyPress, OpenAs, Platform, Shortcut,
+    command_id,
 };
 use support::{FakeSystem, Fixture};
 
@@ -283,7 +283,7 @@ fn ctrl_cmd_1_shows_the_inbox_2_files_and_3_to_9_the_other_pages_in_rail_order()
     app.move_page("seven", 0);
     assert_eq!(shown_by(&app, 2), go_to("seven"));
     assert_eq!(shown_by(&app, 3), go_to("one"));
-    assert_eq!(shown_by(&app, 1), go_to(INBOX_PAGE));
+    assert_eq!(shown_by(&app, 1), go_to(FILES_PAGE));
 
     let two = go_to("two").unwrap();
     assert!(app.run_command(&two, CommandSource::Key, Instant::now()));

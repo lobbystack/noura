@@ -7,7 +7,7 @@
 use std::{sync::Arc, time::Duration};
 
 use local_core::chatgpt::{
-    CHATGPT_DEFAULT_MODEL, CHATGPT_PROVIDER, ChatGptEndpoints, ChatGptSignIn, MANAGE_USAGE_URL,
+    CHATGPT_DEFAULT_MODEL, CHATGPT_PROVIDER, ChatGptSignIn, MANAGE_USAGE_URL,
 };
 
 use super::{Ai, lock};
@@ -212,7 +212,8 @@ impl Ai {
     }
 
     /// Sign in at `endpoints` in place of OpenAI's, as tests do.
-    pub(crate) fn set_chatgpt_endpoints(&self, endpoints: ChatGptEndpoints) {
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_chatgpt_endpoints(&self, endpoints: local_core::chatgpt::ChatGptEndpoints) {
         if let Ok(store) = self.store() {
             store.set_chatgpt_endpoints(endpoints);
         }

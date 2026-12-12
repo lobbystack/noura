@@ -5,12 +5,11 @@
 //! for them. This device keeps the choice in its app data beside the
 //! providers, as it keeps the other AI settings.
 
-use std::{
-    io::Write,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+
+use crate::store::JsonStore;
 
 /// Where the choice lives in the app data.
 const FILE: &str = "ai/chats.json";
@@ -35,7 +34,7 @@ fn on() -> bool {
 
 /// The choice and the file that holds it.
 pub(crate) struct Asking {
-    file: PathBuf,
+    store: JsonStore<Stored>,
     ask_before_changes: bool,
 }
 
@@ -43,13 +42,10 @@ impl Asking {
     /// The choice `app_data` holds, or on when it holds none or it can't
     /// be read.
     pub(crate) fn load(app_data: &Path) -> Self {
-        let file = app_data.join(FILE);
-        let stored: Stored = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let store = JsonStore::new(app_data.join(FILE), "the AI chats' choice to ask");
+        let stored = store.load();
         Self {
-            file,
+            store,
             ask_before_changes: stored.ask_before_changes,
         }
     }
@@ -60,19 +56,9 @@ impl Asking {
 
     /// Keep `on`, once its bytes are on disk.
     pub(crate) fn set_ask_before_changes(&mut self, on: bool) -> std::io::Result<()> {
-        if let Some(folder) = self.file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let stored = Stored {
+        self.store.save(&Stored {
             ask_before_changes: on,
-        };
-        let bytes = serde_json::to_vec_pretty(&stored).map_err(std::io::Error::other)?;
-        let partial = self.file.with_extension("json.partial");
-        let mut written = std::fs::File::create(&partial)?;
-        written.write_all(&bytes)?;
-        written.sync_all()?;
-        drop(written);
-        std::fs::rename(&partial, &self.file)?;
+        })?;
         self.ask_before_changes = on;
         Ok(())
     }

@@ -103,7 +103,7 @@ impl App {
         });
         self.listeners.emit(Change::Settings);
         if saved.is_ok() {
-            self.refresh_tree(None);
+            self.refresh_tree();
         }
         saved.is_ok()
     }

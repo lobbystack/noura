@@ -397,6 +397,7 @@ fn changes_finish_and_the_tree_follows_when_the_index_refuses_writes() {
     // it in line with them.
     accept_index_writes(&index);
     app.new_note(Some(""));
+    support::settle(&mut app);
     assert_eq!(
         indexed_markdown(&index),
         [
