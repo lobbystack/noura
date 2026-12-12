@@ -664,6 +664,13 @@ fn turning_spell_check_off_stops_checking_the_open_note() {
             .is_some_and(|text| text.contains("Zebras")),
         "the typing reached the note"
     );
+    // Had the editor kept its checker, the paragraph it drew would wait on
+    // the checker's thread now.
+    assert!(
+        harness
+            .state()
+            .wait_for_spelling(std::time::Duration::from_secs(10))
+    );
     assert!(!checker.asked_about("Zebras"), "new prose isn't checked");
 }
 

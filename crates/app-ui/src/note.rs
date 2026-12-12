@@ -92,6 +92,16 @@ impl NoteView {
         self.drawn.clear();
     }
 
+    /// Waits up to `timeout` for the spell checker's answers about every
+    /// open note. Returns whether none is left.
+    pub(crate) fn wait_for_spelling(&self, timeout: std::time::Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        self.notes.values().all(|note| {
+            note.editor
+                .wait_for_spelling(deadline.saturating_duration_since(Instant::now()))
+        })
+    }
+
     /// Whether a name field holds typing that hasn't gone to the note yet.
     pub(crate) fn has_drafts(&self) -> bool {
         self.notes.values().any(|note| note.name.is_some())

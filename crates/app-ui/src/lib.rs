@@ -157,6 +157,13 @@ impl NouraUi {
         self.notes.spell_checker = checker;
     }
 
+    /// Waits up to `timeout` for the spell checker to answer about the
+    /// text the open notes showed, as a test does before it reads what was
+    /// checked. Returns whether no answer is left.
+    pub fn wait_for_spelling(&self, timeout: std::time::Duration) -> bool {
+        self.notes.wait_for_spelling(timeout)
+    }
+
     /// Whether work runs in the background: a workspace opening, a
     /// listing of the files, or plugin calls whose answers the window
     /// hasn't shown yet.
