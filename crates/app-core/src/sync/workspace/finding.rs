@@ -57,8 +57,9 @@ impl Finding {
     }
 }
 
-/// The paths a report names, outside `.noura`, or `None` for a report that
-/// names none and for a walk's, which lists only what it touched.
+/// The paths a report names, outside `.noura` but for the plugins'
+/// workspace settings, or `None` for a report that names none and for a
+/// walk's, which lists only what it touched.
 fn paths_of(event: &CoreEvent) -> Option<Vec<String>> {
     let payload = &event.payload;
     let paths: Vec<String> = if event.event_type == "file:changed" {
@@ -81,7 +82,9 @@ fn paths_of(event: &CoreEvent) -> Option<Vec<String>> {
     Some(
         paths
             .into_iter()
-            .filter(|path| !path.starts_with(".noura/"))
+            .filter(|path| {
+                !path.starts_with(".noura/") || workspace_format::is_in_plugin_settings_folder(path)
+            })
             .collect(),
     )
 }

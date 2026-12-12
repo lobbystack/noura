@@ -467,7 +467,7 @@ fn the_sidebar_lists_calendars_whose_checkboxes_hide_their_entries() {
     wait_until(&mut harness, |harness| {
         !checked(harness, "Work") && entries_in(harness, thursday).is_empty()
     });
-    let settings = folder.join("Calendars/Calendar settings.md");
+    let settings = folder.join(".noura/settings/calendar.yaml");
     let written = std::fs::read_to_string(settings).expect("the settings file holds it");
     assert!(
         written.contains("hidden_calendars:\n- calendar_01jbcdefghjkmnpqrstvwxyz0c\n"),

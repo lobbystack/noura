@@ -1,6 +1,7 @@
 //! The Dictation plugin through the app, with the fake engine and fake
 //! microphone (ADR 0006): a held shortcut records, the engine's text gets
-//! the custom words from `Settings/Dictation.md` and goes into the focused
+//! the custom words this device keeps, moved there from the
+//! `Settings/Dictation.md` of Noura 0.4, and goes into the focused
 //! app, a tap keeps recording until the next press, an empty result
 //! pastes nothing, and Copy Last Dictation copies the last dictation,
 //! even after Noura starts again.
@@ -84,6 +85,20 @@ fn a_held_shortcut_pastes_what_you_said_with_your_custom_words() {
     let Some(folder) = dictation() else {
         return;
     };
+    // Opening the workspace moved the settings to this device.
+    assert!(!fixture.exists("Settings/Dictation.md"));
+    assert!(!fixture.exists("Settings"));
+    let kept = std::fs::read_to_string(
+        fixture
+            .app_data
+            .path()
+            .join("plugin-settings/dictation.yaml"),
+    )
+    .unwrap();
+    assert_eq!(
+        kept,
+        "activation: hold-or-toggle\npaste: clipboard\nwords:\n- Noura\n"
+    );
     plugins::install_and_enable(&mut app, folder.path(), "dictation");
     wait_until(&mut app, "the menu shows", |app| {
         showing(app, "Copy Last Dictation")
@@ -152,8 +167,12 @@ fn a_tap_records_until_the_next_press_and_an_empty_result_pastes_nothing() {
     });
     assert!(pasted(&system).is_empty(), "{:?}", pasted(&system));
     assert!(
-        !fixture.exists("Settings/Dictation.md"),
-        "only a change on the settings page writes the file"
+        !fixture
+            .app_data
+            .path()
+            .join("plugin-settings/dictation.yaml")
+            .exists(),
+        "only a change on the settings page writes the settings"
     );
 }
 

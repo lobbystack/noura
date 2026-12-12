@@ -1,21 +1,19 @@
 //! Calendars: yours, each a file with a name and a color, and the
 //! built-in ones, one for each other type whose objects have dates. Every
 //! entry belongs to one calendar. Which calendars you hid lives in the
-//! settings file, so it syncs with the workspace.
+//! workspace's settings, so it syncs with the workspace.
 
 use plugin_sdk::{
     Color, Error,
+    config::{self, ConfigError, Scope},
     objects::{self, Changes, NewObject, Object},
 };
 use serde_json::{Map, Value, json};
 
 use crate::{
     names,
-    types::{CALENDAR, EVENT, SETTINGS},
+    types::{CALENDAR, EVENT},
 };
-
-/// Where Noura writes the settings file when there is none.
-pub(crate) const SETTINGS_PATH: &str = "Calendars/Calendar settings.md";
 
 /// The palette, in the order menus list it: each color, the name a file
 /// holds, and the name a menu shows.
@@ -241,27 +239,25 @@ pub(crate) fn delete(id: &str) -> Result<(), Error> {
     objects::delete(id, &calendar.revision)
 }
 
-/// The calendars you hid, as the settings file holds them.
+/// The calendars you hid, as the workspace's settings hold them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Settings {
-    /// The settings file's ID and revision, when there is one.
-    file: Option<(String, String)>,
     hidden_calendars: Vec<String>,
     hidden_types: Vec<String>,
 }
 
 impl Settings {
-    /// The settings now: the first settings file by path, or nothing
-    /// hidden.
+    /// The settings now, or nothing hidden when there are none or Noura
+    /// can't read them.
     pub(crate) fn read() -> Self {
-        let mut files = objects::list(SETTINGS).unwrap_or_default();
-        files.sort_by(|a, b| a.path.cmp(&b.path));
-        let Some(file) = files.into_iter().next() else {
-            return Self::default();
-        };
-        let properties = properties(&file);
+        Self::of(&config::load_object(Scope::Workspace).unwrap_or_default())
+    }
+
+    /// The settings `settings` holds. A value that isn't a list of strings
+    /// counts as an empty list.
+    fn of(settings: &Map<String, Value>) -> Self {
         let strings = |key: &str| -> Vec<String> {
-            properties
+            settings
                 .get(key)
                 .and_then(Value::as_array)
                 .map(|items| {
@@ -276,7 +272,6 @@ impl Settings {
         Self {
             hidden_calendars: strings("hidden_calendars"),
             hidden_types: strings("hidden_types"),
-            file: Some((file.id, file.revision)),
         }
     }
 
@@ -288,54 +283,27 @@ impl Settings {
         }
     }
 
-    /// Hide or show the calendar `key`, reading the settings again first
-    /// so a change from another device stays. A change that lands between
-    /// the read and the write is read once more.
-    pub(crate) fn set_hidden(key: &Key, hidden: bool) -> Result<(), Error> {
-        match Self::read().write_hidden(key, hidden) {
-            Err(Error::RevisionConflict(_)) => Self::read().write_hidden(key, hidden),
-            other => other,
-        }
-    }
-
-    fn write_hidden(mut self, key: &Key, hidden: bool) -> Result<(), Error> {
-        if self.hides(key) == hidden {
+    /// Hide or show the calendar `key`, on the settings as they are now, so
+    /// a change from another device stays. Other keys keep their values.
+    pub(crate) fn set_hidden(key: &Key, hidden: bool) -> Result<(), ConfigError> {
+        let current = Self::of(&config::load_object(Scope::Workspace)?);
+        if current.hides(key) == hidden {
             return Ok(());
         }
-        let (list, value) = match key {
-            Key::Own(id) => (&mut self.hidden_calendars, id),
-            Key::Type(object_type) => (&mut self.hidden_types, object_type),
-        };
-        if hidden {
-            list.push(value.clone());
-        } else {
+        config::update(Scope::Workspace, |settings| {
+            let mut now = Self::of(settings);
+            let (list, value) = match key {
+                Key::Own(id) => (&mut now.hidden_calendars, id),
+                Key::Type(object_type) => (&mut now.hidden_types, object_type),
+            };
             list.retain(|held| held != value);
-        }
-        let properties = json!({
-            "hidden_calendars": self.hidden_calendars,
-            "hidden_types": self.hidden_types,
+            if hidden {
+                list.push(value.clone());
+            }
+            settings.insert("hidden_calendars".into(), json!(now.hidden_calendars));
+            settings.insert("hidden_types".into(), json!(now.hidden_types));
         })
-        .to_string();
-        match &self.file {
-            Some((id, revision)) => objects::update(
-                id,
-                revision,
-                &Changes {
-                    body: None,
-                    properties,
-                    remove: Vec::new(),
-                },
-            )
-            .map(drop),
-            None => objects::create(&NewObject {
-                object_type: SETTINGS.to_owned(),
-                title: String::new(),
-                path: Some(SETTINGS_PATH.to_owned()),
-                body: String::new(),
-                properties,
-            })
-            .map(drop),
-        }
+        .map(drop)
     }
 }
 

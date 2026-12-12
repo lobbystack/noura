@@ -7,8 +7,8 @@ use std::fmt;
 use crate::{
     AiChat, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb, AiOrbChanges,
     AiOrbRun, AiProvider, AiRequest, AiRetention, AiRun, AiToolDefinition, AiToolResult, AiWebPage,
-    AiWebResult, MenuBarEntry, Notification, PasteMethod, Recording, RecordingOptions,
-    ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
+    AiWebResult, ConfigError, ConfigScope, MenuBarEntry, Notification, PasteMethod, Recording,
+    RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -502,6 +502,19 @@ pub trait AiChats: Send + Sync {
 
 fn no_orbs() -> ServiceError {
     ServiceError::Failed("Noura can't run Orbs here.".to_owned())
+}
+
+/// The settings of one running plugin, in the workspace or on this
+/// device. Every plugin may use its own, so no capability guards them.
+/// A save checks that the settings are still the ones the plugin last
+/// loaded or saved, and returns once they are on disk.
+pub trait PluginConfig: Send + Sync {
+    /// The settings in `scope` as a JSON object, or `None` when nothing is
+    /// saved there.
+    fn load(&self, scope: ConfigScope) -> Result<Option<String>, ConfigError>;
+
+    /// Replace the settings in `scope` with the JSON object `json`.
+    fn save(&self, scope: ConfigScope, json: &str) -> Result<(), ConfigError>;
 }
 
 /// The events of one plugin that holds `events`. The host checks that the

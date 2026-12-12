@@ -99,8 +99,8 @@ use std::sync::Mutex;
 use plugin_sdk::{
     Calendar, CalendarEntry, CalendarMode, Choice, Color, Column, Command, Error, Event,
     InboxSection, Input, Item, ItemList, KernelEvent, MenuItem, NameField, Node, NodeKind, Page,
-    Plugin, Table, Tool, Value, View, VirtualList, VirtualRow, ai, clock, command_calls, events,
-    global_shortcuts, menu_bar, navigation, network, notifications, objects, paste, speech,
+    Plugin, Table, Tool, Value, View, VirtualList, VirtualRow, ai, clock, command_calls, config,
+    events, global_shortcuts, menu_bar, navigation, network, notifications, objects, paste, speech,
     workspace,
 };
 
@@ -125,6 +125,10 @@ const ECHO_SCHEMA: &str = r#"{"type":"object","properties":{"text":{"type":"stri
 struct Probe;
 
 impl Plugin for Probe {
+    fn config_changed(scope: config::Scope) {
+        record(format!("config changed {scope:?}"));
+    }
+
     fn handle_kernel_event(event: KernelEvent) {
         record(format!("kernel {event:?}"));
         let KernelEvent::ShortcutPressed(press) = &event else {
@@ -226,6 +230,8 @@ impl Plugin for Probe {
             ai_call(call)
         } else if let Some(event) = page.strip_prefix("emit:") {
             vec![emit(event)]
+        } else if let Some(call) = page.strip_prefix("config:") {
+            vec![config_call(call)]
         } else if let Some(call) = page.strip_prefix("speech:") {
             speech_call(call)
         } else if page == "random" {
@@ -612,6 +618,25 @@ fn web_lines(result: Result<Vec<String>, ai::WebError>) -> Vec<String> {
 }
 
 /// Emit the event `event`, or `event:object`, as one line.
+/// `workspace:load`, `device:load` or `<scope>:save:<json>`, as the
+/// `config:` page names it, and what the call gave.
+fn config_call(call: &str) -> String {
+    let (scope, call) = call.split_once(':').unwrap_or((call, ""));
+    let scope = if scope == "device" {
+        config::Scope::Device
+    } else {
+        config::Scope::Workspace
+    };
+    let result = match call.split_once(':') {
+        Some(("save", json)) => config::save_json(scope, json).map(|()| "saved".to_owned()),
+        _ => config::load_json(scope).map(|json| json.unwrap_or_else(|| "none".to_owned())),
+    };
+    match result {
+        Ok(text) => text,
+        Err(error) => format!("{error:?}"),
+    }
+}
+
 fn emit(event: &str) -> String {
     let (event, object) = match event.split_once(':') {
         Some((event, object)) => (event, Some(object)),

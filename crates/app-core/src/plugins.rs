@@ -26,7 +26,9 @@
 //! service behind its lock, takes the lock for one operation at a time,
 //! and keeps the [`PluginFrame`] windows draw from.
 
+pub(crate) mod config;
 mod frame;
+mod legacy;
 pub(crate) mod navigation;
 mod reader;
 mod reload;
@@ -598,6 +600,9 @@ pub(crate) struct Plugins {
     manifests: BTreeMap<String, PluginManifest>,
     /// The workspace the running plugins read.
     workspace: Option<Arc<Workspace>>,
+    /// The workspace's changes, which say when a plugin's settings file
+    /// changed.
+    settings_events: Option<tokio::sync::broadcast::Receiver<local_core::CoreEvent>>,
     /// Carries one running plugin's command calls to another.
     router: Arc<Router>,
     /// The plugins whose commands another plugin called, to draw again.
@@ -668,6 +673,7 @@ impl Plugins {
             host: None,
             manifests: BTreeMap::new(),
             workspace: None,
+            settings_events: None,
             router,
             called,
             network: Arc::new(HostRequests::https()),
@@ -1069,9 +1075,26 @@ impl Plugins {
         for id in ids {
             self.stop(&id);
         }
+        self.settings_events = workspace
+            .as_ref()
+            .map(|workspace| workspace.engine().subscribe());
         self.workspace = workspace;
         self.listing_drawn = 0;
         self.changed();
+        // The app moves settings that Noura 0.4 kept among your files
+        // before the plugins that read them start. An AI tool outside
+        // Noura leaves them to the app.
+        if !self.agent
+            && let Some(workspace) = &self.workspace
+        {
+            let moved = legacy::migrate(workspace, &self.app_data);
+            if !moved.is_empty() {
+                tracing::info!(
+                    ?moved,
+                    "moved plugin settings out of the workspace's folders"
+                );
+            }
+        }
         if self.workspace.is_none() || self.records.plugins.is_empty() {
             return;
         }
@@ -1141,6 +1164,11 @@ impl Plugins {
                 workspace.clone(),
             )
         });
+        let settings = Arc::new(config::PluginSettings::new(
+            id,
+            workspace.clone(),
+            &self.app_data,
+        ));
         let services = Services {
             workspace: Some(reader),
             objects: Some(objects),
@@ -1161,6 +1189,7 @@ impl Plugins {
                 .ai
                 .as_ref()
                 .map(|ai| ai.orb_events(id, Capability::events(&loaded.manifest().capabilities))),
+            config: Some(settings.clone()),
         };
         let plugin = host.start(&loaded, &record.approved, services);
         self.manifests
@@ -1178,6 +1207,7 @@ impl Plugins {
             outcomes: self.outcomes.0.clone(),
             wake: self.wake.clone(),
             redraw_queued: redraw_queued.clone(),
+            settings,
         };
         if let Err(error) = std::thread::Builder::new()
             .name(format!("plugin-{id}"))
@@ -1759,6 +1789,7 @@ impl Plugins {
         while let Ok(checked) = self.checks.1.try_recv() {
             self.take_check(checked);
         }
+        self.take_settings_changes();
         while let Ok(outcome) = self.outcomes.1.try_recv() {
             self.take(outcome);
         }
@@ -1816,6 +1847,46 @@ impl Plugins {
         }
         for id in answered {
             self.send(&id, Job::Redraw);
+        }
+    }
+
+    /// Tell each running plugin whose workspace settings file changed, in
+    /// another app or through sync. Its worker checks that the change isn't
+    /// the plugin's own save. When reports went missing, every plugin
+    /// checks.
+    fn take_settings_changes(&mut self) {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let Some(events) = self.settings_events.as_mut() else {
+            return;
+        };
+        let mut changed = BTreeSet::new();
+        let mut all = false;
+        loop {
+            match events.try_recv() {
+                Ok(event) if event.event_type == "file:changed" => {
+                    let paths = event
+                        .payload
+                        .get("paths")
+                        .and_then(|paths| paths.as_array());
+                    for path in paths.into_iter().flatten().filter_map(|path| path.as_str()) {
+                        if let Some(plugin) = workspace_format::plugin_of_settings_path(path) {
+                            changed.insert(plugin.to_owned());
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(TryRecvError::Lagged(_)) => all = true,
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            }
+        }
+        let ids: Vec<String> = self
+            .running
+            .keys()
+            .filter(|id| all || changed.contains(*id))
+            .cloned()
+            .collect();
+        for id in ids {
+            self.send(&id, Job::ConfigChanged(plugin_host::ConfigScope::Workspace));
         }
     }
 

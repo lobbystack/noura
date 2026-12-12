@@ -10,6 +10,7 @@ mod calendar_plugin;
 mod capabilities;
 mod clock_and_navigation;
 mod command_calls;
+mod config;
 mod dictation_plugin;
 mod install;
 mod interface_versions;

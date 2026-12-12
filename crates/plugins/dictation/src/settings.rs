@@ -1,27 +1,14 @@
-//! Dictation's settings, which live in the workspace file
-//! `Settings/Dictation.md`, an object of the plugin's own type
-//! `dictation-settings`: your custom words, how the shortcut starts and
-//! stops a recording, and how the text goes in. The file holds them as
-//! frontmatter, so you can edit it in any app; a value the plugin can't
-//! read counts as its default.
+//! Dictation's settings: your custom words, how the shortcut starts and
+//! stops a recording, and how the text goes in. Dictation works across the
+//! whole computer, so they belong to this device, the same in every
+//! workspace, and Noura keeps them in its app data as
+//! `plugin-settings/dictation.yaml`. A value the plugin can't read counts
+//! as its default.
 
 use plugin_sdk::paste::Method;
 use serde_json::{Value, json};
 
 use crate::activation::Mode;
-
-/// The type of the settings file.
-pub(crate) const SETTINGS_TYPE: &str = "dictation-settings";
-
-/// Where Dictation writes its settings file the first time you change one.
-pub(crate) const SETTINGS_PATH: &str = "Settings/Dictation.md";
-
-/// The settings type's schema, in the workspace format's declaration.
-pub(crate) const SCHEMA: &str = r#"{"properties":[
-  {"name":"words","kind":{"list":"string"},"default":[]},
-  {"name":"activation","kind":{"enum":["hold-or-toggle","push-to-talk","toggle"]},"default":"hold-or-toggle"},
-  {"name":"paste","kind":{"enum":["clipboard","typing"]},"default":"clipboard"}
-]}"#;
 
 /// How the text goes into the app you're typing in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -71,7 +58,10 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// The settings in an object's properties, a JSON object. Anything
+    /// The keys the settings take.
+    pub(crate) const KEYS: [&'static str; 3] = ["words", "activation", "paste"];
+
+    /// The settings in a JSON object. Anything
     /// missing or unreadable keeps its default, so a hand edit gone wrong
     /// costs only that value.
     pub(crate) fn from_properties(properties: &str) -> Self {
@@ -145,75 +135,35 @@ impl Change {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use workspace_format::{ObjectTypeRegistry, PropertySchema, WorkspaceObject};
 
-    use super::{Change, PasteMethod, SCHEMA, SETTINGS_TYPE, Settings};
+    use super::{Change, PasteMethod, Settings};
     use crate::activation::Mode;
 
-    fn registry() -> ObjectTypeRegistry {
-        let mut types = ObjectTypeRegistry::new();
-        types
-            .register(SETTINGS_TYPE, serde_json::from_str(SCHEMA).unwrap())
-            .unwrap();
-        types
-    }
-
-    fn object(properties: serde_json::Value) -> WorkspaceObject {
-        WorkspaceObject {
-            id: "dictation-settings_01j00000000000000000000000".into(),
-            object_type: SETTINGS_TYPE.into(),
-            title: "Dictation".into(),
-            body: String::new(),
-            relative_path: "Settings/Dictation.md".into(),
-            revision: String::new(),
-            created: None,
-            updated: None,
-            properties: serde_json::from_value(properties).unwrap(),
-        }
-    }
-
     #[test]
-    fn the_schema_registers_and_fills_in_the_defaults() {
-        let _: PropertySchema = serde_json::from_str(SCHEMA).unwrap();
-        let types = registry();
-        let mut empty = object(json!({}));
-        types.normalize(&mut empty).unwrap();
-        assert_eq!(
-            json!(empty.properties),
-            json!({"words": [], "activation": "hold-or-toggle", "paste": "clipboard"})
-        );
-        let defaults = Settings::from_properties(&json!(empty.properties).to_string());
+    fn no_settings_are_the_defaults() {
+        let defaults = Settings::from_properties("{}");
         assert_eq!(defaults, Settings::default());
+        assert_eq!(defaults.activation, Mode::HoldOrToggle);
+        assert_eq!(defaults.paste, PasteMethod::Clipboard);
     }
 
     #[test]
-    fn what_the_plugin_writes_fits_its_schema_and_reads_back() {
+    fn what_the_plugin_writes_reads_back() {
         let settings = Settings {
             words: vec!["Noura".into(), "ChargeBee".into()],
             activation: Mode::Toggle,
             paste: PasteMethod::Typing,
         };
-        let properties: serde_json::Value =
-            serde_json::from_str(&settings.to_properties()).unwrap();
-        let mut written = object(properties.clone());
-        registry().normalize(&mut written).unwrap();
-        assert_eq!(json!(written.properties), properties);
+        let written: serde_json::Value = serde_json::from_str(&settings.to_properties()).unwrap();
+        assert_eq!(
+            written,
+            json!({"words": ["Noura", "ChargeBee"], "activation": "toggle", "paste": "typing"})
+        );
         assert_eq!(
             Settings::from_properties(&settings.to_properties()),
             settings
         );
     }
-
-    #[test]
-    fn the_schema_refuses_an_unknown_mode() {
-        let mut wrong = object(json!({"activation": "sometimes"}));
-        let error = registry().normalize(&mut wrong).unwrap_err();
-        assert_eq!(
-            serde_json::to_value(error).unwrap(),
-            json!({"code": "not_allowed", "property": "activation"})
-        );
-    }
-
     #[test]
     fn a_hand_edit_gone_wrong_keeps_the_rest() {
         let settings = Settings::from_properties(

@@ -163,6 +163,17 @@ describe.each(HOSTS)(
 			});
 		});
 
+		test('a plugin keeps its own settings without a capability', async (context) => {
+			if (!host) return context.skip();
+			expect(await probe(host, 'config-load')).toEqual({ ok: null });
+			expect(await probe(host, 'config-save')).toEqual({
+				ok: { workspace: { a: [2], b: 1 }, device: null },
+			});
+			expect(await probe(host, 'config-save-list')).toEqual({
+				error: { tag: 'settings-invalid', val: 'Settings must be a JSON object.' },
+			});
+		});
+
 		test('a tool’s own failure comes back with its message', async (context) => {
 			if (!host) return context.skip();
 			expect(await host.callTool('probe', { call: 'fail' })).toEqual({

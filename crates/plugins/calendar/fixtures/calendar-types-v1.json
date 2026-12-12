@@ -1,5 +1,5 @@
 {
-	"description": "The calendar, event and calendar-settings types the Calendar plugin declares. The plugin's tests run each case through workspace-format's generic validator and serializer with the plugin's schemas, and plugin-host's tests check that the running plugin registers these schemas.",
+	"description": "The calendar and event types the Calendar plugin declares. The plugin's tests run each case through workspace-format's generic validator and serializer with the plugin's schemas, and plugin-host's tests check that the running plugin registers these schemas.",
 	"schemas": {
 		"calendar": {
 			"properties": [
@@ -37,26 +37,6 @@
 					"name": "end",
 					"kind": "date",
 					"nullable": true
-				}
-			]
-		},
-		"calendar-settings": {
-			"properties": [
-				{
-					"name": "hidden_calendars",
-					"kind": {
-						"list": {
-							"id": "calendar"
-						}
-					},
-					"default": []
-				},
-				{
-					"name": "hidden_types",
-					"kind": {
-						"list": "string"
-					},
-					"default": []
 				}
 			]
 		}
@@ -215,48 +195,6 @@
 				"code": "wrong_type",
 				"property": "start"
 			}
-		},
-		{
-			"name": "settings default to nothing hidden",
-			"type": "calendar-settings",
-			"properties": {},
-			"expected": {
-				"hidden_calendars": [],
-				"hidden_types": []
-			}
-		},
-		{
-			"name": "settings hide calendars by ID and built-in calendars by type",
-			"type": "calendar-settings",
-			"properties": {
-				"hidden_calendars": [
-					"calendar_01j00000000000000000000001"
-				],
-				"hidden_types": [
-					"task"
-				]
-			},
-			"expected": {
-				"hidden_calendars": [
-					"calendar_01j00000000000000000000001"
-				],
-				"hidden_types": [
-					"task"
-				]
-			}
-		},
-		{
-			"name": "settings hide calendars by ID only",
-			"type": "calendar-settings",
-			"properties": {
-				"hidden_calendars": [
-					"Work"
-				]
-			},
-			"error": {
-				"code": "invalid_reference",
-				"property": "hidden_calendars"
-			}
 		}
 	],
 	"serialization": [
@@ -277,12 +215,6 @@
 			"path": "Events/Retreat.md",
 			"markdown": "---\nid: event_01j00000000000000000000003\ntype: event\nstart: 2026-11-21\ncalendar: calendar_01j00000000000000000000001\nend: 2026-11-23\n---\n",
 			"canonical": "---\nid: event_01j00000000000000000000003\ntype: event\ncalendar: calendar_01j00000000000000000000001\nstart: 2026-11-21\nend: 2026-11-23\n---\n"
-		},
-		{
-			"name": "the settings file",
-			"path": "Calendars/Calendar settings.md",
-			"markdown": "---\nhidden_types:\n- task\nid: calendar-settings_01j00000000000000000000004\ntype: calendar-settings\nhidden_calendars:\n- calendar_01j00000000000000000000001\n---\n",
-			"canonical": "---\nid: calendar-settings_01j00000000000000000000004\ntype: calendar-settings\nhidden_calendars:\n- calendar_01j00000000000000000000001\nhidden_types:\n- task\n---\n"
 		}
 	],
 	"malformed": [

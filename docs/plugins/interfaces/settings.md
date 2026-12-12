@@ -2,7 +2,7 @@
 
 The `settings` interface is what a plugin offers Noura to add its own page to Settings. Export it from `src/plugin.ts` as `settings`, typed `SettingsExports`. Noura calls it only when the manifest declares the `settings` capability.
 
-Noura keeps no setting values for a plugin. A plugin keeps them in workspace files, as an object of its own type, so they sync and back up with the workspace.
+A plugin keeps the values its page sets through [`config`](config.md): the workspace's settings, which sync with the workspace, or this device's.
 
 ## Functions
 
@@ -29,7 +29,7 @@ name = "settings"
 name = "views"
 ```
 
-The example keeps the greeting in memory, so it resets when Noura restarts. To keep it, store it in an object of the plugin's own type, as the [`objects`](objects.md) page shows:
+The example keeps the greeting in memory, so it resets when Noura restarts. To keep it, save it with [`config`](config.md):
 
 ```ts
 import type { SettingsExports, ViewExports } from '@noura/plugin-types/0.1.0';

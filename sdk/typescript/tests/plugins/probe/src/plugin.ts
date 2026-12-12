@@ -26,6 +26,7 @@ import {
 } from 'noura:plugin/ai@0.1.0';
 import { call as callCommand } from 'noura:plugin/command-calls@0.1.0';
 import { now } from 'noura:plugin/clock@0.1.0';
+import { load, save } from 'noura:plugin/config@0.1.0';
 import { openPage } from 'noura:plugin/navigation@0.1.0';
 import { fetch } from 'noura:plugin/network@0.1.0';
 import { create, list, update } from 'noura:plugin/objects@0.1.0';
@@ -168,6 +169,15 @@ const CALLS: Record<string, () => unknown> = {
 	'ai-web-ready': () => webReady(),
 	'ai-web-search': () => webSearch('tomatoes', 3),
 	'ai-web-fetch': () => webFetch('https://garden.example.com/'),
+	'config-load': () => load('workspace') ?? null,
+	'config-save': () => {
+		save('workspace', JSON.stringify({ b: 1, a: [2] }));
+		return {
+			workspace: JSON.parse(load('workspace') ?? 'null'),
+			device: JSON.parse(load('device') ?? 'null'),
+		};
+	},
+	'config-save-list': () => save('device', '[1]'),
 };
 
 function get(url: string): number {

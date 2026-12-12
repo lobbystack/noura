@@ -33,6 +33,7 @@ const EMPTY: &str = "---\nid: transcription_01jbcdefghjkmnpqrstvwxyz0d\ntype: tr
 
 struct Opened {
     harness: Ui,
+    folder: std::path::PathBuf,
     _folders: (tempfile::TempDir, tempfile::TempDir),
 }
 
@@ -61,6 +62,7 @@ fn opened() -> Option<Opened> {
     settle(&mut harness);
     Some(Opened {
         harness,
+        folder,
         _folders: (app_data, parent),
     })
 }
@@ -203,6 +205,32 @@ fn the_settings_page_holds_each_setting() {
     }
     harness.get_by_role_and_label(Role::CheckBox, "System audio");
     harness.get_by_role_and_label(Role::MultilineTextInput, "Prompt");
+
+    // Your own prompt lands in the workspace's settings, out of your
+    // folders.
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Prompt")
+        .focus();
+    settle(harness);
+    harness
+        .query_all(egui_kittest::kittest::by())
+        .find(|node| node.is_focused())
+        .expect("the prompt has focus")
+        .type_text(" Keep it short.");
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Save prompt")
+        .click_accesskit();
+    let settings = opened.folder.join(".noura/settings/transcription.yaml");
+    wait_until(&mut opened.harness, |_| settings.exists());
+    let saved = std::fs::read_to_string(&settings).unwrap();
+    assert!(saved.contains("Keep it short."), "{saved}");
+    assert!(
+        !opened
+            .folder
+            .join("Meetings/Transcription settings.md")
+            .exists()
+    );
 }
 
 /// The labels of the file tree's rows.

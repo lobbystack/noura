@@ -368,6 +368,37 @@ pub fn fixture() -> Fixture {
     );
     f.case(json!({"kind": "path", "name": "4096_bytes", "path": to_hex("a".repeat(4096).as_bytes()), "expect": true}));
     f.case(json!({"kind": "path", "name": "4097_bytes", "path": to_hex("a".repeat(4097).as_bytes()), "expect": false}));
+
+    // A file payload's path: the rules above, except that a file directly
+    // in `.noura/settings` passes. A text-mode note's path takes the rules
+    // above alone.
+    for (path, valid) in [
+        ("Notes/Plan.md", true),
+        (".noura/settings/calendar.yaml", true),
+        (".noura/settings/calendar (2).yaml", true),
+        (".noura/settings/My plugin.json", true),
+        (".noura/settings/.DS_Store", false),
+        (".noura/settings", false),
+        (".noura/settings/", false),
+        (".noura/settings/calendar/x.yaml", false),
+        (".noura/settings/../workspace.yaml", false),
+        (".noura/settings/CON", false),
+        (".noura/settings/a:b.yaml", false),
+        (".noura/settings/calendar.yaml.", false),
+        (".noura/Settings/calendar.yaml", false),
+        (".NOURA/settings/calendar.yaml", false),
+        (".noura/workspace.yaml", false),
+        (".noura/sync/state", false),
+        ("Notes/.noura/settings/calendar.yaml", true),
+    ] {
+        f.case(json!({
+            "kind": "file_path",
+            "name": path,
+            "path": to_hex(path.as_bytes()),
+            "text_path": valid && !path.starts_with(".noura/"),
+            "expect": valid,
+        }));
+    }
     let _ = (Id::ZERO, Nonce::ZERO, Actor::new("x", "x"));
     f
 }

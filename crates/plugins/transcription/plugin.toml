@@ -10,7 +10,7 @@ platforms = ["desktop"]
 [[capabilities]]
 name = "workspace-read"
 
-# The transcription, transcript and settings types, and the panel beside
+# The transcription and transcript types, and the panel beside
 # a Transcription.
 [[capabilities]]
 name = "object-types"

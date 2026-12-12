@@ -1,15 +1,12 @@
-//! The object types the plugin registers: calendars, their events, and
-//! the settings file. `fixtures/calendar-types-v1.json` holds the same
-//! schemas with the cases they accept and refuse.
+//! The object types the plugin registers: calendars and their events.
+//! `fixtures/calendar-types-v1.json` holds the same schemas with the cases
+//! they accept and refuse.
 
 /// A calendar: its name is its file's title, in `Calendars/`.
 pub(crate) const CALENDAR: &str = "calendar";
 
 /// An event in one calendar, in `Events/`.
 pub(crate) const EVENT: &str = "event";
-
-/// The plugin's settings: the calendars you hid.
-pub(crate) const SETTINGS: &str = "calendar-settings";
 
 /// The color a calendar draws its events in.
 pub(crate) const CALENDAR_SCHEMA: &str = r#"{"properties":[
@@ -24,19 +21,8 @@ pub(crate) const EVENT_SCHEMA: &str = r#"{"properties":[
   {"name":"end","kind":"date","nullable":true}
 ]}"#;
 
-/// The calendars you hid, by stable ID, and the object types whose
-/// built-in calendars you hid.
-pub(crate) const SETTINGS_SCHEMA: &str = r#"{"properties":[
-  {"name":"hidden_calendars","kind":{"list":{"id":"calendar"}},"default":[]},
-  {"name":"hidden_types","kind":{"list":"string"},"default":[]}
-]}"#;
-
 /// The types the plugin registers, with their schemas.
-pub(crate) const DECLARED: [(&str, &str); 3] = [
-    (CALENDAR, CALENDAR_SCHEMA),
-    (EVENT, EVENT_SCHEMA),
-    (SETTINGS, SETTINGS_SCHEMA),
-];
+pub(crate) const DECLARED: [(&str, &str); 2] = [(CALENDAR, CALENDAR_SCHEMA), (EVENT, EVENT_SCHEMA)];
 
 #[cfg(test)]
 mod tests {
@@ -72,7 +58,7 @@ mod tests {
         }
     }
 
-    /// The format spec shows the three schemas under Calendar types, in
+    /// The format spec shows the two schemas under Calendar types, in
     /// the order the plugin declares them.
     #[test]
     fn the_format_spec_shows_the_declared_schemas() {

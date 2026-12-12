@@ -1,6 +1,6 @@
-//! The object types the plugin registers: the Transcription, its
-//! Transcript, and the settings file. `fixtures/transcription-v1.json`
-//! holds the same schemas with the cases they accept and refuse.
+//! The object types the plugin registers: the Transcription and its
+//! Transcript. `fixtures/transcription-v1.json` holds the same schemas
+//! with the cases they accept and refuse.
 
 /// A Transcription: your notes and their Summary, in
 /// `Meetings/<title>/<title>.md` or a project's folder.
@@ -8,9 +8,6 @@ pub(crate) const TRANSCRIPTION: &str = "transcription";
 
 /// The Transcript beside it, `Transcript.md`, which links back to it.
 pub(crate) const TRANSCRIPT: &str = "transcript";
-
-/// The plugin's settings, with the Summary's prompt as its body.
-pub(crate) const SETTINGS: &str = "transcription-settings";
 
 /// When it started and ended, so Calendar shows it, the project it
 /// belongs to, and who took part.
@@ -23,14 +20,6 @@ pub(crate) const TRANSCRIPTION_SCHEMA: &str = r#"{"properties":[
 
 pub(crate) const TRANSCRIPT_SCHEMA: &str = r#"{"properties":[
   {"name":"transcription","kind":{"reference":"transcription"},"nullable":true}
-]}"#;
-
-pub(crate) const SETTINGS_SCHEMA: &str = r#"{"properties":[
-  {"name":"folder","kind":{"enum":["project","meetings"]},"default":"project"},
-  {"name":"provider","kind":"string","nullable":true},
-  {"name":"language","kind":"string","nullable":true},
-  {"name":"audio","kind":{"enum":["none","folder","device"]},"default":"none"},
-  {"name":"audio_days","kind":"number","default":30}
 ]}"#;
 
 #[cfg(test)]
@@ -46,10 +35,9 @@ mod tests {
         serde_json::from_str(include_str!("../fixtures/transcription-v1.json")).unwrap()
     }
 
-    const DECLARED: [(&str, &str); 3] = [
+    const DECLARED: [(&str, &str); 2] = [
         (TRANSCRIPTION, TRANSCRIPTION_SCHEMA),
         (TRANSCRIPT, TRANSCRIPT_SCHEMA),
-        (SETTINGS, SETTINGS_SCHEMA),
     ];
 
     fn registry() -> ObjectTypeRegistry {
@@ -99,7 +87,7 @@ mod tests {
         let fixture = fixture();
         let types = registry();
         let cases = fixture["properties"].as_array().unwrap();
-        assert!(cases.len() >= 8);
+        assert!(cases.len() >= 5);
         for case in cases {
             let name = case["name"].as_str().unwrap();
             let object_type = case["type"].as_str().unwrap();

@@ -2,7 +2,9 @@
 
 use std::{io, io::Write, path::Path};
 
-pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// Replaces the file at `path` with `bytes` atomically, and returns once
+/// the bytes and the folder entry are on disk. The folder must exist.
+pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     #[cfg(windows)]
     {
         // Opening a directory with File::open fails on Windows. Use the mature

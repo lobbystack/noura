@@ -7,6 +7,7 @@
 //! overwritten, and is durable before it returns.
 
 use super::*;
+use workspace_format::{PLUGIN_SETTINGS_FOLDER, is_in_plugin_settings_folder};
 
 /// The operation name the writes report.
 const OPERATION: &str = "sync_apply";
@@ -98,7 +99,8 @@ impl WorkspaceEngine {
     /// modification time and file ID, and the entries sync leaves out:
     /// symbolic links, names with no UTF-8 form, entries it can't read and
     /// files that live only in the cloud. Ignore patterns, dot entries and
-    /// empty folders never show up, as in the scanner.
+    /// empty folders never show up, as in the scanner, except the plugins'
+    /// workspace settings in `.noura/settings`, which sync carries too.
     pub fn synced_listing(&self) -> Result<SyncedListing> {
         let _changes = self.hold_changes();
         let mut listing = SyncedListing {
@@ -183,10 +185,93 @@ impl WorkspaceEngine {
                 }),
             }
         }
+        self.list_plugin_settings(&mut listing);
         listing
             .files
             .sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
         Ok(listing)
+    }
+
+    /// Adds the files directly in `.noura/settings`, the one folder under
+    /// `.noura` that sync carries (v1.md, Plugin settings). Dot files stay
+    /// out, as everywhere, and so do folders. A link in place of `.noura`
+    /// or of the folder leads elsewhere, so nothing behind it is listed.
+    fn list_plugin_settings(&self, listing: &mut SyncedListing) {
+        let folder = self.root.join(PLUGIN_SETTINGS_FOLDER);
+        for part in [self.root.join(".noura"), folder.clone()] {
+            match std::fs::symlink_metadata(&part) {
+                Ok(metadata) if metadata.is_dir() => {}
+                Ok(metadata) if metadata.file_type().is_symlink() => {
+                    listing.skipped.push(SkippedEntry {
+                        relative_path: Some(PLUGIN_SETTINGS_FOLDER.to_owned()),
+                        reason: SkipReason::Symlink,
+                    });
+                    return;
+                }
+                _ => return,
+            }
+        }
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(_) => {
+                listing.complete = false;
+                listing.skipped.push(SkippedEntry {
+                    relative_path: Some(PLUGIN_SETTINGS_FOLDER.to_owned()),
+                    reason: SkipReason::Unreadable,
+                });
+                return;
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                listing.complete = false;
+                continue;
+            };
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                listing.skipped.push(SkippedEntry {
+                    relative_path: Some(PLUGIN_SETTINGS_FOLDER.to_owned()),
+                    reason: SkipReason::UnsupportedName,
+                });
+                continue;
+            };
+            if let Some(real) = placeholder_target(&name) {
+                let real = format!("{PLUGIN_SETTINGS_FOLDER}/{real}");
+                if is_in_plugin_settings_folder(&real) {
+                    listing.skipped.push(SkippedEntry {
+                        relative_path: Some(real),
+                        reason: SkipReason::NotDownloaded,
+                    });
+                }
+                continue;
+            }
+            let relative = format!("{PLUGIN_SETTINGS_FOLDER}/{name}");
+            if !is_in_plugin_settings_folder(&relative) {
+                continue;
+            }
+            match std::fs::symlink_metadata(entry.path()) {
+                Ok(metadata) if metadata.file_type().is_symlink() => {
+                    listing.skipped.push(SkippedEntry {
+                        relative_path: Some(relative),
+                        reason: SkipReason::Symlink,
+                    });
+                }
+                Ok(metadata) if !metadata.is_file() => {}
+                Ok(metadata) if is_dataless(&metadata) => listing.skipped.push(SkippedEntry {
+                    relative_path: Some(relative),
+                    reason: SkipReason::NotDownloaded,
+                }),
+                Ok(metadata) => listing.files.push(SyncedFile {
+                    relative_path: relative,
+                    size: metadata.len(),
+                    modified_ns: modified_ns(&metadata),
+                    file_id: file_id(&metadata),
+                }),
+                Err(_) => listing.skipped.push(SkippedEntry {
+                    relative_path: Some(relative),
+                    reason: SkipReason::Unreadable,
+                }),
+            }
+        }
     }
 
     /// What the path `relative` holds, as [`Self::synced_listing`] would
@@ -425,7 +510,7 @@ impl WorkspaceEngine {
     fn follow_sync_change(&self, paths: &[&str]) {
         let markdown: Vec<String> = paths
             .iter()
-            .filter(|path| is_markdown_path(path))
+            .filter(|path| is_markdown_path(path) && !is_in_plugin_settings_folder(path))
             .map(|path| (*path).to_owned())
             .collect();
         if let Err(error) = self.reconcile_paths(&markdown, EventSource::Sync) {
@@ -442,7 +527,7 @@ impl WorkspaceEngine {
 
 /// Writes `bytes` to a new file at `path` through a temporary file, once
 /// nothing is there, then syncs the file and its folder.
-fn write_new(path: &Path, relative: &str, bytes: &[u8]) -> Result<()> {
+pub(super) fn write_new(path: &Path, relative: &str, bytes: &[u8]) -> Result<()> {
     write_new_with(path, relative, |file| {
         file.write_all(bytes)
             .map_err(|error| CoreError::io(error, OPERATION, Some(relative)))

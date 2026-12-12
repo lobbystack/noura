@@ -9,7 +9,7 @@ platforms = ["desktop"]
 [[capabilities]]
 name = "workspace-read"
 
-# Calendars, their events, and the calendars you hid.
+# Calendars and their events.
 [[capabilities]]
 name = "object-types"
 

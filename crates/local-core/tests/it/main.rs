@@ -16,6 +16,7 @@ mod link_details;
 mod links;
 mod local_asset_version;
 mod online_only;
+mod plugin_settings;
 mod query_conformance;
 mod raw_markdown_start;
 mod recent_notes;

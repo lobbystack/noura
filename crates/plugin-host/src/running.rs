@@ -18,8 +18,8 @@ use wasmtime::Engine;
 use wasmtime::component::Component;
 
 use crate::{
-    Capability, Command, Event, InboxSection, KernelEvent, Limits, Node, Page, PluginError,
-    PluginManifest, Services, Tool, VirtualRow,
+    Capability, Command, ConfigScope, Event, InboxSection, KernelEvent, Limits, Node, Page,
+    PluginError, PluginManifest, Services, Tool, VirtualRow,
     instance::{CallError, Grants, Lists, Owner, PluginInstance, Registration},
     object_types::next_instance,
     runtime::EpochTicker,
@@ -205,6 +205,11 @@ impl RunningPlugin {
     /// caller marks it as an answer to you, as for a view's event.
     pub fn handle_kernel_event(&self, event: &KernelEvent) -> Result<(), PluginError> {
         self.call(|instance| instance.handle_kernel_event(event))
+    }
+
+    /// Tell the plugin its settings in `scope` changed from outside it.
+    pub fn config_changed(&self, scope: ConfigScope) -> Result<(), PluginError> {
+        self.call(|instance| instance.config_changed(scope))
     }
 
     pub fn commands(&self) -> Result<Vec<Command>, PluginError> {

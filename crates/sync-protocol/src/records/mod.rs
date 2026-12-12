@@ -114,3 +114,8 @@ impl<B: Decode> Decode for Signed<B> {
 pub(crate) fn unknown_value(r: &Reader<'_>, offset: usize) -> DecodeError {
     r.error_at(crate::codec::DecodeErrorKind::UnknownValue, offset)
 }
+
+// Last in the file, so the lines above, which the collaboration sandbox's
+// guest module builds, keep their places.
+#[cfg(feature = "plugin-settings")]
+pub use operation::{SETTINGS_FOLDER, is_settings_file, validate_file_path};

@@ -34,9 +34,7 @@ use std::{collections::BTreeMap, sync::Mutex};
 
 use plugin_sdk::{Command, Error, Event, KernelEvent, Node, ObjectType, Plugin, navigation};
 
-use types::{
-    SETTINGS, SETTINGS_SCHEMA, TRANSCRIPT, TRANSCRIPT_SCHEMA, TRANSCRIPTION, TRANSCRIPTION_SCHEMA,
-};
+use types::{TRANSCRIPT, TRANSCRIPT_SCHEMA, TRANSCRIPTION, TRANSCRIPTION_SCHEMA};
 
 /// Where a Summary stands, for the panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,7 +121,6 @@ impl Plugin for Transcription {
         [
             (TRANSCRIPTION, TRANSCRIPTION_SCHEMA),
             (TRANSCRIPT, TRANSCRIPT_SCHEMA),
-            (SETTINGS, SETTINGS_SCHEMA),
         ]
         .into_iter()
         .map(|(name, schema)| ObjectType {

@@ -12,7 +12,7 @@ use plugin_sdk::{
 
 use crate::{
     activation::{Activation, Effect, Mode},
-    host::{Host, WriteError},
+    host::{Host, ReadError, WriteError},
     menu,
     settings::{Change, PasteMethod, Settings},
     words,
@@ -349,13 +349,16 @@ impl Dictation {
     }
 }
 
-/// Write `change` to the settings file, creating it the first time. A
-/// file that changed meanwhile, as in another app, is read again and the
-/// change made to what it holds now.
+/// Save `change` to this device's settings. Settings that changed
+/// meanwhile, as in another app, are read again and the change made to
+/// what they hold now. Settings Noura can't read stay as they are.
 fn save(host: &impl Host, change: &Change) -> Result<(), String> {
     const FAILED: &str = "Dictation couldn't save the change. Try again.";
     for _ in 0..3 {
-        let stored = host.read_settings().map_err(|()| FAILED.to_owned())?;
+        let stored = host.read_settings().map_err(|error| match error {
+            ReadError::Invalid(problem) => format!("Dictation can't read its settings: {problem}"),
+            ReadError::Failed => FAILED.to_owned(),
+        })?;
         let current = stored
             .as_ref()
             .map(|stored| stored.settings.clone())
@@ -364,11 +367,7 @@ fn save(host: &impl Host, change: &Change) -> Result<(), String> {
         if changed == current && stored.is_some() {
             return Ok(());
         }
-        let written = match &stored {
-            Some(stored) => host.update_settings(&stored.id, &stored.revision, &changed),
-            None => host.create_settings(&changed),
-        };
-        match written {
+        match host.write_settings(stored.as_ref(), &changed) {
             Ok(()) => return Ok(()),
             Err(WriteError::Changed) => {}
             Err(WriteError::Failed) => return Err(FAILED.to_owned()),

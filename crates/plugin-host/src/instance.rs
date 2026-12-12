@@ -15,9 +15,9 @@ use wasmtime::{Engine, Store, UpdateDeadline};
 use crate::{
     AiChats, Capability, ClockReading, DeviceClock, EntryKind, Limits, Listed, MenuBarService,
     Navigation, NewObject, NotificationService, ObjectChanges, ObjectRead, ObjectRecord,
-    ObjectTypes, PasteService, PluginEvents, PropertyProblem, Router, SERVICE_WRITTEN_TYPES,
-    ServiceError, ShortcutService, SpeechService, TypeError, WorkspaceObjects, WorkspacePath,
-    WorkspaceReads,
+    ObjectTypes, PasteService, PluginConfig, PluginEvents, PropertyProblem, Router,
+    SERVICE_WRITTEN_TYPES, ServiceError, ShortcutService, SpeechService, TypeError,
+    WorkspaceObjects, WorkspacePath, WorkspaceReads,
     object_types::type_of_id,
     runtime::{EpochTicker, Failure, StoreLimiter, deadline_ticks},
 };
@@ -40,9 +40,9 @@ pub use bindings::exports::noura::plugin::object_types::ObjectType;
 pub use bindings::exports::noura::plugin::tools::Tool;
 pub use bindings::exports::noura::plugin::view::Page;
 use bindings::exports::noura::plugin::{
-    commands as commands_export, inbox as inbox_export, kernel_events as events_export,
-    object_types as types_export, settings as settings_export, tools as tools_export,
-    view as view_export,
+    commands as commands_export, config_events as config_events_export, inbox as inbox_export,
+    kernel_events as events_export, object_types as types_export, settings as settings_export,
+    tools as tools_export, view as view_export,
 };
 pub use bindings::noura::plugin::ai::{
     Chat as AiChat, Completion as AiCompletion, CompletionRequest as AiCompletionRequest,
@@ -54,6 +54,7 @@ pub use bindings::noura::plugin::ai::{
     ToolDefinition as AiToolDefinition, ToolResult as AiToolResult, WebPage as AiWebPage,
     WebResult as AiWebResult,
 };
+pub use bindings::noura::plugin::config::{ConfigError, Scope as ConfigScope};
 pub use bindings::noura::plugin::global_shortcuts::Shortcut as ShortcutState;
 pub use bindings::noura::plugin::menu_bar::{Entry as MenuBarEntry, EntryKind as MenuBarEntryKind};
 pub use bindings::noura::plugin::navigation::{Placement, SettingsSection};
@@ -73,7 +74,7 @@ pub use bindings::noura::plugin::ui::{
     SortOrder, Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
-    ai, clock, command_calls, events, global_shortcuts, menu_bar, navigation, network,
+    ai, clock, command_calls, config, events, global_shortcuts, menu_bar, navigation, network,
     notifications, objects, paste, speech, types, workspace,
 };
 
@@ -166,6 +167,9 @@ pub struct Services {
     pub notifications: Option<Arc<dyn NotificationService>>,
     /// The plugin's events, which start Orbs' triggers, for `events`.
     pub events: Option<Arc<dyn PluginEvents>>,
+    /// The plugin's own settings, for `config`, which needs no
+    /// capability. Without one, every call fails.
+    pub config: Option<Arc<dyn PluginConfig>>,
 }
 
 /// How long the current call has run.
@@ -342,6 +346,15 @@ impl HostState {
         }
         pick(&self.services)
             .ok_or_else(|| types::Error::Failed(format!("Noura can't offer {capability} here.")))
+    }
+
+    /// The plugin's settings service. Reading and writing its files is
+    /// waiting, which the call's deadline doesn't count.
+    fn config(&self) -> Result<Arc<dyn PluginConfig>, ConfigError> {
+        self.services
+            .config
+            .clone()
+            .ok_or_else(|| ConfigError::Failed("Noura can't keep settings here.".to_owned()))
     }
 
     /// Run `call` on the speech service. Starting a recording opens a
@@ -572,6 +585,18 @@ impl events::Host for HostState {
             ));
         }
         service.emit(&event, object.as_deref()).map_err(wit_error)
+    }
+}
+
+impl config::Host for HostState {
+    fn load(&mut self, scope: ConfigScope) -> Result<Option<String>, ConfigError> {
+        let service = self.config()?;
+        self.waiting(|_| service.load(scope))
+    }
+
+    fn save(&mut self, scope: ConfigScope, json: String) -> Result<(), ConfigError> {
+        let service = self.config()?;
+        self.waiting(|_| service.save(scope, &json))
     }
 }
 
@@ -1155,6 +1180,7 @@ fn network_error(error: CoreError) -> types::Error {
 /// that doesn't export one registers nothing under it.
 struct Exports {
     events: Option<events_export::Guest>,
+    config_events: Option<config_events_export::Guest>,
     view: Option<view_export::Guest>,
     object_types: Option<types_export::Guest>,
     commands: Option<commands_export::Guest>,
@@ -1340,6 +1366,13 @@ impl PluginInstance {
                     store,
                     &instance
                 ),
+                config_events: export!(
+                    config_events_export,
+                    "noura:plugin/config-events@0.1.0",
+                    &pre,
+                    store,
+                    &instance
+                ),
                 view: export!(
                     view_export,
                     "noura:plugin/view@0.1.0",
@@ -1488,6 +1521,17 @@ impl PluginInstance {
             })?;
         events
             .call_handle_kernel_event(&mut self.store, event)
+            .map_err(|error| self.failed(&error))
+    }
+
+    /// Tell the plugin its settings in `scope` changed from outside it. A
+    /// plugin that doesn't export `config-events` hears nothing.
+    pub(crate) fn config_changed(&mut self, scope: ConfigScope) -> Result<(), PluginError> {
+        let Some(events) = self.exports.config_events.clone() else {
+            return Ok(());
+        };
+        events
+            .call_config_changed(&mut self.store, scope)
             .map_err(|error| self.failed(&error))
     }
 

@@ -685,16 +685,17 @@ fn the_settings_pick_the_provider_the_prompt_and_the_folder_and_tasks_get_the_pr
         }),
     );
     support::settle(&mut kit.app);
-    let settings = kit.read("Meetings/Transcription settings.md");
+    let settings = kit.read(".noura/settings/transcription.yaml");
     assert!(
         settings.contains(&format!("provider: {other}")),
         "{settings}"
     );
     assert!(settings.contains("folder: meetings"), "{settings}");
     assert!(
-        settings.ends_with("---\nWrite a short narrative in {{ language }}.\n"),
+        settings.contains("prompt: Write a short narrative in {{ language }}.\n"),
         "{settings}"
     );
+    assert!(!kit.fixture.exists("Meetings/Transcription settings.md"));
 
     // With Transcriptions kept in Meetings, a project stays a link.
     let tab = support::open_from_tree(&mut kit.app, "Meetings/Standup/Standup.md");
@@ -1040,7 +1041,7 @@ fn the_audio_follows_the_retention_setting() {
     // Kept in the Transcription's folder, where it syncs.
     kit.settings("audio", InputValue::Choice(Some("folder".into())));
     assert!(
-        kit.read("Meetings/Transcription settings.md")
+        kit.read(".noura/settings/transcription.yaml")
             .contains("audio: folder")
     );
     kit.press_shortcut();
@@ -1057,7 +1058,7 @@ fn the_audio_follows_the_retention_setting() {
     // Kept on this device for a week.
     kit.settings("audio", InputValue::Choice(Some("device".into())));
     kit.settings("audio-days", InputValue::Choice(Some("7".into())));
-    let settings = kit.read("Meetings/Transcription settings.md");
+    let settings = kit.read(".noura/settings/transcription.yaml");
     assert!(
         settings.contains("audio: device") && settings.contains("audio_days: 7"),
         "{settings}"

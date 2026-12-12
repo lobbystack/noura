@@ -44,6 +44,9 @@ pub(super) enum Job {
     /// with this ID, which you did in the window given, then draw that
     /// panel and its views again.
     PanelEvent(String, Event, Option<WindowKey>),
+    /// The plugin's settings in this scope may have changed from outside
+    /// it: tell the plugin when they did, then draw its views again.
+    ConfigChanged(plugin_host::ConfigScope),
     /// Fetch `count` rows from `start` of the virtual list `node` on the
     /// page `page`, for the views drawn `drawn` times.
     Rows {
@@ -67,6 +70,7 @@ impl Job {
             Self::Panel(..) => "panel",
             Self::PanelEvent(..) => "panel-event",
             Self::Rows { .. } => "rows",
+            Self::ConfigChanged(_) => "config-changed",
         }
     }
 }
@@ -204,6 +208,9 @@ pub(super) struct Worker {
     pub(super) wake: Option<Wake>,
     /// Set while a [`Job::Redraw`] waits, so the service queues no more.
     pub(super) redraw_queued: Arc<AtomicBool>,
+    /// The plugin's settings, which tell whether a change came from
+    /// outside it.
+    pub(super) settings: Arc<super::config::PluginSettings>,
 }
 
 impl Worker {
@@ -317,6 +324,18 @@ impl Worker {
                     acted = false;
                     panels_again = true;
                     self.redraw_queued.store(false, Ordering::Relaxed);
+                }
+                Job::ConfigChanged(scope) => {
+                    acted = false;
+                    // The plugin's own save, or a change it already loaded,
+                    // isn't news to it.
+                    draws = self.settings.changed_since_seen(scope);
+                    if draws {
+                        panels_again = true;
+                        if let Err(error) = self.plugin.config_changed(scope) {
+                            tracing::warn!(%error, "a plugin failed to hear its settings changed");
+                        }
+                    }
                 }
             }
             let drawing = Instant::now();

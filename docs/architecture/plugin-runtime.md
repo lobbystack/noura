@@ -71,7 +71,24 @@ The plugins that ship with Noura run in the same sandbox and reach the kernel th
 
 ## Storage contract
 
-Durable plugin data lives in workspace files. A plugin writes objects through the `objects` interface as Markdown files with a stable ID, frontmatter checked against the type's schema, and revision-checked durable writes. Plugins can't write under `.noura`, `.git`, `node_modules` or `target`. A plugin keeps its settings in workspace files too.
+Durable plugin data lives in workspace files. A plugin writes objects through the `objects` interface as Markdown files with a stable ID, frontmatter checked against the type's schema, and revision-checked durable writes. Plugins can't write under `.noura`, `.git`, `node_modules` or `target`.
+
+A plugin keeps its settings through the `config` interface, which needs no capability. The plugin loads and saves one JSON object per scope and never names a path:
+
+- **Workspace**: Noura writes `.noura/settings/<plugin-id>.yaml`, which syncs with the workspace.
+- **Device**: Noura writes `plugin-settings/<plugin-id>.yaml` in its app data, which stays on the device and serves every workspace.
+
+[Plugin settings](../workspace-format/v1.md#plugin-settings) defines the files.
+
+### Why settings work this way
+
+Noura 0.4 kept each plugin's settings as an object of the plugin's own type among your files: `Settings/Dictation.md`, `Calendars/Calendar settings.md` and `Meetings/Transcription settings.md`. Those files cluttered your folders, and Dictation's custom words changed when you opened another workspace, although Dictation works in every app on the computer. The settings now leave your folders:
+
+- **One interface for both places.** Obsidian keeps a plugin's settings in `.obsidian/plugins/<id>/data.json` and gives the plugin `loadData()` and `saveData()`, so the plugin never picks a path. `config` follows it, with a scope, because some choices belong to the device. Third-party plugins get the same interface as Noura's own.
+- **Workspace settings stay files that sync.** They live under `.noura`, so they stay out of the file tree, and sync carries that one folder ([sync-v2.md §13](../workspace-format/sync-v2.md#payload)). YAML follows `.noura/workspace.yaml`, so you can read and edit them, and `crates/workspace-format` owns their parsing and their bytes. A save checks the revision the plugin last loaded or saved, so your edit in another app or a change from sync never gets overwritten.
+- **Device settings follow speech's lead.** Speech keeps this device's choices in the app data folder. Device settings sit beside them and never sync.
+- **Nothing that grants access goes in the workspace's settings.** Anyone who can change the workspace's files, a member through sync included, can change them. Approvals and the AI's ask-before-changes choice stay in this device's app data, and the file tools, the AI's tools and the MCP server refuse every path under `.noura`.
+- **The interface version stays 0.1.0.** `config` is a new import, so a plugin that doesn't call it links as before. `config-events` is a new export that the host looks up only when the plugin has it, so a component built before it still starts. No existing type changed.
 
 ## UI contributions
 
