@@ -167,7 +167,13 @@ impl WorkspaceEngine {
     /// walk, or a chat change a crash or a failed write cut off completes
     /// here and leaves files the index never recorded. Reads use this;
     /// mutations that move files walk unconditionally.
+    ///
+    /// A walk clears the stale mark when it starts and sets it again when
+    /// the index refuses its changes, so the mark reads clean while a walk
+    /// on another thread is still under way. Waiting for the change gate
+    /// first means the read sees the mark as that walk left it.
     pub(super) fn reconcile_if_needed(&self) -> Result<()> {
+        let _changes = self.hold_changes();
         if !self.needs_reconcile() {
             self.recover_pending_chat_mutations()?;
         }
@@ -878,6 +884,43 @@ mod tests {
             (true, vec!["Theirs.md".to_owned()])
         );
         assert!(engine.change_counts().outside > after_nothing.outside);
+    }
+
+    #[test]
+    fn a_read_waits_for_a_walk_under_way_before_it_trusts_the_index() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        engine.reconcile().unwrap();
+        std::fs::write(workspace.path().join("late.md"), "# Late\n").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !engine.dirty.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(engine.dirty.load(Ordering::SeqCst));
+        // Let the watcher's reports of the write settle, so none marks the
+        // index stale while the walk below holds the mark clear.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        // A walk on another thread clears the stale mark as it starts, then
+        // sets it again when the index refuses its changes.
+        let (started, walking) = std::sync::mpsc::channel();
+        let files = std::thread::scope(|scope| {
+            let walk = scope.spawn(|| {
+                let _changes = engine.hold_changes();
+                engine.dirty.store(false, Ordering::SeqCst);
+                started.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                engine.dirty.store(true, Ordering::SeqCst);
+            });
+            walking.recv().unwrap();
+            let files = engine.list_non_managed_markdown().unwrap();
+            walk.join().unwrap();
+            files
+        });
+
+        assert!(files.iter().any(|file| file.relative_path == "late.md"));
     }
 
     #[test]
