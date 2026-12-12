@@ -216,22 +216,25 @@ impl WorkspaceEngine {
     /// index.
     pub fn list_objects(&self, object_type: &str) -> Result<Vec<WorkspaceObject>> {
         self.reconcile_if_needed()?;
-        let mut malformed = self.malformed_object_files(object_type)?;
         // A remembered file that's gone moved or went in another app, so
         // walk to find where, as `read_canonical_file` does.
         let gone = |relative: &String| {
             let path = self.root.join(relative);
             std::fs::symlink_metadata(&path).is_err() && !icloud_placeholder(&path).exists()
         };
-        if malformed.iter().any(gone) {
+        if self.malformed_object_files(object_type)?.iter().any(gone) {
             self.reconcile()?;
-            malformed = self.malformed_object_files(object_type)?;
         }
-        let indexed = self
-            .index
-            .lock()
-            .map_err(|_| lock_error(LIST_OPERATION))?
-            .query_objects(Some(object_type))?;
+        // One look at the index and the files it found malformed, under its
+        // lock: a walk on another thread changes both under that lock, so an
+        // object it drops from the index shows up among the files.
+        let (indexed, malformed) = {
+            let index = self.index.lock().map_err(|_| lock_error(LIST_OPERATION))?;
+            (
+                index.query_objects(Some(object_type))?,
+                self.malformed_object_files(object_type)?,
+            )
+        };
         let mut objects: Vec<WorkspaceObject> = indexed
             .into_iter()
             .filter_map(|object| {

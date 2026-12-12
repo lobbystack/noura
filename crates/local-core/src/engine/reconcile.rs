@@ -1163,6 +1163,55 @@ mod tests {
         assert!(files.contains("late.md"));
     }
 
+    /// A walk on another thread finds a task's file malformed: in one hold
+    /// of the index lock it drops the task from the index and remembers the
+    /// file. A listing that started meanwhile still finds the task in its
+    /// file, which is whole on disk. The pause gives the listing time to
+    /// reach the index before the walk changes it; the listing must find
+    /// the task however long that takes.
+    #[test]
+    fn a_listing_finds_an_object_a_walk_drops_from_the_index_meanwhile() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        engine.force_watch_fault(crate::WatchFault::Silent);
+        let created = engine
+            .create_object(CreateObjectInput {
+                object_type: "task".into(),
+                title: "Weed".into(),
+                body: String::new(),
+                relative_path: Some("Weed.md".into()),
+                properties: BTreeMap::new(),
+            })
+            .unwrap();
+
+        let listed = std::thread::scope(|scope| {
+            let mut index = engine.index.lock().unwrap();
+            let listing = scope.spawn(|| engine.list_objects("task").unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let empty = markdown::parse_markdown("Weed.md", b"");
+            index
+                .reconcile_markdown(&[("Weed.md".to_owned(), Vec::new(), 0, empty)], &[])
+                .unwrap();
+            engine
+                .malformed_objects
+                .lock()
+                .unwrap()
+                .insert("Weed.md".to_owned(), "task".to_owned());
+            drop(index);
+            listing.join().unwrap()
+        });
+
+        assert_eq!(
+            listed
+                .iter()
+                .map(|object| object.id.as_str())
+                .collect::<Vec<_>>(),
+            [created.value.id.as_str()]
+        );
+    }
+
     #[test]
     fn change_counts_keep_every_change_and_its_origin_when_listeners_fall_behind() {
         let workspace = tempdir().unwrap();
