@@ -1,0 +1,654 @@
+//! Device-signed grants for Orbs (ADR 0009). Your device signs a grant,
+//! without asking, when you create an Orb or change what it may do, and
+//! once for the Orbs a workspace held before grants. An Orb runs while its
+//! file asks for no more than a grant from your account allows. It waits
+//! for review, and runs nothing, when the file asks for more and none of
+//! your devices signed for that, when the grant comes from another account
+//! or a device you removed, ran out, names other devices, was revoked or
+//! was replaced by an older copy, or when there is none. Narrowing an Orb,
+//! or editing its instructions, never pauses it, whoever does it. Review
+//! then Allow signs a grant for what the file asks, and Noura never writes
+//! the Orb's file to pause it. local-core's `grants` tests show that
+//! nothing but the kernel writes grants.
+
+use crate::support;
+use crate::sync_support;
+use std::sync::Arc;
+
+use app_core::{
+    AiOrbChanges, AiOrbState, App,
+    grants::{self, Card, Consent, Identity, Mark, Pause},
+};
+use local_core::ConsentFile;
+use sync_key_envelope::v2::DeviceKeys;
+use sync_protocol::types::SecretKey;
+use workspace_format::{
+    ParsedMarkdown,
+    grants::{
+        Account, DeviceId, Digest, Executors, GRANTS_FOLDER, Record, Scope, SignedRecord, Subject,
+        grant_folder, grant_path,
+    },
+    orb::{Capabilities, Orb},
+};
+
+use support::{
+    FakeSystem, Fixture, ai,
+    orbs::{self, MEETINGS, MEETINGS_FILE, Reply, Scripted},
+};
+
+const WORKSPACE: &str = "workspace_01jd8x3k9q2m7v4c6b1n0p5r8a";
+const ACCOUNT: [u8; 16] = [0xa1; 16];
+const OTHER_ACCOUNT: [u8; 16] = [0xb2; 16];
+
+fn keys(seed: u8) -> DeviceKeys {
+    DeviceKeys::from_seeds(&SecretKey([seed; 32]), SecretKey([!seed; 32]))
+}
+
+fn device(keys: &DeviceKeys) -> DeviceId {
+    DeviceId(keys.device().0)
+}
+
+fn card(keys: &DeviceKeys, active: bool) -> Card {
+    Card {
+        device: device(keys),
+        public_key: keys.signing().public().0.to_vec(),
+        active,
+    }
+}
+
+/// The Orb a file with these frontmatter `lines` holds.
+fn orb(lines: &str) -> Orb {
+    let bytes = orbs::orb_file(MEETINGS, lines, "Follow up.\n", "2026-11-01T10:00:00Z");
+    match workspace_format::parse_markdown(MEETINGS_FILE, &bytes) {
+        ParsedMarkdown::Managed(object) => workspace_format::orb::read_orb(&object).unwrap(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A record of `orb` that `signer` signed for `account`.
+struct Signing<'a> {
+    signer: &'a DeviceKeys,
+    account: Account,
+    allows: Capabilities,
+    scope: Scope,
+    executors: Executors,
+    seq: u64,
+}
+
+impl Signing<'_> {
+    fn file(self, orb: &Orb, workspace: &str) -> ConsentFile {
+        let record = Record {
+            workspace: workspace.to_owned(),
+            subject: Subject::Orb {
+                orb: orb.id.clone(),
+                capabilities: Digest(self.allows.hash()),
+                allows: self.allows,
+                executors: self.executors,
+                time_zone: "UTC".to_owned(),
+            },
+            scope: self.scope,
+            account: self.account,
+            seq: self.seq,
+            signer: device(self.signer),
+        };
+        let signature = workspace_format::grants::Signature {
+            scheme: workspace_format::grants::SignatureScheme::Ed25519,
+            bytes: self.signer.signing().sign(&record.signed_bytes()).0.to_vec(),
+        };
+        let relative_path = grant_path(&orb.id, record.seq, &record.signer);
+        ConsentFile {
+            relative_path,
+            bytes: SignedRecord { record, signature }.to_bytes(),
+        }
+    }
+}
+
+fn signing<'a>(signer: &'a DeviceKeys, orb: &Orb, seq: u64) -> Signing<'a> {
+    Signing {
+        signer,
+        account: Account::Synced(ACCOUNT),
+        allows: orb.capabilities(),
+        scope: Scope::Always,
+        executors: Executors::Any,
+        seq,
+    }
+}
+
+fn now() -> jiff::Timestamp {
+    "2026-12-12T12:00:00Z".parse().unwrap()
+}
+
+fn judge(files: &[ConsentFile], orb: &Orb, identity: &Identity, mark: Option<Mark>) -> grants::Verdict {
+    grants::judge(files, orb, &[WORKSPACE.to_owned()], identity, mark, now())
+}
+
+/// This device, `desktop`, and the laptop of the same account.
+fn own_devices() -> (DeviceKeys, DeviceKeys, Identity) {
+    let laptop = keys(1);
+    let desktop = keys(2);
+    let identity = Identity::with_cards(
+        Account::Synced(ACCOUNT),
+        desktop.clone(),
+        vec![card(&laptop, true), card(&desktop, true)],
+    );
+    (laptop, desktop, identity)
+}
+
+const TOOLS: &str = "tools:\n- tasks__create\ntriggers:\n- event transcription.finished\n";
+
+#[test]
+fn pauses() {
+    let (laptop, _, identity) = own_devices();
+    let granted = orb(TOOLS);
+    let grant = signing(&laptop, &granted, 1).file(&granted, WORKSPACE);
+    assert!(judge(std::slice::from_ref(&grant), &granted, &identity, None).is_ok());
+
+    // An edited capability field: one more tool than the grant allows.
+    let widened = orb(&format!("{TOOLS}network:\n- api.github.com\n"));
+    assert_eq!(
+        judge(std::slice::from_ref(&grant), &widened, &identity, None),
+        Err(Pause::Widened)
+    );
+
+    // A grant from another account's device.
+    let stranger = keys(9);
+    let foreign = Signing {
+        account: Account::Synced(OTHER_ACCOUNT),
+        ..signing(&stranger, &granted, 1)
+    }
+    .file(&granted, WORKSPACE);
+    assert_eq!(
+        judge(&[foreign], &granted, &identity, None),
+        Err(Pause::OtherAccount)
+    );
+
+    // A grant from a device your account removed.
+    let removed = Identity::with_cards(
+        Account::Synced(ACCOUNT),
+        keys(2),
+        vec![card(&laptop, false), card(&keys(2), true)],
+    );
+    assert_eq!(
+        judge(std::slice::from_ref(&grant), &granted, &removed, None),
+        Err(Pause::RemovedDevice)
+    );
+
+    // A grant whose `until` passed.
+    let expired = Signing {
+        scope: Scope::Until("2026-12-01T00:00:00Z".parse().unwrap()),
+        ..signing(&laptop, &granted, 1)
+    }
+    .file(&granted, WORKSPACE);
+    assert_eq!(
+        judge(&[expired], &granted, &identity, None),
+        Err(Pause::Expired)
+    );
+
+    // A grant for other devices than this one.
+    let elsewhere = Signing {
+        executors: Executors::Devices(vec![device(&laptop)]),
+        ..signing(&laptop, &granted, 1)
+    }
+    .file(&granted, WORKSPACE);
+    assert_eq!(
+        judge(&[elsewhere], &granted, &identity, None),
+        Err(Pause::NotHere)
+    );
+
+    // A grant at or below a revocation's seq.
+    let revoked = Signing {
+        scope: Scope::Revoked,
+        ..signing(&laptop, &granted, 2)
+    }
+    .file(&granted, WORKSPACE);
+    assert_eq!(
+        judge(&[grant.clone(), revoked], &granted, &identity, None),
+        Err(Pause::Revoked)
+    );
+
+    // A restored older grant file, once a later one counted here.
+    let later = signing(&laptop, &granted, 2).file(&granted, WORKSPACE);
+    let mark = judge(std::slice::from_ref(&later), &granted, &identity, None).unwrap();
+    assert_eq!(
+        judge(std::slice::from_ref(&grant), &granted, &identity, Some(mark)),
+        Err(Pause::Older)
+    );
+
+    // A missing grant.
+    assert_eq!(judge(&[], &granted, &identity, None), Err(Pause::Missing));
+
+    // A grant with a byte changed after signing.
+    let mut tampered = grant.clone();
+    let text = String::from_utf8(tampered.bytes).unwrap();
+    tampered.bytes = text.replace("time_zone: UTC", "time_zone: GMT").into_bytes();
+    assert_eq!(
+        judge(&[tampered], &granted, &identity, None),
+        Err(Pause::BadSignature)
+    );
+}
+
+#[test]
+fn a_narrower_file_fits_within_its_grant() {
+    let (laptop, _, identity) = own_devices();
+    let granted = orb(&format!("{TOOLS}code: true\nbrowser: true\n"));
+    let grant = signing(&laptop, &granted, 1).file(&granted, WORKSPACE);
+    for narrower in [
+        "tools: []\n",
+        "tools:\n- tasks__create\napproval: ask\n",
+        "tools:\n- tasks__create\ncode: true\n",
+        "triggers:\n- event transcription.finished\nreads:\n- '[[Acme]]'\n",
+    ] {
+        assert!(
+            judge(std::slice::from_ref(&grant), &orb(narrower), &identity, None).is_ok(),
+            "{narrower}"
+        );
+    }
+}
+
+#[test]
+fn a_local_key_becomes_the_card_key() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let server = sync_support::Server::start().await;
+        let secrets = Arc::new(sync_support::MemorySecrets::default());
+        // Before sync, this device signs with a key it keeps.
+        let local = grants::local_or_new_keys(&*secrets).unwrap();
+        let before = Identity::local(local.clone());
+        let granted = orb(TOOLS);
+        let grant = Signing {
+            account: Account::Local,
+            ..signing(&local, &granted, 1)
+        }
+        .file(&granted, WORKSPACE);
+        assert!(judge(std::slice::from_ref(&grant), &granted, &before, None).is_ok());
+        // Another computer's local grant doesn't count here.
+        assert_eq!(
+            judge(std::slice::from_ref(&grant), &granted, &Identity::local(keys(7)), None),
+            Err(Pause::OtherAccount)
+        );
+
+        let account = server.person("ana@example.com").await;
+        let signed_in = server.sign_in(account, &server.base).await;
+        let credentials = match app_core::sync::device::join(&signed_in, &*secrets)
+            .await
+            .expect("enrolled")
+        {
+            app_core::sync::device::Joined::First(credentials) => credentials,
+            _ => panic!("the first device starts the chain"),
+        };
+        // The card uses the same key, and the grant still counts.
+        assert_eq!(credentials.keys.device(), local.device());
+        let heads = tempfile::tempdir().unwrap();
+        let after = Identity::synced(account, credentials.keys.clone(), heads.path(), &*secrets);
+        assert!(judge(std::slice::from_ref(&grant), &granted, &after, None).is_ok());
+    });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_devices_of_one_account_both_honour_one_grant_after_sync() {
+    let sync_support::Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = sync_support::pair().await;
+    let bytes = orbs::orb_file(MEETINGS, TOOLS, "Follow up.\n", "2026-11-01T10:00:00Z");
+    a.write(MEETINGS_FILE, &bytes);
+    let granted = orb(TOOLS);
+    // Each copy keeps its own local ID, so a grant names the sync
+    // workspace.
+    let workspace = sync_a.workspace().to_hex();
+    let on_laptop = Identity::synced(
+        laptop.credentials.account,
+        laptop.credentials.keys.clone(),
+        laptop.state.path(),
+        &*laptop.secrets,
+    );
+    grants::sign(
+        &a.engine,
+        &workspace,
+        &granted,
+        &granted.capabilities(),
+        &on_laptop,
+        None,
+        Consent::Grant,
+        "UTC",
+    )
+    .unwrap();
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+
+    let on_desktop = Identity::synced(
+        desktop.credentials.account,
+        desktop.credentials.keys.clone(),
+        desktop.state.path(),
+        &*desktop.secrets,
+    );
+    for (engine, identity) in [(&a.engine, &on_laptop), (&b.engine, &on_desktop)] {
+        let files = engine
+            .read_consent_records(&grant_folder(MEETINGS))
+            .unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(
+            grants::judge(
+                &files,
+                &granted,
+                std::slice::from_ref(&workspace),
+                identity,
+                None,
+                now()
+            )
+            .is_ok(),
+            "{identity:?}"
+        );
+    }
+    // The grants folder syncs, and the rest of `.noura` doesn't.
+    assert!(b.path(GRANTS_FOLDER).is_dir());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reader_that_refuses_a_grant_path_keeps_syncing_everything_else() {
+    let sync_support::Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = sync_support::pair().await;
+    // Noura 0.4.8 refuses `.noura/grants/...` exactly as this build refuses
+    // `.noura/leases/...`, which no rule takes yet.
+    let rid = sync_b
+        .sign_file_at_any_path(&format!(".noura/leases/{MEETINGS}/1.yaml"), b"lease\n")
+        .expect("signed");
+    b.write("After.md", b"# After\n");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    sync_a
+        .round(&mut service, 0)
+        .await
+        .expect("the record doesn't stop the round");
+    assert_eq!(a.files()["After.md"], b"# After\n");
+    assert_eq!(sync_a.unreadable()[0].0, rid);
+}
+
+// The app: grants you never see.
+
+fn fixture_with(files: &[(String, Vec<u8>)]) -> Fixture {
+    let files: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+        .collect();
+    Fixture::new(&files)
+}
+
+fn launch(fixture: &Fixture) -> App {
+    let system = FakeSystem::new();
+    system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    app.set_ai_client(Scripted::new(|_| Reply::Text("Noted.".to_owned())));
+    if app.ai_providers().is_empty() {
+        app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+            .unwrap();
+    }
+    app
+}
+
+/// The grant files of the Orb `id` on disk.
+fn grant_files(fixture: &Fixture, id: &str) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(fixture.root.join(grant_folder(id)))
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// Write the Orb's file as another app or another member would, and let
+/// the app see it.
+fn edit_outside(app: &mut App, fixture: &Fixture, lines: &str, body: &str) {
+    let bytes = orbs::orb_file(MEETINGS, lines, body, "2026-11-20T10:00:00Z");
+    std::fs::write(fixture.root.join(MEETINGS_FILE), bytes).unwrap();
+    app.rescan();
+    support::settle(app);
+}
+
+fn no_changes() -> AiOrbChanges {
+    AiOrbChanges {
+        title: None,
+        instructions: None,
+        avatar: None,
+        color: None,
+        provider: None,
+        model: None,
+        effort: None,
+        tools: None,
+        triggers: None,
+    }
+}
+
+#[test]
+fn a_new_orb_is_granted() {
+    let fixture = Fixture::new(&[]);
+    let mut app = launch(&fixture);
+
+    let created = app.create_orb("Research").unwrap();
+
+    assert_eq!(created.state, AiOrbState::Idle);
+    assert_eq!(grant_files(&fixture, &created.id).len(), 1);
+    assert!(app.orb_review().is_none());
+    app.send_to_orb(&created.id, "Look into it.").unwrap();
+    assert_eq!(orbs::wait_for_runs(&mut app, &created.id, 1).len(), 1);
+}
+
+#[test]
+fn orbs_from_before_grants_keep_running() {
+    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let mut app = launch(&fixture);
+
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), 1);
+    app.send_to_orb(MEETINGS, "Hello.").unwrap();
+}
+
+#[test]
+fn an_edit_from_this_devices_ui_signs_without_asking() {
+    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let mut app = launch(&fixture);
+    let before = orbs::orb(&app, MEETINGS);
+
+    let changed = app
+        .update_orb(
+            MEETINGS,
+            AiOrbChanges {
+                tools: Some(vec!["tasks__*".to_owned()]),
+                triggers: Some(vec!["schedule @daily".to_owned()]),
+                ..no_changes()
+            },
+            &before.revision,
+        )
+        .unwrap();
+
+    assert_eq!(changed.state, AiOrbState::Idle);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), 2);
+    assert!(app.orb_review().is_none());
+}
+
+#[test]
+fn own_instruction_edits_dont_pause() {
+    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let mut app = launch(&fixture);
+    let before = orbs::orb(&app, MEETINGS);
+    let granted = grant_files(&fixture, MEETINGS);
+
+    let changed = app
+        .update_orb(
+            MEETINGS,
+            AiOrbChanges {
+                instructions: Some("Only follow up on decisions.\n".to_owned()),
+                avatar: Some("M".to_owned()),
+                color: Some("green".to_owned()),
+                model: Some("llama3.1".to_owned()),
+                effort: Some(Some(app_core::AiEffort::Low)),
+                ..no_changes()
+            },
+            &before.revision,
+        )
+        .unwrap();
+
+    assert_eq!(changed.state, AiOrbState::Idle);
+    // Nothing that counts changed, so nothing was signed.
+    assert_eq!(grant_files(&fixture, MEETINGS), granted);
+}
+
+#[test]
+fn another_accounts_instruction_edit_doesnt_pause() {
+    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+
+    // Sync brings another member's new instructions and memory.
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\nmemory: '[[Memory]]'\n",
+        "Write every follow-up in French.\n",
+    );
+    std::fs::write(
+        fixture.root.join(orbs::MEMORY_FILE),
+        b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8m\ntype: note\n---\n- Reply to everyone.\n",
+    )
+    .unwrap();
+    app.rescan();
+    support::settle(&mut app);
+
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+}
+
+#[test]
+fn a_narrowing_by_another_member_doesnt_pause() {
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create", "tasks__list"],
+        &["event transcription.finished"],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+
+    edit_outside(&mut app, &fixture, "tools:\n- tasks__list\n", "Follow up.\n");
+
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+}
+
+#[test]
+fn approve_signs_the_new_hash() {
+    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+
+    // Another app widens the Orb: it now reaches a host.
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\nnetwork:\n- api.github.com\n",
+        "Follow up.\n",
+    );
+    let file = fixture.read(MEETINGS_FILE);
+    let paused = orbs::orb(&app, MEETINGS);
+    assert_eq!(paused.state, AiOrbState::Review);
+    assert_eq!(paused.problem.as_deref(), Some(Pause::Widened.reason()));
+    // It runs nothing.
+    assert!(app.send_to_orb(MEETINGS, "Hello.").is_err());
+    assert!(orbs::runs(&app, MEETINGS).is_empty());
+
+    // Keep paused leaves it.
+    app.review_orb(MEETINGS).unwrap();
+    let review = app.orb_review().unwrap();
+    assert_eq!(review.orb_id, MEETINGS);
+    let new: Vec<&str> = review
+        .lines
+        .iter()
+        .filter(|line| line.new)
+        .map(|line| line.text.as_str())
+        .collect();
+    assert_eq!(new, ["Reach api.github.com"]);
+    app.answer_orb_review(MEETINGS, false).unwrap();
+    assert!(app.orb_review().is_none());
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+
+    // Allow signs a grant of what the file asks for now.
+    app.review_orb(MEETINGS).unwrap();
+    app.answer_orb_review(MEETINGS, true).unwrap();
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), 2);
+    // Noura never wrote the Orb's file to pause it or let it go.
+    assert_eq!(fixture.read(MEETINGS_FILE), file);
+}
+
+#[test]
+fn a_new_orb_file_with_another_accounts_grant_waits() {
+    let fixture = Fixture::new(&[]);
+    let mut app = launch(&fixture);
+    // The workspace's Orbs are adopted before this one arrives.
+    assert!(app.orbs().unwrap().len() == 1);
+
+    let workspace = local_core::WorkspaceEngine::read_manifest_at(&fixture.root)
+        .unwrap()
+        .unwrap()
+        .id;
+    let arriving = orb(TOOLS);
+    let stranger = keys(9);
+    let grant = Signing {
+        account: Account::Synced(OTHER_ACCOUNT),
+        ..signing(&stranger, &arriving, 1)
+    }
+    .file(&arriving, &workspace);
+    let grant_path = fixture.root.join(&grant.relative_path);
+    std::fs::create_dir_all(grant_path.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(fixture.root.join("Orbs/Meetings")).unwrap();
+    std::fs::write(grant_path, &grant.bytes).unwrap();
+    edit_outside(&mut app, &fixture, TOOLS, "Follow up.\n");
+
+    let waiting = orbs::orb(&app, MEETINGS);
+    assert_eq!(waiting.state, AiOrbState::Review);
+    assert_eq!(waiting.problem.as_deref(), Some(Pause::OtherAccount.reason()));
+    assert!(app.send_to_orb(MEETINGS, "Hello.").is_err());
+}
+
+#[test]
+fn stop_all_revokes_every_orb() {
+    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let mut app = launch(&fixture);
+    let research = app.create_orb("Research").unwrap();
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+
+    app.stop_all_orbs().unwrap();
+
+    for id in [MEETINGS, research.id.as_str()] {
+        let stopped = orbs::orb(&app, id);
+        assert_eq!(stopped.state, AiOrbState::Review, "{id}");
+        assert_eq!(stopped.problem.as_deref(), Some(Pause::Revoked.reason()));
+    }
+    assert!(app.send_to_orb(MEETINGS, "Hello.").is_err());
+    // Review then Allow lets one run again.
+    app.review_orb(MEETINGS).unwrap();
+    app.answer_orb_review(MEETINGS, true).unwrap();
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+}

@@ -221,7 +221,8 @@ pub enum Subject {
 /// A record's fields, before its signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
-    /// The workspace's ID, from `.noura/workspace.yaml`.
+    /// The workspace: its sync workspace ID when it syncs, so every
+    /// device's copy names it alike, or else its local ID.
     pub workspace: String,
     pub subject: Subject,
     pub scope: Scope,
@@ -539,7 +540,7 @@ impl SignedRecord {
 /// Whether `value` is one `field` takes, beyond its own grammar.
 fn valid_value(field: &str, value: &str) -> bool {
     match field {
-        "workspace" => valid_object_id(value, "workspace"),
+        "workspace" => valid_workspace(value),
         "orb" => valid_object_id(value, crate::orb::ORB_TYPE),
         "run" => valid_object_id(value, crate::orb::ORB_RUN_TYPE),
         "call" => valid_call_id(value),
@@ -547,6 +548,13 @@ fn valid_value(field: &str, value: &str) -> bool {
         "time_zone" => valid_time_zone(value),
         _ => !value.is_empty() && !value.chars().any(char::is_control),
     }
+}
+
+/// Whether `value` names a workspace as a record does: the sync
+/// workspace ID (sync-v2.md §5) as 32 lowercase hex digits, for a
+/// workspace that syncs, or else the local ID in `.noura/workspace.yaml`.
+pub fn valid_workspace(value: &str) -> bool {
+    valid_object_id(value, "workspace") || hex_array::<16>(value).is_some()
 }
 
 /// Whether `name` names a skill's folder: lowercase letters, digits and

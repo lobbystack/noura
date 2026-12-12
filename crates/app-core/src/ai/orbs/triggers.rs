@@ -297,6 +297,7 @@ impl Ai {
             self.recover_orb_runs(&engine);
         }
         self.check_inactivity();
+        self.adopt_orbs(&engine);
         let held = self.orbs_held();
         let orbs = match list(&engine) {
             Ok(orbs) => orbs,
@@ -319,7 +320,7 @@ impl Ai {
         let ready: Vec<(&orb::Orb, Option<&str>)> = orbs
             .iter()
             .filter_map(|listed| match listed {
-                Listed::Orb(orb, changed) if !orb.paused => {
+                Listed::Orb(orb, changed) if !orb.paused && self.orb_granted(&engine, orb) => {
                     Some((orb.as_ref(), changed.as_deref()))
                 }
                 _ => None,
@@ -529,8 +530,12 @@ impl Ai {
                 .unwrap_or_default();
             lock(&self.state).recovering.remove(&record.chat_id);
             let orb = super::read(engine, &record.orb_id).ok();
-            let resumable =
-                orb.is_some() && record.resumed == 0 && super::asked(&messages, &record.id);
+            // An Orb that waits for review takes up nothing.
+            let resumable = orb
+                .as_ref()
+                .is_some_and(|orb| self.orb_granted(engine, orb))
+                && record.resumed == 0
+                && super::asked(&messages, &record.id);
             let interrupted = |ai: &Self| {
                 let finished = ai.system.now().to_string();
                 if let Err(error) = update_record(

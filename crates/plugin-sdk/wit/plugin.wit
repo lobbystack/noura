@@ -588,9 +588,12 @@ interface ai {
   // per run. Each Orb keeps one ongoing thread, a chat that every run adds
   // to. An Orb runs the tools its file lists without asking, whether you
   // wrote to it or one of its triggers started it, and Noura records each
-  // call in its thread and in the run's record. Triggers fire only while
-  // Noura is open on this device. `read-run` and `stop` reach every Orb
-  // run, whichever plugin or trigger started it.
+  // call in its thread and in the run's record. It runs only while a
+  // grant that one of your devices signed approves what its file says it
+  // may do; a change to its tools, reads or triggers puts it in `review`
+  // until you approve again. Triggers fire only while Noura is open on
+  // this device. `read-run` and `stop` reach every Orb run, whichever
+  // plugin or trigger started it.
 
   // How an Orb stands.
   enum orb-state {
@@ -606,6 +609,11 @@ interface ai {
     // Its file breaks the workspace format, so it doesn't run. `problem`
     // says why.
     problem,
+    // No grant from one of your devices approves what its file says it
+    // may do, as after a change to its tools, reads or triggers, so it
+    // doesn't run. `problem` says why in one sentence, and `review-orb`
+    // opens Noura's sheet to approve it.
+    review,
   }
 
   // An Orb, as its file holds it.
@@ -636,9 +644,9 @@ interface ai {
     // Its triggers, as its file names them, such as `event
     // transcription.finished` or `schedule 30 8 * * 1-5`.
     triggers: list<string>,
-    // Why it doesn't run, for an Orb in the `problem` state, as the
-    // property that fails and its code, such as `triggers:
-    // invalid_trigger`.
+    // Why it doesn't run: for an Orb in the `problem` state, the property
+    // that fails and its code, such as `triggers: invalid_trigger`; for
+    // one in the `review` state, one sentence.
     problem: option<string>,
   }
 
@@ -757,6 +765,11 @@ interface ai {
   // away: yes lets them fire again, and the schedules catch up on what
   // they missed; no pauses every Orb that has triggers.
   keep-orbs-running: func(keep: bool) -> result<_, error>;
+
+  // Open Noura's sheet that shows what the Orb may do and lets you approve
+  // it, for an Orb in the `review` state. Only that sheet signs a grant,
+  // so no plugin approves an Orb by itself.
+  review-orb: func(id: string) -> result<_, error>;
 
   // A page a web search found.
   record web-result {

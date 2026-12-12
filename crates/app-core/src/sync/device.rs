@@ -468,15 +468,37 @@ pub async fn join(signed_in: &SignedIn, store: &dyn SyncCredentials) -> Result<J
     }
 }
 
-/// Generates fresh keys, keeps them in `store`, then enrolls them.
+/// The keys a device enrolls: the ones it signed Orb grants with before
+/// it turned on sync, so those grants keep counting on it, unless a card
+/// with those keys was removed or retired; otherwise fresh keys.
+fn enrolling_keys(
+    signed_in: &SignedIn,
+    store: &dyn SyncCredentials,
+    lost_accounts: &[(Id, Id)],
+) -> Result<DeviceKeys, SyncError> {
+    if let Ok(Some(keys)) = crate::grants::local_keys(store) {
+        let device = keys.device();
+        let retired = store
+            .read_optional(&retired_item(&signed_in.server, &device))
+            .ok()
+            .flatten()
+            .is_some_and(|text| !text.is_empty());
+        let lost = lost_accounts.iter().any(|(_, lost)| *lost == device);
+        if !retired && !lost {
+            return Ok(keys);
+        }
+    }
+    DeviceKeys::generate().map_err(|e| SyncError::Invalid(format!("no randomness: {e}")))
+}
+
+/// Takes this device's keys, keeps them in `store`, then enrolls them.
 async fn fresh(
     client: &mut SyncClient,
     signed_in: &SignedIn,
     store: &dyn SyncCredentials,
     lost_accounts: Vec<(Id, Id)>,
 ) -> Result<Enrolled, SyncError> {
-    let keys =
-        DeviceKeys::generate().map_err(|e| SyncError::Invalid(format!("no randomness: {e}")))?;
+    let keys = enrolling_keys(signed_in, store, &lost_accounts)?;
     let mut stored = StoredDevice::new(
         &signed_in.server,
         signed_in.account,

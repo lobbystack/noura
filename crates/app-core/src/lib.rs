@@ -28,6 +28,7 @@ mod commands;
 mod diagnostics;
 mod error;
 mod files;
+pub mod grants;
 pub mod folder_sync;
 mod ignored;
 mod image_density;

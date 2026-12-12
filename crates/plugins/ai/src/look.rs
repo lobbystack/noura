@@ -95,6 +95,7 @@ pub(crate) fn status(orb: &Orb, failed: bool) -> Option<(&'static str, Color)> {
         OrbState::Held => Some(("Waiting", Color::Orange)),
         OrbState::Paused => Some(("Paused", Color::Gray)),
         OrbState::Problem => Some(("Problem", Color::Red)),
+        OrbState::Review => Some(("Review", Color::Orange)),
         OrbState::Idle if failed => Some(("Failed", Color::Red)),
         OrbState::Idle => None,
     }

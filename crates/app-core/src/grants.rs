@@ -1,0 +1,1013 @@
+//! Device-signed grants for Orbs (ADR 0009): the Orb's file declares what
+//! it may do, and one of your devices consents by signing a grant that
+//! records the capabilities it approves. Grants are workspace files under
+//! `.noura/grants/<orb-id>/`, which sync carries, and every device that
+//! runs an Orb checks the Orb's grant before each run.
+//!
+//! You never see a grant being made. The device you work on signs one
+//! when you create an Orb or change what it may do, and once for each Orb
+//! a workspace held before grants existed. An Orb waits for review only
+//! when its file asks for more than its grant allows and none of your
+//! devices signed for that, as after another member's edit, an edit in
+//! another app, or the Orb's own doing.
+//!
+//! A grant counts only when a device of your own account signed it and
+//! that device is still active in the account chain this device verified
+//! and keeps, or, for a device without sync, when this device signed it.
+//! The newest grant, by its `seq`, decides; this device remembers the
+//! highest `seq` it accepted per Orb, so a deleted grant or an older one
+//! restored from a backup never revives consent. A file that asks for no
+//! more than the grant allows runs, so narrowing an Orb never pauses it.
+//! Changes to its instructions, memory, `AGENTS.md` or skills change no
+//! capability, whoever makes them, so they never pause it.
+//!
+//! The signing key is the device's sync card key, kept only in the
+//! credential store. A device without sync makes the same kind of key and
+//! keeps it there, and its card uses that key once it signs in. Signing
+//! goes through [`RecordSigner`], so a key of another scheme, such as a
+//! phone's P-256 key, can sign the same records later.
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
+use jiff::Timestamp;
+use local_core::{SyncCredentials, WorkspaceEngine};
+use serde::{Deserialize, Serialize};
+use sync_key_envelope::v2::DeviceKeys;
+use sync_protocol::types::{Id, Key, SecretKey, from_hex, to_hex};
+use workspace_format::{
+    grants::{
+        Account, DeviceId, Digest, Executors, Record, Scope, Signature, SignatureScheme,
+        SignedRecord, Subject, grant_folder, grant_path,
+    },
+    orb::{Capabilities, Orb},
+};
+use zeroize::Zeroizing;
+
+use crate::sync::{
+    account_heads::{OwnCard, own_cards},
+    device::StoredDevice,
+};
+
+/// The credential store item that holds the key of a device that never
+/// turned on sync. Its card uses the same key once it signs in.
+pub const LOCAL_DEVICE_ITEM: &str = "noura.device.local";
+
+/// The file in the app's data folder that keeps the highest `seq` this
+/// device accepted for each Orb's grant.
+pub const MARKS_FILE: &str = "orb-grants.json";
+
+/// How long this device trusts what it read of its identity before it
+/// reads the credential store again.
+const IDENTITY_TTL: Duration = Duration::from_secs(30);
+
+/// A key that signs consent records for this device.
+pub trait RecordSigner: Send + Sync {
+    /// The device whose key it is.
+    fn device(&self) -> DeviceId;
+    /// The key's public half, in its scheme's encoding.
+    fn public_key(&self) -> Vec<u8>;
+    /// Signs `message`.
+    fn sign(&self, message: &[u8]) -> Signature;
+}
+
+/// A device's Ed25519 card key.
+struct CardKey(DeviceKeys);
+
+impl RecordSigner for CardKey {
+    fn device(&self) -> DeviceId {
+        DeviceId(self.0.device().0)
+    }
+
+    fn public_key(&self) -> Vec<u8> {
+        self.0.signing().public().0.to_vec()
+    }
+
+    fn sign(&self, message: &[u8]) -> Signature {
+        Signature {
+            scheme: SignatureScheme::Ed25519,
+            bytes: self.0.signing().sign(message).0.to_vec(),
+        }
+    }
+}
+
+/// Whether `signature` over `message` verifies under `public` in the
+/// signature's scheme. Ed25519 checks with `verify_strict`.
+pub fn verify_signature(public: &[u8], message: &[u8], signature: &Signature) -> bool {
+    match signature.scheme {
+        SignatureScheme::Ed25519 => {
+            let (Ok(public), Ok(bytes)) = (
+                <[u8; 32]>::try_from(public),
+                <[u8; 64]>::try_from(signature.bytes.as_slice()),
+            ) else {
+                return false;
+            };
+            sync_protocol::crypto::verify(
+                &Key(public),
+                message,
+                &sync_protocol::types::Signature(bytes),
+            )
+            .is_ok()
+        }
+    }
+}
+
+/// A device of your account, as the chain this device verified lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub device: DeviceId,
+    pub public_key: Vec<u8>,
+    /// Whether it's active at the head this device keeps.
+    pub active: bool,
+}
+
+/// Who this device is, for consent records: its account, its signing key
+/// and the devices of its account that it knows.
+#[derive(Clone)]
+pub struct Identity {
+    pub account: Account,
+    pub signer: Arc<dyn RecordSigner>,
+    /// Your account's cards from the chain this device verified and keeps.
+    /// Empty for a device without sync.
+    pub cards: Vec<Card>,
+}
+
+impl std::fmt::Debug for Identity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Identity")
+            .field("account", &self.account)
+            .field("device", &self.signer.device())
+            .field("cards", &self.cards)
+            .finish()
+    }
+}
+
+impl Identity {
+    /// A device without sync, with `keys`.
+    pub fn local(keys: DeviceKeys) -> Self {
+        Self {
+            account: Account::Local,
+            signer: Arc::new(CardKey(keys)),
+            cards: Vec::new(),
+        }
+    }
+
+    /// A device of `account` with `keys`, and the cards of the own-account
+    /// chain it keeps in `heads_dir`. When it lists none yet, as before the
+    /// device's first sync with this version, it knows only itself.
+    pub fn synced(
+        account: Id,
+        keys: DeviceKeys,
+        heads_dir: &Path,
+        secrets: &dyn SyncCredentials,
+    ) -> Self {
+        let device = keys.device();
+        let cards = own_cards(heads_dir, &device, secrets)
+            .unwrap_or_else(|| {
+                vec![OwnCard {
+                    device,
+                    signing_public: keys.signing().public(),
+                    active: true,
+                }]
+            })
+            .into_iter()
+            .map(|card| Card {
+                device: DeviceId(card.device.0),
+                public_key: card.signing_public.0.to_vec(),
+                active: card.active,
+            })
+            .collect();
+        Self {
+            account: Account::Synced(account.0),
+            signer: Arc::new(CardKey(keys)),
+            cards,
+        }
+    }
+
+    /// A device of `account` with `keys` that knows `cards` of its
+    /// account.
+    pub fn with_cards(account: Account, keys: DeviceKeys, cards: Vec<Card>) -> Self {
+        Self {
+            account,
+            signer: Arc::new(CardKey(keys)),
+            cards,
+        }
+    }
+
+    /// This device.
+    pub fn device(&self) -> DeviceId {
+        self.signer.device()
+    }
+}
+
+/// Why something failed with consent records, for the person who sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantError(pub String);
+
+impl std::fmt::Display for GrantError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+fn keychain_failed(error: impl std::fmt::Display) -> GrantError {
+    tracing::warn!(%error, "this device's signing key can't be read or kept");
+    GrantError("Noura can't reach this computer's key in the system's credential store.".into())
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredKeys {
+    signing_seed: String,
+    hpke_seed: String,
+}
+
+/// The keys of a device without sync, if it made them.
+pub fn local_keys(secrets: &dyn SyncCredentials) -> Result<Option<DeviceKeys>, GrantError> {
+    let Some(text) = secrets
+        .read_optional(LOCAL_DEVICE_ITEM)
+        .map_err(keychain_failed)?
+        .filter(|text| !text.is_empty())
+    else {
+        return Ok(None);
+    };
+    let stored: StoredKeys = serde_json::from_str(&text).map_err(keychain_failed)?;
+    let seed = |text: &str| {
+        from_hex(text)
+            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+            .map(SecretKey)
+            .ok_or_else(|| keychain_failed("a stored seed doesn't parse"))
+    };
+    let signing = Zeroizing::new(seed(&stored.signing_seed)?);
+    Ok(Some(DeviceKeys::from_seeds(&signing, seed(&stored.hpke_seed)?)))
+}
+
+/// The keys of a device without sync: the ones it keeps, or new ones it
+/// keeps from now on.
+pub fn local_or_new_keys(secrets: &dyn SyncCredentials) -> Result<DeviceKeys, GrantError> {
+    if let Some(keys) = local_keys(secrets)? {
+        return Ok(keys);
+    }
+    let keys = DeviceKeys::generate().map_err(keychain_failed)?;
+    keep_local_keys(secrets, &keys)?;
+    Ok(keys)
+}
+
+/// Keep `keys` as the keys of this device without sync.
+pub fn keep_local_keys(secrets: &dyn SyncCredentials, keys: &DeviceKeys) -> Result<(), GrantError> {
+    let stored = Zeroizing::new(
+        serde_json::to_string(&StoredKeys {
+            signing_seed: to_hex(keys.signing().seed().expose()),
+            hpke_seed: to_hex(keys.hpke_seed().expose()),
+        })
+        .map_err(keychain_failed)?,
+    );
+    secrets
+        .write(LOCAL_DEVICE_ITEM, &stored)
+        .map_err(keychain_failed)
+}
+
+/// This device's identity: the sync device the credential store holds for
+/// the server the app remembers, once it joined its account's chain, or
+/// else the key of a device without sync.
+pub fn identity(app_data: &Path, secrets: &dyn SyncCredentials) -> Result<Identity, GrantError> {
+    let server = std::fs::read(app_data.join(crate::account::live::ACCOUNT_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|value| value["server"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| crate::account::live::DEFAULT_SERVER.to_owned());
+    let stored = StoredDevice::load(secrets, &server).map_err(keychain_failed)?;
+    if let Some(stored) = stored.filter(|stored| stored.reference_head.is_some()) {
+        let keys = stored.keys().map_err(keychain_failed)?;
+        let heads = app_data.join("sync").join(keys.device().to_hex());
+        return Ok(Identity::synced(stored.account, keys, &heads, secrets));
+    }
+    Ok(Identity::local(local_or_new_keys(secrets)?))
+}
+
+/// Why an Orb waits for review instead of running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pause {
+    /// No grant names it.
+    Missing,
+    /// Its file asks for more than the grant allows.
+    Widened,
+    /// The grant comes from a device of another account.
+    OtherAccount,
+    /// Your account removed the device that signed the grant.
+    RemovedDevice,
+    /// A device this one doesn't know yet signed the grant; sync may bring
+    /// its card.
+    UnknownDevice,
+    /// The grant's signature doesn't verify.
+    BadSignature,
+    /// The grant's time ran out.
+    Expired,
+    /// The grant names other devices to run it.
+    NotHere,
+    /// You revoked it, as Stop all Orbs does.
+    Revoked,
+    /// The newest grant is older than one this device accepted, as after a
+    /// deleted grant or an older file restored.
+    Older,
+}
+
+impl Pause {
+    /// A short code for logs and tests.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Missing => "grant_missing",
+            Self::Widened => "grant_widened",
+            Self::OtherAccount => "grant_other_account",
+            Self::RemovedDevice => "grant_removed_device",
+            Self::UnknownDevice => "grant_unknown_device",
+            Self::BadSignature => "grant_bad_signature",
+            Self::Expired => "grant_expired",
+            Self::NotHere => "grant_not_here",
+            Self::Revoked => "grant_revoked",
+            Self::Older => "grant_older",
+        }
+    }
+
+    /// One sentence that says why, for the Orb's panel.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Missing => "None of your devices approved it.",
+            Self::Widened => "It can do more than you approved.",
+            Self::OtherAccount => "Someone outside your account approved it.",
+            Self::RemovedDevice => "A device you removed approved it.",
+            Self::UnknownDevice => "A device this computer doesn't know yet approved it.",
+            Self::BadSignature => "Its approval doesn't check out.",
+            Self::Expired => "Its approval ran out.",
+            Self::NotHere => "It runs on another device.",
+            Self::Revoked => "You stopped it.",
+            Self::Older => "An older copy replaced its approval.",
+        }
+    }
+
+    /// How strongly a failing record's reason speaks when no record counts.
+    fn weight(self) -> u8 {
+        match self {
+            Self::RemovedDevice => 4,
+            Self::OtherAccount => 3,
+            Self::UnknownDevice => 2,
+            Self::BadSignature => 1,
+            _ => 0,
+        }
+    }
+}
+
+/// The grant this device accepted last for one Orb.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub seq: u64,
+    /// BLAKE3 of the grant file's bytes, so another record at the same
+    /// `seq` doesn't count.
+    #[serde(with = "hex32")]
+    pub file: [u8; 32],
+}
+
+mod hex32 {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &[u8; 32], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&sync_protocol::types::to_hex(value))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u8; 32], D::Error> {
+        let text = String::deserialize(deserializer)?;
+        sync_protocol::types::from_hex(&text)
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| serde::de::Error::custom("not 32 hex bytes"))
+    }
+}
+
+/// The highest grant this device accepted for each Orb of each workspace,
+/// and the workspaces whose Orbs from before grants it adopted, kept in
+/// the app's data folder.
+#[derive(Debug, Default)]
+pub struct Marks {
+    path: Option<PathBuf>,
+    kept: KeptMarks,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct KeptMarks {
+    #[serde(default)]
+    marks: BTreeMap<String, Mark>,
+    #[serde(default)]
+    adopted: std::collections::BTreeSet<String>,
+}
+
+fn mark_key(workspace: &str, orb: &str) -> String {
+    format!("{workspace}|{orb}")
+}
+
+impl Marks {
+    /// The marks kept in `app_data`. A file that doesn't parse keeps none,
+    /// and the next accepted grant writes it again.
+    pub fn load(app_data: &Path) -> Self {
+        let path = app_data.join(MARKS_FILE);
+        let kept = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Self {
+            path: Some(path),
+            kept,
+        }
+    }
+
+    /// Marks that live only in memory, for tests.
+    pub fn in_memory() -> Self {
+        Self::default()
+    }
+
+    /// The mark of the Orb `orb` in `workspace`.
+    pub fn get(&self, workspace: &str, orb: &str) -> Option<Mark> {
+        self.kept.marks.get(&mark_key(workspace, orb)).copied()
+    }
+
+    /// Raise the mark of the Orb `orb` to `mark`, and keep it on disk.
+    pub fn raise(&mut self, workspace: &str, orb: &str, mark: Mark) -> Result<(), GrantError> {
+        let key = mark_key(workspace, orb);
+        if self.kept.marks.get(&key).is_some_and(|kept| kept.seq >= mark.seq) {
+            return Ok(());
+        }
+        self.kept.marks.insert(key, mark);
+        self.save()
+    }
+
+    /// Whether this device adopted `workspace`'s Orbs from before grants.
+    pub fn adopted(&self, workspace: &str) -> bool {
+        self.kept.adopted.contains(workspace)
+    }
+
+    /// Note that this device adopted `workspace`'s Orbs.
+    pub fn adopt(&mut self, workspace: &str) -> Result<(), GrantError> {
+        if self.kept.adopted.insert(workspace.to_owned()) {
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    fn save(&self) -> Result<(), GrantError> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let bytes = serde_json::to_vec_pretty(&self.kept).map_err(keychain_failed)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(keychain_failed)?;
+        }
+        local_core::write_device_settings(path, &bytes).map_err(|error| {
+            tracing::warn!(%error, "the Orb grant marks weren't saved");
+            GrantError("Noura couldn't save that on this computer.".into())
+        })
+    }
+}
+
+/// A grant that counts for an Orb, or why the Orb waits for review.
+pub type Verdict = Result<Mark, Pause>;
+
+/// The verdict on one record of `orb`'s folder: its seq and file hash when
+/// its signer counts for `identity`, or why it doesn't.
+fn judge_record(
+    signed: &SignedRecord,
+    bytes: &[u8],
+    identity: &Identity,
+) -> Result<(u64, [u8; 32]), Pause> {
+    let record = &signed.record;
+    let message = record.signed_bytes();
+    let public = match (record.account, identity.account) {
+        (Account::Local, _) => {
+            if record.signer != identity.device() {
+                return Err(Pause::OtherAccount);
+            }
+            identity.signer.public_key()
+        }
+        (Account::Synced(signed_by), Account::Synced(ours)) if signed_by == ours => {
+            let Some(card) = identity
+                .cards
+                .iter()
+                .find(|card| card.device == record.signer)
+            else {
+                return Err(Pause::UnknownDevice);
+            };
+            if !card.active {
+                return Err(Pause::RemovedDevice);
+            }
+            card.public_key.clone()
+        }
+        _ => return Err(Pause::OtherAccount),
+    };
+    if !verify_signature(&public, &message, &signed.signature) {
+        return Err(Pause::BadSignature);
+    }
+    Ok((record.seq, *blake3::hash(bytes).as_bytes()))
+}
+
+/// Judges the grants of `orb`, read from `files`, for the device
+/// `identity` in the workspace that `workspaces` name at `now`, against `mark`, the newest grant
+/// this device accepted before. Returns the grant that counts, which the
+/// caller keeps as the new mark, or why the Orb waits.
+pub fn judge(
+    files: &[local_core::ConsentFile],
+    orb: &Orb,
+    workspaces: &[String],
+    identity: &Identity,
+    mark: Option<Mark>,
+    now: Timestamp,
+) -> Verdict {
+    let mut counted: Option<(u64, [u8; 32], SignedRecord)> = None;
+    let mut failed = Pause::Missing;
+    for file in files {
+        let Ok(signed) = SignedRecord::parse(&file.bytes) else {
+            failed = pick(failed, Pause::BadSignature);
+            continue;
+        };
+        let names_orb = matches!(&signed.record.subject, Subject::Orb { orb: named, .. } if *named == orb.id);
+        if !names_orb || !workspaces.contains(&signed.record.workspace) {
+            failed = pick(failed, Pause::BadSignature);
+            continue;
+        }
+        match judge_record(&signed, &file.bytes, identity) {
+            Ok((seq, hash)) => {
+                let newer = counted
+                    .as_ref()
+                    .is_none_or(|(best, best_hash, _)| (seq, hash) > (*best, *best_hash));
+                if newer {
+                    counted = Some((seq, hash, signed));
+                }
+            }
+            Err(pause) => failed = pick(failed, pause),
+        }
+    }
+    let Some((seq, hash, signed)) = counted else {
+        return Err(failed);
+    };
+    if let Some(mark) = mark
+        && (seq < mark.seq || (seq == mark.seq && hash != mark.file))
+    {
+        return Err(Pause::Older);
+    }
+    let Subject::Orb {
+        allows, executors, ..
+    } = &signed.record.subject
+    else {
+        return Err(Pause::BadSignature);
+    };
+    match signed.record.scope {
+        Scope::Revoked => return Err(Pause::Revoked),
+        Scope::Until(until) if until <= now => return Err(Pause::Expired),
+        _ => {}
+    }
+    if !orb.capabilities().fits_within(allows) {
+        return Err(Pause::Widened);
+    }
+    if !executors.includes(&identity.device()) {
+        return Err(Pause::NotHere);
+    }
+    Ok(Mark { seq, file: hash })
+}
+
+/// What the newest grant of `orb` that counts for `identity` allows, if
+/// any grant counts at all, whether or not the file fits within it.
+pub fn newest_allowed(
+    files: &[local_core::ConsentFile],
+    orb: &Orb,
+    workspaces: &[String],
+    identity: &Identity,
+) -> Option<Capabilities> {
+    files
+        .iter()
+        .filter_map(|file| {
+            let signed = SignedRecord::parse(&file.bytes).ok()?;
+            let Subject::Orb {
+                orb: named, allows, ..
+            } = &signed.record.subject
+            else {
+                return None;
+            };
+            if *named != orb.id
+                || !workspaces.contains(&signed.record.workspace)
+                || signed.record.scope == Scope::Revoked
+            {
+                return None;
+            }
+            let (seq, hash) = judge_record(&signed, &file.bytes, identity).ok()?;
+            Some(((seq, hash), allows.clone()))
+        })
+        .max_by(|left, right| left.0.cmp(&right.0))
+        .map(|(_, allows)| allows)
+}
+
+fn pick(current: Pause, next: Pause) -> Pause {
+    if next.weight() > current.weight() {
+        next
+    } else {
+        current
+    }
+}
+
+/// What a device signs for an Orb: a grant of its capabilities as they
+/// are now, or a revocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Consent {
+    Grant,
+    Revoke,
+}
+
+/// Signs a grant of `allows` or a revocation for `orb` in the workspace
+/// in the folder `engine` opens, named `workspace`, as `identity`, with schedules in `time_zone`,
+/// writes it under `.noura/grants/<orb-id>/`, and returns the mark it
+/// sets. Its `seq` comes after every record in the folder and after
+/// `mark`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a grant names its workspace, its Orb, what it allows, its signer, its seq, its kind and its time zone"
+)]
+pub fn sign(
+    engine: &WorkspaceEngine,
+    workspace: &str,
+    orb: &Orb,
+    allows: &Capabilities,
+    identity: &Identity,
+    mark: Option<Mark>,
+    consent: Consent,
+    time_zone: &str,
+) -> Result<Mark, GrantError> {
+    let files = engine
+        .read_consent_records(&grant_folder(&orb.id))
+        .map_err(|error| {
+            tracing::warn!(code = %error.code, "an Orb's grants can't be read");
+            GrantError("Noura can't read this Orb's approvals.".into())
+        })?;
+    let highest = files
+        .iter()
+        .filter_map(|file| SignedRecord::parse(&file.bytes).ok())
+        .map(|signed| signed.record.seq)
+        .chain(mark.map(|mark| mark.seq))
+        .max()
+        .unwrap_or(0);
+    let record = Record {
+        workspace: workspace.to_owned(),
+        subject: Subject::Orb {
+            orb: orb.id.clone(),
+            capabilities: Digest(allows.hash()),
+            allows: allows.clone(),
+            executors: Executors::Any,
+            time_zone: time_zone.to_owned(),
+        },
+        scope: match consent {
+            Consent::Grant => Scope::Always,
+            Consent::Revoke => Scope::Revoked,
+        },
+        account: identity.account,
+        seq: highest + 1,
+        signer: identity.device(),
+    };
+    let signature = identity.signer.sign(&record.signed_bytes());
+    let signed = SignedRecord { record, signature };
+    let bytes = signed.to_bytes();
+    engine
+        .write_consent_record(
+            &grant_path(&orb.id, signed.record.seq, &signed.record.signer),
+            &bytes,
+        )
+        .map_err(|error| {
+            tracing::warn!(code = %error.code, "an Orb's grant wasn't written");
+            GrantError("Noura couldn't save the approval.".into())
+        })?;
+    Ok(Mark {
+        seq: signed.record.seq,
+        file: *blake3::hash(&bytes).as_bytes(),
+    })
+}
+
+/// The grants of one running app: this device's identity, read again
+/// after a while, and the marks it keeps.
+pub(crate) struct Grants {
+    app_data: PathBuf,
+    secrets: crate::sync::Secrets,
+    identity: Mutex<Option<(Instant, Identity)>>,
+    marks: Mutex<Marks>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Grants {
+    pub(crate) fn new(app_data: &Path, secrets: crate::sync::Secrets) -> Self {
+        Self {
+            app_data: app_data.to_owned(),
+            secrets,
+            identity: Mutex::new(None),
+            marks: Mutex::new(Marks::load(app_data)),
+        }
+    }
+
+    /// This device's identity, read again once it's older than a few
+    /// seconds.
+    pub(crate) fn identity(&self) -> Result<Identity, GrantError> {
+        let mut cached = lock(&self.identity);
+        if let Some((read, identity)) = cached.as_ref()
+            && read.elapsed() < IDENTITY_TTL
+        {
+            return Ok(identity.clone());
+        }
+        let identity = identity(&self.app_data, &*self.secrets)?;
+        *cached = Some((Instant::now(), identity.clone()));
+        Ok(identity)
+    }
+
+    /// The names the workspace `engine` opens goes by in records: its sync
+    /// workspace ID first, when the folder syncs, then its local ID. A
+    /// device signs with the first; grants that name either count.
+    fn workspaces(&self, engine: &WorkspaceEngine) -> Vec<String> {
+        let mut names = Vec::new();
+        if let Ok(registry) = crate::sync::registry::Registry::open(&self.app_data)
+            && let Some(folder) = registry.of_folder(engine.root())
+            && folder.on
+        {
+            names.push(folder.workspace.to_hex());
+        }
+        names.push(engine.manifest().id);
+        names
+    }
+
+    /// The verdict on `orb`'s grants in the workspace `engine` opens, at
+    /// `now`. A grant that counts raises this device's mark.
+    pub(crate) fn check(&self, engine: &WorkspaceEngine, orb: &Orb, now: Timestamp) -> Verdict {
+        let workspaces = self.workspaces(engine);
+        let workspace = engine.manifest().id;
+        let Ok(files) = engine.read_consent_records(&grant_folder(&orb.id)) else {
+            return Err(Pause::Missing);
+        };
+        let identity = match self.identity() {
+            Ok(identity) => identity,
+            Err(_) => return Err(Pause::UnknownDevice),
+        };
+        let mut marks = lock(&self.marks);
+        let verdict = judge(
+            &files,
+            orb,
+            &workspaces,
+            &identity,
+            marks.get(&workspace, &orb.id),
+            now,
+        );
+        if let Ok(mark) = verdict
+            && let Err(error) = marks.raise(&workspace, &orb.id, mark)
+        {
+            tracing::warn!(%error, "an Orb's grant mark wasn't kept");
+        }
+        verdict
+    }
+
+    /// Sign `consent` for `orb` in the workspace `engine` opens: a grant
+    /// of `allows`, or a revocation.
+    pub(crate) fn sign(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+        allows: &Capabilities,
+        consent: Consent,
+        time_zone: &str,
+    ) -> Result<(), GrantError> {
+        let workspaces = self.workspaces(engine);
+        let workspace = engine.manifest().id;
+        let identity = self.identity()?;
+        let mut marks = lock(&self.marks);
+        let mark = sign(
+            engine,
+            &workspaces[0],
+            orb,
+            allows,
+            &identity,
+            marks.get(&workspace, &orb.id),
+            consent,
+            time_zone,
+        )?;
+        marks.raise(&workspace, &orb.id, mark)
+    }
+
+    /// What the newest grant of `orb` that counts on this device allows.
+    pub(crate) fn allowed(&self, engine: &WorkspaceEngine, orb: &Orb) -> Option<Capabilities> {
+        let files = engine
+            .read_consent_records(&grant_folder(&orb.id))
+            .ok()?;
+        let identity = self.identity().ok()?;
+        newest_allowed(&files, orb, &self.workspaces(engine), &identity)
+    }
+
+    /// Whether this device still has to adopt the Orbs that the workspace
+    /// `engine` opens held before grants.
+    pub(crate) fn adopts(&self, engine: &WorkspaceEngine) -> bool {
+        !lock(&self.marks).adopted(&engine.manifest().id)
+    }
+
+    /// Note that this device adopted the workspace's Orbs.
+    pub(crate) fn adopted(&self, engine: &WorkspaceEngine) {
+        if let Err(error) = lock(&self.marks).adopt(&engine.manifest().id) {
+            tracing::warn!(%error, "the adopted Orbs weren't noted");
+        }
+    }
+}
+
+/// One thing an Orb may do, in plain words, for the review sheet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewLine {
+    pub text: String,
+    /// It reaches beyond what your devices approved.
+    pub new: bool,
+}
+
+/// What the review sheet shows for an Orb that waits for review.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrbReview {
+    pub orb_id: String,
+    pub title: String,
+    /// Why it waits, in one sentence.
+    pub reason: String,
+    /// What its file asks for, field by field.
+    pub lines: Vec<ReviewLine>,
+}
+
+impl OrbReview {
+    /// The review of `orb`, which waits for `pause`, against what its
+    /// newest grant `allowed`, if one counts. `provider` names the
+    /// provider its file picks, and `plugin_name` each plugin.
+    pub fn new(
+        orb: &Orb,
+        pause: Pause,
+        allowed: Option<&Capabilities>,
+        provider: Option<String>,
+        plugin_name: &dyn Fn(&str) -> String,
+    ) -> Self {
+        let asked = orb.capabilities();
+        let beyond = allowed.map_or_else(
+            || workspace_format::orb::Capabilities::field_names().to_vec(),
+            |allowed| asked.beyond(allowed),
+        );
+        let mut lines = Vec::new();
+        let mut line = |field: &str, text: String| {
+            lines.push(ReviewLine {
+                text,
+                new: beyond.contains(&field),
+            });
+        };
+        let joined = |values: &[String]| values.join(", ");
+        for tool in &asked.tools {
+            let Some((plugin, name)) = tool.split_once("__") else {
+                continue;
+            };
+            let plugin = plugin_name(plugin);
+            line(
+                "tools",
+                if name == "*" {
+                    format!("Use {plugin}'s tools")
+                } else {
+                    format!("Use {plugin}: {}", name.replace(['_', '-'], " "))
+                },
+            );
+        }
+        line(
+            "reads",
+            if asked.reads.is_empty() {
+                "Read the whole workspace".to_owned()
+            } else {
+                format!("Read {}", joined(&asked.reads))
+            },
+        );
+        if asked.writes.iter().any(|write| write == workspace_format::orb::EVERYTHING) {
+            line("writes", "Change the whole workspace".to_owned());
+        } else if !asked.writes.is_empty() {
+            line("writes", format!("Change {}", joined(&asked.writes)));
+        }
+        for trigger in &asked.triggers {
+            line("triggers", format!("Start by itself: {trigger}"));
+        }
+        if !asked.network.is_empty() {
+            line("network", format!("Reach {}", joined(&asked.network)));
+        }
+        if !asked.connectors.is_empty() {
+            line("connectors", format!("Use {}", joined(&asked.connectors)));
+        }
+        let sandbox = if asked.full_access {
+            "without the sandbox"
+        } else {
+            "in a sandbox"
+        };
+        if asked.code {
+            line("code", format!("Run code {sandbox}"));
+        }
+        if asked.browser {
+            line("browser", format!("Use a browser {sandbox}"));
+        }
+        if asked.full_access && !asked.code && !asked.browser {
+            line("full_access", "Full access".to_owned());
+        }
+        if asked.approval == workspace_format::orb::ApprovalMode::Auto {
+            line("approval", "Make changes you can undo without asking".to_owned());
+        }
+        if let Some(provider) = provider {
+            line("provider", format!("Send its work to {provider}"));
+        }
+        Self {
+            orb_id: orb.id.clone(),
+            title: orb.title.clone(),
+            reason: pause.reason().to_owned(),
+            lines,
+        }
+    }
+}
+
+/// The shared fixture `docs/workspace-format/fixtures/grants-v1.json`:
+/// each record's signature verifies with `verify_strict` under its key,
+/// and each copy changed after signing fails.
+#[cfg(test)]
+mod conformance {
+    use super::*;
+    use serde_json::Value;
+
+    fn fixture() -> Value {
+        serde_json::from_str(include_str!(
+            "../../../docs/workspace-format/fixtures/grants-v1.json"
+        ))
+        .unwrap()
+    }
+
+    fn key(fixture: &Value, name: &str) -> (DeviceKeys, Value) {
+        let key = fixture["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|key| key["name"] == name)
+            .unwrap()
+            .clone();
+        let seed = |text: &Value| {
+            SecretKey(
+                from_hex(text.as_str().unwrap())
+                    .unwrap()
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        (
+            DeviceKeys::from_seeds(&seed(&key["seed"]), SecretKey([0; 32])),
+            key,
+        )
+    }
+
+    #[test]
+    fn each_signed_record_verifies_under_its_key() {
+        let fixture = fixture();
+        for case in fixture["records"].as_array().unwrap() {
+            let Some(name) = case["key"].as_str() else {
+                continue;
+            };
+            let (keys, key) = key(&fixture, name);
+            let signer = CardKey(keys);
+            assert_eq!(to_hex(&signer.public_key()), key["public"]);
+            assert_eq!(signer.device().to_string(), key["device"]);
+            let signed = SignedRecord::parse(case["file"].as_str().unwrap().as_bytes()).unwrap();
+            assert_eq!(signed.record.signer, signer.device(), "{}", case["name"]);
+            assert_eq!(
+                signer.sign(&signed.record.signed_bytes()),
+                signed.signature,
+                "{}",
+                case["name"]
+            );
+            assert!(
+                verify_signature(
+                    &signer.public_key(),
+                    &signed.record.signed_bytes(),
+                    &signed.signature
+                ),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_record_with_any_changed_byte_fails() {
+        let fixture = fixture();
+        for case in fixture["tampered"].as_array().unwrap() {
+            let (keys, _) = key(&fixture, case["key"].as_str().unwrap());
+            let public = CardKey(keys).public_key();
+            let signed = SignedRecord::parse(case["file"].as_str().unwrap().as_bytes())
+                .unwrap_or_else(|problem| panic!("{}: {problem}", case["name"]));
+            assert!(
+                !verify_signature(&public, &signed.record.signed_bytes(), &signed.signature),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+}

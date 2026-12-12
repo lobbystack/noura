@@ -42,6 +42,7 @@ mod drops;
 mod file_actions;
 mod files_page;
 mod finder;
+mod grants;
 mod ignored_files;
 mod inbox;
 mod layers;

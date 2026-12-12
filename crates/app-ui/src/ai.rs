@@ -670,3 +670,79 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
         app.answer_ai_tool(&prompt, allow);
     }
 }
+
+/// What the Orb review sheet remembers between frames.
+#[derive(Default)]
+pub(crate) struct OrbReviewView {
+    /// The Orb the sheet showed last frame.
+    showing: Option<String>,
+}
+
+/// The title of the sheet that asks whether an Orb may run.
+pub(crate) fn orb_review_title(title: &str) -> String {
+    format!("Allow {title}?")
+}
+
+/// The sheet that shows what an Orb that waits for review may do, with
+/// what reaches beyond your approval marked New. It starts on Keep paused,
+/// and Escape or a click outside it keeps the Orb paused. Allow signs a
+/// grant on this device.
+pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
+    let Some(review) = app.orb_review() else {
+        view.showing = None;
+        return;
+    };
+    let opened = view.showing.as_deref() != Some(review.orb_id.as_str());
+    view.showing = Some(review.orb_id.clone());
+    let title = orb_review_title(&review.title);
+    let mut answer = None;
+    let modal = crate::common::dialog(ui.ctx(), Id::unique("orb-review")).show(ui.ctx(), |ui| {
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::AlertDialog)
+            .accessibility_label(&title);
+        ui.bounded_scope(builder, |ui| {
+            ui.set_width(440.0);
+            crate::common::dialog_title(ui, &title);
+            ui.add_space(4.0);
+            ui.label(&review.reason);
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical()
+                .id_salt("orb-review-lines")
+                .max_height(TOOL_INPUT_HEIGHT)
+                .show(ui, |ui| {
+                    for line in &review.lines {
+                        ui.horizontal(|ui| {
+                            ui.label(&line.text);
+                            if line.new {
+                                badge(ui, "New");
+                            }
+                        });
+                    }
+                });
+            let pressed = crate::common::dialog_footer(
+                ui,
+                vec![
+                    Btn::new("Keep paused"),
+                    Btn::new("Allow").variant(Variant::Default),
+                ],
+            );
+            if opened {
+                pressed[0].request_focus();
+            }
+            if pressed[0].clicked() {
+                answer = Some(false);
+            }
+            if pressed[1].clicked() {
+                answer = Some(true);
+            }
+        });
+    });
+    if answer.is_none() && crate::common::clicked_outside(&modal) {
+        answer = Some(false);
+    }
+    if let Some(allow) = answer {
+        // A review that no longer applies, as when the Orb went, just
+        // closes.
+        let _ = app.answer_orb_review(&review.orb_id, allow);
+    }
+}

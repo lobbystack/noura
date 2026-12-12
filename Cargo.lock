@@ -427,6 +427,8 @@ dependencies = [
  "resvg",
  "rusqlite",
  "serde_json",
+ "sync-key-envelope",
+ "sync-protocol",
  "tempfile",
  "zeroize",
 ]

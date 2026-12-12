@@ -40,6 +40,54 @@ use super::SyncError;
 /// The kept heads' file in the device's application data folder.
 pub const KEPT_HEADS_FILE: &str = "account-heads.json";
 
+/// The file beside the kept heads that lists your account's cards at the
+/// own-account head the device keeps, for checks that need them without
+/// the server, such as an Orb's grant (ADR 0009).
+pub const OWN_CARDS_FILE: &str = "own-cards.json";
+
+/// One card of your account, as the chain at the kept head lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnCard {
+    /// The device.
+    pub device: Id,
+    /// Its Ed25519 key.
+    pub signing_public: sync_protocol::types::Key,
+    /// Whether the card is active at the head: added, not removed, and not
+    /// a recovery identity.
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct OwnCards {
+    head: AccountHead,
+    cards: Vec<OwnCard>,
+}
+
+/// Your account's cards at the own-account head `device` keeps in `dir`,
+/// once a verified chain reached that head. A file whose keyed hash fails,
+/// or whose head isn't the one the credential store keeps, as after a
+/// rolled-back folder, gives none.
+pub fn own_cards(
+    dir: &Path,
+    device: &Id,
+    credentials: &dyn SyncCredentials,
+) -> Option<Vec<OwnCard>> {
+    let text = credentials
+        .read_optional(&journal_key_name(device))
+        .ok()??;
+    let key = SecretKey(from_hex(&text).and_then(|b| b.try_into().ok())?);
+    let bytes = std::fs::read(dir.join(OWN_CARDS_FILE)).ok()?;
+    let split = bytes.iter().position(|b| *b == b'\n')?;
+    let (mac, json) = (&bytes[..split], &bytes[split + 1..]);
+    let mac = Digest::from_hex(std::str::from_utf8(mac).ok()?)?;
+    if keyed_hash(&key, json) != mac {
+        return None;
+    }
+    let stored: OwnCards = serde_json::from_slice(json).ok()?;
+    let floor = stored_own_head(credentials, device).ok()??;
+    (stored.head == floor).then_some(stored.cards)
+}
+
 fn journal_key_name(device: &Id) -> String {
     format!("noura.sync.v2.journal-key.{}", device.to_hex())
 }
@@ -1035,6 +1083,13 @@ impl KeptHeads {
     ) -> Result<(), SyncError> {
         let head = chain.head();
         let key = (head.account, head.genesis);
+        let newer = self
+            .heads
+            .get(&key)
+            .is_none_or(|kept| kept.seqno <= head.seqno);
+        if head.account == self.own && newer {
+            self.save_own_cards(chain)?;
+        }
         let digests = self.links.entry(key).or_default();
         let known = digests.len();
         digests.extend(
@@ -1061,6 +1116,41 @@ impl KeptHeads {
                 .map_err(credential_error)?;
         }
         Ok(())
+    }
+
+    /// Lists `chain`'s cards at its head beside the kept heads, unless the
+    /// file already lists them.
+    fn save_own_cards(&self, chain: &AccountChain) -> Result<(), SyncError> {
+        let head = chain.head();
+        let cards = chain
+            .cards()
+            .map(|state| OwnCard {
+                device: state.card.device,
+                signing_public: state.card.signing_public,
+                active: !state.recovery && state.active_at(head.seqno),
+            })
+            .collect();
+        let stored = OwnCards { head, cards };
+        let json = serde_json::to_vec(&stored).map_err(|e| SyncError::Invalid(e.to_string()))?;
+        let mut bytes = keyed_hash(&self.key, &json).to_hex().into_bytes();
+        bytes.push(b'\n');
+        bytes.extend_from_slice(&json);
+        let Some(dir) = self.path.parent() else {
+            return Ok(());
+        };
+        let path = dir.join(OWN_CARDS_FILE);
+        if std::fs::read(&path).is_ok_and(|kept| kept == bytes) {
+            return Ok(());
+        }
+        let write = || -> std::io::Result<()> {
+            std::fs::create_dir_all(dir)?;
+            let mut file = atomic_write_file::AtomicWriteFile::open(&path)?;
+            file.write_all(&bytes)?;
+            file.commit()
+        };
+        write().map_err(|e| {
+            super::local_failure("Noura can't update this computer's sync records.", e)
+        })
     }
 
     fn save(&self) -> Result<(), SyncError> {

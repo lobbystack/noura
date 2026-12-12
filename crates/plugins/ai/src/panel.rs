@@ -6,7 +6,7 @@
 
 use plugin_sdk::{
     EditableStyle, Event, Value, View,
-    ai::{self, Chat, Effort, Model, Orb, OrbChanges, OrbStart, Retention},
+    ai::{self, Chat, Effort, Model, Orb, OrbChanges, OrbStart, OrbState, Retention},
     clock,
 };
 
@@ -20,6 +20,8 @@ const EFFORT: &str = "orb-effort";
 const TRIGGERS: &str = "orb-triggers";
 const ADD_TRIGGER: &str = "add-trigger";
 const NEW_CHAT: &str = "new-chat";
+/// Opens Noura's sheet that approves what the Orb may do.
+const REVIEW: &str = "orb-review";
 pub(crate) const CHATS: &str = "chats";
 const CHAT_NAME: &str = "chat-name";
 
@@ -87,7 +89,12 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb, chat: Option<&Chat
     } else {
         view.editable(panel, NAME, "Name", &orb.title, EditableStyle::Title, false);
     }
-    if let Some(problem) = &orb.problem {
+    if orb.state == OrbState::Review {
+        if let Some(reason) = &orb.problem {
+            view.text(panel, "orb-review-reason", reason);
+        }
+        view.button(panel, REVIEW, "Review");
+    } else if let Some(problem) = &orb.problem {
         view.text(
             panel,
             "orb-problem",
@@ -313,6 +320,12 @@ pub(crate) fn handle(state: &mut State, event: Event) {
                     ..no_changes()
                 }
             });
+        }
+        Event::Pressed(node) if node == REVIEW => {
+            let orbs = ai::orbs().unwrap_or_default();
+            if let Some(orb) = page::open_orb(state, &orbs) {
+                state.panel_notice = ai::review_orb(&orb.id).err().map(|error| reason(&error));
+            }
         }
         Event::Pressed(node) if node == NEW_CHAT => {
             state.chat = None;

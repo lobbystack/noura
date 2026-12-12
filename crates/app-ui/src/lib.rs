@@ -85,6 +85,7 @@ pub struct NouraUi {
     plugin_install: plugins::InstallView,
     /// The prompt that asks before a tool call the model wants runs.
     tool_prompt: ai::ToolPromptView,
+    orb_review: ai::OrbReviewView,
     tab_bar: tab_bar::TabBarView,
     side_panel: side_panel::SidePanelView,
     palette: palette::PaletteView,
@@ -126,6 +127,7 @@ impl NouraUi {
             settings: settings::SettingsView::default(),
             plugin_install: plugins::InstallView::default(),
             tool_prompt: ai::ToolPromptView::default(),
+            orb_review: ai::OrbReviewView::default(),
             tab_bar: tab_bar::TabBarView::default(),
             side_panel: side_panel::SidePanelView::default(),
             palette: palette::PaletteView::default(),
@@ -431,6 +433,7 @@ impl NouraUi {
         );
         plugins::install_dialog(ui, &mut self.app, &mut self.plugin_install);
         ai::tool_prompt(ui, &mut self.app, &mut self.tool_prompt);
+        ai::orb_review(ui, &mut self.app, &mut self.orb_review);
         palette::show(ui, &mut self.app, &mut self.palette);
         share::dialog(ui, &mut self.app);
         note::unsaved_prompt(ui, &mut self.app);

@@ -62,6 +62,7 @@ fn the_macos_menu_bar_keeps_today_s_menus() {
             "About Noura",
             "-",
             "Settings…",
+            "Stop All Orbs",
             "-",
             "Services",
             "-",
@@ -140,6 +141,7 @@ fn the_windows_menu_bar_puts_settings_and_exit_under_file_and_about_under_help()
             "Reopen Closed Tab",
             "-",
             "Settings…",
+            "Stop All Orbs",
             "-",
             "Exit"
         ])

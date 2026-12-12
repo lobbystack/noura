@@ -103,6 +103,9 @@ impl System for SpeechSystem {
     fn credentials(&self) -> Arc<dyn local_core::CredentialStore> {
         self.inner.credentials()
     }
+    fn device_secrets(&self) -> app_core::sync::Secrets {
+        self.inner.device_secrets()
+    }
 }
 
 /// What one request to the fake provider carried.

@@ -54,6 +54,8 @@ pub mod command_id {
     pub const ABOUT: &str = "about";
     /// Settings, on its Keyboard shortcuts section.
     pub const KEYBOARD_SHORTCUTS: &str = "keyboard-shortcuts";
+    /// Revokes every Orb's grant and stops their runs (ADR 0009).
+    pub const STOP_ALL_ORBS: &str = "stop-all-orbs";
     /// Quit on macOS and Linux, Exit on Windows.
     pub const QUIT: &str = "quit";
     /// The prefix of the commands that show a rail page, followed by the

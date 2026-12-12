@@ -248,6 +248,10 @@ impl System for HeldSystem {
     fn open_file(&self, _path: &Path) -> std::io::Result<()> {
         Err(std::io::ErrorKind::Unsupported.into())
     }
+
+    fn device_secrets(&self) -> app_core::sync::Secrets {
+        Arc::new(local_core::MemoryCredentials::new())
+    }
 }
 
 fn launch_with(source: &FakeSource) -> (App, Instant, tempfile::TempDir) {

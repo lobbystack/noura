@@ -66,8 +66,10 @@ fn a_new_orb_is_a_folder_with_its_file_and_memory_on_disk_in_canonical_order() {
     let file = text(&fixture.root, "Orbs/Weekly review/Weekly review.md");
     let lines: Vec<&str> = file.lines().collect();
     assert_eq!(lines[1], format!("id: {}", orb.id));
+    // A new Orb may use Noura's tools, code and a browser across the whole
+    // workspace, in the sandbox.
     assert_eq!(
-        lines[2..13],
+        lines[2..22],
         [
             "type: orb",
             "avatar: null",
@@ -75,14 +77,23 @@ fn a_new_orb_is_a_folder_with_its_file_and_memory_on_disk_in_canonical_order() {
             "provider: null",
             "model: null",
             "effort: null",
-            "tools: []",
+            "tools:",
+            "- noura__*",
             "reads: []",
+            "writes:",
+            "- '*'",
             "memory: '[[Memory]]'",
             "triggers: []",
+            "network: []",
+            "connectors: []",
+            "code: true",
+            "browser: true",
+            "full_access: false",
+            "approval: auto",
             "paused: false",
         ]
     );
-    assert!(lines[13].starts_with("created: "));
+    assert!(lines[22].starts_with("created: "));
     assert!(file.ends_with("\n---\n"), "{file}");
     let memory = text(&fixture.root, "Orbs/Weekly review/Memory.md");
     assert!(memory.starts_with("---\nid: note_"), "{memory}");

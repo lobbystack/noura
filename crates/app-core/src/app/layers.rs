@@ -24,6 +24,9 @@ impl App {
         if self.ai_tool_prompt().is_some() {
             layers.push(Layer::ToolPrompt);
         }
+        if self.orb_review().is_some() {
+            layers.push(Layer::OrbReview);
+        }
         if self.plugin_install.is_some() {
             layers.push(Layer::PluginInstall);
         }
@@ -58,6 +61,11 @@ impl App {
             Layer::ToolPrompt => {
                 if let Some(prompt) = self.ai_tool_prompt() {
                     self.answer_ai_tool(&prompt, false);
+                }
+            }
+            Layer::OrbReview => {
+                if let Some(review) = self.orb_review() {
+                    let _ = self.answer_orb_review(&review.orb_id, false);
                 }
             }
             Layer::PluginInstall => self.cancel_plugin_install(),

@@ -18,6 +18,9 @@ pub enum Layer {
     /// The prompt that asks whether the model may run a tool call. Escape
     /// denies it.
     ToolPrompt,
+    /// The sheet that asks whether an Orb that waits for review may run.
+    /// Escape keeps it paused.
+    OrbReview,
     /// The plugin install dialog. Escape installs nothing.
     PluginInstall,
     /// Search. Escape closes it.
@@ -43,6 +46,7 @@ impl Layer {
             Self::UnsavedPrompt
             | Self::Share
             | Self::ToolPrompt
+            | Self::OrbReview
             | Self::PluginInstall
             | Self::Trash
             | Self::ConflictReview(_) => Some(Overlay::Dialog),

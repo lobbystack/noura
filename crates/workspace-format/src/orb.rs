@@ -482,6 +482,12 @@ const CAPABILITY_FIELDS: [&str; 11] = [
 ];
 
 impl Capabilities {
+    /// The capability fields' names, in the order the hash and the JSON
+    /// form take them.
+    pub fn field_names() -> &'static [&'static str; 11] {
+        &CAPABILITY_FIELDS
+    }
+
     /// Each field's values as text, in [`CAPABILITY_FIELDS`] order: a list
     /// field's values, a flag's `true` or `false`, `approval`'s word, and
     /// none or one provider.

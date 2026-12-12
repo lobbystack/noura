@@ -41,6 +41,7 @@ use workspace_format::{
 };
 
 use super::{Ai, Ask, Record, Run, lock, notes, service_error, tools};
+use crate::grants::Pause;
 use crate::PluginTool;
 
 /// The plugin whose views draw Orbs, which draw again as a run a trigger
@@ -391,6 +392,7 @@ impl Ai {
     /// The default Orb, then the workspace's Orbs by title.
     pub(crate) fn orbs(&self) -> Result<Vec<AiOrb>, ServiceError> {
         let engine = self.orb_engine()?;
+        self.adopt_orbs(&engine);
         let held = self.orbs_held();
         let threads = self.threads(&engine)?;
         let plain_working = lock(&self.state)
@@ -444,10 +446,16 @@ impl Ai {
     }
 
     fn public_orb(&self, orb: &Orb, thread: Option<String>, held: bool) -> AiOrb {
+        let review = self
+            .orb_engine()
+            .ok()
+            .and_then(|engine| self.grants.check(&engine, orb, self.system.now()).err());
         let state = if self.orb_busy(&orb.id) {
             AiOrbState::Working
         } else if orb.paused {
             AiOrbState::Paused
+        } else if review.is_some() {
+            AiOrbState::Review
         } else if held && !orb.triggers.is_empty() {
             AiOrbState::Held
         } else {
@@ -466,8 +474,184 @@ impl Ai {
             thread,
             tools: orb.tools.iter().map(ToString::to_string).collect(),
             triggers: orb.triggers.iter().map(orb::Trigger::canonical).collect(),
-            problem: None,
+            problem: review
+                .filter(|_| state == AiOrbState::Review)
+                .map(|pause| pause.reason().to_owned()),
         }
+    }
+
+    /// Whether a grant that counts on this device approves `orb` as its
+    /// file stands (ADR 0009).
+    pub(super) fn orb_granted(&self, engine: &WorkspaceEngine, orb: &Orb) -> bool {
+        match self.grants.check(engine, orb, self.system.now()) {
+            Ok(_) => true,
+            Err(pause) => {
+                tracing::info!(code = pause.code(), "an Orb waits for review");
+                false
+            }
+        }
+    }
+
+    /// The IANA name of this computer's time zone, which a grant's
+    /// schedules use.
+    fn grant_time_zone(&self) -> String {
+        self.system
+            .time_zone()
+            .iana_name()
+            .unwrap_or("UTC")
+            .to_owned()
+    }
+
+    /// Sign a grant of the Orb `orb`'s capabilities as its file holds them.
+    fn grant_orb(&self, engine: &WorkspaceEngine, orb: &Orb) -> Result<(), ServiceError> {
+        self.sign_orb_grant(engine, orb, &orb.capabilities())
+    }
+
+    /// Sign a grant that lets `orb` do what `allows` says, which may reach
+    /// beyond its file, as an approval's Always does (ADR 0009). Only the
+    /// kernel calls it, on your answer or your own change on this device.
+    pub(crate) fn sign_orb_grant(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+        allows: &workspace_format::orb::Capabilities,
+    ) -> Result<(), ServiceError> {
+        self.grants
+            .sign(
+                engine,
+                orb,
+                allows,
+                crate::grants::Consent::Grant,
+                &self.grant_time_zone(),
+            )
+            .map_err(|error| ServiceError::Failed(error.0))
+    }
+
+    /// Grant, once per workspace, each Orb the workspace held before this
+    /// device checked grants and that no grant of yours covers: those Orbs
+    /// ran here already, so nothing pauses after the update.
+    pub(super) fn adopt_orbs(&self, engine: &WorkspaceEngine) {
+        if !self.grants.adopts(engine) {
+            return;
+        }
+        let Ok(listed) = list(engine) else {
+            return;
+        };
+        for listed in listed {
+            let Listed::Orb(orb, _) = listed else {
+                continue;
+            };
+            let now = self.system.now();
+            if self.grants.check(engine, &orb, now).is_err()
+                && let Err(error) = self.grant_orb(engine, &orb)
+            {
+                tracing::warn!(?error, "an Orb from before grants wasn't adopted");
+                return;
+            }
+        }
+        self.grants.adopted(engine);
+    }
+
+    /// Open the sheet that shows what the Orb `id` may do, for an Orb that
+    /// waits for review.
+    pub(crate) fn review_orb(&self, id: &str) -> Result<(), ServiceError> {
+        let engine = self.orb_engine()?;
+        let orb = read(&engine, id)?;
+        if self.grants.check(&engine, &orb, self.system.now()).is_ok() {
+            return Err(ServiceError::Failed("This Orb needs no review.".to_owned()));
+        }
+        *lock(&self.orb_review) = Some(id.to_owned());
+        self.changed();
+        Ok(())
+    }
+
+    /// What the review sheet shows, while it's open.
+    pub(crate) fn orb_review(&self) -> Option<crate::grants::OrbReview> {
+        let id = lock(&self.orb_review).clone()?;
+        let engine = self.orb_engine().ok()?;
+        let Ok(orb) = read(&engine, &id) else {
+            *lock(&self.orb_review) = None;
+            return None;
+        };
+        let pause = self
+            .grants
+            .check(&engine, &orb, self.system.now())
+            .err()?;
+        let allowed = self.grants.allowed(&engine, &orb);
+        let providers = self.providers().unwrap_or_default();
+        let provider = orb.provider.as_ref().map(|id| {
+            providers
+                .iter()
+                .find(|provider| &provider.id == id)
+                .map_or_else(|| id.clone(), |provider| provider.name.clone())
+        });
+        let plugins = self.toolbox();
+        let plugin_name = |plugin: &str| {
+            if plugin == KERNEL_PLUGIN_ID {
+                return "Noura".to_owned();
+            }
+            plugins
+                .as_ref()
+                .and_then(|toolbox| toolbox.plugin_name(plugin))
+                .unwrap_or_else(|| plugin.to_owned())
+        };
+        Some(crate::grants::OrbReview::new(
+            &orb,
+            pause,
+            allowed.as_ref(),
+            provider,
+            &plugin_name,
+        ))
+    }
+
+    /// Answer the review sheet: Allow signs a grant of what the Orb's file
+    /// asks for now; Keep paused leaves it waiting.
+    pub(crate) fn answer_orb_review(&self, id: &str, allow: bool) -> Result<(), ServiceError> {
+        let open = lock(&self.orb_review).take();
+        if open.as_deref() != Some(id) {
+            return Err(ServiceError::NotFound(id.to_owned()));
+        }
+        if allow {
+            let engine = self.orb_engine()?;
+            let orb = read(&engine, id)?;
+            self.grant_orb(&engine, &orb)?;
+            self.orb_signal.nudge();
+        }
+        self.changed();
+        Ok(())
+    }
+
+    /// Stop all Orbs: sign a revocation for each Orb of the workspace and
+    /// stop their runs. Each Orb waits for review until you allow it again.
+    pub(crate) fn stop_all_orbs(&self) -> Result<(), ServiceError> {
+        let engine = self.orb_engine()?;
+        let running: Vec<String> = lock(&self.state)
+            .runs
+            .iter()
+            .filter(|(_, run)| run.orb.is_some() && run.live())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for run in running {
+            if let Err(error) = self.stop(&run) {
+                tracing::warn!(?error, "an Orb's run didn't stop");
+            }
+        }
+        for listed in list(&engine).map_err(service_error)? {
+            let Listed::Orb(orb, _) = listed else {
+                continue;
+            };
+            self.grants
+                .sign(
+                    &engine,
+                    &orb,
+                    &orb.capabilities(),
+                    crate::grants::Consent::Revoke,
+                    &self.grant_time_zone(),
+                )
+                .map_err(|error| ServiceError::Failed(error.0))?;
+        }
+        self.changed();
+        Ok(())
     }
 
     /// Each Orb's thread, by the Orb's ID: the oldest chat that names it.
@@ -548,19 +732,32 @@ impl Ai {
                     relative_path: Some(path),
                     // The identity fields go in as null, so the file shows
                     // what you can set.
+                    // A new Orb may use Noura's tools, the web, code and a
+                    // browser across the whole workspace, sandboxed.
                     properties: record_properties(&[
                         ("avatar", Value::Null),
                         ("color", Value::Null),
                         ("provider", Value::Null),
                         ("model", Value::Null),
                         ("effort", Value::Null),
+                        ("tools", json!([format!("{KERNEL_PLUGIN_ID}__*")])),
+                        ("reads", json!([])),
+                        ("writes", json!([orb::EVERYTHING])),
                         ("memory", Value::String("[[Memory]]".to_owned())),
+                        ("code", Value::Bool(true)),
+                        ("browser", Value::Bool(true)),
+                        ("full_access", Value::Bool(false)),
                     ]),
                 },
                 &registry,
             )
             .map_err(service_error)?;
         let orb = orb::read_orb(&created.value).map_err(|problem| problem_error(&problem))?;
+        // You made it on this device, so this device grants what its file
+        // declares. Should that fail, the Orb waits for review.
+        if let Err(error) = self.grant_orb(&engine, &orb) {
+            tracing::warn!(?error, "a new Orb's grant wasn't signed");
+        }
         self.changed();
         Ok(self.public_orb(&orb, None, self.orbs_held()))
     }
@@ -658,6 +855,13 @@ impl Ai {
             return Err(ServiceError::Failed(
                 "This Orb is still working on its last message.".to_owned(),
             ));
+        }
+        self.adopt_orbs(engine);
+        if let Err(pause) = self.grants.check(engine, &start.orb, self.system.now()) {
+            return Err(ServiceError::Failed(format!(
+                "{} Review it before it runs.",
+                pause.reason()
+            )));
         }
         let provider = self.orb_provider(&start.orb)?;
         let chat = match self.thread_of(engine, &start.orb.id)? {
@@ -1005,6 +1209,12 @@ impl Ai {
                 properties.insert(name.to_owned(), value);
             }
         }
+        // An Orb in good standing that you change here keeps running: this
+        // device signs for what you gave it. A change an Orb's run makes
+        // signs nothing.
+        let signs = current_cause().is_none()
+            && orb::read_orb(&object)
+                .is_ok_and(|before| self.grants.check(&engine, &before, self.system.now()).is_ok());
         // Check the Orb the changes make before any byte moves.
         let mut changed = object.clone();
         changed.properties.extend(properties.clone());
@@ -1037,6 +1247,12 @@ impl Ai {
             _ => written,
         };
         let orb = orb::read_orb(&written).map_err(|problem| problem_error(&problem))?;
+        if signs
+            && self.grants.check(&engine, &orb, self.system.now()) == Err(Pause::Widened)
+            && let Err(error) = self.grant_orb(&engine, &orb)
+        {
+            tracing::warn!(?error, "a changed Orb's grant wasn't signed");
+        }
         self.changed();
         let thread = self.thread_of(&engine, id)?;
         Ok(self.public_orb(&orb, thread, self.orbs_held()))

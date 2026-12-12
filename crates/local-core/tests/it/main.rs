@@ -12,6 +12,7 @@ mod domain;
 mod file_copy;
 mod file_import;
 mod file_version;
+mod grants;
 mod link_details;
 mod links;
 mod local_asset_version;

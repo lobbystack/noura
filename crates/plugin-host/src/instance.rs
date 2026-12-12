@@ -968,6 +968,10 @@ impl ai::Host for HostState {
         self.with_ai(|ai| ai.keep_orbs_running(keep))
     }
 
+    fn review_orb(&mut self, id: String) -> Result<(), types::Error> {
+        self.with_ai(|ai| ai.review_orb(&id))
+    }
+
     fn web_ready(&mut self) -> Result<bool, types::Error> {
         self.with_ai(|ai| ai.web_ready())
     }

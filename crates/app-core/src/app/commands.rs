@@ -18,7 +18,7 @@ use crate::{
 /// runs, its default keys, its menu group, when it can act and what it
 /// does while an overlay covers the window. The shortcuts list and search
 /// show them in this order, and so does each menu group.
-fn kernel_commands() -> [KernelCommand; 26] {
+fn kernel_commands() -> [KernelCommand; 27] {
     use command_id::*;
     [
         KernelCommand::new(NEW_NOTE, "New Note", |app| app.new_note(None))
@@ -179,6 +179,12 @@ fn kernel_commands() -> [KernelCommand; 26] {
             app.open_settings_at(settings_section::SHORTCUTS);
         })
         .runs_under(Overlay::Settings),
+        KernelCommand::new(STOP_ALL_ORBS, "Stop All Orbs", |app| {
+            if let Err(error) = app.stop_all_orbs() {
+                tracing::warn!(code = %error.code, "Stop All Orbs didn't finish");
+            }
+        })
+        .menu(MenuGroup::Settings),
         KernelCommand::new(QUIT, "Quit", App::request_quit)
             .label_on(|platform| match platform {
                 Platform::MacOs => "Quit Noura",

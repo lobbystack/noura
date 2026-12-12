@@ -385,6 +385,10 @@ pub(crate) struct Ai {
     default_orb: Mutex<orbs::settings::Settings>,
     /// Whether a chat asks before the AI changes your workspace.
     asking: Mutex<asking::Asking>,
+    /// This device's signed grants for Orbs.
+    grants: crate::grants::Grants,
+    /// The Orb whose grant the approval sheet shows.
+    orb_review: Mutex<Option<String>>,
     /// Continue with ChatGPT's sign-in under way, and what it left to say.
     chatgpt: Mutex<chatgpt::Flow>,
     /// Says this device's ID in the open workspace's sync, which run
@@ -439,6 +443,7 @@ impl Ai {
                  as they were.",
                 )
             });
+        let device_secrets = system.device_secrets();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("ai")
@@ -466,6 +471,8 @@ impl Ai {
             orb_checking: Mutex::new(()),
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
             asking: Mutex::new(asking::Asking::load(app_data)),
+            grants: crate::grants::Grants::new(app_data, device_secrets),
+            orb_review: Mutex::new(None),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
             executor: Mutex::new(None),
             #[cfg(feature = "test-hooks")]
@@ -1770,6 +1777,10 @@ impl AiChats for Access {
 
     fn keep_orbs_running(&self, keep: bool) -> Result<(), ServiceError> {
         self.ai.keep_orbs_running(keep)
+    }
+
+    fn review_orb(&self, id: &str) -> Result<(), ServiceError> {
+        self.ai.review_orb(id)
     }
 }
 

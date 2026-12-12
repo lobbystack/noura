@@ -124,6 +124,13 @@ pub trait System: Send + Sync {
     fn credentials(&self) -> std::sync::Arc<dyn local_core::CredentialStore> {
         std::sync::Arc::new(local_core::SystemCredentials)
     }
+
+    /// Where this device keeps its own keys, such as the one that signs
+    /// its Orb grants: credential store items that never leave it, beside
+    /// its sync keys.
+    fn device_secrets(&self) -> crate::sync::Secrets {
+        std::sync::Arc::new(local_core::DeviceKeychain)
+    }
 }
 
 /// No operating system services: deleted items go to the workspace's trash
@@ -164,6 +171,11 @@ impl System for NoSystem {
 
     fn credentials(&self) -> std::sync::Arc<dyn local_core::CredentialStore> {
         std::sync::Arc::new(local_core::NoCredentials)
+    }
+
+    /// Keys that last as long as the service that asked for them.
+    fn device_secrets(&self) -> crate::sync::Secrets {
+        std::sync::Arc::new(local_core::MemoryCredentials::new())
     }
 }
 

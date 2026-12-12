@@ -498,6 +498,11 @@ pub trait AiChats: Send + Sync {
     fn keep_orbs_running(&self, _keep: bool) -> Result<(), ServiceError> {
         Err(no_orbs())
     }
+
+    /// Open the kernel's sheet that approves the Orb `id`'s capabilities.
+    fn review_orb(&self, id: &str) -> Result<(), ServiceError> {
+        Err(ServiceError::NotFound(id.to_owned()))
+    }
 }
 
 fn no_orbs() -> ServiceError {

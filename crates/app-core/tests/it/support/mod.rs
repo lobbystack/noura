@@ -301,6 +301,10 @@ impl System for FakeSystem {
     fn credentials(&self) -> Arc<dyn local_core::CredentialStore> {
         self.credentials.clone()
     }
+
+    fn device_secrets(&self) -> app_core::sync::Secrets {
+        device_secrets()
+    }
 }
 
 /// A workspace folder with files, and the app data beside it.
@@ -633,4 +637,23 @@ pub fn select(app: &mut App, relative_path: &str) {
 pub fn notice(app: &App) -> Option<(String, String)> {
     app.notice()
         .map(|notice| (notice.title.clone(), notice.message.clone()))
+}
+
+/// The keychain of the one computer the tests run on: every app a test
+/// launches, in this process or another, holds the same device key, as
+/// a computer keeps its key from one launch to the next.
+pub fn device_secrets() -> app_core::sync::Secrets {
+    static SECRETS: std::sync::OnceLock<Arc<local_core::MemoryCredentials>> = std::sync::OnceLock::new();
+    SECRETS
+        .get_or_init(|| {
+            let store = local_core::MemoryCredentials::new();
+            let seed = sync_protocol::types::SecretKey([0x5a; 32]);
+            let keys = sync_key_envelope::v2::DeviceKeys::from_seeds(
+                &seed,
+                sync_protocol::types::SecretKey([0xa5; 32]),
+            );
+            app_core::grants::keep_local_keys(&store, &keys).unwrap();
+            Arc::new(store)
+        })
+        .clone()
 }
