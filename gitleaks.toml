@@ -9,7 +9,7 @@ useDefault = true
 description = "Deterministic workspace-format conformance fixtures, test vectors and the synthetic ChatGPT test signing key"
 paths = [
 	'''(^|/)docs/workspace-format/fixtures/.*''',
-	'''(^|/)crates/sync-key-envelope/tests/vectors/.*''',
+	'''(^|/)crates/sync-key-envelope/tests/(it/)?vectors/.*''',
 	'''(^|/)crates/local-core/tests/fixtures/chatgpt-test-signing-key\.pk8''',
 ]
 

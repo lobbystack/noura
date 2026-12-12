@@ -158,76 +158,70 @@ impl<B: Backend> Store<B> {
         // policy before the locks.
         let workspace_domain = {
             let cache = cache.clone();
-            self.backend
-                .read(Box::new(move |txn: &mut B::Read| {
-                    Box::pin(async move {
-                        let (_, policy) = policy::load(txn, &cache, workspace)
-                            .await?
-                            .ok_or_else(|| refuse("not_found", "no such workspace"))?;
-                        Ok(policy.head_snapshot().workspace_domain)
-                    })
-                }))
-                .await?
+            read_txn!(self, |txn| {
+                let (_, policy) = policy::load(txn, &cache, workspace)
+                    .await?
+                    .ok_or_else(|| refuse("not_found", "no such workspace"))?;
+                Ok(policy.head_snapshot().workspace_domain)
+            })
+            .await?
         };
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    // The link's domain head row, and the workspace domain's
-                    // head row, which every creation in the workspace takes,
-                    // so the count of active links stays exact.
-                    txn.lock(&plan(workspace, vec![creation.domain, workspace_domain]))
-                        .await?;
-                    let policy = manager(txn, &cache, session, workspace).await?;
-                    if !policy
-                        .head_snapshot()
-                        .domains
-                        .contains_key(&creation.domain)
-                    {
-                        return Err(refuse("not_found", "no such domain"));
-                    }
-                    refuse_over_plan(txn, workspace).await?;
-                    let bytes = creation.share.to_bytes();
-                    let length = bytes.len() as i64;
-                    let expires_at = now + u64::from(creation.expires_in_days) * DAY;
-                    if let Some(row) = txn.share(creation.token_hash).await? {
-                        // A retry within a day of the creation names the same
-                        // expiry; the store keeps no creation time to compare.
-                        let same = row.workspace == workspace
-                            && row.domain == creation.domain
-                            && row.device == session.device
-                            && row.share == bytes
-                            && expires_at >= row.expires_at
-                            && expires_at - row.expires_at < DAY;
-                        if same {
-                            return Ok(row.expires_at);
-                        }
-                        return Err(refuse(
-                            "id_conflict",
-                            "another share link has this token hash",
-                        ));
-                    }
-                    if txn.shares(workspace, now).await?.len() >= MAX_SHARES {
-                        return Err(refuse(
-                            "share_limit",
-                            "the workspace already has 1,000 active share links",
-                        ));
-                    }
-                    txn.insert_share(&ShareRow {
-                        token_hash: creation.token_hash,
-                        workspace,
-                        domain: creation.domain,
-                        device: session.device,
-                        expires_at,
-                        share: bytes,
-                    })
-                    .await?;
-                    txn.add_usage(workspace, creation.domain, length, 0).await?;
-                    crate::retention::check_quota(txn, workspace, quota, length).await?;
-                    crate::retention::note_pressure(txn, workspace, quota).await?;
-                    Ok(expires_at)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            // The link's domain head row, and the workspace domain's
+            // head row, which every creation in the workspace takes,
+            // so the count of active links stays exact.
+            txn.lock(&plan(workspace, vec![creation.domain, workspace_domain]))
+                .await?;
+            let policy = manager(txn, &cache, session, workspace).await?;
+            if !policy
+                .head_snapshot()
+                .domains
+                .contains_key(&creation.domain)
+            {
+                return Err(refuse("not_found", "no such domain"));
+            }
+            refuse_over_plan(txn, workspace).await?;
+            let bytes = creation.share.to_bytes();
+            let length = bytes.len() as i64;
+            let expires_at = now + u64::from(creation.expires_in_days) * DAY;
+            if let Some(row) = txn.share(creation.token_hash).await? {
+                // A retry within a day of the creation names the same
+                // expiry; the store keeps no creation time to compare.
+                let same = row.workspace == workspace
+                    && row.domain == creation.domain
+                    && row.device == session.device
+                    && row.share == bytes
+                    && expires_at >= row.expires_at
+                    && expires_at - row.expires_at < DAY;
+                if same {
+                    return Ok(row.expires_at);
+                }
+                return Err(refuse(
+                    "id_conflict",
+                    "another share link has this token hash",
+                ));
+            }
+            if txn.shares(workspace, now).await?.len() >= MAX_SHARES {
+                return Err(refuse(
+                    "share_limit",
+                    "the workspace already has 1,000 active share links",
+                ));
+            }
+            txn.insert_share(&ShareRow {
+                token_hash: creation.token_hash,
+                workspace,
+                domain: creation.domain,
+                device: session.device,
+                expires_at,
+                share: bytes,
+            })
+            .await?;
+            txn.add_usage(workspace, creation.domain, length, 0).await?;
+            crate::retention::check_quota(txn, workspace, quota, length).await?;
+            crate::retention::note_pressure(txn, workspace, quota).await?;
+            Ok(expires_at)
+        })
+        .await
     }
 
     /// `GET .../shares`: the workspace's active links, by token hash, for
@@ -235,26 +229,23 @@ impl<B: Backend> Store<B> {
     pub async fn shares(&self, session: Session, workspace: Id) -> Result<SharesResponse> {
         let now = self.clock().now();
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    manager(txn, &cache, session, workspace).await?;
-                    let rows = txn.shares(workspace, now).await?;
-                    Ok(SharesResponse {
-                        shares: List(
-                            rows.into_iter()
-                                .map(|row| ShareInfo {
-                                    token_hash: row.token_hash,
-                                    domain: row.domain,
-                                    device: row.device,
-                                    expires_at: row.expires_at,
-                                })
-                                .collect(),
-                        ),
-                    })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            manager(txn, &cache, session, workspace).await?;
+            let rows = txn.shares(workspace, now).await?;
+            Ok(SharesResponse {
+                shares: List(
+                    rows.into_iter()
+                        .map(|row| ShareInfo {
+                            token_hash: row.token_hash,
+                            domain: row.domain,
+                            device: row.device,
+                            expires_at: row.expires_at,
+                        })
+                        .collect(),
+                ),
+            })
+        })
+        .await
     }
 
     /// `PUT .../shares/{token_hash}`: Update link replaces the snapshot,
@@ -272,36 +263,33 @@ impl<B: Backend> Store<B> {
         let domain = self.share_domain(workspace, token_hash, now).await?;
         let cache = self.policies.clone();
         let quota = self.quota();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&plan(workspace, vec![domain])).await?;
-                    manager(txn, &cache, session, workspace).await?;
-                    refuse_over_plan(txn, workspace).await?;
-                    let row = live_row(txn, workspace, token_hash, now).await?;
-                    if row.device != session.device {
-                        return Err(refuse(
-                            "forbidden",
-                            "only the device that created a link updates it",
-                        ));
-                    }
-                    let stored = Signed::<Share>::from_bytes(&row.share)
-                        .map_err(|_| crate::Error::internal("a stored share doesn't decode"))?;
-                    if share.body.snapshot_revision <= stored.body.snapshot_revision {
-                        if share.to_bytes() == row.share {
-                            return Ok(());
-                        }
-                        return Err(refuse("bad_request", "an update raises snapshot_revision"));
-                    }
-                    let bytes = share.to_bytes();
-                    let raised = bytes.len() as i64 - row.share.len() as i64;
-                    txn.set_share(token_hash, &bytes).await?;
-                    txn.add_usage(workspace, domain, raised, 0).await?;
-                    crate::retention::check_quota(txn, workspace, quota, raised).await?;
-                    crate::retention::note_pressure(txn, workspace, quota).await
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock(&plan(workspace, vec![domain])).await?;
+            manager(txn, &cache, session, workspace).await?;
+            refuse_over_plan(txn, workspace).await?;
+            let row = live_row(txn, workspace, token_hash, now).await?;
+            if row.device != session.device {
+                return Err(refuse(
+                    "forbidden",
+                    "only the device that created a link updates it",
+                ));
+            }
+            let stored = Signed::<Share>::from_bytes(&row.share)
+                .map_err(|_| crate::Error::internal("a stored share doesn't decode"))?;
+            if share.body.snapshot_revision <= stored.body.snapshot_revision {
+                if share.to_bytes() == row.share {
+                    return Ok(());
+                }
+                return Err(refuse("bad_request", "an update raises snapshot_revision"));
+            }
+            let bytes = share.to_bytes();
+            let raised = bytes.len() as i64 - row.share.len() as i64;
+            txn.set_share(token_hash, &bytes).await?;
+            txn.add_usage(workspace, domain, raised, 0).await?;
+            crate::retention::check_quota(txn, workspace, quota, raised).await?;
+            crate::retention::note_pressure(txn, workspace, quota).await
+        })
+        .await
     }
 
     /// `DELETE .../shares/{token_hash}`: revokes a link and deletes its
@@ -321,23 +309,20 @@ impl<B: Backend> Store<B> {
             Err(error) => return Err(error),
         };
         let cache = self.policies.clone();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&plan(workspace, domain.into_iter().collect()))
-                        .await?;
-                    manager(txn, &cache, session, workspace).await?;
-                    match txn.share(token_hash).await? {
-                        Some(row) if row.workspace == workspace => {
-                            txn.delete_share(token_hash).await?;
-                            txn.add_usage(workspace, row.domain, -(row.share.len() as i64), 0)
-                                .await
-                        }
-                        _ => Ok(()),
-                    }
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock(&plan(workspace, domain.into_iter().collect()))
+                .await?;
+            manager(txn, &cache, session, workspace).await?;
+            match txn.share(token_hash).await? {
+                Some(row) if row.workspace == workspace => {
+                    txn.delete_share(token_hash).await?;
+                    txn.add_usage(workspace, row.domain, -(row.share.len() as i64), 0)
+                        .await
+                }
+                _ => Ok(()),
+            }
+        })
+        .await
     }
 
     /// `GET /v2/shares/{token}`: the snapshot of a live link, for anyone
@@ -345,21 +330,17 @@ impl<B: Backend> Store<B> {
     pub async fn read_share(&self, token: [u8; 16]) -> Result<Signed<Share>> {
         let now = self.clock().now();
         let token_hash = share_token_hash(&token);
-        let row = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let Some(row) = txn.share(token_hash).await? else {
-                        return Ok(None);
-                    };
-                    // A closed workspace's links stop with it (§14).
-                    let open = txn.workspace(row.workspace).await?.is_some();
-                    Ok(open.then_some(row))
-                })
-            }))
-            .await?
-            .filter(|row| row.expires_at > now)
-            .ok_or_else(|| refuse("not_found", "no such share link"))?;
+        let row = read_txn!(self, |txn| {
+            let Some(row) = txn.share(token_hash).await? else {
+                return Ok(None);
+            };
+            // A closed workspace's links stop with it (§14).
+            let open = txn.workspace(row.workspace).await?.is_some();
+            Ok(open.then_some(row))
+        })
+        .await?
+        .filter(|row| row.expires_at > now)
+        .ok_or_else(|| refuse("not_found", "no such share link"))?;
         Signed::<Share>::from_bytes(&row.share)
             .map_err(|_| crate::Error::internal("a stored share doesn't decode"))
     }
@@ -367,10 +348,9 @@ impl<B: Backend> Store<B> {
     /// The domain of a live link of `workspace`, read before the locks:
     /// a link's domain never changes.
     async fn share_domain(&self, workspace: Id, token_hash: Digest, now: u64) -> Result<Id> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { Ok(live_row(txn, workspace, token_hash, now).await?.domain) })
-            }))
-            .await
+        read_txn!(self, |txn| Ok(live_row(txn, workspace, token_hash, now)
+            .await?
+            .domain))
+        .await
     }
 }

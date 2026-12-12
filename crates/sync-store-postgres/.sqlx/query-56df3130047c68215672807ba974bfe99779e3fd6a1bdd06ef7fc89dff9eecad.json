@@ -1,0 +1,234 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.domain, d.head_seq, d.epoch, d.epoch_digest, d.epoch_policy_revision,\n                    d.retention_floor, d.checkpoint_seq, d.checkpoint_due,\n                    d.entries_since_checkpoint, d.weight_since_checkpoint, d.deleted,\n                    d.log_weight, d.usage_bytes, d.history_bytes, d.pruned_floor,\n                    d.crossing_seen, w.quota_crossings AS \"quota_crossings?\",\n                    f.floor AS \"floor?\"\n             FROM domains d\n             LEFT JOIN workspaces w ON w.workspace = d.workspace\n             LEFT JOIN history_floors f\n               ON f.workspace = d.workspace AND f.account = $2 AND f.domain = d.domain\n             WHERE d.workspace = $1 AND d.domain = ANY($3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "domain",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "domain"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "head_seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "head_seq"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "epoch",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "epoch"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "epoch_digest",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "epoch_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "epoch_policy_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "epoch_policy_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "retention_floor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "retention_floor"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "checkpoint_seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "checkpoint_seq"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "checkpoint_due",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "checkpoint_due"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "entries_since_checkpoint",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "entries_since_checkpoint"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "weight_since_checkpoint",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "weight_since_checkpoint"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "deleted",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "deleted"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "log_weight",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "log_weight"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "usage_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "usage_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "history_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "history_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "pruned_floor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "pruned_floor"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "crossing_seen",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "domains",
+            "name": "crossing_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "quota_crossings?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "workspaces",
+            "name": "quota_crossings"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "floor?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "history_floors",
+            "name": "floor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "ByteaArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "56df3130047c68215672807ba974bfe99779e3fd6a1bdd06ef7fc89dff9eecad"
+}

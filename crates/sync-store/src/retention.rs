@@ -513,31 +513,29 @@ impl<B: Backend> Store<B> {
         forced: Option<u64>,
     ) -> Result<(u64, bool)> {
         let retained = self.retention.retained_bytes;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_pruning(workspace, domain).await?;
-                    txn.lock(&head_plan(workspace, domain, Vec::new())).await?;
-                    let Some(row) = txn.domain(workspace, domain).await? else {
-                        return Ok((0, false));
-                    };
-                    if row.deleted {
-                        return Ok((row.retention_floor, false));
-                    }
-                    let rule = rule_floor(txn, retained, workspace, domain, &row).await?;
-                    let floor = rule.max(forced.unwrap_or(0)).min(row.checkpoint_seq);
-                    if floor > row.retention_floor {
-                        txn.set_retention_floor(workspace, domain, floor).await?;
-                        return Ok((floor, true));
-                    }
-                    Ok((row.retention_floor, false))
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_pruning(workspace, domain).await?;
+            txn.lock(&head_plan(workspace, domain, Vec::new())).await?;
+            let Some(row) = txn.domain(workspace, domain).await? else {
+                return Ok((0, false));
+            };
+            if row.deleted {
+                return Ok((row.retention_floor, false));
+            }
+            let rule = rule_floor(txn, retained, workspace, domain, &row).await?;
+            let floor = rule.max(forced.unwrap_or(0)).min(row.checkpoint_seq);
+            if floor > row.retention_floor {
+                txn.set_retention_floor(workspace, domain, floor).await?;
+                return Ok((floor, true));
+            }
+            Ok((row.retention_floor, false))
+        })
+        .await
     }
 
     /// Raises the domain's floor as the `retained_bytes` rule says, and
     /// returns the published floor (§19).
+    #[cfg(feature = "conformance")]
     pub async fn raise_floor(&self, workspace: Id, domain: Id) -> Result<u64> {
         Ok(self.persist_floor(workspace, domain, None).await?.0)
     }
@@ -553,15 +551,12 @@ impl<B: Backend> Store<B> {
     ) -> Result<(u64, Option<u64>)> {
         let now = self.clock().now();
         let batch = self.retention.prune_batch;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_pruning(workspace, domain).await?;
-                    txn.lock(&head_plan(workspace, domain, Vec::new())).await?;
-                    prune_batch(txn, workspace, domain, after, now, batch).await
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_pruning(workspace, domain).await?;
+            txn.lock(&head_plan(workspace, domain, Vec::new())).await?;
+            prune_batch(txn, workspace, domain, after, now, batch).await
+        })
+        .await
     }
 
     /// Prunes the domain down to its published floor.
@@ -582,35 +577,23 @@ impl<B: Backend> Store<B> {
     pub async fn maintain(&self) -> Result<Maintenance> {
         let mut report = Maintenance::default();
         let retained = self.retention.retained_bytes;
-        let pending = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.pending_domains(retained, PASS_LIMIT).await })
-            }))
-            .await?;
+        let pending =
+            read_txn!(self, |txn| txn.pending_domains(retained, PASS_LIMIT).await).await?;
         for domain in pending {
             let result = self.maintain_domain(domain, &mut report).await;
             report.note(result);
         }
         let quota = self.quota();
         if quota.any() {
-            let pressured = self
-                .backend
-                .read(Box::new(move |txn: &mut B::Read| {
-                    Box::pin(async move { txn.pressured_workspaces(PASS_LIMIT).await })
-                }))
-                .await?;
+            let pressured =
+                read_txn!(self, |txn| txn.pressured_workspaces(PASS_LIMIT).await).await?;
             for workspace in pressured {
                 let result = self.relieve(workspace, quota, &mut report).await;
                 report.note(result);
             }
         }
-        let drained = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.drained_closed_workspaces(PASS_LIMIT).await })
-            }))
-            .await?;
+        let drained =
+            read_txn!(self, |txn| txn.drained_closed_workspaces(PASS_LIMIT).await).await?;
         for workspace in drained {
             let result = self.finish_closing(workspace).await;
             report.note(result);
@@ -621,21 +604,18 @@ impl<B: Backend> Store<B> {
     /// Deletes the workspace-level rows of a closed workspace whose last
     /// domain went (§14).
     async fn finish_closing(&self, workspace: Id) -> Result<()> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&LockPlan {
-                        workspace: Some(workspace),
-                        policy_exclusive: true,
-                        key_sequence: true,
-                        domains: Vec::new(),
-                        blobs: Vec::new(),
-                    })
-                    .await?;
-                    txn.delete_closed_workspace_rows(workspace).await
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock(&LockPlan {
+                workspace: Some(workspace),
+                policy_exclusive: true,
+                key_sequence: true,
+                domains: Vec::new(),
+                blobs: Vec::new(),
+            })
+            .await?;
+            txn.delete_closed_workspace_rows(workspace).await
+        })
+        .await
     }
 
     /// Reclaims a deleted domain, or raises another's floor and prunes it.
@@ -663,12 +643,8 @@ impl<B: Backend> Store<B> {
     /// floor moves beyond the `retained_bytes` rule for that quota.
     async fn relieve(&self, workspace: Id, quota: Quota, report: &mut Maintenance) -> Result<()> {
         loop {
-            let pressed = self
-                .backend
-                .read(Box::new(move |txn: &mut B::Read| {
-                    Box::pin(async move { pressed_domains(txn, workspace, quota).await })
-                }))
-                .await?;
+            let pressed =
+                read_txn!(self, |txn| pressed_domains(txn, workspace, quota).await).await?;
             let Some((target, floor)) = pressed else {
                 break;
             };
@@ -679,11 +655,7 @@ impl<B: Backend> Store<B> {
                 break;
             }
         }
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { note_pressure(txn, workspace, quota).await })
-            }))
-            .await
+        write_txn!(self, |txn| note_pressure(txn, workspace, quota).await).await
     }
 
     /// One step of reclaiming a deleted domain (§19): batches of its log,
@@ -692,32 +664,28 @@ impl<B: Backend> Store<B> {
     pub async fn reclaim_domain(&self, workspace: Id, domain: Id) -> Result<bool> {
         let now = self.clock().now();
         loop {
-            let (deleted, done) = self
-                .backend
-                .write(Box::new(move |txn: &mut B::Write| {
-                    Box::pin(async move {
-                        txn.lock_pruning(workspace, domain).await?;
-                        txn.lock(&head_plan(workspace, domain, Vec::new())).await?;
-                        if !txn
-                            .domain(workspace, domain)
-                            .await?
-                            .is_some_and(|d| d.deleted)
-                        {
-                            return Ok((0, true));
-                        }
-                        let rows = txn.reclaim_rows(workspace, domain, RECLAIM_BATCH).await?;
-                        let blobs = txn
-                            .expire_domain_blobs(workspace, domain, now, RECLAIM_BATCH)
-                            .await?;
-                        let idle = rows == 0 && blobs == 0;
-                        if idle && !txn.domain_has_blobs(workspace, domain).await? {
-                            txn.delete_domain_row(workspace, domain).await?;
-                            return Ok((rows + blobs, true));
-                        }
-                        Ok((rows + blobs, false))
-                    })
-                }))
-                .await?;
+            let (deleted, done) = write_txn!(self, |txn| {
+                txn.lock_pruning(workspace, domain).await?;
+                txn.lock(&head_plan(workspace, domain, Vec::new())).await?;
+                if !txn
+                    .domain(workspace, domain)
+                    .await?
+                    .is_some_and(|d| d.deleted)
+                {
+                    return Ok((0, true));
+                }
+                let rows = txn.reclaim_rows(workspace, domain, RECLAIM_BATCH).await?;
+                let blobs = txn
+                    .expire_domain_blobs(workspace, domain, now, RECLAIM_BATCH)
+                    .await?;
+                let idle = rows == 0 && blobs == 0;
+                if idle && !txn.domain_has_blobs(workspace, domain).await? {
+                    txn.delete_domain_row(workspace, domain).await?;
+                    return Ok((rows + blobs, true));
+                }
+                Ok((rows + blobs, false))
+            })
+            .await?;
             if done {
                 return Ok(true);
             }
@@ -730,27 +698,25 @@ impl<B: Backend> Store<B> {
 
     /// Marks every domain of a closed workspace deleted and reclaims what
     /// it can (§14, §19). Returns whether every domain is gone.
+    #[cfg(feature = "conformance")]
     pub async fn reclaim_workspace(&self, workspace: Id, domains: Vec<Id>) -> Result<bool> {
         let mut sorted = domains.clone();
         sorted.sort();
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&LockPlan {
-                        workspace: Some(workspace),
-                        policy_exclusive: true,
-                        key_sequence: false,
-                        domains: sorted.clone(),
-                        blobs: Vec::new(),
-                    })
-                    .await?;
-                    for domain in &sorted {
-                        txn.mark_domain_deleted(workspace, *domain).await?;
-                    }
-                    Ok(())
-                })
-            }))
+        write_txn!(self, |txn| {
+            txn.lock(&LockPlan {
+                workspace: Some(workspace),
+                policy_exclusive: true,
+                key_sequence: false,
+                domains: sorted.clone(),
+                blobs: Vec::new(),
+            })
             .await?;
+            for domain in &sorted {
+                txn.mark_domain_deleted(workspace, *domain).await?;
+            }
+            Ok(())
+        })
+        .await?;
         let mut done = true;
         for domain in domains {
             done &= self.reclaim_domain(workspace, domain).await?;
@@ -761,11 +727,7 @@ impl<B: Backend> Store<B> {
     /// The blobs due for the collector.
     pub async fn collectable_blobs(&self) -> Result<Vec<BlobToCollect>> {
         let now = self.clock().now();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.collectable_blobs(now, PASS_LIMIT).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.collectable_blobs(now, PASS_LIMIT).await).await
     }
 
     /// The collector's first step (§19): under the domain's head row and
@@ -779,26 +741,23 @@ impl<B: Backend> Store<B> {
             domain,
             blob,
         } = target;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&head_plan(workspace, domain, vec![blob])).await?;
-                    let Some(row) = txn.blob(workspace, blob).await? else {
-                        return Ok(None);
-                    };
-                    if !row.marked {
-                        let due = row.delete_after.is_some_and(|at| at <= now);
-                        if !due || txn.blob_listed(workspace, blob).await? {
-                            return Ok(None);
-                        }
-                        txn.mark_blob(workspace, blob).await?;
-                        txn.add_usage(workspace, domain, -signed(row.length), 0)
-                            .await?;
-                    }
-                    Ok(Some(txn.blob_segments(workspace, blob).await?))
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock(&head_plan(workspace, domain, vec![blob])).await?;
+            let Some(row) = txn.blob(workspace, blob).await? else {
+                return Ok(None);
+            };
+            if !row.marked {
+                let due = row.delete_after.is_some_and(|at| at <= now);
+                if !due || txn.blob_listed(workspace, blob).await? {
+                    return Ok(None);
+                }
+                txn.mark_blob(workspace, blob).await?;
+                txn.add_usage(workspace, domain, -signed(row.length), 0)
+                    .await?;
+            }
+            Ok(Some(txn.blob_segments(workspace, blob).await?))
+        })
+        .await
     }
 
     /// The collector's last step: deletes a marked blob's row once its
@@ -809,47 +768,33 @@ impl<B: Backend> Store<B> {
             domain,
             blob,
         } = target;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&head_plan(workspace, domain, vec![blob])).await?;
-                    if txn.blob(workspace, blob).await?.is_some_and(|b| b.marked) {
-                        txn.delete_blob(workspace, blob).await?;
-                    }
-                    Ok(())
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock(&head_plan(workspace, domain, vec![blob])).await?;
+            if txn.blob(workspace, blob).await?.is_some_and(|b| b.marked) {
+                txn.delete_blob(workspace, blob).await?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     /// Deletes share links past their expiry, each under its domain's head
     /// row, which frees its snapshot's usage (§20). Returns how many.
     pub(crate) async fn delete_expired_shares(&self, now: u64) -> Result<u64> {
-        let expired = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.expired_shares(now, PASS_LIMIT).await })
-            }))
-            .await?;
+        let expired = read_txn!(self, |txn| txn.expired_shares(now, PASS_LIMIT).await).await?;
         let mut deleted = 0;
         for (token_hash, workspace, domain) in expired {
-            deleted += self
-                .backend
-                .write(Box::new(move |txn: &mut B::Write| {
-                    Box::pin(async move {
-                        txn.lock(&head_plan(workspace, domain, Vec::new())).await?;
-                        let Some(row) =
-                            txn.share(token_hash).await?.filter(|s| s.expires_at <= now)
-                        else {
-                            return Ok(0);
-                        };
-                        txn.delete_share(token_hash).await?;
-                        txn.add_usage(workspace, domain, -signed(row.share.len() as u64), 0)
-                            .await?;
-                        Ok(1)
-                    })
-                }))
-                .await?;
+            deleted += write_txn!(self, |txn| {
+                txn.lock(&head_plan(workspace, domain, Vec::new())).await?;
+                let Some(row) = txn.share(token_hash).await?.filter(|s| s.expires_at <= now) else {
+                    return Ok(0);
+                };
+                txn.delete_share(token_hash).await?;
+                txn.add_usage(workspace, domain, -signed(row.share.len() as u64), 0)
+                    .await?;
+                Ok(1)
+            })
+            .await?;
         }
         Ok(deleted)
     }

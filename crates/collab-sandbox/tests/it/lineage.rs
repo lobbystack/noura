@@ -2,7 +2,7 @@
 //! snapshot check, the rule on where an item may land, and what a note keeps
 //! of deferred records and debts across a reopen.
 
-mod support;
+use crate::support;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};

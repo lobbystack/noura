@@ -374,21 +374,15 @@ impl<B: Backend> Store<B> {
     /// [`Store::account`] by account, for the account page.
     pub async fn account_report(&self, account: Id) -> Result<AccountResponse> {
         let billing = self.billing;
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { report(txn, account, billing).await })
-            }))
-            .await
+        read_txn!(self, |txn| report(txn, account, billing).await).await
     }
 
     /// The limits of `account`'s plan.
     pub async fn plan_limits(&self, account: Id) -> Result<PlanLimits> {
         let billing = self.billing;
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { crate::retention::plan_of(txn, account, billing).await })
-            }))
-            .await
+        read_txn!(self, |txn| crate::retention::plan_of(txn, account, billing)
+            .await)
+        .await
     }
 
     /// `POST /v2/account/active-workspaces`: the owned workspaces that stay
@@ -398,34 +392,31 @@ impl<B: Backend> Store<B> {
         let billing = self.billing;
         let today = self.clock().now() / DAY;
         let account = session.account;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(account).await?;
-                    let limits = crate::retention::plan_of(txn, account, billing).await?;
-                    if chosen.len() as u64 > limits.owned_workspaces {
-                        return Err(refuse(
-                            "bad_request",
-                            "the plan keeps fewer workspaces active",
-                        ));
-                    }
-                    let rows = txn.owned_workspace_rows(account).await?;
-                    if chosen
-                        .iter()
-                        .any(|id| !rows.iter().any(|row| row.workspace == *id))
-                    {
-                        return Err(refuse("not_found", "no such workspace of this account"));
-                    }
-                    for row in &rows {
-                        let kept = chosen.contains(&row.workspace);
-                        if kept != row.kept {
-                            txn.set_kept(row.workspace, kept).await?;
-                        }
-                    }
-                    reconcile(txn, account, billing, today).await
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_account(account).await?;
+            let limits = crate::retention::plan_of(txn, account, billing).await?;
+            if chosen.len() as u64 > limits.owned_workspaces {
+                return Err(refuse(
+                    "bad_request",
+                    "the plan keeps fewer workspaces active",
+                ));
+            }
+            let rows = txn.owned_workspace_rows(account).await?;
+            if chosen
+                .iter()
+                .any(|id| !rows.iter().any(|row| row.workspace == *id))
+            {
+                return Err(refuse("not_found", "no such workspace of this account"));
+            }
+            for row in &rows {
+                let kept = chosen.contains(&row.workspace);
+                if kept != row.kept {
+                    txn.set_kept(row.workspace, kept).await?;
+                }
+            }
+            reconcile(txn, account, billing, today).await
+        })
+        .await
     }
 
     /// Brings `account`'s workspaces in line with its plan (§20, Over
@@ -433,14 +424,11 @@ impl<B: Backend> Store<B> {
     pub async fn reconcile_plan(&self, account: Id) -> Result<()> {
         let billing = self.billing;
         let today = self.clock().now() / DAY;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(account).await?;
-                    reconcile(txn, account, billing, today).await
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_account(account).await?;
+            reconcile(txn, account, billing, today).await
+        })
+        .await
     }
 
     /// Applies a payment provider's webhook event once: it records the
@@ -452,67 +440,56 @@ impl<B: Backend> Store<B> {
     pub async fn apply_billing_event(&self, event: crate::billing::BillingEvent) -> Result<bool> {
         let billing = self.billing;
         let today = self.clock().now() / DAY;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    let crate::billing::BillingEvent {
-                        provider,
-                        id,
-                        change,
-                        order,
-                        mail,
-                    } = event;
-                    if !txn.insert_billing_event(&provider, &id, today).await? {
-                        return Ok(false);
-                    }
-                    if let Some((account, row)) = change
-                        && txn.account_email(account).await?.is_some()
-                    {
-                        txn.lock_account(account).await?;
-                        let stored = txn.account_plan(account).await?;
-                        if supersedes(stored.as_ref(), &row) {
-                            let row = row.keeping_reminders(stored.as_ref());
-                            txn.put_account_plan(account, &row).await?;
-                            reconcile(txn, account, billing, today).await?;
-                        }
-                    }
-                    if let Some((account, row)) = order
-                        && txn.account_email(account).await?.is_some()
-                    {
-                        let newer = txn
-                            .latest_order(account)
-                            .await?
-                            .is_none_or(|stored| stored.paid_at <= row.paid_at);
-                        if newer {
-                            txn.put_latest_order(account, &row).await?;
-                        }
-                    }
-                    for message in &mail {
-                        txn.queue_billing_mail(message).await?;
-                    }
-                    Ok(true)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            let crate::billing::BillingEvent {
+                provider,
+                id,
+                change,
+                order,
+                mail,
+            } = event;
+            if !txn.insert_billing_event(&provider, &id, today).await? {
+                return Ok(false);
+            }
+            if let Some((account, row)) = change
+                && txn.account_email(account).await?.is_some()
+            {
+                txn.lock_account(account).await?;
+                let stored = txn.account_plan(account).await?;
+                if supersedes(stored.as_ref(), &row) {
+                    let row = row.keeping_reminders(stored.as_ref());
+                    txn.put_account_plan(account, &row).await?;
+                    reconcile(txn, account, billing, today).await?;
+                }
+            }
+            if let Some((account, row)) = order
+                && txn.account_email(account).await?.is_some()
+            {
+                let newer = txn
+                    .latest_order(account)
+                    .await?
+                    .is_none_or(|stored| stored.paid_at <= row.paid_at);
+                if newer {
+                    txn.put_latest_order(account, &row).await?;
+                }
+            }
+            for message in &mail {
+                txn.queue_billing_mail(message).await?;
+            }
+            Ok(true)
+        })
+        .await
     }
 
     /// The account's stored subscription, for the billing pages.
     pub async fn account_plan(&self, account: Id) -> Result<Option<AccountPlanRow>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.account_plan(account).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.account_plan(account).await).await
     }
 
     /// Deletes the webhook events recorded more than 100 days ago.
     pub async fn forget_billing_events(&self) -> Result<u64> {
         let before = (self.clock().now() / DAY).saturating_sub(100);
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.delete_billing_events_before(before).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn.delete_billing_events_before(before).await).await
     }
 
     /// Up to 4,096 open workspaces over plan, earliest first, after each
@@ -520,11 +497,7 @@ impl<B: Backend> Store<B> {
     /// plan that changed or a server that stopped selling plans releases
     /// them first.
     pub async fn over_plan_workspaces(&self) -> Result<Vec<crate::OverPlanRow>> {
-        let read = || {
-            self.backend.read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.over_plan_workspaces(4_096).await })
-            }))
-        };
+        let read = || read_txn!(self, |txn| txn.over_plan_workspaces(4_096).await);
         let mut owners: Vec<Id> = read().await?.iter().map(|row| row.owner).collect();
         owners.sort();
         owners.dedup();
@@ -544,58 +517,46 @@ impl<B: Backend> Store<B> {
         since: u64,
         notices: u8,
     ) -> Result<bool> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(owner).await?;
-                    let still = txn
-                        .owned_workspace_rows(owner)
-                        .await?
-                        .into_iter()
-                        .any(|row| {
-                            row.workspace == workspace && row.over_plan_since == Some(since)
-                        });
-                    if still {
-                        txn.set_over_plan(workspace, Some(since), notices).await?;
-                    }
-                    Ok(still)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock_account(owner).await?;
+            let still = txn
+                .owned_workspace_rows(owner)
+                .await?
+                .into_iter()
+                .any(|row| row.workspace == workspace && row.over_plan_since == Some(since));
+            if still {
+                txn.set_over_plan(workspace, Some(since), notices).await?;
+            }
+            Ok(still)
+        })
+        .await
     }
 
     /// The accounts and emails of a workspace's members, its owner first.
     pub async fn member_emails(&self, workspace: Id, owner: Id) -> Result<Vec<(Id, String)>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let mut accounts = vec![owner];
-                    accounts.extend(
-                        txn.member_accounts(workspace)
-                            .await?
-                            .into_iter()
-                            .filter(|account| *account != owner),
-                    );
-                    let mut emails = Vec::new();
-                    for account in accounts {
-                        if let Some(email) = txn.account_email(account).await? {
-                            emails.push((account, email));
-                        }
-                    }
-                    Ok(emails)
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            let mut accounts = vec![owner];
+            accounts.extend(
+                txn.member_accounts(workspace)
+                    .await?
+                    .into_iter()
+                    .filter(|account| *account != owner),
+            );
+            let mut emails = Vec::new();
+            for account in accounts {
+                if let Some(email) = txn.account_email(account).await? {
+                    emails.push((account, email));
+                }
+            }
+            Ok(emails)
+        })
+        .await
     }
 
     /// Up to 4,096 accounts that own an open workspace and were last
     /// active in `month` or before (§20, Inactive accounts).
     pub async fn inactive_owners(&self, month: u64) -> Result<Vec<Id>> {
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { txn.inactive_owners(month, 4_096).await })
-            }))
-            .await
+        read_txn!(self, |txn| txn.inactive_owners(month, 4_096).await).await
     }
 
     /// Where an owner stands for the inactivity rule: the latest month that
@@ -603,56 +564,47 @@ impl<B: Backend> Store<B> {
     /// got, whether its plan is `free`, its email, and its open workspaces.
     pub async fn inactivity(&self, account: Id) -> Result<Inactivity> {
         let billing = self.billing;
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let (mut last_month, warnings) =
-                        txn.account_activity(account).await?.unwrap_or((0, 0));
-                    let row = txn.account_plan(account).await?;
-                    let free = billing && effective(true, row.as_ref()).0 == FREE;
-                    let workspaces: Vec<Id> = txn
-                        .owned_workspace_rows(account)
-                        .await?
-                        .into_iter()
-                        .map(|row| row.workspace)
-                        .collect();
-                    for workspace in &workspaces {
-                        for member in txn.member_accounts(*workspace).await? {
-                            if let Some((month, _)) = txn.account_activity(member).await? {
-                                last_month = last_month.max(month);
-                            }
-                        }
+        read_txn!(self, |txn| {
+            let (mut last_month, warnings) = txn.account_activity(account).await?.unwrap_or((0, 0));
+            let row = txn.account_plan(account).await?;
+            let free = billing && effective(true, row.as_ref()).0 == FREE;
+            let workspaces: Vec<Id> = txn
+                .owned_workspace_rows(account)
+                .await?
+                .into_iter()
+                .map(|row| row.workspace)
+                .collect();
+            for workspace in &workspaces {
+                for member in txn.member_accounts(*workspace).await? {
+                    if let Some((month, _)) = txn.account_activity(member).await? {
+                        last_month = last_month.max(month);
                     }
-                    Ok(Inactivity {
-                        last_month,
-                        warnings,
-                        free,
-                        email: txn.account_email(account).await?,
-                        workspaces,
-                    })
-                })
-            }))
-            .await
+                }
+            }
+            Ok(Inactivity {
+                last_month,
+                warnings,
+                free,
+                email: txn.account_email(account).await?,
+                workspaces,
+            })
+        })
+        .await
     }
 
     /// Records how many inactivity warnings `account` got.
     pub async fn set_inactivity_warnings(&self, account: Id, warnings: u8) -> Result<()> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.set_inactivity_warnings(account, warnings).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn
+            .set_inactivity_warnings(account, warnings)
+            .await)
+        .await
     }
 
     /// Records that `account` sent an authenticated request in `month`,
     /// counted from January of year 0, and clears its inactivity warnings
     /// (§20, Inactive accounts). Returns whether the month moved.
     pub async fn note_activity(&self, account: Id, month: u64) -> Result<bool> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.note_activity(account, month).await })
-            }))
-            .await
+        write_txn!(self, |txn| txn.note_activity(account, month).await).await
     }
 }
 

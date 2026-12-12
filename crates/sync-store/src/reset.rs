@@ -33,30 +33,26 @@ impl<B: Backend> Store<B> {
         let code = reset_code_new()?;
         let hash = reset_code_hash(&code);
         let expires_at = self.clock().now() + SIGN_IN_TTL;
-        let email = self
-            .backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    let email = txn
-                        .account_email(session.account)
-                        .await?
-                        .ok_or_else(|| refuse("forbidden", "the account has no address"))?;
-                    txn.put_reset_code(session.account, hash, expires_at)
-                        .await?;
-                    Ok(email)
-                })
-            }))
-            .await?;
+        let email = write_txn!(self, |txn| {
+            let email = txn
+                .account_email(session.account)
+                .await?
+                .ok_or_else(|| refuse("forbidden", "the account has no address"))?;
+            txn.put_reset_code(session.account, hash, expires_at)
+                .await?;
+            Ok(email)
+        })
+        .await?;
         Ok((code, email))
     }
 
     /// Takes back a code whose email failed to send.
     pub async fn revoke_reset_code(&self, session: Session) -> Result<()> {
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move { txn.take_reset_code(session.account).await.map(|_| ()) })
-            }))
+        write_txn!(self, |txn| txn
+            .take_reset_code(session.account)
             .await
+            .map(|_| ()))
+        .await
     }
 
     /// `POST /v2/account/reset`: in one transaction, uses the code, retires
@@ -68,14 +64,11 @@ impl<B: Backend> Store<B> {
         let hash = reset_code_hash(&code);
         let genesis = request.genesis.0;
         let account = session.account;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock_account(account).await?;
-                    retire_chain(txn, session, hash, now, &genesis).await
-                })
-            }))
-            .await?;
+        write_txn!(self, |txn| {
+            txn.lock_account(account).await?;
+            retire_chain(txn, session, hash, now, &genesis).await
+        })
+        .await?;
         self.wake_recording(account).await
     }
 
@@ -100,39 +93,35 @@ impl<B: Backend> Store<B> {
     /// workspaces back within the plan (§20, Over plan).
     async fn close(&self, workspace: Id, session: Option<Session>) -> Result<()> {
         let cache = self.policies.clone();
-        let owner = self
-            .backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&LockPlan {
-                        workspace: Some(workspace),
-                        policy_exclusive: true,
-                        key_sequence: false,
-                        domains: Vec::new(),
-                        blobs: Vec::new(),
-                    })
-                    .await?;
-                    let (row, policy) = policy::load(txn, &cache, workspace)
-                        .await?
-                        .ok_or_else(|| refuse("not_found", "no such workspace"))?;
-                    let snapshot = policy.head_snapshot();
-                    if let Some(session) = session
-                        && !may_close(txn, snapshot, session).await?
-                    {
-                        return Err(refuse(
-                            "forbidden",
-                            "only an active device of the owner account closes a workspace",
-                        ));
-                    }
-                    let domains: BTreeSet<Id> = snapshot.domains.keys().copied().collect();
-                    for domain in domains {
-                        txn.mark_domain_deleted(workspace, domain).await?;
-                    }
-                    txn.close_workspace(workspace).await?;
-                    Ok(row.owner)
-                })
-            }))
+        let owner = write_txn!(self, |txn| {
+            txn.lock(&LockPlan {
+                workspace: Some(workspace),
+                policy_exclusive: true,
+                key_sequence: false,
+                domains: Vec::new(),
+                blobs: Vec::new(),
+            })
             .await?;
+            let (row, policy) = policy::load(txn, &cache, workspace)
+                .await?
+                .ok_or_else(|| refuse("not_found", "no such workspace"))?;
+            let snapshot = policy.head_snapshot();
+            if let Some(session) = session
+                && !may_close(txn, snapshot, session).await?
+            {
+                return Err(refuse(
+                    "forbidden",
+                    "only an active device of the owner account closes a workspace",
+                ));
+            }
+            let domains: BTreeSet<Id> = snapshot.domains.keys().copied().collect();
+            for domain in domains {
+                txn.mark_domain_deleted(workspace, domain).await?;
+            }
+            txn.close_workspace(workspace).await?;
+            Ok(row.owner)
+        })
+        .await?;
         self.reconcile_plan(owner).await
     }
 }

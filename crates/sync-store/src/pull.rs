@@ -1,6 +1,8 @@
 //! Pull (§15): one page per listed domain from one snapshot, at most 1 MiB
 //! in all.
 
+use std::collections::HashMap;
+
 use sync_protocol::codec::{Decode, Sorted};
 use sync_protocol::messages::{
     Entries, Entry, EntryRecord, MAX_BODY, Page, PageStatus, PolicyEntry, PullCursor,
@@ -9,7 +11,7 @@ use sync_protocol::records::{CheckpointBundle, Epoch, Operation, Signed};
 use sync_protocol::types::Id;
 
 use crate::policy::{self, PolicyCache};
-use crate::{Error, RawEntry, ReadTxn, Result, Session, refuse};
+use crate::{DomainRow, Error, RawEntry, ReadTxn, Result, Session, refuse};
 
 /// The fixed bytes of a page: its fields and its entry count.
 const PAGE_FIXED: usize = 16 + 1 + 8 * 8 + 4;
@@ -53,8 +55,9 @@ pub(crate) async fn snapshot(
     let active = snapshot.is_device(&session.device);
     // A device the policy took out gets status 4 on every page; a device
     // that never belonged to the workspace gets nothing.
-    let former = (1..row.policy_revision)
-        .any(|r| policy.at(r).is_some_and(|s| s.is_device(&session.device)));
+    let former = !active
+        && (1..row.policy_revision)
+            .any(|r| policy.at(r).is_some_and(|s| s.is_device(&session.device)));
     if !active && !former {
         return Err(refuse(
             "forbidden",
@@ -68,6 +71,25 @@ pub(crate) async fn snapshot(
     let mut budget = MAX_BODY
         .saturating_sub(4)
         .saturating_sub(PAGE_FIXED.saturating_mul(cursors.len()));
+    // The rows and history floors (§9) of the domains the device may read,
+    // in one read.
+    let readable: Vec<Id> = if active {
+        cursors
+            .iter()
+            .map(|cursor| cursor.domain)
+            .filter(|domain| {
+                snapshot.domains.contains_key(domain) && snapshot.can_read(&session.device, domain)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let domains: HashMap<Id, (DomainRow, u64)> = txn
+        .pull_domains(workspace, session.account, &readable)
+        .await?
+        .into_iter()
+        .map(|(domain, row, floor)| (domain, (row, floor)))
+        .collect();
     let mut pages = Vec::with_capacity(cursors.len());
     for cursor in cursors {
         let empty = |status: PageStatus| Page {
@@ -96,16 +118,13 @@ pub(crate) async fn snapshot(
             pages.push(empty(PageStatus::Forbidden));
             continue;
         }
-        let Some(domain) = txn.domain(workspace, cursor.domain).await? else {
+        let Some((domain, floor)) = domains.get(&cursor.domain) else {
             pages.push(empty(PageStatus::NotFound));
             continue;
         };
         // Nothing at or below the account's history floor (§9): the device
         // bootstraps from a checkpoint at or above it instead.
-        let floor = txn
-            .history_floor(workspace, session.account, cursor.domain)
-            .await?;
-        if cursor.after < floor {
+        if cursor.after < *floor {
             pages.push(empty(PageStatus::BeforeHistoryFloor));
             continue;
         }

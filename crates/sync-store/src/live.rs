@@ -2,13 +2,18 @@
 //! store reads, through `sync_protocol::live::judge`, so the store and every
 //! client compute the same live sets.
 
+#[cfg(feature = "conformance")]
 use sync_protocol::live::{LiveError, LiveOp, class_of, judge};
+#[cfg(feature = "conformance")]
 use sync_protocol::records::OpClass;
 use sync_protocol::types::Id;
 
-use crate::{DeleteRow, ReadTxn, Result, WriteTxn};
+#[cfg(feature = "conformance")]
+use crate::WriteTxn;
+use crate::{DeleteRow, ReadTxn, Result};
 
 /// The live-set checks of §13 for `op`.
+#[cfg(feature = "conformance")]
 pub(crate) async fn check(
     txn: &mut impl ReadTxn,
     workspace: Id,
@@ -34,6 +39,7 @@ pub(crate) async fn check(
 
 /// Records `op` in `domain`, classing it as the server does, and records
 /// the `rid` in that domain when it is new.
+#[cfg(feature = "conformance")]
 pub(crate) async fn record(
     txn: &mut impl WriteTxn,
     workspace: Id,
@@ -84,6 +90,7 @@ pub(crate) async fn floor_drops(
 
 /// Applies a checkpoint's rising floor (§17): the deletes of
 /// [`floor_drops`] leave the live set for good. Returns them.
+#[cfg(feature = "conformance")]
 pub(crate) async fn apply_floor(
     txn: &mut impl WriteTxn,
     workspace: Id,

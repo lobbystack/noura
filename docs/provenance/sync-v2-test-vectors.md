@@ -7,7 +7,7 @@ The sync v2 crates run the published test vectors that [sync-v2.md §3](../works
 - Repository: https://github.com/rozbb/rust-hpke, through the `hpke` 0.14.1 package on crates.io; Cargo package VCS commit `b83b0011030b55ac74f389c112db784274d4d667`.
 - Source: `test-vectors/pq-6433c8f.json` in the package (SHA-256 `35c59f4a0132e5631e50ac039d8ca3a72e99f5e92dfd94d45338d6ae243f613c`). The package takes it from the draft-ietf-hpke-pq reference implementation, hpkewg/hpke-pq at commit `6433c8f`.
 - License: the `hpke` package is MIT OR Apache-2.0.
-- Destination: `crates/sync-key-envelope/tests/vectors/hpke-pq-6433c8f-xwing-hkdfsha256-chacha20poly1305.json`.
+- Destination: `crates/sync-key-envelope/tests/it/vectors/hpke-pq-6433c8f-xwing-hkdfsha256-chacha20poly1305.json`.
 - Modifications: the file keeps the one base-mode vector for the suite Noura uses, X-Wing (`0x647a`), HKDF-SHA256 (`0x0001`) and ChaCha20Poly1305 (`0x0003`), with its 10 encryptions and 5 exports. The values are unchanged; the JSON is re-indented with sorted keys.
 - Notices: test data only. No build ships it, so releases carry no notice for it.
 - Reviewer: Claude, ticket 43 (author review).

@@ -4,10 +4,10 @@
 //! the module; and the repository's third-party notices name webauthn-rs
 //! and webauthn-rs-proto under MPL-2.0.
 
-const NOTICE: &str = include_str!("../THIRD_PARTY_NOTICES.txt");
-const LOCK: &str = include_str!("../../../Cargo.lock");
-const REPOSITORY_NOTICES: &str = include_str!("../../../THIRD_PARTY_NOTICES.md");
-const BUILD_SCRIPT: &str = include_str!("../../../scripts/build-account-web.sh");
+const NOTICE: &str = include_str!("../../THIRD_PARTY_NOTICES.txt");
+const LOCK: &str = include_str!("../../../../Cargo.lock");
+const REPOSITORY_NOTICES: &str = include_str!("../../../../THIRD_PARTY_NOTICES.md");
+const BUILD_SCRIPT: &str = include_str!("../../../../scripts/build-account-web.sh");
 
 fn locked_version(name: &str) -> &'static str {
     let entry = format!("name = \"{name}\"\nversion = \"");

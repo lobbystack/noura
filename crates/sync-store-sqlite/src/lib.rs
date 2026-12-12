@@ -26,8 +26,10 @@ use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
 };
 use sqlx::{ConnectOptions, Connection, SqliteConnection};
-use sync_store::{Backend, BoxFut, Error, Limiter, MemoryLimiter, ReadJob, Result, WriteJob};
-use tokio::sync::{Mutex, mpsc, oneshot, watch};
+use sync_store::{
+    Backend, BoxFut, Error, Limiter, MemoryLimiter, Queued, ReadJob, Request, Result, WriteJob,
+};
+use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
 
 pub use admin::{
@@ -70,13 +72,13 @@ fn options(path: &Path) -> SqliteConnectOptions {
 
 /// Counters the tests read to see the writer at work.
 #[derive(Debug, Default)]
-pub struct WriterStats {
+struct WriterStats {
     transactions: AtomicU64,
     jobs: AtomicU64,
     checkpoints: AtomicU64,
 }
 
-/// A snapshot of [`WriterStats`].
+/// A snapshot of the writer's counters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WriterCounts {
     /// Write transactions committed or rolled back.
@@ -98,51 +100,13 @@ pub struct Settings {
     pub wal_autocheckpoint: i64,
 }
 
-/// One queued write: its job, then its result once the group's commit is
-/// known.
-trait Queued: Send {
-    /// Runs the job; returns whether its writes stay.
-    fn run<'t>(&'t mut self, txn: &'t mut SqliteTxn) -> BoxFut<'t, bool>;
-    /// Delivers the result: `commit` says whether the group committed.
-    fn finish(self: Box<Self>, commit: std::result::Result<(), String>);
-}
-
-struct Request<R> {
-    job: Option<WriteJob<SqliteTxn, R>>,
-    result: Option<Result<R>>,
-    reply: oneshot::Sender<Result<R>>,
-}
-
-impl<R: Send + 'static> Queued for Request<R> {
-    fn run<'t>(&'t mut self, txn: &'t mut SqliteTxn) -> BoxFut<'t, bool> {
-        let job = self.job.take();
-        Box::pin(async move {
-            let Some(job) = job else {
-                return false;
-            };
-            let result = job(txn).await;
-            let keep = result.is_ok();
-            self.result = Some(result);
-            keep
-        })
-    }
-
-    fn finish(self: Box<Self>, commit: std::result::Result<(), String>) {
-        let result = match (commit, self.result) {
-            (Ok(()), Some(result)) => result,
-            (Err(_), Some(Err(error))) => Err(error),
-            (Err(error), Some(Ok(_))) => Err(Error::Internal(error)),
-            (Err(error), None) => Err(Error::Internal(error)),
-            (Ok(()), None) => Err(Error::internal("the write job never ran")),
-        };
-        let _ = self.reply.send(result);
-    }
-}
+/// A write queued for the writer.
+type Job = Box<dyn Queued<SqliteTxn>>;
 
 /// The store's SQLite database.
 pub struct SqliteBackend {
     reads: SqlitePool,
-    writer: StdMutex<Option<mpsc::Sender<Box<dyn Queued>>>>,
+    writer: StdMutex<Option<mpsc::Sender<Job>>>,
     task: Mutex<Option<JoinHandle<()>>>,
     /// Closes when the writer task ends, however it ended.
     writer_alive: watch::Receiver<()>,
@@ -231,7 +195,7 @@ impl SqliteBackend {
         self.reads.close().await;
     }
 
-    fn sender(&self) -> std::sync::MutexGuard<'_, Option<mpsc::Sender<Box<dyn Queued>>>> {
+    fn sender(&self) -> std::sync::MutexGuard<'_, Option<mpsc::Sender<Job>>> {
         self.writer.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -254,12 +218,7 @@ impl Backend for SqliteBackend {
 
     fn write<R: Send + 'static>(&self, job: WriteJob<SqliteTxn, R>) -> BoxFut<'_, Result<R>> {
         Box::pin(async move {
-            let (reply, result) = oneshot::channel();
-            let request = Request {
-                job: Some(job),
-                result: None,
-                reply,
-            };
+            let (request, result) = Request::new(job);
             let sender = self
                 .sender()
                 .clone()
@@ -291,11 +250,7 @@ impl Backend for SqliteBackend {
 /// The writer: takes queued writes in groups, commits each group in one
 /// immediate transaction with a savepoint per write, then delivers each
 /// result, and checkpoints the write-ahead log.
-async fn write_loop(
-    mut txn: SqliteTxn,
-    mut queue: mpsc::Receiver<Box<dyn Queued>>,
-    stats: Arc<WriterStats>,
-) {
+async fn write_loop(mut txn: SqliteTxn, mut queue: mpsc::Receiver<Job>, stats: Arc<WriterStats>) {
     let mut since_checkpoint = 0;
     while let Some(first) = queue.recv().await {
         let mut group = vec![first];
@@ -325,10 +280,7 @@ async fn write_loop(
     }
 }
 
-async fn commit_group(
-    txn: &mut SqliteTxn,
-    group: &mut [Box<dyn Queued>],
-) -> std::result::Result<(), String> {
+async fn commit_group(txn: &mut SqliteTxn, group: &mut [Job]) -> std::result::Result<(), String> {
     txn.execute("BEGIN IMMEDIATE").await?;
     for queued in group.iter_mut() {
         if let Err(error) = txn.execute("SAVEPOINT push").await {

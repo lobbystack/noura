@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM rate_counters\n             WHERE window_ends <= (SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d551f6f5fb2a2c5ab68d5f512d0b90cbe496ff2f8395440d235e05b2b4257e20"
+}

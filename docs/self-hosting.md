@@ -84,6 +84,7 @@ Each command reads `NOURA_DATA_DIR`, `NOURA_DATABASE_URL` and `NOURA_LISTEN`, an
 | `NOURA_ACCOUNT_WEB_DIR` | none | The account-web build; the image sets it |
 | `NOURA_RETAINED_BYTES` | 1 GiB | The log weight each domain keeps behind a checkpoint |
 | `NOURA_WORKSPACE_QUOTA_BYTES` | unlimited | The storage quota of each workspace |
+| `NOURA_POLICY_CACHE_BYTES` | 256 MiB | About how much memory the verified policy chains the server keeps may take |
 | `NOURA_S3_BUCKET` | none | Keep blob segments in this bucket |
 | `NOURA_S3_ENDPOINT` | AWS | The endpoint of an S3-compatible service |
 | `NOURA_TRUSTED_PROXY_HEADER` | none | The header your reverse proxy sets to the client's IP |
@@ -100,6 +101,8 @@ Each command reads `NOURA_DATA_DIR`, `NOURA_DATABASE_URL` and `NOURA_LISTEN`, an
 Keep the process's file descriptor limit above `NOURA_MAX_CONNECTIONS`. Give a container at least 40 seconds to stop, so the 30-second wait ends before the runtime kills it. A server that gets killed leaves its lease behind for up to 90 seconds.
 
 `NOURA_RETAINED_BYTES` bounds the history a device can catch up from without a new bootstrap. `NOURA_WORKSPACE_QUOTA_BYTES` counts live data, policy changes and epoch bundles, and history gives way to the quota while those fit. It applies whether or not your server sells plans, on top of each plan's storage.
+
+The server keeps each busy workspace's verified policy chain in memory, up to `NOURA_POLICY_CACHE_BYTES` for all of them. A chain grows with the workspace's members, devices and policy changes: one with 50 members of 3 devices each and 1,000 changes takes about 300 MiB, and one with 20 members and 200 changes about 25 MiB. The server verifies a chain that doesn't fit again on each request, which took 0.4 seconds for that 50-member workspace, so raise the setting if your server holds workspaces that large.
 
 ### Choose who can sign up
 

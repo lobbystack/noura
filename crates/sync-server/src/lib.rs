@@ -82,6 +82,9 @@ pub struct Config {
     pub blob_store: BlobStoreConfig,
     /// `retained_bytes` and `workspace_quota_bytes` (§19, §20).
     pub retention: sync_store::Retention,
+    /// About how much memory the verified policy chains the store keeps
+    /// may take.
+    pub policy_cache_bytes: u64,
     /// The rate limits (§26).
     pub rate_limits: RateLimits,
     /// The header a trusted proxy sets to the client's IP. Without one the
@@ -151,6 +154,7 @@ impl Config {
             postgres: None,
             blob_store: BlobStoreConfig::Disk,
             retention: sync_store::Retention::default(),
+            policy_cache_bytes: sync_store::POLICY_CACHE_BYTES,
             rate_limits: RateLimits::default(),
             trusted_proxy_header: None,
             connections: ConnectionLimits::default(),
@@ -351,6 +355,7 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
             let store = open_store(&config)
                 .await?
                 .with_retention(config.retention)
+                .with_policy_cache_bytes(config.policy_cache_bytes)
                 .with_billing(config.billing.is_some());
             run(Arc::new(store), &config).await
         }
@@ -358,6 +363,7 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
             let store = postgres::open_store(database)
                 .await?
                 .with_retention(config.retention)
+                .with_policy_cache_bytes(config.policy_cache_bytes)
                 .with_billing(config.billing.is_some());
             run(Arc::new(store), &config).await
         }

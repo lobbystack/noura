@@ -45,7 +45,7 @@ cargo test -p app-core --test it sync_restore::many_devices -- --nocapture
 
 A filter matches any part of a test's name, so `sync::` also selects `workspace_sync::`. Add `-- --skip workspace_sync::` or use `--exact` when a module's name ends another's.
 
-Three app-core tests keep binaries of their own: `sync_scale`, `sync_soak` and `sync_attachment_memory`. Each one installs a counting global allocator to measure the process's peak memory, and a process holds one global allocator.
+Three app-core tests keep binaries of their own: `sync_scale`, `sync_soak` and `sync_attachment_memory`. Each one installs a counting global allocator to measure the process's peak memory, and a process holds one global allocator. collab-sandbox's `fuzz` and `limits` keep theirs for the same reason.
 
 Tests in one binary share a process, so a test must not change process-wide state such as environment variables, the current directory or the global tracing subscriber. To read the logs, open a capture with `support::logs::Capture` in app-core's tests. To set environment variables, run the test's work in a copy of the test binary, as `local-core`'s `remote_image_proxy` does.
 

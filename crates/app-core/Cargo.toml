@@ -57,7 +57,7 @@ thiserror.workspace = true
 tokio.workspace = true
 # The realtime channel's WebSocket (sync-v2.md §23), over a reqwest
 # upgrade: the release axum 0.8 serves it with.
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
 tracing.workspace = true
 # Tells a loopback server address from one that must use HTTPS.
 url.workspace = true
@@ -93,7 +93,7 @@ sync-store-postgres = { version = "0.4.7", path = "../sync-store-postgres", feat
 sync-store-sqlite = { version = "0.4.7", path = "../sync-store-sqlite" }
 tempfile.workspace = true
 tokio.workspace = true
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
+tokio-tungstenite = { workspace = true, features = ["connect"] }
 # A test reads every log line to check that a PDF's password stays out.
 tracing-subscriber.workspace = true
 # Writes a component that fails to start for the shipped plugins check.

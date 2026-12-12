@@ -2,7 +2,7 @@
 //! budget and operator costs, and every raw-check, verdict, surrogate,
 //! client ID and allowance case, on each backend this build runs.
 
-mod support;
+use crate::support;
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};

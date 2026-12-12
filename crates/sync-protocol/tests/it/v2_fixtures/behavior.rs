@@ -217,7 +217,7 @@ pub fn run(kind: &str, case: &Value) -> Outcome {
             let text = case["text"].as_str().unwrap();
             same(from_decimal(text).ok(), expect.as_u64())?;
             if let Some(v) = expect.as_u64() {
-                same(sync_protocol::types::to_decimal(v), text.to_owned())?;
+                same(v.to_string(), text.to_owned())?;
             }
             Ok(())
         }

@@ -627,7 +627,7 @@ jobs:
       # Chrome with a virtual WebAuthn authenticator signs up with a
       # passkey, adds another and signs in with each through the module.
       - name: Run account-web's browser test
-        run: cargo test -p account-web --test browser --locked -- --ignored
+        run: 'cargo test -p account-web --test it --locked browser:: -- --ignored'
         env:
           NOURA_CHROME: /usr/bin/google-chrome
 

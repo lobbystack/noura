@@ -1,7 +1,7 @@
 //! Published test vectors for the primitives this crate adds (sync-v2.md
 //! §3): the draft-ietf-hpke-pq base-mode vector for X-Wing, HKDF-SHA256 and
 //! ChaCha20Poly1305 that ships with `hpke` 0.14.1, and Wycheproof's X25519
-//! cases, low-order points included. docs/provenance/hpke-pq-vectors.md
+//! cases, low-order points included. docs/provenance/sync-v2-test-vectors.md
 //! records where the HPKE vector comes from.
 
 use hpke::aead::ChaCha20Poly1305;

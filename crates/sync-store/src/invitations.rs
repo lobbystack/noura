@@ -120,16 +120,13 @@ impl<B: Backend> Store<B> {
     /// policy before the locks.
     async fn workspace_domain(&self, workspace: Id) -> Result<Id> {
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let (_, policy) = policy::load(txn, &cache, workspace)
-                        .await?
-                        .ok_or_else(|| refuse("not_found", "no such workspace"))?;
-                    Ok(policy.head_snapshot().workspace_domain)
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            let (_, policy) = policy::load(txn, &cache, workspace)
+                .await?
+                .ok_or_else(|| refuse("not_found", "no such workspace"))?;
+            Ok(policy.head_snapshot().workspace_domain)
+        })
+        .await
     }
 
     /// `POST .../invitations`: a new invitation from an owner or admin
@@ -172,78 +169,74 @@ impl<B: Backend> Store<B> {
         let cache = self.policies.clone();
         let billing = self.billing();
         let workspace_domain = self.workspace_domain(workspace).await?;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&plan(workspace, workspace_domain)).await?;
-                    let (policy, role) = manager(txn, &cache, session, workspace).await?;
-                    if creation.role == Role::Admin && role != Role::Owner {
-                        return Err(refuse("forbidden", "only the owner invites admins"));
-                    }
-                    let Some(workspace_row) = txn.workspace(workspace).await? else {
-                        return Err(refuse("not_found", "no such workspace"));
-                    };
-                    let bytes = creation.invite_context.to_bytes();
-                    let expires_at = now + INVITATION_TTL;
-                    let held = match txn.invitation(creation.invitation).await? {
-                        Some(row) => Some(row),
-                        None => txn.invitation_by_token(creation.token_hash).await?,
-                    };
-                    if let Some(row) = held {
-                        // The server chose the expiry, so a retry with the
-                        // same bytes gets the stored one, however late.
-                        let same = row.invitation == creation.invitation
-                            && row.token_hash == creation.token_hash
-                            && row.workspace == workspace
-                            && row.role == creation.role
-                            && row.inviter == session.account
-                            && row.invite_context == bytes;
-                        if same {
-                            return Ok(row.expires_at);
-                        }
-                        return Err(refuse(
-                            "id_conflict",
-                            "another invitation has this ID or token hash",
-                        ));
-                    }
-                    if txn.invitation_ended(creation.invitation).await? {
-                        // A late retry after an approval or a revocation
-                        // must not open the link again.
-                        return Err(invalid());
-                    }
-                    if workspace_row.over_plan {
-                        return Err(crate::plans::over_plan());
-                    }
-                    let open = txn.invitations(workspace, now).await?.len();
-                    if open >= MAX_INVITATIONS {
-                        return Err(refuse(
-                            "invitation_limit",
-                            "the workspace already has 100 open invitations",
-                        ));
-                    }
-                    // Members and open invitations together stay within the
-                    // owner's plan (§11, §20).
-                    let limits =
-                        crate::retention::plan_of(txn, workspace_row.owner, billing).await?;
-                    let members = policy.head_snapshot().members.len() + open;
-                    if limits.members.is_some_and(|limit| members as u64 >= limit) {
-                        return Err(crate::plans::member_limit());
-                    }
-                    txn.insert_invitation(&InvitationRow {
-                        invitation: creation.invitation,
-                        token_hash: creation.token_hash,
-                        workspace,
-                        role: creation.role,
-                        inviter: session.account,
-                        accepted_by: None,
-                        expires_at,
-                        invite_context: bytes,
-                    })
-                    .await?;
-                    Ok(expires_at)
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock(&plan(workspace, workspace_domain)).await?;
+            let (policy, role) = manager(txn, &cache, session, workspace).await?;
+            if creation.role == Role::Admin && role != Role::Owner {
+                return Err(refuse("forbidden", "only the owner invites admins"));
+            }
+            let Some(workspace_row) = txn.workspace(workspace).await? else {
+                return Err(refuse("not_found", "no such workspace"));
+            };
+            let bytes = creation.invite_context.to_bytes();
+            let expires_at = now + INVITATION_TTL;
+            let held = match txn.invitation(creation.invitation).await? {
+                Some(row) => Some(row),
+                None => txn.invitation_by_token(creation.token_hash).await?,
+            };
+            if let Some(row) = held {
+                // The server chose the expiry, so a retry with the
+                // same bytes gets the stored one, however late.
+                let same = row.invitation == creation.invitation
+                    && row.token_hash == creation.token_hash
+                    && row.workspace == workspace
+                    && row.role == creation.role
+                    && row.inviter == session.account
+                    && row.invite_context == bytes;
+                if same {
+                    return Ok(row.expires_at);
+                }
+                return Err(refuse(
+                    "id_conflict",
+                    "another invitation has this ID or token hash",
+                ));
+            }
+            if txn.invitation_ended(creation.invitation).await? {
+                // A late retry after an approval or a revocation
+                // must not open the link again.
+                return Err(invalid());
+            }
+            if workspace_row.over_plan {
+                return Err(crate::plans::over_plan());
+            }
+            let open = txn.invitations(workspace, now).await?.len();
+            if open >= MAX_INVITATIONS {
+                return Err(refuse(
+                    "invitation_limit",
+                    "the workspace already has 100 open invitations",
+                ));
+            }
+            // Members and open invitations together stay within the
+            // owner's plan (§11, §20).
+            let limits = crate::retention::plan_of(txn, workspace_row.owner, billing).await?;
+            let members = policy.head_snapshot().members.len() + open;
+            if limits.members.is_some_and(|limit| members as u64 >= limit) {
+                return Err(crate::plans::member_limit());
+            }
+            txn.insert_invitation(&InvitationRow {
+                invitation: creation.invitation,
+                token_hash: creation.token_hash,
+                workspace,
+                role: creation.role,
+                inviter: session.account,
+                accepted_by: None,
+                expires_at,
+                invite_context: bytes,
+            })
+            .await?;
+            Ok(expires_at)
+        })
+        .await
     }
 
     /// `GET .../invitations`: the workspace's open invitations, by ID, each
@@ -255,31 +248,28 @@ impl<B: Backend> Store<B> {
     ) -> Result<InvitationsResponse> {
         let now = self.clock().now();
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    manager(txn, &cache, session, workspace).await?;
-                    let mut invitations = Vec::new();
-                    for row in txn.invitations(workspace, now).await? {
-                        invitations.push(InvitationInfo {
-                            invitation: row.invitation,
-                            role: row.role,
-                            status: if row.accepted_by.is_some() {
-                                InvitationStatus::Accepted
-                            } else {
-                                InvitationStatus::Pending
-                            },
-                            accepted_by: row.accepted_by,
-                            expires_at: row.expires_at,
-                            invite_context: Nested(context(&row)?),
-                        });
-                    }
-                    Ok(InvitationsResponse {
-                        invitations: List(invitations),
-                    })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            manager(txn, &cache, session, workspace).await?;
+            let mut invitations = Vec::new();
+            for row in txn.invitations(workspace, now).await? {
+                invitations.push(InvitationInfo {
+                    invitation: row.invitation,
+                    role: row.role,
+                    status: if row.accepted_by.is_some() {
+                        InvitationStatus::Accepted
+                    } else {
+                        InvitationStatus::Pending
+                    },
+                    accepted_by: row.accepted_by,
+                    expires_at: row.expires_at,
+                    invite_context: Nested(context(&row)?),
+                });
+            }
+            Ok(InvitationsResponse {
+                invitations: List(invitations),
+            })
+        })
+        .await
     }
 
     /// `DELETE .../invitations/{id}`: revokes an invitation and deletes its
@@ -293,20 +283,15 @@ impl<B: Backend> Store<B> {
     ) -> Result<()> {
         let cache = self.policies.clone();
         let workspace_domain = self.workspace_domain(workspace).await?;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&plan(workspace, workspace_domain)).await?;
-                    manager(txn, &cache, session, workspace).await?;
-                    match txn.invitation(invitation).await? {
-                        Some(row) if row.workspace == workspace => {
-                            txn.delete_invitation(invitation).await
-                        }
-                        _ => Ok(()),
-                    }
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock(&plan(workspace, workspace_domain)).await?;
+            manager(txn, &cache, session, workspace).await?;
+            match txn.invitation(invitation).await? {
+                Some(row) if row.workspace == workspace => txn.delete_invitation(invitation).await,
+                _ => Ok(()),
+            }
+        })
+        .await
     }
 
     /// `GET /v2/invitations/{token}`: an open invitation's context, for
@@ -315,24 +300,21 @@ impl<B: Backend> Store<B> {
     pub async fn invitation_context(&self, token: [u8; 16]) -> Result<InvitationResponse> {
         let now = self.clock().now();
         let token_hash = invite_token_hash(&token);
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    let row = open_row(txn, token_hash, now).await?;
-                    Ok(InvitationResponse {
-                        workspace: row.workspace,
-                        invitation: row.invitation,
-                        role: row.role,
-                        status: if row.accepted_by.is_some() {
-                            InvitationStatus::Accepted
-                        } else {
-                            InvitationStatus::Pending
-                        },
-                        invite_context: Nested(context(&row)?),
-                    })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            let row = open_row(txn, token_hash, now).await?;
+            Ok(InvitationResponse {
+                workspace: row.workspace,
+                invitation: row.invitation,
+                role: row.role,
+                status: if row.accepted_by.is_some() {
+                    InvitationStatus::Accepted
+                } else {
+                    InvitationStatus::Pending
+                },
+                invite_context: Nested(context(&row)?),
+            })
+        })
+        .await
     }
 
     /// `POST /v2/invitations/{token}/accept`: binds an open invitation to
@@ -343,27 +325,22 @@ impl<B: Backend> Store<B> {
         let now = self.clock().now();
         let token_hash = invite_token_hash(&token);
         // The workspace never changes, so it may come before the locks.
-        let workspace = self
-            .backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move { Ok(open_row(txn, token_hash, now).await?.workspace) })
-            }))
-            .await?;
+        let workspace = read_txn!(self, |txn| Ok(open_row(txn, token_hash, now)
+            .await?
+            .workspace))
+        .await?;
         let workspace_domain = self.workspace_domain(workspace).await?;
-        self.backend
-            .write(Box::new(move |txn: &mut B::Write| {
-                Box::pin(async move {
-                    txn.lock(&plan(workspace, workspace_domain)).await?;
-                    let row = open_row(txn, token_hash, now).await?;
-                    crate::shares::refuse_over_plan(txn, workspace).await?;
-                    match row.accepted_by {
-                        Some(account) if account == session.account => Ok(()),
-                        Some(_) => Err(invalid()),
-                        None => txn.accept_invitation(row.invitation, session.account).await,
-                    }
-                })
-            }))
-            .await
+        write_txn!(self, |txn| {
+            txn.lock(&plan(workspace, workspace_domain)).await?;
+            let row = open_row(txn, token_hash, now).await?;
+            crate::shares::refuse_over_plan(txn, workspace).await?;
+            match row.accepted_by {
+                Some(account) if account == session.account => Ok(()),
+                Some(_) => Err(invalid()),
+                None => txn.accept_invitation(row.invitation, session.account).await,
+            }
+        })
+        .await
     }
 
     /// `GET .../pending-devices`: the unexpired requests of invited accounts
@@ -376,33 +353,30 @@ impl<B: Backend> Store<B> {
     ) -> Result<PendingResponse> {
         let now = self.clock().now();
         let cache = self.policies.clone();
-        self.backend
-            .read(Box::new(move |txn: &mut B::Read| {
-                Box::pin(async move {
-                    manager(txn, &cache, session, workspace).await?;
-                    let mut pending = Vec::new();
-                    for row in txn.workspace_approval_requests(workspace).await? {
-                        if row.expires_at <= now || row.candidate_head.is_none() {
-                            continue;
-                        }
-                        pending.push(Pending {
-                            card: Nested(Card::from_bytes(&row.card).map_err(Error::internal)?),
-                            commit: row.commit,
-                            account: row.candidate_head,
-                            invitation: row.invitation,
-                            invite_proof: row.invite_proof,
-                            // The row keeps an invited request's workspace
-                            // for this listing; the entry names only the
-                            // invitation, as the request did (§10).
-                            workspace: row.workspace.filter(|_| row.invitation.is_none()),
-                        });
-                    }
-                    Ok(PendingResponse {
-                        pending: List(pending),
-                    })
-                })
-            }))
-            .await
+        read_txn!(self, |txn| {
+            manager(txn, &cache, session, workspace).await?;
+            let mut pending = Vec::new();
+            for row in txn.workspace_approval_requests(workspace).await? {
+                if row.expires_at <= now || row.candidate_head.is_none() {
+                    continue;
+                }
+                pending.push(Pending {
+                    card: Nested(Card::from_bytes(&row.card).map_err(Error::internal)?),
+                    commit: row.commit,
+                    account: row.candidate_head,
+                    invitation: row.invitation,
+                    invite_proof: row.invite_proof,
+                    // The row keeps an invited request's workspace
+                    // for this listing; the entry names only the
+                    // invitation, as the request did (§10).
+                    workspace: row.workspace.filter(|_| row.invitation.is_none()),
+                });
+            }
+            Ok(PendingResponse {
+                pending: List(pending),
+            })
+        })
+        .await
     }
 }
 

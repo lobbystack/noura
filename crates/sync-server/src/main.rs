@@ -36,6 +36,8 @@
 //!   checkpoint, 1 GiB by default.
 //! - `NOURA_WORKSPACE_QUOTA_BYTES`: each workspace's storage quota, unlimited
 //!   by default.
+//! - `NOURA_POLICY_CACHE_BYTES`: about how much memory the verified policy
+//!   chains the server keeps may take, 256 MiB by default.
 //! - `NOURA_S3_BUCKET`, with an optional `NOURA_S3_ENDPOINT` for an
 //!   S3-compatible service: keep blob segments in that bucket instead of the
 //!   data directory's `blobs` directory. The standard `AWS_*` variables give
@@ -229,6 +231,11 @@ fn serve(arguments: Arguments) -> Result<(), String> {
     config.account_web = env("NOURA_ACCOUNT_WEB_DIR").map(PathBuf::from);
     config.blob_store = blob_store();
     config.retention = retention()?;
+    if let Some(value) = env("NOURA_POLICY_CACHE_BYTES") {
+        config.policy_cache_bytes = value
+            .parse()
+            .map_err(|_| "NOURA_POLICY_CACHE_BYTES isn't a number of bytes")?;
+    }
     config.rate_limits = rate_limits()?;
     config.trusted_proxy_header = env("NOURA_TRUSTED_PROXY_HEADER");
     config.billing = polar()?;

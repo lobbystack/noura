@@ -27,37 +27,30 @@ impl PgLimiter {
         Self { pool }
     }
 
-    /// The database's clock, in milliseconds since the Unix epoch.
-    async fn now_ms(&self) -> Result<u64> {
-        let row = sqlx::query!(
-            r#"SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint AS "now!""#
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(db)?;
-        u64::try_from(row.now).map_err(|_| Error::internal("the database's clock is before 1970"))
-    }
-
     /// Deletes the counters of every window that has ended.
     /// [`Limiter::take`] also drops a key's ended windows when the key
     /// starts a new one.
     async fn prune_now(&self) -> Result<u64> {
-        let now = int(self.now_ms().await?);
-        let done = sqlx::query!("DELETE FROM rate_counters WHERE window_ends <= $1", now)
-            .execute(&self.pool)
-            .await
-            .map_err(db)?;
+        let done = sqlx::query!(
+            "DELETE FROM rate_counters
+             WHERE window_ends <= (SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint)"
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(db)?;
         Ok(done.rows_affected())
     }
 
     async fn used_now(&self, key: &[u8], limit: Limit) -> Result<u64> {
-        let now = self.now_ms().await?;
-        let (window, ends_at) = (int(limit.window_ms()), int(limit.window_ends(now)));
+        let window = int(limit.window_ms());
         let row = sqlx::query!(
-            "SELECT used FROM rate_counters WHERE key = $1 AND window_ms = $2 AND window_ends = $3",
+            "WITH clock AS (
+                 SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now
+             )
+             SELECT used FROM rate_counters, clock
+             WHERE key = $1 AND window_ms = $2 AND window_ends = (clock.now / $2 + 1) * $2",
             key,
-            window,
-            ends_at
+            window
         )
         .fetch_optional(&self.pool)
         .await
@@ -66,54 +59,52 @@ impl PgLimiter {
     }
 
     async fn take_now(&self, key: &[u8], cost: u64, limit: Limit) -> Result<Taken> {
-        let now = self.now_ms().await?;
-        let ends = limit.window_ends(now);
-        let refused = Taken::Refused {
-            retry_after: Duration::from_millis(ends - now),
-        };
-        if cost > limit.allowance {
-            return Ok(refused);
-        }
-        let (window, ends_at) = (int(limit.window_ms()), int(ends));
+        let window = int(limit.window_ms());
         let (cost_at, allowance) = (int(cost), int(limit.allowance));
-        // One statement adds the cost only while it fits, so instances that
-        // take from one key at once never pass the allowance together. The
-        // window's length is part of the row's key, as in memory, so two
-        // limits on one key never share a count.
+        // One statement reads the database's clock, adds the cost only while
+        // it fits, so instances that take from one key at once never pass the
+        // allowance together, and on the key's first take in a window drops
+        // its ended windows. The window's length is part of the row's key, as
+        // in memory, so two limits on one key never share a count.
         let row = sqlx::query!(
-            "INSERT INTO rate_counters (key, window_ms, window_ends, used) VALUES ($1, $2, $3, $4)
-             ON CONFLICT (key, window_ms, window_ends)
-             DO UPDATE SET used = rate_counters.used + excluded.used
-             WHERE rate_counters.used + excluded.used <= $5
-             RETURNING used",
+            r#"WITH clock AS (
+                   SELECT now, (now / $2::bigint + 1) * $2::bigint AS ends
+                   FROM (SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now) t
+               ),
+               taken AS (
+                   INSERT INTO rate_counters (key, window_ms, window_ends, used)
+                   SELECT $1, $2, clock.ends, $3::bigint FROM clock WHERE $3::bigint <= $4::bigint
+                   ON CONFLICT (key, window_ms, window_ends)
+                   DO UPDATE SET used = rate_counters.used + excluded.used
+                   WHERE rate_counters.used + excluded.used <= $4::bigint
+                   RETURNING used
+               ),
+               ended AS (
+                   DELETE FROM rate_counters
+                   WHERE key = $1 AND window_ends <= (SELECT now FROM clock)
+                     AND EXISTS (SELECT 1 FROM taken WHERE used = $3::bigint)
+               )
+               SELECT clock.now AS "now!", clock.ends AS "ends!",
+                      (SELECT used FROM taken) AS "used?"
+               FROM clock"#,
             key,
             window,
-            ends_at,
             cost_at,
             allowance
         )
-        .fetch_optional(&self.pool)
+        .fetch_one(&self.pool)
         .await
         .map_err(db)?;
-        match row {
-            Some(row) => {
-                if row.used == cost_at {
-                    // The key's first take in this window: its ended
-                    // windows go.
-                    let now_at = int(now);
-                    sqlx::query!(
-                        "DELETE FROM rate_counters WHERE key = $1 AND window_ends <= $2",
-                        key,
-                        now_at
-                    )
-                    .execute(&self.pool)
-                    .await
-                    .map_err(db)?;
-                }
-                Ok(Taken::Allowed)
-            }
-            None => Ok(refused),
+        if row.used.is_some() {
+            return Ok(Taken::Allowed);
         }
+        let (now, ends) = (u64::try_from(row.now), u64::try_from(row.ends));
+        let (Ok(now), Ok(ends)) = (now, ends) else {
+            return Err(Error::internal("the database's clock is before 1970"));
+        };
+        Ok(Taken::Refused {
+            retry_after: Duration::from_millis(ends.saturating_sub(now)),
+        })
     }
 }
 
