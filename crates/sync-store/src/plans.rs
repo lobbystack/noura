@@ -252,6 +252,42 @@ pub fn effective(billing: bool, row: Option<&AccountPlanRow>) -> (&'static str, 
     (FREE, FREE_LIMITS)
 }
 
+/// The plan an account has and its stored subscription: the
+/// subscription's plan while it grants one, else the plan the account kept
+/// from before the server sold plans (Grandfathering), else `free`. On a
+/// server that sells no plans every account has `operator`.
+pub(crate) async fn account_plan(
+    txn: &mut impl ReadTxn,
+    account: Id,
+    billing: bool,
+) -> Result<(&'static str, PlanLimits, Option<AccountPlanRow>)> {
+    if !billing {
+        return Ok((OPERATOR, PlanLimits::OPERATOR, None));
+    }
+    let row = txn.account_plan(account).await?;
+    let (plan, limits) = effective(true, row.as_ref());
+    if plan == FREE
+        && let Some(kept) = txn.grandfathered_plan(account).await?
+        && let Some((plan, limits)) = grandfathered(&kept)
+    {
+        return Ok((plan, limits, row));
+    }
+    Ok((plan, limits, row))
+}
+
+/// The plan and limits a grandfathering may give: `operator`, the limits
+/// the server had before it sold plans, or a plan it sells. `None` for
+/// any other ID.
+pub fn grandfathered(plan: &str) -> Option<(&'static str, PlanLimits)> {
+    if plan == OPERATOR {
+        return Some((OPERATOR, PlanLimits::OPERATOR));
+    }
+    PLANS
+        .iter()
+        .find(|(id, _)| *id == plan)
+        .map(|(id, limits)| (*id, *limits))
+}
+
 /// Whether `incoming` should replace `stored`: a newer change to the same
 /// subscription, or another subscription that grants a plan while the
 /// stored one doesn't, or that changed later.
@@ -312,8 +348,7 @@ pub(crate) async fn reconcile(
 /// The `GET /v2/account` report, with today's transfer left at 0 for the
 /// server to fill in from its counters.
 async fn report(txn: &mut impl ReadTxn, account: Id, billing: bool) -> Result<AccountResponse> {
-    let row = txn.account_plan(account).await?;
-    let (plan, limits) = effective(billing, row.as_ref());
+    let (plan, limits, row) = account_plan(txn, account, billing).await?;
     let status = match (&row, billing) {
         (Some(row), true) => match row.state {
             SubscriptionState::Active => SubscriptionStatus::Active,
@@ -553,6 +588,45 @@ impl<B: Backend> Store<B> {
         .await
     }
 
+    /// Gives `plan` to every account that exists now and has none yet, so
+    /// it keeps that plan once the server sells plans, and records the
+    /// decision (§20, Grandfathering). `free` records the decision alone.
+    /// Returns how many accounts got the plan; an ID that is neither
+    /// `operator` nor a plan the server sells is refused.
+    pub async fn grandfather(&self, plan: &str) -> Result<u64> {
+        let Some((plan, _)) = grandfathered(plan) else {
+            return Err(refuse(
+                "invalid",
+                "Grandfather `operator` or a plan the server sells",
+            ));
+        };
+        write_txn!(self, |txn| {
+            let given = if plan == FREE {
+                0
+            } else {
+                txn.grandfather_accounts(plan).await?
+            };
+            txn.record_grandfathering(plan, given).await?;
+            Ok(given)
+        })
+        .await
+    }
+
+    /// The operator's latest grandfathering decision: the plan and how
+    /// many accounts got it then, or `None` before one.
+    pub async fn grandfathering(&self) -> Result<Option<(String, u64)>> {
+        read_txn!(self, |txn| txn.grandfathering().await).await
+    }
+
+    /// Whether the server holds accounts and the operator hasn't decided
+    /// which plan they keep, which `serve` asks before it sells plans.
+    pub async fn needs_grandfathering(&self) -> Result<bool> {
+        read_txn!(self, |txn| Ok(
+            txn.grandfathering().await?.is_none() && txn.any_account().await?
+        ))
+        .await
+    }
+
     /// Up to 4,096 accounts that own an open workspace and were last
     /// active in `month` or before (§20, Inactive accounts).
     pub async fn inactive_owners(&self, month: u64) -> Result<Vec<Id>> {
@@ -566,8 +640,7 @@ impl<B: Backend> Store<B> {
         let billing = self.billing;
         read_txn!(self, |txn| {
             let (mut last_month, warnings) = txn.account_activity(account).await?.unwrap_or((0, 0));
-            let row = txn.account_plan(account).await?;
-            let free = billing && effective(true, row.as_ref()).0 == FREE;
+            let free = billing && account_plan(txn, account, true).await?.0 == FREE;
             let workspaces: Vec<Id> = txn
                 .owned_workspace_rows(account)
                 .await?

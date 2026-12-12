@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO grandfathered_plans (account, plan)\n             SELECT existing.account, $1\n             FROM (SELECT account FROM accounts UNION SELECT account FROM account_emails)\n                 AS existing\n             WHERE TRUE\n             ON CONFLICT (account) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a8fbf1732df2f4a6752eab3fe777470dfde9b9043bea20bf327e961fe7e95dc"
+}

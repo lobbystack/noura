@@ -1358,6 +1358,17 @@ pub trait ReadTxn: Send {
         &mut self,
         account: Id,
     ) -> impl Future<Output = Result<Option<AccountPlanRow>>> + Send;
+    /// The plan the account kept from before the server sold plans (§20,
+    /// Grandfathering).
+    fn grandfathered_plan(
+        &mut self,
+        account: Id,
+    ) -> impl Future<Output = Result<Option<String>>> + Send;
+    /// The operator's grandfathering decision: the plan it gave and how
+    /// many accounts got it, or `None` before one.
+    fn grandfathering(&mut self) -> impl Future<Output = Result<Option<(String, u64)>>> + Send;
+    /// Whether any account exists, signed up or with a chain.
+    fn any_account(&mut self) -> impl Future<Output = Result<bool>> + Send;
     /// Usage and history summed over the open workspaces `account` owns,
     /// leaving out domains that wait to be reclaimed.
     fn account_usage(&mut self, account: Id) -> impl Future<Output = Result<(u64, u64)>> + Send;
@@ -2003,6 +2014,16 @@ pub trait WriteTxn: ReadTxn {
     ) -> impl Future<Output = Result<()>> + Send;
     /// Deletes a share link and its snapshot.
     fn delete_share(&mut self, token_hash: Digest) -> impl Future<Output = Result<()>> + Send;
+    /// Gives `plan` to every account, signed up or with a chain, that has
+    /// no grandfathered plan yet. Returns how many got it.
+    fn grandfather_accounts(&mut self, plan: &str) -> impl Future<Output = Result<u64>> + Send;
+    /// Records the operator's grandfathering decision, in place of an
+    /// earlier one.
+    fn record_grandfathering(
+        &mut self,
+        plan: &str,
+        accounts: u64,
+    ) -> impl Future<Output = Result<()>> + Send;
     /// Stores the account's subscription in place of the one it had.
     fn put_account_plan(
         &mut self,

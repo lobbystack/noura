@@ -12,6 +12,7 @@
 //! sync-server billing announce-price --plan PLAN --effective YYYY-MM-DD
 //!                         --old-en TEXT --new-en TEXT --old-fr TEXT --new-fr TEXT
 //!                         [--data DIR] [--database-url URL]
+//! sync-server billing grandfather --plan PLAN [--data DIR] [--database-url URL]
 //! sync-server version
 //! ```
 //!
@@ -67,6 +68,11 @@
 //!   `NOURA_RATE_SIGN_IN_PER_MINUTE`: the rate limits of each device, and of
 //!   each client IP for sign-in.
 //!
+//! `billing grandfather` gives every account the server holds a plan it
+//! keeps once the server sells plans: `operator` keeps the limits it has
+//! now, a plan ID gives that plan, and `free` gives none. `serve` refuses
+//! to sell plans to a server that holds accounts until it ran once.
+//!
 //! `billing announce-price` records a price change at least 30 days ahead,
 //! with the clause before and after in English and in French; a running
 //! server that sells plans mails each subscriber to the plan its notices.
@@ -82,7 +88,7 @@ use std::process::ExitCode;
 use sync_server::postgres::{SECRET_FILE_VARIABLE, SECRET_VARIABLE, secret_from};
 
 const USAGE: &str = "usage: sync-server <migrate|serve|healthcheck|blobs migrate-to-s3|backup|restore|\
-                     mark-restored|billing announce-price|version> [--data DIR] \
+                     mark-restored|billing announce-price|billing grandfather|version> [--data DIR] \
                      [--database-url URL] [--listen ADDRESS] [--origin ORIGIN] [--to FILE] \
                      [--from FILE] [--secret FILE]";
 
@@ -110,7 +116,8 @@ struct Arguments {
     to: Option<PathBuf>,
     from: Option<PathBuf>,
     secret: Option<PathBuf>,
-    /// The options of `billing announce-price`, by flag.
+    /// The options of `billing announce-price` and `billing grandfather`,
+    /// by flag.
     price: std::collections::BTreeMap<&'static str, String>,
 }
 
@@ -523,6 +530,33 @@ fn announce_price(mut arguments: Arguments) -> Result<(), String> {
     Ok(())
 }
 
+fn grandfather(mut arguments: Arguments) -> Result<(), String> {
+    let plan = arguments
+        .price
+        .remove("--plan")
+        .ok_or_else(|| format!("billing grandfather needs --plan\n{USAGE}"))?;
+    let database = postgres(arguments.database_url)?;
+    let config = sync_server::Config::new(arguments.data_dir, listen_address(&arguments.listen)?);
+    let given = runtime().block_on(async {
+        match &database {
+            None => {
+                let store = sync_server::open_store(&config)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                sync_server::billing::grandfather(&store, &plan).await
+            }
+            Some(database) => {
+                let store = sync_server::postgres::open_store(database)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                sync_server::billing::grandfather(&store, &plan).await
+            }
+        }
+    })?;
+    eprintln!("sync-server: gave {plan} to {given} account(s); the server may sell plans now");
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let arguments = match arguments() {
         Ok(arguments) => arguments,
@@ -539,6 +573,7 @@ fn main() -> ExitCode {
         "restore" => restore(arguments),
         "mark-restored" => mark_restored(arguments),
         "billing announce-price" => announce_price(arguments),
+        "billing grandfather" => grandfather(arguments),
         "healthcheck" => listen_address(&arguments.listen).and_then(|listen| {
             if sync_server::healthcheck(listen) {
                 Ok(())

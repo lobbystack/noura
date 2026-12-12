@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT plan, accounts FROM grandfathering WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "plan",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "grandfathering",
+            "name": "plan"
+          }
+        }
+      },
+      {
+        "name": "accounts",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "grandfathering",
+            "name": "accounts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d7bb68548e52fcecadcb5e641ecf7bcaefce1ffa68ede6fb215291d4218d227f"
+}

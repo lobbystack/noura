@@ -473,6 +473,23 @@ pub struct Announcement {
     pub new_fr: String,
 }
 
+/// Gives `plan` to every account the server holds now, which it keeps once
+/// the server sells plans while no subscription grants one, and records the
+/// decision that `serve` asks for (§20, Grandfathering). `operator` keeps
+/// the limits a server without plans has, and `free` gives none. Returns
+/// how many accounts got the plan.
+pub async fn grandfather<B: sync_store::Backend>(
+    store: &sync_store::Store<B>,
+    plan: &str,
+) -> Result<u64, String> {
+    if sync_store::plans::grandfathered(plan).is_none() {
+        return Err(format!(
+            "{plan:?} isn't `operator` or a plan ID such as `plus_year`"
+        ));
+    }
+    store.grandfather(plan).await.map_err(|e| e.to_string())
+}
+
 /// Stores a price change after checking it: a paid plan, at least
 /// [`NOTICE_DAYS`] days ahead, with all four clauses (§26, Reminders and
 /// price changes). Returns the change's number.

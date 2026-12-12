@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO grandfathered_plans (account, plan)\n             SELECT existing.account, ?1\n             FROM (SELECT account FROM accounts UNION SELECT account FROM account_emails)\n                 AS existing\n             WHERE TRUE\n             ON CONFLICT (account) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "668b8c76a1ef44db0bc457f13ae547fbb63fb5782757592667b989ddaa17e2aa"
+}

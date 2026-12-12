@@ -2310,6 +2310,37 @@ impl ReadTxn for PgTxn {
         })
     }
 
+    async fn grandfathered_plan(&mut self, account: Id) -> Result<Option<String>> {
+        let account = &account.0[..];
+        let row = sqlx::query!(
+            "SELECT plan FROM grandfathered_plans WHERE account = $1",
+            account
+        )
+        .fetch_optional(self.c())
+        .await
+        .map_err(db)?;
+        Ok(row.map(|r| r.plan))
+    }
+
+    async fn grandfathering(&mut self) -> Result<Option<(String, u64)>> {
+        let row = sqlx::query!("SELECT plan, accounts FROM grandfathering WHERE id = 1")
+            .fetch_optional(self.c())
+            .await
+            .map_err(db)?;
+        row.map(|r| Ok((r.plan, uint(r.accounts)?))).transpose()
+    }
+
+    async fn any_account(&mut self) -> Result<bool> {
+        let row = sqlx::query!(
+            r#"SELECT (EXISTS (SELECT 1 FROM accounts) OR EXISTS (SELECT 1 FROM account_emails))
+                 AS "any!: bool""#
+        )
+        .fetch_one(self.c())
+        .await
+        .map_err(db)?;
+        Ok(row.any)
+    }
+
     async fn account_usage(&mut self, account: Id) -> Result<(u64, u64)> {
         let account = &account.0[..];
         let row = sqlx::query!(
@@ -4888,6 +4919,36 @@ impl WriteTxn for PgTxn {
             .execute(self.c())
             .await
             .map_err(db)?;
+        Ok(())
+    }
+
+    async fn grandfather_accounts(&mut self, plan: &str) -> Result<u64> {
+        let done = sqlx::query!(
+            "INSERT INTO grandfathered_plans (account, plan)
+             SELECT existing.account, $1
+             FROM (SELECT account FROM accounts UNION SELECT account FROM account_emails)
+                 AS existing
+             WHERE TRUE
+             ON CONFLICT (account) DO NOTHING",
+            plan
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(done.rows_affected())
+    }
+
+    async fn record_grandfathering(&mut self, plan: &str, accounts: u64) -> Result<()> {
+        let accounts = int(accounts)?;
+        sqlx::query!(
+            "INSERT INTO grandfathering (id, plan, accounts) VALUES (1, $1, $2)
+             ON CONFLICT (id) DO UPDATE SET plan = excluded.plan, accounts = excluded.accounts",
+            plan,
+            accounts
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
         Ok(())
     }
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO grandfathering (id, plan, accounts) VALUES (1, $1, $2)\n             ON CONFLICT (id) DO UPDATE SET plan = excluded.plan, accounts = excluded.accounts",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e0e7b527da744b249ffb3e01190d802376ec07fe9caf88e9a20af541d9b6329"
+}

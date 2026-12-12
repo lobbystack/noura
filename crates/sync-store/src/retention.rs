@@ -117,11 +117,7 @@ pub(crate) async fn plan_of(
     account: Id,
     billing: bool,
 ) -> Result<crate::PlanLimits> {
-    if !billing {
-        return Ok(crate::PlanLimits::OPERATOR);
-    }
-    let row = txn.account_plan(account).await?;
-    Ok(crate::plans::effective(true, row.as_ref()).1)
+    Ok(crate::plans::account_plan(txn, account, billing).await?.1)
 }
 
 /// The owner of `workspace` and the storage its plan allows, when the

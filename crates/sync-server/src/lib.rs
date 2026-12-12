@@ -357,6 +357,7 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
                 .with_retention(config.retention)
                 .with_policy_cache_bytes(config.policy_cache_bytes)
                 .with_billing(config.billing.is_some());
+            grandfathering_decided(&store).await?;
             run(Arc::new(store), &config).await
         }
         Some(database) => {
@@ -365,9 +366,31 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
                 .with_retention(config.retention)
                 .with_policy_cache_bytes(config.policy_cache_bytes)
                 .with_billing(config.billing.is_some());
+            grandfathering_decided(&store).await?;
             run(Arc::new(store), &config).await
         }
     }
+}
+
+/// Refuses to sell plans on a server that holds accounts before the
+/// operator decided which plan they keep, so they don't fall to `free` the
+/// moment billing starts (§20, Grandfathering). A server that sells no
+/// plans never asks.
+async fn grandfathering_decided<B: Backend>(store: &Store<B>) -> Result<(), CommandError> {
+    if store.billing()
+        && store
+            .needs_grandfathering()
+            .await
+            .map_err(|e| CommandError(e.to_string()))?
+    {
+        return Err(CommandError(
+            "this server holds accounts that would fall to the free plan once it sells plans; \
+             run `sync-server billing grandfather --plan PLAN` first, with `operator` to keep the \
+             limits they have now or `free` to give them none"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// What `serve` says at start when nobody can sign up: the mail transport

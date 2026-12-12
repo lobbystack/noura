@@ -12,7 +12,7 @@ use super::blobs::blob_for;
 use super::invitations::Invite;
 use super::{World, creation, push_failure, refusal};
 use crate::plans::{DAY, FREE, OPERATOR, OVER_PLAN_DAYS};
-use crate::{AccountPlanRow, Backend, BlobCreation, Store, SubscriptionState, WriteTxn};
+use crate::{AccountPlanRow, Backend, BlobCreation, ReadTxn, Store, SubscriptionState, WriteTxn};
 
 const GB: u64 = 1_000_000_000;
 
@@ -195,6 +195,148 @@ pub async fn the_plan_bounds_owned_workspaces<B: Backend>(store: Store<B>) {
     another_workspace(&world)
         .await
         .expect("plus owns a second workspace");
+}
+
+/// Grandfathering (§20): before the server sells plans, the operator gives
+/// every account that exists a plan. Once billing is on, such an account
+/// keeps it while no subscription grants one, an account that signs up
+/// later starts on `free`, and running the command again changes no plan
+/// it gave.
+pub async fn grandfathered_accounts_keep_their_plan<B: Backend>(store: Store<B>) {
+    let store = std::sync::Arc::new(store.with_billing(true));
+    assert!(!store.needs_grandfathering().await.expect("asked"));
+    let world = World::on(store.clone(), 1).await;
+    sign_up(&world).await;
+    assert!(store.needs_grandfathering().await.expect("asked"));
+    assert_eq!(store.grandfathering().await.expect("read"), None);
+    assert_eq!(refusal(store.grandfather("gold").await).code, "invalid");
+
+    assert_eq!(store.grandfather("plus_year").await.expect("given"), 1);
+    assert!(!store.needs_grandfathering().await.expect("asked"));
+    assert_eq!(
+        store.grandfathering().await.expect("read"),
+        Some(("plus_year".to_owned(), 1))
+    );
+    let plan = |world: &World<B>| {
+        let session = world.devices[0].session;
+        let store = store.clone();
+        async move { store.account(session).await.expect("report") }
+    };
+    let report = plan(&world).await;
+    assert_eq!(report.plan.as_str(), "plus_year");
+    assert_eq!(report.status, SubscriptionStatus::None);
+    assert_eq!(report.owned_workspaces, 10);
+    another_workspace(&world)
+        .await
+        .expect("plus owns a second workspace");
+    assert_eq!(store.grandfather(OPERATOR).await.expect("given"), 0);
+    assert_eq!(plan(&world).await.plan.as_str(), "plus_year");
+
+    // A subscription's plan applies while it grants one.
+    assert!(
+        subscribe(
+            &world,
+            "e1",
+            subscription("standard_year", SubscriptionState::Active, 10)
+        )
+        .await
+    );
+    assert_eq!(plan(&world).await.plan.as_str(), "standard_year");
+    assert!(
+        subscribe(
+            &world,
+            "e2",
+            subscription("standard_year", SubscriptionState::Ended, 20)
+        )
+        .await
+    );
+    assert_eq!(plan(&world).await.plan.as_str(), "plus_year");
+
+    let later = World::on(store.clone(), 1).await;
+    assert_eq!(plan(&later).await.plan.as_str(), FREE);
+}
+
+/// On a server that sells no plans, a grandfathered plan changes nothing:
+/// every account keeps the operator's settings.
+pub async fn a_grandfathered_plan_changes_nothing_without_billing<B: Backend>(store: Store<B>) {
+    let world = World::new(store, 1).await;
+    assert_eq!(world.store.grandfather("free").await.expect("given"), 0);
+    assert_eq!(
+        world
+            .store
+            .grandfather("standard_year")
+            .await
+            .expect("given"),
+        1
+    );
+    let report = world
+        .store
+        .account(world.devices[0].session)
+        .await
+        .expect("report");
+    assert_eq!(report.plan.as_str(), OPERATOR);
+    assert!(!report.billing);
+    assert_eq!(report.owned_workspaces, 100);
+    assert_eq!(report.storage_bytes, None);
+    another_workspace(&world)
+        .await
+        .expect("a second workspace without billing");
+}
+
+/// An account whose chain gains a device before each workspace after its
+/// first, so each workspace's genesis records a later head of the chain,
+/// and its workspaces in the order it created them.
+pub async fn workspaces_created_in_turn<B: Backend>(
+    store: Store<B>,
+    count: usize,
+) -> (World<B>, Vec<Id>) {
+    let mut world = World::new(store, 1).await;
+    let mut created = vec![world.workspace];
+    let mut cards = vec![world.devices[0].keys.card(world.account)];
+    for _ in 1..count {
+        let keys = sync_key_envelope::v2::DeviceKeys::generate().expect("random");
+        let card = keys.card(world.account);
+        world
+            .append_link(
+                0,
+                sync_protocol::records::LinkKind::AddDevice {
+                    card: sync_protocol::codec::Nested(card.clone()),
+                    offer: Digest::ZERO,
+                },
+            )
+            .await;
+        cards.push(card);
+        let (body, genesis, _) = creation(&world.devices[0].keys, &world.links, &cards);
+        world
+            .store
+            .create_workspace(world.devices[0].session, body)
+            .await
+            .expect("created");
+        created.push(genesis.body.workspace);
+    }
+    (world, created)
+}
+
+/// The open workspaces `account` owns, by the order the store gave them.
+pub async fn workspace_order<B: Backend>(store: &Store<B>, account: Id) -> Vec<Id> {
+    store
+        .backend()
+        .read(Box::new(move |txn: &mut B::Read| {
+            Box::pin(async move {
+                let mut rows = txn.owned_workspace_rows(account).await?;
+                rows.sort_by_key(|row| row.ordinal);
+                Ok(rows.into_iter().map(|row| row.workspace).collect())
+            })
+        }))
+        .await
+        .expect("read")
+}
+
+/// New workspaces take numbers in the order the server creates them, which
+/// keeps an owner's oldest workspaces active under a plan (§20).
+pub async fn existing_workspaces_number_in_creation_order<B: Backend>(store: Store<B>) {
+    let (world, created) = workspaces_created_in_turn(store, 3).await;
+    assert_eq!(workspace_order(&world.store, world.account).await, created);
 }
 
 /// Storage counts against the owner across every workspace it owns, and

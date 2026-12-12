@@ -62,6 +62,8 @@ Each command reads `NOURA_DATA_DIR`, `NOURA_DATABASE_URL` and `NOURA_LISTEN`, an
 | `restore --from FILE [--secret FILE] [--data DIR]` | Puts a SQLite backup into a data directory. |
 | `mark-restored [--data DIR] [--database-url URL]` | Records a restore you did with other tools. |
 | `blobs migrate-to-s3 [--data DIR]` | Moves blob segments from the data directory to S3. |
+| `billing grandfather --plan PLAN [--data DIR] [--database-url URL]` | Gives every account the server holds a plan it keeps once the server sells plans. |
+| `billing announce-price --plan PLAN --effective DATE …` | Records a price change and mails its notices. |
 | `version` | Prints the version and the libraries the binary links. |
 
 ## Settings
@@ -115,7 +117,8 @@ Your server sells no plans by default. Every account then gets the limits you se
 1. In Polar, create one product for each plan you sell, with a recurring price.
 2. Create an organization access token with the scopes `products:read`, `checkouts:write`, `customer_sessions:write`, `subscriptions:write` and `refunds:write`.
 3. Add a webhook endpoint at `https://sync.example.com/billing/polar/webhook` in the Raw format, on API version 2026-10, for the events `order.paid`, `subscription.created`, `subscription.active`, `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`, `subscription.past_due`, `subscription.revoked`, `subscription.paused` and `subscription.resumed`.
-4. Set the four `NOURA_POLAR_*` variables and the four `NOURA_MERCHANT_*` variables, and restart the server.
+4. If your server already holds accounts, choose the plan they keep, as [Keep existing accounts off the free plan](#keep-existing-accounts-off-the-free-plan) describes.
+5. Set the four `NOURA_POLAR_*` variables and the four `NOURA_MERCHANT_*` variables, and restart the server.
 
 `NOURA_POLAR_PRODUCTS` maps your plan IDs to Polar's product IDs:
 
@@ -125,7 +128,7 @@ NOURA_POLAR_PRODUCTS=standard_year=your_product_id_here,standard_month=your_prod
 
 The plan IDs are `standard_year`, `standard_month`, `plus_year`, `plus_month`, `plus_100gb_year` and `plus_100gb_month`. You can leave out plans you don't sell. The server checks the mapping at start and refuses an unknown plan ID, or a token without its webhook secret.
 
-Once billing is on, an account without a paid subscription gets the `free` plan, and the account page shows its plan, usage, **Upgrade** and **Manage billing**. A paying account also gets **Cancel plan**, **Refund last payment** within 14 days of a payment, and **Withdraw from contract here** for a customer in the EU or the UK within 14 days of subscribing. The server mails each subscriber a contract after the first payment, a confirmation of each cancellation and refund, and reminders before each renewal, as [§26](workspace-format/sync-v2.md#billing) lists. The account pages about plans, and the mail about plans, come in English and in French: the browser's language picks one, and a link at the bottom of the page switches. Link to `https://sync.example.com/account/upgrade?plan=plus_year` from your website: the page signs the visitor in first, then opens Polar's checkout. The server reads the secrets only from the environment and never logs them, nor the portal links it creates.
+Once billing is on, an account without a paid subscription gets the plan you grandfathered it with, or else the `free` plan, and the account page shows its plan, usage, **Upgrade** and **Manage billing**. A paying account also gets **Cancel plan**, **Refund last payment** within 14 days of a payment, and **Withdraw from contract here** for a customer in the EU or the UK within 14 days of subscribing. The server mails each subscriber a contract after the first payment, a confirmation of each cancellation and refund, and reminders before each renewal, as [§26](workspace-format/sync-v2.md#billing) lists. The account pages about plans, and the mail about plans, come in English and in French: the browser's language picks one, and a link at the bottom of the page switches. Link to `https://sync.example.com/account/upgrade?plan=plus_year` from your website: the page signs the visitor in first, then opens Polar's checkout. The server reads the secrets only from the environment and never logs them, nor the portal links it creates.
 
 To change a plan's price, announce it at least 30 days ahead. The server mails each subscriber to the plan a notice with the old and new clauses, and a reminder in the last 30 days:
 
@@ -138,6 +141,22 @@ sync-server billing announce-price --plan plus_year --effective 2027-03-01 \
 The command only sends the notices, so change the price in Polar yourself.
 
 With billing on, sign-up also refuses addresses at known disposable email domains, and counts new accounts per client IP and UTC day under `NOURA_SIGN_UPS_PER_DAY`. To block more domains, mount a file and point `NOURA_BLOCKED_EMAIL_DOMAINS` at it.
+
+#### Keep existing accounts off the free plan
+
+Accounts that signed up before you sold plans would get the `free` plan the moment you restart with billing on. That plan refuses pushes once an account stores more than 100 MB, and lets history shrink to fit. Before you turn billing on, give them a plan to keep:
+
+```sh
+sync-server billing grandfather --plan operator
+```
+
+The command gives every account the server holds now the plan you name, and records your decision:
+
+- `operator` keeps the limits those accounts have now
+- a plan ID, such as `plus_year`, gives them that plan's limits
+- `free` records the decision and gives them nothing
+
+A grandfathered account keeps its plan until a paid subscription replaces it, and returns to it when the subscription ends. Accounts that sign up later start on `free`. Run the command again to give the plan to accounts that have none yet; it leaves the others alone. `serve` refuses to start with billing configured on a server that holds accounts until you run it once.
 
 ### Set the trusted proxy header
 

@@ -1,7 +1,8 @@
 //! What SQLite mode adds to the conformance suite (§15): write-ahead
 //! logging with fully synchronous commits, one writer that commits queued
-//! pushes in groups and checkpoints the log itself, and pulls that hold no
-//! read transaction while they wait.
+//! pushes in groups and checkpoints the log itself, pulls that hold no
+//! read transaction while they wait, and migration 0014, which numbers
+//! each owner's workspaces by the chain head their genesis records.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use sqlx::{ConnectOptions, Connection};
 use sync_protocol::codec::List;
 use sync_protocol::messages::{PullCursor, PullRequest};
 use sync_protocol::types::Digest;
-use sync_store::conformance::World;
+use sync_store::conformance::{World, creation, workspace_order, workspaces_created_in_turn};
 use sync_store::{INITIAL_RESTORE_GENERATION, Store};
 use sync_store_sqlite::{DATABASE_FILE, SqliteBackend};
 
@@ -222,4 +223,88 @@ async fn the_expiry_sweep_finds_expired_rows_through_an_index() {
         );
     }
     connection.close().await.expect("closed");
+}
+
+/// Sets each of `workspaces`' ordinals to its place in the list, from 1.
+async fn number(connection: &mut sqlx::SqliteConnection, workspaces: &[sync_protocol::types::Id]) {
+    for (index, workspace) in workspaces.iter().enumerate() {
+        sqlx::query("UPDATE workspaces SET ordinal = ?1 WHERE workspace = ?2")
+            .bind(index as i64 + 1)
+            .bind(&workspace.0[..])
+            .execute(&mut *connection)
+            .await
+            .expect("numbered");
+    }
+}
+
+const ORDER_MIGRATION: &str = include_str!("../../migrations/0014_workspace_order.sql");
+
+/// Workspaces 0010 numbered in another order take their owner's creation
+/// order from the chain head each genesis records; workspaces at one head
+/// keep the order they had.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_order_migration_numbers_workspaces_by_the_head_their_genesis_records() {
+    let (store, path, _dir) = open().await;
+    let (world, created) = workspaces_created_in_turn(store, 4).await;
+    // Another account creates two workspaces at one head.
+    let other = World::on(world.store.clone(), 1).await;
+    let card = other.devices[0].keys.card(other.account);
+    let (body, genesis, _) = creation(&other.devices[0].keys, &other.links, &[card]);
+    other
+        .store
+        .create_workspace(other.devices[0].session, body)
+        .await
+        .expect("created");
+    let tied = vec![genesis.body.workspace, other.workspace];
+
+    let mut connection = SqliteConnectOptions::new()
+        .filename(&path)
+        .connect()
+        .await
+        .expect("connected");
+    let reversed: Vec<_> = created.iter().rev().copied().collect();
+    number(&mut connection, &[reversed, tied.clone()].concat()).await;
+    assert_ne!(workspace_order(&world.store, world.account).await, created);
+
+    sqlx::raw_sql(ORDER_MIGRATION)
+        .execute(&mut connection)
+        .await
+        .expect("migrated");
+    assert_eq!(workspace_order(&world.store, world.account).await, created);
+    assert_eq!(workspace_order(&other.store, other.account).await, tied);
+}
+
+/// Migration 0014 on 50,000 workspaces of 5,000 owners, timed. 0010's
+/// backfill took 47 seconds on as many.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a measurement; run it with --ignored"]
+async fn the_order_migration_on_fifty_thousand_workspaces() {
+    let (_store, path, _dir) = open().await;
+    let mut connection = SqliteConnectOptions::new()
+        .filename(&path)
+        .connect()
+        .await
+        .expect("connected");
+    sqlx::raw_sql(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000)
+         INSERT INTO workspaces (workspace, owner, creation_digest, creation_response,
+                                 policy_revision, policy_head, ordinal)
+         SELECT unhex(printf('%032x', i)), unhex(printf('%032x', i % 5000)), zeroblob(32),
+                zeroblob(0), 1, zeroblob(32), 50001 - i FROM n;
+         INSERT INTO policy_changes (workspace, revision, digest, record)
+         SELECT workspace, 1, zeroblob(32),
+                CAST(randomblob(96) || owner || randomblob(32)
+                    || unhex(printf('%016x', abs(random()) % 100))
+                    || randomblob(120) AS BLOB)
+         FROM workspaces;",
+    )
+    .execute(&mut connection)
+    .await
+    .expect("filled");
+    let started = std::time::Instant::now();
+    sqlx::raw_sql(ORDER_MIGRATION)
+        .execute(&mut connection)
+        .await
+        .expect("migrated");
+    eprintln!("0014 on 50,000 workspaces took {:?}", started.elapsed());
 }

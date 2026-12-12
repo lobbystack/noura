@@ -9,7 +9,9 @@
 //! record looks up no position in `operations`; a grouped job keeps its
 //! locks only once its savepoint is released; a group reads the quota
 //! pressure fresh; a statement error undoes only its job; a queued push
-//! takes three round trips; and an operation updates its head row once.
+//! takes three round trips; an operation updates its head row once; and
+//! migration 0014 numbers workspaces by the transaction that wrote their
+//! genesis, or else by the chain head it records.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -22,7 +24,9 @@ use sync_protocol::live::LiveOp;
 use sync_protocol::messages::{EntryRecord, PullCursor, PullRequest};
 use sync_protocol::records::{OpClass, PolicyChange, PolicyKind, Signed};
 use sync_protocol::types::{Digest, Id, Nonce, SecretKey};
-use sync_store::conformance::{World, head_of, manager};
+use sync_store::conformance::{
+    World, creation, head_of, manager, workspace_order, workspaces_created_in_turn,
+};
 use sync_store::{
     Backend, ChainHeadRow, CheckpointProgress, Error, INITIAL_RESTORE_GENERATION, LockPlan,
     OperationWrite, ReadTxn, Retention, Store, WriteGroup, WriteJob, WriteTxn,
@@ -1122,4 +1126,101 @@ async fn the_expiry_sweep_finds_expired_rows_through_an_index() {
             "{table}: {steps:?}"
         );
     }
+}
+
+/// Sets each of `workspaces`' ordinals to its place in the list, from 1.
+async fn number(connection: &mut PgConnection, workspaces: &[Id]) {
+    for (index, workspace) in workspaces.iter().enumerate() {
+        sqlx::query("UPDATE workspaces SET ordinal = $1 WHERE workspace = $2")
+            .bind(index as i64 + 1)
+            .bind(&workspace.0[..])
+            .execute(&mut *connection)
+            .await
+            .expect("numbered");
+    }
+}
+
+const ORDER_MIGRATION: &str = include_str!("../../migrations/0014_workspace_order.sql");
+
+/// Workspaces numbered in another order take the order of the
+/// transactions that wrote their genesis. Where a restore wrote them all in
+/// one, each owner's take the order of the chain heads their genesis
+/// records, and workspaces at one head keep the order they had.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_order_migration_numbers_workspaces_in_creation_order() {
+    let (store, database) = open().await;
+    let (world, created) = workspaces_created_in_turn(store, 4).await;
+    let other = World::on(world.store.clone(), 1).await;
+    let card = other.devices[0].keys.card(other.account);
+    let (body, genesis, _) = creation(&other.devices[0].keys, &other.links, &[card]);
+    other
+        .store
+        .create_workspace(other.devices[0].session, body)
+        .await
+        .expect("created");
+    let tied = vec![other.workspace, genesis.body.workspace];
+    let swapped: Vec<Id> = tied.iter().rev().copied().collect();
+    let reversed: Vec<Id> = created.iter().rev().copied().collect();
+
+    let mut connection = PgConnection::connect(&database.url)
+        .await
+        .expect("connected");
+    number(
+        &mut connection,
+        &[reversed.clone(), swapped.clone()].concat(),
+    )
+    .await;
+    assert_ne!(workspace_order(&world.store, world.account).await, created);
+    sqlx::raw_sql(ORDER_MIGRATION)
+        .execute(&mut connection)
+        .await
+        .expect("migrated");
+    assert_eq!(workspace_order(&world.store, world.account).await, created);
+    assert_eq!(workspace_order(&other.store, other.account).await, tied);
+
+    // A restore writes every genesis in one transaction.
+    sqlx::raw_sql("UPDATE policy_changes SET record = record WHERE revision = 1")
+        .execute(&mut connection)
+        .await
+        .expect("rewritten");
+    number(&mut connection, &[reversed, swapped.clone()].concat()).await;
+    sqlx::raw_sql(ORDER_MIGRATION)
+        .execute(&mut connection)
+        .await
+        .expect("migrated");
+    assert_eq!(workspace_order(&world.store, world.account).await, created);
+    assert_eq!(workspace_order(&other.store, other.account).await, swapped);
+}
+
+/// Migration 0014 on 50,000 workspaces of 5,000 owners, timed. 0010's
+/// backfill took 47 seconds on as many in SQLite.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a measurement; run it with --ignored"]
+async fn the_order_migration_on_fifty_thousand_workspaces() {
+    let (_store, database) = open().await;
+    let mut connection = PgConnection::connect(&database.url)
+        .await
+        .expect("connected");
+    sqlx::raw_sql(
+        "INSERT INTO workspaces (workspace, owner, creation_digest, creation_response,
+                                 policy_revision, policy_head)
+         SELECT decode(lpad(to_hex(i), 32, '0'), 'hex'), decode(lpad(to_hex(i % 5000), 32, '0'), 'hex'),
+                '\\x00', '\\x', 1, '\\x00'
+         FROM generate_series(1, 50000) AS i;
+         INSERT INTO policy_changes (workspace, revision, digest, record)
+         SELECT workspace, 1, '\\x00',
+                decode(repeat('00', 96), 'hex') || owner || decode(repeat('00', 32), 'hex')
+                    || decode(lpad(to_hex((random() * 100)::int), 16, '0'), 'hex')
+                    || decode(repeat('00', 120), 'hex')
+         FROM workspaces;",
+    )
+    .execute(&mut connection)
+    .await
+    .expect("filled");
+    let started = Instant::now();
+    sqlx::raw_sql(ORDER_MIGRATION)
+        .execute(&mut connection)
+        .await
+        .expect("migrated");
+    eprintln!("0014 on 50,000 workspaces took {:?}", started.elapsed());
 }

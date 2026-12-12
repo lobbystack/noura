@@ -1575,3 +1575,69 @@ async fn a_sign_in_on_the_account_pages_keeps_an_idle_account() {
         Some("fr")
     );
 }
+
+/// Before a server that holds accounts sells plans, its operator decides
+/// which plan those accounts keep (§20, Grandfathering): `serve` refuses to
+/// sell plans until `billing grandfather` records the decision. A server
+/// that holds no account starts at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn serve_sells_no_plans_before_the_accounts_are_grandfathered() {
+    use sqlx::{ConnectOptions, Connection};
+
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let data = dir.path().join("data");
+    assert!(crate::support::run(&["migrate"], &data).status.success());
+    let billing = [
+        ("NOURA_POLAR_ACCESS_TOKEN", "polar_oat_secret_value"),
+        ("NOURA_POLAR_WEBHOOK_SECRET", "whsec_secret_value"),
+        ("NOURA_POLAR_PRODUCTS", "plus_year=prod-1"),
+        ("NOURA_MERCHANT_NAME", "Example Inc."),
+        ("NOURA_MERCHANT_ADDRESS", "1 Example Street"),
+        ("NOURA_MERCHANT_EMAIL", "billing@example.com"),
+        ("NOURA_MERCHANT_PHONE", "+1 418 555 0100"),
+    ];
+    let serve = || {
+        let mut command = std::process::Command::new(crate::support::BIN);
+        command
+            .arg("serve")
+            .arg("--data")
+            .arg(&data)
+            .envs(billing.iter().copied());
+        command
+    };
+    drop(crate::support::Server::start_with(&mut serve()));
+
+    let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(data.join(sync_store_sqlite::DATABASE_FILE))
+        .connect()
+        .await
+        .expect("the database opens");
+    sqlx::query("INSERT INTO account_emails (account, email) VALUES (?1, 'ada@example.com')")
+        .bind(&[7u8; 16][..])
+        .execute(&mut connection)
+        .await
+        .expect("an account");
+    connection.close().await.expect("closed");
+
+    let refused = serve()
+        .arg("--listen")
+        .arg("127.0.0.1:0")
+        .output()
+        .expect("the binary runs");
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.contains("sync-server billing grandfather"),
+        "{stderr}"
+    );
+    // Without billing it serves as before.
+    drop(crate::support::Server::start(&data));
+
+    let unknown = crate::support::run(&["billing", "grandfather", "--plan", "gold"], &data);
+    assert!(!unknown.status.success());
+    let given = crate::support::run(&["billing", "grandfather", "--plan", "operator"], &data);
+    let stderr = String::from_utf8_lossy(&given.stderr);
+    assert!(given.status.success(), "{stderr}");
+    assert!(stderr.contains("gave operator to 1 account"), "{stderr}");
+    drop(crate::support::Server::start_with(&mut serve()));
+}

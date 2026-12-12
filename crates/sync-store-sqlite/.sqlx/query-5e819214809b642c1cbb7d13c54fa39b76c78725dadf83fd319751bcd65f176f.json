@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO grandfathering (id, plan, accounts) VALUES (1, ?1, ?2)\n             ON CONFLICT (id) DO UPDATE SET plan = excluded.plan, accounts = excluded.accounts",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5e819214809b642c1cbb7d13c54fa39b76c78725dadf83fd319751bcd65f176f"
+}
