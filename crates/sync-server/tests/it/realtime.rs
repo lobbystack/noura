@@ -953,3 +953,56 @@ async fn two_postgres_instances_deliver_every_record_to_every_client() {
     world.store.backend().inject_policy_read_delay(None);
     let _ = held.await;
 }
+
+/// SIGTERM closes an open channel with 1001 (going away) before the
+/// process exits, so a device can tell a server that stops from a lost
+/// connection.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shutdown_closes_each_channel_with_going_away() {
+    use tungstenite::protocol::frame::coding::CloseCode;
+
+    let root = tempfile::tempdir().expect("temporary directory");
+    let data = root.path().join("data");
+    assert!(support::run(&["migrate"], &data).status.success());
+    let account = support::seed(&data, 1).await;
+    let created = account.creation();
+    let mut server = support::Server::start(&data);
+    let _: PushResponse = support::Client::new(server.base(), Some(account.token(0)))
+        .post("/v2/workspaces", created.body.clone())
+        .await
+        .decode();
+    let mut channel = open(&server.base(), created.workspace, Some(&account.token(0)))
+        .await
+        .expect("the channel opens");
+    assert!(matches!(channel.expect().await, Frame::Restored { .. }));
+
+    let sent = std::process::Command::new("kill")
+        .args(["-TERM", &server.child.id().to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(sent.success());
+    let close = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match channel.0.next().await {
+                Some(Ok(Message::Close(frame))) => return frame,
+                Some(Ok(_)) => {}
+                ended => panic!("the channel ended without a close frame: {ended:?}"),
+            }
+        }
+    })
+    .await
+    .expect("a close frame within 5 seconds")
+    .expect("a close code");
+    assert_eq!(close.code, CloseCode::Away);
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = server.child.try_wait().expect("a status") {
+            break status;
+        }
+        assert!(std::time::Instant::now() < deadline, "serve didn't stop");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(status.success(), "serve exits cleanly: {status}");
+}

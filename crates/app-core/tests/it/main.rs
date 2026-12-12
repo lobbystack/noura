@@ -116,6 +116,7 @@ mod sync_anchor;
 mod sync_attachment_storage;
 mod sync_attachments;
 mod sync_backdated;
+mod sync_binary;
 mod sync_board_order;
 mod sync_checkpoints;
 mod sync_conflicts;

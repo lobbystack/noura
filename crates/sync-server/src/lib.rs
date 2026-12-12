@@ -236,14 +236,37 @@ pub fn accounts_for(config: &Config, origin: PublicOrigin) -> Result<Accounts, C
     })
 }
 
-/// Serves `state` on `listener` until `shutdown` resolves.
+/// Serves `state` on `listener` until `shutdown` resolves. A shutdown then
+/// closes the realtime channels with 1001 (going away) and waits up to
+/// [`realtime::CLOSE_WAIT`] for them, beside the wait for requests in
+/// flight.
 pub async fn serve_on<B: Backend>(
     state: AppState<B>,
     listener: TcpListener,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
     limits: ConnectionLimits,
 ) {
-    listen::serve(http::router(state), listener, shutdown, limits).await;
+    let channels = state.channels.clone();
+    let (stopped, stopping) = tokio::sync::oneshot::channel::<()>();
+    let shutdown = async move {
+        shutdown.await;
+        let _ = stopped.send(());
+    };
+    let closing = async {
+        if stopping.await.is_ok() {
+            channels.close();
+            if tokio::time::timeout(realtime::CLOSE_WAIT, channels.closed())
+                .await
+                .is_err()
+            {
+                tracing::warn!("a shutdown left realtime channels open");
+            }
+        }
+    };
+    tokio::join!(
+        listen::serve(http::router(state), listener, shutdown, limits),
+        closing
+    );
 }
 
 /// Serves `store` on a new listener at `address` in the background, for
@@ -294,6 +317,7 @@ pub async fn spawn_limited<B: Backend>(
         accounts: Arc::new(accounts(origin)),
         blobs,
         rate: Arc::new(rate),
+        channels: realtime::Channels::default(),
     };
     let limits = ConnectionLimits::default();
     tokio::spawn(serve_on(state, listener, std::future::pending(), limits));
@@ -340,6 +364,21 @@ pub async fn serve(config: Config) -> Result<(), CommandError> {
     }
 }
 
+/// What `serve` says at start when nobody can sign up: the mail transport
+/// is missing, or the allowlist admits nobody.
+fn sign_up_warnings(config: &Config) -> Vec<&'static str> {
+    let mut warnings = Vec::new();
+    if config.mail == MailConfig::None {
+        warnings.push(
+            "no mail transport, so nobody can sign up or sign in by email; set NOURA_SMTP_URL or NOURA_RESEND_API_KEY",
+        );
+    }
+    if Allowlist::parse(&config.allowed_emails).is_empty() {
+        warnings.push("NOURA_ALLOWED_EMAILS is empty, so nobody can sign up");
+    }
+    warnings
+}
+
 /// The rate gate `config` names.
 fn rate_gate(config: &Config) -> Result<RateGate, CommandError> {
     let header = config
@@ -370,6 +409,9 @@ pub async fn run<B: Backend>(store: Arc<Store<B>>, config: &Config) -> Result<()
             "sync-server: passkeys need a domain name in the public origin; the pages offer email links alone"
         );
     }
+    for warning in sign_up_warnings(config) {
+        eprintln!("sync-server: {warning}");
+    }
     let log_dir = config.data_dir.join(data::LOG_DIR);
     logs::init(&log_dir).map_err(|e| CommandError(format!("can't open the log: {e}")))?;
     let pruning = logs::spawn_pruning(log_dir, logs::PRUNE_PERIOD);
@@ -395,6 +437,7 @@ pub async fn run<B: Backend>(store: Arc<Store<B>>, config: &Config) -> Result<()
         accounts,
         blobs,
         rate: Arc::new(rate),
+        channels: realtime::Channels::default(),
     };
     let (failure, failed) = tokio::sync::oneshot::channel();
     let watched = store.clone();
