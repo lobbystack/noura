@@ -604,3 +604,95 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     }
     found
 }
+
+/// A recovery that you gave up and start again on the same computer finds
+/// the heads the first attempt kept under its own keys. It rebuilds them,
+/// as connecting does after a rolled-back folder, and goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_recovery_started_again_rebuilds_the_heads_the_first_attempt_left() {
+    use app_core::sync::account_heads::KEPT_HEADS_FILE;
+
+    let mut pair = sync_support::pair().await;
+    let account = pair.laptop.credentials.account;
+    let outside = tempfile::tempdir().unwrap();
+    let path = outside.path().join("kit");
+    let export = pair
+        .service
+        .export_kit(
+            &path,
+            &[],
+            std::slice::from_mut(pair.sync_a.remote_mut().expect("connected")),
+        )
+        .await
+        .expect("exported");
+    let state = tempfile::tempdir().unwrap();
+    let secrets: app_core::sync::Secrets = Arc::new(MemorySecrets::default());
+    let signed_in = pair.server.sign_in(account, &pair.server.base).await;
+    // The test server listens on another port than the kit names.
+    let origin = SyncClient::connect(&pair.server.base, &signed_in.session_token)
+        .await
+        .expect("connects")
+        .origin()
+        .expect("an origin");
+    let opened = || {
+        let mut kit = open_kit(&path, &export.secret).expect("it opens");
+        kit.origin = sync_protocol::codec::Text::new(origin.clone()).unwrap();
+        kit
+    };
+    let kit = opened();
+    let first = Recovery::begin(&signed_in, kit, secrets.clone(), state.path())
+        .await
+        .expect("the first attempt begins");
+    drop(first);
+    assert!(state.path().join(KEPT_HEADS_FILE).exists());
+
+    let signed_in = pair.server.sign_in(account, &pair.server.base).await;
+    let kit = opened();
+    let again = Recovery::begin(&signed_in, kit, secrets, state.path())
+        .await
+        .expect("the heads rebuild and the recovery begins");
+    assert!(
+        again
+            .review()
+            .devices
+            .iter()
+            .any(|card| card.device == pair.laptop.credentials.keys.device())
+    );
+}
+
+/// Rebuilt heads lift no check: a kit whose head a restore lost is still
+/// refused when the folder holds heads it can't open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_kit_whose_head_a_restore_lost_says_so_after_a_rebuild() {
+    use app_core::sync::account_heads::KEPT_HEADS_FILE;
+
+    let mut pair = sync_support::pair().await;
+    let account = pair.laptop.credentials.account;
+    let copy = pair.server.backup("before.sqlite3").await;
+    let outside = tempfile::tempdir().unwrap();
+    let path = outside.path().join("kit");
+    let export = pair
+        .service
+        .export_kit(
+            &path,
+            &[],
+            std::slice::from_mut(pair.sync_a.remote_mut().expect("connected")),
+        )
+        .await
+        .expect("exported");
+    let mut kit = open_kit(&path, &export.secret).expect("it opens");
+
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let restored = pair.server.put_back(&copy, true).await;
+    let signed_in = restored.sign_in(account, &restored.base).await;
+    let client = SyncClient::connect(&restored.base, &signed_in.session_token)
+        .await
+        .expect("connects");
+    kit.origin = sync_protocol::codec::Text::new(client.origin().expect("an origin")).unwrap();
+    let state = tempfile::tempdir().unwrap();
+    std::fs::write(state.path().join(KEPT_HEADS_FILE), b"rolled back").unwrap();
+    let secrets: app_core::sync::Secrets = Arc::new(MemorySecrets::default());
+    let refused = Recovery::begin(&signed_in, kit, secrets, state.path()).await;
+    let error = refused.err().expect("refused");
+    assert_eq!(error.code(), Some("sync_restore_lost"), "{error:?}");
+}

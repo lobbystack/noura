@@ -52,13 +52,19 @@ fn refusals_name(device: &Id) -> String {
     format!("noura.sync.v2.account-refusals.{}", device.to_hex())
 }
 
+fn seen_name(device: &Id) -> String {
+    format!("noura.sync.v2.alerts-seen.{}", device.to_hex())
+}
+
 /// The credential store items the kept heads of `device` use: its journal
-/// key, its own-account head and its refusals, which signing out deletes.
+/// key, its own-account head, its refusals and what its alerts already
+/// count as seen, which signing out deletes.
 pub fn device_items(device: &Id) -> Vec<String> {
     vec![
         journal_key_name(device),
         own_head_name(device),
         refusals_name(device),
+        seen_name(device),
     ]
 }
 
@@ -132,6 +138,18 @@ struct WorkspaceAnchor {
     workspace: Id,
     revision: u64,
     head: Digest,
+}
+
+/// What the device list's alerts count as seen (§7, Device list), which
+/// the credential store keeps beside the own-account head, so a rebuild
+/// after a rolled-back folder raises no alert again for what the device
+/// signed, took part in or trusted before.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Seen {
+    #[serde(default)]
+    witnessed: Vec<Digest>,
+    #[serde(default)]
+    trusted: Vec<Trusted>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +257,42 @@ fn stored_refusals(
         .collect()
 }
 
+/// What `device`'s alerts count as seen, from the credential store. An item
+/// that doesn't parse fails, as the refusals beside it do.
+fn stored_seen(credentials: &dyn SyncCredentials, device: &Id) -> Result<Seen, SyncError> {
+    let Some(text) = credentials
+        .read_optional(&seen_name(device))
+        .map_err(credential_error)?
+        .filter(|text| !text.is_empty())
+    else {
+        return Ok(Seen::default());
+    };
+    serde_json::from_str(&text)
+        .map_err(|_| SyncError::Invalid("the stored device list marks don't parse".into()))
+}
+
+fn write_seen(
+    credentials: &dyn SyncCredentials,
+    device: &Id,
+    witnessed: &BTreeSet<Digest>,
+    trusted: &BTreeMap<Id, u64>,
+) -> Result<(), SyncError> {
+    let seen = Seen {
+        witnessed: witnessed.iter().copied().collect(),
+        trusted: trusted
+            .iter()
+            .map(|(workspace, after)| Trusted {
+                workspace: *workspace,
+                after: *after,
+            })
+            .collect(),
+    };
+    let text = serde_json::to_string(&seen).map_err(credential_error)?;
+    credentials
+        .write(&seen_name(device), &text)
+        .map_err(credential_error)
+}
+
 fn write_refusals(
     credentials: &dyn SyncCredentials,
     device: &Id,
@@ -296,7 +350,11 @@ impl KeptHeads {
                 ));
             }
         }
-        for item in [own_head_name(device), refusals_name(device)] {
+        for item in [
+            own_head_name(device),
+            refusals_name(device),
+            seen_name(device),
+        ] {
             credentials.delete(&item).map_err(credential_error)?;
         }
         Ok(())
@@ -325,7 +383,7 @@ impl KeptHeads {
                 ));
             }
         };
-        let heads = Self {
+        let mut heads = Self {
             path,
             device,
             own,
@@ -373,6 +431,20 @@ impl KeptHeads {
                 return Err(rolled_back());
             }
         }
+        // The credential store keeps what the alerts count as seen; heads
+        // kept before it did copy theirs there once.
+        let seen = stored_seen(credentials, &device)?;
+        let stored = (seen.witnessed.len(), seen.trusted.len());
+        heads.witnessed.extend(seen.witnessed);
+        for trusted in seen.trusted {
+            heads
+                .trusted
+                .entry(trusted.workspace)
+                .or_insert(trusted.after);
+        }
+        if stored != (heads.witnessed.len(), heads.trusted.len()) {
+            write_seen(credentials, &device, &heads.witnessed, &heads.trusted)?;
+        }
         Ok(heads)
     }
 
@@ -403,7 +475,9 @@ impl KeptHeads {
     /// genesis), and the own-account head the credential store keeps,
     /// which the rebuilt heads never fall below. The device keeps each
     /// recorded head's digest as a link of its chain, and the refusals in
-    /// the credential store stay. Two recorded heads at one seqno of one
+    /// the credential store stay, as does what the device list's alerts
+    /// count as seen: the links the device signed or took part in, and
+    /// where it first trusted each workspace. Two recorded heads at one seqno of one
     /// chain with different digests refuse that account's chain.
     pub fn rebuild(
         dir: &Path,
@@ -418,6 +492,7 @@ impl KeptHeads {
         let mut links: BTreeMap<(Id, Digest), BTreeMap<u64, Digest>> = BTreeMap::new();
         let mut forked = BTreeSet::new();
         let floor = stored_own_head(credentials, &device)?;
+        let seen = stored_seen(credentials, &device)?;
         for head in recorded.into_iter().chain(floor) {
             let chain = (head.account, head.genesis);
             let digests = links.entry(chain).or_default();
@@ -445,8 +520,12 @@ impl KeptHeads {
             refused: stored_refusals(credentials, &device)?,
             excused: BTreeSet::new(),
             anchors: BTreeMap::new(),
-            trusted: BTreeMap::new(),
-            witnessed: BTreeSet::new(),
+            trusted: seen
+                .trusted
+                .into_iter()
+                .map(|trusted| (trusted.workspace, trusted.after))
+                .collect(),
+            witnessed: seen.witnessed.into_iter().collect(),
             checkpoint_anchors: BTreeMap::new(),
             accepted_resets: BTreeSet::new(),
         };
@@ -538,19 +617,30 @@ impl KeptHeads {
     /// first trusted the log through another device's change, so it alerts
     /// you to that log's earlier changes too (§7). A later call changes
     /// nothing.
-    pub fn first_trusted(&mut self, workspace: Id, revision: u64) -> Result<(), SyncError> {
+    pub fn first_trusted(
+        &mut self,
+        workspace: Id,
+        revision: u64,
+        credentials: &dyn SyncCredentials,
+    ) -> Result<(), SyncError> {
         if self.trusted.contains_key(&workspace) {
             return Ok(());
         }
         self.trusted.insert(workspace, revision);
+        write_seen(credentials, &self.device, &self.witnessed, &self.trusted)?;
         self.save()
     }
 
     /// Notes a link of the own account's chain that this device signed, or
     /// the `add_device` of an approval it took part in, so the device list
     /// raises no alert for it (§7).
-    pub fn witness(&mut self, link: Digest) -> Result<(), SyncError> {
+    pub fn witness(
+        &mut self,
+        link: Digest,
+        credentials: &dyn SyncCredentials,
+    ) -> Result<(), SyncError> {
         if self.witnessed.insert(link) {
+            write_seen(credentials, &self.device, &self.witnessed, &self.trusted)?;
             self.save()?;
         }
         Ok(())

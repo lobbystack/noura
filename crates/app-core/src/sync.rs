@@ -758,7 +758,7 @@ impl SyncService {
         let digests: Vec<Digest> = links.iter().map(|l| l.digest()).collect();
         self.client.append_chain(links).await?;
         for digest in digests {
-            self.heads.witness(digest)?;
+            self.heads.witness(digest, &*self.secrets)?;
         }
         self.own_chain().await
     }
@@ -1150,7 +1150,7 @@ impl SyncService {
         self.client.create_workspace(records).await?;
         self.heads
             .name(workspace, chain.account(), chain.genesis())?;
-        self.heads.first_trusted(workspace, 1)?;
+        self.heads.first_trusted(workspace, 1, &*self.secrets)?;
 
         let mut epochs = EpochChain::new(workspace, domain);
         epochs
@@ -1379,7 +1379,8 @@ impl SyncService {
         };
         self.check_short(&policy, &short).await?;
         self.take_policy(&policy, &chains, fresh)?;
-        self.heads.first_trusted(workspace, trusted_after)?;
+        self.heads
+            .first_trusted(workspace, trusted_after, &*self.secrets)?;
         Ok(policy)
     }
 

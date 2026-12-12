@@ -176,7 +176,7 @@ impl SyncService {
         );
         let digest = link.digest();
         self.append_links(vec![link]).await?;
-        self.heads.witness(digest)?;
+        self.heads.witness(digest, &*self.secrets)?;
         let mut revisions = Vec::with_capacity(workspaces.len());
         let mut changes = Vec::new();
         for remote in workspaces.iter_mut() {

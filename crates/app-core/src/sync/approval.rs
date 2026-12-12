@@ -229,10 +229,10 @@ impl Candidate {
             return Err(mismatch());
         }
         heads.enter(&chain, super::Anchor::Own(&approver_head), store)?;
-        heads.witness(added.digest())?;
+        heads.witness(added.digest(), store)?;
         for anchor in offer.body.anchors.iter() {
             heads.set_anchor(anchor.workspace, anchor.revision, anchor.policy_head)?;
-            heads.first_trusted(anchor.workspace, anchor.revision)?;
+            heads.first_trusted(anchor.workspace, anchor.revision, store)?;
             heads.set_checkpoint_anchor(super::account_heads::KeptCheckpointAnchor {
                 workspace: anchor.workspace,
                 domain: anchor.checkpoint.domain,
@@ -441,7 +441,7 @@ impl SyncService {
         );
         let digest = link.digest();
         let chain = self.append_links(vec![link]).await?;
-        self.heads.witness(digest)?;
+        self.heads.witness(digest, &*self.secrets)?;
         for remote in workspaces.iter_mut() {
             self.record_heads(remote, &[]).await?;
         }

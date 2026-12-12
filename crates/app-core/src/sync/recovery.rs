@@ -30,9 +30,7 @@ use zeroize::Zeroizing;
 
 use super::device::{SignedIn, StoredDevice, enroll_card};
 use super::removal::kind_name;
-use super::{
-    DeviceCredentials, KeptHeads, RemoteWorkspace, Secrets, SyncClient, SyncError, SyncService,
-};
+use super::{DeviceCredentials, RemoteWorkspace, Secrets, SyncClient, SyncError, SyncService};
 
 fn kit_invalid() -> SyncError {
     SyncError::Check("sync_recovery_kit_invalid")
@@ -447,9 +445,11 @@ impl Recovery {
             session_token: signed_in.session_token.clone(),
             reference_head: kit.account_head.clone(),
         };
-        let heads = KeptHeads::open(state, signed_in.account, keys.device(), &*store)?;
+        // Heads that a rolled-back folder, or an earlier attempt under other
+        // keys, left in `state` are rebuilt as connecting rebuilds them.
         let mut service =
-            SyncService::connect(&signed_in.server, credentials, heads, store.clone()).await?;
+            SyncService::connect_keeping(&signed_in.server, credentials, state, store.clone())
+                .await?;
         service.recovery = Some(identity.clone());
         // The kit's heads count like any state a device accepted (§14): a
         // server whose restore generation moved past the kit's and that
@@ -501,7 +501,7 @@ impl Recovery {
                 .set_anchor(listed.workspace, listed.revision, listed.head)?;
             service
                 .heads
-                .first_trusted(listed.workspace, listed.revision)?;
+                .first_trusted(listed.workspace, listed.revision, &*store)?;
             for anchor in listed.anchors.iter() {
                 service.heads.set_checkpoint_anchor(
                     super::account_heads::KeptCheckpointAnchor {

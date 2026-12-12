@@ -340,7 +340,8 @@ impl SyncService {
         }
         self.heads
             .set_anchor(workspace, anchor.revision, anchor.policy_head)?;
-        self.heads.first_trusted(workspace, anchor.revision)?;
+        self.heads
+            .first_trusted(workspace, anchor.revision, &*self.secrets)?;
         self.heads
             .set_checkpoint_anchor(super::account_heads::KeptCheckpointAnchor {
                 workspace,

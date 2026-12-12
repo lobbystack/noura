@@ -257,3 +257,73 @@ async fn a_workspace_trusted_through_a_siblings_change_alerts_on_its_earlier_cha
         list.alerts
     );
 }
+
+/// A restored backup rolls the phone's app data back, and the phone
+/// rebuilds its kept heads. Its device list raises no alert again for the
+/// link it took part in or the changes it had trusted, and still alerts to
+/// a link it never saw.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rebuild_alerts_only_to_what_the_device_never_saw() {
+    use app_core::sync::SyncService;
+    use app_core::sync::account_heads::KEPT_HEADS_FILE;
+    use sync_support::{downloaded_folder, synced_folder};
+
+    let server = Server::start().await;
+    let mut laptop = first_desktop(&server, "ada@example.com").await;
+    let (_laptop_folder, mut laptop_sync) =
+        synced_folder(&mut laptop.service, "Notes", &[("Plan.md", b"# Plan\n")]).await;
+    let workspace = laptop_sync.remote_mut().expect("connected");
+    let id = workspace.workspace;
+    let mut phone = approve(&server, &mut laptop, std::slice::from_mut(workspace)).await;
+    // The phone syncs the folder, which marks the workspace in its
+    // credential store.
+    let (_phone_folder, _phone_sync) = downloaded_folder(&mut phone.service, id, "Notes").await;
+    let phone_remote = phone.service.open_workspace(id).await.unwrap();
+    let list = phone
+        .service
+        .device_list(std::slice::from_ref(&phone_remote))
+        .await
+        .unwrap();
+    assert!(list.alerts.is_empty(), "{:?}", list.alerts);
+
+    std::fs::write(phone.state.path().join(KEPT_HEADS_FILE), b"rolled back").unwrap();
+    phone.service = SyncService::connect_keeping(
+        &server.base,
+        phone.credentials.clone(),
+        phone.state.path(),
+        phone.secrets.clone(),
+    )
+    .await
+    .expect("the heads rebuild");
+    let mut phone_remote = phone.service.open_workspace(id).await.unwrap();
+    let list = phone
+        .service
+        .device_list(std::slice::from_ref(&phone_remote))
+        .await
+        .unwrap();
+    assert!(list.alerts.is_empty(), "{:?}", list.alerts);
+
+    // The laptop approves a tablet after the rebuild.
+    let workspace = laptop_sync.remote_mut().expect("connected");
+    let tablet = approve(&server, &mut laptop, std::slice::from_mut(workspace)).await;
+    phone
+        .service
+        .refresh_policy(&mut phone_remote)
+        .await
+        .unwrap();
+    let list = phone
+        .service
+        .device_list(std::slice::from_ref(&phone_remote))
+        .await
+        .unwrap();
+    assert_eq!(
+        list.alerts,
+        vec![DeviceAlert::Link {
+            seqno: 3,
+            kind: "add_device",
+            signer: laptop.id(),
+            card: tablet.credentials.card(),
+            recovery: false,
+        }]
+    );
+}
