@@ -75,8 +75,6 @@ pub struct MdDoc {
     /// re-resolved each frame and cleared when the selection leaves it.
     pub entered_atom: Option<(Grapheme, Grapheme)>,
     pub find_current_match: Option<(Grapheme, Grapheme)>,
-    /// Read-only search-preview highlight: the snippet range to reveal.
-    pub preview_match: Option<(Grapheme, Grapheme)>,
     pub reveal_seq: u64, // includes selection and find matches
 
     // modes
@@ -173,7 +171,6 @@ impl MdDoc {
             reveal_selection: None,
             entered_atom: None,
             find_current_match: None,
-            preview_match: None,
             reveal_seq: 0,
             readonly: false,
             plaintext: false,

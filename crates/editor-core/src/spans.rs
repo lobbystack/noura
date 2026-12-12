@@ -434,8 +434,8 @@ impl<'ast> MdDoc {
         }
     }
 
-    /// Whether `span` shows its syntax: while the caret, the selection, a
-    /// find match or a search preview touches its reveal range.
+    /// Whether `span` shows its syntax: while the caret, the selection or
+    /// the find match touches its reveal range.
     pub fn span_revealed(&self, span: &InlineSpan) -> bool {
         self.range_revealed(span.reveal_range, true)
     }

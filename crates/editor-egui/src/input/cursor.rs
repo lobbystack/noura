@@ -289,40 +289,20 @@ impl MdRender {
     /// selection, find highlights, and diff tints. Read-only labels reach it
     /// on the renderer directly.
     pub fn range_rects(&self, range: (Grapheme, Grapheme)) -> Vec<Rect> {
-        use crate::widget::utils::wrap_layout::FragmentContent;
         let mut result: Vec<Rect> = Vec::new();
         for frag in self.fragments.iter() {
             let frag_range = frag.source_range;
-            // Empty-range fragments contribute no width — except a chip's pad
-            // spacers, which carry the capsule's real side padding. Include
-            // those when their capsule overlaps the selection so the highlight
-            // spans the full pill (and the last rect — where iOS drops the end
-            // handle — reaches the pill's edge).
-            if frag_range.start() == frag_range.end() {
-                let pad_scope = frag
-                    .style_stack
-                    .last()
-                    .filter(|s| s.chip && matches!(frag.content, FragmentContent::Spacer))
-                    .map(|s| s.source_range);
-                let overlaps =
-                    pad_scope.is_some_and(|s| s.start() < range.end() && range.start() < s.end());
-                if !overlaps {
-                    continue;
-                }
-            }
-            // (pads passed their own scope-overlap check above; their empty
-            // range would always fail this one)
-            if frag_range.start() != frag_range.end()
-                && (frag_range.end() <= range.start() || frag_range.start() >= range.end())
+            // Empty-range fragments contribute no width.
+            if frag_range.start() == frag_range.end()
+                || frag_range.end() <= range.start()
+                || frag_range.start() >= range.end()
             {
                 continue;
             }
             let mut rect = frag.rect;
             // Recompute an edge only when the selection endpoint falls
             // *strictly inside* the fragment. At `==` the fragment's own edge
-            // already is the endpoint — and for capsule fragments, which all
-            // share the atom's full source range, recomputing both edges from
-            // global offsets would mangle every segment's rect.
+            // already is the endpoint.
             if frag_range.start() < range.start() {
                 rect.min.x = self.fragment_x(frag, range.start());
             }

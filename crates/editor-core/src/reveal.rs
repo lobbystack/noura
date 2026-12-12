@@ -1,6 +1,6 @@
-//! Reveal rules: which syntax shows. Syntax shows while the selection, the
-//! current find match or a search preview touches its construct, and stays
-//! hidden otherwise.
+//! Reveal rules: which syntax shows. Syntax shows while the selection or
+//! the current find match touches its construct, and stays hidden
+//! otherwise.
 
 use comrak::nodes::{AstNode, NodeCodeBlock, NodeValue};
 
@@ -33,7 +33,6 @@ impl<'ast> MdDoc {
         self.reveal_selection
             .into_iter()
             .chain(self.find_current_match)
-            .chain(self.preview_match)
     }
 
     /// Returns true if `range` intersects any reveal range.

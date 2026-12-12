@@ -92,8 +92,8 @@ pub struct Construct {
     pub preview: Option<String>,
     /// Where a wikilink or an embed leads, as the embedding app answers.
     pub link: Option<ConstructLink>,
-    /// Whether the syntax shows, because the caret, the selection, a find
-    /// match or a search preview reaches into the construct.
+    /// Whether the syntax shows, because the caret, the selection or the
+    /// find match reaches into the construct.
     pub revealed: bool,
 }
 

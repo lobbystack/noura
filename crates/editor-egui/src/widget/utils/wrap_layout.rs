@@ -1,4 +1,4 @@
-use egui::{Pos2, Rect, Stroke, Ui, Vec2, vec2};
+use egui::{Pos2, Rect, Stroke, Ui, Vec2};
 
 use editor_core::offset_types::{Grapheme, RangeExt as _};
 
@@ -56,7 +56,6 @@ pub enum FontFamily {
     Sans,
     Mono,
     Icons,
-    Phosphor,
 }
 
 impl FontFamily {
@@ -67,7 +66,6 @@ impl FontFamily {
             // No icon fonts ship with the editor: icon spans shape with the
             // text fonts the embedding app supplies.
             FontFamily::Icons => GlyphonFontFamily::Monospace,
-            FontFamily::Phosphor => GlyphonFontFamily::SansSerif,
         }
     }
 
@@ -76,7 +74,6 @@ impl FontFamily {
             FontFamily::Sans => glyphon::Family::SansSerif,
             FontFamily::Mono => glyphon::Family::Monospace,
             FontFamily::Icons => glyphon::Family::Monospace,
-            FontFamily::Phosphor => glyphon::Family::SansSerif,
         }
     }
 }
@@ -207,9 +204,6 @@ pub struct StyleInfo {
     /// whole `0..8` range). Identifies the AST node at click time
     /// without storing a pointer.
     pub source_range: (Grapheme, Grapheme),
-    /// Paint the background as a compact capsule hugging the text
-    /// middle (the fold `···` chip) instead of filling the row.
-    pub chip: bool,
     /// The spell checker flagged this text: a wavy line runs under it.
     pub misspelled: bool,
 }
@@ -219,7 +213,6 @@ impl StyleInfo {
         Self {
             format,
             source_range,
-            chip: false,
             misspelled: false,
         }
     }
@@ -749,7 +742,7 @@ impl WrapKey {
             match event {
                 FlowEvent::Open(style) => {
                     hash_format(&style.format, &mut state);
-                    (style.source_range, style.chip, style.misspelled).hash(&mut state);
+                    (style.source_range, style.misspelled).hash(&mut state);
                 }
                 FlowEvent::Break(range) => range.hash(&mut state),
                 FlowEvent::Embed(spec) => {
@@ -992,16 +985,6 @@ impl MdRender {
 
 // ─── shape (Layout → Vec<InlineItem>) ────────────────────────────────
 
-/// Side padding inside a chip capsule, as a fraction of row height.
-/// Shared by the walker (which lays the pads between the glyph and
-/// the capsule edges) and by cursor math (which backs them out so the
-/// caret beside the atom renders beside the capsule).
-const CHIP_SIDE_PAD: f32 = 0.3;
-
-fn chip_is_icon(s: &StyleInfo) -> bool {
-    s.chip && s.format.family == FontFamily::Phosphor
-}
-
 /// Tab pixel-stop interval. Walker resolves tab advance from running
 /// x within the wrap unit (`ceil(x/stop) * stop - x`). Matches the
 /// monospace 4-character convention pixel-for-pixel in code blocks
@@ -1054,13 +1037,7 @@ fn shape_to_items(
                 let bg = s.format.background != egui::Color32::TRANSPARENT;
                 items.push(InlineItem::StyleOpen(s.clone()));
                 if bg {
-                    // Chips pad wide enough for the glyphs to clear the
-                    // capsule's curved ends.
-                    let pad = if s.chip {
-                        row_height * CHIP_SIDE_PAD
-                    } else {
-                        inline_pad
-                    };
+                    let pad = inline_pad;
                     items.push(InlineItem::Pad {
                         advance: pad,
                         source_pos: s.source_range.start(),
@@ -1189,19 +1166,7 @@ fn shape_to_items(
         // paint will use; the advance comes from the buffer's
         // measured glyph extent.
         let shape_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            shape_chunk(
-                &fs,
-                &cache,
-                chunk_text,
-                &format,
-                if format.family == FontFamily::Phosphor {
-                    row_height + 2.0 * inline_pad
-                } else {
-                    row_height
-                },
-                width,
-                ppi,
-            )
+            shape_chunk(&fs, &cache, chunk_text, &format, row_height, width, ppi)
         }));
         let (buffer, measured_advance) = match shape_result {
             Ok(v) => v,
@@ -1214,8 +1179,6 @@ fn shape_to_items(
         // Tabs: walker overrides advance to pixel-stop value. The
         // buffer's painted glyph (a substituted space) sits at the
         // left edge of the fragment; remaining space is empty.
-        // Phosphor fold chips shape at capsule height so the dots fill
-        // the pill; layout width stays the pre-scale (row-height) size.
         let advance = if chunk_text
             .char_indices()
             .any(|(i, _)| tab_set.contains(&(chunk_lo + i)))
@@ -1227,13 +1190,6 @@ fn shape_to_items(
                 a += stop;
             }
             a.max(measured_advance)
-        } else if format.family == FontFamily::Phosphor {
-            let cap_h = row_height + 2.0 * inline_pad;
-            if cap_h > 0.0 {
-                measured_advance * row_height / cap_h
-            } else {
-                measured_advance
-            }
         } else {
             measured_advance
         };
@@ -2318,7 +2274,6 @@ impl MdRender {
                     .map(|s| s.format.background)
                     .filter(|c| *c != egui::Color32::TRANSPARENT)
             };
-            let chip_of = |f: &Fragment| -> bool { f.style_stack.last().is_some_and(|s| s.chip) };
 
             // Pass 1: coalesce same-bg chains into one pill (single
             // fill, single stroke — no seams at fragment boundaries).
@@ -2330,7 +2285,6 @@ impl MdRender {
                     i += 1;
                     continue;
                 };
-                let chip = chip_of(&row.fragments[i]);
                 let border = row.fragments[i]
                     .style_stack
                     .last()
@@ -2340,7 +2294,6 @@ impl MdRender {
                 let mut chain_end = i + 1;
                 while chain_end < row.fragments.len()
                     && bg_of(&row.fragments[chain_end]) == Some(bg)
-                    && chip_of(&row.fragments[chain_end]) == chip
                 {
                     chain_end += 1;
                 }
@@ -2352,38 +2305,8 @@ impl MdRender {
                     egui::Pos2::new(chain_left, row_top - inline_pad),
                     egui::Pos2::new(chain_right, row_bottom + inline_pad),
                 );
-                let mut left_radius = 2.0;
-                let mut right_radius = 2.0;
-                if chip {
-                    // Fully-rounded capsule at the inline-code pill height
-                    // (bg_rect already includes inline_pad above). A capsule
-                    // wrapped across rows drops its broken edges to the
-                    // inline-code radius — full caps only at the chip's true
-                    // ends, so glyphs at a wrap boundary don't crowd the
-                    // curvature and the segments read as one continued pill.
-                    let capsule = bg_rect.height() / 2.0;
-                    let scope = row.fragments[chain_start]
-                        .style_stack
-                        .last()
-                        .map(|s| s.source_range);
-                    let same_chip = |f: &Fragment| {
-                        f.style_stack
-                            .last()
-                            .is_some_and(|s| s.chip && Some(s.source_range) == scope)
-                    };
-                    let continued_from_prev =
-                        row_idx > 0 && layout.rows[row_idx - 1].fragments.iter().any(same_chip);
-                    let continues_to_next = row_idx + 1 < layout.rows.len()
-                        && layout.rows[row_idx + 1].fragments.iter().any(same_chip);
-                    if !continued_from_prev {
-                        left_radius = capsule;
-                    }
-                    if !continues_to_next {
-                        right_radius = capsule;
-                    }
-                }
                 if ui.clip_rect().intersects(bg_rect) {
-                    let rounding = corner_rounding(left_radius, right_radius);
+                    let rounding = egui::CornerRadius::same(2);
                     ui.painter().rect_filled(bg_rect, rounding, bg);
                     if border != egui::Color32::TRANSPARENT {
                         ui.painter().rect_stroke(
@@ -2416,25 +2339,11 @@ impl MdRender {
                         + Vec2::new(frag.content_inset.left, frag.content_inset.top);
                     let buf = buffer.read().unwrap();
                     let shaped_left = buf.shaped_left(ppi);
-                    let shaped = buf.shaped_size(ppi);
                     drop(buf);
-                    // Fold chips: larger glyph, original capsule. Glyphon
-                    // paints at `left` with scale 1, so expanding the rect
-                    // without recentering left-aligns the dots in the pill.
-                    let paint_rect = if frag.style_stack.last().is_some_and(chip_is_icon) {
-                        let cap_h = screen_rect.height() + 2.0 * inline_pad;
-                        let x =
-                            glyph_origin.x + (screen_rect.width() - shaped.x) * 0.5 - shaped_left;
-                        Rect::from_min_size(
-                            Pos2::new(x, glyph_origin.y - inline_pad),
-                            vec2(shaped.x, cap_h),
-                        )
-                    } else {
-                        Rect::from_min_size(
-                            glyph_origin - Vec2::new(shaped_left, 0.0),
-                            screen_rect.size(),
-                        )
-                    };
+                    let paint_rect = Rect::from_min_size(
+                        glyph_origin - Vec2::new(shaped_left, 0.0),
+                        screen_rect.size(),
+                    );
                     self.text_areas.push(TextBufferArea::new(
                         buffer.clone(),
                         paint_rect,
@@ -2571,21 +2480,6 @@ impl MdRender {
     }
 }
 
-/// Per-corner rounding for smart-corner bg painting. Returns a
-/// `CornerRadius` (egui 0.31's per-corner type) with a per-side radius —
-/// e.g. a wrapped capsule's full cap on its true end and the subtle
-/// inline-code radius on its broken end.
-fn corner_rounding(left_radius: f32, right_radius: f32) -> egui::CornerRadius {
-    let l = left_radius as u8;
-    let r = right_radius as u8;
-    egui::CornerRadius {
-        nw: l,
-        sw: l,
-        ne: r,
-        se: r,
-    }
-}
-
 // ─── cursor + hit-test helpers (read-only over fragments) ────────────
 
 /// Read-only hit-testing over the fragments painted last frame.
@@ -2600,29 +2494,6 @@ impl<'a> Fragments<'a> {
     /// at a shared boundary `(a, b)`/`(b, c)`, the *later* fragment
     /// wins (cursor-affinity matches paint).
     pub fn fragment_at_offset(self, offset: Grapheme) -> Option<&'a Fragment> {
-        // A caret at a chip's edge sits at the pill edge, not inside its padding
-        // or favicon slot: prefer the chip's boundary anchor (a zero-width Spacer
-        // at exactly `offset`, which `fragment_x` resolves to the pill edge) over
-        // the wider glyph fragments that also span the offset. A wrapped capsule
-        // re-opens its scope per row, giving every row such anchors at the same
-        // source positions — the caret belongs at the capsule's *true* edge:
-        // the first anchor for its start, the last for its end.
-        let mut anchors = self.0.iter().filter(|f| {
-            f.source_range == (offset, offset)
-                && matches!(f.content, FragmentContent::Spacer)
-                && f.style_stack.last().is_some_and(|s| s.chip)
-        });
-        if let Some(first) = anchors.next() {
-            let leading = first
-                .style_stack
-                .last()
-                .is_some_and(|s| s.source_range.start() == offset);
-            return Some(if leading {
-                first
-            } else {
-                anchors.next_back().unwrap_or(first)
-            });
-        }
         self.0.iter().rev().find(|f| {
             let (s, e) = f.source_range;
             s <= offset && offset <= e
@@ -2718,20 +2589,7 @@ impl<'a> Fragments<'a> {
     /// the offset's position within the range (midpoint rule). For
     /// non-atomic, sum cluster advances from `source_range.start`.
     pub fn fragment_x(self, fragment: &Fragment, offset: Grapheme) -> f32 {
-        let chip_scope = fragment
-            .style_stack
-            .last()
-            .filter(|s| s.chip)
-            .map(|s| s.source_range);
         if fragment.atomic {
-            // The caret beside a chip atom sits beside the capsule: back
-            // out the side pad between this fragment's glyph rect and the
-            // capsule edge (pads span the row, so height ≈ row height).
-            let pad = if chip_scope.is_some() {
-                fragment.rect.height() * CHIP_SIDE_PAD
-            } else {
-                0.0
-            };
             // Absolute midpoint offset of the range; offsets in the first
             // half snap to the left edge, the rest to the right edge.
             let mid = fragment.source_range.start().0
@@ -2742,25 +2600,11 @@ impl<'a> Fragments<'a> {
                     .saturating_sub(fragment.source_range.start().0))
                     / 2;
             if offset.0 < mid {
-                fragment.rect.min.x + fragment.content_inset.left - pad
+                fragment.rect.min.x + fragment.content_inset.left
             } else {
-                fragment.rect.max.x - fragment.content_inset.right + pad
+                fragment.rect.max.x - fragment.content_inset.right
             }
         } else {
-            // A chip's scope pads are the capsule's side padding; the
-            // caret at their source position renders at the capsule's
-            // outer edge — left edge for the leading pad, right for the
-            // trailing.
-            if let Some(scope) = chip_scope
-                && fragment.source_range.is_empty()
-                && matches!(fragment.content, FragmentContent::Spacer)
-            {
-                return if fragment.source_range.start() == scope.start() {
-                    fragment.rect.min.x
-                } else {
-                    fragment.rect.max.x
-                };
-            }
             let into = offset.0.saturating_sub(fragment.source_range.start().0);
             if let FragmentContent::Glyphs {
                 cluster_advances, ..
@@ -2860,15 +2704,7 @@ impl MdRender {
             let Some((salt, sense)) = f.interaction else {
                 continue;
             };
-            // Chips paint their pill `inline_pad` (= row_spacing/2) beyond
-            // the text band; match the interact rect to the ink so a wrapped
-            // pill's rows meet across the gap and a tap between them hits it.
-            let rect = if f.style_stack.iter().any(|s| s.chip) {
-                f.rect
-                    .expand2(egui::vec2(0.0, self.layout.row_spacing / 2.0))
-            } else {
-                f.rect
-            };
+            let rect = f.rect;
             let parent_id = parent_base.with(salt);
             let r = ui.interact(rect, parent_id.with(i), sense);
             let merged = match per_parent.remove(&parent_id) {

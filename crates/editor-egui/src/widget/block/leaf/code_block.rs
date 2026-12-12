@@ -6,8 +6,6 @@ use egui::{Pos2, Rect, Stroke, Ui, Vec2};
 use crate::MdRender;
 use crate::widget::utils::wrap_layout::{FontFamily, Format, Layout};
 
-use crate::palette::translucent_over;
-
 impl<'ast> MdRender {
     pub fn text_format_code_block(&self, parent: &AstNode<'_>) -> Format {
         let parent_text_format = self.text_format(parent);
@@ -99,10 +97,6 @@ impl<'ast> MdRender {
 
         let rect = Rect::from_min_size(top_left, Vec2::new(width, height));
         let theme = self.theme;
-        if let Some(code) = theme.code_variant() {
-            let fill = translucent_over(code.background, theme.neutral_bg(), 0.5);
-            ui.painter().rect_filled(rect, 2., fill);
-        }
         ui.painter().rect_stroke(
             rect,
             2.,
@@ -220,10 +214,6 @@ impl<'ast> MdRender {
 
         let rect = Rect::from_min_size(top_left, Vec2::new(width, height));
         let theme = self.theme;
-        if let Some(code) = theme.code_variant() {
-            let fill = translucent_over(code.background, theme.neutral_bg(), 0.5);
-            ui.painter().rect_filled(rect, 2., fill);
-        }
         ui.painter().rect_stroke(
             rect,
             2.,
@@ -325,31 +315,19 @@ impl<'ast> MdRender {
     }
 
     /// The color highlighted code of `style` draws in, kept readable on
-    /// the block's fill or, without one, on the note's background.
+    /// the note's background.
     fn code_color(&self, style: CodeStyle) -> egui::Color32 {
         let theme = self.theme;
-        let (color, background) = if let Some(code) = theme.code_variant() {
-            let color = match style {
-                CodeStyle::Keyword => code.keyword,
-                CodeStyle::Function => code.function,
-                CodeStyle::Type => code.class,
-                CodeStyle::String => code.string,
-                CodeStyle::Number => code.number,
-                CodeStyle::Comment => code.comment,
-            };
-            (color, code.background)
-        } else {
-            let fg = theme.fg();
-            let color = match style {
-                CodeStyle::Keyword => fg.magenta,
-                CodeStyle::Function => fg.blue,
-                CodeStyle::Type => fg.cyan,
-                CodeStyle::String => fg.green,
-                CodeStyle::Number => fg.yellow,
-                CodeStyle::Comment => theme.neutral_fg_secondary(),
-            };
-            (color, self.ctx.global_style().visuals.panel_fill)
+        let fg = theme.fg();
+        let color = match style {
+            CodeStyle::Keyword => fg.magenta,
+            CodeStyle::Function => fg.blue,
+            CodeStyle::Type => fg.cyan,
+            CodeStyle::String => fg.green,
+            CodeStyle::Number => fg.yellow,
+            CodeStyle::Comment => theme.neutral_fg_secondary(),
         };
+        let background = self.ctx.global_style().visuals.panel_fill;
         crate::palette::ensure_normal_text_contrast(color, background)
     }
 

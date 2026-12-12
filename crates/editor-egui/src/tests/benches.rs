@@ -285,8 +285,7 @@ fn bench_render_cold() {
     bench("gen_doc_large seed=0 ~100k", &generated_100k);
 }
 
-/// Cold-open the editor at an arbitrary offset and render — the
-/// search-preview hot path. We restore a persisted anchor (a top-level
+/// Cold-open the editor at an arbitrary offset and render. We restore a persisted anchor (a top-level
 /// block index), drive the affine scroll area through one full frame
 /// (set_offset + visible + paint), and time the whole thing.
 ///

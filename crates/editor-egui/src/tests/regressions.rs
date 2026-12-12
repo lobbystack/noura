@@ -491,8 +491,8 @@ fn adjacent_inline_code_backgrounds_dont_overlap() {
 /// Originally the fold tag revealed to its ~22-char source when the cursor
 /// landed on the heading line; on a narrow viewport that expansion wrapped
 /// the heading across rows and up-arrowing stuck inside the wrapped tag.
-/// The tag renders as a compact chip now, but the narrow width keeps the
-/// heading wrapping across rows, preserving the walk this test guards.
+/// The marker shows as written now, and the narrow width keeps the heading
+/// wrapping across rows, preserving the walk this test guards.
 /// (The property suite runs at the fixed 800px `SCREEN_SIZE`, where the
 /// heading never wraps and the original bug stayed hidden.)
 #[test]

@@ -12,26 +12,6 @@ pub struct Theme {
 
     pub bright: ThemeVariant,
     pub dark_prefs: Preferences,
-
-    pub code: Option<CodeTheme>,
-}
-
-#[derive(Clone, Copy)]
-pub struct CodeTheme {
-    pub light: CodeVariant,
-    pub dark: CodeVariant,
-}
-
-#[derive(Clone, Copy)]
-pub struct CodeVariant {
-    pub background: Color32,
-    pub text: Color32,
-    pub comment: Color32,
-    pub class: Color32,
-    pub function: Color32,
-    pub keyword: Color32,
-    pub string: Color32,
-    pub number: Color32,
 }
 
 #[derive(Clone, Copy)]
@@ -96,13 +76,6 @@ impl Theme {
 
     pub fn dark(&self) -> bool {
         !self.light()
-    }
-
-    pub fn code_variant(&self) -> Option<CodeVariant> {
-        self.code.map(|code| match self.current {
-            Mode::Light => code.light,
-            Mode::Dark => code.dark,
-        })
     }
 
     /// Returns the foreground neutral color i.e. black in light mode, white in
@@ -341,69 +314,6 @@ impl Theme {
                 tertiary: Palette::Magenta,
                 quaternary: Palette::Cyan,
             },
-            code: None,
-        }
-    }
-
-    pub fn apple(current: Mode) -> Self {
-        Self {
-            current,
-            dim: ThemeVariant {
-                black: Color32::from_rgb(0x00, 0x00, 0x00),
-                grey: Color32::from_rgb(0x1D, 0x1D, 0x1D),
-                white: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                red: Color32::from_rgb(0xFF, 0x38, 0x3C),
-                green: Color32::from_rgb(0x34, 0xC7, 0x59),
-                yellow: Color32::from_rgb(0xFF, 0xCC, 0x00),
-                blue: Color32::from_rgb(0x00, 0x6B, 0xC9),
-                magenta: Color32::from_rgb(0xCB, 0x30, 0xE0),
-                cyan: Color32::from_rgb(0x00, 0xC0, 0xE8),
-            },
-            light_prefs: Preferences {
-                primary: Palette::Blue,
-                secondary: Palette::Green,
-                tertiary: Palette::Magenta,
-                quaternary: Palette::Cyan,
-            },
-            bright: ThemeVariant {
-                black: Color32::from_rgb(0x00, 0x00, 0x00),
-                grey: Color32::from_rgb(0xF6, 0xF6, 0xF6),
-                white: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                red: Color32::from_rgb(0xFF, 0x42, 0x45),
-                green: Color32::from_rgb(0x30, 0xD1, 0x58),
-                yellow: Color32::from_rgb(0xFF, 0xD6, 0x00),
-                blue: Color32::from_rgb(0x00, 0x91, 0xFF),
-                magenta: Color32::from_rgb(0xDB, 0x34, 0xF2),
-                cyan: Color32::from_rgb(0x3C, 0xD3, 0xFE),
-            },
-            dark_prefs: Preferences {
-                primary: Palette::Blue,
-                secondary: Palette::Green,
-                tertiary: Palette::Magenta,
-                quaternary: Palette::Cyan,
-            },
-            code: Some(CodeTheme {
-                light: CodeVariant {
-                    background: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                    text: Color32::from_rgb(0x00, 0x00, 0x00),
-                    comment: Color32::from_rgb(0x5D, 0x6C, 0x79),
-                    class: Color32::from_rgb(0x1C, 0x46, 0x4A),
-                    function: Color32::from_rgb(0x32, 0x6D, 0x74),
-                    keyword: Color32::from_rgb(0x9B, 0x23, 0x93),
-                    string: Color32::from_rgb(0xC4, 0x1A, 0x16),
-                    number: Color32::from_rgb(0x1C, 0x00, 0xCF),
-                },
-                dark: CodeVariant {
-                    background: Color32::from_rgb(0x25, 0x25, 0x2A),
-                    text: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                    comment: Color32::from_rgb(0x6C, 0x79, 0x86),
-                    class: Color32::from_rgb(0x9E, 0xF1, 0xDD),
-                    function: Color32::from_rgb(0x67, 0xB7, 0xA4),
-                    keyword: Color32::from_rgb(0xFC, 0x5F, 0xA3),
-                    string: Color32::from_rgb(0xFC, 0x6A, 0x5D),
-                    number: Color32::from_rgb(0xD0, 0xBF, 0x69),
-                },
-            }),
         }
     }
 }
@@ -546,16 +456,6 @@ mod tests {
     }
 
     #[test]
-    fn apple_theme_accent_passes_inline_code_contrast() {
-        for mode in [Mode::Light, Mode::Dark] {
-            let theme = Theme::apple(mode);
-            let accent = theme.fg().get_color(theme.prefs().primary);
-            let background = theme.neutral_bg_secondary();
-            assert!(contrast_ratio(accent, background).passes_normal_text());
-        }
-    }
-
-    #[test]
     fn system_accents_adjust_to_pass_normal_text() {
         let light_accents = [
             Color32::from_rgb(0xFF, 0x38, 0x3C),
@@ -578,7 +478,7 @@ mod tests {
             Color32::from_rgb(0x8E, 0x8E, 0x93),
         ];
 
-        let theme = Theme::apple(Mode::Light);
+        let theme = Theme::default(Mode::Light);
         for accent in light_accents {
             let adjusted = ensure_normal_text_contrast(accent, theme.bright.grey);
             assert!(contrast_ratio(adjusted, theme.bright.grey).passes_normal_text());
@@ -588,13 +488,18 @@ mod tests {
             assert!(contrast_ratio(adjusted, theme.dim.grey).passes_normal_text());
         }
 
-        assert_eq!(
-            ensure_normal_text_contrast(theme.dim.blue, theme.bright.grey),
-            theme.dim.blue
+        // Colors that already pass stay as they are.
+        let (dark_blue, light_blue) = (
+            Color32::from_rgb(0x00, 0x6B, 0xC9),
+            Color32::from_rgb(0x00, 0x91, 0xFF),
         );
         assert_eq!(
-            ensure_normal_text_contrast(theme.bright.blue, theme.dim.grey),
-            theme.bright.blue
+            ensure_normal_text_contrast(dark_blue, theme.bright.grey),
+            dark_blue
+        );
+        assert_eq!(
+            ensure_normal_text_contrast(light_blue, theme.dim.grey),
+            light_blue
         );
     }
 }

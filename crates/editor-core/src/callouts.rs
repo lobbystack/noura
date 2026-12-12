@@ -159,8 +159,8 @@ impl<'ast> MdDoc {
         syntax
     }
 
-    /// Whether a callout shows its source: while the caret, the selection,
-    /// a find match or a search preview touches it anywhere.
+    /// Whether a callout shows its source: while the caret, the selection
+    /// or the find match touches it anywhere.
     pub fn callout_revealed(&self, node: &'ast AstNode<'ast>) -> bool {
         self.range_revealed(self.node_range(node), true)
     }

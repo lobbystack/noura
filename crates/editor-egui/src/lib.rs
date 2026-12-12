@@ -190,8 +190,6 @@ pub struct MdRender {
 pub enum ScrollTarget {
     Cursor,
     FindMatch,
-    /// Read-only search-preview snippet (see `MdRender::preview_match`).
-    Preview,
 }
 
 /// A collaborator's cursor or selection, in grapheme offsets of the note's
@@ -1263,13 +1261,6 @@ impl Editor {
 
                         self.paint_find_matches(ui);
 
-                        // read-only search-preview snippet highlight
-                        if let Some(range) = self.edit.renderer.preview_match {
-                            let theme = self.edit.renderer.theme;
-                            let color = theme.fg().yellow.lerp_to_gamma(theme.neutral_bg(), 0.5);
-                            self.edit.show_range(ui, range, color);
-                        }
-
                         if let Some(range) = self.edit.renderer.platform_marked {
                             let theme = self.edit.renderer.theme;
                             let color = theme.accent().lerp_to_gamma(theme.neutral_bg(), 0.75);
@@ -1305,15 +1296,6 @@ impl Editor {
                 self.scroll_to_range_parsed(root, canvas_rect, range);
             }
         }
-
-        if matches!(self.edit.pending_scroll, Some(ScrollTarget::Preview)) {
-            self.edit.pending_scroll = None;
-            if let (Some(canvas_rect), Some(range)) =
-                (captured_canvas_rect, self.edit.renderer.preview_match)
-            {
-                self.scroll_to_range_parsed(root, canvas_rect, range);
-            }
-        }
     }
 
     pub fn open_navigate(&mut self, byte_range: std::ops::Range<usize>) {
@@ -1341,8 +1323,7 @@ impl Editor {
         self.edit.pending_scroll = Some(ScrollTarget::Cursor);
     }
 
-    /// Scrolls `range`, a find match or a search preview, to the middle of
-    /// the view.
+    /// Scrolls `range`, the find match, to the middle of the view.
     fn scroll_to_range_parsed<'a>(
         &mut self,
         root: &'a AstNode<'a>,

@@ -2,7 +2,7 @@
 //! code stays readable on what it draws over, and a checked box shows its
 //! mark against its fill.
 
-use editor_egui::palette::{Mode, Theme, ThemeExt as _, contrast_ratio};
+use editor_egui::palette::{Mode, contrast_ratio};
 use editor_egui::{Editor, MdConfig};
 use egui::{
     Color32, Shape,
@@ -18,7 +18,7 @@ const TOKENS: [&str; 6] = ["comment", "struct", "main", "Point", "42", "text"];
 
 /// A harness showing an editor on `text` in `theme`'s appearance, with the
 /// theme set when `set` holds, as an app that picks its own does.
-fn harness(text: &'static str, mode: Mode, set: Option<Theme>) -> Harness<'static, Option<Editor>> {
+fn harness(text: &'static str, mode: Mode) -> Harness<'static, Option<Editor>> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(800.0, 600.0))
         .with_theme(match mode {
@@ -27,9 +27,6 @@ fn harness(text: &'static str, mode: Mode, set: Option<Theme>) -> Harness<'stati
         })
         .with_context_setup(move |ctx| {
             editor_egui::register_font_system(ctx, editor_egui::fonts::default_font_database());
-            if let Some(theme) = set {
-                ctx.set_lb_theme(theme);
-            }
         })
         .build_ui_state(
             move |ui, editor: &mut Option<Editor>| {
@@ -65,7 +62,7 @@ fn token_colors(harness: &Harness<'static, Option<Editor>>) -> Vec<(&'static str
 #[test]
 fn highlighted_code_draws_a_color_for_each_kind_of_token() {
     for mode in [Mode::Light, Mode::Dark] {
-        let harness = harness(CODE, mode, None);
+        let harness = harness(CODE, mode);
         let colors = token_colors(&harness);
         let plain = editor(&harness)
             .painted_spans()
@@ -94,25 +91,8 @@ fn highlighted_code_draws_a_color_for_each_kind_of_token() {
 #[test]
 fn every_code_color_reads_on_the_note_s_background() {
     for mode in [Mode::Light, Mode::Dark] {
-        let harness = harness(CODE, mode, None);
+        let harness = harness(CODE, mode);
         let background = harness.ctx.global_style().visuals.panel_fill;
-        for (token, color) in token_colors(&harness) {
-            assert!(
-                contrast_ratio(color, background).passes_normal_text(),
-                "{token} in {color:?} on {background:?}"
-            );
-        }
-    }
-}
-
-/// A theme with code colors of its own fills the block, so they must read
-/// on that fill.
-#[test]
-fn every_code_color_of_a_code_theme_reads_on_the_code_block() {
-    for mode in [Mode::Light, Mode::Dark] {
-        let theme = Theme::apple(mode);
-        let background = theme.code_variant().expect("a code theme").background;
-        let harness = harness(CODE, mode, Some(theme));
         for (token, color) in token_colors(&harness) {
             assert!(
                 contrast_ratio(color, background).passes_normal_text(),
@@ -172,7 +152,7 @@ fn distance(a: Color32, b: Color32) -> u32 {
 #[test]
 fn a_checked_box_shows_its_mark_against_its_fill() {
     for mode in [Mode::Light, Mode::Dark] {
-        let mut harness = harness("first line\n\n- [x] done\n- [ ] open\n", mode, None);
+        let mut harness = harness("first line\n\n- [x] done\n- [ ] open\n", mode);
         // The box's fill and mark animate in.
         for _ in 0..30 {
             harness.step();
@@ -188,7 +168,7 @@ fn a_checked_box_shows_its_mark_against_its_fill() {
 #[test]
 fn an_open_box_draws_no_visible_mark() {
     for mode in [Mode::Light, Mode::Dark] {
-        let mut harness = harness("first line\n\n- [ ] open\n", mode, None);
+        let mut harness = harness("first line\n\n- [ ] open\n", mode);
         for _ in 0..30 {
             harness.step();
         }
