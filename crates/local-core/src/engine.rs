@@ -95,6 +95,14 @@ pub struct WorkspaceEngine {
     /// Set by the watcher thread when a visible path changes, and cleared
     /// when a walk starts or a poll takes the watcher's reports.
     watched: Arc<AtomicBool>,
+    /// The files the index last found malformed whose object left the
+    /// index then, by path, with the object's type. Another app that
+    /// rewrites a file in place leaves it malformed for a moment, empty or
+    /// with its frontmatter cut off, and the index can read it then.
+    /// [`Self::list_objects`] reads these files again, so their objects
+    /// list before the watcher reports the rest of the write. Changed only
+    /// under the index lock.
+    malformed_objects: Mutex<HashMap<String, String>>,
     /// What the walks found beyond the index itself.
     scan_state: Mutex<ScanState>,
     /// The workspace's ignore patterns, compiled, with the list they came
@@ -292,6 +300,7 @@ impl WorkspaceEngine {
             self_writes,
             dirty,
             watched,
+            malformed_objects: Mutex::new(HashMap::new()),
             scan_state: Mutex::new(ScanState::default()),
             ignores: Mutex::new(None),
             link_targets: Mutex::new(None),

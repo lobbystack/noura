@@ -69,8 +69,12 @@ impl Sharing {
         folder: &mut Folder,
         app_data: &Path,
     ) {
-        self.screen.notice = None;
-        self.screen.problem = None;
+        // Copied only says the window took the link, so the notice that
+        // the link was copied stays.
+        if action != ShareAction::Copied {
+            self.screen.notice = None;
+            self.screen.problem = None;
+        }
         let result = self.try_act(action, service, folder, app_data).await;
         if let Err(error) = result {
             self.screen.problem = Some(share_message(&error));

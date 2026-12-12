@@ -547,6 +547,21 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
     }
 }
 
+/// Read `read` until `done` holds for what it returns, for up to a
+/// minute, and return that. For backends that run on threads of their own.
+#[track_caller]
+pub fn wait<T: std::fmt::Debug>(what: &str, read: impl Fn() -> T, done: impl Fn(&T) -> bool) -> T {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let value = read();
+        if done(&value) {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "{what} never came: {value:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Poll until background work finishes. A CI runner can take most of a
 /// minute to compile a plugin.
 pub fn settle(app: &mut App) {

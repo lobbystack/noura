@@ -263,11 +263,15 @@ async fn write_loop(mut txn: SqliteTxn, mut queue: mpsc::Receiver<Job>, stats: A
         stats.jobs.fetch_add(group.len() as u64, Ordering::Relaxed);
         let outcome = commit_group(&mut txn, &mut group).await;
         stats.transactions.fetch_add(1, Ordering::Relaxed);
+        // Whether pushes queued while the group committed, read before the
+        // replies go out: a push a reply sets off isn't one that waited, so
+        // how fast a client answers never postpones the checkpoint.
+        let waiting = !queue.is_empty();
         for queued in group {
             queued.finish(outcome.clone());
         }
         since_checkpoint += 1;
-        if since_checkpoint >= CHECKPOINT_EVERY || queue.is_empty() {
+        if since_checkpoint >= CHECKPOINT_EVERY || !waiting {
             if txn.checkpoint("PASSIVE").await.is_ok() {
                 stats.checkpoints.fetch_add(1, Ordering::Relaxed);
             }

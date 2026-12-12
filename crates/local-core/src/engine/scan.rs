@@ -71,15 +71,25 @@ type Batches<'a> = &'a mut dyn FnMut(Vec<MarkdownIndexEntry>) -> Result<()>;
 /// Replace what `index` holds with every visible Markdown file, written in
 /// batches as the walk reads them. A rebuild writes into a new database and
 /// puts it in place only once this returns, so an interrupted rebuild
-/// leaves the index it replaces as it was.
+/// leaves the index it replaces as it was. Returns the files it found
+/// malformed.
 pub(super) fn scan_into(
     root: &Path,
     ignore_patterns: &[String],
     index: &mut IndexStore,
-) -> Result<()> {
+) -> Result<HashSet<String>> {
     index.replace_markdown(&[])?;
     let ignores = Arc::new(compile_workspace_ignores(root, ignore_patterns)?);
-    let mut write = |batch: Vec<MarkdownIndexEntry>| index.reconcile_markdown(&batch, &[]);
+    let mut malformed = HashSet::new();
+    let mut write = |batch: Vec<MarkdownIndexEntry>| {
+        malformed.extend(
+            batch
+                .iter()
+                .filter(|(_, bytes, _, parsed)| super::reconcile::reads_malformed(bytes, parsed))
+                .map(|(path, ..)| path.clone()),
+        );
+        index.reconcile_markdown(&batch, &[])
+    };
     let mut scan = scan_with(
         root,
         walker_over(root, ignores, &[root.to_owned()]),
@@ -87,7 +97,8 @@ pub(super) fn scan_into(
         false,
         Some(&mut write),
     )?;
-    write(std::mem::take(&mut scan.changed))
+    write(std::mem::take(&mut scan.changed))?;
+    Ok(malformed)
 }
 
 /// Indexed `(size, mtime)` per path, and the paths to re-read regardless.

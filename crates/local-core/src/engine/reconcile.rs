@@ -3,6 +3,17 @@
 
 use super::*;
 
+/// Whether `bytes`, read as `parsed`, make a malformed file: frontmatter
+/// that doesn't parse, or nothing but a start of the opening `---` line, as
+/// in an empty file. Another app that rewrites a file in place leaves it
+/// like that for a moment.
+pub(super) fn reads_malformed(bytes: &[u8], parsed: &ParsedMarkdown) -> bool {
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    matches!(parsed, ParsedMarkdown::Malformed { .. })
+        || b"---\n".starts_with(text)
+        || b"---\r\n".starts_with(text)
+}
+
 /// More object changes than this in one reconciliation go out as a single
 /// `objects:changed` event, so bulk edits cannot flood the event channel.
 pub(super) const OBJECT_EVENT_BATCH_LIMIT: usize = 32;
@@ -61,7 +72,7 @@ impl WorkspaceEngine {
         let next = self.index_path.with_extension("sqlite.next");
         super::remove_index_files(&next, "index_rebuild")?;
         let mut replacement = IndexStore::open(&next)?;
-        scan_into(&self.root, &self.current_ignore(), &mut replacement)?;
+        let malformed = scan_into(&self.root, &self.current_ignore(), &mut replacement)?;
         // Copy the new index into the live database rather than renaming
         // it into place, so connections other processes hold stay valid
         // (`IndexStore::replace_with`). Until the copy commits, `.next`
@@ -69,6 +80,9 @@ impl WorkspaceEngine {
         let mut index = self.index.lock().map_err(|_| lock_error("index_rebuild"))?;
         // A new store, so caches keyed on the store see the change.
         *index = IndexStore::replace_with(&self.index_path, &replacement)?;
+        // The new index read every file, so it remembers only the files
+        // it found malformed, under its lock as every index change does.
+        self.keep_malformed_objects(&malformed)?;
         drop(index);
         drop(replacement);
         let _ = super::remove_index_files(&next, "index_rebuild");
@@ -392,6 +406,10 @@ impl WorkspaceEngine {
         let before = index.object_heads(&ids)?;
         index.reconcile_markdown(&changed, &removed)?;
         let after = index.object_heads(&ids)?;
+        // Under the index lock, so the files remembered change in the
+        // order the index does: `read_canonical_file` updates the index
+        // outside the change gate.
+        self.note_malformed_objects(&before, &after, &changed, &removed)?;
         drop(index);
         // Sync brings the rewrites the device that moved the file made, so
         // only this device's moves and other apps' move links here.
@@ -409,6 +427,66 @@ impl WorkspaceEngine {
             serde_json::json!({ "paths": touched }),
         );
         Ok(())
+    }
+
+    /// Remember each file whose object just left the index because the
+    /// index found the file malformed, and forget a file once a read finds
+    /// it well formed or gone.
+    fn note_malformed_objects(
+        &self,
+        before: &HashMap<String, crate::index::ObjectHead>,
+        after: &HashMap<String, crate::index::ObjectHead>,
+        changed: &[MarkdownIndexEntry],
+        removed: &[String],
+    ) -> Result<()> {
+        let mut remembered = self
+            .malformed_objects
+            .lock()
+            .map_err(|_| lock_error("workspace_reconcile"))?;
+        let mut malformed = HashSet::new();
+        for (path, bytes, _, parsed) in changed {
+            if reads_malformed(bytes, parsed) {
+                malformed.insert(path.as_str());
+            } else {
+                remembered.remove(path);
+            }
+        }
+        for path in removed {
+            remembered.remove(path);
+        }
+        for (id, head) in before {
+            if !after.contains_key(id) && malformed.contains(head.relative_path.as_str()) {
+                remembered.insert(head.relative_path.clone(), head.object_type.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// After a rebuild that found the files in `malformed` malformed,
+    /// forget every other file: the rebuild read it well formed, or it's
+    /// gone.
+    pub(super) fn keep_malformed_objects(&self, malformed: &HashSet<String>) -> Result<()> {
+        self.malformed_objects
+            .lock()
+            .map_err(|_| lock_error("index_rebuild"))?
+            .retain(|path, _| malformed.contains(path));
+        Ok(())
+    }
+
+    /// The files of `object_type` objects that the index last found
+    /// malformed.
+    pub(super) fn malformed_object_files(&self, object_type: &str) -> Result<Vec<String>> {
+        let remembered = self
+            .malformed_objects
+            .lock()
+            .map_err(|_| lock_error(LIST_OPERATION))?;
+        let mut paths: Vec<String> = remembered
+            .iter()
+            .filter(|(_, kind)| *kind == object_type)
+            .map(|(path, _)| path.clone())
+            .collect();
+        paths.sort();
+        Ok(paths)
     }
 
     /// Wait up to `wait` for the native watcher and reconcile what it
@@ -1083,6 +1161,55 @@ mod tests {
         });
 
         assert!(files.contains("late.md"));
+    }
+
+    /// A walk on another thread finds a task's file malformed: in one hold
+    /// of the index lock it drops the task from the index and remembers the
+    /// file. A listing that started meanwhile still finds the task in its
+    /// file, which is whole on disk. The pause gives the listing time to
+    /// reach the index before the walk changes it; the listing must find
+    /// the task however long that takes.
+    #[test]
+    fn a_listing_finds_an_object_a_walk_drops_from_the_index_meanwhile() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        engine.force_watch_fault(crate::WatchFault::Silent);
+        let created = engine
+            .create_object(CreateObjectInput {
+                object_type: "task".into(),
+                title: "Weed".into(),
+                body: String::new(),
+                relative_path: Some("Weed.md".into()),
+                properties: BTreeMap::new(),
+            })
+            .unwrap();
+
+        let listed = std::thread::scope(|scope| {
+            let mut index = engine.index.lock().unwrap();
+            let listing = scope.spawn(|| engine.list_objects("task").unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let empty = markdown::parse_markdown("Weed.md", b"");
+            index
+                .reconcile_markdown(&[("Weed.md".to_owned(), Vec::new(), 0, empty)], &[])
+                .unwrap();
+            engine
+                .malformed_objects
+                .lock()
+                .unwrap()
+                .insert("Weed.md".to_owned(), "task".to_owned());
+            drop(index);
+            listing.join().unwrap()
+        });
+
+        assert_eq!(
+            listed
+                .iter()
+                .map(|object| object.id.as_str())
+                .collect::<Vec<_>>(),
+            [created.value.id.as_str()]
+        );
     }
 
     #[test]

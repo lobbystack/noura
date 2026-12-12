@@ -343,8 +343,15 @@ fn the_share_dialog_creates_updates_and_revokes_a_link_a_browser_opens() {
         runtime.block_on(browser(&link)),
         Ok((1, "Plan".to_owned(), "# Plan\n".to_owned()))
     );
+    // The notice stays once the window took the link.
     a.dialog_until("the link shows", |screen| {
-        screen.links.len() == 1 && screen.workspace_links.len() == 1
+        screen.links.len() == 1
+            && screen.workspace_links.len() == 1
+            && screen.copy.is_none()
+            && screen
+                .notice
+                .as_deref()
+                .is_some_and(|notice| notice.starts_with("Link copied."))
     });
 
     // Copy hands back the same link.
@@ -360,6 +367,7 @@ fn the_share_dialog_creates_updates_and_revokes_a_link_a_browser_opens() {
         .click();
     a.harness.run_steps(3);
     a.typing("Ana ");
+    assert_eq!(a.shown(), "Ana # Plan\n");
     a.share_dialog();
     a.dialog_until("the link shows again", |screen| screen.links.len() == 1);
     a.harness
