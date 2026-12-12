@@ -61,6 +61,10 @@ pub trait SegmentStore: Send + Sync + 'static {
 /// flushes it, renames it into place and flushes the directory.
 pub struct DiskStore {
     root: PathBuf,
+    /// Taken for each rename into place. Two `PATCH`es of one segment put
+    /// the same key, and on Windows a rename that replaces a file another
+    /// rename is replacing fails with access denied.
+    renames: Arc<std::sync::Mutex<()>>,
 }
 
 impl DiskStore {
@@ -69,6 +73,7 @@ impl DiskStore {
         std::fs::create_dir_all(root.join(".partial"))?;
         Ok(Self {
             root: root.to_owned(),
+            renames: Arc::default(),
         })
     }
 
@@ -116,6 +121,7 @@ impl SegmentStore for DiskStore {
     fn put(&self, key: &str, bytes: Bytes) -> BoxFuture<'_, io::Result<()>> {
         let path = self.path(key);
         let partial = self.root.join(".partial");
+        let renames = self.renames.clone();
         blocking(move || {
             use std::io::Write;
             let path = path?;
@@ -124,7 +130,12 @@ impl SegmentStore for DiskStore {
             let mut file = tempfile::NamedTempFile::new_in(&partial)?;
             file.write_all(&bytes)?;
             file.as_file().sync_all()?;
-            file.persist(&path).map_err(|e| e.error)?;
+            {
+                let _renaming = renames
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                file.persist(&path).map_err(|e| e.error)?;
+            }
             sync_dir(parent)?;
             sync_dir(parent.parent().expect("a workspace directory"))?;
             Ok(())
