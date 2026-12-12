@@ -166,7 +166,8 @@ pub struct State {
     #[serde(default)]
     pub max_file: Option<u64>,
     /// The part files that hold the rest of this state: its objects, live
-    /// sets and outboxes, which a save writes only as they change (§15).
+    /// sets, chain positions, the records its checkpoint chain counts and
+    /// its outboxes, which a save writes only as they change (§15).
     #[serde(default, skip_serializing_if = "super::saved::Parts::is_empty")]
     pub parts: super::saved::Parts,
 }
@@ -576,18 +577,6 @@ impl std::ops::Deref for Objects {
 
     fn deref(&self) -> &Self::Target {
         &self.map
-    }
-}
-
-impl From<BTreeMap<Id, Object>> for Objects {
-    fn from(map: BTreeMap<Id, Object>) -> Self {
-        Self {
-            map,
-            touched: Touched {
-                all: true,
-                rids: BTreeSet::new(),
-            },
-        }
     }
 }
 
