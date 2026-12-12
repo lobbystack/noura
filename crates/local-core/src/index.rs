@@ -498,6 +498,26 @@ impl IndexStore {
         Ok(heads)
     }
 
+    /// Every path the index holds one of `ids` at.
+    pub(crate) fn paths_of_ids(&self, ids: &[String]) -> Result<Vec<String>> {
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT f.relative_path FROM objects o JOIN files f ON f.id=o.file_id \
+                 WHERE o.stable_id=?1",
+            )
+            .map_err(|error| CoreError::index(error, "workspace_reconcile"))?;
+        let mut paths = Vec::new();
+        for id in ids {
+            let found = statement
+                .query_map([id], |row| row.get::<_, String>(0))
+                .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
+                .map_err(|error| CoreError::index(error, "workspace_reconcile"))?;
+            paths.extend(found);
+        }
+        Ok(paths)
+    }
+
     /// Path and revision recorded for one stable ID, without loading the body.
     pub(crate) fn object_location(&self, id: &str) -> Result<Option<(String, String)>> {
         let mut statement = self

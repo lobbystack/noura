@@ -266,13 +266,45 @@ impl WorkspaceEngine {
         let _changes = self.hold_changes();
         self.recover_pending_chat_mutations()?;
         let ignores = self.workspace_ignores()?;
-        let scope = resolve_scope(&self.root, &ignores, paths);
-        let metadata = self
-            .index
-            .lock()
-            .map_err(|_| lock_error("workspace_reconcile"))?
-            .file_metadata_under(&scope.paths)?;
-        let mut scan = scan_scope(&self.root, ignores, &scope, (&metadata, forced));
+        let mut requested = paths.to_vec();
+        let (scope, metadata, mut scan) = loop {
+            let scope = resolve_scope(&self.root, &ignores, &requested);
+            let metadata = self
+                .index
+                .lock()
+                .map_err(|_| lock_error("workspace_reconcile"))?
+                .file_metadata_under(&scope.paths)?;
+            let scan = scan_scope(&self.root, ignores.clone(), &scope, (&metadata, forced));
+            // A file another app moved may be reported at its new path
+            // before its old one. The index still holds its ID at the old
+            // path, so check that path too, or the ID would show twice.
+            let ids = scan
+                .changed
+                .iter()
+                .filter_map(|(_, _, _, parsed)| match parsed {
+                    ParsedMarkdown::Managed(object) => Some(object.id.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let covered = |path: &str| {
+                scope.paths.iter().any(|covered| {
+                    path.strip_prefix(covered.as_str())
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                })
+            };
+            let elsewhere = self
+                .index
+                .lock()
+                .map_err(|_| lock_error("workspace_reconcile"))?
+                .paths_of_ids(&ids)?
+                .into_iter()
+                .filter(|path| !covered(path))
+                .collect::<Vec<_>>();
+            if elsewhere.is_empty() || requested.len() > paths.len() {
+                break (scope, metadata, scan);
+            }
+            requested.extend(elsewhere);
+        };
         let removed = scan.removed(metadata.keys());
         self.merge_scan_state(&scope.paths, &scan);
         let changed = std::mem::take(&mut scan.changed);
@@ -1415,5 +1447,40 @@ mod tests {
             .count();
         assert_eq!(conflicts, 2);
         assert!(!engine.index_path().with_extension("sqlite.next").exists());
+    }
+
+    /// Another app's move can reach the engine as a report of the new path
+    /// alone, with the old one in a later batch or never. The ID still
+    /// shows at one path only.
+    #[test]
+    fn a_move_reported_only_at_its_new_path_keeps_one_path_for_the_id() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        let id = new_object_id("task");
+        put(
+            &engine,
+            "Tasks/ship.md",
+            &format!("---\nid: {id}\ntype: task\n---\n# Ship\n"),
+        );
+        engine.reconcile().unwrap();
+        std::fs::create_dir(engine.root().join("Done")).unwrap();
+        std::fs::rename(
+            engine.root().join("Tasks/ship.md"),
+            engine.root().join("Done/ship.md"),
+        )
+        .unwrap();
+        let walks = engine.workspace_walks_for_testing();
+
+        report(&engine, &["Done/ship.md"]);
+
+        assert_eq!(engine.workspace_walks_for_testing(), walks);
+        assert_eq!(
+            engine.read_object(&id).unwrap().relative_path,
+            "Done/ship.md"
+        );
+        let (kept, fresh) = index_and_rebuild(&engine);
+        assert_eq!(kept, fresh);
     }
 }
