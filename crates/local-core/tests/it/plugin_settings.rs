@@ -1,8 +1,10 @@
 //! Each plugin's workspace settings, `.noura/settings/<plugin-id>.yaml`
 //! (v1.md, Plugin settings): the host's writes check the revision, reach
 //! the disk before they return and stay inside the folder; sync lists and
-//! writes the folder's files and nothing else under `.noura`; and an edit
-//! in another app reaches the app as a change of that path.
+//! writes the folder's files and nothing else under `.noura`; a copy sync
+//! left beside a plugin's file reads and goes to the trash only while it
+//! holds what the reader saw; and an edit in another app reaches the app as
+//! a change of that path.
 
 #![allow(
     clippy::result_large_err,
@@ -146,6 +148,121 @@ fn sync_lists_and_writes_the_settings_folder_and_nothing_else_under_noura() {
 }
 
 #[cfg(unix)]
+#[test]
+fn a_copy_beside_a_plugins_file_reads_and_goes_to_the_trash_unchanged() {
+    let (workspace, _app_data, engine) = engine();
+    let copy = ".noura/settings/calendar (2).yaml";
+    std::fs::create_dir_all(workspace.path().join(".noura/settings")).unwrap();
+    std::fs::write(workspace.path().join(copy), b"hidden_types: [task]\n").unwrap();
+
+    let read = engine.read_settings_folder_file(copy).unwrap();
+    assert_eq!(read.bytes, b"hidden_types: [task]\n");
+    assert_eq!(read.revision, revision(b"hidden_types: [task]\n"));
+
+    // Changed since it was read: it stays.
+    std::fs::write(workspace.path().join(copy), b"hidden_types: [project]\n").unwrap();
+    let stale = engine.trash_settings_folder_file(copy, &read.revision);
+    assert_eq!(stale.unwrap_err().code, "revision_conflict");
+    assert!(workspace.path().join(copy).exists());
+
+    let current = engine.read_settings_folder_file(copy).unwrap();
+    engine
+        .trash_settings_folder_file(copy, &current.revision)
+        .unwrap();
+    assert!(!workspace.path().join(copy).exists());
+    assert_eq!(
+        engine.read_settings_folder_file(copy).unwrap_err().code,
+        "file_not_found"
+    );
+}
+
+#[test]
+fn only_files_directly_in_the_settings_folder_read_or_go_to_the_trash_as_settings() {
+    let (workspace, _app_data, engine) = engine();
+    std::fs::create_dir_all(workspace.path().join(".noura/settings/old")).unwrap();
+    std::fs::write(workspace.path().join("Plan.md"), b"# Plan\n").unwrap();
+    std::fs::write(workspace.path().join(".noura/notes.yaml"), b"a: 1\n").unwrap();
+    std::fs::write(
+        workspace.path().join(".noura/settings/old/a.yaml"),
+        b"a: 1\n",
+    )
+    .unwrap();
+    std::fs::write(workspace.path().join(".noura/settings/.hidden"), b"a: 1\n").unwrap();
+    for path in [
+        "Plan.md",
+        ".noura/notes.yaml",
+        ".noura/settings/old/a.yaml",
+        ".noura/settings/.hidden",
+        ".noura/settings/../notes.yaml",
+        "../outside.yaml",
+        "/etc/hosts",
+    ] {
+        assert_eq!(
+            engine.read_settings_folder_file(path).unwrap_err().code,
+            "not_a_settings_file",
+            "{path}"
+        );
+        assert_eq!(
+            engine
+                .trash_settings_folder_file(path, &revision(b"a: 1\n"))
+                .unwrap_err()
+                .code,
+            "not_a_settings_file",
+            "{path}"
+        );
+    }
+    assert!(workspace.path().join("Plan.md").exists());
+    assert!(workspace.path().join(".noura/notes.yaml").exists());
+
+    // A folder at a settings name isn't a file, and a file over 1 MiB
+    // doesn't read.
+    std::fs::create_dir(workspace.path().join(".noura/settings/tasks (2).yaml")).unwrap();
+    assert_eq!(
+        engine
+            .read_settings_folder_file(".noura/settings/tasks (2).yaml")
+            .unwrap_err()
+            .code,
+        "not_a_settings_file"
+    );
+    std::fs::write(
+        workspace.path().join(".noura/settings/big (2).yaml"),
+        vec![b'a'; (1 << 20) + 1],
+    )
+    .unwrap();
+    assert_eq!(
+        engine
+            .read_settings_folder_file(".noura/settings/big (2).yaml")
+            .unwrap_err()
+            .code,
+        "plugin_settings_too_large"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_settings_folder_reads_nothing_behind_it() {
+    let (workspace, _app_data, engine) = engine();
+    let outside = tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.yaml"), b"a: 1\n").unwrap();
+    std::fs::create_dir_all(workspace.path().join(".noura/settings")).unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("secret.yaml"),
+        workspace.path().join(".noura/settings/calendar (2).yaml"),
+    )
+    .unwrap();
+    assert!(
+        engine
+            .read_settings_folder_file(".noura/settings/calendar (2).yaml")
+            .is_err()
+    );
+    assert!(
+        engine
+            .trash_settings_folder_file(".noura/settings/calendar (2).yaml", &revision(b"a: 1\n"))
+            .is_err()
+    );
+    assert!(outside.path().join("secret.yaml").exists());
+}
+
 #[test]
 fn a_link_in_place_of_the_settings_folder_leads_sync_nowhere() {
     let (workspace, _app_data, engine) = engine();

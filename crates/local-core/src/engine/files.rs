@@ -505,7 +505,17 @@ impl WorkspaceEngine {
         relative_path: &str,
         expected_revision: &str,
     ) -> Result<()> {
-        let operation = "file_trash";
+        self.trash_if_unchanged(relative_path, expected_revision, "file_trash")
+    }
+
+    /// [`Self::trash_file_if_unchanged`] under `operation`, which decides
+    /// the folders the path may reach.
+    pub(super) fn trash_if_unchanged(
+        &self,
+        relative_path: &str,
+        expected_revision: &str,
+        operation: &str,
+    ) -> Result<()> {
         let source = resolve_for_write(&self.root, relative_path, operation)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(operation)?;
@@ -534,7 +544,7 @@ impl WorkspaceEngine {
 }
 
 /// The error for a read of `relative_path` that finds no file there.
-fn file_not_found(relative_path: &str, operation: &str) -> CoreError {
+pub(super) fn file_not_found(relative_path: &str, operation: &str) -> CoreError {
     let mut error = CoreError::new(
         "file_not_found",
         ErrorCategory::Filesystem,

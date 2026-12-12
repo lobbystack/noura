@@ -235,6 +235,35 @@ fn io_error(error: &std::io::Error) -> ConfigError {
     ConfigError::Failed("Noura couldn't read or write the settings.".to_owned())
 }
 
+/// `current` with what `other` adds: each key it lacks, and each list item
+/// it lacks in a list both hold. A value `current` holds stays. Also
+/// returns the keys where `other` held a value that `current` kept over
+/// it, so the caller can say so.
+pub(crate) fn merge_settings(
+    mut current: serde_json::Map<String, serde_json::Value>,
+    other: &serde_json::Map<String, serde_json::Value>,
+) -> (serde_json::Map<String, serde_json::Value>, Vec<String>) {
+    use serde_json::Value;
+    let mut kept = Vec::new();
+    for (key, value) in other {
+        match (current.get_mut(key), value) {
+            (None, value) => {
+                current.insert(key.clone(), value.clone());
+            }
+            (Some(Value::Array(items)), Value::Array(more)) => {
+                for item in more {
+                    if !items.contains(item) {
+                        items.push(item.clone());
+                    }
+                }
+            }
+            (Some(held), value) if held != value => kept.push(key.clone()),
+            (Some(_), _) => {}
+        }
+    }
+    (current, kept)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

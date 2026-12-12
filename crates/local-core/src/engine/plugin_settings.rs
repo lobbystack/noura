@@ -96,6 +96,64 @@ impl WorkspaceEngine {
     }
 }
 
+impl WorkspaceEngine {
+    /// The bytes and revision of `relative_path`, a file directly in the
+    /// settings folder other than a plugin's own, such as a copy sync left
+    /// beside one. A path outside the folder fails with
+    /// `not_a_settings_file`.
+    pub fn read_settings_folder_file(&self, relative_path: &str) -> Result<PluginSettingsFile> {
+        let path = settings_folder_file(&self.root, relative_path)?;
+        let metadata = std::fs::symlink_metadata(&path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                super::files::file_not_found(relative_path, OPERATION)
+            } else {
+                CoreError::io(error, OPERATION, Some(relative_path))
+            }
+        })?;
+        if !metadata.is_file() {
+            return Err(not_a_settings_file());
+        }
+        if metadata.len() > PLUGIN_SETTINGS_MAX_BYTES as u64 {
+            return Err(too_large());
+        }
+        let bytes = read_downloaded(&path, relative_path, OPERATION)?;
+        if bytes.len() > PLUGIN_SETTINGS_MAX_BYTES {
+            return Err(too_large());
+        }
+        let revision = markdown::revision(&bytes);
+        Ok(PluginSettingsFile { bytes, revision })
+    }
+
+    /// Moves `relative_path`, a file directly in the settings folder, to
+    /// the trash when its bytes still have `expected_revision`, else fails
+    /// with `revision_conflict` and leaves it.
+    pub fn trash_settings_folder_file(
+        &self,
+        relative_path: &str,
+        expected_revision: &str,
+    ) -> Result<()> {
+        settings_folder_file(&self.root, relative_path)?;
+        self.trash_if_unchanged(relative_path, expected_revision, OPERATION)
+    }
+}
+
+/// Where `relative_path` lies, when it names a file directly in the
+/// settings folder.
+fn settings_folder_file(root: &Path, relative_path: &str) -> Result<std::path::PathBuf> {
+    if !workspace_format::is_in_plugin_settings_folder(relative_path) {
+        return Err(not_a_settings_file());
+    }
+    resolve_for_write(root, relative_path, OPERATION)
+}
+
+fn not_a_settings_file() -> CoreError {
+    CoreError::validation(
+        "not_a_settings_file",
+        "The path isn't a file in the plugin settings folder",
+        OPERATION,
+    )
+}
+
 fn settings_path(plugin_id: &str) -> Result<String> {
     plugin_settings_path(plugin_id)
         .map_err(|error| CoreError::validation("invalid_plugin_id", error.to_string(), OPERATION))

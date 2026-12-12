@@ -1,7 +1,8 @@
 //! Plugin settings and sync (v1.md, Plugin settings; sync-v2.md §9, §13):
 //! the workspace's settings in `.noura/settings` sync both ways like any
 //! file, the rest of `.noura` and this device's settings never do, two
-//! devices that create one plugin's settings keep both, and a reader whose
+//! devices that create one plugin's settings end with one file holding
+//! both, and a reader whose
 //! path rule refuses a settings path, as Noura 0.4.7's does, keeps syncing.
 //! A desktop that moves the settings of Noura 0.4 out of your folders hands
 //! the workspace's to the other desktop and keeps Dictation's to itself.
@@ -105,8 +106,25 @@ async fn workspace_settings_sync_both_ways_and_nothing_else_under_noura_does() {
     assert!(!b.path(CALENDAR).exists());
 }
 
+/// The files directly in `folder`'s settings folder, by name.
+fn settings(folder: &sync_support::Folder) -> Vec<(String, Vec<u8>)> {
+    let mut found: Vec<(String, Vec<u8>)> = std::fs::read_dir(folder.path(".noura/settings"))
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.file_type().unwrap().is_file())
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                std::fs::read(entry.path()).unwrap(),
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn two_devices_that_create_one_plugins_settings_keep_both() {
+async fn two_devices_that_create_one_plugins_settings_end_with_one_file_holding_both() {
     let Pair {
         server: _server,
         proxy: _proxy,
@@ -118,40 +136,80 @@ async fn two_devices_that_create_one_plugins_settings_keep_both() {
         b,
         mut sync_b,
     } = pair().await;
-    a.write(CALENDAR, b"hidden_types: [task]\n");
-    b.write(CALENDAR, b"hidden_types: [project]\n");
+    a.write(CALENDAR, b"hidden_types: [task]\nview: week\n");
+    b.write(
+        CALENDAR,
+        b"first_day: monday\nhidden_types: [project]\nview: month\n",
+    );
     sync_a.round(&mut service, 0).await.expect("a round");
     sync_b
         .round(&mut desktop.service, 0)
         .await
         .expect("a round");
     sync_a.round(&mut service, 0).await.expect("a round");
-    sync_b
-        .round(&mut desktop.service, 0)
-        .await
-        .expect("a round");
-    let settings = |folder: &sync_support::Folder| {
-        let mut found: Vec<(String, Vec<u8>)> = std::fs::read_dir(folder.path(".noura/settings"))
-            .unwrap()
-            .map(|entry| {
-                let entry = entry.unwrap();
-                (
-                    entry.file_name().to_string_lossy().into_owned(),
-                    std::fs::read(entry.path()).unwrap(),
-                )
-            })
-            .collect();
-        found.sort();
-        found
+    // Sync settles the two files apart first: one yields its path.
+    let names = |folder: &sync_support::Folder| -> Vec<String> {
+        settings(folder).into_iter().map(|(name, _)| name).collect()
     };
+    assert_eq!(names(&a), ["calendar (2).yaml", "calendar.yaml"]);
+
+    for _ in 0..3 {
+        sync_b
+            .round(&mut desktop.service, 0)
+            .await
+            .expect("a round");
+        sync_a.round(&mut service, 0).await.expect("a round");
+    }
+    // Both devices end with the plugin's file alone, holding each file's
+    // keys and list items. The file that kept its path keeps its view.
     let laptop = settings(&a);
     assert_eq!(laptop, settings(&b));
-    let names: Vec<&str> = laptop.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, ["calendar (2).yaml", "calendar.yaml"]);
-    let bytes: Vec<&[u8]> = laptop.iter().map(|(_, bytes)| bytes.as_slice()).collect();
-    assert!(bytes.contains(&&b"hidden_types: [task]\n"[..]));
-    assert!(bytes.contains(&&b"hidden_types: [project]\n"[..]));
+    assert_eq!(names(&a), ["calendar.yaml"]);
+    let merged = String::from_utf8(laptop[0].1.clone()).unwrap();
+    assert!(
+        [
+            "first_day: monday\nhidden_types:\n- task\n- project\nview: week\n",
+            "first_day: monday\nhidden_types:\n- project\n- task\nview: month\n",
+        ]
+        .contains(&merged.as_str()),
+        "{merged}"
+    );
+    // The copy went to the trash, which keeps the view the file kept its
+    // own over.
+    fn files(dir: &std::path::Path, found: &mut Vec<Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files(&path, found);
+            } else {
+                found.push(std::fs::read(path).unwrap());
+            }
+        }
+    }
+    let mut trashed = Vec::new();
+    for folder in [&a, &b] {
+        files(&folder.path(".noura/trash"), &mut trashed);
+    }
+    assert!(
+        trashed
+            .iter()
+            .any(|bytes| bytes.starts_with(b"hidden_types: [task]")
+                || bytes.starts_with(b"first_day: monday\nhidden_types: [project]")),
+        "{trashed:?}"
+    );
     assert_eq!(sync_a.status().conflicts, 0);
+    assert_eq!(sync_b.status().conflicts, 0);
+
+    // Nothing changes on later rounds.
+    for _ in 0..2 {
+        sync_a.round(&mut service, 0).await.expect("a round");
+        sync_b
+            .round(&mut desktop.service, 0)
+            .await
+            .expect("a round");
+    }
+    assert_eq!(settings(&a), laptop);
+    assert_eq!(settings(&b), laptop);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

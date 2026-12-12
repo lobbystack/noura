@@ -20,7 +20,7 @@ use local_core::ParsedMarkdown;
 use plugin_host::{ConfigError, ConfigScope, PluginConfig};
 use serde_json::{Map, Value};
 
-use super::config::PluginSettings;
+use super::config::{PluginSettings, merge_settings};
 use crate::Workspace;
 
 /// A settings file Noura 0.4 wrote.
@@ -136,7 +136,7 @@ fn migrate_one(
             // A file you broke by hand stays as you left it.
             Err(_) => return Err("the new settings didn't read"),
         };
-        let merged = merge(current.clone(), &old);
+        let (merged, _) = merge_settings(current.clone(), &old);
         if merged == current {
             break;
         }
@@ -153,34 +153,14 @@ fn migrate_one(
     Ok(true)
 }
 
-/// `current` with what `old` adds: each key it lacks, and each list item
-/// it lacks in a list both hold. A value `current` holds stays.
-fn merge(mut current: Map<String, Value>, old: &Map<String, Value>) -> Map<String, Value> {
-    for (key, value) in old {
-        match (current.get_mut(key), value) {
-            (None, value) => {
-                current.insert(key.clone(), value.clone());
-            }
-            (Some(Value::Array(items)), Value::Array(more)) => {
-                for item in more {
-                    if !items.contains(item) {
-                        items.push(item.clone());
-                    }
-                }
-            }
-            (Some(_), _) => {}
-        }
-    }
-    current
-}
-
 #[cfg(test)]
 mod tests {
     use std::{path::Path, sync::Arc};
 
     use serde_json::json;
 
-    use super::{merge, migrate};
+    use super::migrate;
+    use crate::plugins::config::merge_settings;
     use crate::{Workspace, WorkspaceService};
 
     const DICTATION: &str = "---\nid: dictation-settings_01jbcdefghjkmnpqrstvwxyz0a\n\
@@ -392,7 +372,7 @@ mod tests {
     fn merging_keeps_every_value_and_adds_what_is_missing() {
         let current = json!({"words": ["Noura", "Ada"], "paste": "typing"});
         let old = json!({"words": ["Ada", "Grace"], "paste": "clipboard", "activation": "toggle"});
-        let merged = merge(
+        let (merged, kept) = merge_settings(
             current.as_object().unwrap().clone(),
             old.as_object().unwrap(),
         );
@@ -400,5 +380,6 @@ mod tests {
             serde_json::Value::Object(merged),
             json!({"words": ["Noura", "Ada", "Grace"], "paste": "typing", "activation": "toggle"})
         );
+        assert_eq!(kept, ["paste"]);
     }
 }

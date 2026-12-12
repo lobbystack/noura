@@ -26,6 +26,7 @@ pub mod presence;
 pub mod rebuild;
 pub mod restore;
 mod saved;
+mod settings_copies;
 mod settle;
 pub mod state;
 pub mod text;
@@ -2049,6 +2050,7 @@ impl WorkspaceSync {
         {
             return Ok(0);
         }
+        self.merge_settings_copies();
         let rewritten = self.rewrite_skipped()?;
         let ticked = self.text_tick(std::time::Instant::now())?;
         let moved_markers = self.check_markers()?;
