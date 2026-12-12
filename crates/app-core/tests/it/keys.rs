@@ -19,7 +19,9 @@ use sync_protocol::messages::{KeyRecord, KeysResponse};
 use sync_protocol::records::{LinkKind, Signed};
 use sync_protocol::types::{Id, SecretKey};
 use sync_store::{Backend as _, Session};
-use sync_support::{Desktop, Proxy, Server, approve, first_desktop};
+use sync_support::{
+    Desktop, Proxy, Server, approve, downloaded_folder, first_desktop, synced_folder,
+};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rewrap_reaches_the_readers_and_closes_once_fetched() {
@@ -402,13 +404,10 @@ async fn a_new_card_whose_first_envelope_fails_asks_for_a_rewrap_at_once() {
     let server = Server::start().await;
     let proxy = Proxy::start(&server.base).await;
     let mut laptop = first_desktop(&server, "fay@example.com").await;
-    let mut workspace = laptop.service.create_workspace("Notes").await.unwrap();
-    laptop
-        .service
-        .push_file(&mut workspace, "Kept.md", b"# Kept\n")
-        .await
-        .unwrap();
-    let phone = approve(&server, &mut laptop, std::slice::from_mut(&mut workspace)).await;
+    let (_folder, mut sync) =
+        synced_folder(&mut laptop.service, "Notes", &[("Kept.md", b"# Kept\n")]).await;
+    let workspace = sync.remote_mut().expect("connected");
+    let phone = approve(&server, &mut laptop, std::slice::from_mut(&mut *workspace)).await;
     let phone_id = phone.id();
     let mut phone = Desktop::connect(
         &proxy.base,
@@ -449,15 +448,16 @@ async fn a_new_card_whose_first_envelope_fails_asks_for_a_rewrap_at_once() {
     // The phone asked at once; the laptop sees the request and answers.
     let answers = laptop
         .service
-        .answer_rewraps(&mut workspace)
+        .answer_rewraps(&mut *workspace)
         .await
         .expect("answered");
     assert_eq!(answers, vec![RewrapAnswer::Answered(phone_id)]);
-    let mut remote = phone
+    let workspace = workspace.workspace;
+    phone
         .service
-        .open_workspace(workspace.workspace)
+        .open_workspace(workspace)
         .await
         .expect("the answer passes after the damaged envelope");
-    let files = phone.service.pull_files(&mut remote).await.unwrap();
-    assert!(files.iter().any(|f| f.bytes == b"# Kept\n"));
+    let (copy, _) = downloaded_folder(&mut phone.service, workspace, "Notes").await;
+    assert_eq!(copy.files()["Kept.md"], b"# Kept\n");
 }

@@ -613,8 +613,15 @@ impl WorkspaceSync {
                 .and_then(|name| name.strip_suffix(".json"));
             rids.extend(hex.and_then(Id::from_hex));
         }
-        for (rid, object) in &mut self.state.objects {
-            if !rids.contains(rid) {
+        let plain: Vec<Id> = self
+            .state
+            .objects
+            .iter()
+            .filter(|(rid, object)| object.text.is_some() && !rids.contains(rid))
+            .map(|(rid, _)| *rid)
+            .collect();
+        for rid in plain {
+            if let Some(object) = self.state.objects.get_mut(&rid) {
                 object.text = None;
             }
         }

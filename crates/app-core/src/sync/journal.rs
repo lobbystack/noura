@@ -26,6 +26,9 @@ use super::account_heads::journal_key;
 pub const JOURNALS: &str = ".noura/sync";
 /// The journal's state file.
 pub const STATE_FILE: &str = "journal.json";
+/// The folder of the state file's parts, which it pins by their keyed
+/// hashes, so a save writes what changed rather than the whole state.
+pub const STATE_PARTS: &str = "state-parts";
 /// The file that names the domains whose page may have written files the
 /// state file doesn't map yet (§15).
 pub const APPLYING_FILE: &str = "applying.json";
@@ -153,6 +156,15 @@ impl Journal {
     /// Reads the journal file `name`, or `None` when there is none. A file
     /// whose keyed hash fails, or that doesn't parse, is refused.
     pub fn read<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>, JournalError> {
+        Ok(self.read_keyed(name)?.map(|(value, _)| value))
+    }
+
+    /// [`Journal::read`], with the file's keyed hash, which a file that
+    /// pins this one compares with the hash it recorded.
+    pub fn read_keyed<T: DeserializeOwned>(
+        &self,
+        name: &str,
+    ) -> Result<Option<(T, Digest)>, JournalError> {
         let bytes = match std::fs::read(self.dir.join(name)) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -171,18 +183,44 @@ impl Journal {
             return Err(JournalError::Refused);
         }
         serde_json::from_slice(json)
-            .map(Some)
+            .map(|value| Some((value, mac)))
             .map_err(|_| JournalError::Refused)
     }
 
     /// Writes the journal file `name`, with its keyed hash, durably: the
     /// bytes and the folder entry are on disk before this returns.
     pub fn write<T: Serialize>(&self, name: &str, value: &T) -> Result<(), JournalError> {
+        self.write_keyed(name, value).map(|_| ())
+    }
+
+    /// [`Journal::write`], returning the file's keyed hash and its length.
+    pub fn write_keyed<T: Serialize>(
+        &self,
+        name: &str,
+        value: &T,
+    ) -> Result<(Digest, u64), JournalError> {
         let json = serde_json::to_vec(value).map_err(io)?;
-        let mut bytes = self.mac(name, &json).to_hex().into_bytes();
+        self.write_json(name, &json)
+    }
+
+    /// Writes `json`, which a caller serialized, as the journal file `name`,
+    /// as [`Journal::write_keyed`] does.
+    pub fn write_json(&self, name: &str, json: &[u8]) -> Result<(Digest, u64), JournalError> {
+        #[cfg(feature = "test-hooks")]
+        let started = std::time::Instant::now();
+        let mac = self.mac(name, json);
+        let mut bytes = mac.to_hex().into_bytes();
         bytes.push(b'\n');
-        bytes.extend_from_slice(&json);
-        durable_write(&self.dir.join(name), &bytes)
+        bytes.extend_from_slice(json);
+        durable_write(&self.dir.join(name), &bytes)?;
+        #[cfg(feature = "test-hooks")]
+        stats::count(name, bytes.len(), started.elapsed());
+        Ok((mac, bytes.len() as u64))
+    }
+
+    /// Removes the journal file `name`, when it exists.
+    pub fn remove(&self, name: &str) {
+        let _ = std::fs::remove_file(self.dir.join(name));
     }
 
     fn mac(&self, name: &str, json: &[u8]) -> Digest {
@@ -341,8 +379,88 @@ impl Journal {
             }
         }
         let _ = std::fs::remove_file(self.dir.join(STATE_FILE));
+        let _ = std::fs::remove_dir_all(self.dir.join(STATE_PARTS));
         let _ = std::fs::remove_file(self.dir.join(APPLYING_FILE));
         Ok(archive)
+    }
+}
+
+/// What this process's journal writes cost, for the scale test's report:
+/// each count covers every journal of the process.
+#[cfg(feature = "test-hooks")]
+pub mod stats {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+
+    /// The writes of one kind of journal file.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Writes {
+        /// How many writes.
+        pub count: u64,
+        /// Their bytes in all.
+        pub bytes: u64,
+        /// The largest write's bytes.
+        pub largest: u64,
+        /// Their time in all, serializing, hashing and syncing.
+        pub nanos: u64,
+        /// The longest write's time.
+        pub longest_nanos: u64,
+    }
+
+    struct Counter([AtomicU64; 5]);
+
+    impl Counter {
+        const fn new() -> Self {
+            Self([const { AtomicU64::new(0) }; 5])
+        }
+
+        fn add(&self, bytes: u64, nanos: u64) {
+            self.0[0].fetch_add(1, Ordering::Relaxed);
+            self.0[1].fetch_add(bytes, Ordering::Relaxed);
+            self.0[2].fetch_max(bytes, Ordering::Relaxed);
+            self.0[3].fetch_add(nanos, Ordering::Relaxed);
+            self.0[4].fetch_max(nanos, Ordering::Relaxed);
+        }
+
+        fn read(&self) -> Writes {
+            let [count, bytes, largest, nanos, longest_nanos] =
+                std::array::from_fn(|i| self.0[i].load(Ordering::Relaxed));
+            Writes {
+                count,
+                bytes,
+                largest,
+                nanos,
+                longest_nanos,
+            }
+        }
+    }
+
+    static STATE: Counter = Counter::new();
+    static PARTS: Counter = Counter::new();
+    static OTHER: Counter = Counter::new();
+    static SAVES: Counter = Counter::new();
+
+    /// Counts one whole save of a folder's state, from its first hash to
+    /// its state file.
+    pub(crate) fn saved(took: Duration) {
+        SAVES.add(0, took.as_nanos() as u64);
+    }
+
+    pub(super) fn count(name: &str, bytes: usize, took: Duration) {
+        let counter = if name == super::STATE_FILE {
+            &STATE
+        } else if name.starts_with(super::STATE_PARTS) {
+            &PARTS
+        } else {
+            &OTHER
+        };
+        counter.add(bytes as u64, took.as_nanos() as u64);
+    }
+
+    /// The writes of the state file, of its parts, and of every other
+    /// journal file, then the whole saves of folders' states.
+    pub fn read() -> [Writes; 4] {
+        [STATE.read(), PARTS.read(), OTHER.read(), SAVES.read()]
     }
 }
 

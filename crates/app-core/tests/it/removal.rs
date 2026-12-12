@@ -14,7 +14,7 @@ use sync_protocol::messages::{
 };
 use sync_protocol::records::{OpClass, PolicyChange, PolicyKind, Signed};
 use sync_store::{Backend, Session};
-use sync_support::{Desktop, Proxy, Server, approve, first_desktop};
+use sync_support::{Desktop, Proxy, Server, approve, first_desktop, send, synced_folder};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn removing_a_device_takes_down_its_cards_and_rotates() {
@@ -28,8 +28,9 @@ async fn removing_a_device_takes_down_its_cards_and_rotates_on_postgres() {
 
 async fn removal<B: Backend>(server: Server<B>) {
     let mut laptop = first_desktop(&server, "ada@example.com").await;
-    let mut workspace = laptop.service.create_workspace("Notes").await.unwrap();
-    let mut phone = approve(&server, &mut laptop, std::slice::from_mut(&mut workspace)).await;
+    let (laptop_folder, mut laptop_sync) = synced_folder(&mut laptop.service, "Notes", &[]).await;
+    let workspace = laptop_sync.remote_mut().expect("connected");
+    let mut phone = approve(&server, &mut laptop, std::slice::from_mut(&mut *workspace)).await;
     let mut phone_remote = phone
         .service
         .open_workspace(workspace.workspace)
@@ -37,7 +38,11 @@ async fn removal<B: Backend>(server: Server<B>) {
         .expect("the phone reads the workspace");
     // The phone approves a tablet, whose card's parent is the phone.
     let tablet = approve(&server, &mut phone, std::slice::from_mut(&mut phone_remote)).await;
-    laptop.service.refresh_policy(&mut workspace).await.unwrap();
+    laptop
+        .service
+        .refresh_policy(&mut *workspace)
+        .await
+        .unwrap();
 
     let preview = laptop
         .service
@@ -54,7 +59,7 @@ async fn removal<B: Backend>(server: Server<B>) {
 
     let removal = laptop
         .service
-        .remove_device(phone.id(), &[], std::slice::from_mut(&mut workspace))
+        .remove_device(phone.id(), &[], std::slice::from_mut(&mut *workspace))
         .await
         .expect("removed");
     let mut removed = removal.removed.clone();
@@ -69,9 +74,18 @@ async fn removal<B: Backend>(server: Server<B>) {
 
     // The phone's session answers device_removed, and the phone verifies
     // from its chain that the laptop removed it.
+    let (w, d) = (workspace.workspace, workspace.domain);
     let refused = phone
         .service
-        .pull_files(&mut phone_remote)
+        .client()
+        .pull(
+            w,
+            vec![PullCursor {
+                domain: d,
+                after: 0,
+            }],
+            0,
+        )
         .await
         .expect_err("removed");
     let SyncError::Refused { code, detail, .. } = refused else {
@@ -91,19 +105,21 @@ async fn removal<B: Backend>(server: Server<B>) {
 
     // What the laptop writes next is under the new epoch, whose key the
     // phone never got.
-    laptop
-        .service
-        .push_file(&mut workspace, "After.md", b"# After the removal\n")
-        .await
-        .expect("written under epoch 2");
+    send(
+        &laptop_folder,
+        &mut laptop_sync,
+        &mut laptop.service,
+        &[("After.md", b"# After the removal\n")],
+    )
+    .await;
     let page = server
         .store
         .pull(
             Session::new(laptop.credentials.account, laptop.id()),
-            workspace.workspace,
+            w,
             PullRequest {
                 cursors: sync_protocol::codec::List(vec![PullCursor {
-                    domain: workspace.domain,
+                    domain: d,
                     after: 0,
                 }]),
                 wait_seconds: 0,
@@ -133,7 +149,7 @@ async fn removal<B: Backend>(server: Server<B>) {
             .store
             .current_keys(
                 Session::new(phone.credentials.account, phone.id()),
-                workspace.workspace,
+                w,
                 phone.id()
             )
             .await

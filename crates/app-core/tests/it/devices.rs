@@ -11,10 +11,11 @@ use std::time::Duration;
 use app_core::sync::device::{
     DeviceSignIn, Joined, Pause, SignInEnd, StoredDevice, join, retired_item,
 };
+use app_core::sync::workspace::WorkspaceSync;
 use app_core::sync::{KeptHeads, SyncClient, SyncError, SyncService};
 use local_core::SyncCredentials as _;
 use sync_store::{Backend, WriteTxn as _};
-use sync_support::{MemorySecrets, Proxy, Server, approve, first_desktop};
+use sync_support::{MemorySecrets, Proxy, Server, approve, first_desktop, send, synced_folder};
 
 /// What runs before the poll that follows a wait: it may start a task the
 /// wait then finishes.
@@ -275,11 +276,10 @@ async fn a_device_whose_session_was_lost_enrolls_its_card_again() {
     )
     .await
     .unwrap();
-    let mut workspace = service.create_workspace("Notes").await.unwrap();
-    service
-        .push_file(&mut workspace, "Kept.md", b"# Kept\n")
-        .await
-        .unwrap();
+    let (mut folder, sync) =
+        synced_folder(&mut service, "Notes", &[("Kept.md", b"# Kept\n")]).await;
+    let workspace = sync.workspace();
+    drop(sync);
     drop(service);
 
     // A restore loses the session's row.
@@ -336,9 +336,24 @@ async fn a_device_whose_session_was_lost_enrolls_its_card_again() {
         1,
         "no new card joined the chain"
     );
-    let mut remote = service.open_workspace(workspace.workspace).await.unwrap();
-    let files = service.pull_files(&mut remote).await.unwrap();
-    assert!(files.iter().any(|f| f.bytes == b"# Kept\n"));
+    service.open_workspace(workspace).await.unwrap();
+    // The folder it synced goes on syncing under the new session.
+    folder.reopen();
+    let mut sync = WorkspaceSync::open(
+        folder.engine.clone(),
+        service.credentials().clone(),
+        secrets.clone(),
+        &folder.registry,
+    )
+    .expect("the journal opens");
+    send(
+        &folder,
+        &mut sync,
+        &mut service,
+        &[("After.md", b"# After\n")],
+    )
+    .await;
+    assert_eq!(folder.files()["Kept.md"], b"# Kept\n");
     let listed = service.client().devices().await.unwrap();
     assert_eq!(listed.devices.0.len(), 1);
     assert_eq!(listed.devices.0[0].sessions, 1, "the new session alone");

@@ -749,8 +749,10 @@ impl WorkspaceSync {
             .into_iter()
             .filter(|(_, records)| *records < 2)
             .collect();
-        self.undo_broken_pairs(&lone)?;
-        self.save()?;
+        if !lone.is_empty() {
+            self.undo_broken_pairs(&lone)?;
+            self.save()?;
+        }
         Ok(lone.len())
     }
 

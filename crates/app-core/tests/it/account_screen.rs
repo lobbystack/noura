@@ -226,8 +226,8 @@ fn the_device_secrets_reach_no_workspace_file_index_log_or_diagnostics() {
         |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
     );
 
-    // The device syncs a workspace: it creates it, pushes a file and pulls
-    // it back.
+    // The device syncs a folder in the app data folder up as a new
+    // workspace, so its journal is among the files checked below.
     let credentials = StoredDevice::load(&*secrets, &server.base)
         .unwrap()
         .unwrap()
@@ -246,13 +246,26 @@ fn the_device_secrets_reach_no_workspace_file_index_log_or_diagnostics() {
         let mut service = SyncService::connect(&server.base, credentials.clone(), heads, own)
             .await
             .unwrap();
-        let mut remote = service.create_workspace("Garden").await.unwrap();
-        service
-            .push_file(&mut remote, "Note.md", b"# Note\n")
-            .await
-            .unwrap();
-        let files = service.pull_files(&mut remote).await.unwrap();
-        assert_eq!(files.len(), 1);
+        let folder = fixture.app_data.path().join("sync-test-folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Note.md"), b"# Note\n").unwrap();
+        let engine = Arc::new(
+            local_core::WorkspaceEngine::create_with_app_data(&folder, fixture.app_data.path())
+                .unwrap(),
+        );
+        let mut registry =
+            app_core::sync::registry::Registry::open(&fixture.app_data.path().join("sync-test"))
+                .unwrap();
+        let mut sync = app_core::sync::workspace::WorkspaceSync::turn_on(
+            &mut service,
+            engine,
+            "Garden",
+            &mut registry,
+        )
+        .await
+        .unwrap();
+        sync.round(&mut service, 0).await.unwrap();
+        assert_eq!(sync.status().pending, 0, "the note went up");
     });
 
     // A kit export, then a failed one that the backend logs.

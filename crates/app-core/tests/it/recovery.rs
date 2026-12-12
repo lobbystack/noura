@@ -21,7 +21,9 @@ use sync_protocol::codec::{Decode, Nested};
 use sync_protocol::records::{AccountHead, AccountLink, KitPayload, LinkKind, Signed};
 use sync_protocol::types::{Id, from_hex};
 use sync_store::Backend;
-use sync_support::{MemorySecrets, Server, approve, first_desktop, head_of};
+use sync_support::{
+    MemorySecrets, Server, approve, downloaded_folder, first_desktop, head_of, synced_folder,
+};
 
 fn retyped(secret: &str) -> String {
     // Lowercase, with hyphens for spaces, as you might type it back.
@@ -41,12 +43,9 @@ async fn a_kit_recovers_the_account_after_every_device_is_lost_on_postgres() {
 async fn recovery<B: Backend>(server: Server<B>) {
     let mut laptop = first_desktop(&server, "ada@example.com").await;
     let account = laptop.credentials.account;
-    let mut workspace = laptop.service.create_workspace("Notes").await.unwrap();
-    laptop
-        .service
-        .push_file(&mut workspace, "Kept.md", b"# Kept\n")
-        .await
-        .unwrap();
+    let (_laptop_folder, mut laptop_sync) =
+        synced_folder(&mut laptop.service, "Notes", &[("Kept.md", b"# Kept\n")]).await;
+    let workspace = laptop_sync.remote_mut().expect("connected");
 
     // A workspace folder, which the kit may not go into.
     let folder = tempfile::tempdir().unwrap();
@@ -57,7 +56,7 @@ async fn recovery<B: Backend>(server: Server<B>) {
         .export_kit(
             &folder.path().join("kit.noura-kit"),
             &[],
-            std::slice::from_mut(&mut workspace),
+            std::slice::from_mut(&mut *workspace),
         )
         .await
         .expect_err("not inside a workspace");
@@ -67,7 +66,7 @@ async fn recovery<B: Backend>(server: Server<B>) {
     let path = outside.path().join("Noura recovery kit");
     let export = laptop
         .service
-        .export_kit(&path, &[], std::slice::from_mut(&mut workspace))
+        .export_kit(&path, &[], std::slice::from_mut(&mut *workspace))
         .await
         .expect("exported");
     let secret = export.secret.to_string();
@@ -96,7 +95,7 @@ async fn recovery<B: Backend>(server: Server<B>) {
 
     // A device a thief added from the stolen laptop, after the kit, and a
     // workspace the kit doesn't list.
-    let thief = approve(&server, &mut laptop, std::slice::from_mut(&mut workspace)).await;
+    let thief = approve(&server, &mut laptop, std::slice::from_mut(&mut *workspace)).await;
     let later = laptop.service.create_workspace("Later").await.unwrap();
 
     assert!(matches!(
@@ -165,15 +164,15 @@ async fn recovery<B: Backend>(server: Server<B>) {
         2,
         "the recovery rotated once it removed the other cards"
     );
-    let files = service.pull_files(remote).await.expect("pulled");
-    assert!(files.iter().any(|f| f.bytes == b"# Kept\n"));
+    let kept = remote.workspace;
+    let (copy, _) = downloaded_folder(&mut service, kept, "Notes").await;
+    assert_eq!(copy.files()["Kept.md"], b"# Kept\n");
     assert!(
         workspaces.iter().any(|w| w.workspace == later.workspace),
         "the workspace the kit doesn't list, verified in step 3"
     );
-    let refused = laptop
-        .service
-        .pull_files(&mut workspace)
+    let refused = laptop_sync
+        .round(&mut laptop.service, 0)
         .await
         .expect_err("the lost laptop was removed");
     assert_eq!(refused.code(), Some("device_removed"));

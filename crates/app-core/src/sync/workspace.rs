@@ -25,6 +25,7 @@ mod moves;
 pub mod presence;
 pub mod rebuild;
 pub mod restore;
+mod saved;
 mod settle;
 pub mod state;
 pub mod text;
@@ -66,7 +67,7 @@ use state::{
     State, StateInfo, Wanted,
 };
 
-use super::journal::{self, Journal, STATE_FILE};
+use super::journal::{self, Journal};
 use super::marks::{Mark, blob_wrap_key};
 use super::registry::Registry;
 use super::{DeviceCredentials, RemoteWorkspace, Secrets, SyncError, SyncService, random};
@@ -199,6 +200,8 @@ const ACCESS_RECHECK: std::time::Duration = std::time::Duration::from_secs(60);
 pub struct WorkspaceSync {
     engine: Arc<WorkspaceEngine>,
     journal: Journal,
+    /// What the journal's part files hold.
+    saved: saved::Saved,
     state: State,
     mark: Mark,
     credentials: DeviceCredentials,
@@ -477,7 +480,7 @@ impl WorkspaceSync {
                 head: None,
                 acked: None,
             },
-            objects: BTreeMap::new(),
+            objects: Default::default(),
             outbox: Vec::new(),
             unreadable: Vec::new(),
             held: BTreeMap::new(),
@@ -510,6 +513,7 @@ impl WorkspaceSync {
                 owner,
                 ..Default::default()
             },
+            parts: Default::default(),
         };
         // A device accepts no policy head or epoch below its mark, also
         // when it starts again without a journal (§15).
@@ -529,6 +533,7 @@ impl WorkspaceSync {
             blob_wrap,
             engine,
             journal,
+            saved: saved::Saved::default(),
             state,
             mark,
             credentials,
@@ -642,9 +647,8 @@ impl WorkspaceSync {
         }
         let device = credentials.keys.device();
         let journal = Journal::open(engine.root(), &device, &*secrets)?;
-        let state: State = journal
-            .read(STATE_FILE)?
-            .ok_or(SyncError::Check("sync_journal_lost"))?;
+        let (state, saved) =
+            saved::Saved::load(&journal)?.ok_or(SyncError::Check("sync_journal_lost"))?;
         if state.replica != entry.replica || state.workspace != entry.workspace {
             return Err(SyncError::Check("sync_folder_not_connected"));
         }
@@ -679,6 +683,7 @@ impl WorkspaceSync {
             blob_wrap,
             engine,
             journal,
+            saved,
             keys: BTreeMap::new(),
             mark,
             credentials,
@@ -1273,7 +1278,7 @@ impl WorkspaceSync {
         if self.saves_lost {
             return Err(SyncError::Invalid("the app was killed".into()));
         }
-        self.journal.write(STATE_FILE, &self.state)?;
+        self.saved.save(&self.journal, &mut self.state)?;
         self.forget_ended_text();
         // An approval offer anchors the latest accepted checkpoint (§10).
         let accepted = self
@@ -4966,6 +4971,12 @@ impl WorkspaceSync {
                                 .insert(epoch.body.epoch, epoch.body.rotating_device);
                             continue;
                         }
+                        // The device accepted another record for this
+                        // epoch: the server showed it one record and the
+                        // log another (§30).
+                        if remote.epochs.get(epoch.body.epoch).is_some() {
+                            return Err(SyncError::Check("sync_key_mismatch"));
+                        }
                         return Ok(None);
                     };
                     log.judge.epoch_entry(&accepted.record.body);
@@ -5373,7 +5384,7 @@ impl WorkspaceSync {
     /// Lists the objects in conflict (§16).
     pub fn conflicts(&self) -> Vec<Conflict> {
         let mut conflicts = Vec::new();
-        for (rid, object) in &self.state.objects {
+        for (rid, object) in self.state.objects.iter() {
             let branches = self.branches(rid, object);
             if branches.len() > 1 {
                 conflicts.push(Conflict {

@@ -2,8 +2,8 @@
 //! new device commits to a nonce, a device you hold offers its head and an
 //! anchor per workspace, both show one 8-digit code, and the approver
 //! appends `add_device` and records the new head with the new card's
-//! envelope, after which the new device verifies the workspace and reads
-//! what the first one wrote.
+//! envelope, after which the new device verifies the workspace, syncs what
+//! the first one wrote and writes back.
 
 use crate::sync_support;
 use app_core::sync::SyncError;
@@ -13,7 +13,9 @@ use sync_protocol::messages::OffersResponse;
 use sync_protocol::records::{Offer, Signed};
 use sync_protocol::types::{Digest, Key};
 use sync_store::Backend;
-use sync_support::{Proxy, Server, first_desktop, new_desktop};
+use sync_support::{
+    Proxy, Server, downloaded_folder, first_desktop, new_desktop, send, synced_folder,
+};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_new_device_joins_through_an_approval_and_reads_the_workspace() {
@@ -28,16 +30,13 @@ async fn a_new_device_joins_through_an_approval_on_postgres() {
 async fn approval<B: Backend>(server: Server<B>) {
     let mut laptop = first_desktop(&server, "ada@example.com").await;
     let account = laptop.credentials.account;
-    let mut workspace = laptop
-        .service
-        .create_workspace("Field notes")
-        .await
-        .expect("created");
-    laptop
-        .service
-        .push_file(&mut workspace, "First.md", b"# First\n")
-        .await
-        .expect("pushed");
+    let (laptop_folder, mut laptop_sync) = synced_folder(
+        &mut laptop.service,
+        "Field notes",
+        &[("First.md", b"# First\n")],
+    )
+    .await;
+    let workspace = laptop_sync.remote_mut().expect("connected");
 
     let mut phone = new_desktop(&server, account, &server.base).await;
     let fingerprint = phone.candidate.fingerprint();
@@ -54,13 +53,13 @@ async fn approval<B: Backend>(server: Server<B>) {
     assert_eq!(pending[0].fingerprint, fingerprint);
     let mut offer = laptop
         .service
-        .offer_approval(&pending[0], std::slice::from_mut(&mut workspace))
+        .offer_approval(&pending[0], std::slice::from_mut(&mut *workspace))
         .await
         .expect("offered");
     assert!(
         laptop
             .service
-            .offer_approval(&pending[0], std::slice::from_mut(&mut workspace))
+            .offer_approval(&pending[0], std::slice::from_mut(&mut *workspace))
             .await
             .is_err(),
         "one offer outstanding"
@@ -101,7 +100,7 @@ async fn approval<B: Backend>(server: Server<B>) {
     );
     let head = laptop
         .service
-        .confirm_approval(offer, std::slice::from_mut(&mut workspace))
+        .confirm_approval(offer, std::slice::from_mut(&mut *workspace))
         .await
         .expect("committed");
     assert_eq!(head.seqno, 2, "add_device right after the approver's head");
@@ -111,30 +110,35 @@ async fn approval<B: Backend>(server: Server<B>) {
         "account_heads recorded the head"
     );
 
+    let workspace = workspace.workspace;
     let mut phone = phone.joined(&server.base).await;
     assert_eq!(phone.credentials.reference_head.seqno, 1);
-    let mut remote = phone
-        .service
-        .open_workspace(workspace.workspace)
-        .await
-        .expect("the new device verifies the workspace");
-    let files = phone.service.pull_files(&mut remote).await.expect("pulled");
-    assert_eq!(files.len(), 1);
-    assert_eq!(files[0].bytes, b"# First\n");
-
-    // What the new device writes, the first one reads.
     phone
         .service
-        .push_file(&mut remote, "Second.md", b"# Second\n")
+        .open_workspace(workspace)
         .await
-        .expect("the new device writes");
-    let files = laptop
-        .service
-        .pull_files(&mut workspace)
+        .expect("the new device verifies the workspace");
+    let (phone_folder, mut phone_sync) =
+        downloaded_folder(&mut phone.service, workspace, "Field notes").await;
+    assert_eq!(
+        phone_folder.files(),
+        [("First.md".to_owned(), b"# First\n".to_vec())].into()
+    );
+
+    // What the new device writes, the first one reads.
+    send(
+        &phone_folder,
+        &mut phone_sync,
+        &mut phone.service,
+        &[("Second.md", b"# Second\n")],
+    )
+    .await;
+    laptop_sync
+        .round(&mut laptop.service, 0)
         .await
         .expect("pulled");
-    assert_eq!(files.len(), 2);
-    assert_eq!(files[1].bytes, b"# Second\n");
+    assert_eq!(laptop_folder.files(), phone_folder.files());
+    assert_eq!(laptop_folder.files()["Second.md"], b"# Second\n");
 }
 
 /// A second offer for one commitment before you confirm ends the attempt
