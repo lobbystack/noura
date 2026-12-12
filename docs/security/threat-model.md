@@ -1,40 +1,151 @@
-# Initial MVP threat model
+# Threat model
 
-## Protected assets
+This page lists what Noura protects, who it defends against, and the controls at each trust boundary. Each boundary carries a label: **Shipped** for behavior in the current release, or **Planned** for work that may still change before it ships. To report a vulnerability, follow the [security policy](../../SECURITY.md).
 
-Noura protects workspace bytes, provider credentials, stable identity, and the integrity of writes that follow an external edit. The Initial MVP assumes a trusted local user and trusted first-party bundled plugins. It does not claim isolation from malware running under the same operating system account.
+## What Noura protects
 
-## Local and network-enabled scope
+Noura guards these assets:
 
-The local core runs workspace operations without a Noura account or network service. It reads and writes canonical workspace files locally, and the desktop host and standalone Model Context Protocol (MCP) server call the same services.
+- **Workspace content**: the files in your workspace folder, which hold your notes, tasks, projects, chats and Orbs
+- **Integrity of your files**: a change from Noura, a plugin, an Orb or another device never silently overwrites an edit made elsewhere
+- **Secrets**: AI provider keys, the Brave Search key, ChatGPT sign-in tokens, sync device keys and session tokens
+- **Identity**: the stable ID of each object, your account's device chain and each workspace's membership
+- **Your intent**: an Orb or a plugin does only what you approved
 
-Network-enabled features add separate boundaries. Setting up an AI provider authorizes the client to send it workspace content, and adding a Brave Search key authorizes web search. The native web-access boundary validates public HTTPS destinations.
+## Who Noura defends against
 
-Experimental account and sync services process authentication metadata and encrypted workspace content. Clients retain workspace content keys; managed sync must never require plaintext workspace bytes on the server. Local workspace operations remain independent of these services.
+Noura's controls assume these adversaries:
 
-## Trust boundaries
+- **Hostile content**: workspace files, frontmatter, web pages, search results, AI provider output, plugin input and output, and Model Context Protocol (MCP) arguments. Noura treats all of it as untrusted data, including text that tries to give the AI instructions.
+- **A third-party plugin** that tries to read, write or send more than you approved
+- **A malicious or compromised sync server**, which can withhold service but can't read content or forge changes without detection
+- **Another member of a shared workspace**, who writes within their role
+- **Someone who holds one of your devices**, until you remove it from your account
 
-- Workspace paths and file contents are untrusted input.
-- Frontmatter, search text, MCP arguments, plugin inputs, and provider responses are untrusted input.
-- The WebView does not receive provider secrets.
-- Community plugin code does not execute during this phase.
-- SQLite contains derived data and receives no trust as a durable authority.
+Out of scope: malware running under your operating system account, someone using your unlocked computer, and a program that exhausts your own computer's resources. These match the [security policy](../../SECURITY.md).
 
-## Controls
+## Workspace files
 
-The native layer rejects absolute paths, traversal, special components, symlink mutation paths, unsupported managed-file extensions, and non-UTF-8 mutation targets. BLAKE3 revisions prevent silent overwrite after external changes. Atomic sibling writes flush the file and parent directory before the promise resolves. A cross-process lock serializes app and MCP mutations.
+**Shipped.** `crates/local-core` is the only code that touches workspace files, for the desktop app, the plugins and the MCP server alike:
 
-Search escapes tokens before building an FTS expression. The UI receives text snippets rather than HTML. Public errors use stable categories and codes; diagnostic strings from operating-system, SQLite, keyring, and provider libraries stay out of IPC responses.
+- **Paths**: it rejects absolute paths, `..`, reserved folders, symlinks in mutation paths, and non-UTF-8 mutation targets. Plugins, the AI's tools and the MCP server can't write under `.noura`.
+- **Revisions**: each write carries the BLAKE3 revision of the bytes it expects, so an edit made in another app since Noura read the file wins over a stale write.
+- **Durability**: writes go to a sibling file, then Noura flushes the file and its folder before it reports success. A cross-process lock orders the app's and the MCP server's writes.
+- **Deletes**: files go to the operating system's trash, or to `.noura/trash` where the system has none.
+- **Index**: SQLite holds only derived data, and Noura rebuilds it from the files. Search escapes each term before it builds a full-text query.
 
-Provider settings contain opaque credential references. The OS credential store holds secret values. Noura does not write secrets to workspace files, SQLite, frontend storage, logs, or snapshots.
+## Plugins
+
+**Shipped.** Every plugin, Noura's own included, runs as a WebAssembly component in Wasmtime and reaches files, the network and the AI only through the capabilities it declares. The [plugin runtime](../architecture/plugin-runtime.md) describes the details:
+
+- **Limits**: 256 MiB of memory, 1 second of its own work per call and 120 seconds in all. WASI imports trap, so a plugin has no filesystem or sockets of its own.
+- **Approval**: you approve each capability, network host, command target and read-only tool on each device before a plugin from a folder or GitHub runs. Approvals live in the device's app data, never in workspace files, and an update that asks for more waits for you.
+- **Network**: a plugin reaches only the HTTPS hosts you approved, never a local or private address, with up to 3 redirects, each to an approved host.
+- **Checks**: `crates/plugin-host` checks the grant on every import and export call. A plugin can't write Orb files or chats through the objects interface.
+
+Nobody reviews a plugin you install from GitHub, and the install dialog warns you.
+
+## AI providers
+
+**Shipped.** Setting up a provider is your authorization to send it the workspace content that a chat or an Orb needs:
+
+- **Keys**: the operating system's credential store holds each key, and Noura reads it only when a request starts. Keys never reach plugins, workspace files, SQLite or logs.
+- **Endpoints**: a provider address must use HTTPS, or HTTP to a loopback address.
+- **Errors**: a plugin sees a stable code and a fixed message, never the provider's response body or headers.
+- **ChatGPT sign-in**: Noura checks the ID token's signature, issuer, audience, expiry and nonce, and keeps the tokens in the credential store.
+
+A provider sees everything you send it. Noura can't limit what the provider keeps.
+
+## Web access
+
+**Shipped.** Chats and Orbs search the web and read pages through Brave Search, once you add a Brave Search key. `local-core` makes every request:
+
+- **Destinations**: HTTPS only, with no user info in the URL
+- **Addresses**: no loopback, link-local, private or cloud metadata address, checked on each resolved address and each redirect
+- **Size and time**: 10 results, 3 redirects, a 5 MiB response, 1 MiB of text and 15 seconds by default
+- **Content**: text types only. HTML becomes text, and Noura uses no browser cookies or history.
+
+Noura sends a web call only when a finished answer asked for that exact query or URL. A model that follows hostile instructions can still put workspace content into a query or a URL, which is how web access can leak data. The Orbs section below covers what limits this today and what will.
+
+## Orbs and tool approval
+
+**Shipped.** An Orb runs on your device with the tools its file lists, and the [AI runtime](../architecture/ai-runtime.md) describes the rules:
+
+- **Default Orb**: plain chats ask before each tool call that may change the workspace, unless you turn asking off. Read-only tools run without asking.
+- **Orbs**: run the tools their file lists without asking, web tools included, up to 16 rounds per run.
+- **Records**: every run writes a record and every call lands in the Orb's thread.
+- **Limits**: triggers start at most 20 runs per Orb an hour. An event that a plugin emits during an Orb's tool call starts no Orb. After 7 days without you, Noura holds every Orb's triggers until you answer.
+- **Reads**: an Orb's read tool sees only what its `reads` allow, and never dot files, Noura's folders or ignored files.
+
+Two limits apply today. An Orb with web tools and access to private notes can send their content to a public host if hostile text steers its model. Anyone who can edit the workspace, another member through sync included, can change an Orb's tools and instructions, and the Orb runs with the change on your device.
+
+**Planned.** The planned design closes both limits:
+
+- **Grants**: the Orb's file declares what it wants, and one of your devices signs a grant bound to a hash of those fields. Every device that runs the Orb checks the signature against your account's devices. Any change to the Orb's capabilities, and any instruction change from another account, pauses it until you approve again.
+- **Approval classes**: reads and changes you can undo run without asking. Sending data to a new host, deleting, spending money, reaching outside the granted folders and writing to instruction files always ask, and the dialog shows the full arguments.
+- **Tainted runs**: a run that read web pages or other untrusted content asks before it sends data out or writes to its memory or instructions.
+- **Budgets**: every run stops at limits on rounds, time and tokens, and after 3 denials in a row. One command stops every Orb.
+- **Undo**: each run's changes land in an activity log with one-click undo.
+
+## MCP server for other apps
+
+**Shipped.** Noura's MCP server lets an AI app you trust, such as Claude Desktop or Cursor, work in one workspace. The app starts the server over stdio with a workspace folder:
+
+- **Tools**: search, read, create and update notes, follow links, and each enabled plugin's tools under this device's approvals
+- **Approval**: none per call. Connecting an app is the authorization, so connect only apps you trust.
+- **Rules**: every change follows the same file rules as the app and reaches disk before the tool answers.
+
+## Sync and shared workspaces
+
+**Shipped.** Sync is end to end encrypted. The [sync protocol](../workspace-format/sync-v2.md) defines it, and its section 30 lists every threat in detail:
+
+- **Server**: stores ciphertext and the routing metadata in section 29 of the protocol, and never needs plaintext to store, order or route your data
+- **Devices**: each device holds its own signing and encryption keys in the credential store. A new device joins only after you compare an approval code on two screens.
+- **Detection**: clients detect a server that drops, reorders, replays or forks records, or rolls back the device chain, the policy or the manifest
+- **Members**: write within their role, and every member sees the workspace's membership and devices
+
+A server can still withhold service, show different clients different subsets of records until evidence crosses between them, and see when you sync and how much.
+
+## Live collaboration
+
+**Shipped.** Every remote change to a note you edit together passes through the collaboration sandbox, a Wasmtime instance with fuel and memory limits. It validates each record's bytes before they reach the editor or the file, so a malformed or hostile record from another device fails that check and Noura keeps the note's last good state.
+
+## Updates
+
+**Shipped.** Installed copies of Noura install only update bundles signed with Noura's minisign key. The [release guide](../releasing.md) describes how releases are signed for each platform.
+
+## Code sandbox and egress proxy
+
+**Planned.** Orbs will run Python, JavaScript and shell commands so they can work with data and files:
+
+- **WebAssembly sandbox by default**: code runs in a separate helper process with no sockets and no view of your disk beyond the folders the Orb may read
+- **Copy-on-write**: code writes to a copy; Noura applies each change through the same revision-checked writes as the app, sends deletes to the trash, and keeps an undo per run
+- **Operating system sandbox**: native programs run only in an Orb you allow, under macOS Seatbelt, Linux bubblewrap or Windows process containers
+- **Egress proxy**: every request from code goes through one proxy on your device that allows only granted hosts, refuses private addresses, and adds credentials on the device, so code never sees a key and can't use an allowed service with someone else's key
+- **Skills**: skills from `.agents/skills` reach an Orb only after you approve their content, and their scripts run only in the sandbox
+
+## MCP connectors
+
+**Planned.** Orbs will call MCP servers you connect. Noura will pin each tool's definition and ask again when it changes, treat a tool without a read-only hint as one that changes things, and show the exact command before it starts a local server. Local servers will run only in the operating system sandbox.
+
+## Runners and phones
+
+**Planned.** A runner keeps Orbs working while your computers sleep:
+
+- **A runner is one of your devices**: a headless Noura that joins your account through the same approval code. The sync server stays unable to read your data.
+- **Restricted**: a runner can't add or remove devices or change a workspace's members, and reads only the workspaces you assign it
+- **Self-hosted first**: you run it on a machine you control. A server has no operating system credential store, so the runner's keys sit in a file only its user can read.
+- **One device per Orb**: a signed lease keeps two devices from running the same Orb, and actions that leave the workspace wait until the lease is fresh
+- **Phones**: approve with a key held in the phone's secure hardware behind its biometrics, and run only short tasks with typed tools, never code
+
+A managed runner on Noura's servers would run only inside confidential virtual machines whose software your device verifies first. No such service exists yet.
 
 ## Known limitations
 
-- **Relay completeness.** Managed sync is end-to-end encrypted: a relay only ever sees ciphertext, and every operation is signature-verified against a trusted device key. A malicious or compromised relay can still omit operations or advance a client's pull cursor, because the client accepts the server's monotonic cursor without a cryptographic completeness commitment. This is an availability and integrity limit, not a confidentiality one; closing it requires a protocol-level commitment and a larger review.
-- **Local symlink races.** Mutation paths reject symlink components and validate the destination before writing, but a concurrent process could replace a parent directory between validation and the write. The threat model excludes malware running under the same operating-system account. PDF reads close this window by opening each path component relative to an already-open directory with `NOFOLLOW`.
-- **Sync device keys on Linux.** A synced device keeps its signing key, its X-Wing key seed and its session token in the operating system's credential store, in items that stay on that machine. On macOS they're data protection keychain items that never leave the Mac. On Windows they're Credential Manager entries with local-machine persistence. The Linux Secret Service has no item that stays on one machine, so a copy of your home folder carries those secrets to another computer. Treat such a copy like the device itself: if it leaves your hands, remove that device from your account.
-- **Plugin isolation.** Community plugins do not run. The host validates and freezes every manifest, snapshots it at activation, and enforces declared capabilities at each context call. Admitted plugin code would still execute in the application WebView, so a real sandbox remains a prerequisite for third-party loading.
+These limits apply to the current release:
 
-## Deferred and release-gated risks
-
-The Initial MVP does not load community plugins or serve remote MCP transports. Those features require separate authorization and sandboxing reviews before implementation. Sync, account, and collaboration paths remain experimental and require their documented network, encryption, and cross-platform release gates before user-facing release.
+- **Prompt injection**: no model reliably refuses hostile instructions. Today's limits are the tool lists, `reads`, the web checks, the hourly cap and the run records. The planned grants, approval classes and sandbox add fences that don't depend on the model.
+- **Local symlink races**: mutation paths reject symlinks and check the destination before writing, but another process could swap a parent folder in between. PDF reads close this window by opening each path component relative to an open folder with `NOFOLLOW`.
+- **Sync keys on Linux**: the Secret Service has no item that stays on one machine, so a copy of your home folder carries your device's sync keys. Treat such a copy like the device and remove the device from your account if the copy leaves your hands.
+- **Served web code**: the sync server serves the pages for share links and invitations. A modified page could read a share link's keys. The desktop app handles invitations without the browser.
+- **Recovery kits**: anyone holding your recovery kit and its secret can read your synced data until you remove the recovery identity.
