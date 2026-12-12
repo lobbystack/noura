@@ -124,8 +124,8 @@ async fn the_list_comes_from_the_chain_and_warns_about_what_this_device_didnt_se
         ]
     );
 
-    // The phone signs a policy change; the laptop alerts you to it. The
-    // server takes no such push before ticket 50, so the store gets it.
+    // The phone signs a policy change, which the store takes straight, and
+    // the laptop alerts you to it.
     let domain = Id::random().unwrap();
     let marker = Id::random().unwrap();
     let (revision, head) = phone_remote.policy().head();

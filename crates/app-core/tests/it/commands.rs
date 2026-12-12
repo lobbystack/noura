@@ -110,8 +110,7 @@ fn registering_a_command_with_a_taken_shortcut_fails() {
         "shortcut_taken"
     );
 
-    // The Edit menu's keys, Quit's and Find's (tickets 19 and 40) stay
-    // theirs.
+    // The Edit menu's keys, Quit's and Find's stay theirs.
     for key in [Key::Z, Key::X, Key::C, Key::V, Key::A, Key::Q, Key::F] {
         let (command, runs) = counting("test.count", "Count");
         let edit = command.with_shortcuts([Shortcut::command(key)]);

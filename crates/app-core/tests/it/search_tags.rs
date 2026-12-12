@@ -170,7 +170,7 @@ fn tags_follow_edits_made_outside_noura() {
         "Risotto.md",
         b"---\ntags: recipe\n---\nsaffron\n",
     );
-    // The watcher (ticket 10) reads the folder again after outside changes.
+    // The watcher reads the folder again after outside changes.
     app.rescan();
 
     assert_eq!(app_tagged(&app, "recipe"), ["Risotto.md"]);
