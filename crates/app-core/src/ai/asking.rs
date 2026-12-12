@@ -1,9 +1,9 @@
 //! Whether a chat asks before the AI changes your workspace. On, as it
 //! starts, Noura asks before each call to a tool that may change the
-//! workspace; a tool whose manifest says it only reads never asks. Off,
-//! the model's tool calls run as it asks for them. This device keeps the
-//! choice in its app data beside the providers, as it keeps the other AI
-//! settings.
+//! workspace; a tool whose manifest says it only reads, and that you
+//! approved as one, never asks. Off, the model's tool calls run as it asks
+//! for them. This device keeps the choice in its app data beside the
+//! providers, as it keeps the other AI settings.
 
 use std::{
     io::Write,

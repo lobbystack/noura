@@ -23,7 +23,7 @@ Each call runs under these limits:
 - **Imports**: only `noura:plugin` interfaces. WASI imports trap, so a plugin gets no filesystem or sockets of its own.
 - **Failures**: a failed call restarts the plugin's store, and three failures in a short window stop the plugin until Noura restarts
 
-`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The six plugins that ship with Noura, `ai`, `calendar`, `dictation`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability.
+`crates/app-core` runs each plugin's calls on a thread of its own, so a plugin that loops or crashes never holds up a window. The six plugins that ship with Noura, `ai`, `calendar`, `dictation`, `projects`, `tasks` and `transcription`, live in `crates/plugins/`. They come from the same signed app as the kernel, so Noura installs them at launch with every capability they declare approved, and shows no screen. Each new build of Noura updates them and approves what they add, while a capability you revoked stays revoked. A plugin you install from a folder or from GitHub asks for your approval first, and asks again when a new build adds a capability or a read-only tool.
 
 ## Turn plugins on and off
 
@@ -37,7 +37,9 @@ Uninstalling a plugin removes its code and approvals from the device and leaves 
 
 `plugin.toml` declares capabilities as `[[capabilities]]` tables. The names are `workspace-read`, `views`, `object-types`, `network` with `hosts`, `commands` with optional `targets`, `inbox-sections`, `settings`, `tools`, `ai`, `speech`, `global-shortcuts` with `shortcuts`, `paste`, `menu-bar-items`, `notifications` and `events` with `events`. The [author guide](../plugins/README.md#declare-what-the-plugin-needs) says what each one allows.
 
-You approve each capability, network host and command target when you install a plugin, and the install dialog lists them before any code runs. Approvals live in this device's app data, never in workspace files, so a workspace that lists a plugin runs none of its code on a device where you haven't approved it. An update that asks for more waits for your approval, and you can revoke any grant in Settings > Plugins.
+You approve each capability, network host, command target and read-only tool when you install a plugin, and the install dialog lists them before any code runs. Approvals live in this device's app data, never in workspace files, so a workspace that lists a plugin runs none of its code on a device where you haven't approved it. An update that asks for more waits for your approval, and you can revoke any grant in Settings > Plugins.
+
+The `tools` capability's `read-only` list names the tools that run in a chat without asking. Noura reads that list from what you approved, not from the manifest, so a tool the manifest claims and you never approved asks like any other. An update that adds a tool to the list waits for your approval, and the review names the tool. An update that removes one installs without asking and drops its approval, so a later build that adds it back asks again.
 
 `plugin-host` checks the grant on every import a plugin calls and before Noura calls one of the plugin's exports. A call without a grant fails with `capability-not-declared` and names the capability. The `objects` interface also reaches only the object types the plugin registered.
 

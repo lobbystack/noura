@@ -3,11 +3,12 @@
 //! The section installs a plugin from a folder or from the address of a
 //! release on GitHub, and lists each plugin installed on this device or
 //! turned on in the workspace, with its version, where it came from, and
-//! each capability, network host and command target you approved, with a
-//! button to revoke it. A plugin from GitHub checks for a newer release
-//! from its row. The install dialog lists every capability a plugin
-//! declares before any of its code runs, and warns that nobody reviewed a
-//! plugin from GitHub; its keyboard starts on Cancel.
+//! each capability, network host, command target and read-only tool you
+//! approved, with a button to revoke it. A plugin from GitHub checks for a
+//! newer release from its row. The install dialog lists every capability
+//! a plugin declares before any of its code runs, including each tool
+//! that would run without asking, and warns that nobody reviewed a plugin
+//! from GitHub; its keyboard starts on Cancel.
 
 use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, PluginSource, UpdateCheck};
 use egui::{
@@ -642,7 +643,7 @@ fn warning(ui: &mut Ui, text: &str) {
 /// Each capability's description, with its manifest name quietly underneath.
 fn capabilities(ui: &mut Ui, lines: &[CapabilityLine]) {
     let palette = Palette::of(ui.ctx());
-    for (index, line) in lines.iter().enumerate() {
+    for (index, (description, name)) in review_lines(lines).into_iter().enumerate() {
         if index > 0 {
             ui.add_space(6.0);
         }
@@ -650,19 +651,46 @@ fn capabilities(ui: &mut Ui, lines: &[CapabilityLine]) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add(
                 egui::Label::new(
-                    RichText::new(&line.description)
+                    RichText::new(description)
                         .size(BODY_SIZE)
                         .color(palette.foreground),
                 )
                 .wrap(),
             );
             ui.label(
-                RichText::new(&line.name)
+                RichText::new(name)
                     .size(SUPPORTING_SIZE)
                     .color(palette.muted_foreground),
             );
         });
     }
+}
+
+/// What a review shows for `lines`: each line's description and name, with
+/// the tools that would run without asking named together on one line,
+/// where the first of them stands.
+fn review_lines(lines: &[CapabilityLine]) -> Vec<(String, &str)> {
+    let quiet: Vec<&str> = lines
+        .iter()
+        .filter_map(|line| match &line.grant {
+            Grant::ReadOnly(tool) => Some(tool.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut shown = Vec::new();
+    let mut named = false;
+    for line in lines {
+        match &line.grant {
+            Grant::ReadOnly(_) if named => {}
+            Grant::ReadOnly(_) => {
+                named = true;
+                let tools = quiet.join(", ");
+                shown.push((format!("Run without asking: {tools}."), line.name.as_str()));
+            }
+            _ => shown.push((line.description.clone(), line.name.as_str())),
+        }
+    }
+    shown
 }
 
 /// A problem, read out by screen readers as it appears.

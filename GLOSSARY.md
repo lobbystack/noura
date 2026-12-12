@@ -32,7 +32,7 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Memory**: The note beside an Orb that holds what it keeps from one run to the next. _Avoid_: knowledge, context
 
-**Default Orb**: The Orb without a file that plain chats belong to. Its tool calls each wait for your answer. _Avoid_: main chat, Noura agent
+**Default Orb**: The Orb without a file that plain chats belong to. It asks before each tool call that may change the workspace, unless you turn asking off. _Avoid_: main chat, Noura agent
 
 **Effort**: How hard an Orb's model reasons before it answers: Off, Low, Medium or High. Noura sends it in each provider's own terms. _Avoid_: thinking budget, reasoning level
 

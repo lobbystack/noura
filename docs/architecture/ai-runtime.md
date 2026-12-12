@@ -57,7 +57,7 @@ Plugins add tools, not instructions. A plugin with the `tools` capability offers
 
 ## Tool approval
 
-A plain chat belongs to the default Orb. A call to a read-only tool runs without asking: Noura's note tools, or a plugin tool its manifest lists under `read-only`. You approve each other call once, as it comes, unless you turned off Ask before the AI changes your workspace. The prompt shows the tool, its plugin, its description and its input, and it starts on Deny. Closing it, stopping the run or opening another workspace denies the calls still waiting, and a denied call returns `{"denied":true}` to the model.
+A plain chat belongs to the default Orb. A call to a read-only tool runs without asking: Noura's note tools, or a plugin tool its manifest lists under `read-only` that you approved as one with the plugin, as [Capabilities](plugin-runtime.md#capabilities) describes. You approve each other call once, as it comes, unless you turned off Ask before the AI changes your workspace. The prompt shows the tool, its plugin and its input, and it starts on Deny. Closing it, stopping the run or opening another workspace denies the calls still waiting, and a denied call returns `{"denied":true}` to the model.
 
 An Orb runs its tools without asking (ADR 0007). Its file lists the tools it may run, and the model sees no others. When the model asks for calls, the service runs each one, writes its result to the Orb's thread and asks the model again, up to 16 rounds, whether you wrote to the Orb or a trigger started the run. Creating the Orb and writing its tools and triggers is your authorization. Plugins can't write Orb files, so no model tool can widen it.
 
