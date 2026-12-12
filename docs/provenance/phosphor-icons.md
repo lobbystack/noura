@@ -12,11 +12,11 @@ Noura's interface icons are Phosphor's. The legacy app drew the same icons throu
 
 ## Destination
 
-`crates/app-ui/src/icons/phosphor.rs` holds the path data of these icons, in both weights: Files, Checks, Calendar, FolderOpen, MagnifyingGlass, GearSix, Folder, FileText, FilePdf, CaretRight, CaretDown, NotePencil, FolderSimplePlus, ArrowsInLineVertical, Plus, X, CaretLeft, CheckCircle, CalendarBlank, TextAa, Keyboard, UserCircle, FolderSimple, PuzzlePiece, PlugsConnected, ArrowsClockwise, Users, Info, Sun, Moon, Desktop, ArrowUpRight, Copy, Check, Warning, Circle, File, PaperPlaneTilt, DotsThree, Trash, FolderPlus, ArrowSquareOut, Stop, Spinner, ArrowLeft, XCircle, Key, DownloadSimple, Translate and Broadcast.
+`crates/app-ui/src/icons/phosphor.rs` holds the path data of these icons, in both weights: Files, Checks, Calendar, FolderOpen, MagnifyingGlass, GearSix, Folder, FileText, FilePdf, CaretRight, CaretDown, NotePencil, FolderSimplePlus, ArrowsInLineVertical, Plus, X, CaretLeft, CheckCircle, CalendarBlank, TextAa, Keyboard, UserCircle, FolderSimple, PuzzlePiece, PlugsConnected, ArrowsClockwise, Info, Sun, Moon, Desktop, ArrowUpRight, Copy, Check, Warning, Circle, File, PaperPlaneTilt, DotsThree, Trash, FolderPlus, ArrowSquareOut, Stop, Spinner, ArrowLeft, XCircle, Key, DownloadSimple, Translate and Broadcast.
 
 ## Modifications
 
-A script copied each path string as it is, into one Rust constant per icon and weight. `crates/app-ui/src/icons/mod.rs` wraps each path in an SVG of Phosphor's 256-unit grid and renders it with resvg. Noura changed no path. On 2026-12-11 Noura dropped Tray, Kanban, ChatsCircle, UploadSimple and ArrowCounterClockwise, which the interface never drew.
+A script copied each path string as it is, into one Rust constant per icon and weight. `crates/app-ui/src/icons/mod.rs` wraps each path in an SVG of Phosphor's 256-unit grid and renders it with resvg. Noura changed no path. On 2026-12-11 Noura dropped Tray, Kanban, ChatsCircle, UploadSimple, ArrowCounterClockwise and Users, which the interface never drew.
 
 ## Notices
 
