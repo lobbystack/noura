@@ -89,7 +89,7 @@ enum Change {
     Live(Id, Id, Option<RidState>),
     Position(Id, Id, u64, Option<Position>),
     Since(Id, u64, Option<Ref>),
-    Outgoing(Id, u64, Option<Outgoing>),
+    Outgoing(Id, u64, Option<Box<Outgoing>>),
 }
 
 /// [`Change`], as a save writes it without copying the value.
@@ -681,7 +681,7 @@ fn apply(taken: &mut Taken, change: Change) -> Result<(), JournalError> {
             set(
                 &mut taken.domains.entry(domain).or_default().outbox,
                 counter,
-                outgoing,
+                outgoing.map(|outgoing| *outgoing),
             );
         }
     }
