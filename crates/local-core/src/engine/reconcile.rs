@@ -414,21 +414,32 @@ impl WorkspaceEngine {
     }
 
     fn drain_and_apply_watcher(&self, wait: std::time::Duration) -> Result<WatchPoll> {
-        // The watcher queues each report before it marks the change, so
-        // every report the mark stands for is drained below, or marks it
-        // again.
-        self.watched.store(false, Ordering::SeqCst);
-        let paths = match self.watcher.drain_coalesced(wait) {
-            Ok(paths) => paths,
-            Err(error) => {
-                self.watched.store(true, Ordering::SeqCst);
-                return Err(error);
-            }
-        };
+        let mut paths = self.watcher.drain_coalesced(wait)?;
         // Our writes finish before these reports are checked against the
         // journal, so a write caught between its journal entry and its
         // disk change never reads as another app's.
         let _changes = self.hold_changes();
+        // A read waits for the change gate before it trusts the marks, so
+        // it never finds this one cleared before the reports behind it are
+        // applied. The watcher queues each report before it marks it: a
+        // report queued before the clear is drained here, and one queued
+        // after it marks again.
+        self.watched.store(false, Ordering::SeqCst);
+        let applied = self.watcher.drain_queued().and_then(|queued| {
+            paths.extend(queued);
+            paths.sort();
+            paths.dedup();
+            self.apply_watcher_paths(paths)
+        });
+        if applied.is_err() {
+            self.watched.store(true, Ordering::SeqCst);
+        }
+        applied
+    }
+
+    /// Apply the paths one poll took from the watcher. The caller holds
+    /// the change gate.
+    fn apply_watcher_paths(&self, paths: Vec<PathBuf>) -> Result<WatchPoll> {
         if self.watcher.take_overflow() {
             // Events were lost, so the paths are incomplete: walk everything.
             self.sync_external_manifest(&[self.root.join(WORKSPACE_MANIFEST_PATH)])?;
@@ -987,10 +998,10 @@ mod tests {
         engine.reconcile().unwrap();
         std::fs::write(workspace.path().join("late.md"), "# Late\n").unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !engine.dirty.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+        while !engine.watched.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(engine.dirty.load(Ordering::SeqCst));
+        assert!(engine.watched.load(Ordering::SeqCst));
         // Let the watcher's reports of the write settle, so none marks the
         // index stale while the walk below holds the mark clear.
         std::thread::sleep(std::time::Duration::from_millis(300));
@@ -1002,17 +1013,18 @@ mod tests {
             let walk = scope.spawn(|| {
                 let _changes = engine.hold_changes();
                 engine.dirty.store(false, Ordering::SeqCst);
+                engine.watched.store(false, Ordering::SeqCst);
                 started.send(()).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 engine.dirty.store(true, Ordering::SeqCst);
             });
             walking.recv().unwrap();
-            let files = engine.list_non_managed_markdown().unwrap();
+            let targets = engine.link_targets().unwrap();
             walk.join().unwrap();
-            files
+            targets
         });
 
-        assert!(files.iter().any(|file| file.relative_path == "late.md"));
+        assert!(files.contains("late.md"));
     }
 
     #[test]

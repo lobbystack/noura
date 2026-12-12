@@ -232,24 +232,51 @@ impl WatchCoordinator {
                 break;
             };
             events += 1;
-            match event {
-                Ok(event) => {
-                    // The platform lost track of changes and asks for a
-                    // full rescan.
-                    if event.need_rescan() {
-                        self.overflowed.store(true, Ordering::SeqCst);
-                    }
-                    paths.extend(event.paths);
-                }
-                // An unreadable event loses paths; reconcile everything.
-                Err(_) => self.overflowed.store(true, Ordering::SeqCst),
-            }
+            self.take(event, &mut paths);
         }
+        Ok(self.batch(paths))
+    }
+
+    /// Take the events already queued, without waiting.
+    pub fn drain_queued(&self) -> Result<Vec<PathBuf>> {
+        let receiver = self.receiver.lock().map_err(|_| {
+            CoreError::new(
+                "watcher_lock_unavailable",
+                ErrorCategory::Transient,
+                "The filesystem watcher is unavailable",
+                "watcher_poll",
+            )
+        })?;
+        let mut paths = BTreeSet::new();
+        while let Ok(event) = receiver.try_recv() {
+            self.take(event, &mut paths);
+        }
+        Ok(self.batch(paths))
+    }
+
+    fn take(&self, event: notify::Result<Event>, paths: &mut BTreeSet<PathBuf>) {
+        match event {
+            Ok(event) => {
+                // The platform lost track of changes and asks for a full
+                // rescan.
+                if event.need_rescan() {
+                    self.overflowed.store(true, Ordering::SeqCst);
+                }
+                paths.extend(event.paths);
+            }
+            // An unreadable event loses paths; reconcile everything.
+            Err(_) => self.overflowed.store(true, Ordering::SeqCst),
+        }
+    }
+
+    /// `paths` in order, or none when there are too many to check one by
+    /// one.
+    fn batch(&self, paths: BTreeSet<PathBuf>) -> Vec<PathBuf> {
         if paths.len() > MAX_BATCH_PATHS {
             self.overflowed.store(true, Ordering::SeqCst);
-            return Ok(Vec::new());
+            return Vec::new();
         }
-        Ok(paths.into_iter().collect())
+        paths.into_iter().collect()
     }
 
     /// Test hook: behave as if the native queue overflowed.
