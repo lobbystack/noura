@@ -79,9 +79,9 @@ Noura sends a web call only when a finished answer asked for that exact query or
 
 Two limits apply today. An Orb with web tools and access to private notes can send their content to a public host if hostile text steers its model. Anyone who can edit the workspace, another member through sync included, can change an Orb's tools and instructions, and the Orb runs with the change on your device.
 
-**Planned.** The planned design closes both limits:
+**Planned.** The planned design closes the first limit and bounds the second:
 
-- **Grants**: the Orb's file declares what it wants, and one of your devices signs a grant bound to a hash of those fields. Every device that runs the Orb checks the signature against your account's devices. Any change to the Orb's capabilities, and any instruction change from another account, pauses it until you approve again.
+- **Grants**: the Orb's file declares what it wants, and one of your devices signs a grant bound to a hash of those fields. Every device that runs the Orb checks the signature against your account's devices. Any change to the Orb's capabilities pauses it until you approve again. Edits to its instructions, memory or skills don't pause it, so the grant and the approval classes bound what those edits can make it do.
 - **Approval classes**: reads and changes you can undo run without asking. Sending data to a new host, deleting, spending money, reaching outside the granted folders and writing to instruction files always ask, and the dialog shows the full arguments.
 - **Tainted runs**: a run that read web pages or other untrusted content asks before it sends data out or writes to its memory or instructions.
 - **Budgets**: every run stops at limits on rounds, time and tokens, and after 3 denials in a row. One command stops every Orb.
@@ -118,11 +118,11 @@ A server can still withhold service, show different clients different subsets of
 
 **Planned.** Orbs will run Python, JavaScript and shell commands so they can work with data and files:
 
-- **WebAssembly sandbox by default**: code runs in a separate helper process with no sockets and no view of your disk beyond the folders the Orb may read
+- **WebAssembly sandbox by default**: code runs in WebAssembly with no sockets and no view of your disk beyond the folders the Orb may read
 - **Copy-on-write**: code writes to a copy; Noura applies each change through the same revision-checked writes as the app, sends deletes to the trash, and keeps an undo per run
 - **Operating system sandbox**: native programs run only in an Orb you allow, under macOS Seatbelt, Linux bubblewrap or Windows process containers
 - **Egress proxy**: every request from code goes through one proxy on your device that allows only granted hosts, refuses private addresses, and adds credentials on the device, so code never sees a key and can't use an allowed service with someone else's key
-- **Skills**: skills from `.agents/skills` reach an Orb only after you approve their content, and their scripts run only in the sandbox
+- **Skills**: skills from `.agents/skills` reach an Orb only after you turn them on, and their scripts run only in the sandbox
 
 ## MCP connectors
 
@@ -132,13 +132,11 @@ A server can still withhold service, show different clients different subsets of
 
 **Planned.** A runner keeps Orbs working while your computers sleep:
 
-- **A runner is one of your devices**: a headless Noura that joins your account through the same approval code. The sync server stays unable to read your data.
+- **A runner is one of your devices**: a headless Noura that joins your account when you turn it on. It reads the workspaces you assign it, as any of your devices does, and the sync server stays unable to read your data.
 - **Restricted**: a runner can't add or remove devices or change a workspace's members, and reads only the workspaces you assign it
-- **Self-hosted first**: you run it on a machine you control. A server has no operating system credential store, so the runner's keys sit in a file only its user can read.
+- **Where it runs**: on Noura's servers as part of a paid plan, or on a machine you run yourself. A server has no operating system credential store, so a runner keeps its keys in the host's key storage or in a file only its user can read.
 - **One device per Orb**: a signed lease keeps two devices from running the same Orb, and actions that leave the workspace wait until the lease is fresh
 - **Phones**: approve with a key held in the phone's secure hardware behind its biometrics, and run only short tasks with typed tools, never code
-
-A managed runner on Noura's servers would run only inside confidential virtual machines whose software your device verifies first. No such service exists yet.
 
 ## Known limitations
 
