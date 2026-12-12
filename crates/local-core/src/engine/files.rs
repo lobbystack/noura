@@ -2,6 +2,7 @@
 //! referenced from notes.
 
 use super::*;
+use crate::ScopedEntries;
 
 impl WorkspaceEngine {
     /// Read one non-Markdown file (image or other asset) for inline preview.
@@ -118,6 +119,10 @@ impl WorkspaceEngine {
         // The walk and the index read below see each write of ours either
         // before it starts or after its index update, never in between.
         let _changes = self.hold_changes();
+        #[cfg(any(test, feature = "test-hooks"))]
+        self.chat_recovery_probe
+            .listings
+            .fetch_add(1, Ordering::SeqCst);
         let scan = if self.needs_reconcile() {
             match self.reconcile_walk(&HashSet::new(), EventSource::Reconciliation, true) {
                 Ok(scan) => scan,
@@ -178,40 +183,102 @@ impl WorkspaceEngine {
         let mut entries = scan
             .entries
             .into_iter()
-            .map(|entry| {
-                if entry.is_folder {
-                    return WorkspaceEntry {
-                        relative_path: entry.relative_path,
-                        name: entry.name,
-                        kind: WorkspaceEntryKind::Folder,
-                        parse_status: None,
-                        object_id: None,
-                        object_type: None,
-                        revision: None,
-                        not_downloaded: false,
-                    };
-                }
-                let indexed = metadata.get(&entry.relative_path);
-                let markdown = is_markdown_path(&entry.relative_path);
-                WorkspaceEntry {
-                    parse_status: match indexed {
-                        Some(value) => Some(value.parse_status),
-                        None if markdown => None,
-                        None => Some(ParseStatus::Binary),
-                    },
-                    object_id: indexed.and_then(|value| value.object_id.clone()),
-                    object_type: indexed.and_then(|value| value.object_type.clone()),
-                    revision: indexed.map(|value| value.revision.clone()),
-                    relative_path: entry.relative_path,
-                    name: entry.name,
-                    kind: WorkspaceEntryKind::File,
-                    not_downloaded: entry.not_downloaded,
-                }
-            })
+            .map(|entry| workspace_entry(entry, &metadata))
             .collect::<Vec<_>>();
         entries.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
         entries.dedup_by(|right, left| left.relative_path == right.relative_path);
         Ok((entries, unsupported))
+    }
+
+    /// What [`Self::list_workspace_entries`] shows at `paths` and under
+    /// them, and of the folders that hold them, from a walk of those paths
+    /// alone. A view that listed everything once follows a change at a few
+    /// paths with this. `None` when only a full listing can say: the
+    /// watcher saw a change nobody reconciled yet, a path couldn't be
+    /// checked, a name there has no UTF-8 form, or the index doesn't hold
+    /// the Markdown files there as they are.
+    pub fn list_workspace_entries_at(&self, paths: &[String]) -> Result<Option<ScopedEntries>> {
+        // As in a full listing, each write of ours lands before the walk
+        // and the index read or after both.
+        let _changes = self.hold_changes();
+        if self.needs_reconcile() {
+            return Ok(None);
+        }
+        let ignores = self.workspace_ignores()?;
+        let mut requested = paths.to_vec();
+        // A folder that went with everything in it may be reported only by
+        // what it held: its entry goes too.
+        requested.extend(
+            paths
+                .iter()
+                .filter_map(|path| gone_folder(&self.root, path)),
+        );
+        let scope = resolve_scope(&self.root, &ignores, &requested);
+        let Some(scan) = list_scope(&self.root, ignores.clone(), &scope)? else {
+            return Ok(None);
+        };
+        let metadata = self
+            .index
+            .lock()
+            .map_err(|_| lock_error("files_list"))?
+            .workspace_entry_metadata_under(&scope.paths)?;
+        let unindexed = scan.entries.iter().any(|entry| {
+            !entry.is_folder
+                && !entry.not_downloaded
+                && is_markdown_path(&entry.relative_path)
+                && !metadata.contains_key(&entry.relative_path)
+        });
+        if unindexed || !scan.removed(metadata.keys()).is_empty() {
+            return Ok(None);
+        }
+        let mut entries = Vec::new();
+        // The folders that hold the covered paths, which a full listing
+        // shows as long as they're there.
+        for path in &scope.paths {
+            let Some((above, _)) = path.rsplit_once('/') else {
+                continue;
+            };
+            let mut folder = String::new();
+            for name in above.split('/') {
+                if !folder.is_empty() {
+                    folder.push('/');
+                }
+                folder.push_str(name);
+                let absolute = self.root.join(&folder);
+                let relative = Path::new(&folder);
+                let shown = std::fs::symlink_metadata(&absolute).is_ok_and(|m| m.is_dir())
+                    && is_index_candidate(relative)
+                    && is_visible_workspace_path(relative, true, &ignores);
+                if !shown {
+                    break;
+                }
+                // A path named by another case than the folder's own.
+                if on_disk_path(&self.root, &absolute).as_deref() != Some(folder.as_str()) {
+                    return Ok(None);
+                }
+                entries.push(WorkspaceEntry {
+                    relative_path: folder.clone(),
+                    name: name.to_owned(),
+                    kind: WorkspaceEntryKind::Folder,
+                    parse_status: None,
+                    object_id: None,
+                    object_type: None,
+                    revision: None,
+                    not_downloaded: false,
+                });
+            }
+        }
+        entries.extend(
+            scan.entries
+                .into_iter()
+                .map(|entry| workspace_entry(entry, &metadata)),
+        );
+        entries.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+        entries.dedup_by(|right, left| left.relative_path == right.relative_path);
+        Ok(Some(ScopedEntries {
+            covered: scope.paths,
+            entries,
+        }))
     }
 
     /// The bytes of the file at `relative_path` and the revision of those
@@ -476,4 +543,192 @@ fn file_not_found(relative_path: &str, operation: &str) -> CoreError {
     );
     error.path = Some(relative_path.to_owned());
     error
+}
+
+/// The listing's entry for `entry`, with what the index holds of the file.
+fn workspace_entry(
+    entry: ScannedEntry,
+    metadata: &HashMap<String, crate::index::IndexedFileMetadata>,
+) -> WorkspaceEntry {
+    if entry.is_folder {
+        return WorkspaceEntry {
+            relative_path: entry.relative_path,
+            name: entry.name,
+            kind: WorkspaceEntryKind::Folder,
+            parse_status: None,
+            object_id: None,
+            object_type: None,
+            revision: None,
+            not_downloaded: false,
+        };
+    }
+    let indexed = metadata.get(&entry.relative_path);
+    let markdown = is_markdown_path(&entry.relative_path);
+    WorkspaceEntry {
+        parse_status: match indexed {
+            Some(value) => Some(value.parse_status),
+            None if markdown => None,
+            None => Some(ParseStatus::Binary),
+        },
+        object_id: indexed.and_then(|value| value.object_id.clone()),
+        object_type: indexed.and_then(|value| value.object_type.clone()),
+        revision: indexed.map(|value| value.revision.clone()),
+        relative_path: entry.relative_path,
+        name: entry.name,
+        kind: WorkspaceEntryKind::File,
+        not_downloaded: entry.not_downloaded,
+    }
+}
+
+/// The outermost folder above `path` that isn't there anymore, if one.
+fn gone_folder(root: &Path, path: &str) -> Option<String> {
+    let (above, _) = path.rsplit_once('/')?;
+    let mut folder = String::new();
+    for name in above.split('/') {
+        if !folder.is_empty() {
+            folder.push('/');
+        }
+        folder.push_str(name);
+        if std::fs::symlink_metadata(root.join(&folder)).is_err() {
+            return Some(folder);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn put(engine: &WorkspaceEngine, path: &str, text: &str) {
+        let path = engine.root().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// After each change, the entries a walk of the changed paths finds,
+    /// put in place of what the earlier listing showed there, make the
+    /// listing a walk of everything makes. The watcher reports each change
+    /// first, as the thread that lists does.
+    #[test]
+    fn a_listing_of_the_changed_paths_matches_a_full_listing() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let mut engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        // The native watcher's own reports can't mark the index stale: the
+        // test hands the engine each report itself.
+        engine.watched = Arc::new(AtomicBool::new(false));
+        for (path, text) in [
+            ("Plan.md", "# Plan\n"),
+            ("scan.pdf", "%PDF-1.7\n"),
+            ("Docs/Spec.md", "# Spec\n"),
+            ("Docs/Photos/cat.jpg", "jpg"),
+            ("Kitchen/Recipes.md", "# Recipes\n"),
+        ] {
+            put(&engine, path, text);
+        }
+        engine.reconcile().unwrap();
+        let mut listing = engine.list_workspace_entries().unwrap();
+        let root = engine.root().to_owned();
+        let mut changed = |reported: &[&str]| {
+            engine
+                .process_external_changes(reported.iter().map(|path| root.join(path)).collect())
+                .unwrap();
+            let paths: Vec<String> = reported.iter().map(|path| (*path).to_owned()).collect();
+            let scoped = engine
+                .list_workspace_entries_at(&paths)
+                .unwrap()
+                .unwrap_or_else(|| panic!("{reported:?} listed alone"));
+            listing = scoped.applied_to(&listing);
+            assert_eq!(
+                listing,
+                engine.list_workspace_entries().unwrap(),
+                "{reported:?}"
+            );
+        };
+
+        // A note in new folders, reported by itself.
+        put(&engine, "Garden/Beds/North.md", "# North\n");
+        changed(&["Garden/Beds/North.md"]);
+        // A picture, and an edit that gives a note an ID.
+        put(&engine, "photo.png", "png");
+        put(
+            &engine,
+            "Plan.md",
+            &format!(
+                "---\nid: {}\ntype: note\n---\n# Plan\n",
+                new_object_id("note")
+            ),
+        );
+        changed(&["photo.png", "Plan.md"]);
+        // A folder that went with everything in it, reported by its files.
+        std::fs::remove_dir_all(engine.root().join("Docs")).unwrap();
+        changed(&["Docs/Spec.md", "Docs/Photos/cat.jpg"]);
+        // A folder renamed.
+        std::fs::rename(engine.root().join("Garden"), engine.root().join("Yard")).unwrap();
+        changed(&["Garden", "Yard"]);
+        // A note renamed with another case, reported by its old name.
+        std::fs::rename(
+            engine.root().join("Kitchen/Recipes.md"),
+            engine.root().join("Kitchen/recipes tmp.md"),
+        )
+        .unwrap();
+        std::fs::rename(
+            engine.root().join("Kitchen/recipes tmp.md"),
+            engine.root().join("Kitchen/RECIPES.md"),
+        )
+        .unwrap();
+        changed(&["Kitchen/Recipes.md", "Kitchen/RECIPES.md"]);
+        // A note iCloud takes back to the cloud.
+        std::fs::rename(
+            engine.root().join("Yard/Beds/North.md"),
+            engine.root().join("Yard/Beds/.North.md.icloud"),
+        )
+        .unwrap();
+        changed(&["Yard/Beds/.North.md.icloud"]);
+        // Files a listing doesn't show.
+        put(&engine, ".hidden/Secret.md", "# Secret\n");
+        put(&engine, ".noura/notes.md", "# Kept\n");
+        changed(&[".hidden/Secret.md", ".noura/notes.md"]);
+        // A note deleted.
+        std::fs::remove_file(engine.root().join("photo.png")).unwrap();
+        changed(&["photo.png"]);
+    }
+
+    /// A Markdown file the index doesn't hold as it is, as when the watcher
+    /// hasn't reported it yet, leaves the listing to a full walk, which
+    /// indexes it.
+    #[test]
+    fn a_change_the_index_hasn_t_followed_is_left_to_a_full_listing() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let mut engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        engine.watched = Arc::new(AtomicBool::new(false));
+        put(&engine, "Plan.md", "# Plan\n");
+        engine.reconcile().unwrap();
+        put(&engine, "New.md", "# New\n");
+        assert_eq!(
+            engine
+                .list_workspace_entries_at(&["New.md".to_owned()])
+                .unwrap(),
+            None
+        );
+        std::fs::remove_file(engine.root().join("Plan.md")).unwrap();
+        assert_eq!(
+            engine
+                .list_workspace_entries_at(&["Plan.md".to_owned()])
+                .unwrap(),
+            None
+        );
+        let paths: Vec<String> = engine
+            .list_workspace_entries()
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.relative_path)
+            .collect();
+        assert_eq!(paths, ["New.md"]);
+    }
 }

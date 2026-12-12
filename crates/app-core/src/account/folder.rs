@@ -556,16 +556,17 @@ impl Folder {
     }
 
     /// One round, unless you paused sync, when a workspace that syncs is
-    /// open. When `long`, it follows the realtime channel until a frame,
-    /// the minute's pull, `wake` or a change in the workspace's files, and
-    /// while the channel is down its pull waits up to the longest pull
-    /// wait. A failed round keeps the outbox and shows why.
+    /// open. With `long`, it follows the realtime channel until a frame,
+    /// the minute's pull, `wake`, a change in the workspace's files or the
+    /// time `long` gives, when the thread has more to do, and while the
+    /// channel is down its pull waits up to the longest pull wait. A
+    /// failed round keeps the outbox and shows why.
     pub(super) async fn round(
         &mut self,
         service: Option<&mut SyncService>,
         store: &Secrets,
         app_data: &Path,
-        long: bool,
+        long: Option<std::time::Instant>,
         wake: &tokio::sync::Notify,
         text: &crate::text_bridge::TextBridge,
     ) {
@@ -603,7 +604,12 @@ impl Folder {
         text.serve(sync);
         // A note that couldn't enter text mode asks again 2 seconds on, so
         // the wait below ends by then.
-        let ask_again = text.next_ask_again().map(tokio::time::Instant::from_std);
+        let until = text
+            .next_ask_again()
+            .into_iter()
+            .chain(long)
+            .min()
+            .map(tokio::time::Instant::from_std);
         let result = if sync.paused() {
             sync.capture().map(|_| ())
         } else {
@@ -625,8 +631,8 @@ impl Folder {
                 }
             };
             let step = async {
-                if long {
-                    live.step_until(sync, service, wake, ask_again)
+                if long.is_some() {
+                    live.step_until(sync, service, wake, until)
                         .await
                         .map(|_| ())
                 } else {

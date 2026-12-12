@@ -239,7 +239,7 @@ impl WorkspaceEngine {
         self.emit(
             "search:index-updated",
             EventSource::Application,
-            serde_json::json!({}),
+            serde_json::json!({ "paths": [relative] }),
         );
         let managed_object = match markdown::parse_markdown(&relative, &next_bytes) {
             ParsedMarkdown::Managed(object) => Some(object),
@@ -314,7 +314,7 @@ impl WorkspaceEngine {
         self.emit(
             "search:index-updated",
             EventSource::Application,
-            serde_json::json!({}),
+            serde_json::json!({ "paths": [relative] }),
         );
         Ok(RawMarkdownRead {
             relative_path: relative,
@@ -421,7 +421,7 @@ impl WorkspaceEngine {
                 self.emit(
                     "search:index-updated",
                     EventSource::Application,
-                    serde_json::json!({}),
+                    serde_json::json!({ "paths": [relative] }),
                 );
                 let managed_object = match markdown::parse_markdown(&relative, &next_bytes) {
                     ParsedMarkdown::Managed(object) => Some(object),

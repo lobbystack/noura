@@ -48,6 +48,8 @@ The desktop app and the MCP server turn the system trash on with `WorkspaceEngin
 
 The engine writes files before it updates SQLite. An index failure after a file commit returns `repair-pending`. The next reconciliation rebuilds the derived projection. Startup reconciliation and the rebuild command work without prior SQLite state.
 
+A rebuild indexes every file into `index.sqlite.next`, then copies that database into `index.sqlite` with SQLite's backup API in one transaction. Other processes that hold the index open, such as the MCP server, see the whole new index once the copy commits. Renaming the new file into place would leave their write-ahead log beside it, and SQLite would apply the old pages to the new file. Until the copy commits, `index.sqlite.next` marks the rebuild unfinished, and the next open runs it again.
+
 Chat operations update two canonical Markdown files. The engine first stages both target byte sequences in `.noura/chat-mutations/`. Each staged record includes the expected base revisions. The engine then replaces and indexes both files before emitting the mutation event.
 
 Startup and reconciliation replay pending intents when the files match recorded base or target revisions. A divergent external edit remains unchanged. The pending intent remains available for conflict resolution.
@@ -75,6 +77,8 @@ The index runs SQLite in WAL mode with `synchronous=NORMAL`: the files stay cano
 Desktop projections share one refresh lifecycle. Object mutations, external changes, index updates, workspace readiness, and manifest changes schedule a coalesced typed-client read.
 
 The lifecycle serializes reads and filters events by workspace ID. It rereads when the window regains focus or visibility. A failed background read leaves the last successful projection on screen. Editors own revision and conflict state, so projection refreshes cannot replace active drafts.
+
+The desktop's watch thread updates the file list from the paths each change event names: `file:changed`, the object events and `search:index-updated` list them. `WorkspaceEngine::list_workspace_entries_at` walks those paths and the folders above them, and the thread puts what it finds in place of what the list showed there. It lists the whole workspace again after a rescan, a `workspace:manifest-updated` event, an event it missed, or more than 256 changed paths. It does the same when another app removed a path, since the file may have moved to a path no report names yet.
 
 ## Query calendar intervals
 

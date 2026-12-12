@@ -33,6 +33,45 @@ pub struct WorkspaceEntry {
     pub not_downloaded: bool,
 }
 
+/// What a full listing shows at some paths, from a walk of those paths
+/// alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopedEntries {
+    /// The paths the walk covered: the ones asked for, and others that name
+    /// the same entries, such as a folder that went with the files asked
+    /// for or an entry's own name when it was asked for by another case.
+    pub covered: Vec<String>,
+    /// The entries a full listing shows at and under the covered paths,
+    /// with the folders that hold them, by path.
+    pub entries: Vec<WorkspaceEntry>,
+}
+
+impl ScopedEntries {
+    /// `listing`, a full listing sorted by path, with what it shows at the
+    /// covered paths replaced by these entries, sorted by path.
+    pub fn applied_to(&self, listing: &[WorkspaceEntry]) -> Vec<WorkspaceEntry> {
+        let covered = |path: &str| {
+            self.covered.iter().any(|covered| {
+                path.strip_prefix(covered.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+        };
+        let mut entries: Vec<WorkspaceEntry> = listing
+            .iter()
+            .filter(|entry| !covered(&entry.relative_path))
+            .filter(|entry| {
+                self.entries
+                    .binary_search_by(|found| found.relative_path.cmp(&entry.relative_path))
+                    .is_err()
+            })
+            .cloned()
+            .chain(self.entries.iter().cloned())
+            .collect();
+        entries.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+        entries
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkspacePhase {

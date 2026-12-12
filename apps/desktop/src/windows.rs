@@ -1152,11 +1152,28 @@ mod tests {
         harness
             .get_by_role_and_label(egui::accesskit::Role::TextInput, "Search")
             .type_text("new window");
-        // The contents search answers from another thread, which asks for
-        // frames of its own.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while harness.try_run().is_err() {
-            assert!(std::time::Instant::now() < deadline, "search never settled");
+        // The contents search answers from another thread, and the rows,
+        // which Enter picks from, change until its answer arrives. Frames
+        // keep coming while it runs, so wait for the answer itself.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            harness.step();
+            let palette = harness
+                .state()
+                .first
+                .as_ref()
+                .and_then(|window| window.app().palette().cloned());
+            let answered = palette.as_ref().is_some_and(|palette| {
+                palette.query() == "new window" && palette.state != app_core::SearchState::Searching
+            });
+            if answered {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "search never answered: {palette:?}"
+            );
+            std::thread::sleep(Duration::from_millis(5));
         }
         harness.key_press(Key::Enter);
         harness.run();

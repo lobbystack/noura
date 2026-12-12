@@ -68,7 +68,8 @@ fn index_maintenance_on_ten_thousand_notes() {
     let app_data = tempfile::tempdir().unwrap();
     generate(workspace.path());
     let started = Instant::now();
-    let engine = WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+    let mut engine =
+        WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
     println!(
         "{:<32} {:>8.2} ms",
         "open and index",
@@ -162,6 +163,38 @@ fn index_maintenance_on_ten_thousand_notes() {
             engine
                 .backlinks(&format!("Folder 005/Note {}.md", 500 + run))
                 .unwrap();
+        }),
+    );
+    // The watcher's late reports of the edits above would send the
+    // listings of changed paths to a full walk.
+    engine.watched = Arc::new(AtomicBool::new(false));
+    let listing = engine.list_workspace_entries().unwrap();
+    report(
+        "list every file",
+        time(|_| {
+            engine.list_workspace_entries().unwrap();
+        }),
+    );
+    report(
+        "list one changed file",
+        time(|run| {
+            let path = format!("Folder 006/Note {}.md", 600 + run);
+            engine
+                .list_workspace_entries_at(&[path])
+                .unwrap()
+                .unwrap()
+                .applied_to(&listing);
+        }),
+    );
+    report(
+        "list a moved folder",
+        time(|_| {
+            let paths = ["Folder 050".to_owned(), "Folder 050 moved".to_owned()];
+            engine
+                .list_workspace_entries_at(&paths)
+                .unwrap()
+                .unwrap()
+                .applied_to(&listing);
         }),
     );
 }

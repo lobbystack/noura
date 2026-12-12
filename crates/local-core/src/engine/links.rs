@@ -926,9 +926,10 @@ mod tests {
             Some("Shed.md")
         );
 
-        drop(other);
+        // The other connection stays open through the rebuild.
         engine.rebuild_index().unwrap();
         assert_eq!(engine.resolve_link(None, "Shed").unwrap(), None);
+        drop(other);
     }
 
     #[test]

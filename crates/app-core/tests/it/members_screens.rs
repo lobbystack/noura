@@ -301,13 +301,15 @@ fn the_window_says_once_what_sync_waits_for() {
     assert!(app.notice().is_some(), "something new waits");
 }
 
-/// Ben's request reaches Ana with her Members section closed, and when the
-/// 10 minutes pass with nobody answering, his device posts a fresh one that
-/// Ana can still approve.
+/// Ben's request reaches Ana with her Members section closed, even when her
+/// first look for requests fails and sync then has nothing to pull, and
+/// when the 10 minutes pass with nobody answering, his device posts a fresh
+/// one that Ana can still approve.
 #[test]
 fn an_invited_request_reaches_a_closed_section_and_outlives_its_ten_minutes() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let server = runtime.block_on(Server::start());
+    // Every request goes through the proxy, which names the server's origin.
+    let (server, proxy) = runtime.block_on(sync_support::Proxy::in_front());
     let ana_id = runtime.block_on(server.person("ana@example.com"));
     let ben_id = runtime.block_on(server.person("ben@example.com"));
     let start = |data: &tempfile::TempDir, secrets: &Arc<MemorySecrets>| {
@@ -377,11 +379,35 @@ fn an_invited_request_reaches_a_closed_section_and_outlives_its_ten_minutes() {
         },
     );
 
-    // Ana opens the app again and goes nowhere near Members.
-    drop(ana);
-    std::thread::sleep(Duration::from_secs(3));
+    // Ana opens the app again and goes nowhere near Members. Her first
+    // look for requests fails, and her realtime channel opens and pulls.
+    // With nothing more to pull, the next look comes on its own schedule,
+    // not with the minute's pull, which the wait below doesn't reach.
+    ana.stop();
+    let refused = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let refusing = refused.clone();
+    proxy.forge(Box::new(move |_, path| {
+        (path.ends_with("/pending-devices")
+            && !refusing.swap(true, std::sync::atomic::Ordering::SeqCst))
+        .then(|| (503, Vec::new()))
+    }));
+    let before = proxy.requests().len();
     let ana = start(&ana_data, &ana_secrets);
     FolderSyncBackend::attach(&ana, Some(folder.engine.clone()));
+    wait(
+        "the refused look and the channel's first pull",
+        || {
+            proxy.requests()[before..]
+                .iter()
+                .filter_map(|r| r.path.split('?').next().map(str::to_owned))
+                .collect::<Vec<_>>()
+        },
+        |paths| {
+            let opened = paths.iter().position(|p| p.ends_with("/realtime"));
+            refused.load(std::sync::atomic::Ordering::SeqCst)
+                && opened.is_some_and(|i| paths[i..].iter().any(|p| p.ends_with("/pull")))
+        },
+    );
     wait(
         "the line in the window",
         || FolderSyncBackend::screen(&ana),
@@ -390,6 +416,7 @@ fn an_invited_request_reaches_a_closed_section_and_outlives_its_ten_minutes() {
                 == Some("Someone you invited waits for approval in Settings > People.")
         },
     );
+    proxy.honest();
     let first = wait(
         "the listed request",
         || {

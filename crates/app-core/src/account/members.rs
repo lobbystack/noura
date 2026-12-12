@@ -95,6 +95,14 @@ impl Membership {
         self.requests.len()
     }
 
+    /// When [`Self::tick`] lists the section again, opened or not. A round
+    /// that waits for the server ends by then, so a request reaches you on
+    /// time even while sync has nothing to pull.
+    pub(super) fn next_listing(&self) -> Instant {
+        let wait = if self.opened { LIST_AGAIN } else { WATCH_AGAIN };
+        self.listed.map_or_else(Instant::now, |at| at + wait)
+    }
+
     /// Follows the approval in progress, and lists the section again every
     /// so often, opened or not, so a new request reaches you.
     pub(super) async fn tick(

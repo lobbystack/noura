@@ -23,8 +23,10 @@ filter = "binary(sync_scale) | binary(sync_soak) | binary(sync_attachment_memory
 test-group = "measurements"
 threads-required = "num-test-threads"
 
+# sync-store-postgres runs the conformance suite as `conformance::*`, and
+# each of those tests starts a cluster too.
 [[profile.default.overrides]]
-filter = "test(/postgres/)"
+filter = "test(/postgres/) | package(sync-store-postgres)"
 test-group = "postgres"
 
 # Enrolls 257 device cards, each signed and checked: 17 s alone on a fast
