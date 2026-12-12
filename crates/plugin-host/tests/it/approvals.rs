@@ -1,6 +1,6 @@
 //! Seam 3: what an update adds to a plugin's capabilities, what a plugin
 //! may use once you approved some of them, and revoking one capability,
-//! host or target at a time.
+//! host, target or read-only tool at a time.
 
 use plugin_host::{Capability, Grant};
 
@@ -13,6 +13,12 @@ fn network(hosts: &[&str]) -> Capability {
 fn commands(targets: &[&str]) -> Capability {
     Capability::Commands {
         targets: targets.iter().map(|target| (*target).to_owned()).collect(),
+    }
+}
+
+fn tools(read_only: &[&str]) -> Capability {
+    Capability::Tools {
+        read_only: read_only.iter().map(|tool| (*tool).to_owned()).collect(),
     }
 }
 
@@ -190,6 +196,78 @@ fn each_host_and_target_is_its_own_grant_with_a_plain_description() {
             (
                 Grant::Capability("tools".into()),
                 "Offer tools that AI assistants can use.".into()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_update_that_names_a_new_read_only_tool_adds_only_that_tool() {
+    let installed = [tools(&["list"])];
+
+    assert_eq!(
+        Capability::added(&installed, &[tools(&["delete", "list"])]),
+        [tools(&["delete"])]
+    );
+    // A plugin that offered no tools before adds the whole capability.
+    assert_eq!(
+        Capability::added(&[Capability::Views], &[tools(&["list"])]),
+        [tools(&["list"])]
+    );
+}
+
+#[test]
+fn an_update_that_drops_a_read_only_tool_adds_nothing() {
+    let installed = [tools(&["get", "list"])];
+
+    assert!(Capability::added(&installed, &[tools(&["list"])]).is_empty());
+    assert!(Capability::added(&installed, &[tools(&[])]).is_empty());
+}
+
+#[test]
+fn only_the_read_only_tools_you_approved_run_without_asking() {
+    // The manifest claims `delete` too, which you never approved.
+    let declared = [tools(&["delete", "list"])];
+    let approved = [tools(&["list", "search"])];
+
+    let granted = Capability::granted(&declared, &approved);
+    assert_eq!(granted, [tools(&["list"])]);
+    assert_eq!(Capability::read_only_tools(&granted), ["list"]);
+    // Without the tools capability, nothing runs without asking.
+    assert!(Capability::read_only_tools(&Capability::granted(&declared, &[])).is_empty());
+}
+
+#[test]
+fn read_only_tools_merge_into_what_you_approved_and_revoke_one_at_a_time() {
+    let mut approved = vec![tools(&["list"])];
+
+    Capability::approve(&mut approved, &[tools(&["get", "list"])]);
+    assert_eq!(approved, [tools(&["list", "get"])]);
+
+    Capability::revoke(&mut approved, &Grant::ReadOnly("list".into()));
+    assert_eq!(approved, [tools(&["get"])]);
+
+    // The tools capability stays without read-only tools.
+    Capability::revoke(&mut approved, &Grant::ReadOnly("get".into()));
+    assert_eq!(approved, [tools(&[])]);
+}
+
+#[test]
+fn each_read_only_tool_is_its_own_grant() {
+    assert_eq!(
+        tools(&["list", "get"]).grants(),
+        [
+            (
+                Grant::Capability("tools".into()),
+                "Offer tools that AI assistants can use.".into()
+            ),
+            (
+                Grant::ReadOnly("list".into()),
+                "Run its list tool without asking.".into()
+            ),
+            (
+                Grant::ReadOnly("get".into()),
+                "Run its get tool without asking.".into()
             ),
         ]
     );

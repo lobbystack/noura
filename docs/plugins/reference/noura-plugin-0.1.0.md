@@ -1495,7 +1495,8 @@ Run the tool calls of a completed run that name workspace tools, one
 at a time, then stream the model's next answer into the same run.
 Meanwhile the run is `waiting-for-approval`. A call to one of Noura's
 note tools, or to a tool that its plugin's manifest lists under
-`read-only`, runs right away. For any other call, Noura asks you first, in a prompt of its own that names
+`read-only` and you approved as one, runs right away. For any other
+call, Noura asks you first, in a prompt of its own that names
 the tool, its plugin and its input, and runs the call only if you
 allow that one call, unless you turned off Ask before the AI changes
 your workspace in the AI plugin's settings. Each call's result goes to the chat after the

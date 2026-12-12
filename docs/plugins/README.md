@@ -97,7 +97,7 @@ Each `[[capabilities]]` table asks for one capability:
 | `notifications` | Show notifications with actions in the system's notification center | [`notifications`](interfaces/notifications.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `events` with `events` | Tell Noura when the events it lists happen, so Orbs can act on them | [`events`](interfaces/events.md) |
 
-A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md) needs no capability. You approve each capability, network host and command target on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
+A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md) needs no capability. You approve each capability, network host, command target and read-only tool on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
 
 ## Write the plugin
 
@@ -139,7 +139,7 @@ A call that runs past a limit or throws fails on its own, and Noura starts the p
 
 `npm run dev` runs `noura-plugin dev`. It builds `src/plugin.ts` into the component that `entry` names, then builds again each time you save a file in `src` or `plugin.toml`. Noura watches the folder you installed from and reloads the plugin after each build, keeping its open pages. A build that fails prints why and leaves the last good component in place.
 
-A new build that asks for a capability you haven't approved waits in Settings > Plugins until you approve it.
+A new build that asks for a capability or names a read-only tool you haven't approved waits in Settings > Plugins until you approve it.
 
 ## Test it against the mock host
 

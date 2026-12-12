@@ -29,7 +29,7 @@ Notes, tasks, project boards, calendars, voice dictation, and meeting transcript
 - **Calendar**: view events and due tasks by month, week, or day
 - **Dictation**: local on-device voice typing into Noura or other apps
 - **Meeting transcription**: capture and transcribe meetings and lectures into searchable Markdown notes
-- **AI chat and Orbs**: connect ten AI providers, local models through Ollama, or your ChatGPT plan. In chat, approve each edit before it touches a file, or define a scheduled or post-meeting Orb in a workspace file with the exact tools it may use
+- **AI chat and Orbs**: connect ten AI providers, local models through Ollama, or your ChatGPT plan. In chat, Noura asks before each tool call that may change your workspace, unless you turn asking off. An Orb, defined in a workspace file, runs on a schedule or after a meeting with the exact tools it may use
 - **External AI tools (MCP)**: connect tools like Claude Desktop or Cursor through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/docs/getting-started/intro). MCP actions run without per-call prompts, so connect only tools you trust
 - **Search**: jump to file names, notes, tasks, and transcripts across your workspace with full-text search
 

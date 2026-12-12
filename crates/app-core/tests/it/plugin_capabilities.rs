@@ -528,6 +528,70 @@ fn wider_hello(version: &str) -> String {
     )
 }
 
+/// Whether the probe's `echo` tool runs in a chat without asking.
+fn echo_read_only(app: &App) -> Option<bool> {
+    app.plugin_tools()
+        .into_iter()
+        .find(|tool| tool.plugin_id == "probe" && tool.name == "echo")
+        .map(|tool| tool.read_only)
+}
+
+#[test]
+fn a_read_only_tool_runs_without_asking_only_while_you_approve_it() {
+    let Some(folder) = probe(&[
+        "name = \"views\"",
+        "name = \"tools\"\nread-only = [\"echo\"]",
+    ]) else {
+        return;
+    };
+    let fixture = Fixture::new(&[]);
+    let mut app = fixture.app();
+    plugins::install_and_enable(&mut app, folder.path(), "probe");
+    let echo = line(
+        "tools",
+        "Run its echo tool without asking.",
+        Grant::ReadOnly("echo".into()),
+    );
+    let probe_row = |app: &App| {
+        app.plugins()
+            .into_iter()
+            .find(|row| row.id == "probe")
+            .unwrap()
+    };
+    assert!(probe_row(&app).approved.contains(&echo));
+    assert_eq!(echo_read_only(&app), Some(true));
+
+    // The manifest still claims it, but you took it back: it asks.
+    assert!(app.act_on_plugin(
+        "probe",
+        PluginAction::Revoke(Grant::ReadOnly("echo".into()))
+    ));
+    plugins::wait_until(&mut app, "the tool asks again", |app| {
+        echo_read_only(app) == Some(false)
+    });
+    assert_eq!(probe_row(&app).revoked, std::slice::from_ref(&echo));
+
+    // Allowing it alone gives nothing while the plugin may offer no tools.
+    let tools = Grant::Capability("tools".into());
+    assert!(app.act_on_plugin("probe", PluginAction::Revoke(tools.clone())));
+    settle(&mut app);
+    assert!(app.act_on_plugin("probe", PluginAction::Allow(Grant::ReadOnly("echo".into()))));
+    settle(&mut app);
+    assert_eq!(echo_read_only(&app), None);
+    // Allowing tools again leaves the read-only tool to allow on its own.
+    assert!(app.act_on_plugin("probe", PluginAction::Allow(tools)));
+    plugins::wait_until(&mut app, "the tools come back", |app| {
+        echo_read_only(app) == Some(false)
+    });
+    assert_eq!(probe_row(&app).revoked, std::slice::from_ref(&echo));
+
+    assert!(app.act_on_plugin("probe", PluginAction::Allow(Grant::ReadOnly("echo".into()))));
+    plugins::wait_until(&mut app, "the tool runs without asking", |app| {
+        echo_read_only(app) == Some(true)
+    });
+    assert!(probe_row(&app).revoked.is_empty());
+}
+
 /// A folder of the plugins that ship with Noura, holding the hello plugin
 /// with `manifest`.
 fn shipped_hello_with(manifest: &str) -> Option<tempfile::TempDir> {
@@ -750,6 +814,21 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
         rail_titles(&app),
         ["Files", "AI", "Tasks", "Calendar", "Projects"]
     );
+    // They install approved, so their read-only tools never ask.
+    plugins::wait_until(&mut app, "the tools register", |app| {
+        let mut read_only: Vec<(String, String)> = app
+            .plugin_tools()
+            .into_iter()
+            .filter(|tool| tool.read_only)
+            .map(|tool| (tool.plugin_id, tool.name))
+            .collect();
+        read_only.sort();
+        read_only
+            == [
+                ("projects".to_owned(), "list".to_owned()),
+                ("tasks".to_owned(), "list".to_owned()),
+            ]
+    });
 }
 
 #[test]

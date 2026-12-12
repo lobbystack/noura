@@ -155,6 +155,72 @@ fn the_install_dialog_lists_each_capability_and_installs_from_the_keyboard() {
 }
 
 #[test]
+fn the_install_dialog_names_the_tools_that_run_without_asking_and_settings_revokes_each() {
+    let Some(probe) = plugins::built("probe_plugin") else {
+        return;
+    };
+    let mut opened = opened(|_, _| {});
+    let manifest = plugins::probe_manifest_with(&["name = \"tools\"\nread-only = [\"echo\"]"]);
+    let folder = plugins::folder(opened.folders.1.path(), &manifest, "plugin.wasm", &probe);
+    opened.picker.answer(Some(&folder));
+    let harness = &mut opened.harness;
+    open_plugins_page(harness);
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Install from folder\u{2026}")
+        .click();
+    harness.run();
+
+    let shown = labels(&dialog(harness, "Install plugin"));
+    let tools = shown
+        .iter()
+        .position(|label| label == "Offer tools that AI assistants can use.")
+        .unwrap_or_else(|| panic!("{shown:?}"));
+    assert_eq!(shown[tools + 2], "Run without asking: echo.", "{shown:?}");
+    dialog(harness, "Install plugin")
+        .get_by_role_and_label(Role::Button, "Install")
+        .click();
+    harness.run();
+
+    // Settings lists the tool on its own, so you can take it back.
+    let details = "Probe settings";
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, details)
+        .scroll_to_me();
+    harness.run();
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, details)
+        .click();
+    harness.run();
+    let revoke = "Revoke: Run its echo tool without asking.";
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, revoke)
+        .scroll_to_me();
+    harness.run();
+    dialog(harness, "Settings")
+        .get_by_role_and_label(Role::Button, revoke)
+        .click();
+    harness.run();
+    assert!(
+        dialog(harness, "Settings")
+            .query_by_role_and_label(Role::Button, "Allow: Run its echo tool without asking.")
+            .is_some()
+    );
+    let row = harness
+        .state()
+        .app()
+        .plugins()
+        .into_iter()
+        .find(|row| row.id == "probe")
+        .unwrap();
+    assert!(
+        row.revoked
+            .iter()
+            .any(|line| line.grant == app_core::Grant::ReadOnly("echo".into())),
+        "{row:?}"
+    );
+}
+
+#[test]
 fn escape_closes_the_install_dialog_and_installs_nothing() {
     let Some(hello) = plugins::built("hello_plugin") else {
         return;

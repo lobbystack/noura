@@ -740,6 +740,179 @@ fn with_asking_off_a_write_tool_runs_without_a_prompt_and_shows_what_it_did() {
     );
 }
 
+/// A provider that asks to list the tasks in answer to each message, and
+/// says Done. once it has the list.
+#[derive(Default)]
+struct ListsEachTime {
+    requests: AtomicUsize,
+}
+
+impl AiStreamer for ListsEachTime {
+    fn stream(
+        &self,
+        _request: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+        let index = self.requests.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            let events = if index.is_multiple_of(2) {
+                vec![Ok(AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: vec![AiToolCall {
+                        call_id: format!("call_{index}"),
+                        name: "tasks__list".into(),
+                        arguments: serde_json::json!({}),
+                    }],
+                })]
+            } else {
+                vec![
+                    Ok(AiProviderStreamEvent::TextDelta("Done.".into())),
+                    Ok(AiProviderStreamEvent::Completed {
+                        usage: None,
+                        stop_reason: None,
+                        tool_calls: Vec::new(),
+                    }),
+                ]
+            };
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+/// Click the button `label` in Settings, scrolling to it first.
+fn click_in_settings(harness: &mut Ui, label: &str) {
+    harness
+        .get_by_role_and_label(Role::Dialog, "Settings")
+        .get_by_role_and_label(Role::Button, label)
+        .scroll_to_me();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Dialog, "Settings")
+        .get_by_role_and_label(Role::Button, label)
+        .click();
+    settle(harness);
+}
+
+#[test]
+fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
+    let Some(component) = plugins::built(TASKS.library) else {
+        return;
+    };
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    // Tasks as an earlier build that claimed no tool only reads.
+    let claimed = "read-only = [\"list\"]\n";
+    assert!(TASKS.manifest.contains(claimed));
+    let earlier = TASKS.manifest.replace(claimed, "");
+    let entry = format!("{}.wasm", TASKS.library);
+    let tasks = plugins::folder(parent.path(), &earlier, &entry, &component);
+    plugins::install_and_enable(app_data.path(), &tasks, "tasks");
+    let ai = tempfile::tempdir().unwrap();
+    if plugins::install_shipped(app_data.path(), ai.path(), &[AI], true).is_none() {
+        return;
+    }
+    set_up_provider(app_data.path());
+    let system = FakeSystem::new(Platform::current());
+    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
+    let provider = Arc::new(ListsEachTime::default());
+    harness
+        .state_mut()
+        .app_mut()
+        .set_ai_client(provider.clone());
+    settle(&mut harness);
+    open_page(&mut harness, "AI");
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, MESSAGE)
+            .is_some()
+    });
+
+    send(&mut harness, "What's on my list?");
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .is_some()
+    });
+    let shown = texts(
+        harness
+            .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .query_all(By::new().role(Role::Label)),
+    );
+    assert_eq!(shown[1], "list from Tasks", "{shown:?}");
+    harness
+        .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+        .get_by_role_and_label(Role::Button, "Allow once")
+        .click();
+    wait_until(&mut harness, |harness| {
+        all_labels(harness).contains(&"Done.".to_owned())
+    });
+
+    // The new build claims list only reads. Its review names the tool,
+    // and nothing changes until you allow it.
+    std::fs::write(tasks.join("plugin.toml"), TASKS.manifest).unwrap();
+    wait_until(&mut harness, |harness| {
+        harness
+            .state()
+            .app()
+            .plugins()
+            .iter()
+            .any(|row| row.id == "tasks" && !row.update.is_empty())
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Settings")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Dialog, "Settings")
+        .get_by_role_and_label(Role::Button, "Plugins")
+        .click();
+    harness.run();
+    click_in_settings(&mut harness, "Tasks settings");
+    let pending = texts(
+        harness
+            .get_by_role_and_label(Role::Dialog, "Settings")
+            .get_by_role_and_label(Role::Group, "Pending update")
+            .query_all(By::new().role(Role::Label)),
+    );
+    assert!(
+        pending.contains(&"Run without asking: list.".to_owned()),
+        "{pending:?}"
+    );
+    click_in_settings(&mut harness, "Allow and run");
+    wait_until(&mut harness, |harness| {
+        harness
+            .state()
+            .app()
+            .plugin_tools()
+            .iter()
+            .any(|tool| tool.plugin_id == "tasks" && tool.name == "list" && tool.read_only)
+    });
+    press(&mut harness, Key::Escape);
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Dialog, "Settings")
+            .is_none()
+    });
+
+    send(&mut harness, "And now?");
+    wait_until(&mut harness, |harness| {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+                .is_none(),
+            "Noura asks about nothing"
+        );
+        provider.requests.load(Ordering::SeqCst) == 4
+            && all_labels(harness)
+                .iter()
+                .filter(|label| *label == "Done.")
+                .count()
+                == 2
+    });
+}
+
 /// The AI plugin's page in Settings has the switch, on until you turn it
 /// off, and the choice reaches the app.
 #[test]

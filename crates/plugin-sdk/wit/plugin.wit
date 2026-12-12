@@ -554,7 +554,8 @@ interface ai {
   // at a time, then stream the model's next answer into the same run.
   // Meanwhile the run is `waiting-for-approval`. A call to one of Noura's
   // note tools, or to a tool that its plugin's manifest lists under
-  // `read-only`, runs right away. For any other call, Noura asks you first, in a prompt of its own that names
+  // `read-only` and you approved as one, runs right away. For any other
+  // call, Noura asks you first, in a prompt of its own that names
   // the tool, its plugin and its input, and runs the call only if you
   // allow that one call, unless you turned off Ask before the AI changes
   // your workspace in the AI plugin's settings. Each call's result goes to the chat after the
@@ -1973,7 +1974,8 @@ interface settings {
 // Tools that AI assistants call through MCP and in Noura's chats. Noura
 // calls these only when the manifest declares the `tools` capability. The
 // capability's `read-only` list names the tools that only read the
-// workspace; a chat asks you before it calls any other.
+// workspace. You approve each one with the plugin, and a chat asks you
+// before it calls any other.
 interface tools {
   record tool {
     // Lowercase letters, digits, hyphens and underscores, starting with a

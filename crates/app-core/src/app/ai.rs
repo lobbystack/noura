@@ -159,7 +159,8 @@ impl App {
 
     /// Whether a chat asks before each call to a tool that may change the
     /// workspace. On by default. A tool its plugin's manifest lists as
-    /// read-only never asks, and with this off no call asks.
+    /// read-only, and that you approved as one, never asks, and with this
+    /// off no call asks.
     pub fn ai_asks_before_changes(&self) -> bool {
         self.session.ai.asks_before_changes()
     }
