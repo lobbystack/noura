@@ -62,33 +62,18 @@ impl WorkspaceEngine {
         super::remove_index_files(&next, "index_rebuild")?;
         let mut replacement = IndexStore::open(&next)?;
         scan_into(&self.root, &self.current_ignore(), &mut replacement)?;
-        drop(replacement);
-        let previous = self.index_path.with_extension("sqlite.previous");
-        super::remove_index_files(&previous, "index_rebuild")?;
-        // Close the active connection before replacing the database. Windows does not allow an
-        // open SQLite file to be renamed, while Unix happens to tolerate it.
+        // Copy the new index into the live database rather than renaming
+        // it into place, so connections other processes hold stay valid
+        // (`IndexStore::replace_with`). Until the copy commits, `.next`
+        // marks the rebuild unfinished and the next open runs it again.
         let mut index = self.index.lock().map_err(|_| lock_error("index_rebuild"))?;
-        let active = std::mem::replace(&mut *index, IndexStore::in_memory()?);
-        drop(active);
-        if self.index_path.exists()
-            && let Err(error) = std::fs::rename(&self.index_path, &previous)
-        {
-            *index = IndexStore::open(&self.index_path)?;
-            return Err(CoreError::io(
-                error,
-                "index_rebuild",
-                self.index_path.to_str(),
-            ));
-        }
-        if let Err(error) = std::fs::rename(&next, &self.index_path) {
-            if previous.exists() {
-                let _ = std::fs::rename(&previous, &self.index_path);
-            }
-            *index = IndexStore::open(&self.index_path)?;
-            return Err(CoreError::io(error, "index_rebuild", next.to_str()));
-        }
-        *index = IndexStore::open(&self.index_path)?;
+        // A new store, so caches keyed on the store see the change.
+        *index = IndexStore::replace_with(&self.index_path, &replacement)?;
         drop(index);
+        drop(replacement);
+        let _ = super::remove_index_files(&next, "index_rebuild");
+        // Older versions renamed the index aside here and may have left it.
+        let previous = self.index_path.with_extension("sqlite.previous");
         let _ = super::remove_index_files(&previous, "index_rebuild");
         self.emit(
             "workspace:ready",
@@ -418,7 +403,11 @@ impl WorkspaceEngine {
             }));
         }
         self.emit_object_changes(&before, &after, source);
-        self.emit("search:index-updated", source, serde_json::json!({}));
+        self.emit(
+            "search:index-updated",
+            source,
+            serde_json::json!({ "paths": touched }),
+        );
         Ok(())
     }
 
@@ -1485,6 +1474,96 @@ mod tests {
             })
             .count();
         assert_eq!(conflicts, 2);
+        assert!(!engine.index_path().with_extension("sqlite.next").exists());
+    }
+
+    /// The paths another connection's index holds.
+    fn indexed_paths(index: &IndexStore) -> BTreeSet<String> {
+        index.file_metadata().unwrap().into_keys().collect()
+    }
+
+    /// Another process, such as the MCP server, keeps the index open
+    /// through a rebuild. Its write-ahead log holds rows no file backs,
+    /// and neither it nor any later connection sees them after the
+    /// rebuild.
+    #[test]
+    fn a_rebuild_with_another_connection_open_brings_back_no_rows() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        engine.create_file("Garden.md", b"# Garden\n").unwrap();
+        let mut other = IndexStore::open(engine.index_path()).unwrap();
+        let bytes = b"# Shed\n";
+        other
+            .upsert_markdown(
+                "Shed.md",
+                bytes,
+                1,
+                &crate::markdown::parse_markdown("Shed.md", bytes),
+            )
+            .unwrap();
+        assert!(indexed_paths(&other).contains("Shed.md"));
+
+        engine.rebuild_index().unwrap();
+
+        let expected = BTreeSet::from(["Garden.md".to_owned()]);
+        assert_eq!(indexed_paths(&engine.index.lock().unwrap()), expected);
+        assert_eq!(engine.resolve_link(None, "Shed").unwrap(), None);
+        let (kept, fresh) = index_and_rebuild(&engine);
+        assert_eq!(kept, fresh);
+        assert_eq!(indexed_paths(&other), expected);
+        assert_eq!(
+            indexed_paths(&IndexStore::open(engine.index_path()).unwrap()),
+            expected
+        );
+        // The other connection writes again, and the app opens the index
+        // again while it stays open.
+        engine.create_file("Seeds.md", b"# Seeds\n").unwrap();
+        drop(engine);
+        let engine =
+            WorkspaceEngine::open_with_app_data(workspace.path(), app_data.path()).unwrap();
+        let expected = BTreeSet::from(["Garden.md".to_owned(), "Seeds.md".to_owned()]);
+        assert_eq!(indexed_paths(&engine.index.lock().unwrap()), expected);
+        assert_eq!(indexed_paths(&other), expected);
+    }
+
+    /// A rebuild that can't take the index's write lock, as when another
+    /// process holds it past the busy timeout, leaves the index as it was,
+    /// and the next open runs the rebuild again.
+    #[test]
+    fn a_rebuild_that_can_t_replace_the_index_leaves_it_whole_and_runs_again_at_open() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        engine.create_file("Garden.md", b"# Garden\n").unwrap();
+        let mut other = IndexStore::open(engine.index_path()).unwrap();
+        let bytes = b"# Shed\n";
+        other
+            .upsert_markdown(
+                "Shed.md",
+                bytes,
+                1,
+                &crate::markdown::parse_markdown("Shed.md", bytes),
+            )
+            .unwrap();
+        let before = BTreeSet::from(["Garden.md".to_owned(), "Shed.md".to_owned()]);
+        other.hold_write_lock_for_testing();
+
+        let error = engine.rebuild_index().unwrap_err();
+
+        assert_eq!(error.code, "index_error");
+        assert_eq!(indexed_paths(&engine.index.lock().unwrap()), before);
+        assert!(engine.index_path().with_extension("sqlite.next").exists());
+        drop(other);
+        drop(engine);
+        let engine =
+            WorkspaceEngine::open_with_app_data(workspace.path(), app_data.path()).unwrap();
+        assert_eq!(
+            indexed_paths(&engine.index.lock().unwrap()),
+            BTreeSet::from(["Garden.md".to_owned()])
+        );
         assert!(!engine.index_path().with_extension("sqlite.next").exists());
     }
 

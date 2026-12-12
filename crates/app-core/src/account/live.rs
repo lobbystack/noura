@@ -164,6 +164,22 @@ impl Shared {
 pub struct LiveAccount {
     shared: Arc<Shared>,
     actions: Arc<Mutex<Sender<Message>>>,
+    /// The backend's thread, which a test waits for.
+    #[cfg(feature = "test-hooks")]
+    driver: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for LiveAccount {
+    /// The thread ends once it finds the sender gone. A round that waits
+    /// for the server would hold it up to a minute, so this ends the wait.
+    fn drop(&mut self) {
+        let (closed, _) = channel();
+        drop(std::mem::replace(
+            &mut *self.actions.lock().unwrap_or_else(PoisonError::into_inner),
+            closed,
+        ));
+        self.shared.interrupt.notify_one();
+    }
 }
 
 impl LiveAccount {
@@ -249,7 +265,12 @@ impl LiveAccount {
                 screen.problem = Some("Sync couldn't start on this computer.".into());
             });
         }
-        Self { shared, actions }
+        Self {
+            shared,
+            actions,
+            #[cfg(feature = "test-hooks")]
+            driver: spawned.ok(),
+        }
     }
 }
 
@@ -271,6 +292,16 @@ impl LiveAccount {
     /// Moves the clock that waiting requests compare their age with.
     pub fn move_request_clock(&self, by: Duration) {
         self.send(Message::MoveRequestClock(by));
+    }
+
+    /// Stops the backend and waits for its thread to end, as quitting the
+    /// app would, so another backend can start on the same data.
+    pub fn stop(mut self) {
+        let driver = self.driver.take();
+        drop(self);
+        if let Some(driver) = driver {
+            let _ = driver.join();
+        }
     }
 }
 
@@ -742,7 +773,7 @@ impl Driver {
                         self.service.as_mut(),
                         &self.store,
                         &self.app_data,
-                        long,
+                        long.then(|| self.membership.next_listing()),
                         &self.shared.interrupt,
                         &self.shared.text,
                     ));

@@ -507,6 +507,9 @@ fn a_plugin_reaches_orbs_through_the_ai_interface() {
     };
     plugins::install_and_enable(&mut app, probe.path(), "probe");
     let lines = |app: &App, page: &str| plugins::texts(app, &format!("plugin:probe:{page}"));
+    // The lines a press records. The page may not yet show lines the probe
+    // recorded before the press, as when the Orb's run called its tool,
+    // so only the lines the press itself records count.
     let press = |app: &mut App, node: &str| {
         let seen = lines(app, "events").unwrap().len();
         app.send_plugin_event(
@@ -514,7 +517,11 @@ fn a_plugin_reaches_orbs_through_the_ai_interface() {
             &PluginEvent::Pressed(node.to_owned()),
         );
         support::settle(app);
-        lines(app, "events").unwrap()[seen..].to_vec()
+        lines(app, "events").unwrap()[seen..]
+            .iter()
+            .filter(|line| line.starts_with("hello "))
+            .cloned()
+            .collect::<Vec<_>>()
     };
 
     let listed = press(&mut app, "ai:orbs");
@@ -532,6 +539,10 @@ fn a_plugin_reaches_orbs_through_the_ai_interface() {
     let sent = press(&mut app, &format!("ai:send-to-orb:{MEETINGS}:Echo hi"));
     assert!(sent[0].starts_with("hello ai run orb-run_"), "{sent:?}");
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
+    // The probe records a tool call the page draws only at the next poll,
+    // as the run's call can, so the press below finds it undrawn.
+    app.call_plugin_tool("probe", "echo", r#"{"text":"again"}"#)
+        .unwrap();
     let history = press(&mut app, &format!("ai:orb-runs:{MEETINGS}"));
     assert_eq!(history.len(), 1);
     assert!(

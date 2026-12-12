@@ -1072,3 +1072,54 @@ async fn raising_the_generation_refreshes_unlisted_blobs() {
     let times: Vec<_> = rows.into_iter().map(|(_, at)| at).collect();
     assert_eq!(times, vec![Some(900), Some(5), Some(5), Some(5)]);
 }
+
+/// The tables the expiry sweep deletes from (§26).
+const SWEPT: [&str; 10] = [
+    "reset_codes",
+    "magic_links",
+    "pending_passkeys",
+    "ceremonies",
+    "challenges",
+    "approval_requests",
+    "approval_offers",
+    "device_grants",
+    "invitations",
+    "ended_invitations",
+];
+
+/// The expiry sweep, every 10 seconds, finds the rows past their expiry
+/// through an index on each table, rather than reading every row. The
+/// tables are empty here, so the planner would scan them anyway unless
+/// told not to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_expiry_sweep_finds_expired_rows_through_an_index() {
+    let database = migrated(&Cluster::shared(tmp())).await;
+    let mut connection = PgConnection::connect(&database.url)
+        .await
+        .expect("connected");
+    sqlx::query("SET enable_seqscan = off")
+        .execute(&mut connection)
+        .await
+        .expect("set");
+    for table in SWEPT {
+        // The table names are this file's constants.
+        let plan: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN DELETE FROM {table} WHERE expires_at <= 0"
+        )))
+        .fetch_all(&mut connection)
+        .await
+        .expect("a plan");
+        let steps: Vec<&str> = plan.iter().map(|step| step.0.trim()).collect();
+        assert!(
+            steps
+                .iter()
+                .any(|step| step.contains("Index Scan")
+                    && step.contains(&format!(" {table}_by_expiry"))),
+            "{table}: {steps:?}"
+        );
+        assert!(
+            !steps.iter().any(|step| step.contains("Seq Scan")),
+            "{table}: {steps:?}"
+        );
+    }
+}

@@ -204,7 +204,7 @@ pub(super) fn resolve_scope(
 /// The workspace-relative path of the entry at `absolute` as the folder
 /// that holds it names it, with symbolic links resolved. `None` when the
 /// entry lies outside the workspace or has no UTF-8 name.
-fn on_disk_path(root: &Path, absolute: &Path) -> Option<String> {
+pub(super) fn on_disk_path(root: &Path, absolute: &Path) -> Option<String> {
     let canonical = std::fs::canonicalize(absolute).ok()?;
     let relative = canonical.strip_prefix(root).ok()?;
     Some(relative.to_str()?.replace('\\', "/"))
@@ -231,6 +231,31 @@ pub(super) fn scan_scope(
     };
     scan.incomplete |= scope.incomplete;
     scan
+}
+
+/// List only `scope`, as [`scan_workspace`] lists the whole workspace, and
+/// read no file. `None` when a path in the scope or under it couldn't be
+/// checked, or a name there has no UTF-8 form: only a full walk can say
+/// what a listing shows there.
+pub(super) fn list_scope(
+    root: &Path,
+    ignores: Arc<ignore::gitignore::Gitignore>,
+    scope: &Scope,
+) -> Result<Option<WorkspaceScan>> {
+    if scope.incomplete {
+        return Ok(None);
+    }
+    if scope.starts.is_empty() {
+        return Ok(Some(WorkspaceScan::default()));
+    }
+    let scan = scan_with(
+        root,
+        walker_over(root, ignores, &scope.starts),
+        None,
+        true,
+        None,
+    )?;
+    Ok((!scan.incomplete && scan.diagnostics.is_empty()).then_some(scan))
 }
 
 /// One walk with `walker`. With `batches`, the changed files go there as

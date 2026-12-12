@@ -718,6 +718,15 @@ impl App {
         self.workspace.as_deref()
     }
 
+    /// Test hook: how many times the open workspace's engine listed every
+    /// file and folder.
+    #[cfg(feature = "test-hooks")]
+    pub fn full_listings_for_testing(&self) -> u64 {
+        self.workspace.as_ref().map_or(0, |workspace| {
+            workspace.engine().full_listings_for_testing()
+        })
+    }
+
     pub fn tree(&self) -> Option<&FileTree> {
         self.tree.as_ref()
     }

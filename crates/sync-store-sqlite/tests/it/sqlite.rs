@@ -172,3 +172,47 @@ async fn a_waiting_pull_holds_no_read_transaction() {
     let response = waiting.await.expect("the pull returns");
     assert!(response.pages[0].entries.is_empty());
 }
+
+/// The tables the expiry sweep deletes from (§26).
+const SWEPT: [&str; 10] = [
+    "reset_codes",
+    "magic_links",
+    "pending_passkeys",
+    "ceremonies",
+    "challenges",
+    "approval_requests",
+    "approval_offers",
+    "device_grants",
+    "invitations",
+    "ended_invitations",
+];
+
+/// The expiry sweep, every 10 seconds, finds the rows past their expiry
+/// through an index on each table, rather than reading every row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_expiry_sweep_finds_expired_rows_through_an_index() {
+    let (_store, path, _dir) = open().await;
+    let mut connection = SqliteConnectOptions::new()
+        .filename(&path)
+        .connect()
+        .await
+        .expect("connects");
+    for table in SWEPT {
+        // The table names are this file's constants.
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN QUERY PLAN DELETE FROM {table} WHERE expires_at <= ?1"
+        )))
+        .bind(0_i64)
+        .fetch_all(&mut connection)
+        .await
+        .expect("a plan");
+        let steps: Vec<&str> = plan.iter().map(|step| step.3.as_str()).collect();
+        assert!(
+            steps
+                .iter()
+                .all(|step| step.starts_with("SEARCH") && step.contains("(expires_at<?)")),
+            "{table}: {steps:?}"
+        );
+    }
+    connection.close().await.expect("closed");
+}

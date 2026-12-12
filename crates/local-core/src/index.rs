@@ -270,6 +270,42 @@ impl IndexStore {
         })
     }
 
+    /// Replace the database at `path` with a copy of `source`, page by page
+    /// in one write transaction, and return a store open on it.
+    ///
+    /// A rebuild used to rename a new file over the index. Another process
+    /// with the index open, such as the MCP server, kept the old file's
+    /// write-ahead log and shared memory beside the new file, and SQLite
+    /// laid the log's pages over it, bringing back rows the rebuild had
+    /// dropped. A copy through SQLite's backup API is an ordinary write to
+    /// the live database: other connections see the whole new index once
+    /// it commits, and nothing of it if it doesn't.
+    pub(crate) fn replace_with(path: &Path, source: &IndexStore) -> Result<Self> {
+        let mut target = Self::open(path)?;
+        let step = rusqlite::backup::Backup::new(&source.connection, &mut target.connection)
+            .and_then(|backup| backup.step(-1))
+            .map_err(|error| CoreError::index(error, "index_rebuild"))?;
+        // A step over every page either finishes or, after the busy timeout
+        // for another connection's write lock, stops and rolls back.
+        if step == rusqlite::backup::StepResult::Done {
+            return Ok(target);
+        }
+        Err(CoreError::index(
+            rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                None,
+            ),
+            "index_rebuild",
+        ))
+    }
+
+    /// Test hook: take the database's write lock and keep it until this
+    /// store drops, as another process writing would.
+    #[cfg(test)]
+    pub(crate) fn hold_write_lock_for_testing(&self) {
+        self.connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+    }
+
     /// Every row the index derives from the files, by path instead of row
     /// ID and without the time it was indexed, sorted, so two indexes of
     /// the same files compare equal.
@@ -717,6 +753,54 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "files_list"))?;
         rows.collect::<std::result::Result<HashMap<_, _>, _>>()
             .map_err(|error| CoreError::index(error, "files_list"))
+    }
+
+    /// [`Self::workspace_entry_metadata`] for the files at `paths` and
+    /// under them.
+    pub(crate) fn workspace_entry_metadata_under(
+        &self,
+        paths: &[String],
+    ) -> Result<HashMap<String, IndexedFileMetadata>> {
+        const COLUMNS: &str = "SELECT f.relative_path,f.parse_status,o.stable_id,o.object_type,\
+             f.hash FROM files f LEFT JOIN objects o ON o.file_id=f.id";
+        let read = |row: &rusqlite::Row<'_>| {
+            let status: String = row.get(1)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                IndexedFileMetadata {
+                    parse_status: stored_parse_status(&status)?,
+                    object_id: row.get(2)?,
+                    object_type: row.get(3)?,
+                    revision: row.get(4)?,
+                },
+            ))
+        };
+        let failed = |error| CoreError::index(error, "files_list");
+        let mut at = self
+            .connection
+            .prepare_cached(&format!("{COLUMNS} WHERE f.relative_path=?1"))
+            .map_err(failed)?;
+        // '0' follows '/', so the range holds every path under the folder.
+        let mut under = self
+            .connection
+            .prepare_cached(&format!(
+                "{COLUMNS} WHERE f.relative_path>=?1 AND f.relative_path<?2"
+            ))
+            .map_err(failed)?;
+        let mut found = HashMap::new();
+        for path in paths {
+            let rows = at
+                .query_map([path], read)
+                .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
+                .map_err(failed)?;
+            found.extend(rows);
+            let rows = under
+                .query_map([format!("{path}/"), format!("{path}0")], read)
+                .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
+                .map_err(failed)?;
+            found.extend(rows);
+        }
+        Ok(found)
     }
 
     /// Files whose text holds every word of `input.query`, read as plain

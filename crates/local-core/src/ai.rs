@@ -579,11 +579,15 @@ impl AiFoundation {
             .collect();
         write_json(&self.config_path, &next)?;
         *values = next;
-        drop(values);
-        self.operations.cancel_provider(provider_id)?;
+        // The key leaves the store before the list lets anyone read that
+        // the provider is gone, as `set_credential` keeps the key it
+        // replaces under the same lock. Settings that read the provider
+        // as gone, such as a finished ChatGPT sign-out, find no key left.
         if let Some(reference) = removed.credential_ref {
             let _ = self.credentials.delete(&reference);
         }
+        drop(values);
+        self.operations.cancel_provider(provider_id)?;
         Ok(())
     }
 
@@ -826,6 +830,54 @@ mod tests {
             enabled: true,
             context_window: None,
         }
+    }
+
+    /// Keys in memory, and for each key that leaves, whether the provider
+    /// list was free to read at that moment.
+    #[derive(Default)]
+    struct WatchedCredentials {
+        inner: crate::MemoryCredentials,
+        foundation: std::sync::OnceLock<std::sync::Weak<AiFoundation>>,
+        list_free_on_delete: Mutex<Vec<bool>>,
+    }
+
+    impl CredentialStore for WatchedCredentials {
+        fn set(&self, reference: &str, secret: &str) -> Result<()> {
+            self.inner.set(reference, secret)
+        }
+
+        fn get(&self, reference: &str) -> Result<String> {
+            self.inner.get(reference)
+        }
+
+        fn delete(&self, reference: &str) -> Result<()> {
+            if let Some(foundation) = self.foundation.get().and_then(std::sync::Weak::upgrade) {
+                let free = foundation.providers.try_lock().is_ok();
+                self.list_free_on_delete.lock().unwrap().push(free);
+            }
+            self.inner.delete(reference)
+        }
+    }
+
+    /// Whoever reads the provider list as without a provider finds its key
+    /// gone too: a ChatGPT sign-out reads as finished only once the tokens
+    /// left the credential store.
+    #[test]
+    fn a_removed_provider_s_key_leaves_before_the_list_shows_the_provider_gone() {
+        let folder = tempdir().unwrap();
+        let credentials = Arc::new(WatchedCredentials::default());
+        let foundation = Arc::new(
+            AiFoundation::open_with(folder.path().join("ai.json"), credentials.clone()).unwrap(),
+        );
+        let _ = credentials.foundation.set(Arc::downgrade(&foundation));
+        foundation.save_provider(enabled_provider()).unwrap();
+        foundation.set_credential("test", "sk-test").unwrap();
+
+        foundation.remove_provider("test").unwrap();
+
+        assert_eq!(*credentials.list_free_on_delete.lock().unwrap(), [false]);
+        assert!(credentials.inner.secrets().is_empty());
+        assert!(foundation.list_providers().unwrap().is_empty());
     }
 
     #[test]
