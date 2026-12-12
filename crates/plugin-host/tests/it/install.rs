@@ -123,6 +123,59 @@ fn a_cache_that_is_gone_compiles_again_on_load() {
     );
 }
 
+/// After a Wasmtime update, the cache can hold code that this engine can't
+/// run: code another engine compiled, or a file cut short. Under the name
+/// this engine looks for, it still compiles again and runs.
+#[test]
+fn cached_code_this_engine_cant_load_compiles_again() {
+    let Some(hello) = plugins::built("hello_plugin") else {
+        return;
+    };
+    let mut config = wasmtime::Config::new();
+    config.wasm_component_model(true);
+    let foreign = wasmtime::Engine::new(&config)
+        .unwrap()
+        .precompile_component(&hello)
+        .unwrap();
+    let setup = Setup::new();
+    plugins::write_folder(
+        setup.folder.path(),
+        HELLO_MANIFEST,
+        "hello_plugin.wasm",
+        &hello,
+    );
+    let host = setup.host();
+    host.install(&host.inspect(setup.folder.path()).unwrap())
+        .unwrap();
+    drop(host);
+    let [cached] = setup
+        .library_files()
+        .into_iter()
+        .filter(|file| file.ends_with(".cwasm"))
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("one cached file");
+    let cached = setup.library.path().join(cached);
+    let ours = std::fs::read(&cached).unwrap();
+
+    for code in [foreign, ours[..ours.len() / 2].to_vec()] {
+        std::fs::write(&cached, &code).unwrap();
+
+        let host = setup.host();
+        let loaded = host.load("hello").expect("the plugin loads");
+
+        assert_eq!(loaded.source(), CodeSource::Compiled);
+        let instance = host.start(
+            &loaded,
+            &loaded.manifest().capabilities,
+            Services::default(),
+        );
+        assert_eq!(instance.pages().unwrap()[0].title, "Hello");
+        // The load replaced the file with code this engine runs.
+        assert_eq!(host.load("hello").unwrap().source(), CodeSource::Cache);
+    }
+}
+
 /// The app and the MCP server share one library. When both find the
 /// compiled code gone, as after an engine update, each compiles and caches
 /// it at once, and neither reads the other's half-written file.

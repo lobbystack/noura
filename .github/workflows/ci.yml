@@ -586,11 +586,13 @@ jobs:
           # The release check needs the release tags.
           fetch-depth: 0
           persist-credentials: false
-      - name: Install the pinned Rust toolchain and the WebAssembly target
+      # The guest module builds with the compiler its own folder pins.
+      - name: Install the pinned Rust toolchains and the WebAssembly target
         run: |
           rustup toolchain install
           rustup target add wasm32-unknown-unknown
-      - run: rustc --version
+          (cd crates/collab-sandbox-guest && rustup toolchain install)
+      - run: rustc --version && (cd crates/collab-sandbox-guest && rustc --version)
       - name: Run the sandbox on Pulley and Cranelift
         run: scripts/check-collab-sandbox.sh backends
       - name: Check the guest module, its yrs, the fuzz targets and the previous release
@@ -630,8 +632,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+      - name: Install the pinned Rust toolchains
+        run: |
+          rustup toolchain install
+          (cd crates/collab-sandbox-guest && rustup toolchain install)
       - run: rustc --version
       - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with: { tool: cargo-deny@0.20.2 }

@@ -7,8 +7,9 @@
 #   crates/collab-sandbox-guest/build.sh OUT.wasm # build a copy elsewhere
 #
 # The build is reproducible: the guest's own Cargo.lock pins every crate,
-# rust-toolchain.toml pins the compiler, and the remapped paths keep the
-# machine's directories out of the module. Cargo hashes the full path of
+# this folder's rust-toolchain.toml pins the compiler apart from the
+# workspace's, and the remapped paths keep the machine's directories out of
+# the module. Cargo hashes the full path of
 # sync-protocol, a path dependency outside the guest's workspace, into its
 # symbols, and those symbols order the module's functions, so the build runs
 # on a copy at one fixed path. The compiler's host still changes the order

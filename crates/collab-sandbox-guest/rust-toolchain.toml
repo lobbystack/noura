@@ -1,0 +1,10 @@
+# The compiler that builds the guest module. The module's bytes depend on it,
+# and sync-v2-collaboration.json pins their hash, so this pin moves only with
+# a new module: a protocol change. The workspace's own toolchain, in the
+# repository's rust-toolchain.toml, moves freely. build.sh and
+# scripts/check-collab-sandbox.sh run cargo from this folder, so rustup picks
+# this file.
+[toolchain]
+channel = "1.99.1"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

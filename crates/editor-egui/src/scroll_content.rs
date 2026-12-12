@@ -109,8 +109,8 @@ impl<'a, 'ast> DocScrollContent<'a, 'ast> {
     /// `Leading`.
     pub fn find_text_row(&self, target: Grapheme) -> Option<DocRowId> {
         if self.plaintext {
-            for i in 0..self.line_count {
-                let (s, e) = self.renderer.bounds.source_lines[i];
+            let lines = &self.renderer.bounds.source_lines[..self.line_count];
+            for (i, &(s, e)) in lines.iter().enumerate() {
                 if target >= s && target <= e {
                     return Some(DocRowId::Line(i));
                 }

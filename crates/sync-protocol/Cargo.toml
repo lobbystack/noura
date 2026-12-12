@@ -5,7 +5,10 @@ name = "sync-protocol"
 version = "0.2.0"
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
+# The guest module builds this crate with the compiler that
+# crates/collab-sandbox-guest/rust-toolchain.toml pins, which may be older
+# than the workspace's.
+rust-version = "1.99"
 
 # The primitives of docs/workspace-format/sync-v2.md §3, pinned exactly here
 # rather than in [workspace.dependencies]. This crate holds no filesystem,

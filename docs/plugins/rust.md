@@ -2,7 +2,7 @@
 
 A Rust plugin is a `cdylib` crate that you build for `wasm32-wasip2`, and it runs in the same sandbox as a TypeScript plugin. `plugin-sdk` holds the interface and the Rust library. The [TypeScript guide](README.md) explains capabilities, limits, release archives and interface versions, and those apply to Rust too.
 
-You need Rust 1.99 or later and the WebAssembly target:
+You need Rust 1.100 or later and the WebAssembly target:
 
 ```sh
 rustup target add wasm32-wasip2

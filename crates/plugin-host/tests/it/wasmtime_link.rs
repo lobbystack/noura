@@ -1,5 +1,5 @@
-//! Link check for trial S0: Wasmtime 48 compiles and runs a WebAssembly
-//! component with Cranelift.
+//! Link check for trial S0: the pinned Wasmtime compiles and runs a
+//! WebAssembly component with Cranelift.
 
 use wasmtime::component::{Component, Linker};
 use wasmtime::{Config, Engine, Store};
