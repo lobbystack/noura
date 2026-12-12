@@ -2064,8 +2064,13 @@ where
     let alerted = pair.sync_a.restore_alert().expect("an alert");
     link.revoked_again(&mut pair).await;
 
-    // The generation takes the clock's seconds.
-    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    // A restore takes the clock's seconds as its generation, or one more
+    // than the copy's when that is higher. Both copies hold the old
+    // server's generation, so the first restore can run a second ahead of
+    // the clock: wait until the clock passes it.
+    while sync_server::restore::unix_now() <= alerted {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     let second = pair.server.restored(&older, None).await;
     reconnect(&mut pair, &second.base).await;
     pair.a.write("Stopped.md", b"# Stays here\n");
