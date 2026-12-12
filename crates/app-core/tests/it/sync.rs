@@ -1,8 +1,8 @@
 //! The sync service against the real server on SQLite and on PostgreSQL
-//! (seam 4): one client creates a workspace and pushes an encrypted v2
-//! operation, and a fresh client with the same device credentials takes its
-//! account chain from the server, fetches the policy and keys, pulls the
-//! operation, checks its signature and chain, and decrypts it.
+//! (seam 4): one client syncs a folder up as a new workspace, and a fresh
+//! client with the same device credentials takes its account chain from the
+//! server, fetches the policy and keys, pulls the operation, checks its
+//! signature and chain, decrypts it and writes the file.
 
 use crate::sync_support;
 use std::io::{Read, Write};
@@ -15,7 +15,7 @@ use sync_protocol::messages::LimitsResponse;
 use sync_protocol::records::AccountHead;
 use sync_protocol::types::{Id, to_base64url};
 use sync_store::Backend;
-use sync_support::{Account, MemorySecrets, Server};
+use sync_support::{Account, MemorySecrets, Server, downloaded_folder, synced_folder};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fresh_client_pulls_and_decrypts_what_another_pushed() {
@@ -33,16 +33,9 @@ async fn push_and_pull<B: Backend>(server: Server<B>) {
     let note = b"# Field notes\n\nThe first synced note.\n";
 
     let mut writer = device.connect(&server.base, account.reference()).await;
-    let mut created = writer
-        .create_workspace("Field notes")
-        .await
-        .expect("the workspace is created");
-    let receipt = writer
-        .push_file(&mut created, "Notes/First.md", note)
-        .await
-        .expect("the operation is pushed");
-    assert_eq!(receipt.domain, created.domain);
-    assert_eq!(receipt.seq, 3, "after the genesis and epoch entries");
+    let (_written, sync) =
+        synced_folder(&mut writer, "Field notes", &[("Notes/First.md", note)]).await;
+    let workspace = sync.workspace();
 
     // A fresh client: the same device credentials, no kept heads yet.
     let fresh = tempfile::tempdir().unwrap();
@@ -56,27 +49,20 @@ async fn push_and_pull<B: Backend>(server: Server<B>) {
     )
     .await
     .expect("connects");
-    let mut remote = reader
-        .open_workspace(created.workspace)
+    let remote = reader
+        .open_workspace(workspace)
         .await
         .expect("the policy and keys verify");
-    assert_eq!(remote.domain, created.domain);
+    assert_eq!(remote.domain, sync.domain());
     assert_eq!(remote.policy_revision(), 1);
-    let files = reader
-        .pull_files(&mut remote)
-        .await
-        .expect("the pull verifies");
-    assert_eq!(files.len(), 1);
-    assert_eq!(files[0].path, "Notes/First.md");
-    assert_eq!(files[0].bytes, note);
-    assert_eq!(files[0].device, device.id());
-    assert!(
-        reader
-            .pull_files(&mut remote)
-            .await
-            .expect("a second pull")
-            .is_empty()
+    let (copy, mut copied) = downloaded_folder(&mut reader, workspace, "Copy").await;
+    assert_eq!(copy.files()["Notes/First.md"], note);
+    assert_eq!(
+        copied.rid_at("Notes/First.md"),
+        sync.rid_at("Notes/First.md")
     );
+    let again = copied.round(&mut reader, 0).await.expect("a second round");
+    assert_eq!(again.applied, 0, "nothing more to apply");
     // The reader keeps its account's head now.
     assert_eq!(
         reader.kept_heads().kept_of(&account.id),

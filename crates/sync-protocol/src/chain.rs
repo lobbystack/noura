@@ -163,8 +163,10 @@ struct Attempt {
     seq: u64,
 }
 
+/// One chain position the verifier keeps, which a client's journal may
+/// keep apart from the rest (§15).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Position {
+pub struct Position {
     applied: Digest,
     attempts: BTreeMap<Digest, Attempt>,
 }
@@ -199,6 +201,49 @@ impl ChainVerifier {
     /// A verifier that knows no record yet, as when pulling from sequence 0.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Each device's positions, by device and counter, for a journal that
+    /// saves them one by one.
+    pub fn positions(&self) -> impl Iterator<Item = (Id, u64, &Position)> {
+        self.devices.iter().flat_map(|(device, chain)| {
+            chain
+                .positions
+                .iter()
+                .map(move |(counter, position)| (*device, *counter, position))
+        })
+    }
+
+    /// Takes every device's positions out, by device and counter, and
+    /// keeps the rest.
+    pub fn take_positions(&mut self) -> BTreeMap<(Id, u64), Position> {
+        let mut taken = BTreeMap::new();
+        for (device, chain) in &mut self.devices {
+            for (counter, position) in std::mem::take(&mut chain.positions) {
+                taken.insert((*device, counter), position);
+            }
+        }
+        taken
+    }
+
+    /// Puts back the positions [`ChainVerifier::take_positions`] took.
+    /// Returns false, putting nothing back, when one names a device the
+    /// verifier doesn't know or one it already holds.
+    pub fn set_positions(&mut self, positions: BTreeMap<(Id, u64), Position>) -> bool {
+        let fits = positions.keys().all(|(device, counter)| {
+            self.devices
+                .get(device)
+                .is_some_and(|chain| !chain.positions.contains_key(counter))
+        });
+        if !fits {
+            return false;
+        }
+        for ((device, counter), position) in positions {
+            if let Some(chain) = self.devices.get_mut(&device) {
+                chain.positions.insert(counter, position);
+            }
+        }
+        true
     }
 
     /// A verifier that starts at a checkpoint's heads, with their

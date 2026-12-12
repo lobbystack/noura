@@ -17,7 +17,7 @@ use sync_protocol::types::{from_base64url, to_base64url, to_hex};
 use sync_store::{Backend as _, WriteTxn as _};
 use sync_support::{
     Desktop, MemorySecrets, Pair, Proxy, Server, first_desktop, new_desktop, pair_of_accounts_on,
-    reset_devices,
+    pair_on, reset_devices,
 };
 
 fn wait_for(
@@ -226,8 +226,8 @@ fn the_device_secrets_reach_no_workspace_file_index_log_or_diagnostics() {
         |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
     );
 
-    // The device syncs a workspace: it creates it, pushes a file and pulls
-    // it back.
+    // The device syncs a folder in the app data folder up as a new
+    // workspace, so its journal is among the files checked below.
     let credentials = StoredDevice::load(&*secrets, &server.base)
         .unwrap()
         .unwrap()
@@ -246,13 +246,26 @@ fn the_device_secrets_reach_no_workspace_file_index_log_or_diagnostics() {
         let mut service = SyncService::connect(&server.base, credentials.clone(), heads, own)
             .await
             .unwrap();
-        let mut remote = service.create_workspace("Garden").await.unwrap();
-        service
-            .push_file(&mut remote, "Note.md", b"# Note\n")
-            .await
-            .unwrap();
-        let files = service.pull_files(&mut remote).await.unwrap();
-        assert_eq!(files.len(), 1);
+        let folder = fixture.app_data.path().join("sync-test-folder");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Note.md"), b"# Note\n").unwrap();
+        let engine = Arc::new(
+            local_core::WorkspaceEngine::create_with_app_data(&folder, fixture.app_data.path())
+                .unwrap(),
+        );
+        let mut registry =
+            app_core::sync::registry::Registry::open(&fixture.app_data.path().join("sync-test"))
+                .unwrap();
+        let mut sync = app_core::sync::workspace::WorkspaceSync::turn_on(
+            &mut service,
+            engine,
+            "Garden",
+            &mut registry,
+        )
+        .await
+        .unwrap();
+        sync.round(&mut service, 0).await.unwrap();
+        assert_eq!(sync.status().pending, 0, "the note went up");
     });
 
     // A kit export, then a failed one that the backend logs.
@@ -2105,4 +2118,132 @@ fn turn_on_sync_makes_no_duplicate_of_a_workspace_the_account_has() {
     assert_eq!(listed.workspaces.0.len(), 1, "one workspace on the server");
     drop(account);
     std::thread::sleep(Duration::from_millis(300));
+}
+
+/// Waits until the folder's changes went out once it's back within the
+/// plan, ending the folder's pull wait every few seconds as your actions
+/// do, and returns how long that took.
+fn sent_after(account: &LiveAccount, from: Instant) -> Duration {
+    use app_core::folder_sync::{FolderSyncAction, FolderSyncBackend};
+    loop {
+        let screen = FolderSyncBackend::screen(account);
+        if screen.pending == 0 && screen.over_plan.is_none() {
+            return from.elapsed();
+        }
+        assert!(
+            from.elapsed() < Duration::from_secs(90),
+            "the changes never went: {screen:?}"
+        );
+        // An action interrupts the running round, so a round needs the
+        // time between two.
+        FolderSyncBackend::act(account, FolderSyncAction::DismissRestore);
+        std::thread::sleep(Duration::from_secs(3));
+    }
+}
+
+/// The owner's computer of a workspace over plan, with a change that
+/// waits there: the push the server refused started the minute after which
+/// the device tries again on its own (§20).
+fn over_plan_with_a_change() -> (tokio::runtime::Runtime, LiveAccount, OwnerApp) {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let pair = runtime.block_on(async { pair_on(Server::start_with_billing().await).await });
+    let base = pair.proxy.base.clone();
+    let (account, app) = owner_app_at(pair, &base);
+    runtime.block_on(sync_support::set_over_plan(
+        &app.server,
+        app.workspace,
+        true,
+    ));
+    app.a.write("Later.md", b"# Later\n");
+    wait_for_folder(&account, "the change waiting over plan", |s| {
+        s.over_plan.is_some() && s.pending > 0
+    });
+    (runtime, account, app)
+}
+
+/// Keeping a workspace synced from the Plan section sends the changes that
+/// waited at once, rather than at the device's next check a minute on.
+#[test]
+fn keeping_a_workspace_synced_sends_its_changes_at_once() {
+    let (runtime, account, app) = over_plan_with_a_change();
+    let from = Instant::now();
+    AccountBackend::act(&account, AccountAction::KeepSynced(app.workspace));
+    let took = sent_after(&account, from);
+    assert!(took < Duration::from_secs(40), "it took {took:?}");
+    let mut sync_b = app.sync_b;
+    let mut desktop = app.desktop;
+    runtime.block_on(async {
+        sync_b
+            .round(&mut desktop.service, 0)
+            .await
+            .expect("a round");
+    });
+    assert!(app.b.path("Later.md").exists(), "it went out");
+    drop(account);
+    drop(runtime);
+}
+
+/// An upgrade made in the browser reaches the app at its next account
+/// refresh, and the changes that waited go out at once.
+#[test]
+fn an_upgrade_sends_the_changes_that_waited_at_once() {
+    let (runtime, account, app) = over_plan_with_a_change();
+    let from = Instant::now();
+    runtime.block_on(sync_support::set_over_plan(
+        &app.server,
+        app.workspace,
+        false,
+    ));
+    let took = sent_after(&account, from);
+    assert!(took < Duration::from_secs(40), "it took {took:?}");
+    drop(account);
+    drop(app);
+    drop(runtime);
+}
+
+/// Kept account heads that a restored backup of the application data
+/// rolled back don't stop sync: the account rebuilds them from the
+/// workspaces' logs as it connects, and the folder syncs on (§15).
+#[test]
+fn the_account_rebuilds_rolled_back_kept_heads_and_syncs_on() {
+    use app_core::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncPhase};
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut pair = runtime.block_on(async { pair_of_accounts_on(Server::start().await).await });
+    let file = pair
+        .laptop
+        .state
+        .path()
+        .join(app_core::sync::account_heads::KEPT_HEADS_FILE);
+    let earlier = std::fs::read(&file).unwrap();
+    // A second device of the owner's account moves its head on, in the file
+    // and in the credential store.
+    let _phone = runtime.block_on(sync_support::approve(
+        &pair.server,
+        &mut pair.laptop,
+        std::slice::from_mut(pair.sync_a.remote_mut().unwrap()),
+    ));
+    runtime.block_on(sync_support::rounds(&mut pair));
+    std::fs::write(&file, &earlier).unwrap();
+
+    let base = pair.proxy.base.clone();
+    let (account, app) = owner_app_at(pair, &base);
+    wait_for_folder(&account, "sync on", |s| s.phase == FolderSyncPhase::On);
+    app.a.write("After.md", b"# After the rollback\n");
+    let mut sync_b = app.sync_b;
+    let mut desktop = app.desktop;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !app.b.path("After.md").exists() {
+        assert!(Instant::now() < deadline, "the file never arrived");
+        FolderSyncBackend::act(&account, FolderSyncAction::DismissRestore);
+        std::thread::sleep(Duration::from_secs(3));
+        runtime.block_on(async {
+            sync_b
+                .round(&mut desktop.service, 0)
+                .await
+                .expect("a round");
+        });
+    }
+    assert_eq!(AccountBackend::screen(&account).problem, None);
+    drop(account);
+    drop(runtime);
 }

@@ -208,7 +208,10 @@ impl WorkspaceSync {
         let device = service.credentials().keys.device();
         let secrets = service.secrets();
         let journal = Journal::open(engine.root(), &device, &*secrets)?;
-        let old: Option<State> = journal.read(STATE_FILE).ok().flatten();
+        let old: Option<State> = super::saved::Saved::load(&journal)
+            .ok()
+            .flatten()
+            .map(|(state, _)| state);
         let old_replica = old.as_ref().map_or(entry.replica, |s| s.replica);
         let archived = Self::archive(&journal, old.as_ref(), &old_replica)?;
         drop(journal);
@@ -304,7 +307,7 @@ impl WorkspaceSync {
     ) -> Result<Vec<Archived>, SyncError> {
         let mut kept = Vec::new();
         if let Some(old) = old {
-            for (rid, object) in &old.objects {
+            for (rid, object) in old.objects.iter() {
                 for (key, info) in &object.states {
                     let Some(content) = &info.content else {
                         continue;

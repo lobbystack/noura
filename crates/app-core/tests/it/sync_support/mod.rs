@@ -1,7 +1,7 @@
 //! Helpers for the sync tests at seam 4: the real server on SQLite or on a
 //! throwaway PostgreSQL cluster, devices
-//! whose cards and sessions go into its store as ticket 47's sign-in will
-//! put them there, an in-memory credential store, and a proxy that can
+//! whose cards and sessions go into its store as the sign-in puts them
+//! there, an in-memory credential store, and a proxy that can
 //! tamper with what the server answers.
 
 #![allow(dead_code)]
@@ -926,6 +926,21 @@ pub struct Proxy {
     traffic: Arc<Traffic>,
 }
 
+/// Puts `workspace` over its owner's plan on `server`, or back, as a
+/// downgrade or an upgrade would.
+pub async fn set_over_plan<B: Backend>(server: &Server<B>, workspace: Id, over: bool) {
+    use sync_store::WriteTxn;
+    let today = server.store.clock().now() / 86_400;
+    server
+        .store
+        .backend()
+        .write(Box::new(move |txn: &mut B::Write| {
+            Box::pin(async move { txn.set_over_plan(workspace, over.then_some(today), 0).await })
+        }))
+        .await
+        .expect("set");
+}
+
 /// A domain's head row in the server's store.
 pub async fn domain_row<B: sync_store::Backend>(
     store: &sync_store::Store<B>,
@@ -1799,6 +1814,63 @@ impl Folder {
         self.registry =
             app_core::sync::registry::Registry::open(self.app_data.path()).expect("the registry");
     }
+}
+
+/// A new folder named `name` that holds `files` and syncs as a new
+/// workspace of `service`'s account, after one round sent them.
+pub async fn synced_folder(
+    service: &mut SyncService,
+    name: &str,
+    files: &[(&str, &[u8])],
+) -> (Folder, app_core::sync::workspace::WorkspaceSync) {
+    let mut folder = Folder::new(name);
+    for (path, bytes) in files {
+        folder.write(path, bytes);
+    }
+    let mut sync = app_core::sync::workspace::WorkspaceSync::turn_on(
+        service,
+        folder.engine.clone(),
+        name,
+        &mut folder.registry,
+    )
+    .await
+    .expect("sync turns on");
+    sync.round(service, 0).await.expect("a round");
+    assert_eq!(sync.status().pending, 0, "the files went up");
+    (folder, sync)
+}
+
+/// A new folder of `service`'s device that downloads `workspace`.
+pub async fn downloaded_folder(
+    service: &mut SyncService,
+    workspace: Id,
+    name: &str,
+) -> (Folder, app_core::sync::workspace::WorkspaceSync) {
+    let mut folder = Folder::new(name);
+    let mut sync = app_core::sync::workspace::WorkspaceSync::download(
+        service,
+        folder.engine.clone(),
+        workspace,
+        &mut folder.registry,
+    )
+    .await
+    .expect("the download starts");
+    sync.round(service, 0).await.expect("a round");
+    (folder, sync)
+}
+
+/// Writes `files` into `folder` and sends them in one round.
+pub async fn send(
+    folder: &Folder,
+    sync: &mut app_core::sync::workspace::WorkspaceSync,
+    service: &mut SyncService,
+    files: &[(&str, &[u8])],
+) {
+    for (path, bytes) in files {
+        folder.write(path, bytes);
+    }
+    sync.round(service, 0).await.expect("a round");
+    assert_eq!(sync.status().pending, 0, "the files went up");
 }
 
 /// A laptop whose sync goes through a proxy that can cut it off, a

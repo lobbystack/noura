@@ -71,8 +71,10 @@ impl LiveOp {
     }
 }
 
+/// One `rid`'s part of a live set, which a client's journal may keep
+/// apart from the rest (§15).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-struct RidState {
+pub struct RidState {
     /// Every operation on the `rid` the store retains, in log order, with
     /// the class the server gave it.
     ops: Vec<(LiveOp, OpClass)>,
@@ -142,6 +144,21 @@ impl LiveSet {
     /// An empty domain.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Each `rid`'s part, for a journal that saves them one by one.
+    pub fn entries(&self) -> &BTreeMap<Id, RidState> {
+        &self.rids
+    }
+
+    /// Takes every `rid`'s part out, leaving the set empty.
+    pub fn take_entries(&mut self) -> BTreeMap<Id, RidState> {
+        std::mem::take(&mut self.rids)
+    }
+
+    /// Puts back the parts [`LiveSet::take_entries`] took.
+    pub fn set_entries(&mut self, rids: BTreeMap<Id, RidState>) {
+        self.rids = rids;
     }
 
     /// The class the server gives `op`: a patch when its `supersedes` is

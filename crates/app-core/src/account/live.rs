@@ -865,14 +865,11 @@ impl Driver {
     /// account; nothing stays connected when a step fails.
     async fn connect(&mut self, credentials: DeviceCredentials) -> Result<(), SyncError> {
         let state = self.state_dir(&credentials.keys.device());
-        let heads = KeptHeads::open(
-            &state,
-            credentials.account,
-            credentials.keys.device(),
-            &*self.store,
-        )?;
+        // Heads a rolled-back folder left rebuild from the workspaces' logs
+        // (§15), so sync goes on.
         let service =
-            SyncService::connect(&self.server, credentials, heads, self.store.clone()).await?;
+            SyncService::connect_keeping(&self.server, credentials, &state, self.store.clone())
+                .await?;
         self.service = Some(service);
         let connected = match self.open_workspaces().await {
             Ok(()) => self.refresh().await,
@@ -1132,7 +1129,28 @@ impl Driver {
             return Ok(());
         };
         // A server older than plans answers not_found, and shows no plan.
-        self.plan = service.client().account().await.ok();
+        let plan = service.client().account().await.ok();
+        // An upgrade, or a workspace kept synced from another device, takes
+        // effect at the folder's next round rather than its next check (§20).
+        if let Some(now) = &plan
+            && let Some(sync) = self.folder.sync_mut()
+        {
+            let status = sync.status();
+            let changed = self
+                .plan
+                .as_ref()
+                .is_none_or(|before| super::plan::limits_changed(before, now));
+            let behind = super::plan::folder_behind(
+                now,
+                sync.workspace(),
+                status.over_plan,
+                status.max_file,
+            );
+            if changed || behind {
+                sync.recheck_plan();
+            }
+        }
+        self.plan = plan;
         let names: std::collections::BTreeMap<Id, String> = account_workspaces
             .iter()
             .map(|row| (row.workspace, row.name.clone()))
@@ -1781,6 +1799,9 @@ impl Driver {
                 let chosen = super::plan::keeping(report, workspace);
                 let service = self.service.as_mut().ok_or_else(not_signed_in)?;
                 service.client().set_active_workspaces(chosen).await?;
+                if let Some(sync) = self.folder.sync_mut() {
+                    sync.recheck_plan();
+                }
                 self.refresh().await?;
             }
         }
@@ -2405,13 +2426,20 @@ impl Driver {
             return Ok(());
         };
         let device = stored.keys()?.device();
-        let mut heads = KeptHeads::open(
+        match KeptHeads::open(
             &self.state_dir(&device),
             stored.account,
             device,
             &*self.store,
-        )?;
-        heads.clear_refusal(&stored.account, &*self.store)
+        ) {
+            Ok(mut heads) => heads.clear_refusal(&stored.account, &*self.store),
+            // The connect that follows rebuilds heads that were rolled
+            // back, keeping the refusals the credential store holds.
+            Err(SyncError::Check("sync_journal_rollback")) => {
+                KeptHeads::clear_stored_refusal(&device, &stored.account, &*self.store)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// After the browser sign-in: the first device of an account starts its

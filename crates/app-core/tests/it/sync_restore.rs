@@ -9,8 +9,8 @@ use app_core::sync::workspace::restore::Lost;
 use sync_protocol::records::{Access, Level, Role};
 use sync_support::{
     Desktop, LinkToRevoke, MemorySecrets, Pair, Restores, Server, approve, approve_new,
-    new_desktop_in, pair, pair_of_accounts_on, pair_of_accounts_with, pair_on, reconnect,
-    reset_devices, rounds,
+    downloaded_folder, new_desktop_in, pair, pair_of_accounts_on, pair_of_accounts_with, pair_on,
+    reconnect, reset_devices, rounds, send,
 };
 
 const NO_WAIT: std::time::Duration = std::time::Duration::ZERO;
@@ -73,26 +73,23 @@ async fn a_rewind_ends_the_note_of_a_page_above_the_restored_head() {
         std::slice::from_mut(pair.sync_a.remote_mut().expect("connected")),
     )
     .await;
-    let mut remote = third
-        .service
-        .open_workspace(workspace)
-        .await
-        .expect("opens");
-    third
-        .service
-        .push_file(&mut remote, "Third.md", b"# Third\n")
-        .await
-        .expect("written");
+    let (third_folder, mut third_sync) =
+        downloaded_folder(&mut third.service, workspace, "Field notes").await;
+    send(
+        &third_folder,
+        &mut third_sync,
+        &mut third.service,
+        &[("Third.md", b"# Third\n")],
+    )
+    .await;
     rounds(&mut pair).await;
     let copy = pair.server.backup("before.sqlite3").await;
 
-    for i in 0..4 {
-        third
-            .service
-            .push_file(&mut remote, &format!("Gone {i}.md"), b"# Gone\n")
-            .await
-            .expect("written");
-    }
+    let gone: Vec<(String, &[u8])> = (0..4)
+        .map(|i| (format!("Gone {i}.md"), &b"# Gone\n"[..]))
+        .collect();
+    let gone: Vec<(&str, &[u8])> = gone.iter().map(|(p, b)| (p.as_str(), *b)).collect();
+    send(&third_folder, &mut third_sync, &mut third.service, &gone).await;
     pair.sync_b.kill_after_page();
     let killed = pair.sync_b.pull(&mut pair.desktop.service, 0).await;
     assert!(killed.is_err(), "the kill: {killed:?}");
@@ -146,16 +143,15 @@ where
         std::slice::from_mut(pair.sync_a.remote_mut().expect("connected")),
     )
     .await;
-    let mut remote = third
-        .service
-        .open_workspace(workspace)
-        .await
-        .expect("opens");
-    third
-        .service
-        .push_file(&mut remote, "Third.md", b"# Third\n")
-        .await
-        .expect("written");
+    let (third_folder, mut third_sync) =
+        downloaded_folder(&mut third.service, workspace, "Field notes").await;
+    send(
+        &third_folder,
+        &mut third_sync,
+        &mut third.service,
+        &[("Third.md", b"# Third\n")],
+    )
+    .await;
     for i in 0..8 {
         pair.a.write(&format!("First {i}.md"), b"# First\n");
         rounds(&mut pair).await;
@@ -1956,16 +1952,15 @@ where
         std::slice::from_mut(pair.sync_a.remote_mut().expect("connected")),
     )
     .await;
-    let mut remote = third
-        .service
-        .open_workspace(workspace)
-        .await
-        .expect("opens");
-    third
-        .service
-        .push_file(&mut remote, "Third.md", b"# Third\n")
-        .await
-        .expect("written");
+    let (third_folder, mut third_sync) =
+        downloaded_folder(&mut third.service, workspace, "Field notes").await;
+    send(
+        &third_folder,
+        &mut third_sync,
+        &mut third.service,
+        &[("Third.md", b"# Third\n")],
+    )
+    .await;
     rounds(&mut pair).await;
     assert!(pair.b.files().contains_key("Third.md"));
     let copy = pair.server.snapshot("before.sqlite3").await;
@@ -2702,7 +2697,7 @@ async fn a_lost_text_blob_is_covered_by_a_new_snapshot() {
     );
 }
 
-/// M7's harness: many devices of one account all applied a state the
+/// Many devices of one account all applied a state the
 /// restore lost. Each waits by its rank for that object, so one writes it
 /// again and the others find it written, and none gets `conflict_limit`.
 /// `NOURA_RESTORE_DEVICES` sets the number of devices; CI runs 200.

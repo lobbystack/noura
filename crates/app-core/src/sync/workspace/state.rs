@@ -50,7 +50,7 @@ pub struct State {
     /// This device's chain in the domain.
     pub own: Own,
     /// Every object the device knows, by `rid`.
-    pub objects: BTreeMap<Id, Object>,
+    pub objects: Objects,
     /// Signed records not yet acknowledged, in chain order, persisted before
     /// any is sent (§14).
     pub outbox: Vec<Outgoing>,
@@ -165,6 +165,11 @@ pub struct State {
     /// in `file_too_large` or the account report did (§20).
     #[serde(default)]
     pub max_file: Option<u64>,
+    /// The part files that hold the rest of this state: its objects, live
+    /// sets, chain positions, the records its checkpoint chain counts and
+    /// its outboxes, which a save writes only as they change (§15).
+    #[serde(default, skip_serializing_if = "super::saved::Parts::is_empty")]
+    pub parts: super::saved::Parts,
 }
 
 /// One key domain's part of the journal.
@@ -543,6 +548,123 @@ impl<'de> Deserialize<'de> for OpKey {
                 .parse()
                 .map_err(|_| serde::de::Error::custom("a counter"))?,
         })
+    }
+}
+
+/// Every object the device knows, by `rid`, noting each one that may have
+/// changed since the journal last saved it, so a save writes those alone.
+/// Reading goes through [`std::ops::Deref`]; every change goes through the
+/// methods here, which note what they touch.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Objects {
+    map: BTreeMap<Id, Object>,
+    #[serde(skip)]
+    touched: Touched,
+}
+
+/// The objects that may have changed since the last save.
+#[derive(Clone, Debug, Default)]
+pub struct Touched {
+    /// Every object, as after a change to the whole map.
+    pub all: bool,
+    /// The objects one change named.
+    pub rids: BTreeSet<Id>,
+}
+
+impl std::ops::Deref for Objects {
+    type Target = BTreeMap<Id, Object>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.map
+    }
+}
+
+impl Objects {
+    fn touch(&mut self, rid: Id) {
+        if !self.touched.all {
+            self.touched.rids.insert(rid);
+        }
+    }
+
+    fn touch_all(&mut self) {
+        self.touched.all = true;
+        self.touched.rids.clear();
+    }
+
+    /// The object at `rid`, to change.
+    pub fn get_mut(&mut self, rid: &Id) -> Option<&mut Object> {
+        self.touch(*rid);
+        self.map.get_mut(rid)
+    }
+
+    /// The entry at `rid`, to change.
+    pub fn entry(&mut self, rid: Id) -> std::collections::btree_map::Entry<'_, Id, Object> {
+        self.touch(rid);
+        self.map.entry(rid)
+    }
+
+    /// Puts `object` at `rid`.
+    pub fn insert(&mut self, rid: Id, object: Object) -> Option<Object> {
+        self.touch(rid);
+        self.map.insert(rid, object)
+    }
+
+    /// Takes the object at `rid` out.
+    pub fn remove(&mut self, rid: &Id) -> Option<Object> {
+        self.touch(*rid);
+        self.map.remove(rid)
+    }
+
+    /// Forgets every object.
+    pub fn clear(&mut self) {
+        self.touch_all();
+        self.map.clear();
+    }
+
+    /// Every object, to change.
+    pub fn values_mut(&mut self) -> std::collections::btree_map::ValuesMut<'_, Id, Object> {
+        self.touch_all();
+        self.map.values_mut()
+    }
+
+    /// Every object with its `rid`, to change.
+    pub fn iter_mut(&mut self) -> std::collections::btree_map::IterMut<'_, Id, Object> {
+        self.touch_all();
+        self.map.iter_mut()
+    }
+
+    /// Keeps the objects `keep` accepts.
+    pub fn retain(&mut self, keep: impl FnMut(&Id, &mut Object) -> bool) {
+        self.touch_all();
+        self.map.retain(keep);
+    }
+
+    /// Takes every object out, as a save does while it writes the rest of
+    /// the state, leaving what it touched.
+    pub(crate) fn take_map(&mut self) -> BTreeMap<Id, Object> {
+        std::mem::take(&mut self.map)
+    }
+
+    /// Puts back what [`Objects::take_map`] took, touching nothing.
+    pub(crate) fn put_map(&mut self, map: BTreeMap<Id, Object>) {
+        self.map = map;
+    }
+
+    /// What may have changed since the last call, which a save writes.
+    pub(crate) fn take_touched(&mut self) -> Touched {
+        std::mem::take(&mut self.touched)
+    }
+
+    /// Notes again what a save that failed took.
+    pub(crate) fn untake(&mut self, touched: Touched) {
+        if touched.all {
+            self.touch_all();
+        } else {
+            for rid in touched.rids {
+                self.touch(rid);
+            }
+        }
     }
 }
 

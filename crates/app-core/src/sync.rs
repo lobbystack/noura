@@ -39,19 +39,17 @@ use std::sync::Arc;
 use local_core::SyncCredentials;
 use sync_key_envelope::v2::{DeviceKeys, EnvelopeHeader, unwrap, wrap};
 use sync_protocol::account::AccountChain;
-use sync_protocol::chain::{ChainRecord, ChainVerifier, NoFetch};
 use sync_protocol::codec::{Bytes, Decode, Encode, List, Nested, Sorted, Text};
-use sync_protocol::crypto::{hash, random_nonce};
+use sync_protocol::crypto::random_nonce;
 use sync_protocol::keys::{
-    EnvelopeVerdict, EpochChain, EpochParams, FailedEnvelopes, LogJudge, after_failed_envelopes,
-    build_epoch, check_envelope, walk_lineage,
+    EnvelopeVerdict, EpochChain, EpochParams, FailedEnvelopes, after_failed_envelopes, build_epoch,
+    check_envelope, walk_lineage,
 };
-use sync_protocol::live::{LiveOp, LiveSet};
 use sync_protocol::messages::{
-    ChainAppendRequest, ChainAppendResponse, ChainCursor, ChainsRequest, ChainsResponse,
-    EntryRecord, ErrorBody, KeyRecord, KeysResponse, LimitsResponse, MEDIA_TYPE, Page, PageStatus,
-    PolicyResponse, PullCursor, PullRequest, PullResponse, PushRequest, PushResponse,
-    RESTORE_GENERATION_HEADER, Receipt, RecordRef,
+    ChainAppendRequest, ChainAppendResponse, ChainCursor, ChainsRequest, ChainsResponse, ErrorBody,
+    KeyRecord, KeysResponse, LimitsResponse, MEDIA_TYPE, Page, PageStatus, PolicyResponse,
+    PullCursor, PullRequest, PullResponse, PushRequest, PushResponse, RESTORE_GENERATION_HEADER,
+    RecordRef,
 };
 
 pub use account_heads::{Anchor, KeptHeads};
@@ -59,9 +57,8 @@ pub use account_heads::{Anchor, KeptHeads};
 pub use local_core::DeviceKeychain;
 use sync_protocol::policy::{AccountChains, PolicyChain, RecoveryStage};
 use sync_protocol::records::{
-    AccountHead, AccountLink, Card, Content, Envelope, Epoch, EpochBundle, Operation, Payload,
-    PayloadKind, PolicyChange, PolicyKind, Profile, ProfilePayload, Signed, SyncPath,
-    check_monotonic,
+    AccountHead, AccountLink, Card, Envelope, Epoch, EpochBundle, PolicyChange, PolicyKind,
+    Profile, ProfilePayload, Signed,
 };
 use sync_protocol::types::{Digest, Id, Nonce, SecretKey};
 
@@ -469,6 +466,85 @@ fn verify_served(
     Ok(chain)
 }
 
+/// The policies of the account's workspaces that this device accepted, for
+/// rebuilding kept heads that were rolled back (§15): each workspace whose
+/// credential store mark keeps a policy head, its log read up to that head,
+/// which must be the one the mark keeps, and verified against the account
+/// chains it records. The mark, which a rolled-back folder can't touch,
+/// anchors each log, as it does when the device opens the workspace (§8),
+/// and nothing past it enters: the device judges later changes and heads
+/// as it opens each workspace. A workspace whose log stops short of the
+/// mark, holds another change there, or doesn't verify is left out, and
+/// opening it reports why.
+async fn marked_policies(
+    client: &mut SyncClient,
+    credentials: &DeviceCredentials,
+    secrets: &dyn SyncCredentials,
+) -> Result<Vec<PolicyChain>, SyncError> {
+    let device = credentials.keys.device();
+    let listed = client.workspaces().await?;
+    let mut logs = Vec::new();
+    for info in listed.workspaces.iter() {
+        let Some(mark) = marks::Mark::read(secrets, &device, &info.workspace)? else {
+            continue;
+        };
+        let Ok(revision) = usize::try_from(mark.policy_revision) else {
+            continue;
+        };
+        if revision == 0 {
+            continue;
+        }
+        let mut changes: Vec<Signed<PolicyChange>> = Vec::new();
+        while changes.len() < revision {
+            let response = client.policy(info.workspace, changes.len() as u64).await?;
+            if response.changes.0.is_empty() {
+                break;
+            }
+            changes.extend(response.changes.0.into_iter().map(|c| c.0));
+        }
+        changes.truncate(revision);
+        if changes.len() == revision && changes[revision - 1].digest() == mark.policy_head {
+            logs.push(changes);
+        }
+    }
+    let recorded: BTreeSet<(Id, Digest)> = logs
+        .iter()
+        .flatten()
+        .flat_map(|change| change.body.heads.iter())
+        .map(|head| (head.account, head.genesis))
+        .collect();
+    let mut served: BTreeMap<Id, BTreeMap<Digest, Vec<Signed<AccountLink>>>> = BTreeMap::new();
+    for (account, genesis) in recorded {
+        match client.whole_chain(account, Some(genesis)).await {
+            Ok((links, _)) => {
+                served.entry(account).or_default().insert(genesis, links);
+            }
+            // A chain the session may no longer read is one no log verifies
+            // with.
+            Err(SyncError::Refused { status: 404, .. }) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let mut chains = AccountChains::new();
+    for (account, of_account) in &served {
+        for (genesis, links) in of_account {
+            let listed: BTreeSet<Id> = of_account
+                .iter()
+                .filter(|(other, _)| *other != genesis)
+                .filter_map(|(_, links)| AccountChain::verify(links, &BTreeSet::new()).ok())
+                .flat_map(|chain| chain.listed_devices())
+                .collect();
+            if let Ok(chain) = verify_served(*account, *genesis, links, &listed) {
+                chains.insert(chain);
+            }
+        }
+    }
+    Ok(logs
+        .iter()
+        .filter_map(|changes| PolicyChain::verify(changes, &chains).ok())
+        .collect())
+}
+
 /// The epoch records a device accepted for a domain, their keys, and the
 /// envelope of the latest epoch.
 pub(crate) type LoadedKeys = (
@@ -500,12 +576,6 @@ pub struct RemoteWorkspace {
     epochs: EpochChain,
     key: SecretKey,
     keys: BTreeMap<u64, SecretKey>,
-    own_head: (u64, Digest),
-    cursor: u64,
-    judge: LogJudge,
-    verifier: ChainVerifier,
-    live: LiveSet,
-    last: BTreeMap<Id, Operation>,
     /// The envelope of the latest epoch that this device accepted, kept
     /// still wrapped in its journal (§15).
     envelope: Option<Signed<Envelope>>,
@@ -575,30 +645,11 @@ impl RemoteWorkspace {
             epochs,
             key,
             keys,
-            own_head: (0, Digest::ZERO),
-            cursor: 0,
-            judge: LogJudge::new(domain),
-            verifier: ChainVerifier::new(),
-            live: LiveSet::new(),
-            last: BTreeMap::new(),
             envelope,
             checkpoint: None,
             restricted: BTreeMap::new(),
         })
     }
-}
-
-/// A file a pulled operation carries.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RemoteFile {
-    /// The object's remote ID.
-    pub rid: Id,
-    /// The workspace-relative path.
-    pub path: String,
-    /// The file's bytes.
-    pub bytes: Vec<u8>,
-    /// The device that wrote it.
-    pub device: Id,
 }
 
 /// The credential store the sync service keeps the journal key and the
@@ -643,6 +694,34 @@ impl SyncService {
             recovery: None,
             recovery_removing: false,
         })
+    }
+
+    /// Connects as [`SyncService::connect`] does, with the heads the device
+    /// keeps in `dir`. Kept heads that were rolled back, whose file fails
+    /// its keyed hash or whose own-account head lies below the one the
+    /// credential store keeps (`sync_journal_rollback`), are rebuilt first
+    /// from the logs of the workspaces this device trusted (§15), as
+    /// [`marked_policies`] reads them. The rebuilt heads never fall below
+    /// the credential store's own-account head, and its refusals stay, so
+    /// a server that serves a chain cut back below either is still refused
+    /// when the device judges the chain.
+    pub async fn connect_keeping(
+        base: &str,
+        credentials: DeviceCredentials,
+        dir: &std::path::Path,
+        secrets: Secrets,
+    ) -> Result<Self, SyncError> {
+        let (account, device) = (credentials.account, credentials.keys.device());
+        let heads = match KeptHeads::open(dir, account, device, &*secrets) {
+            Err(SyncError::Check("sync_journal_rollback")) => {
+                tracing::warn!("this computer's account heads were rolled back; rebuilding them");
+                let mut client = SyncClient::connect(base, &credentials.session_token).await?;
+                let policies = marked_policies(&mut client, &credentials, &*secrets).await?;
+                KeptHeads::rebuild_from(dir, account, device, policies.iter(), &*secrets)?
+            }
+            opened => opened?,
+        };
+        Self::connect(base, credentials, heads, secrets).await
     }
 
     /// The device's credentials.
@@ -1084,12 +1163,6 @@ impl SyncService {
             epochs,
             keys: BTreeMap::from([(1, key.clone())]),
             key,
-            own_head: (0, Digest::ZERO),
-            cursor: 0,
-            judge: LogJudge::new(domain),
-            verifier: ChainVerifier::new(),
-            live: LiveSet::new(),
-            last: BTreeMap::new(),
             envelope: own_envelope,
             checkpoint: None,
             restricted: BTreeMap::new(),
@@ -1195,12 +1268,6 @@ impl SyncService {
             epochs,
             key,
             keys,
-            own_head: (0, Digest::ZERO),
-            cursor: 0,
-            judge: LogJudge::new(domain),
-            verifier: ChainVerifier::new(),
-            live: LiveSet::new(),
-            last: BTreeMap::new(),
             envelope,
             checkpoint,
             restricted: BTreeMap::new(),
@@ -1548,247 +1615,6 @@ impl SyncService {
             }
         }
     }
-
-    /// Pushes a file at `path` as a new object: a padded, encrypted `file`
-    /// operation signed into this device's chain for the workspace domain.
-    pub async fn push_file(
-        &mut self,
-        remote: &mut RemoteWorkspace,
-        path: &str,
-        bytes: &[u8],
-    ) -> Result<Receipt, SyncError> {
-        self.check_stops(&remote.policy)?;
-        let path = SyncPath::new(path).map_err(|e| bad_path(e.name()))?;
-        let epoch = remote
-            .epochs
-            .latest()
-            .ok_or(SyncError::Check("sync_key_mismatch"))?;
-        let (revision, head) = remote.policy.head();
-        let rid = random(Id::random())?;
-        let payload = Payload {
-            rid,
-            kind: PayloadKind::File {
-                object_id: Text(String::new()),
-                path,
-                revision: hash(bytes),
-                content: Content::Inline {
-                    bytes: Bytes(bytes.to_vec()),
-                },
-                origin: None,
-            },
-        };
-        let (counter, previous) = remote.own_head;
-        let mut op = Operation {
-            workspace: remote.workspace,
-            domain: remote.domain,
-            device: self.credentials.keys.device(),
-            counter: counter + 1,
-            previous,
-            epoch: epoch.record.body.epoch,
-            policy_revision: revision,
-            policy_head: head,
-            previous_attempt: Digest::ZERO,
-            generation: self.client.restore_generation(),
-            checkpoint_seq: 0,
-            checkpoint: Digest::ZERO,
-            rid,
-            delete: false,
-            supersedes: Sorted::default(),
-            blobs: Sorted::default(),
-            nonce: Nonce::ZERO,
-            ciphertext: Bytes(Vec::new()),
-        };
-        op.seal_payload(
-            &payload,
-            &remote.key,
-            &epoch.digest,
-            random(random_nonce())?,
-        )
-        .map_err(|e| SyncError::Invalid(e.to_string()))?;
-        let signed = Signed::sign(op, self.credentials.keys.signing());
-        let response = self
-            .client
-            .push(remote.workspace, vec![RecordRef::Operation(signed.clone())])
-            .await?;
-        let receipt = response
-            .receipts
-            .0
-            .into_iter()
-            .next()
-            .filter(|r| r.record_digest == signed.digest())
-            .ok_or_else(|| SyncError::Network("the push returned no receipt".into()))?;
-        remote.own_head = (signed.body.counter, signed.digest());
-        Ok(receipt)
-    }
-
-    /// Pulls the workspace domain's log after the remote's cursor, checks
-    /// every record before it decrypts anything, and returns the files the
-    /// operations carry. A failed check applies nothing from the page and
-    /// keeps the cursor.
-    pub async fn pull_files(
-        &mut self,
-        remote: &mut RemoteWorkspace,
-    ) -> Result<Vec<RemoteFile>, SyncError> {
-        self.check_stops(&remote.policy)?;
-        let response = self
-            .client
-            .pull(
-                remote.workspace,
-                vec![PullCursor {
-                    domain: remote.domain,
-                    after: remote.cursor,
-                }],
-                0,
-            )
-            .await?;
-        let page = response
-            .pages
-            .0
-            .into_iter()
-            .find(|p| p.domain == remote.domain)
-            .ok_or(SyncError::Check("sync_chain_gap"))?;
-        check_page(&page, remote.cursor)?;
-        if page.status != PageStatus::Ok {
-            return Err(SyncError::Refused {
-                code: format!("{:?}", page.status),
-                status: 200,
-                detail: None,
-            });
-        }
-        // A policy entry above the accepted head, or an epoch entry the
-        // device hasn't accepted, sends it for the policy and keys first.
-        let head = remote.policy.head().0;
-        if page
-            .entries
-            .iter()
-            .any(|e| matches!(&e.record, EntryRecord::Policy(entry) if entry.revision > head))
-        {
-            self.refresh_policy(remote).await?;
-        }
-        let unknown_epoch = page.entries.iter().any(|e| match &e.record {
-            EntryRecord::Epoch(epoch) => remote
-                .epochs
-                .get(epoch.body.epoch)
-                .is_none_or(|accepted| accepted.digest != epoch.digest()),
-            _ => false,
-        });
-        if unknown_epoch {
-            self.refresh_keys(remote).await?;
-        }
-        // Judge the page on copies, and keep them only when every record
-        // passes.
-        let mut judge = remote.judge.clone();
-        let mut verifier = remote.verifier.clone();
-        let mut live = remote.live.clone();
-        let mut last = remote.last.clone();
-        let mut files = Vec::new();
-        for entry in page.entries.iter() {
-            match &entry.record {
-                EntryRecord::Policy(policy_entry) => {
-                    let change = remote
-                        .policy
-                        .change(policy_entry.revision)
-                        .ok_or(SyncError::Check("sync_policy_rollback"))?;
-                    if change.digest() != policy_entry.head {
-                        return Err(SyncError::Check("sync_policy_forked"));
-                    }
-                    judge
-                        .policy_entry(policy_entry.revision, &remote.policy)
-                        .map_err(|e| SyncError::Check(e.client_code()))?;
-                }
-                EntryRecord::Epoch(epoch) => {
-                    let accepted = remote
-                        .epochs
-                        .get(epoch.body.epoch)
-                        .filter(|a| a.digest == epoch.digest())
-                        .ok_or(SyncError::Check("sync_key_mismatch"))?;
-                    judge.epoch_entry(&accepted.record.body);
-                }
-                EntryRecord::Checkpoint(_) => {}
-                EntryRecord::Operation(op) => {
-                    let file = check_and_open(
-                        remote,
-                        &judge,
-                        &mut verifier,
-                        &mut live,
-                        &mut last,
-                        op,
-                        entry.seq,
-                    )?;
-                    files.extend(file);
-                }
-            }
-        }
-        remote.judge = judge;
-        remote.verifier = verifier;
-        remote.live = live;
-        remote.last = last;
-        remote.cursor = page.complete_through;
-        Ok(files)
-    }
-}
-
-/// The client checks of §13 on one pulled operation, then its decryption.
-fn check_and_open(
-    remote: &RemoteWorkspace,
-    judge: &LogJudge,
-    verifier: &mut ChainVerifier,
-    live: &mut LiveSet,
-    last: &mut BTreeMap<Id, Operation>,
-    op: &Signed<Operation>,
-    seq: u64,
-) -> Result<Option<RemoteFile>, SyncError> {
-    let body = &op.body;
-    let policy = &remote.policy;
-    // The signer's card at the record's policy revision: a device removed
-    // since wrote it while it was a device of the workspace, and the judge
-    // below checks its write access at its position.
-    let device = policy
-        .at(body.policy_revision)
-        .and_then(|snapshot| snapshot.devices.get(&body.device))
-        .ok_or(SyncError::Check("sync_writer_not_authorized"))?;
-    op.verify(&device.card.signing_public)
-        .map_err(|_| SyncError::Check("sync_writer_not_authorized"))?;
-    let change = policy
-        .change(body.policy_revision)
-        .ok_or(SyncError::Check("sync_writer_not_authorized"))?;
-    if change.digest() != body.policy_head {
-        return Err(SyncError::Check("sync_policy_forked"));
-    }
-    if let Some(previous) = last.get(&body.device) {
-        check_monotonic(previous, body).map_err(|_| SyncError::Check("sync_policy_regressed"))?;
-    }
-    judge
-        .check_operation(&body.device, body.policy_revision, body.epoch, policy)
-        .map_err(|e| SyncError::Check(e.client_code()))?;
-    verifier
-        .process_one(&ChainRecord::from_operation(op, seq), &mut NoFetch)
-        .map_err(|e| SyncError::Check(e.client_code()))?;
-    last.insert(body.device, body.clone());
-    let class = live.apply(LiveOp::from_operation(op, seq));
-    // Every epoch's key comes from an envelope or a later key's lineage.
-    let (Some(epoch), Some(key)) = (remote.epochs.get(body.epoch), remote.keys.get(&body.epoch))
-    else {
-        return Err(SyncError::Check("sync_key_mismatch"));
-    };
-    // A record that passes every check but doesn't open counts as applied
-    // and unreadable (§13).
-    let Ok(payload) = op.body.open_payload(key, &epoch.digest, class) else {
-        return Ok(None);
-    };
-    Ok(match payload.kind {
-        PayloadKind::File {
-            path,
-            content: Content::Inline { bytes },
-            ..
-        } => Some(RemoteFile {
-            rid: payload.rid,
-            path: path.as_str().to_owned(),
-            bytes: bytes.0,
-            device: body.device,
-        }),
-        _ => None,
-    })
 }
 
 /// Checks a pull page against the client's cursor, then its shape (§15). A

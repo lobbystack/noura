@@ -1525,10 +1525,7 @@ impl WorkspaceSync {
         let old = retired.and_then(|device| {
             let journal =
                 crate::sync::journal::Journal::open(engine.root(), &device, &*secrets).ok()?;
-            let state: super::state::State = journal
-                .read(crate::sync::journal::STATE_FILE)
-                .ok()
-                .flatten()?;
+            let (state, _) = super::saved::Saved::load(&journal).ok().flatten()?;
             Some((journal, state))
         });
         let name = old.as_ref().map_or_else(

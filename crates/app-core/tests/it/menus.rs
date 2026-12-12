@@ -37,7 +37,7 @@ fn items(menus: &[Menu], title: &str) -> Vec<String> {
         .1
 }
 
-/// The app with the pages later tickets add: the Inbox (16).
+/// The app with the Tasks page registered.
 fn with_later_pages(fixture: &Fixture, platform: Platform) -> App {
     let mut app = fixture.app_with(FakeSystem::on(platform));
     app.register_page("tasks", "Tasks");

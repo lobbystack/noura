@@ -6,7 +6,7 @@ use std::path::Path;
 use app_core::{App, FILES_PAGE};
 use tempfile::TempDir;
 
-/// Until plugins (ticket 24) add pages, tests register their own.
+/// Registers two pages of the tests' own.
 fn with_pages(app: &mut App) {
     app.register_page("test-alpha", "Alpha");
     app.register_page("test-beta", "Beta");

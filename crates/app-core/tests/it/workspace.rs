@@ -729,7 +729,7 @@ fn restore_refuses_a_saved_workspace_whose_settings_file_became_a_link() {
     }
 }
 
-/// Known gap, recorded in ticket 06: a copy of a workspace folder keeps the
+/// Known gap: a copy of a workspace folder keeps the
 /// original's ID. It opens as the same workspace, takes over the original's
 /// recent list entry and shares its index. The legacy app behaved the same
 /// way. When `local-core` learns to give a copy its own ID, this test

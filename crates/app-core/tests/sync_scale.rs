@@ -26,6 +26,7 @@ use std::future::Future;
 use std::time::{Duration, Instant};
 
 use app_core::sync::SyncService;
+use app_core::sync::journal::stats::Writes;
 use app_core::sync::workspace::WorkspaceSync;
 use sync_protocol::codec::Decode;
 use sync_protocol::messages::{MAX_BODY, PushRequest, RecordRef};
@@ -219,6 +220,42 @@ fn rate_limited(proxy: &Proxy) -> u64 {
         .sum()
 }
 
+fn journal_saves() -> [Writes; 4] {
+    app_core::sync::journal::stats::read()
+}
+
+/// What the journals wrote since `before`: how many times a folder saved
+/// its state and how long those saves took, from the first hash to the
+/// state file, the bytes of the state file and its parts, and the bytes of
+/// every other journal file.
+fn report_saves(report: &mut Report, phase: &str, before: [Writes; 4]) {
+    let [state, parts, other, saves] = journal_saves();
+    let count = saves.count - before[3].count;
+    let bytes = state.bytes + parts.bytes - before[0].bytes - before[1].bytes;
+    report.set(&format!("{phase}_journal_saves"), count);
+    report.set(&format!("{phase}_journal_save_bytes"), bytes);
+    report.set(
+        &format!("{phase}_journal_save_mean_bytes"),
+        bytes.checked_div(count).unwrap_or(0),
+    );
+    report.set(
+        &format!("{phase}_journal_save_seconds"),
+        ((saves.nanos - before[3].nanos) as f64 / 1e8).round() / 10.0,
+    );
+    report.set(
+        &format!("{phase}_journal_other_bytes"),
+        other.bytes - before[2].bytes,
+    );
+    if phase == "run" {
+        report.set("largest_state_file_bytes", state.largest);
+        report.set("largest_part_file_bytes", parts.largest);
+        report.set(
+            "longest_journal_save_seconds",
+            (saves.longest_nanos as f64 / 1e8).round() / 10.0,
+        );
+    }
+}
+
 /// Tells `folder`'s engine that `path` changed, as the native watcher does.
 fn heard(folder: &Folder, path: &str) {
     let root = folder.engine.root().to_path_buf();
@@ -361,8 +398,10 @@ async fn drive<B: Backend, D: Database<B>>(store: &str, sizes: Sizes, server: Se
     report.seconds("build_seconds", started);
 
     let upload = Instant::now();
+    let saves = journal_saves();
     settle(&server, &mut sync_a, &mut service, "the upload").await;
     report.seconds("upload_seconds", upload);
+    report_saves(&mut report, "upload", saves);
     report.set("upload_rate_limited", rate_limited(&proxy));
     assert!(
         sync_a.latest_checkpoint().is_some(),
@@ -378,7 +417,7 @@ async fn drive<B: Backend, D: Database<B>>(store: &str, sizes: Sizes, server: Se
     );
 
     // A fresh device joins, bootstrapping from the checkpoint at §26's
-    // limits. §28's numbers and ticket 52's 20 minutes describe this step.
+    // limits. §28's numbers describe this step.
     let joining = Instant::now();
     let limited_before = rate_limited(&proxy);
     let mut fresh = join(&server, &mut first, &mut sync_a, "Fresh").await;
@@ -389,6 +428,7 @@ async fn drive<B: Backend, D: Database<B>>(store: &str, sizes: Sizes, server: Se
         .routes()
         .get("GET live")
         .map_or(0, |r| r.requests);
+    let saves = journal_saves();
     settle(
         &server,
         &mut fresh.sync,
@@ -397,6 +437,7 @@ async fn drive<B: Backend, D: Database<B>>(store: &str, sizes: Sizes, server: Se
     )
     .await;
     report.seconds("join_seconds", joining);
+    report_saves(&mut report, "join", saves);
     report.set("join_rate_limited", rate_limited(&proxy) - limited_before);
     let live_pages = proxy
         .traffic()
@@ -578,6 +619,7 @@ async fn drive<B: Backend, D: Database<B>>(store: &str, sizes: Sizes, server: Se
     report.set("removal_pushes", rotation.pushes as u64);
     bodies_stayed_small(&proxy);
 
+    report_saves(&mut report, "run", Default::default());
     report.set("database_bytes", D::size(&server).await);
     report.seconds("duration_seconds", started);
     report.finish();

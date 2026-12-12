@@ -379,8 +379,7 @@ fn served_links_of_another_chain_extend_no_kept_head() {
 }
 
 /// Commits a policy change into the store straight, with its entry in the
-/// workspace domain, as a push of that change will once tickets 47 and 50
-/// add policy pushes.
+/// workspace domain, as a push of that change would.
 async fn inject(server: &Server, domain: Id, change: Signed<PolicyChange>) {
     let workspace = change.body.workspace;
     server

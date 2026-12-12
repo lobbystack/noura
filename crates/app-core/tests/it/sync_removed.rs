@@ -82,8 +82,7 @@ async fn envelope_for(
     .unwrap()
 }
 
-/// Commits `change` in the server's store, as its push will once the
-/// invitation flow (ticket 50) sends it.
+/// Commits `change` in the server's store, as its push would.
 async fn commit(server: &Server, domain: Id, change: Signed<PolicyChange>) {
     sync_store::conformance::inject_change(&server.store, change, vec![domain], None)
         .await

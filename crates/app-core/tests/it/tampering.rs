@@ -23,7 +23,10 @@ use sync_protocol::messages::{EpochsResponse, KeyRecord, KeysResponse};
 use sync_protocol::records::{LinkKind, PolicyChange, PolicyKind, Role, Signed};
 use sync_protocol::types::{Digest, Id, Nonce, SecretKey};
 use sync_store::{Backend as _, Session};
-use sync_support::{Account, Desktop, Proxy, Server, approve, first_desktop, head_of, new_desktop};
+use sync_support::{
+    Account, Desktop, Proxy, Server, approve, downloaded_folder, first_desktop, head_of,
+    new_desktop, send, synced_folder,
+};
 
 /// A device whose service talks to the server through `proxy`.
 async fn through(proxy: &Proxy, desktop: Desktop) -> Desktop {
@@ -503,9 +506,9 @@ async fn a_recipient_handed_another_key_than_the_epochs_is_refused() {
     let _ = (Id([0; 16]), Session::new(Id([1; 16]), Id([2; 16])));
 }
 
-/// Makes a second account a member of the laptop's workspace, as an
-/// `add_member` the laptop signed would once ticket 50 lets a push carry
-/// one, and has the laptop verify it.
+/// Makes a second account a member of the laptop's workspace through an
+/// `add_member` the laptop signed, committed in the store, and has the
+/// laptop verify it.
 async fn with_member(
     server: &Server,
     laptop: &mut Desktop,
@@ -705,9 +708,10 @@ async fn two_recipients_shown_different_epoch_records_get_caught() {
     let proxy = Proxy::start(&server.base).await;
     let mut laptop = first_desktop(&server, "ivy@example.com").await;
     let account = laptop.credentials.account;
-    let mut workspace = laptop.service.create_workspace("Notes").await.unwrap();
-    let phone = approve(&server, &mut laptop, std::slice::from_mut(&mut workspace)).await;
-    let tablet = approve(&server, &mut laptop, std::slice::from_mut(&mut workspace)).await;
+    let (laptop_folder, mut laptop_sync) = synced_folder(&mut laptop.service, "Notes", &[]).await;
+    let workspace = laptop_sync.remote_mut().expect("connected");
+    let phone = approve(&server, &mut laptop, std::slice::from_mut(&mut *workspace)).await;
+    let tablet = approve(&server, &mut laptop, std::slice::from_mut(&mut *workspace)).await;
     let (w, d) = (workspace.workspace, workspace.domain);
     // The phone's epoch 1 record and key, which the forged epoch 2 links to.
     let current = server
@@ -734,11 +738,11 @@ async fn two_recipients_shown_different_epoch_records_get_caught() {
     }
     let (first, first_key) = (first.unwrap(), first_key.unwrap());
     let mut phone = through(&proxy, phone).await;
-    let mut remote = phone.service.open_workspace(w).await.unwrap();
+    let (phone_folder, mut phone_sync) = downloaded_folder(&mut phone.service, w, "Notes").await;
     // Removing the tablet makes the laptop rotate to epoch 2.
     laptop
         .service
-        .remove_device(tablet.id(), &[], std::slice::from_mut(&mut workspace))
+        .remove_device(tablet.id(), &[], std::slice::from_mut(&mut *workspace))
         .await
         .unwrap();
     assert_eq!(workspace.epoch(), 2);
@@ -810,28 +814,31 @@ async fn two_recipients_shown_different_epoch_records_get_caught() {
         }
         body
     }));
-    phone.service.refresh_policy(&mut remote).await.unwrap();
+    let remote = phone_sync.remote_mut().expect("connected");
+    phone.service.refresh_policy(remote).await.unwrap();
     phone
         .service
-        .refresh_keys(&mut remote)
+        .refresh_keys(remote)
         .await
         .expect("the phone can't tell the forged record yet");
     assert_eq!(remote.epoch(), 2);
 
     // The laptop writes under the real epoch 2; once the phone sees that
-    // record in the log, it refuses the page.
-    laptop
-        .service
-        .push_file(&mut workspace, "After.md", b"# After\n")
-        .await
-        .unwrap();
-    let refused = phone
-        .service
-        .pull_files(&mut remote)
+    // record in the log, it refuses the page and writes no file.
+    send(
+        &laptop_folder,
+        &mut laptop_sync,
+        &mut laptop.service,
+        &[("After.md", b"# After\n")],
+    )
+    .await;
+    let refused = phone_sync
+        .round(&mut phone.service, 0)
         .await
         .expect_err("two records for one epoch");
     assert!(
         matches!(refused, SyncError::Check("sync_key_mismatch")),
         "{refused:?}"
     );
+    assert!(!phone_folder.path("After.md").exists());
 }

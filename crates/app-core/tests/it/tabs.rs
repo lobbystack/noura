@@ -216,8 +216,7 @@ fn a_duplicate_opens_as_a_kept_tab_beside_the_preview() {
     assert_eq!(shown(&app), ["A (preview)", "Plan 1"]);
 }
 
-/// Until the Inbox (ticket 16) and plugins (ticket 24) add pages, tests
-/// register their own.
+/// Registers two pages of the tests' own.
 fn with_pages(app: &mut App) {
     app.register_page("test-alpha", "Alpha");
     app.register_page("test-beta", "Beta");
@@ -319,7 +318,7 @@ fn switching_tabs_keeps_each_tab_s_place() {
     with_pages(&mut app);
     app.open_file("A.md", OpenAs::Kept);
     let a = tab_id(&app, "A");
-    // A test view reports a selection the way the editor (ticket 17) will.
+    // A test view reports a selection the way the editor does.
     let place_a = TabPlace {
         scroll: [0.0, 480.0],
         view: Some(ViewPlace::Selection {

@@ -831,7 +831,7 @@ async fn deleting_a_domain_keeps_the_files_and_holds_them_for_review() {
     assert!(matches!(refused, Err(SyncError::Check(_))));
 }
 
-/// Moved from ticket 58: a device approved after a domain was restricted
+/// A device approved after a domain was restricted
 /// holds no anchor there. A colluding writer's checkpoint off the chain,
 /// which a server serves it, passes the signer and recency checks, and the
 /// device catches it when the real checkpoint arrives and doesn't name it
@@ -1151,8 +1151,7 @@ async fn first_page(
 
 /// A grantee reads nothing below the floor its grant set, and a member's
 /// new device and the device its kit restores keep the member's floor
-/// (§9). An account accepted after a reset waits for ticket 60, which adds
-/// `accept_reset` to a push.
+/// (§9).
 #[tokio::test]
 async fn floors_hold_for_a_grantee_a_new_device_and_a_restored_device() {
     use app_core::sync::recovery::{Recovery, open_kit};

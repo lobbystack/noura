@@ -382,7 +382,7 @@ fn view_texts(node: &ViewNode, texts: &mut Vec<String>) {
 }
 
 /// What the plugin's properties panel of the note in `tab` shows once the
-/// plugin drew it on its thread, or `None` when the kernel's panel shows.
+/// plugin drew it on its thread, or `None` when no plugin panel shows.
 fn panel(app: &mut App, tab: TabId) -> Option<Vec<String>> {
     let _asked = app.plugin_panel(tab);
     support::settle(app);
@@ -467,7 +467,7 @@ fn a_property_changed_from_the_panel_and_unsaved_typing_both_reach_the_file() {
 }
 
 #[test]
-fn with_the_plugin_off_recipes_stay_and_open_with_the_kernels_panel() {
+fn with_the_plugin_off_recipes_stay_and_open_without_its_panel() {
     let bytes = recipe_file(A, "course: dessert\n", "Layer and chill.\n");
     let fixture = Fixture::new(&[("Recipes/Tiramisu.md", &bytes)]);
     let mut app = fixture.app();
@@ -479,7 +479,7 @@ fn with_the_plugin_off_recipes_stay_and_open_with_the_kernels_panel() {
     assert!(support::rows(&app).contains(&"Recipes".to_owned()));
     let tab = open_from_tree(&mut app, "Recipes/Tiramisu.md");
 
-    assert_eq!(panel(&mut app, tab), None, "the kernel's panel shows");
+    assert_eq!(panel(&mut app, tab), None, "no plugin panel shows");
     assert_eq!(app.note(tab).unwrap().object_type(), Some("recipe"));
     assert_eq!(app.note(tab).unwrap().text(), "Layer and chill.\n");
     app.close_tab(tab);
@@ -494,7 +494,7 @@ fn with_the_plugin_off_recipes_stay_and_open_with_the_kernels_panel() {
 }
 
 #[test]
-fn revoking_object_types_shows_the_kernels_panel_until_you_allow_it_again() {
+fn revoking_object_types_hides_the_plugin_panel_until_you_allow_it_again() {
     let bytes = recipe_file(A, "course: dessert\nservings: 6\n", "Layer and chill.\n");
     let fixture = Fixture::new(&[("Recipes/Tiramisu.md", &bytes)]);
     let mut app = fixture.app();
@@ -508,7 +508,7 @@ fn revoking_object_types_shows_the_kernels_panel_until_you_allow_it_again() {
     assert!(app.act_on_plugin("recipes", PluginAction::Revoke(types.clone())));
     support::settle(&mut app);
 
-    assert_eq!(panel(&mut app, tab), None, "the kernel's panel shows");
+    assert_eq!(panel(&mut app, tab), None, "no plugin panel shows");
     assert_eq!(call(&mut app, "list|recipe"), [REFUSED]);
 
     assert!(app.act_on_plugin("recipes", PluginAction::Allow(types.clone())));
