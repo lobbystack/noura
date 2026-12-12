@@ -17,8 +17,9 @@ name = "object-types"
 [[capabilities]]
 name = "views"
 
-# Create and update for other plugins, and the Tasks commands that list,
-# add and move a project's tasks.
+# New project in the command palette, create and update for other
+# plugins, and the Tasks commands that list, add and move a project's
+# tasks.
 [[capabilities]]
 name = "commands"
 targets = ["tasks"]

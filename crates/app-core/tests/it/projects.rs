@@ -14,8 +14,8 @@ use app_core::{
 use support::{
     FakeSystem, Fixture, note, open_from_tree,
     projects::{
-        self, items, listed, name_new_project, project_file, select_project, send, send_sidebar,
-        switch_tab, text_of, with_projects,
+        self, items, listed, name_new_project, project_file, select_project, send, switch_tab,
+        text_of, with_projects,
     },
     settle_saves,
     tasks::{A, B, C, D, E, H, find, property, task_file, with_tasks},
@@ -298,10 +298,9 @@ fn a_new_project_gets_a_folder_of_its_own_starts_planned_and_opens() {
         return;
     };
 
-    send_sidebar(
-        &mut app,
-        PluginEvent::Pressed("sidebar-new-project".to_owned()),
-    );
+    // The project's page offers New project in its header.
+    send(&mut app, PluginEvent::Pressed("new-project".to_owned()));
+    assert!(find(projects::page(&app).root(), "new-project-name").is_some());
     // Nothing is written until you name it.
     assert!(!fixture.exists("projects/Kitchen"));
     name_new_project(&mut app, "Kitchen");

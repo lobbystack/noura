@@ -101,9 +101,9 @@ fn task_status_color(status: &str) -> Color {
     }
 }
 
-/// The full-page workspace for `project`: a calm header with status picker,
-/// view switcher (`Board` | `List` | `Files`), `Add task`, and `More` menu,
-/// followed by the active tab's content.
+/// The full-page workspace for `project`: a calm header with New project,
+/// view switcher (`Board` | `List` | `Files`), status picker, `More` menu
+/// and `Add task`, followed by the active tab's content.
 pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
     let mut view = View::panel("root", Some("Projects"));
     let object = match objects::get(id) {
@@ -136,8 +136,10 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
         Some(&summary),
         Some(Icon::Folder),
     );
-    // Child 0 of a page heading renders as the primary action on the far right.
+    // Child 0 of a page heading renders as the primary action on the far
+    // right; the others keep their order before it.
     view.button(heading, "add-task", "Add task");
+    crate::new_project_button(&mut view, heading);
     view.choice_input(
         heading,
         "project-view",
@@ -151,6 +153,7 @@ pub(crate) fn render_workspace(id: &str, tab: ProjectTab) -> Vec<Node> {
     view.menu_item(menu, "open-overview", "Open overview note", true);
     view.separator(menu, "project-menu-sep");
     view.menu_item(menu, "delete", "Delete project", true);
+    crate::new_project_field(&mut view);
 
     let mut state = state();
     let remembered = state.panels.entry(project.id.clone()).or_default();
