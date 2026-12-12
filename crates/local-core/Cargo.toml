@@ -43,7 +43,7 @@ tracing.workspace = true
 ulid = { workspace = true, features = ["std"] }
 uuid.workspace = true
 url.workspace = true
-workspace-format = { version = "0.4.7", path = "../workspace-format" }
+workspace-format = { version = "0.4.8", path = "../workspace-format" }
 
 [dev-dependencies]
 # The sync file tests record which folders a write syncs.
