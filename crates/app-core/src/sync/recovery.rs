@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use sync_key_envelope::v2::{DeviceKeys, next_link, recovery_proof};
 use sync_protocol::codec::{Decode, Encode, Nested, Sorted, Text};
 use sync_protocol::crypto::random_nonce;

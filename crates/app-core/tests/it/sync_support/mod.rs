@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use app_core::sync::{DeviceCredentials, KeptHeads, Secrets, SyncError, SyncService};
-use local_core::{CoreError, ErrorCategory, sync::SyncCredentials};
+use local_core::{CoreError, ErrorCategory, SyncCredentials};
 use sync_key_envelope::v2::{DeviceKeys, genesis_link, next_link};
 use sync_protocol::codec::{Decode, Encode, Nested};
 use sync_protocol::messages::Frame;

@@ -12,7 +12,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use serde::{Deserialize, Serialize};
 use sync_key_envelope::v2::{DeviceKeys, enroll, genesis_link};
 use sync_protocol::account::AccountChain;

@@ -4,12 +4,11 @@ use local_core::{
     AppendChatContextSummaryInput, AppendChatToolResultInput, AppendChatUserMessageInput,
     BeginChatAssistantInput, BeginChatToolCallInput, ChangeChatRetentionInput, ChatMessageStatus,
     ChatRetention, ConflictResolution, CreateChatInput, CreateObjectInput,
-    FinishChatAssistantInput, FinishChatToolCallInput, IndexStatus, ManagedConflictResolution,
-    ManagedConflictResolveInput, ManagedDraftInput, ManagedDraftResult, ManifestUpdateInput,
-    MarkdownLinkTarget, ObjectFilter, ObjectPatch, ParseStatus, ParsedMarkdown, PropertyValue,
-    RawConflictResolveInput, RawRestoreInput, RawSaveInput, RawSaveResult, RenameChatInput,
-    SearchInput, WORKSPACE_MANIFEST_PATH, WatchFault, WorkspaceEngine, WorkspaceEntryKind,
-    WorkspaceManifest, new_object_id, parse_markdown,
+    FinishChatAssistantInput, FinishChatToolCallInput, IndexStatus, ManifestUpdateInput,
+    ObjectFilter, ObjectPatch, ParseStatus, ParsedMarkdown, PropertyValue, RawConflictResolveInput,
+    RawRestoreInput, RawSaveInput, RawSaveResult, RenameChatInput, SearchInput,
+    WORKSPACE_MANIFEST_PATH, WatchFault, WorkspaceEngine, WorkspaceEntryKind, WorkspaceManifest,
+    new_object_id, parse_markdown,
 };
 use tempfile::tempdir;
 
@@ -974,118 +973,6 @@ fn chat_reads_sort_rfc3339_offsets_by_instant() {
 }
 
 #[test]
-fn managed_draft_save_merges_disjoint_fields_and_snapshots_external_version() {
-    let (workspace, app_data, engine) = engine();
-    let created = engine
-        .create_object(CreateObjectInput {
-            object_type: "task".into(),
-            title: "Ship beta".into(),
-            body: "first opening\n\nsecond line detail".into(),
-            relative_path: None,
-            properties: BTreeMap::from([
-                ("status".into(), serde_json::json!("todo")),
-                ("priority".into(), serde_json::json!("medium")),
-            ]),
-        })
-        .unwrap();
-    let base = created.value;
-    let external = WorkspaceEngine::open_with_app_data(workspace.path(), app_data.path()).unwrap();
-    external
-        .update_object(
-            &base.id,
-            ObjectPatch {
-                title: None,
-                body: Some("first opening\n\nsecond line detail from file".into()),
-                properties: BTreeMap::from([("priority".into(), serde_json::json!("high"))]),
-                remove_properties: Vec::new(),
-                expected_revision: base.revision.clone(),
-            },
-        )
-        .unwrap();
-    let local = ManagedDraftInput {
-        id: base.id.clone(),
-        base_revision: base.revision.clone(),
-        base_title: base.title.clone(),
-        base_body: "first opening\n\nsecond line detail".into(),
-        base_properties: base.properties.clone(),
-        local_title: base.title.clone(),
-        local_body: "first opening edited locally\n\nsecond line detail".into(),
-        local_properties: BTreeMap::from([("status".into(), serde_json::json!("in-progress"))]),
-    };
-    let result = engine.save_managed_draft(local).unwrap();
-    let ManagedDraftResult::Merged {
-        current,
-        title,
-        body,
-        properties,
-    } = result
-    else {
-        panic!("expected merged draft, got {result:?}");
-    };
-    assert_eq!(title, "Ship beta");
-    assert_eq!(
-        body,
-        "first opening edited locally\n\nsecond line detail from file",
-    );
-    assert_eq!(properties["status"], serde_json::json!("in-progress"));
-    assert_eq!(properties["priority"], serde_json::json!("high"));
-    assert_ne!(current.revision, base.revision);
-    assert!(
-        workspace
-            .path()
-            .join(".noura/history")
-            .join(&base.id)
-            .read_dir()
-            .unwrap()
-            .next()
-            .is_some(),
-        "external snapshot should be recoverable"
-    );
-}
-
-#[test]
-fn managed_draft_save_updates_an_unchanged_canonical_file() {
-    let (workspace, _app_data, engine) = engine();
-    let base = engine
-        .create_object(CreateObjectInput {
-            object_type: "task".into(),
-            title: "Original".into(),
-            body: "base body".into(),
-            relative_path: None,
-            properties: BTreeMap::from([("status".into(), serde_json::json!("todo"))]),
-        })
-        .unwrap()
-        .value;
-
-    let result = engine
-        .save_managed_draft(ManagedDraftInput {
-            id: base.id.clone(),
-            base_revision: base.revision.clone(),
-            base_title: base.title.clone(),
-            base_body: base.body.clone(),
-            base_properties: base.properties.clone(),
-            local_title: "Renamed".into(),
-            local_body: "edited body".into(),
-            local_properties: BTreeMap::from([
-                ("status".into(), serde_json::json!("in-progress")),
-                ("priority".into(), serde_json::json!("high")),
-            ]),
-        })
-        .unwrap();
-    let ManagedDraftResult::Unchanged { current } = result else {
-        panic!("expected clean-base save, got {result:?}");
-    };
-
-    // The title is the file name, which a draft doesn't rename.
-    assert_eq!(current.title, "Original");
-    assert_eq!(current.body, "edited body");
-    assert_eq!(current.properties["status"], "in-progress");
-    assert_eq!(current.properties["priority"], "high");
-    assert_ne!(current.revision, base.revision);
-    assert!(workspace.path().join(&current.relative_path).exists());
-}
-
-#[test]
 fn notes_support_create_update_move_and_trash() {
     let (workspace, _app_data, engine) = engine();
     let created = engine
@@ -1736,19 +1623,6 @@ fn external_delete_disappears_from_entries_and_index() {
     );
 }
 
-#[test]
-fn non_managed_markdown_query_is_stable_across_index_rebuild() {
-    let (workspace, _app_data, engine) = engine();
-    std::fs::write(workspace.path().join("draft.md"), "# Draft\n\nBody\n").unwrap();
-    engine.reconcile().unwrap();
-    let before = engine.list_non_managed_markdown().unwrap();
-
-    engine.rebuild_index().unwrap();
-    let after = engine.list_non_managed_markdown().unwrap();
-
-    assert_eq!(after, before);
-}
-
 #[cfg(unix)]
 #[test]
 fn workspace_entries_skip_symlinks() {
@@ -1839,46 +1713,6 @@ fn reading_a_file_refuses_links_out_of_the_workspace() {
         let error = engine.read_file_bytes(path, 1024).unwrap_err();
         assert_eq!(error.code, "symlink_escape", "{path}");
     }
-}
-
-#[test]
-fn overlapping_managed_property_edits_conflict_without_writing() {
-    let (_workspace, app_data, engine) = engine();
-    let created = engine
-        .create_object(CreateObjectInput {
-            object_type: "task".into(),
-            title: "Conflict".into(),
-            body: "body".into(),
-            relative_path: None,
-            properties: BTreeMap::from([("status".into(), serde_json::json!("todo"))]),
-        })
-        .unwrap();
-    let base = created.value;
-    let external = WorkspaceEngine::open_with_app_data(engine.root(), app_data.path()).unwrap();
-    external
-        .update_object(
-            &base.id,
-            ObjectPatch {
-                title: None,
-                body: None,
-                properties: BTreeMap::from([("status".into(), serde_json::json!("done"))]),
-                remove_properties: Vec::new(),
-                expected_revision: base.revision.clone(),
-            },
-        )
-        .unwrap();
-    let input = ManagedDraftInput {
-        id: base.id.clone(),
-        base_revision: base.revision.clone(),
-        base_title: base.title.clone(),
-        base_body: base.body.clone(),
-        base_properties: base.properties.clone(),
-        local_title: base.title.clone(),
-        local_body: base.body.clone(),
-        local_properties: BTreeMap::from([("status".into(), serde_json::json!("in-progress"))]),
-    };
-    let result = engine.save_managed_draft(input).unwrap();
-    assert!(matches!(result, ManagedDraftResult::Conflict { .. }));
 }
 
 #[test]
@@ -2080,40 +1914,28 @@ fn reading_a_missing_raw_markdown_file_says_it_is_gone() {
 }
 
 #[test]
-fn markdown_link_fragments_resolve_as_unresolved() {
-    let (workspace, _app_data, engine) = engine();
-    std::fs::create_dir_all(workspace.path().join("notes")).unwrap();
-    std::fs::write(workspace.path().join("notes/target.md"), "# Target\n").unwrap();
-    engine.reconcile().unwrap();
-
-    for fragment_only in ["#heading", "|alias", "| alias"] {
-        let resolved = engine
-            .resolve_markdown_link("notes/source.md", fragment_only)
-            .unwrap();
-        assert!(
-            matches!(resolved, MarkdownLinkTarget::Unresolved),
-            "expected `{fragment_only}` to be unresolved, got {resolved:?}"
-        );
-    }
-
-    // Real files keep resolving with their fragments intact.
-    let resolved = engine
-        .resolve_markdown_link("notes/source.md", "target#heading")
-        .unwrap();
-    assert!(matches!(resolved, MarkdownLinkTarget::Markdown { .. }));
-}
-
-#[test]
 fn markdown_targets_resolve_relative_files_and_reject_workspace_escape() {
     let (workspace, _app_data, engine) = engine();
     std::fs::create_dir_all(workspace.path().join("notes")).unwrap();
-    std::fs::write(workspace.path().join("notes/target.md"), "# Target\n").unwrap();
     std::fs::write(workspace.path().join("image.png"), b"png").unwrap();
+    std::fs::write(workspace.path().join("notes/lecture notes.pdf"), b"%PDF").unwrap();
     engine.reconcile().unwrap();
-    let markdown = engine
-        .resolve_markdown_link("notes/source.md", "target")
+    // A PDF target's escapes decode before the path resolves.
+    let (relative, bytes) = engine
+        .read_local_asset("notes/source.md", "lecture%20notes.pdf", 1024)
         .unwrap();
-    assert!(matches!(markdown, MarkdownLinkTarget::Markdown { .. }));
+    assert_eq!(
+        (relative, bytes),
+        ("notes/lecture notes.pdf".into(), b"%PDF".to_vec())
+    );
+    for escape in ["%2e%2e/%2e%2e/outside.pdf", "%zz.pdf", "a%5cb.pdf"] {
+        assert!(
+            engine
+                .read_local_asset("notes/source.md", escape, 1024)
+                .is_err(),
+            "{escape}"
+        );
+    }
     let (relative, bytes) = engine
         .read_local_asset("notes/source.md", "../image.png", 1024)
         .unwrap();
@@ -2182,246 +2004,6 @@ fn raw_conflict_resolution_snapshots_each_side() {
     assert_eq!(adopted.current.body, "day one\nday two local\n");
     let history = workspace.path().join(".noura/history");
     assert!(history.read_dir().unwrap().next().is_some());
-}
-
-#[test]
-fn managed_conflict_keeps_current_revisions_until_resolution() {
-    let (_workspace, _app_data, engine) = engine();
-    let created = engine
-        .create_object(CreateObjectInput {
-            object_type: "task".into(),
-            title: "Pinned".into(),
-            body: "body".into(),
-            relative_path: None,
-            properties: BTreeMap::from([("status".into(), serde_json::json!("todo"))]),
-        })
-        .unwrap();
-    let base = created.value;
-    let external =
-        WorkspaceEngine::open_with_app_data(engine.root(), tempdir().unwrap().path()).unwrap();
-    external
-        .update_object(
-            &base.id,
-            ObjectPatch {
-                title: None,
-                body: None,
-                properties: BTreeMap::from([("status".into(), serde_json::json!("done"))]),
-                remove_properties: Vec::new(),
-                expected_revision: base.revision.clone(),
-            },
-        )
-        .unwrap();
-    let input = ManagedDraftInput {
-        id: base.id.clone(),
-        base_revision: base.revision.clone(),
-        base_title: base.title.clone(),
-        base_body: base.body.clone(),
-        base_properties: base.properties.clone(),
-        local_title: base.title.clone(),
-        local_body: base.body.clone(),
-        local_properties: BTreeMap::from([("status".into(), serde_json::json!("in-progress"))]),
-    };
-    let result = engine.save_managed_draft(input).unwrap();
-    assert!(matches!(result, ManagedDraftResult::Conflict { .. }));
-}
-
-#[test]
-fn managed_conflict_restore_recreates_an_externally_deleted_file() {
-    let (workspace, _app_data, engine) = engine();
-    let original = engine
-        .create_object(CreateObjectInput {
-            object_type: "task".into(),
-            title: "Recover me".into(),
-            body: "original body".into(),
-            relative_path: Some("tasks/recover-me.md".into()),
-            properties: BTreeMap::from([("status".into(), serde_json::json!("todo"))]),
-        })
-        .unwrap()
-        .value;
-    std::fs::remove_file(workspace.path().join(&original.relative_path)).unwrap();
-    engine.reconcile().unwrap();
-
-    let restored = engine
-        .resolve_managed_conflict(ManagedConflictResolveInput {
-            id: original.id.clone(),
-            current_revision: original.revision,
-            relative_path: original.relative_path.clone(),
-            created: original.created.clone(),
-            local_title: "Recovered task".into(),
-            local_body: "draft survived deletion".into(),
-            local_properties: BTreeMap::from([("status".into(), serde_json::json!("in-progress"))]),
-            resolution: ManagedConflictResolution::ReplaceExternal,
-        })
-        .unwrap();
-
-    assert_eq!(restored.id, original.id);
-    assert_eq!(restored.relative_path, original.relative_path);
-    assert_eq!(restored.created, original.created);
-    assert_eq!(restored.body, "draft survived deletion");
-    assert!(workspace.path().join(&restored.relative_path).is_file());
-    assert_eq!(engine.get_object(&restored.id).unwrap(), Some(restored));
-}
-
-#[test]
-fn managed_conflict_restore_rejects_invalid_created_timestamp() {
-    let (workspace, _app_data, engine) = engine();
-    let original = engine
-        .create_object(CreateObjectInput {
-            object_type: "task".into(),
-            title: "Validate my clock".into(),
-            body: "original body".into(),
-            relative_path: Some("tasks/recover-timestamp.md".into()),
-            properties: BTreeMap::from([("status".into(), serde_json::json!("todo"))]),
-        })
-        .unwrap()
-        .value;
-    std::fs::remove_file(workspace.path().join(&original.relative_path)).unwrap();
-    engine.reconcile().unwrap();
-
-    let error = engine
-        .resolve_managed_conflict(ManagedConflictResolveInput {
-            id: original.id,
-            current_revision: original.revision,
-            relative_path: original.relative_path,
-            created: Some("yesterday".into()),
-            local_title: "Recovered task".into(),
-            local_body: "draft survived deletion".into(),
-            local_properties: BTreeMap::from([("status".into(), serde_json::json!("in-progress"))]),
-            resolution: ManagedConflictResolution::ReplaceExternal,
-        })
-        .unwrap_err();
-
-    assert_eq!(error.code, "invalid_timestamp");
-}
-
-#[test]
-fn managed_conflict_restore_rejects_reserved_directories() {
-    let (workspace, _app_data, engine) = engine();
-    let original = engine
-        .create_object(CreateObjectInput {
-            object_type: "task".into(),
-            title: "Recover me".into(),
-            body: "original body".into(),
-            relative_path: Some("tasks/recover-reserved.md".into()),
-            properties: BTreeMap::from([("status".into(), serde_json::json!("todo"))]),
-        })
-        .unwrap()
-        .value;
-    std::fs::remove_file(workspace.path().join(&original.relative_path)).unwrap();
-    engine.reconcile().unwrap();
-
-    let error = engine
-        .resolve_managed_conflict(ManagedConflictResolveInput {
-            id: original.id,
-            current_revision: original.revision,
-            relative_path: ".noura/recovered.md".into(),
-            created: original.created,
-            local_title: "Recovered task".into(),
-            local_body: "draft survived deletion".into(),
-            local_properties: BTreeMap::from([("status".into(), serde_json::json!("in-progress"))]),
-            resolution: ManagedConflictResolution::ReplaceExternal,
-        })
-        .unwrap_err();
-
-    assert_eq!(error.code, "reserved_path");
-}
-
-#[test]
-fn managed_conflict_restore_requires_markdown_extension() {
-    let (workspace, _app_data, engine) = engine();
-    let original = engine
-        .create_object(CreateObjectInput {
-            object_type: "task".into(),
-            title: "Recover me".into(),
-            body: "original body".into(),
-            relative_path: Some("tasks/recover-extension.md".into()),
-            properties: BTreeMap::from([("status".into(), serde_json::json!("todo"))]),
-        })
-        .unwrap()
-        .value;
-    std::fs::remove_file(workspace.path().join(&original.relative_path)).unwrap();
-    engine.reconcile().unwrap();
-
-    let error = engine
-        .resolve_managed_conflict(ManagedConflictResolveInput {
-            id: original.id,
-            current_revision: original.revision,
-            relative_path: "tasks/recovered.txt".into(),
-            created: original.created,
-            local_title: "Recovered task".into(),
-            local_body: "draft survived deletion".into(),
-            local_properties: BTreeMap::from([("status".into(), serde_json::json!("in-progress"))]),
-            resolution: ManagedConflictResolution::ReplaceExternal,
-        })
-        .unwrap_err();
-
-    assert_eq!(error.code, "unsupported_extension");
-}
-
-#[test]
-fn plugin_state_is_namespaced_per_plugin_and_per_workspace() {
-    let (workspace, app_data, engine) = engine();
-    engine
-        .plugin_state_set("tasks", "view", serde_json::json!("board"))
-        .unwrap();
-    engine
-        .plugin_state_set("calendar", "view", serde_json::json!("week"))
-        .unwrap();
-    assert_eq!(
-        engine.plugin_state_get("tasks", "view").unwrap(),
-        Some(serde_json::json!("board"))
-    );
-    assert_eq!(
-        engine.plugin_state_get("calendar", "view").unwrap(),
-        Some(serde_json::json!("week"))
-    );
-    assert_eq!(engine.plugin_state_get("tasks", "missing").unwrap(), None);
-    assert!(engine.plugin_state_delete("tasks", "view").unwrap());
-    assert_eq!(engine.plugin_state_get("tasks", "view").unwrap(), None);
-
-    // Reopening the same workspace on the same device shares local state.
-    let same_device =
-        WorkspaceEngine::open_with_app_data(workspace.path(), app_data.path()).unwrap();
-    assert_eq!(
-        same_device.plugin_state_get("calendar", "view").unwrap(),
-        Some(serde_json::json!("week"))
-    );
-
-    // A different device keeps its own disposable index.
-    let other_device =
-        WorkspaceEngine::open_with_app_data(workspace.path(), tempdir().unwrap().path()).unwrap();
-    assert_eq!(
-        other_device.plugin_state_get("calendar", "view").unwrap(),
-        None
-    );
-}
-
-#[test]
-fn plugin_state_rejects_invalid_plugin_ids_and_accepts_hyphenated_ids() {
-    let (_workspace, _app_data, engine) = engine();
-    for (plugin_id, key) in [
-        ("", "view"),
-        ("Tasks", "view"),
-        ("1tasks", "view"),
-        ("tasks with spaces", "view"),
-        ("tasks", ""),
-        ("tasks", "\n"),
-    ] {
-        assert!(
-            engine
-                .plugin_state_set(plugin_id, key, serde_json::json!("x"))
-                .is_err(),
-            "expected rejection for {plugin_id:?} / {key:?}"
-        );
-    }
-    let key = "key/with:symbols";
-    engine
-        .plugin_state_set("tasks-v2", key, serde_json::json!({"a": 1}))
-        .unwrap();
-    assert_eq!(
-        engine.plugin_state_get("tasks-v2", key).unwrap(),
-        Some(serde_json::json!({"a": 1}))
-    );
 }
 
 #[test]
@@ -2558,82 +2140,6 @@ fn manifest_read_reflects_external_edits_to_workspace_manifest() {
         .unwrap();
     assert_eq!(engine.read_manifest().unwrap().ignore, ["updated/"]);
     assert_eq!(engine.manifest().ignore, ["updated/"]);
-}
-
-#[test]
-fn pdf_links_resolve_page_fragments_and_encoded_names_without_managing_files() {
-    let (root, _data, engine) = engine();
-    std::fs::create_dir(root.path().join("course")).unwrap();
-    std::fs::write(
-        root.path().join("course/lecture notes.pdf"),
-        b"%PDF-1.7\nfixture",
-    )
-    .unwrap();
-    for (target, expected) in [
-        ("lecture%20notes.pdf#page=7", Some(7)),
-        ("lecture notes.pdf#page=0", None),
-        ("lecture notes.pdf#page=oops|Read", None),
-    ] {
-        let resolved = engine
-            .resolve_markdown_link("course/note.md", target)
-            .unwrap();
-        match resolved {
-            MarkdownLinkTarget::Pdf {
-                relative_path,
-                page,
-            } => {
-                assert_eq!(relative_path, "course/lecture notes.pdf");
-                assert_eq!(page, expected);
-            }
-            _ => panic!("expected PDF target"),
-        }
-    }
-    assert!(
-        engine
-            .resolve_markdown_link("course/note.md", "../../outside.pdf")
-            .is_err()
-    );
-    assert!(
-        engine
-            .resolve_markdown_link("course/note.md", "%2e%2e/%2e%2e/outside.pdf")
-            .is_err()
-    );
-    let read = |engine: &WorkspaceEngine, info: &local_core::PdfInfo| {
-        engine
-            .read_pdf_range(&local_core::PdfRangeInput {
-                relative_path: info.relative_path.clone(),
-                workspace_id: info.workspace_id.clone(),
-                version: info.version.clone(),
-                offset: 0,
-                length: info.length,
-            })
-            .unwrap()
-    };
-    let first = engine.inspect_pdf("course/lecture notes.pdf").unwrap();
-    let bytes = read(&engine, &first);
-    engine.rebuild_index().unwrap();
-    assert_eq!(
-        first.version,
-        engine
-            .inspect_pdf("course/lecture notes.pdf")
-            .unwrap()
-            .version
-    );
-    assert_eq!(bytes, read(&engine, &first));
-    std::fs::rename(
-        root.path().join("course/lecture notes.pdf"),
-        root.path().join("course/moved.pdf"),
-    )
-    .unwrap();
-    assert!(engine.inspect_pdf("course/lecture notes.pdf").is_err());
-    assert_eq!(
-        bytes,
-        read(&engine, &engine.inspect_pdf("course/moved.pdf").unwrap())
-    );
-    assert_eq!(
-        first.length,
-        engine.inspect_pdf("course/moved.pdf").unwrap().length
-    );
 }
 
 fn create_note(

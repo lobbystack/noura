@@ -15,7 +15,6 @@
 	},
 	"devDependencies": {
 		"prettier": "latest",
-		"prettier-plugin-svelte": "latest",
-		"railway": "^3.11.0"
+		"prettier-plugin-svelte": "latest"
 	}
 }

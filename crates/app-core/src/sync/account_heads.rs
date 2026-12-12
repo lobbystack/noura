@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use serde::{Deserialize, Serialize};
 use sync_protocol::account::{AccountChain, ChainRefusal, KeptHead, Stops};
 use sync_protocol::crypto::keyed_hash;

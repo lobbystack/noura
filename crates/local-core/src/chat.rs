@@ -2,20 +2,17 @@ use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::{CoreError, ErrorCategory, Result, WorkspaceObject, markdown, valid_object_id};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, JsonSchema, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ChatRetention {
     Ephemeral,
     Permanent,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ChatMessageKind {
     User,
@@ -25,8 +22,7 @@ pub enum ChatMessageKind {
     ContextSummary,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ChatMessageStatus {
     InProgress,
@@ -36,8 +32,7 @@ pub enum ChatMessageStatus {
     Failed,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Chat {
     pub id: String,
@@ -52,12 +47,10 @@ pub struct Chat {
     pub revision: String,
     pub created: String,
     pub updated: String,
-    #[ts(type = "Record<string, unknown>")]
     pub properties: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMessage {
     pub id: String,
@@ -77,20 +70,17 @@ pub struct ChatMessage {
     pub tool_name: Option<String>,
     pub error_code: Option<String>,
     pub summarizes_through_message_id: Option<String>,
-    #[ts(type = "Record<string, unknown>")]
     pub properties: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatRead {
     pub chat: Chat,
     pub messages: Vec<ChatMessage>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateChatInput {
     pub title: String,
@@ -98,8 +88,7 @@ pub struct CreateChatInput {
     pub retention_days: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeChatRetentionInput {
     pub chat_id: String,
@@ -108,8 +97,7 @@ pub struct ChangeChatRetentionInput {
     pub expected_chat_revision: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenameChatInput {
     pub chat_id: String,
@@ -117,8 +105,7 @@ pub struct RenameChatInput {
     pub expected_chat_revision: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppendChatUserMessageInput {
     pub chat_id: String,
@@ -127,8 +114,7 @@ pub struct AppendChatUserMessageInput {
     pub expected_chat_revision: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BeginChatAssistantInput {
     pub chat_id: String,
@@ -138,8 +124,7 @@ pub struct BeginChatAssistantInput {
     pub expected_chat_revision: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinishChatAssistantInput {
     pub chat_id: String,
@@ -151,8 +136,7 @@ pub struct FinishChatAssistantInput {
     pub expected_message_revision: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BeginChatToolCallInput {
     pub chat_id: String,
@@ -163,8 +147,7 @@ pub struct BeginChatToolCallInput {
     pub expected_chat_revision: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FinishChatToolCallInput {
     pub chat_id: String,
@@ -176,8 +159,7 @@ pub struct FinishChatToolCallInput {
     pub expected_message_revision: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppendChatToolResultInput {
     pub chat_id: String,
@@ -188,8 +170,7 @@ pub struct AppendChatToolResultInput {
     pub expected_chat_revision: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppendChatContextSummaryInput {
     pub chat_id: String,
@@ -861,27 +842,5 @@ mod tests {
                 fixture.name,
             );
         }
-    }
-
-    #[test]
-    fn export_bindings() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let bindings = concat!(env!("CARGO_MANIFEST_DIR"), "/bindings");
-        ChatRetention::export_all_to(bindings)?;
-        ChatMessageKind::export_all_to(bindings)?;
-        ChatMessageStatus::export_all_to(bindings)?;
-        Chat::export_all_to(bindings)?;
-        ChatMessage::export_all_to(bindings)?;
-        ChatRead::export_all_to(bindings)?;
-        CreateChatInput::export_all_to(bindings)?;
-        ChangeChatRetentionInput::export_all_to(bindings)?;
-        RenameChatInput::export_all_to(bindings)?;
-        AppendChatUserMessageInput::export_all_to(bindings)?;
-        BeginChatAssistantInput::export_all_to(bindings)?;
-        FinishChatAssistantInput::export_all_to(bindings)?;
-        BeginChatToolCallInput::export_all_to(bindings)?;
-        FinishChatToolCallInput::export_all_to(bindings)?;
-        AppendChatToolResultInput::export_all_to(bindings)?;
-        AppendChatContextSummaryInput::export_all_to(bindings)?;
-        Ok(())
     }
 }

@@ -4,8 +4,7 @@
 use super::*;
 use workspace_format::ObjectTypeRegistry;
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateObjectInput {
     #[serde(rename = "type")]
@@ -13,23 +12,17 @@ pub struct CreateObjectInput {
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub body: String,
-    #[ts(optional = nullable)]
     pub relative_path: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[ts(type = "Record<string, unknown>")]
     pub properties: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectPatch {
-    #[ts(optional = nullable)]
     pub title: Option<String>,
-    #[ts(optional = nullable)]
     pub body: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[ts(type = "Record<string, unknown>")]
     pub properties: BTreeMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remove_properties: Vec<String>,
@@ -472,29 +465,6 @@ impl WorkspaceEngine {
         )
     }
 
-    pub fn update_object_typed(
-        &self,
-        id: &str,
-        expected_type: &str,
-        patch: ObjectPatch,
-    ) -> Result<MutationResult<WorkspaceObject>> {
-        let object = self.get_object(id)?.ok_or_else(|| {
-            CoreError::validation(
-                "object_not_found",
-                "The object does not exist",
-                "object_update",
-            )
-        })?;
-        if object.object_type != expected_type {
-            return Err(CoreError::validation(
-                "object_type_mismatch",
-                "The object does not match this operation",
-                "object_update",
-            ));
-        }
-        self.update_object(id, patch)
-    }
-
     /// Move the object with the stable ID `id` to `destination`, which
     /// renames it when only the file name changes, then rewrite the links
     /// that led to it. The file must still hold `expected_revision`.
@@ -529,7 +499,6 @@ impl WorkspaceEngine {
         // already exists, so record that spelling.
         let destination = &crate::path::match_existing_folder_case(&self.root, destination);
         let destination_path = resolve_for_write(&self.root, destination, "object_move")?;
-        self.collaboration_guard_file_mutation(&object.relative_path)?;
         let bytes = read_downloaded(&source, &object.relative_path, "object_move")?;
         check_revision(&bytes, expected_revision, "object_move")?;
         if destination_path.exists() {
@@ -598,7 +567,6 @@ impl WorkspaceEngine {
         })?;
         let source = resolve_for_write(&self.root, &object.relative_path, "object_delete")?;
         let _guard = self.write_lock("object_delete")?;
-        self.collaboration_guard_file_mutation(&object.relative_path)?;
         let bytes = read_downloaded(&source, &object.relative_path, "object_delete")?;
         check_revision(&bytes, expected_revision, "object_delete")?;
         self.expect_own_write(&object.relative_path, None);
@@ -656,7 +624,6 @@ impl WorkspaceEngine {
         let destination = resolve_for_write(&self.root, &object.relative_path, operation)?;
         let _guard = self.write_lock(operation)?;
         let bytes = if let Some(expected) = expected {
-            self.collaboration_guard_file_mutation(&object.relative_path)?;
             let current = read_downloaded(&destination, &object.relative_path, operation)?;
             check_revision(&current, expected, operation)?;
             // Only what changed gets new bytes: the rest of the file, its
@@ -1555,7 +1522,7 @@ mod tests {
             .replace("Indexed", "Changed outside");
         std::fs::write(&path, &changed).unwrap();
         engine
-            .dirty
+            .watched
             .store(false, std::sync::atomic::Ordering::SeqCst);
         engine
             .update_object(

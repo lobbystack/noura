@@ -6,7 +6,7 @@
 
 use crate::sync_support;
 use app_core::sync::workspace::WorkspaceSync;
-use local_core::sync::SyncCredentials;
+use local_core::SyncCredentials;
 use sync_support::{Folder, Server, approve, first_desktop};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -17,9 +17,6 @@ Treat these specifications as the public contract for durable workspace data. `c
 
 - [Workspace format v1](workspace-format/v1.md): manifests, managed Markdown, stable identifiers, and chats
 - [Encrypted sync protocol, version 2](workspace-format/sync-v2.md): key domains, device chains, the Merkle manifest, padding, and every record the Rust client and server exchange (draft, waiting for sign-off)
-- [Encrypted sync protocol, version 1](workspace-format/sync-v1.md): the legacy app's signed operations, key envelopes, file changes, and attachments
-- [Collaboration protocol](workspace-format/collaboration.md): the legacy app's text generations, updates, and recovery
-- [Encrypted checkpoints](workspace-format/checkpoints.md): the legacy app's snapshots and access transitions
 
 ## Architecture references
 

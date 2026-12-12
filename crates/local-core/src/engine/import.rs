@@ -7,9 +7,8 @@ use std::io::Read;
 use super::*;
 
 /// What an import copied into the workspace.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
 pub struct ImportResult {
     /// Workspace paths of the dropped files and folders, in drop order. A
     /// name already taken gets a number, as `Plan 1.md`.
@@ -93,8 +92,9 @@ impl WorkspaceEngine {
             Ok(())
         });
         // Whatever landed before a failure is on disk; index it and
-        // announce it either way.
-        self.reconcile_after_change(operation);
+        // announce it either way. A failure may leave a folder half
+        // copied that `imported` doesn't name.
+        self.reconcile_after_change(operation, copied.is_ok().then_some(&imported[..]));
         self.announce_own_change(&imported.iter().map(String::as_str).collect::<Vec<_>>());
         copied?;
         Ok(ImportResult {
@@ -233,11 +233,9 @@ impl Import<'_> {
         let operation = self.operation;
         let destination = resolve_for_write(&self.engine.root, relative, operation)?;
         let _guard = self.engine.write_lock(operation)?;
-        self.engine.collaboration_guard_file_mutation(relative)?;
         let mut file = atomic_write_file::AtomicWriteFile::open(&destination)
             .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
         std::io::copy(reader, &mut file)
-            .and_then(|_| file.sync_all())
             .map_err(|error| CoreError::io(error, operation, Some(relative)))?;
         // Checked under the lock, just before the rename, so a file that
         // appeared meanwhile is never replaced.

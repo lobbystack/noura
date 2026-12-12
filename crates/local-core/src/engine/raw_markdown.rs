@@ -4,14 +4,14 @@
 //! BOM.
 
 use super::*;
+pub(super) use workspace_format::merge::merge_text as merge_markdown_text;
 pub(super) use workspace_format::raw_text::{RawLayout, compose_raw_bytes, raw_history_dir};
 
 /// Complete current contents of one Markdown file addressed by relative path.
 /// Raw files expose their full bytes as UTF-8 text with CRLF normalized to LF.
 /// Saves keep the BOM and each unchanged line's own ending; `uses_crlf` is
 /// the ending most lines use, which new lines get.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RawMarkdownRead {
     pub relative_path: String,
@@ -21,27 +21,7 @@ pub struct RawMarkdownRead {
     pub has_bom: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct RawReconcileInput {
-    pub relative_path: String,
-    pub base_revision: String,
-    pub base_body: String,
-    pub local_body: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(tag = "status", rename_all = "kebab-case")]
-pub enum RawReconcileResult {
-    Unchanged { current: RawMarkdownRead },
-    Merged { current: RawMarkdownRead },
-    Conflict { current: RawMarkdownRead },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RawSaveInput {
     pub relative_path: String,
@@ -50,29 +30,32 @@ pub struct RawSaveInput {
     pub local_body: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum RawSaveResult {
     Saved {
         current: RawMarkdownRead,
-        #[ts(rename = "managedObject")]
         managed_object: Option<WorkspaceObject>,
     },
     Merged {
         current: RawMarkdownRead,
-        #[ts(rename = "managedObject")]
         managed_object: Option<WorkspaceObject>,
     },
     Conflict {
         current: RawMarkdownRead,
-        #[ts(rename = "managedObject")]
         managed_object: Option<WorkspaceObject>,
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+/// How to settle a conflict between the editor's text and the file.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConflictResolution {
+    UseExternal,
+    ReplaceExternal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RawConflictResolveInput {
     pub relative_path: String,
@@ -94,36 +77,11 @@ pub struct RawRestoreInput {
     pub has_bom: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RawConflictResolveResult {
     pub current: RawMarkdownRead,
-    #[ts(rename = "managedObject")]
     pub managed_object: Option<WorkspaceObject>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum MarkdownLinkTarget {
-    Managed {
-        object: WorkspaceObject,
-    },
-    Markdown {
-        document: RawMarkdownRead,
-    },
-    Pdf {
-        #[serde(rename = "relativePath")]
-        #[ts(rename = "relativePath")]
-        relative_path: String,
-        page: Option<u32>,
-    },
-    Asset {
-        #[ts(rename = "relativePath")]
-        relative_path: String,
-    },
-    Unresolved,
 }
 
 impl WorkspaceEngine {
@@ -178,54 +136,6 @@ impl WorkspaceEngine {
         Ok(body)
     }
 
-    pub fn resolve_markdown_link(
-        &self,
-        source_relative_path: &str,
-        target: &str,
-    ) -> Result<MarkdownLinkTarget> {
-        if target.starts_with("http://") || target.starts_with("https://") {
-            return Ok(MarkdownLinkTarget::Unresolved);
-        }
-        // A target that only names an alias or heading has no file behind it
-        // to resolve; callers represent it as an ordinary unresolved link.
-        if markdown_target_path(target, true).is_empty() {
-            return Ok(MarkdownLinkTarget::Unresolved);
-        }
-        let mut relative = resolve_markdown_target(source_relative_path, target, true)?;
-        let mut path = resolve_for_write(&self.root, &relative, "markdown_link_resolve")?;
-        if !path.exists() && Path::new(&relative).extension().is_none() {
-            relative.push_str(".md");
-            path = resolve_for_write(&self.root, &relative, "markdown_link_resolve")?;
-        }
-        if !path.exists() || !path.is_file() {
-            return Ok(MarkdownLinkTarget::Unresolved);
-        }
-        if relative.to_ascii_lowercase().ends_with(".md") {
-            let bytes = read_downloaded(&path, &relative, "markdown_link_resolve")?;
-            if let ParsedMarkdown::Managed(object) = markdown::parse_markdown(&relative, &bytes) {
-                return Ok(MarkdownLinkTarget::Managed { object });
-            }
-            return self
-                .read_raw_markdown(&relative)
-                .map(|document| MarkdownLinkTarget::Markdown { document });
-        }
-        if relative.to_ascii_lowercase().ends_with(".pdf") {
-            return Ok(MarkdownLinkTarget::Pdf {
-                relative_path: relative,
-                page: target
-                    .split('|')
-                    .next()
-                    .and_then(|value| value.split_once('#'))
-                    .and_then(|(_, fragment)| fragment.strip_prefix("page="))
-                    .and_then(|page| page.parse::<u32>().ok())
-                    .filter(|page| *page > 0),
-            });
-        }
-        Ok(MarkdownLinkTarget::Asset {
-            relative_path: relative,
-        })
-    }
-
     pub(super) fn reindex_raw_markdown(
         &self,
         relative: &str,
@@ -249,45 +159,6 @@ impl WorkspaceEngine {
         Ok(index_status)
     }
 
-    /// Reconcile a raw Markdown draft against the canonical file without
-    /// writing. Bodies merge line-by-line; every overlap requires review.
-    pub fn reconcile_raw_markdown(&self, input: RawReconcileInput) -> Result<RawReconcileResult> {
-        let path = validate_raw_markdown_path(&self.root, &input.relative_path)?;
-        if !path.exists() {
-            return Err(CoreError::validation(
-                "raw_markdown_missing",
-                "The Markdown file no longer exists",
-                "raw_markdown_reconcile",
-            ));
-        }
-        let bytes = read_downloaded(&path, &input.relative_path, "raw_markdown_reconcile")?;
-        let (external_body, layout) = split_raw_bytes(&bytes)?;
-        let (uses_crlf, has_bom) = (layout.uses_crlf, layout.has_bom);
-        let current = RawMarkdownRead {
-            relative_path: input.relative_path.clone(),
-            body: external_body.clone(),
-            revision: markdown::revision(&bytes),
-            uses_crlf,
-            has_bom,
-        };
-        if current.revision == input.base_revision {
-            return Ok(RawReconcileResult::Unchanged { current });
-        }
-        match Self::merge_raw_body(&input, &external_body) {
-            Some(merged) => Ok(RawReconcileResult::Merged {
-                current: RawMarkdownRead {
-                    body: merged,
-                    ..current
-                },
-            }),
-            None => Ok(RawReconcileResult::Conflict { current }),
-        }
-    }
-
-    fn merge_raw_body(input: &RawReconcileInput, external_body: &str) -> Option<String> {
-        merge_markdown_text(&input.base_body, &input.local_body, external_body)
-    }
-
     /// Reconcile and durably commit a raw Markdown draft. A clean base writes
     /// the local body; a changed base merges line-by-line and snapshots the
     /// displaced external version. CRLF and BOM conventions are preserved.
@@ -304,7 +175,6 @@ impl WorkspaceEngine {
             .replace('\\', "/");
         let path = validate_raw_markdown_path(&self.root, &relative)?;
         let _guard = self.write_lock("raw_markdown_save")?;
-        self.collaboration_guard_file_mutation(&relative)?;
         ensure_downloaded(&path, &relative, "raw_markdown_save")?;
         if !path.exists() {
             return Err(CoreError::validation(
@@ -414,7 +284,6 @@ impl WorkspaceEngine {
                 .replace('\\', "/");
         let path = validate_raw_markdown_path(&self.root, &relative)?;
         let _guard = self.write_lock("raw_markdown_restore")?;
-        self.collaboration_guard_file_mutation(&relative)?;
         ensure_downloaded(&path, &relative, "raw_markdown_restore")?;
         if std::fs::symlink_metadata(&path).is_ok() {
             return Err(CoreError::new(
@@ -475,7 +344,6 @@ impl WorkspaceEngine {
                 .replace('\\', "/");
         let path = validate_raw_markdown_path(&self.root, &relative)?;
         let _guard = self.write_lock("raw_markdown_resolve")?;
-        self.collaboration_guard_file_mutation(&relative)?;
         if !path.exists() {
             return Err(CoreError::validation(
                 "raw_markdown_missing",
@@ -610,6 +478,39 @@ fn markdown_target_path(target: &str, allow_fragment: bool) -> &str {
     }
 }
 
+/// Percent-decode a link target's path.
+fn decode_target(target: &str) -> Result<String> {
+    const OP: &str = "markdown_target_resolve";
+    let mut bytes = Vec::with_capacity(target.len());
+    let mut source = target.as_bytes().iter().copied();
+    while let Some(byte) = source.next() {
+        if byte == b'%' {
+            let high = source.next().and_then(|c| (c as char).to_digit(16));
+            let low = source.next().and_then(|c| (c as char).to_digit(16));
+            let (Some(high), Some(low)) = (high, low) else {
+                return Err(CoreError::validation(
+                    "invalid_markdown_target",
+                    "Invalid URL escape in file link",
+                    OP,
+                ));
+            };
+            bytes.push((high * 16 + low) as u8);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    let value = String::from_utf8(bytes)
+        .map_err(|_| CoreError::validation("non_utf8_path", "The file path is not UTF-8", OP))?;
+    if value.contains('\0') || value.contains('\\') {
+        return Err(CoreError::validation(
+            "unsafe_path",
+            "The file link contains an unsupported path",
+            OP,
+        ));
+    }
+    Ok(value)
+}
+
 pub(super) fn resolve_markdown_target(
     source_relative_path: &str,
     target: &str,
@@ -623,7 +524,7 @@ pub(super) fn resolve_markdown_target(
             "markdown_target_resolve",
         ));
     }
-    let decoded = crate::pdf::decode_target(target);
+    let decoded = decode_target(target);
     let target = match &decoded {
         Ok(decoded) if decoded.to_ascii_lowercase().ends_with(".pdf") => decoded.as_str(),
         Err(error) if target.to_ascii_lowercase().ends_with(".pdf") => return Err(error.clone()),

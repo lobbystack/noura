@@ -29,7 +29,7 @@ env:
   LINUX_ONLY_TESTS: >-
     package(workspace-format) | package(sync-protocol) |
     package(sync-key-envelope) | package(sync-store) | package(account-web) |
-    package(plugin-sdk) | package(s7-rust-hello) |
+    package(plugin-sdk) |
     package(kit-plugin) | package(misbehave-plugin) | package(probe-plugin) |
     package(recipes-plugin) | package(uses-files-plugin) | package(ai-plugin) |
     package(calendar-plugin) | package(dictation-plugin) | package(hello-plugin) |
@@ -81,19 +81,13 @@ jobs:
         with: { tool: cargo-nextest@0.9.152 }
       - name: Build the workspace
         run: cargo build --workspace --locked --config .github/cargo-ci.toml
-      # Trial S7 loads a Rust and a TypeScript hello plugin in plugin-host's
-      # tests. jco needs Node and npm, which AGENTS.md allows only for
-      # sdk/typescript.
+      # The TypeScript author kit's tests need Node and npm, which AGENTS.md
+      # allows only for sdk/typescript.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            sdk/typescript/s7-hello/package-lock.json
-            sdk/typescript/package-lock.json
-      - name: Build the trial S7 plugins
-        shell: bash
-        run: bash crates/plugin-host/trial/build-plugins.sh
+          cache-dependency-path: sdk/typescript/package-lock.json
       # Seam 5: the TypeScript author kit under Node. Its tests create,
       # build, rebuild in dev mode and package plugins, and run them in
       # the real host, noura-kit-host, which the workspace build built
@@ -131,8 +125,6 @@ jobs:
           path: |
             nextest-archive.tar.zst
             target/wasm32-wasip2/debug/*.wasm
-            target/wasm32-wasip2/release/s7_rust_hello.wasm
-            sdk/typescript/s7-hello/dist/s7-hello.wasm
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -236,7 +228,6 @@ jobs:
           --partition "slice:${{ matrix.shard }}/${{ strategy.job-total }}"
           -E "${{ runner.os == 'Linux' && 'all()' || format('not ({0})', env.LINUX_ONLY_TESTS) }}"
         env:
-          NOURA_S7_REQUIRE_PLUGINS: '1'
           NOURA_REQUIRE_PLUGINS: '1'
       - name: Show the stacks of hung tests
         if: ${{ !cancelled() && runner.os == 'Windows' }}

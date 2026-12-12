@@ -73,8 +73,6 @@ The plugins that ship with Noura run in the same sandbox and reach the kernel th
 
 Durable plugin data lives in workspace files. A plugin writes objects through the `objects` interface as Markdown files with a stable ID, frontmatter checked against the type's schema, and revision-checked durable writes. Plugins can't write under `.noura`, `.git`, `node_modules` or `target`. A plugin keeps its settings in workspace files too.
 
-The index still has a `plugin_state` table for disposable cache state, but no plugin interface reaches it.
-
 ## UI contributions
 
 Plugins describe their UI as a tree of nodes, and `crates/app-ui` draws the nodes with the widget kit and the theme's tokens. Through the `view` interface a plugin adds pages to the rail and a sidebar section above the file tree. Through `settings`, `inbox`, `object-types` and `commands` it adds a Settings page, Inbox sections, a properties panel and palette commands. `plugin-host` checks each tree before Noura draws it, with at most 10,000 nodes and 64 levels. Noura draws all of a plugin's views in one pass, and an object list the plugin reads in that pass answers its other views until a file in the workspace changes.
@@ -86,7 +84,3 @@ The `navigation` interface opens pages and objects only in answer to something y
 ## MCP
 
 `crates/mcp-server` offers the kernel's tools plus `<plugin>.<tool>` for each enabled plugin's tools, such as `tasks.list`. It starts the plugins through `app-core`'s plugin service with this device's approvals, and drops a plugin's tools when the workspace turns the plugin off.
-
-## Legacy sync switch
-
-The legacy app kept a `sync` plugin that turned v1 sync on per workspace. `crates/local-core` still holds its gate: `SYNC_PLUGIN_ID`, `require_sync_plugin`, the `sync_plugin_disabled` error and the `.noura/sync/plugin.json` marker. The desktop app doesn't call it, and no Rust plugin has the ID `sync`. You turn on v2 sync in Settings > Sync and devices.

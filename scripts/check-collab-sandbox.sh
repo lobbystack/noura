@@ -5,9 +5,9 @@
 #   change to the guest's source, its yrs copy or its build fails until the
 #   module, the fixture and the spec change with it;
 # - features: the guest's yrs resolves with no feature on, neither
-#   `small-client`, which crates/local-core keeps for its v1 sync code, nor
-#   `sync` (§3), both in the module's build and in the fuzz crate's native
-#   build of the guest;
+#   `small-client`, which crates/collab-sandbox's tests turn on, nor `sync`
+#   (§3), both in the module's build and in the fuzz crate's native build of
+#   the guest;
 # - guest: the guest's own tests pass natively, including its replay of the
 #   inputs the fuzz job kept, with yrs's debug assertions on;
 # - fuzz: the fuzz crate's targets type-check with `--cfg fuzzing`, as
@@ -74,7 +74,7 @@ for check in "${checks[@]}"; do
       esac
       # The fuzz crate builds the guest through crates/collab-sandbox/fuzz/guest,
       # whose yrs must be the guest's patched copy, kept apart from the
-      # crates.io yrs that local-core turns features on in.
+      # crates.io yrs that crates/collab-sandbox's tests turn features on in.
       resolved="$(
         cd crates/collab-sandbox/fuzz &&
           cargo tree --locked --package collab-sandbox-guest --edges normal --depth 1 \

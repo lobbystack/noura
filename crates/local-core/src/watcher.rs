@@ -17,6 +17,22 @@ use crate::{CoreError, ErrorCategory, Result};
 /// Capacity of the queue between the native watcher thread and the poller.
 const QUEUE_CAPACITY: usize = 1024;
 
+/// A drain that finds this many events queued at once takes it for a
+/// burst, such as a git checkout or a cloud download, and waits for it to
+/// settle. Fewer events return at once, so the views follow a single edit
+/// without delay.
+const BURST_EVENTS: usize = 32;
+
+/// A burst has settled when no event arrives for this long.
+const SETTLE_QUIET: Duration = Duration::from_millis(150);
+
+/// The longest a drain keeps taking events after the first one.
+const SETTLE_MAX: Duration = Duration::from_secs(1);
+
+/// More distinct paths than this in one batch cost more to check one by
+/// one than a full rescan, so the batch counts as lost.
+const MAX_BATCH_PATHS: usize = 1024;
+
 /// A failure tests can force on the native watcher, to check that callers
 /// fall back to full rescans.
 #[cfg(any(test, feature = "test-hooks"))]
@@ -162,8 +178,12 @@ impl WatchCoordinator {
         self.overflowed.swap(false, Ordering::SeqCst)
     }
 
-    /// Wait up to `wait` for the first event, then drain every queued event.
-    /// Returns the distinct paths in sorted order.
+    /// Wait up to `wait` for the first event, then take every queued event.
+    /// When that makes a burst of [`BURST_EVENTS`] or more, keep taking
+    /// events until none arrives for [`SETTLE_QUIET`], for at most
+    /// [`SETTLE_MAX`]. Returns the distinct paths in sorted order. A batch
+    /// of more than [`MAX_BATCH_PATHS`] paths returns none and counts as an
+    /// overflow.
     pub fn drain_coalesced(&self, wait: Duration) -> Result<Vec<PathBuf>> {
         let receiver = self.receiver.lock().map_err(|_| {
             CoreError::new(
@@ -178,32 +198,80 @@ impl WatchCoordinator {
             std::thread::sleep(wait);
             return Ok(Vec::new());
         }
-        let deadline = Instant::now() + wait;
         let mut paths = BTreeSet::new();
-        let mut received = false;
+        let first_by = Instant::now() + wait;
+        let mut events = 0;
+        // Set once a burst shows. Events that arrive after this limit wait
+        // for the next drain.
+        let mut settle_by: Option<Instant> = None;
         loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            let event = if received {
-                receiver.try_recv().ok()
-            } else {
-                receiver.recv_timeout(remaining).ok()
-            };
-            let Some(event) = event else { break };
-            received = true;
-            match event {
-                Ok(event) => {
-                    // The platform lost track of changes and asks for a
-                    // full rescan.
-                    if event.need_rescan() {
-                        self.overflowed.store(true, Ordering::SeqCst);
-                    }
-                    paths.extend(event.paths);
+            let event = match (events, settle_by) {
+                (0, _) => receiver.recv_timeout(first_by.saturating_duration_since(Instant::now())),
+                (count, None) if count >= BURST_EVENTS => {
+                    settle_by = Some(Instant::now() + SETTLE_MAX);
+                    continue;
                 }
-                // An unreadable event loses paths; reconcile everything.
-                Err(_) => self.overflowed.store(true, Ordering::SeqCst),
-            }
+                (_, None) => match receiver.try_recv() {
+                    Ok(event) => Ok(event),
+                    Err(_) => break,
+                },
+                (_, Some(limit)) => {
+                    let now = Instant::now();
+                    if now >= limit {
+                        break;
+                    }
+                    receiver.recv_timeout(SETTLE_QUIET.min(limit - now))
+                }
+            };
+            let Ok(event) = event else {
+                break;
+            };
+            events += 1;
+            self.take(event, &mut paths);
         }
-        Ok(paths.into_iter().collect())
+        Ok(self.batch(paths))
+    }
+
+    /// Take the events already queued, without waiting.
+    pub fn drain_queued(&self) -> Result<Vec<PathBuf>> {
+        let receiver = self.receiver.lock().map_err(|_| {
+            CoreError::new(
+                "watcher_lock_unavailable",
+                ErrorCategory::Transient,
+                "The filesystem watcher is unavailable",
+                "watcher_poll",
+            )
+        })?;
+        let mut paths = BTreeSet::new();
+        while let Ok(event) = receiver.try_recv() {
+            self.take(event, &mut paths);
+        }
+        Ok(self.batch(paths))
+    }
+
+    fn take(&self, event: notify::Result<Event>, paths: &mut BTreeSet<PathBuf>) {
+        match event {
+            Ok(event) => {
+                // The platform lost track of changes and asks for a full
+                // rescan.
+                if event.need_rescan() {
+                    self.overflowed.store(true, Ordering::SeqCst);
+                }
+                paths.extend(event.paths);
+            }
+            // An unreadable event loses paths; reconcile everything.
+            Err(_) => self.overflowed.store(true, Ordering::SeqCst),
+        }
+    }
+
+    /// `paths` in order, or none when there are too many to check one by
+    /// one.
+    fn batch(&self, paths: BTreeSet<PathBuf>) -> Vec<PathBuf> {
+        if paths.len() > MAX_BATCH_PATHS {
+            self.overflowed.store(true, Ordering::SeqCst);
+            return Vec::new();
+        }
+        paths.into_iter().collect()
     }
 
     /// Test hook: behave as if the native queue overflowed.
@@ -304,6 +372,86 @@ mod tests {
         let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
         assert_eq!(paths, vec![temporary, destination]);
         assert!(!watcher.take_overflow());
+    }
+
+    fn path_event(path: &str) -> notify::Result<Event> {
+        Ok(Event::new(EventKind::Any).add_path(PathBuf::from(path)))
+    }
+
+    #[test]
+    fn a_burst_with_short_pauses_comes_out_as_one_batch() {
+        let (sender, receiver) = mpsc::sync_channel(BURST_EVENTS * 4);
+        for index in 0..BURST_EVENTS {
+            sender.send(path_event(&format!("/w/{index}.md"))).unwrap();
+        }
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(SETTLE_QUIET / 3);
+            sender.send(path_event("/w/late.md")).unwrap();
+        });
+        let watcher = WatchCoordinator::from_receiver(receiver);
+        let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
+        writer.join().unwrap();
+        assert_eq!(paths.len(), BURST_EVENTS + 1);
+        assert!(paths.contains(&PathBuf::from("/w/late.md")));
+    }
+
+    #[test]
+    fn a_single_edit_comes_out_without_waiting_for_quiet() {
+        let (sender, receiver) = mpsc::sync_channel(4);
+        sender.send(path_event("/w/a.md")).unwrap();
+        let watcher = WatchCoordinator::from_receiver(receiver);
+        let started = Instant::now();
+        let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
+        assert_eq!(paths, [PathBuf::from("/w/a.md")]);
+        assert!(started.elapsed() < SETTLE_QUIET, "{:?}", started.elapsed());
+        drop(sender);
+    }
+
+    #[test]
+    fn an_endless_burst_still_ends_the_drain_at_the_settle_limit() {
+        let (sender, receiver) = mpsc::sync_channel(BURST_EVENTS * 4);
+        for index in 0..BURST_EVENTS {
+            sender
+                .send(path_event(&format!("/w/first {index}.md")))
+                .unwrap();
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let writer = std::thread::spawn({
+            let stop = stop.clone();
+            move || {
+                let mut index = 0;
+                while !stop.load(Ordering::SeqCst) {
+                    let _ = sender.try_send(path_event(&format!("/w/{index}.md")));
+                    index += 1;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        });
+        let watcher = WatchCoordinator::from_receiver(receiver);
+        let started = Instant::now();
+        let paths = watcher.drain_coalesced(Duration::from_secs(1)).unwrap();
+        let took = started.elapsed();
+        stop.store(true, Ordering::SeqCst);
+        writer.join().unwrap();
+        assert!(!paths.is_empty());
+        assert!(took < SETTLE_MAX + Duration::from_millis(500), "{took:?}");
+    }
+
+    #[test]
+    fn a_batch_of_too_many_paths_requests_a_full_reconcile() {
+        let (sender, receiver) = mpsc::sync_channel(MAX_BATCH_PATHS + 1);
+        for index in 0..=MAX_BATCH_PATHS {
+            sender.send(path_event(&format!("/w/{index}.md"))).unwrap();
+        }
+        drop(sender);
+        let watcher = WatchCoordinator::from_receiver(receiver);
+        assert!(
+            watcher
+                .drain_coalesced(Duration::from_millis(10))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(watcher.take_overflow());
     }
 
     #[test]

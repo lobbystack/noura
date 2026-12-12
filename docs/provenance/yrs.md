@@ -4,8 +4,8 @@
 - Version: yrs 0.26.0; Cargo package VCS commit `5238955513138fb10db67fe6547745fc9df557a5`.
 - Source: `yrs` package consumed through Cargo; repository-root `LICENSE`.
 - License: MIT, Bartosz Sypytkowski and Kevin Jahns (2020).
-- Destination: dependency of `crates/local-core`; no implementation source copied or adapted.
-- Modifications: none to upstream; enable `small-client` for Yjs 13 and `sync` for native use.
+- Destination: dev-dependency of `crates/collab-sandbox`, whose tests compare the sandbox with yrs; no implementation source copied or adapted. Until 2026-12-11 `crates/local-core` also linked it for the v1 sync code.
+- Modifications: none to upstream; enable `small-client` for Yjs 13.
 - Notices: retain the MIT copyright and terms in release dependency notices.
 - Reviewer: Codex (author review).
 - Date: 2026-09-06.
@@ -37,7 +37,7 @@ Ticket 54 landed the surrogate-pair patch in a full copy of the yrs 0.26.0 packa
 - Version: yrs 0.26.0; Cargo package VCS commit `5238955513138fb10db67fe6547745fc9df557a5`, package path `yrs`, as `.cargo_vcs_info.json` in the copy records.
 - Source: the crates.io package `yrs-0.26.0.crate`, unpacked whole: `src/`, `benches/`, `Cargo.toml`, `Cargo.toml.orig`, `Cargo.lock` and `README.md`. The package ships no license file, so the copy adds `LICENSE` with the repository-root MIT text.
 - License: MIT, Bartosz Sypytkowski and Kevin Jahns (2020).
-- Destination: `crates/collab-sandbox-guest/vendor/yrs`, built only into the guest module `crates/collab-sandbox/guest/collab_sandbox_guest.wasm`. `crates/local-core` keeps the crates.io package.
+- Destination: `crates/collab-sandbox-guest/vendor/yrs`, built only into the guest module `crates/collab-sandbox/guest/collab_sandbox_guest.wasm`. `crates/collab-sandbox`'s tests use the crates.io package.
 - Modifications:
   - `src/block.rs`: the surrogate-pair split above, in `ItemContent::splice` and a new helper `split_surrogate_pair`.
   - `src/block.rs`, `src/transaction.rs` and `src/types/text.rs`: the text delta of a transaction reports the units a split inside a surrogate pair turned into U+FFFD. `ItemPtr::splice` records the two elements of each such split in a thread-local set, which `TransactionMut::new` empties. When the delta reaches a retained string item whose first or last unit is a recorded element and holds U+FFFD, it deletes that unit and inserts U+FFFD instead of retaining it. Without this, the delta retains those units, so an editor that applies it keeps the emoji while the document holds two U+FFFD. The patch changes no encoding and no document state, only the deltas that observers read. Yjs 13.6.32's `YTextEvent.delta` retains those units too, so the patch follows no Yjs code: its reference is the document's text after the transaction, which the guest's tests and the editor's seam tests compare against.

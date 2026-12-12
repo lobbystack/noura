@@ -61,18 +61,33 @@ pub(super) struct ScanState {
     pub(super) not_downloaded: BTreeSet<String>,
 }
 
+/// How many files a rebuild reads before it writes them to the index, so
+/// it never holds the whole workspace in memory.
+pub(super) const REBUILD_BATCH: usize = 256;
+
+/// The index rows a full walk changes, in batches of [`REBUILD_BATCH`].
+type Batches<'a> = &'a mut dyn FnMut(Vec<MarkdownIndexEntry>) -> Result<()>;
+
+/// Replace what `index` holds with every visible Markdown file, written in
+/// batches as the walk reads them. A rebuild writes into a new database and
+/// puts it in place only once this returns, so an interrupted rebuild
+/// leaves the index it replaces as it was.
 pub(super) fn scan_into(
     root: &Path,
     ignore_patterns: &[String],
     index: &mut IndexStore,
 ) -> Result<()> {
-    let scan = scan_workspace(
+    index.replace_markdown(&[])?;
+    let ignores = Arc::new(compile_workspace_ignores(root, ignore_patterns)?);
+    let mut write = |batch: Vec<MarkdownIndexEntry>| index.reconcile_markdown(&batch, &[]);
+    let mut scan = scan_with(
         root,
-        ignore_patterns,
+        walker_over(root, ignores, &[root.to_owned()]),
         Some((&HashMap::new(), &HashSet::new())),
         false,
+        Some(&mut write),
     )?;
-    index.replace_markdown(&scan.changed)
+    write(std::mem::take(&mut scan.changed))
 }
 
 /// Indexed `(size, mtime)` per path, and the paths to re-read regardless.
@@ -91,8 +106,144 @@ pub(super) fn scan_workspace(
     index: Option<IndexedFiles<'_>>,
     list_entries: bool,
 ) -> Result<WorkspaceScan> {
+    let ignores = Arc::new(compile_workspace_ignores(root, ignore_patterns)?);
+    scan_with(
+        root,
+        walker_over(root, ignores, &[root.to_owned()]),
+        index,
+        list_entries,
+        None,
+    )
+}
+
+/// The paths one scoped walk covers, and where it starts.
+#[derive(Default)]
+pub(super) struct Scope {
+    /// Each covered path: a file, or a folder with everything under it.
+    /// Index rows at or under these paths that the walk doesn't find are
+    /// gone.
+    pub(super) paths: Vec<String>,
+    /// The files and folders the walk starts from, none inside another.
+    starts: Vec<PathBuf>,
+    /// A path couldn't be checked, so the walk must not treat missing
+    /// files as deleted.
+    incomplete: bool,
+}
+
+/// The scope that covers `requested`, as a full walk would see each path.
+/// A path the walk wouldn't show, such as one inside an ignored folder,
+/// stays covered and holds nothing. A path that names an entry by another
+/// case or through a symbolic link holds nothing either, and the entry's
+/// own path joins the scope. An iCloud placeholder and the file it stands
+/// for cover each other.
+pub(super) fn resolve_scope(
+    root: &Path,
+    ignores: &ignore::gitignore::Gitignore,
+    requested: &[String],
+) -> Scope {
+    let mut queue = requested.to_vec();
+    let mut covered = HashSet::new();
+    let mut scope = Scope::default();
+    while let Some(path) = queue.pop() {
+        if path.is_empty() || !covered.insert(path.clone()) {
+            continue;
+        }
+        scope.paths.push(path.clone());
+        let (parent, name) = match path.rsplit_once('/') {
+            Some((parent, name)) => (Some(parent), name),
+            None => (None, path.as_str()),
+        };
+        let sibling = |name: &str| match parent {
+            Some(parent) => format!("{parent}/{name}"),
+            None => name.to_owned(),
+        };
+        if let Some(real) = placeholder_target(name) {
+            queue.push(sibling(real));
+        }
+        let relative = Path::new(&path);
+        if !is_index_candidate(relative) {
+            continue;
+        }
+        let absolute = root.join(relative);
+        let metadata = match std::fs::symlink_metadata(&absolute) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if icloud_placeholder(&absolute).exists() {
+                    queue.push(sibling(&format!(".{name}.icloud")));
+                }
+                continue;
+            }
+            Err(error) => {
+                tracing::warn!(path = ?path, %error, "a changed path could not be inspected");
+                scope.incomplete = true;
+                continue;
+            }
+        };
+        if !(metadata.is_dir() || metadata.is_file())
+            || !is_visible_workspace_path(relative, metadata.is_dir(), ignores)
+        {
+            continue;
+        }
+        match on_disk_path(root, &absolute) {
+            Some(actual) if actual == path => scope.starts.push(absolute),
+            Some(actual) => queue.push(actual),
+            None => {}
+        }
+    }
+    scope.starts.sort();
+    let mut outermost: Vec<PathBuf> = Vec::new();
+    for start in std::mem::take(&mut scope.starts) {
+        if !outermost.iter().any(|outer| start.starts_with(outer)) {
+            outermost.push(start);
+        }
+    }
+    scope.starts = outermost;
+    scope
+}
+
+/// The workspace-relative path of the entry at `absolute` as the folder
+/// that holds it names it, with symbolic links resolved. `None` when the
+/// entry lies outside the workspace or has no UTF-8 name.
+fn on_disk_path(root: &Path, absolute: &Path) -> Option<String> {
+    let canonical = std::fs::canonicalize(absolute).ok()?;
+    let relative = canonical.strip_prefix(root).ok()?;
+    Some(relative.to_str()?.replace('\\', "/"))
+}
+
+/// Walk only `scope`, as [`scan_workspace`] walks the whole workspace.
+pub(super) fn scan_scope(
+    root: &Path,
+    ignores: Arc<ignore::gitignore::Gitignore>,
+    scope: &Scope,
+    index: IndexedFiles<'_>,
+) -> WorkspaceScan {
+    let mut scan = if scope.starts.is_empty() {
+        WorkspaceScan::default()
+    } else {
+        scan_with(
+            root,
+            walker_over(root, ignores, &scope.starts),
+            Some(index),
+            false,
+            None,
+        )
+        .unwrap_or_default()
+    };
+    scan.incomplete |= scope.incomplete;
+    scan
+}
+
+/// One walk with `walker`. With `batches`, the changed files go there as
+/// the walk reads them instead of staying in the result.
+fn scan_with(
+    root: &Path,
+    walker: ignore::Walk,
+    index: Option<IndexedFiles<'_>>,
+    list_entries: bool,
+    mut batches: Option<Batches<'_>>,
+) -> Result<WorkspaceScan> {
     let mut scan = WorkspaceScan::default();
-    for entry in index_walker(root, ignore_patterns)? {
+    for entry in walker {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
@@ -193,6 +344,11 @@ pub(super) fn scan_workspace(
             Ok(bytes) => {
                 let parsed = markdown::parse_markdown(&relative, &bytes);
                 scan.changed.push((relative, bytes, modified, parsed));
+                if let Some(write) = batches.as_mut()
+                    && scan.changed.len() >= REBUILD_BATCH
+                {
+                    write(std::mem::take(&mut scan.changed))?;
+                }
             }
             Err(error) => unreadable_file(&relative, &error.to_string(), &mut scan),
         }
@@ -402,9 +558,23 @@ pub(super) fn is_index_candidate(relative: &Path) -> bool {
 /// Walker over the paths the index and file browser show: the workspace
 /// walker minus dot folders and dot files (iCloud placeholders stay).
 pub(super) fn index_walker(root: &Path, ignore_patterns: &[String]) -> Result<ignore::Walk> {
-    let ignores = compile_workspace_ignores(root, ignore_patterns)?;
+    let ignores = Arc::new(compile_workspace_ignores(root, ignore_patterns)?);
+    Ok(walker_over(root, ignores, &[root.to_owned()]))
+}
+
+/// [`index_walker`] from each of `starts`, which lie in the workspace at
+/// `root`. The walker yields each start without checking it.
+fn walker_over(
+    root: &Path,
+    ignores: Arc<ignore::gitignore::Gitignore>,
+    starts: &[PathBuf],
+) -> ignore::Walk {
     let filter_root = root.to_owned();
-    Ok(WalkBuilder::new(root)
+    let mut builder = WalkBuilder::new(&starts[0]);
+    for start in &starts[1..] {
+        builder.add(start);
+    }
+    builder
         .hidden(false)
         .ignore(false)
         .git_ignore(false)
@@ -434,7 +604,7 @@ pub(super) fn index_walker(root: &Path, ignore_patterns: &[String]) -> Result<ig
             }
             is_visible_workspace_path(relative, is_directory, &ignores)
         })
-        .build())
+        .build()
 }
 
 /// The watcher-thread hook that marks the index dirty when a visible path
@@ -443,10 +613,10 @@ pub(super) fn index_walker(root: &Path, ignore_patterns: &[String]) -> Result<ig
 pub(super) fn dirty_marker(
     root: PathBuf,
     journal: Arc<Mutex<super::OwnWrites>>,
-    dirty: Arc<AtomicBool>,
+    watched: Arc<AtomicBool>,
 ) -> impl Fn(&notify::Event) + Send + 'static {
     move |event| {
-        if dirty.load(Ordering::Relaxed) {
+        if watched.load(Ordering::Relaxed) {
             return;
         }
         for path in &event.paths {
@@ -471,7 +641,7 @@ pub(super) fn dirty_marker(
             {
                 continue;
             }
-            dirty.store(true, Ordering::SeqCst);
+            watched.store(true, Ordering::SeqCst);
             return;
         }
     }
@@ -504,30 +674,6 @@ pub(super) fn compile_workspace_ignores(
     })
 }
 
-pub(super) fn workspace_walker(root: &Path, ignore_patterns: &[String]) -> Result<ignore::Walk> {
-    let ignores = compile_workspace_ignores(root, ignore_patterns)?;
-    let filter_root = root.to_owned();
-    Ok(WalkBuilder::new(root)
-        .hidden(false)
-        .ignore(false)
-        .git_ignore(false)
-        .git_global(false)
-        .git_exclude(false)
-        .parents(false)
-        .filter_entry(move |entry| {
-            let relative = entry
-                .path()
-                .strip_prefix(&filter_root)
-                .unwrap_or(entry.path());
-            is_visible_workspace_path(
-                relative,
-                entry.file_type().is_some_and(|kind| kind.is_dir()),
-                &ignores,
-            )
-        })
-        .build())
-}
-
 pub(super) fn is_visible_workspace_path(
     relative: &Path,
     is_directory: bool,
@@ -551,8 +697,8 @@ pub(super) fn is_visible_workspace_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CreateObjectInput;
     use crate::engine::reconcile::OBJECT_EVENT_BATCH_LIMIT;
-    use crate::{CreateObjectInput, ManagedDraftInput, ManagedDraftResult};
     use tempfile::tempdir;
 
     fn open() -> (tempfile::TempDir, tempfile::TempDir, WorkspaceEngine) {
@@ -754,77 +900,21 @@ mod tests {
     fn a_changed_file_becomes_visible_once_the_watcher_reports_it() {
         let (workspace, _app, engine) = open();
         engine.reconcile().unwrap();
-        assert!(!engine.dirty.load(Ordering::SeqCst));
+        assert!(!engine.watched.load(Ordering::SeqCst));
         std::fs::write(workspace.path().join("late.md"), "# Late\n").unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !engine.dirty.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+        while !engine.watched.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(engine.dirty.load(Ordering::SeqCst));
-        let files = engine.list_non_managed_markdown().unwrap();
-        assert!(files.iter().any(|file| file.relative_path == "late.md"));
-    }
-
-    #[test]
-    fn autosave_sees_an_unreported_external_edit_to_its_own_file() {
-        let (workspace, _app, engine) = open();
-        let created = engine
-            .create_object(CreateObjectInput {
-                object_type: "note".into(),
-                title: "Draft".into(),
-                body: "First\n\nSecond\n\nThird\n\nFourth".into(),
-                relative_path: Some("draft.md".into()),
-                properties: BTreeMap::new(),
-            })
+        assert!(engine.watched.load(Ordering::SeqCst));
+        engine.reconcile_if_needed().unwrap();
+        let indexed = engine
+            .index
+            .lock()
+            .unwrap()
+            .workspace_entry_metadata()
             .unwrap();
-        let object = created.value;
-        let path = workspace.path().join("draft.md");
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, text.replace("Fourth", "Fourth External")).unwrap();
-        // Do not wait for the watcher: the save must check its own file.
-        engine.dirty.store(false, Ordering::SeqCst);
-        let result = engine
-            .save_managed_draft(ManagedDraftInput {
-                id: object.id.clone(),
-                base_revision: object.revision.clone(),
-                base_title: object.title.clone(),
-                base_body: object.body.clone(),
-                base_properties: BTreeMap::new(),
-                local_title: object.title.clone(),
-                local_body: object.body.replace("First", "First Local"),
-                local_properties: BTreeMap::new(),
-            })
-            .unwrap();
-        let ManagedDraftResult::Merged { body, .. } = result else {
-            panic!("the external edit must be merged, not overwritten");
-        };
-        assert!(body.contains("Local") && body.contains("External"));
-    }
-
-    #[test]
-    fn repeated_autosaves_from_returned_objects_never_conflict() {
-        let (_workspace, _app, engine) = open();
-        let mut current = note(&engine, "typing.md");
-        for step in 0..3 {
-            let result = engine
-                .save_managed_draft(ManagedDraftInput {
-                    id: current.id.clone(),
-                    base_revision: current.revision.clone(),
-                    base_title: current.title.clone(),
-                    base_body: current.body.clone(),
-                    base_properties: current.properties.clone(),
-                    local_title: current.title.clone(),
-                    // The file keeps the trailing newline as it is.
-                    local_body: format!("{}\nline {step}\n", current.body),
-                    local_properties: current.properties.clone(),
-                })
-                .unwrap();
-            current = match result {
-                ManagedDraftResult::Unchanged { current } => current,
-                other => panic!("step {step} must save cleanly, got {other:?}"),
-            };
-        }
-        assert!(current.body.ends_with("line 2\n"));
+        assert!(indexed.contains_key("late.md"));
     }
 
     #[test]

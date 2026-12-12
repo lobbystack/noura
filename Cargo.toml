@@ -13,7 +13,6 @@ members = [
     "crates/local-core",
     "crates/mcp-server",
     "crates/plugin-host",
-    "crates/plugin-host/trial/rust-hello",
     "crates/plugin-host/test-plugins/kit",
     "crates/plugin-host/test-plugins/misbehave",
     "crates/plugin-host/test-plugins/probe",
@@ -91,14 +90,10 @@ arborium = { version = "=2.18.2", default-features = false, features = [
 # Adds Noura to the apps that open at login: a launch agent on macOS, the
 # Run key on Windows and an XDG autostart entry on Linux.
 auto-launch = "0.6.0"
-yrs = { version = "=0.26.0", features = ["small-client", "sync"] }
-# local-core's v1 sync encryption. age 0.12 depends on ml-kem 0.2, whose kem
-# 0.3 pre-release can't share the lockfile with the kem 0.3 that hpke 0.14's
-# X-Wing needs for sync v2 (sync-v2.md §3), so v1 stays on age 0.11.
-age = { version = "=0.11.5", default-features = false }
-aes-gcm = "=0.10.3"
+# collab-sandbox's tests compare the sandbox with yrs on its own.
+# `small-client` holds the 32-bit client IDs of the interop fixtures.
+yrs = { version = "=0.26.0", features = ["small-client"] }
 base64 = "0.22"
-bech32 = "=0.11.1"
 sha2 = "=0.10.9"
 # Speech in the kernel (ADR 0006): models through transcribe.cpp, the
 # microphone through handy-recorder, model files through hf-hub.
@@ -114,7 +109,6 @@ wasapi = "0.27.0"
 global-hotkey = "0.10.0"
 tray-icon = "0.26.1"
 ashpd = { version = "0.14.0", default-features = false, features = ["tokio", "global_shortcuts", "settings"] }
-ed25519-dalek = { version = "=2.2.0", features = ["rand_core"] }
 zeroize = { version = "1", features = ["derive"] }
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls"] }
 atomic-write-file = "0.3.1"
@@ -167,7 +161,6 @@ genai = "=0.7.5"
 # standard PDF fonts and Adobe's CMaps, both BSD-3-Clause; see
 # THIRD_PARTY_NOTICES.md.
 hayro = "0.8.0"
-hkdf = "=0.12.4"
 # Turns a web page the AI reads into plain text, links kept as footnotes.
 # MIT.
 html2text = "0.17.4"
@@ -226,10 +219,9 @@ passkey-crypto = "0.1.1"
 passkey-types = "0.6.0"
 public-suffix = "0.1.3"
 parking_lot = "0.12.5"
-pbkdf2 = "=0.12.2"
 # Without default features proptest leaves out its process-forking runner.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
-pulldown-cmark = "0.13"
+pulldown-cmark = { version = "0.13", default-features = false }
 rand = "0.8"
 regex = "1.13.1"
 # Checks the RS256 signature on the ID token Sign in with ChatGPT returns.
@@ -264,7 +256,6 @@ tower-service = "0.3"
 tokio-tungstenite = { version = "0.29", default-features = false }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-ts-rs = { version = "11", features = ["serde-compat"] }
 ulid = { version = "1", default-features = false }
 unicode-normalization = "0.1.25"
 uuid = { version = "1", features = ["v4", "serde"] }
@@ -290,7 +281,6 @@ webauthn-rs = "0.5"
 # conversions to the browser's credential options, for account-web.
 # MPL-2.0, unmodified.
 webauthn-rs-proto = "=0.5.5"
-x25519-dalek = "=2.0.1"
 js-sys = "0.3.104"
 # Reads plugin release archives. Without default features it reads stored
 # and deflated entries only, inflated by zlib-rs, with no encryption and no

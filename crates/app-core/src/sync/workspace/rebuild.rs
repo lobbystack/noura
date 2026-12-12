@@ -112,7 +112,7 @@ fn archived_on_disk(journal: &Journal) -> Vec<Archived> {
 pub fn journal_workspace(
     root: &Path,
     device: &Id,
-    secrets: &dyn local_core::sync::SyncCredentials,
+    secrets: &dyn local_core::SyncCredentials,
 ) -> Option<(String, Id, Id)> {
     let journal = Journal::open(root, device, secrets).ok()?;
     let state: State = journal.read(STATE_FILE).ok()??;
@@ -125,7 +125,7 @@ pub fn earlier_journal(
     root: &Path,
     own: &Id,
     workspace: Id,
-    secrets: &dyn local_core::sync::SyncCredentials,
+    secrets: &dyn local_core::SyncCredentials,
 ) -> Option<Id> {
     std::fs::read_dir(root.join(journal::JOURNALS))
         .ok()?

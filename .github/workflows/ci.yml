@@ -187,14 +187,6 @@ jobs:
         with:
           shared-key: extras
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: sdk/typescript/s7-hello/package-lock.json
-      - name: Build the trial S7 plugins
-        shell: bash
-        run: bash crates/plugin-host/trial/build-plugins.sh
       - name: Build the plugins
         shell: bash
         run: bash crates/plugin-sdk/build-plugins.sh
@@ -203,7 +195,6 @@ jobs:
       - name: Run the plugin host's tests on the Pulley interpreter
         run: cargo test -p plugin-host --features pulley --locked
         env:
-          NOURA_S7_REQUIRE_PLUGINS: '1'
           NOURA_REQUIRE_PLUGINS: '1'
       # Linux runs this check in the collab-sandbox job, with the checks
       # only Linux runs.

@@ -56,9 +56,6 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [dev-dependencies]
-egui = { workspace = true, features = ["default_fonts"] }
-egui_kittest.workspace = true
-libc.workspace = true
 plugin-host = { path = ".", features = ["test-hooks"] }
 serde_json.workspace = true
 tempfile.workspace = true

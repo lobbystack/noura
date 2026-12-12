@@ -1,9 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, JsonSchema, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ParseStatus {
     Managed,
@@ -12,28 +10,14 @@ pub enum ParseStatus {
     Binary,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct UnmanagedFile {
-    pub relative_path: String,
-    pub title: String,
-    pub body: String,
-    pub revision: String,
-    pub parse_status: ParseStatus,
-    pub parse_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkspaceEntryKind {
     File,
     Folder,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceEntry {
     pub relative_path: String,
@@ -46,12 +30,10 @@ pub struct WorkspaceEntry {
     /// The file lives only in cloud storage (for example iCloud) and has
     /// not been downloaded to this device yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[ts(as = "Option<bool>", optional)]
     pub not_downloaded: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkspacePhase {
     Idle,
@@ -63,21 +45,18 @@ pub enum WorkspacePhase {
     Failed,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceState {
     pub phase: WorkspacePhase,
     pub workspace_id: Option<String>,
     pub root_path: Option<String>,
     /// Serialized as a JSON number; workspaces never approach 2^53 files.
-    #[ts(type = "number")]
     pub indexed_files: u64,
     pub diagnostics: Vec<Diagnostic>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
     pub code: String,
@@ -86,30 +65,26 @@ pub struct Diagnostic {
     pub object_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum IndexStatus {
     Updated,
     RepairPending,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MutationResult<T> {
     pub value: T,
     pub revision: String,
     /// Always `committed`: a mutation only returns after its canonical file
     /// write completes.
-    #[ts(type = "\"committed\"")]
     pub durability: String,
     pub index_status: IndexStatus,
     pub warnings: Vec<CoreWarning>,
     /// For chat message mutations: the chat file's revision after the
     /// commit, so a client can make its next call without re-reading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub chat_revision: Option<String>,
 }
 
@@ -132,25 +107,15 @@ impl<T> MutationResult<T> {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoreWarning {
     pub code: String,
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderEntry {
-    pub relative_path: String,
-    pub name: String,
-}
-
 /// What caused a core event.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum EventSource {
     /// A mutation made through this application.
@@ -163,8 +128,7 @@ pub enum EventSource {
     Sync,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoreEvent {
     pub event_id: String,
@@ -173,7 +137,6 @@ pub struct CoreEvent {
     pub workspace_id: String,
     pub occurred_at: String,
     pub source: EventSource,
-    #[ts(type = "unknown")]
     pub payload: serde_json::Value,
 }
 

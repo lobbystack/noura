@@ -25,7 +25,7 @@
 use zeroize::Zeroizing;
 
 use crate::Result;
-use crate::sync::SyncCredentials;
+use crate::credentials::SyncCredentials;
 
 /// The service name of the v2 device items.
 pub const DEVICE_SERVICE: &str = "org.noura.sync.v2";

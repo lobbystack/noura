@@ -6,6 +6,7 @@
 mod ai;
 mod chat;
 mod credentials;
+mod device_keychain;
 #[cfg(any(test, feature = "durability-probe"))]
 pub mod durability_probe;
 mod durable_settings;
@@ -15,35 +16,32 @@ mod index;
 mod markdown;
 mod model;
 mod path;
-mod pdf;
-mod text_files;
-pub use pdf::{PdfInfo, PdfRangeInput};
 mod remote_images;
+mod text_files;
 pub use remote_images::{
     MAX_REMOTE_IMAGE_BYTES, MAX_REMOTE_IMAGE_REDIRECTS, REMOTE_IMAGE_TIMEOUT, RemoteImage,
     RemoteImageFetcher,
 };
 pub use text_files::is_plain_text_path;
-pub mod sync;
 mod watcher;
 mod web_access;
 mod web_search;
 
 pub use ai::*;
 pub use chat::*;
-pub use credentials::{CredentialStore, MemoryCredentials, NoCredentials, SystemCredentials};
+pub use credentials::{
+    CredentialStore, MemoryCredentials, NoCredentials, SyncCredentials, SystemCredentials,
+};
+pub use device_keychain::{DEVICE_SERVICE, DeviceKeychain};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use engine::ChatRecoveryPoint;
 pub use engine::{
-    Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, DraftReconcileInput,
-    DraftReconcileResult, ImportResult, LinkMention, LinkPlace, MAX_LINK_READ_BYTES,
-    MAX_UNLINKED_MENTION_SOURCES, ManagedConflictResolution, ManagedConflictResolveInput,
-    ManagedDraftInput, ManagedDraftResult, ManifestUpdateInput, MarkdownLinkTarget, ObjectPatch,
+    Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, ImportResult, LinkMention,
+    LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch,
     OutgoingLink, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
-    RawReconcileInput, RawReconcileResult, RawRestoreInput, RawSaveInput, RawSaveResult,
-    ResolveConflictInput, SYNC_PLUGIN_ID, SkipReason, SkippedEntry, SyncedEntry, SyncedExpect,
-    SyncedFile, SyncedListing, SystemTrash, UnlinkedMention, UnlinkedMentions, WatchPoll,
-    WorkspaceEngine, is_online_only, os_trash,
+    RawRestoreInput, RawSaveInput, RawSaveResult, SkipReason, SkippedEntry, SyncedEntry,
+    SyncedExpect, SyncedFile, SyncedListing, SystemTrash, UnlinkedMention, UnlinkedMentions,
+    WatchPoll, WorkspaceEngine, is_online_only, os_trash,
 };
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{

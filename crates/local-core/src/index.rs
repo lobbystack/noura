@@ -2,12 +2,8 @@ use std::{collections::HashMap, path::Path};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
-use crate::{
-    CoreError, ErrorCategory, ParseStatus, ParsedMarkdown, Result, UnmanagedFile, WorkspaceObject,
-    markdown::revision,
-};
+use crate::{CoreError, ParseStatus, ParsedMarkdown, Result, WorkspaceObject, markdown::revision};
 
 /// How long a connection waits for another process (the MCP server shares
 /// this index) to release a lock before it reports `index_error`.
@@ -27,6 +23,7 @@ CREATE TABLE IF NOT EXISTS files(
   size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, hash TEXT NOT NULL,
   parse_status TEXT NOT NULL, parse_error TEXT, indexed_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS files_recent ON files(kind, mtime_ns DESC, relative_path);
 CREATE TABLE IF NOT EXISTS objects(
   file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
   stable_id TEXT NOT NULL, object_type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
@@ -45,6 +42,7 @@ CREATE TABLE IF NOT EXISTS object_links(
   relation TEXT NOT NULL, target_stable_id TEXT NOT NULL,
   PRIMARY KEY(source_file_id, relation, target_stable_id)
 );
+CREATE INDEX IF NOT EXISTS object_links_target ON object_links(relation, target_stable_id);
 CREATE TABLE IF NOT EXISTS object_tags(
   file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
   tag TEXT NOT NULL,
@@ -63,8 +61,9 @@ CREATE TABLE IF NOT EXISTS file_aliases(
 );
 CREATE INDEX IF NOT EXISTS file_aliases_lower ON file_aliases(alias_lower);
 CREATE INDEX IF NOT EXISTS file_aliases_source ON file_aliases(source_file_id);
-CREATE TABLE IF NOT EXISTS plugin_state(plugin_id TEXT NOT NULL, key TEXT NOT NULL, value_json TEXT NOT NULL, PRIMARY KEY(plugin_id,key));
-CREATE TABLE IF NOT EXISTS reconciliation_runs(id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, changed_files INTEGER NOT NULL DEFAULT 0, diagnostic TEXT);
+-- Older versions created these tables, and nothing reads them.
+DROP TABLE IF EXISTS plugin_state;
+DROP TABLE IF EXISTS reconciliation_runs;
 CREATE VIRTUAL TABLE IF NOT EXISTS object_fts USING fts5(stable_id UNINDEXED, relative_path, filename, title, body, metadata, tokenize='unicode61 remove_diacritics 2');
 "#;
 
@@ -111,7 +110,13 @@ fn forget_older_files(connection: &mut Connection) -> rusqlite::Result<()> {
 #[derive(Debug)]
 pub struct IndexStore {
     connection: Connection,
+    /// Tells this store from the ones opened before it, as a rebuild
+    /// replaces the store.
+    instance: u64,
 }
+
+/// The number the next store opened in this process gets.
+static NEXT_INSTANCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
 pub(crate) struct IndexedFileMetadata {
@@ -141,8 +146,7 @@ pub(crate) struct ObjectHead {
 
 /// Exact-match filters for object queries, applied in SQL. The index
 /// knows no object type's fields: a filter names the property it reads.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export, optional_fields)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ObjectFilter {
     #[serde(rename = "type")]
@@ -155,44 +159,35 @@ pub struct ObjectFilter {
 /// A property and one value of it, as the frontmatter holds it: a string,
 /// a number, `true` or `false`, `null`, or a list or mapping that must
 /// match as a whole.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PropertyValue {
     pub name: String,
-    #[ts(type = "unknown")]
     pub value: serde_json::Value,
 }
 
 /// A bounded, body-free object query for overview screens such as Home.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ObjectSummaryQuery {
     #[serde(rename = "type")]
-    #[ts(optional)]
     pub object_type: Option<String>,
     /// Leave out objects whose property holds this value. Objects without
     /// the property stay.
-    #[ts(optional)]
     pub property_not: Option<PropertyValue>,
     /// Keep objects whose property holds a date, read from its first ten
     /// characters, on or before this value, a `YYYY-MM-DD` date.
-    #[ts(optional)]
     pub date_on_or_before: Option<PropertyValue>,
     /// Order by this property's text, objects without it first, then by
     /// the most recently updated. Without it, the most recently updated
     /// come first.
-    #[ts(optional)]
     pub order_by: Option<String>,
     /// At most this many results; defaults to 50 and never exceeds 500.
-    #[ts(optional)]
     pub limit: Option<u32>,
 }
 
 /// An indexed object without its body.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectSummary {
     pub id: String,
@@ -203,12 +198,10 @@ pub struct ObjectSummary {
     pub revision: String,
     pub created: Option<String>,
     pub updated: Option<String>,
-    #[ts(type = "Record<string, unknown>")]
     pub properties: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS, Default)]
-#[ts(export, optional_fields = nullable)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchInput {
     pub query: String,
@@ -224,8 +217,7 @@ pub struct SearchInput {
     pub limit: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
     pub object_id: Option<String>,
@@ -272,10 +264,52 @@ impl IndexStore {
         forget_older_files(&mut connection)
             .map_err(|error| CoreError::index(error, "index_migrate"))?;
         connection.set_prepared_statement_cache_capacity(64);
-        Ok(Self { connection })
+        Ok(Self {
+            connection,
+            instance: NEXT_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        })
     }
 
-    pub fn clear(&mut self) -> Result<()> {
+    /// Every row the index derives from the files, by path instead of row
+    /// ID and without the time it was indexed, sorted, so two indexes of
+    /// the same files compare equal.
+    #[cfg(test)]
+    pub(crate) fn derived_rows(&self) -> Vec<String> {
+        let queries = [
+            "SELECT 'file',relative_path,kind,size,mtime_ns,hash,parse_status,parse_error FROM files",
+            "SELECT 'object',f.relative_path,o.stable_id,o.object_type,o.title,o.body,o.frontmatter_json,o.created,o.updated,o.identity_status FROM objects o JOIN files f ON f.id=o.file_id",
+            "SELECT 'property',f.relative_path,p.property_name,p.value_text,p.value_type FROM object_properties p JOIN files f ON f.id=p.file_id",
+            "SELECT 'link',f.relative_path,l.relation,l.target_stable_id FROM object_links l JOIN files f ON f.id=l.source_file_id",
+            "SELECT 'tag',f.relative_path,t.tag FROM object_tags t JOIN files f ON f.id=t.file_id",
+            "SELECT 'file link',f.relative_path,l.target,l.name FROM file_links l JOIN files f ON f.id=l.source_file_id",
+            "SELECT 'alias',f.relative_path,a.alias,a.alias_lower FROM file_aliases a JOIN files f ON f.id=a.source_file_id",
+            "SELECT 'search',f.relative_path,s.stable_id,s.relative_path,s.filename,s.title,s.body,s.metadata FROM object_fts s JOIN files f ON f.id=s.rowid",
+        ];
+        let mut rows = Vec::new();
+        for sql in queries {
+            let mut statement = self.connection.prepare(sql).unwrap();
+            let columns = statement.column_count();
+            let found = statement
+                .query_map([], |row| {
+                    (0..columns)
+                        .map(|column| {
+                            row.get::<_, rusqlite::types::Value>(column)
+                                .map(|value| format!("{value:?}"))
+                        })
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                        .map(|values| values.join(" | "))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            rows.extend(found);
+        }
+        rows.sort();
+        rows
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear(&mut self) -> Result<()> {
         self.connection
             .execute_batch(CLEAR_FILES)
             .map_err(|error| CoreError::index(error, "index_clear"))
@@ -310,6 +344,52 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "index_metadata"))?;
         rows.collect::<std::result::Result<HashMap<_, _>, _>>()
             .map_err(|error| CoreError::index(error, "index_metadata"))
+    }
+
+    /// A value that differs whenever the rows may have changed since it was
+    /// read: through this store, through another connection such as the
+    /// MCP server's, or because a rebuild replaced the store.
+    pub(crate) fn change_stamp(&self) -> Result<(u64, u64, i64)> {
+        let data_version = self
+            .connection
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .map_err(|error| CoreError::index(error, "index_read"))?;
+        Ok((self.instance, self.connection.total_changes(), data_version))
+    }
+
+    /// [`Self::file_metadata`] for the files at `paths` and under them.
+    pub(crate) fn file_metadata_under(
+        &self,
+        paths: &[String],
+    ) -> Result<HashMap<String, (i64, i64)>> {
+        let mut found = HashMap::new();
+        let mut at = self
+            .connection
+            .prepare_cached("SELECT relative_path,size,mtime_ns FROM files WHERE relative_path=?1")
+            .map_err(|error| CoreError::index(error, "index_metadata"))?;
+        // '0' follows '/', so the range holds every path under the folder.
+        let mut under = self
+            .connection
+            .prepare_cached(
+                "SELECT relative_path,size,mtime_ns FROM files \
+                 WHERE relative_path>=?1 AND relative_path<?2",
+            )
+            .map_err(|error| CoreError::index(error, "index_metadata"))?;
+        for path in paths {
+            let rows = at
+                .query_map([path], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))
+                .and_then(|rows| rows.collect::<rusqlite::Result<Vec<(String, _)>>>())
+                .map_err(|error| CoreError::index(error, "index_metadata"))?;
+            found.extend(rows);
+            let rows = under
+                .query_map([format!("{path}/"), format!("{path}0")], |row| {
+                    Ok((row.get(0)?, (row.get(1)?, row.get(2)?)))
+                })
+                .and_then(|rows| rows.collect::<rusqlite::Result<Vec<(String, _)>>>())
+                .map_err(|error| CoreError::index(error, "index_metadata"))?;
+            found.extend(rows);
+        }
+        Ok(found)
     }
 
     pub fn reconcile_markdown(
@@ -416,6 +496,26 @@ impl IndexStore {
             }
         }
         Ok(heads)
+    }
+
+    /// Every path the index holds one of `ids` at.
+    pub(crate) fn paths_of_ids(&self, ids: &[String]) -> Result<Vec<String>> {
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT f.relative_path FROM objects o JOIN files f ON f.id=o.file_id \
+                 WHERE o.stable_id=?1",
+            )
+            .map_err(|error| CoreError::index(error, "workspace_reconcile"))?;
+        let mut paths = Vec::new();
+        for id in ids {
+            let found = statement
+                .query_map([id], |row| row.get::<_, String>(0))
+                .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
+                .map_err(|error| CoreError::index(error, "workspace_reconcile"))?;
+            paths.extend(found);
+        }
+        Ok(paths)
     }
 
     /// Path and revision recorded for one stable ID, without loading the body.
@@ -619,33 +719,6 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "files_list"))
     }
 
-    pub fn query_non_managed_markdown(&self) -> Result<Vec<UnmanagedFile>> {
-        let mut statement = self
-            .connection
-            .prepare_cached(
-                "SELECT f.relative_path,fts.title,fts.body,f.hash,f.parse_status,f.parse_error \
-                 FROM files f JOIN object_fts fts ON fts.rowid=f.id \
-                 WHERE f.parse_status IN ('unmanaged','malformed') \
-                 ORDER BY f.relative_path",
-            )
-            .map_err(|error| CoreError::index(error, "files_list_non_managed"))?;
-        let rows = statement
-            .query_map([], |row| {
-                let status: String = row.get(4)?;
-                Ok(UnmanagedFile {
-                    relative_path: row.get(0)?,
-                    title: row.get(1)?,
-                    body: row.get(2)?,
-                    revision: row.get(3)?,
-                    parse_status: stored_parse_status(&status)?,
-                    parse_error: row.get(5)?,
-                })
-            })
-            .map_err(|error| CoreError::index(error, "files_list_non_managed"))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|error| CoreError::index(error, "files_list_non_managed"))
-    }
-
     /// Files whose text holds every word of `input.query`, read as plain
     /// text. A match in the file name, which is the note's title, ranks
     /// above a match anywhere else, then the full-text rank decides. A
@@ -779,57 +852,6 @@ impl IndexStore {
             .map_err(|error| CoreError::index(error, "recent_notes"))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| CoreError::index(error, "recent_notes"))
-    }
-
-    /// Read one plugin-local state value. The value is derived cache state:
-    /// it lives in the disposable index, not in canonical workspace files.
-    pub fn plugin_state_get(
-        &self,
-        plugin_id: &str,
-        key: &str,
-    ) -> Result<Option<serde_json::Value>> {
-        let json: Option<String> = self
-            .connection
-            .query_row(
-                "SELECT value_json FROM plugin_state WHERE plugin_id=?1 AND key=?2",
-                params![plugin_id, key],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| CoreError::index(error, "plugin_state_get"))?;
-        json.map(|value| parse_plugin_state_value(&value, "plugin_state_get"))
-            .transpose()
-    }
-
-    /// Write one plugin-local state value. Values persist per workspace until
-    /// the index is deleted or rebuilt, which callers must treat as normal.
-    pub fn plugin_state_set(
-        &mut self,
-        plugin_id: &str,
-        key: &str,
-        value: &serde_json::Value,
-    ) -> Result<()> {
-        let json = encode_plugin_state_value(value, "plugin_state_set")?;
-        self.connection
-            .execute(
-                "INSERT INTO plugin_state(plugin_id,key,value_json) VALUES(?1,?2,?3) \
-                 ON CONFLICT(plugin_id,key) DO UPDATE SET value_json=excluded.value_json",
-                params![plugin_id, key, json],
-            )
-            .map_err(|error| CoreError::index(error, "plugin_state_set"))?;
-        Ok(())
-    }
-
-    /// Remove one plugin-local state value. Returns whether a value existed.
-    pub fn plugin_state_delete(&mut self, plugin_id: &str, key: &str) -> Result<bool> {
-        let affected = self
-            .connection
-            .execute(
-                "DELETE FROM plugin_state WHERE plugin_id=?1 AND key=?2",
-                params![plugin_id, key],
-            )
-            .map_err(|error| CoreError::index(error, "plugin_state_delete"))?;
-        Ok(affected > 0)
     }
 
     pub fn file_count(&self) -> Result<u64> {
@@ -1443,33 +1465,6 @@ fn upsert_markdown_tx(
     Ok(())
 }
 
-fn encode_plugin_state_value(value: &serde_json::Value, operation: &str) -> Result<String> {
-    let json = serde_json::to_string(value).map_err(|error| {
-        tracing::warn!(%error, "plugin state could not be encoded as JSON");
-        CoreError::new(
-            "plugin_state_unserializable",
-            ErrorCategory::Parse,
-            "Plugin state is not representable as JSON",
-            operation,
-        )
-    })?;
-    // Round-trip the value so non-finite numbers cannot drop silently.
-    parse_plugin_state_value(&json, operation)?;
-    Ok(json)
-}
-
-fn parse_plugin_state_value(json: &str, operation: &str) -> Result<serde_json::Value> {
-    serde_json::from_str(json).map_err(|error| {
-        tracing::warn!(%error, "stored plugin state is not valid JSON");
-        CoreError::new(
-            "plugin_state_corrupt",
-            ErrorCategory::Parse,
-            "Stored plugin state is not valid JSON",
-            operation,
-        )
-    })
-}
-
 /// The file's name as search reads it: its title, without `.md`.
 fn filename(path: &str) -> &str {
     let name = Path::new(path)
@@ -1689,6 +1684,74 @@ mod tests {
         assert_eq!(index.aliases().unwrap().len(), 1);
     }
 
+    /// The plan SQLite picks for `sql`, one step per line.
+    fn query_plan(index: &IndexStore, sql: &str) -> String {
+        let mut statement = index
+            .connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let steps = statement
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        steps.join("\n")
+    }
+
+    #[test]
+    fn chat_reads_and_recent_notes_use_an_index_instead_of_scanning() {
+        let mut index = IndexStore::in_memory().unwrap();
+        upsert(&mut index, "A.md", "# A\n");
+        let chat = query_plan(
+            &index,
+            "SELECT f.relative_path FROM object_links l \
+             JOIN files f ON f.id=l.source_file_id JOIN objects o ON o.file_id=f.id \
+             WHERE l.relation='chat' AND l.target_stable_id='chat_x' \
+             AND o.object_type='chat-message' AND o.identity_status='unique' \
+             ORDER BY f.relative_path",
+        );
+        assert!(chat.contains("object_links_target"), "{chat}");
+        let recent = query_plan(
+            &index,
+            "SELECT f.relative_path FROM files f LEFT JOIN objects o ON o.file_id=f.id \
+             WHERE f.kind='markdown' AND (o.object_type IS NULL OR o.object_type='note') \
+             ORDER BY f.mtime_ns DESC,f.relative_path LIMIT 10",
+        );
+        assert!(recent.contains("files_recent"), "{recent}");
+        assert!(!recent.contains("TEMP B-TREE"), "{recent}");
+    }
+
+    #[test]
+    fn an_older_index_drops_the_tables_nothing_reads() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("index.sqlite");
+        let mut index = IndexStore::open(&path).unwrap();
+        upsert(&mut index, "Kept.md", "# Kept\n");
+        index
+            .connection
+            .execute_batch(
+                "CREATE TABLE plugin_state(plugin_id TEXT NOT NULL, key TEXT NOT NULL, \
+                 value_json TEXT NOT NULL, PRIMARY KEY(plugin_id,key)); \
+                 INSERT INTO plugin_state VALUES('tasks','view','\"board\"'); \
+                 CREATE TABLE reconciliation_runs(id INTEGER PRIMARY KEY, started_at TEXT NOT NULL);",
+            )
+            .unwrap();
+        drop(index);
+
+        let index = IndexStore::open(&path).unwrap();
+        let left: i64 = index
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master \
+                 WHERE name IN ('plugin_state','reconciliation_runs')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+        assert_eq!(index.file_count().unwrap(), 1);
+    }
+
     #[test]
     fn aliases_follow_each_upsert_and_malformed_frontmatter_has_none() {
         let mut index = IndexStore::in_memory().unwrap();
@@ -1866,114 +1929,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 1);
-    }
-
-    #[test]
-    fn non_managed_query_returns_unmanaged_and_malformed_markdown() {
-        let mut index = IndexStore::in_memory().unwrap();
-        let unmanaged = b"# Draft\n\nVisible body\n";
-        index
-            .upsert_markdown(
-                "draft.md",
-                unmanaged,
-                1,
-                &parse_markdown("draft.md", unmanaged),
-            )
-            .unwrap();
-        let malformed = b"---\nid: note_missing_end\n# Broken\n";
-        index
-            .upsert_markdown(
-                "broken.md",
-                malformed,
-                2,
-                &parse_markdown("broken.md", malformed),
-            )
-            .unwrap();
-
-        let files = index.query_non_managed_markdown().unwrap();
-
-        assert_eq!(
-            files
-                .iter()
-                .map(|file| (file.relative_path.as_str(), file.parse_status))
-                .collect::<Vec<_>>(),
-            vec![
-                ("broken.md", ParseStatus::Malformed),
-                ("draft.md", ParseStatus::Unmanaged),
-            ]
-        );
-    }
-
-    #[test]
-    fn non_managed_query_excludes_managed_markdown() {
-        let mut index = IndexStore::in_memory().unwrap();
-        let now = now_rfc3339();
-        let object = WorkspaceObject {
-            id: new_object_id("note"),
-            object_type: "note".into(),
-            title: "Managed".into(),
-            body: String::new(),
-            relative_path: "managed.md".into(),
-            revision: String::new(),
-            created: Some(now.clone()),
-            updated: Some(now),
-            properties: BTreeMap::new(),
-        };
-        let bytes = serialize_object(&object).unwrap();
-        index
-            .upsert_markdown(
-                "managed.md",
-                &bytes,
-                1,
-                &parse_markdown("managed.md", &bytes),
-            )
-            .unwrap();
-
-        let files = index.query_non_managed_markdown().unwrap();
-
-        assert!(files.is_empty());
-    }
-
-    #[test]
-    fn non_managed_query_preserves_content_revision_and_parse_error() {
-        let mut index = IndexStore::in_memory().unwrap();
-        let unmanaged = b"# Draft\n\nVisible body\n";
-        index
-            .upsert_markdown(
-                "draft.md",
-                unmanaged,
-                1,
-                &parse_markdown("draft.md", unmanaged),
-            )
-            .unwrap();
-        let malformed = b"---\nid: note_missing_end\n# Broken\n";
-        index
-            .upsert_markdown(
-                "broken.md",
-                malformed,
-                2,
-                &parse_markdown("broken.md", malformed),
-            )
-            .unwrap();
-
-        let files = index.query_non_managed_markdown().unwrap();
-
-        assert_eq!(
-            (
-                files[0].body.as_str(),
-                files[0].parse_error.as_deref(),
-                files[1].title.as_str(),
-                files[1].body.as_str(),
-                files[1].revision.as_str(),
-            ),
-            (
-                "---\nid: note_missing_end\n# Broken\n",
-                Some("Frontmatter has no closing delimiter"),
-                "draft",
-                "# Draft\n\nVisible body\n",
-                revision(unmanaged).as_str(),
-            )
-        );
     }
 
     fn put(index: &mut IndexStore, object: &WorkspaceObject) {
@@ -2249,63 +2204,5 @@ mod tests {
                 "chats/a/messages/2026-09-03/three.md".to_owned(),
             ]
         );
-    }
-
-    #[test]
-    fn plugin_state_round_trips_values_per_plugin() {
-        let mut index = IndexStore::in_memory().unwrap();
-        index
-            .plugin_state_set("tasks", "view", &serde_json::json!({ "groupBy": "status" }))
-            .unwrap();
-        index
-            .plugin_state_set("calendar", "view", &serde_json::json!("week"))
-            .unwrap();
-        assert_eq!(
-            index.plugin_state_get("tasks", "view").unwrap(),
-            Some(serde_json::json!({ "groupBy": "status" }))
-        );
-        assert_eq!(
-            index.plugin_state_get("calendar", "view").unwrap(),
-            Some(serde_json::json!("week"))
-        );
-        index
-            .plugin_state_set("tasks", "view", &serde_json::json!("board"))
-            .unwrap();
-        assert_eq!(
-            index.plugin_state_get("tasks", "view").unwrap(),
-            Some(serde_json::json!("board"))
-        );
-        assert_eq!(index.plugin_state_get("tasks", "missing").unwrap(), None);
-    }
-
-    #[test]
-    fn plugin_state_delete_reports_presence() {
-        let mut index = IndexStore::in_memory().unwrap();
-        index
-            .plugin_state_set("tasks", "view", &serde_json::json!("board"))
-            .unwrap();
-        assert!(index.plugin_state_delete("tasks", "view").unwrap());
-        assert!(!index.plugin_state_delete("tasks", "view").unwrap());
-        assert_eq!(index.plugin_state_get("tasks", "view").unwrap(), None);
-    }
-
-    #[test]
-    fn plugin_state_rejects_corrupt_stored_values() {
-        let mut index = IndexStore::in_memory().unwrap();
-        index
-            .plugin_state_set("tasks", "view", &serde_json::json!([1, "two", null]))
-            .unwrap();
-        assert_eq!(
-            index.plugin_state_get("tasks", "view").unwrap(),
-            Some(serde_json::json!([1, "two", null]))
-        );
-        index
-            .connection
-            .execute(
-                "UPDATE plugin_state SET value_json='{ not json' WHERE plugin_id='tasks' AND key='view'",
-                [],
-            )
-            .unwrap();
-        assert!(index.plugin_state_get("tasks", "view").is_err());
     }
 }

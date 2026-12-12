@@ -1,7 +1,7 @@
 //! The Wasmtime setup every plugin runs on: the engine and its code
 //! generator, each store's memory cap, the epoch ticker behind call
 //! deadlines, and the WASI interfaces the host never links. Trial S7
-//! measured these; the plugin host and the trial host share them.
+//! measured these.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::JoinHandle;

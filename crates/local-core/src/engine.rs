@@ -13,7 +13,6 @@ use std::{
 use fs2::FileExt;
 use ignore::{WalkBuilder, gitignore::GitignoreBuilder};
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::{
     AppendChatContextSummaryInput, AppendChatToolResultInput, AppendChatUserMessageInput,
@@ -21,26 +20,15 @@ use crate::{
     ChatMessageKind, ChatMessageStatus, ChatRead, ChatRetention, CoreError, CoreEvent, CoreWarning,
     CreateChatInput, ErrorCategory, EventSource, FinishChatAssistantInput, FinishChatToolCallInput,
     IndexStatus, IndexStore, MutationResult, ParseStatus, ParsedMarkdown, RenameChatInput, Result,
-    SearchInput, SearchResult, UnmanagedFile, WORKSPACE_MANIFEST_PATH, WatchCoordinator,
-    WorkspaceEntry, WorkspaceEntryKind, WorkspaceManifest, WorkspaceObject, WorkspacePhase,
-    WorkspaceState, markdown, new_object_id, now_rfc3339, parse_chat, parse_chat_message,
-    path::resolve_for_write, serialize_chat, serialize_chat_message, valid_object_id,
-    valid_object_type, validate_retention,
+    SearchInput, SearchResult, WORKSPACE_MANIFEST_PATH, WatchCoordinator, WorkspaceEntry,
+    WorkspaceEntryKind, WorkspaceManifest, WorkspaceObject, WorkspacePhase, WorkspaceState,
+    markdown, new_object_id, now_rfc3339, parse_chat, parse_chat_message, path::resolve_for_write,
+    serialize_chat, serialize_chat_message, valid_object_id, valid_object_type, validate_retention,
 };
-
-struct CollaborationPresenceCacheEntry {
-    object_id: String,
-    generation: String,
-    session_id: String,
-    sequence: u64,
-    expires_at: std::time::Instant,
-    member: crate::sync::CollaborationPresenceMember,
-}
 
 mod chat_journal;
 mod chats;
 mod copy;
-mod drafts;
 mod durable;
 mod files;
 mod import;
@@ -50,15 +38,15 @@ mod objects;
 mod own_writes;
 mod raw_markdown;
 mod reconcile;
+#[cfg(test)]
+mod scale;
 mod scan;
 mod search;
-mod sync;
 mod synced;
 mod trash;
 
 use chat_journal::*;
 use chats::FailedChatRecovery;
-use drafts::*;
 use durable::*;
 use manifest::*;
 use objects::*;
@@ -68,10 +56,6 @@ use scan::*;
 
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
-pub use drafts::{
-    ConflictResolution, DraftReconcileInput, DraftReconcileResult, ManagedConflictResolution,
-    ManagedConflictResolveInput, ManagedDraftInput, ManagedDraftResult, ResolveConflictInput,
-};
 pub use import::ImportResult;
 pub use links::{
     Backlink, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
@@ -80,14 +64,16 @@ pub use links::{
 pub use manifest::ManifestUpdateInput;
 pub use objects::{CreateObjectInput, ObjectPatch};
 pub use raw_markdown::{
-    MarkdownLinkTarget, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
-    RawReconcileInput, RawReconcileResult, RawRestoreInput, RawSaveInput, RawSaveResult,
+    ConflictResolution, RawConflictResolveInput, RawConflictResolveResult, RawMarkdownRead,
+    RawRestoreInput, RawSaveInput, RawSaveResult,
 };
+pub(crate) use scan::ensure_downloaded;
 pub use scan::is_online_only;
-pub(crate) use scan::{ensure_downloaded, not_downloaded};
-pub use sync::SYNC_PLUGIN_ID;
 pub use synced::{SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing};
 pub use trash::{SystemTrash, os_trash};
+
+/// What [`IndexStore::change_stamp`] returns.
+type IndexStamp = (u64, u64, i64);
 
 pub struct WorkspaceEngine {
     root: PathBuf,
@@ -100,11 +86,20 @@ pub struct WorkspaceEngine {
     /// The changes this engine made recently. Shared with the watcher
     /// thread so our own writes do not mark the index dirty.
     self_writes: Arc<Mutex<OwnWrites>>,
-    /// Set by the watcher thread when a visible path changes and cleared when
-    /// a workspace walk starts. Reads skip the walk while it stays clear.
+    /// Set when the index may miss changes anywhere, as when an index
+    /// update failed, and cleared when a workspace walk starts. Reads skip
+    /// the walk while it and `watched` stay clear.
     dirty: Arc<AtomicBool>,
-    /// What the last full walk found beyond the index itself.
+    /// Set by the watcher thread when a visible path changes, and cleared
+    /// when a walk starts or a poll takes the watcher's reports.
+    watched: Arc<AtomicBool>,
+    /// What the walks found beyond the index itself.
     scan_state: Mutex<ScanState>,
+    /// The workspace's ignore patterns, compiled, with the list they came
+    /// from.
+    ignores: Mutex<Option<(Vec<String>, Arc<ignore::gitignore::Gitignore>)>>,
+    /// The link targets the index last listed, with its change stamp then.
+    link_targets: Mutex<Option<(IndexStamp, Arc<workspace_format::links::LinkTargets>)>>,
     /// Held while files and their index entries change: by every write
     /// through [`Self::write_lock`], from its disk change to its index
     /// update and event, and by every walk that lists the workspace or
@@ -126,10 +121,6 @@ pub struct WorkspaceEngine {
     own_changes: AtomicU64,
     outside_changes: AtomicU64,
     chat_mutation_fault: Mutex<Option<ChatMutationFault>>,
-    #[cfg(test)]
-    collaboration_mutation_fault: Mutex<Option<u8>>,
-    collaboration_sessions: Mutex<HashMap<String, (String, String, bool)>>,
-    collaboration_presence: Mutex<HashMap<String, CollaborationPresenceCacheEntry>>,
     system_trash: std::sync::RwLock<Option<SystemTrash>>,
     /// Moves whose links Noura hasn't followed yet, from and to.
     moved_links: Mutex<Vec<(String, String)>>,
@@ -229,24 +220,6 @@ impl WorkspaceEngine {
         Self::open_with_app_data(canonical, app_data)
     }
 
-    /// Opens a workspace, initializing Noura metadata when an existing
-    /// directory has no `.noura/workspace.yaml`. A saved identity can be supplied
-    /// when repairing a previously registered workspace.
-    pub fn open_or_initialize(root: impl AsRef<Path>, workspace_id: Option<&str>) -> Result<Self> {
-        let app_data = directories::ProjectDirs::from("org", "noura", "Noura")
-            .ok_or_else(|| {
-                CoreError::new(
-                    "app_data_unavailable",
-                    ErrorCategory::Filesystem,
-                    "The operating system application-data directory is unavailable",
-                    "workspace_open",
-                )
-            })?
-            .data_local_dir()
-            .to_owned();
-        Self::open_or_initialize_with_app_data(root, workspace_id, app_data)
-    }
-
     pub fn open_or_initialize_with_app_data(
         root: impl AsRef<Path>,
         workspace_id: Option<&str>,
@@ -301,9 +274,10 @@ impl WorkspaceEngine {
         let (event_sender, _) = tokio::sync::broadcast::channel(256);
         let self_writes = Arc::new(Mutex::new(OwnWrites::default()));
         let dirty = Arc::new(AtomicBool::new(false));
+        let watched = Arc::new(AtomicBool::new(false));
         let watcher = WatchCoordinator::new(
             &root,
-            dirty_marker(root.clone(), self_writes.clone(), dirty.clone()),
+            dirty_marker(root.clone(), self_writes.clone(), watched.clone()),
         );
         let engine = Self {
             root,
@@ -315,7 +289,10 @@ impl WorkspaceEngine {
             watcher,
             self_writes,
             dirty,
+            watched,
             scan_state: Mutex::new(ScanState::default()),
+            ignores: Mutex::new(None),
+            link_targets: Mutex::new(None),
             change_gate: parking_lot::ReentrantMutex::new(()),
             stuck_chat_mutations: Mutex::new(Vec::new()),
             failed_chat_recoveries: Mutex::new(HashMap::new()),
@@ -326,10 +303,6 @@ impl WorkspaceEngine {
             own_changes: AtomicU64::new(0),
             outside_changes: AtomicU64::new(0),
             chat_mutation_fault: Mutex::new(None),
-            #[cfg(test)]
-            collaboration_mutation_fault: Mutex::new(None),
-            collaboration_sessions: Mutex::new(HashMap::new()),
-            collaboration_presence: Mutex::new(HashMap::new()),
             system_trash: std::sync::RwLock::new(None),
             moved_links: Mutex::new(Vec::new()),
             stale_links: Mutex::new(Default::default()),
@@ -341,7 +314,6 @@ impl WorkspaceEngine {
             engine.rebuild_index()?;
         }
         engine.reconcile()?;
-        engine.migrate_sync_plugin();
         engine.emit(
             "workspace:ready",
             EventSource::Reconciliation,

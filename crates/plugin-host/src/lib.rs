@@ -27,7 +27,6 @@ mod release;
 mod running;
 mod runtime;
 mod services;
-pub mod trial;
 mod view;
 
 pub use archive::{ARCHIVE_SUFFIX, Archive};

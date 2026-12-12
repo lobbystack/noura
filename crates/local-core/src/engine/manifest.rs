@@ -5,8 +5,7 @@ use super::*;
 
 /// Patch for selected `.noura/workspace.yaml` fields. Omitted fields keep their
 /// current value; the manifest `updated` timestamp always refreshes.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export, optional_fields = nullable)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ManifestUpdateInput {
     pub enabled_plugins: Option<Vec<String>>,
@@ -38,6 +37,24 @@ impl WorkspaceEngine {
             .unwrap_or_else(|error| error.into_inner())
             .ignore
             .clone()
+    }
+
+    /// The workspace's ignore patterns, compiled once for each list the
+    /// manifest holds.
+    pub(super) fn workspace_ignores(&self) -> Result<Arc<ignore::gitignore::Gitignore>> {
+        let patterns = self.current_ignore();
+        let mut cached = self
+            .ignores
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some((cached_patterns, ignores)) = cached.as_ref()
+            && *cached_patterns == patterns
+        {
+            return Ok(ignores.clone());
+        }
+        let ignores = Arc::new(compile_workspace_ignores(&self.root, &patterns)?);
+        *cached = Some((patterns, ignores.clone()));
+        Ok(ignores)
     }
 
     pub(super) fn current_workspace_id(&self) -> String {
@@ -162,7 +179,7 @@ impl WorkspaceEngine {
             // follows it now, as this engine's own change. The change gate
             // is still held, so no walk can index the new list first and
             // take the change for another app's.
-            self.reconcile_after_change("manifest_update");
+            self.reconcile_after_change("manifest_update", None);
         }
         Ok(manifest)
     }
@@ -197,49 +214,6 @@ impl WorkspaceEngine {
             }
         };
         parse_workspace_manifest(&bytes, "manifest_read").map(Some)
-    }
-
-    /// Read one plugin-local cache value. The state lives in the disposable
-    /// index: durable plugin data belongs in workspace files.
-    pub fn plugin_state_get(
-        &self,
-        plugin_id: &str,
-        key: &str,
-    ) -> Result<Option<serde_json::Value>> {
-        validate_plugin_id(plugin_id, "plugin_state_get")?;
-        validate_plugin_key(key, "plugin_state_get")?;
-        let index = self
-            .index
-            .lock()
-            .map_err(|_| lock_error("plugin_state_get"))?;
-        index.plugin_state_get(plugin_id, key)
-    }
-
-    /// Write one plugin-local cache value. Index rebuilds discard it by design.
-    pub fn plugin_state_set(
-        &self,
-        plugin_id: &str,
-        key: &str,
-        value: serde_json::Value,
-    ) -> Result<()> {
-        validate_plugin_id(plugin_id, "plugin_state_set")?;
-        validate_plugin_key(key, "plugin_state_set")?;
-        let mut index = self
-            .index
-            .lock()
-            .map_err(|_| lock_error("plugin_state_set"))?;
-        index.plugin_state_set(plugin_id, key, &value)
-    }
-
-    /// Remove one plugin-local cache value. Returns whether one existed.
-    pub fn plugin_state_delete(&self, plugin_id: &str, key: &str) -> Result<bool> {
-        validate_plugin_id(plugin_id, "plugin_state_delete")?;
-        validate_plugin_key(key, "plugin_state_delete")?;
-        let mut index = self
-            .index
-            .lock()
-            .map_err(|_| lock_error("plugin_state_delete"))?;
-        index.plugin_state_delete(plugin_id, key)
     }
 
     /// Applies watcher events for `.noura/workspace.yaml`: journal-suppress the
@@ -367,14 +341,6 @@ fn map_format_error(error: workspace_format::FormatError, operation: &str) -> Co
             ".noura/workspace.yaml could not be serialized",
             operation,
         ),
-        workspace_format::FormatError::TitleRequired => {
-            CoreError::validation("title_required", "A title is required", operation)
-        }
-        workspace_format::FormatError::InvalidTimestamp => CoreError::validation(
-            "invalid_timestamp",
-            "A timestamp must be an RFC 3339 instant",
-            operation,
-        ),
     }
 }
 
@@ -399,17 +365,6 @@ fn is_valid_plugin_id(value: &str) -> bool {
         && value
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-fn validate_plugin_key(value: &str, operation: &str) -> Result<()> {
-    if value.is_empty() || value.len() > 256 || value.chars().any(|c| c.is_control() || c == '\0') {
-        return Err(CoreError::validation(
-            "invalid_plugin_state_key",
-            "Plugin state keys must be 1..=256 characters without control characters",
-            operation,
-        ));
-    }
-    Ok(())
 }
 
 pub(super) fn parse_workspace_manifest(bytes: &[u8], operation: &str) -> Result<WorkspaceManifest> {

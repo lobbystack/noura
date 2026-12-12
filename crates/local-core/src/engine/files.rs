@@ -1,17 +1,9 @@
-//! Folders and ordinary files: listings, moves, trash, PDFs, and local
-//! assets referenced from notes.
+//! Folders and ordinary files: listings, moves, trash, and local assets
+//! referenced from notes.
 
 use super::*;
 
 impl WorkspaceEngine {
-    pub fn inspect_pdf(&self, relative_path: &str) -> Result<crate::PdfInfo> {
-        crate::pdf::inspect(&self.root, &self.manifest().id, relative_path)
-    }
-
-    pub fn read_pdf_range(&self, input: &crate::PdfRangeInput) -> Result<Vec<u8>> {
-        crate::pdf::read_range(&self.root, &self.manifest().id, input)
-    }
-
     /// Read one non-Markdown file (image or other asset) for inline preview.
     /// Workspace containment is validated; total size is capped by the caller.
     pub fn read_local_asset(
@@ -105,23 +97,8 @@ impl WorkspaceEngine {
     /// exists. A path that leaves the workspace fails.
     pub fn is_visible_file(&self, relative_path: &str) -> Result<bool> {
         let relative = crate::path::validate_relative(relative_path, "visibility_check")?;
-        let ignores = compile_workspace_ignores(&self.root, &self.current_ignore())?;
+        let ignores = self.workspace_ignores()?;
         Ok(is_index_candidate(&relative) && is_visible_workspace_path(&relative, false, &ignores))
-    }
-
-    pub fn list_folders(&self) -> Result<Vec<crate::FolderEntry>> {
-        let scan = scan_workspace(&self.root, &self.current_ignore(), None, true)?;
-        let mut folders = scan
-            .entries
-            .into_iter()
-            .filter(|entry| entry.is_folder)
-            .map(|entry| crate::FolderEntry {
-                relative_path: entry.relative_path,
-                name: entry.name,
-            })
-            .collect::<Vec<_>>();
-        folders.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
-        Ok(folders)
     }
 
     /// Every visible file and folder with its index status, from one walk.
@@ -293,14 +270,6 @@ impl WorkspaceEngine {
         }
     }
 
-    pub fn list_non_managed_markdown(&self) -> Result<Vec<UnmanagedFile>> {
-        self.reconcile_if_needed()?;
-        self.index
-            .lock()
-            .map_err(|_| lock_error("files_list_non_managed"))?
-            .query_non_managed_markdown()
-    }
-
     /// Write `bytes` as a new file at `relative_path`, such as a recording's
     /// audio beside its Transcription. Returns once the bytes are durably
     /// on disk. Refuses a path that holds something already.
@@ -308,7 +277,6 @@ impl WorkspaceEngine {
         const OPERATION: &str = "file_create";
         let path = resolve_for_write(&self.root, relative_path, OPERATION)?;
         let guard = self.write_lock(OPERATION)?;
-        self.collaboration_guard_file_mutation(relative_path)?;
         if std::fs::symlink_metadata(&path).is_ok() {
             return Err(CoreError::new(
                 "path_exists",
@@ -321,7 +289,9 @@ impl WorkspaceEngine {
         atomic_write_checked(&self.root, Path::new(relative_path), bytes, None, OPERATION)
             .inspect_err(|_| self.forget_own_write(relative_path))?;
         drop(guard);
-        self.reconcile_after_change(OPERATION);
+        let created = normalized_relative_path(&self.root, &path, OPERATION)
+            .unwrap_or_else(|_| relative_path.to_owned());
+        self.reconcile_after_change(OPERATION, Some(&[created]));
         self.announce_own_change(&[relative_path]);
         Ok(())
     }
@@ -334,8 +304,6 @@ impl WorkspaceEngine {
         // Held until the walk below has indexed the move.
         let _changes = self.hold_changes();
         let guard = self.write_lock("folder_move")?;
-        self.collaboration_guard_tree_mutation(from)?;
-        self.collaboration_guard_tree_mutation(to)?;
         if !source.is_dir() {
             return Err(CoreError::validation(
                 "folder_not_found",
@@ -352,9 +320,9 @@ impl WorkspaceEngine {
                 "folder_move",
             ));
         }
-        self.move_item(&source, &destination, "folder_move")?;
+        let moved = self.move_item(&source, &destination, "folder_move")?;
         drop(guard);
-        self.reconcile_after_change("folder_move");
+        self.reconcile_after_change("folder_move", Some(&moved));
         self.announce_own_change(&[from, to]);
         self.note_moved_folder(from, to);
         self.follow_moved_links();
@@ -372,8 +340,6 @@ impl WorkspaceEngine {
         // Held until the walk below has indexed the move.
         let _changes = self.hold_changes();
         let guard = self.write_lock(operation)?;
-        self.collaboration_guard_file_mutation(from)?;
-        self.collaboration_guard_file_mutation(to)?;
         let metadata = std::fs::symlink_metadata(&source)
             .map_err(|error| CoreError::io(error, operation, Some(from)))?;
         if !metadata.is_file() {
@@ -391,9 +357,9 @@ impl WorkspaceEngine {
                 operation,
             ));
         }
-        self.move_item(&source, &destination, operation)?;
+        let moved = self.move_item(&source, &destination, operation)?;
         drop(guard);
-        self.reconcile_after_change(operation);
+        self.reconcile_after_change(operation, Some(&moved));
         self.announce_own_change(&[from, to]);
         self.note_moved_links([(from.to_owned(), to.to_owned())]);
         self.follow_moved_links();
@@ -403,12 +369,13 @@ impl WorkspaceEngine {
     /// Move the file or folder at `source` to `destination`, creating the
     /// folders it lands in, once the watcher's reports of the move are
     /// expected as this engine's own. The caller holds the write lock.
+    /// Returns both paths, workspace-relative.
     pub(super) fn move_item(
         &self,
         source: &Path,
         destination: &Path,
         operation: &str,
-    ) -> Result<()> {
+    ) -> Result<[String; 2]> {
         let from = normalized_relative_path(&self.root, source, operation)?;
         let to = normalized_relative_path(&self.root, destination, operation)?;
         let noted = self.expect_own_move(&from, Some(&to));
@@ -423,7 +390,8 @@ impl WorkspaceEngine {
             self.forget_own_writes(&noted);
             return Err(error);
         }
-        sync_rename_parents(source, destination, operation)
+        sync_rename_parents(source, destination, operation)?;
+        Ok([from, to])
     }
 
     /// Move a file or folder to the trash. Returns the `.noura/trash` path
@@ -442,7 +410,6 @@ impl WorkspaceEngine {
         // Held until the walk below has indexed the removal.
         let _changes = self.hold_changes();
         let guard = self.write_lock(operation)?;
-        self.collaboration_guard_tree_mutation(relative_path)?;
         std::fs::symlink_metadata(&source)
             .map_err(|error| CoreError::io(error, operation, Some(relative_path)))?;
         let relative = normalized_relative_path(&self.root, &source, operation)?;
@@ -457,16 +424,9 @@ impl WorkspaceEngine {
                 }
             })?;
         drop(guard);
-        self.reconcile_after_change(operation);
+        self.reconcile_after_change(operation, Some(std::slice::from_ref(&relative)));
         self.announce_own_change(&[&relative]);
         Ok(trashed)
-    }
-
-    pub fn remove_empty_folder(&self, relative_path: &str) -> Result<()> {
-        let path = resolve_for_write(&self.root, relative_path, "folder_remove")?;
-        let _guard = self.write_lock("folder_remove")?;
-        std::fs::remove_dir(path)
-            .map_err(|error| CoreError::io(error, "folder_remove", Some(relative_path)))
     }
 }
 

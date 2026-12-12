@@ -105,12 +105,6 @@ impl WorkspaceEngine {
         Ok(())
     }
 
-    /// Walk after a file operation this app performed, so the resulting events
-    /// read as the app's own changes rather than edits from another program.
-    pub(super) fn reconcile_as_application(&self) -> Result<()> {
-        self.reconcile_forced_with_source(&HashSet::new(), EventSource::Application)
-    }
-
     /// Whether the native watcher reports changes. When it doesn't, callers
     /// must rescan the workspace to see changes other apps make.
     pub fn is_watching(&self) -> bool {
@@ -138,11 +132,23 @@ impl WorkspaceEngine {
     }
 
     /// Bring the index in line after a file change this app made and
-    /// finished durably. The files are canonical, so an index that can't
-    /// follow doesn't fail the change: the index is marked stale and the
-    /// next read walks the workspace again.
-    pub(super) fn reconcile_after_change(&self, operation: &str) {
-        if let Err(error) = self.reconcile_as_application() {
+    /// finished durably: at `paths` and under them, or everywhere for
+    /// `None`. The events read as the app's own changes. The files are
+    /// canonical, so an index that can't follow doesn't fail the change:
+    /// the index is marked stale and the next read walks the workspace
+    /// again.
+    pub(super) fn reconcile_after_change(&self, operation: &str, paths: Option<&[String]>) {
+        let reconciled = match paths {
+            Some(paths) => self
+                .reconcile_scope(
+                    paths,
+                    &paths.iter().cloned().collect(),
+                    EventSource::Application,
+                )
+                .map(|_| ()),
+            None => self.reconcile_forced_with_source(&HashSet::new(), EventSource::Application),
+        };
+        if let Err(error) = reconciled {
             tracing::warn!(
                 code = %error.code,
                 operation,
@@ -160,7 +166,9 @@ impl WorkspaceEngine {
     /// Whether a read must walk the workspace before trusting the index:
     /// the watcher is down, or it saw a change nobody reconciled yet.
     pub(super) fn needs_reconcile(&self) -> bool {
-        !self.watcher.is_available() || self.dirty.load(Ordering::SeqCst)
+        !self.watcher.is_available()
+            || self.dirty.load(Ordering::SeqCst)
+            || self.watched.load(Ordering::SeqCst)
     }
 
     /// Reconcile only when the watcher reported a change since the last
@@ -210,6 +218,7 @@ impl WorkspaceEngine {
         self.recover_pending_chat_mutations()?;
         // Clear before walking: a change that lands mid-walk marks it again.
         self.dirty.store(false, Ordering::SeqCst);
+        self.watched.store(false, Ordering::SeqCst);
         let metadata = self
             .index
             .lock()
@@ -240,6 +249,95 @@ impl WorkspaceEngine {
         if let Ok(mut state) = self.scan_state.lock() {
             state.diagnostics = scan.diagnostics.clone();
             state.not_downloaded = scan.not_downloaded.clone();
+        }
+    }
+
+    /// Walk only `paths`, each a file or a folder with everything in it,
+    /// and update the index rows at and under them, as a full walk would.
+    /// The files at `forced` are read again even when their size and time
+    /// look unchanged. Returns the Markdown paths whose rows changed.
+    pub(super) fn reconcile_scope(
+        &self,
+        paths: &[String],
+        forced: &HashSet<String>,
+        source: EventSource,
+    ) -> Result<Vec<String>> {
+        // As in a full walk, a write of ours never lands mid-walk.
+        let _changes = self.hold_changes();
+        self.recover_pending_chat_mutations()?;
+        let ignores = self.workspace_ignores()?;
+        let mut requested = paths.to_vec();
+        let (scope, metadata, mut scan) = loop {
+            let scope = resolve_scope(&self.root, &ignores, &requested);
+            let metadata = self
+                .index
+                .lock()
+                .map_err(|_| lock_error("workspace_reconcile"))?
+                .file_metadata_under(&scope.paths)?;
+            let scan = scan_scope(&self.root, ignores.clone(), &scope, (&metadata, forced));
+            // A file another app moved may be reported at its new path
+            // before its old one. The index still holds its ID at the old
+            // path, so check that path too, or the ID would show twice.
+            let ids = scan
+                .changed
+                .iter()
+                .filter_map(|(_, _, _, parsed)| match parsed {
+                    ParsedMarkdown::Managed(object) => Some(object.id.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let covered = |path: &str| {
+                scope.paths.iter().any(|covered| {
+                    path.strip_prefix(covered.as_str())
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                })
+            };
+            let elsewhere = self
+                .index
+                .lock()
+                .map_err(|_| lock_error("workspace_reconcile"))?
+                .paths_of_ids(&ids)?
+                .into_iter()
+                .filter(|path| !covered(path))
+                .collect::<Vec<_>>();
+            if elsewhere.is_empty() || requested.len() > paths.len() {
+                break (scope, metadata, scan);
+            }
+            requested.extend(elsewhere);
+        };
+        let removed = scan.removed(metadata.keys());
+        self.merge_scan_state(&scope.paths, &scan);
+        let changed = std::mem::take(&mut scan.changed);
+        let touched = changed
+            .iter()
+            .map(|(path, ..)| path.clone())
+            .chain(removed.iter().cloned())
+            .collect();
+        if let Err(error) = self.apply_index_changes(changed, removed, source) {
+            self.dirty.store(true, Ordering::SeqCst);
+            return Err(error);
+        }
+        Ok(touched)
+    }
+
+    /// Replace what the walks found at and under `paths` with what `scan`
+    /// found there.
+    fn merge_scan_state(&self, paths: &[String], scan: &WorkspaceScan) {
+        let within = |path: &str| {
+            paths.iter().any(|covered| {
+                path.strip_prefix(covered.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+        };
+        if let Ok(mut state) = self.scan_state.lock() {
+            state
+                .diagnostics
+                .retain(|diagnostic| !diagnostic.relative_path.as_deref().is_some_and(within));
+            state.diagnostics.extend(scan.diagnostics.iter().cloned());
+            state.not_downloaded.retain(|path| !within(path));
+            state
+                .not_downloaded
+                .extend(scan.not_downloaded.iter().cloned());
         }
     }
 
@@ -348,11 +446,30 @@ impl WorkspaceEngine {
     }
 
     fn drain_and_apply_watcher(&self, wait: std::time::Duration) -> Result<WatchPoll> {
-        let paths = self.watcher.drain_coalesced(wait)?;
+        let mut paths = self.watcher.drain_coalesced(wait)?;
         // Our writes finish before these reports are checked against the
         // journal, so a write caught between its journal entry and its
         // disk change never reads as another app's.
         let _changes = self.hold_changes();
+        // A read waits for the change gate before it trusts the marks, so
+        // it never finds this one cleared before the reports behind it are
+        // applied. The reports queued since the drain above come along.
+        self.watched.store(false, Ordering::SeqCst);
+        let applied = self.watcher.drain_queued().and_then(|queued| {
+            paths.extend(queued);
+            paths.sort();
+            paths.dedup();
+            self.apply_watcher_paths(paths)
+        });
+        if applied.is_err() {
+            self.watched.store(true, Ordering::SeqCst);
+        }
+        applied
+    }
+
+    /// Apply the paths one poll took from the watcher. The caller holds
+    /// the change gate.
+    fn apply_watcher_paths(&self, paths: Vec<PathBuf>) -> Result<WatchPoll> {
         if self.watcher.take_overflow() {
             // Events were lost, so the paths are incomplete: walk everything.
             self.sync_external_manifest(&[self.root.join(WORKSPACE_MANIFEST_PATH)])?;
@@ -387,7 +504,11 @@ impl WorkspaceEngine {
         // `file:changed`. This must run before the ignore set is compiled:
         // an external edit to `ignore` scopes the very scan below.
         self.sync_external_manifest(&paths)?;
-        let ignores = compile_workspace_ignores(&self.root, &self.current_ignore())?;
+        let ignores = self.workspace_ignores()?;
+        // Every reported path the index could hold, ours included: the
+        // journal decides who made a change, and the index follows the
+        // files either way.
+        let mut reported = Vec::new();
         let mut external = Vec::new();
         // A name with no UTF-8 form can't be indexed or reported by path. The
         // walk below records it as a problem and handles the rest.
@@ -418,6 +539,7 @@ impl WorkspaceEngine {
                 unrepresentable = true;
                 continue;
             };
+            reported.push(relative.clone());
             // A report of a path that still shows our recent write is our
             // own. One that went online-only meanwhile is outside, and
             // the check never reads it.
@@ -429,11 +551,22 @@ impl WorkspaceEngine {
         drop(journal);
         external.sort();
         external.dedup();
-        if !external.is_empty() || unrepresentable {
+        if unrepresentable {
+            // Only a walk can find and report a name Noura can't represent.
             self.reconcile_forced_with_source(
                 &external.iter().cloned().collect(),
                 EventSource::External,
             )?;
+        } else if !reported.is_empty() {
+            reported.sort();
+            reported.dedup();
+            self.reconcile_scope(
+                &reported,
+                &external.iter().cloned().collect(),
+                EventSource::External,
+            )?;
+        }
+        if !external.is_empty() || unrepresentable {
             self.emit(
                 "file:changed",
                 EventSource::External,
@@ -895,10 +1028,10 @@ mod tests {
         engine.reconcile().unwrap();
         std::fs::write(workspace.path().join("late.md"), "# Late\n").unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !engine.dirty.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+        while !engine.watched.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(engine.dirty.load(Ordering::SeqCst));
+        assert!(engine.watched.load(Ordering::SeqCst));
         // Let the watcher's reports of the write settle, so none marks the
         // index stale while the walk below holds the mark clear.
         std::thread::sleep(std::time::Duration::from_millis(300));
@@ -910,17 +1043,18 @@ mod tests {
             let walk = scope.spawn(|| {
                 let _changes = engine.hold_changes();
                 engine.dirty.store(false, Ordering::SeqCst);
+                engine.watched.store(false, Ordering::SeqCst);
                 started.send(()).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 engine.dirty.store(true, Ordering::SeqCst);
             });
             walking.recv().unwrap();
-            let files = engine.list_non_managed_markdown().unwrap();
+            let targets = engine.link_targets().unwrap();
             walk.join().unwrap();
-            files
+            targets
         });
 
-        assert!(files.iter().any(|file| file.relative_path == "late.md"));
+        assert!(files.contains("late.md"));
     }
 
     #[test]
@@ -981,10 +1115,12 @@ mod tests {
                 changes,
                 event.map(|value| value.payload["paths"].clone()),
                 engine
-                    .list_non_managed_markdown()
+                    .index
+                    .lock()
                     .unwrap()
-                    .iter()
-                    .any(|file| file.relative_path == "watched.md"),
+                    .workspace_entry_metadata()
+                    .unwrap()
+                    .contains_key("watched.md"),
             ),
             (
                 vec!["watched.md".to_owned()],
@@ -1063,5 +1199,288 @@ mod tests {
             .unwrap();
         assert_eq!(updated.source, EventSource::External);
         assert_eq!(updated.payload["id"], created.value.id);
+    }
+
+    /// What the engine's index holds, and what a fresh index of the same
+    /// files holds.
+    fn index_and_rebuild(engine: &WorkspaceEngine) -> (Vec<String>, Vec<String>) {
+        let kept = engine.index.lock().unwrap().derived_rows();
+        let mut fresh = IndexStore::in_memory().unwrap();
+        scan_into(engine.root(), &engine.current_ignore(), &mut fresh).unwrap();
+        (kept, fresh.derived_rows())
+    }
+
+    fn put(engine: &WorkspaceEngine, path: &str, text: &str) {
+        let path = engine.root().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The index each change keeps up only where it changed holds what a
+    /// rebuild from the files holds, through Noura's own changes and other
+    /// apps', duplicate IDs, case-only renames, hidden and ignored paths
+    /// and iCloud placeholders.
+    #[test]
+    fn an_index_kept_up_change_by_change_matches_a_rebuild() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        let id = new_object_id("note");
+        put(
+            &engine,
+            "Garden/Plan.md",
+            &format!(
+                "---\nid: {id}\ntype: note\naliases: [Plot]\ntags: [green]\n---\n# Plan\n\n[[Seeds]]\n"
+            ),
+        );
+        put(&engine, "Garden/Seeds.md", "# Seeds\n\nSee [[Plan]].\n");
+        put(
+            &engine,
+            "Garden/Beds/North.md",
+            "---\nstatus: open\n---\nNorth bed\n",
+        );
+        put(&engine, "Kitchen/Recipes.md", "# Recipes\n\n[[Plot]]\n");
+        put(&engine, "Kitchen/Broken.md", "---\nid: [\n# Broken\n");
+        put(&engine, "photo.jpg", "jpg");
+        engine.reconcile().unwrap();
+        let walks = engine.workspace_walks_for_testing();
+
+        // Noura's own changes.
+        engine
+            .create_file("Garden/New.md", b"# New\n\n[[Seeds]]\n")
+            .unwrap();
+        engine
+            .move_file("Garden/Seeds.md", "Kitchen/Seeds.md")
+            .unwrap();
+        engine.move_folder("Garden/Beds", "Yard/Beds").unwrap();
+        engine
+            .copy_file("Kitchen/Recipes.md", "Kitchen/Recipes copy.md")
+            .unwrap();
+        engine
+            .copy_file("Garden/Plan.md", "Yard/Plan copy.md")
+            .unwrap();
+        engine.trash_path("Kitchen/Broken.md").unwrap();
+        engine.trash_path("Yard/Beds").unwrap();
+        let outside = tempdir().unwrap();
+        std::fs::create_dir(outside.path().join("Shelf")).unwrap();
+        std::fs::write(outside.path().join("Shelf/Jar.md"), "# Jar\n").unwrap();
+        engine
+            .import_external(&[outside.path().join("Shelf")], "Kitchen")
+            .unwrap();
+        assert_eq!(engine.workspace_walks_for_testing(), walks);
+        let (kept, fresh) = index_and_rebuild(&engine);
+        assert_eq!(kept, fresh);
+
+        // Other apps' changes, as the watcher reports them.
+        put(
+            &engine,
+            "Garden/Plan.md",
+            &format!("---\nid: {id}\ntype: note\n---\n# Plan\n\nEdited\n"),
+        );
+        report(&engine, &["Garden/Plan.md"]);
+        put(&engine, "Attic/Box/Old.md", "# Old\n\n[[Plan]]\n");
+        report(&engine, &["Attic"]);
+        std::fs::rename(engine.root().join("Attic"), engine.root().join("Loft")).unwrap();
+        report(&engine, &["Attic", "Loft"]);
+        // Another app copies a note, ID and all.
+        std::fs::copy(
+            engine.root().join("Garden/Plan.md"),
+            engine.root().join("Loft/Plan.md"),
+        )
+        .unwrap();
+        report(&engine, &["Loft/Plan.md"]);
+        std::fs::remove_file(engine.root().join("Kitchen/Recipes copy.md")).unwrap();
+        report(&engine, &["Kitchen/Recipes copy.md"]);
+        std::fs::create_dir(engine.root().join(".hidden")).unwrap();
+        std::fs::rename(
+            engine.root().join("Garden/New.md"),
+            engine.root().join(".hidden/New.md"),
+        )
+        .unwrap();
+        report(&engine, &["Garden/New.md", ".hidden/New.md"]);
+        // Only the file's own name, with another case.
+        std::fs::rename(
+            engine.root().join("Kitchen/Seeds.md"),
+            engine.root().join("Kitchen/seeds tmp.md"),
+        )
+        .unwrap();
+        std::fs::rename(
+            engine.root().join("Kitchen/seeds tmp.md"),
+            engine.root().join("Kitchen/SEEDS.md"),
+        )
+        .unwrap();
+        report(
+            &engine,
+            &["Kitchen/Seeds.md", "Kitchen/seeds.md", "Kitchen/SEEDS.md"],
+        );
+        // iCloud takes a note's content back to the cloud.
+        std::fs::rename(
+            engine.root().join("Kitchen/Recipes.md"),
+            engine.root().join("Kitchen/.Recipes.md.icloud"),
+        )
+        .unwrap();
+        report(&engine, &["Kitchen/.Recipes.md.icloud"]);
+        assert!(
+            engine
+                .scan_state
+                .lock()
+                .unwrap()
+                .not_downloaded
+                .contains("Kitchen/Recipes.md")
+        );
+        assert_eq!(engine.workspace_walks_for_testing(), walks);
+        let (kept, fresh_rows) = index_and_rebuild(&engine);
+        // The placeholder keeps the note's last index rows, which a fresh
+        // index can't read.
+        let kept = kept
+            .into_iter()
+            .filter(|row| !row.contains("Kitchen/Recipes.md"))
+            .collect::<Vec<_>>();
+        assert_eq!(kept, fresh_rows);
+
+        // A report of an ignored folder holds nothing.
+        let mut manifest = engine.manifest();
+        manifest.ignore = vec!["Loft/**".into()];
+        engine
+            .manifest_update(ManifestUpdateInput {
+                ignore: Some(manifest.ignore),
+                expected_updated: Some(manifest.updated),
+                ..Default::default()
+            })
+            .unwrap();
+        put(&engine, "Loft/Box/New.md", "# New\n");
+        report(&engine, &["Loft/Box/New.md", "Loft"]);
+        std::fs::rename(
+            engine.root().join("Kitchen/.Recipes.md.icloud"),
+            engine.root().join("Kitchen/Recipes.md"),
+        )
+        .unwrap();
+        put(&engine, "Kitchen/Recipes.md", "# Recipes\n\nBack\n");
+        report(
+            &engine,
+            &["Kitchen/Recipes.md", "Kitchen/.Recipes.md.icloud"],
+        );
+        assert!(engine.scan_state.lock().unwrap().not_downloaded.is_empty());
+        let (kept, fresh) = index_and_rebuild(&engine);
+        assert_eq!(kept, fresh);
+    }
+
+    /// A poll that takes the watcher's report of an outside edit updates
+    /// that file, and the next read trusts the index instead of walking
+    /// the workspace.
+    #[test]
+    fn a_polled_outside_edit_leaves_nothing_for_a_read_to_walk() {
+        let (workspace, _app_data, engine) = tree_fixture();
+        // The fixture's own files come first.
+        while !engine
+            .poll_external_changes(std::time::Duration::from_millis(500))
+            .unwrap()
+            .is_empty()
+        {}
+        let walks = engine.workspace_walks_for_testing();
+        std::fs::write(workspace.path().join("Plan.md"), "# Plan\n\nEdited\n").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut changed = Vec::new();
+        while changed.is_empty() && std::time::Instant::now() < deadline {
+            changed = engine
+                .poll_external_changes(std::time::Duration::from_millis(100))
+                .unwrap();
+        }
+        assert_eq!(changed, ["Plan.md"]);
+        // Later reports of the same edit may still arrive; take them too.
+        while !engine
+            .poll_external_changes(std::time::Duration::from_millis(300))
+            .unwrap()
+            .is_empty()
+        {}
+        assert!(!engine.needs_reconcile());
+        assert_eq!(engine.workspace_walks_for_testing(), walks);
+        let (kept, fresh) = index_and_rebuild(&engine);
+        assert_eq!(kept, fresh);
+    }
+
+    /// A rebuild writes its rows in batches, and finds a stable ID that
+    /// files in different batches share as it would in one.
+    #[test]
+    fn a_rebuild_in_batches_matches_one_transaction_and_survives_an_interrupted_one() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        let id = new_object_id("note");
+        let shared = format!("---\nid: {id}\ntype: note\n---\n# Shared\n");
+        put(&engine, "A/0000.md", &shared);
+        for index in 1..(super::super::scan::REBUILD_BATCH * 2 + 10) {
+            put(
+                &engine,
+                &format!("A/{index:04}.md"),
+                &format!("# {index}\n\n[[0000]]\n"),
+            );
+        }
+        put(&engine, "Z/last.md", &shared);
+        // A rebuild that stopped midway left its database behind.
+        std::fs::write(
+            engine.index_path().with_extension("sqlite.next"),
+            b"partial",
+        )
+        .unwrap();
+
+        engine.rebuild_index().unwrap();
+
+        let rebuilt = engine.index.lock().unwrap().derived_rows();
+        let mut single = IndexStore::in_memory().unwrap();
+        let scan = scan_workspace(
+            engine.root(),
+            &[],
+            Some((&HashMap::new(), &HashSet::new())),
+            false,
+        )
+        .unwrap();
+        single.replace_markdown(&scan.changed).unwrap();
+        assert_eq!(rebuilt, single.derived_rows());
+        let conflicts = rebuilt
+            .iter()
+            .filter(|row| {
+                row.starts_with("Text(\"object\")") && row.ends_with("Text(\"conflict\")")
+            })
+            .count();
+        assert_eq!(conflicts, 2);
+        assert!(!engine.index_path().with_extension("sqlite.next").exists());
+    }
+
+    /// Another app's move can reach the engine as a report of the new path
+    /// alone, with the old one in a later batch or never. The ID still
+    /// shows at one path only.
+    #[test]
+    fn a_move_reported_only_at_its_new_path_keeps_one_path_for_the_id() {
+        let workspace = tempdir().unwrap();
+        let app_data = tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        let id = new_object_id("task");
+        put(
+            &engine,
+            "Tasks/ship.md",
+            &format!("---\nid: {id}\ntype: task\n---\n# Ship\n"),
+        );
+        engine.reconcile().unwrap();
+        std::fs::create_dir(engine.root().join("Done")).unwrap();
+        std::fs::rename(
+            engine.root().join("Tasks/ship.md"),
+            engine.root().join("Done/ship.md"),
+        )
+        .unwrap();
+        let walks = engine.workspace_walks_for_testing();
+
+        report(&engine, &["Done/ship.md"]);
+
+        assert_eq!(engine.workspace_walks_for_testing(), walks);
+        assert_eq!(
+            engine.read_object(&id).unwrap().relative_path,
+            "Done/ship.md"
+        );
+        let (kept, fresh) = index_and_rebuild(&engine);
+        assert_eq!(kept, fresh);
     }
 }

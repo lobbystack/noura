@@ -51,7 +51,6 @@ impl WorkspaceEngine {
         // Held until the walk below has indexed the copy.
         let _changes = self.hold_changes();
         let guard = self.write_lock(operation)?;
-        self.collaboration_guard_file_mutation(to)?;
         // Checked again under the lock so a concurrent writer can't be
         // overwritten between the first check and the write.
         if std::fs::symlink_metadata(&destination).is_ok() {
@@ -69,7 +68,7 @@ impl WorkspaceEngine {
         atomic_write(&self.root, relative, &bytes, operation)
             .inspect_err(|_| self.forget_own_write(&copy))?;
         drop(guard);
-        self.reconcile_after_change(operation);
+        self.reconcile_after_change(operation, Some(std::slice::from_ref(&copy)));
         self.announce_own_change(&[&copy]);
         Ok(())
     }

@@ -176,14 +176,25 @@ pub(crate) struct StaleLink {
 
 impl WorkspaceEngine {
     /// The workspace's Markdown files, ready to resolve links against.
-    pub fn link_targets(&self) -> Result<LinkTargets> {
+    /// They're listed again only after the index changed.
+    pub fn link_targets(&self) -> Result<Arc<LinkTargets>> {
         self.reconcile_if_needed()?;
-        let paths = self
-            .index
+        let index = self.index.lock().map_err(|_| lock_error("links_read"))?;
+        let stamp = index.change_stamp()?;
+        let mut cached = self
+            .link_targets
             .lock()
-            .map_err(|_| lock_error("links_read"))?
-            .markdown_paths()?;
-        Ok(LinkTargets::new(paths.iter().map(String::as_str)))
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some((cached_stamp, targets)) = cached.as_ref()
+            && *cached_stamp == stamp
+        {
+            return Ok(targets.clone());
+        }
+        let paths = index.markdown_paths()?;
+        drop(index);
+        let targets = Arc::new(LinkTargets::new(paths.iter().map(String::as_str)));
+        *cached = Some((stamp, targets.clone()));
+        Ok(targets)
     }
 
     /// The file that `link`, written in the file at `source` or at the top
@@ -205,7 +216,17 @@ impl WorkspaceEngine {
 
     /// The link Noura writes for the object with the stable ID `id`.
     pub fn link_to_object(&self, id: &str) -> Result<String> {
-        let path = self.read_object(id)?.relative_path;
+        self.reconcile_if_needed()?;
+        let location = self
+            .index
+            .lock()
+            .map_err(|_| lock_error("links_read"))?
+            .object_location(id)?;
+        let path = match location {
+            Some((path, _)) => path,
+            // Reading the object walks the workspace once before it gives up.
+            None => self.read_object(id)?.relative_path,
+        };
         self.link_to_path(None, &path)
     }
 
@@ -407,11 +428,13 @@ impl WorkspaceEngine {
 
     /// The link targets, with the file at `path` among them when it is a
     /// file of another kind than Markdown, which the index doesn't list.
-    fn link_targets_with(&self, path: &str, operation: &str) -> Result<LinkTargets> {
+    fn link_targets_with(&self, path: &str, operation: &str) -> Result<Arc<LinkTargets>> {
         let file = resolve_for_write(&self.root, path, operation)?;
-        let mut targets = self.link_targets()?;
+        let targets = self.link_targets()?;
         if !is_markdown_path(path) && !targets.contains(path) && file.is_file() {
+            let mut targets = LinkTargets::clone(&targets);
             targets.insert(path);
+            return Ok(Arc::new(targets));
         }
         Ok(targets)
     }
@@ -606,7 +629,6 @@ impl WorkspaceEngine {
         const OPERATION: &str = "links_rewrite";
         let path = resolve_for_write(&self.root, source, OPERATION)?;
         let _guard = self.write_lock(OPERATION)?;
-        self.collaboration_guard_file_mutation(source)?;
         let bytes = read_downloaded(&path, source, OPERATION)?;
         let read_revision = markdown::revision(&bytes);
         let next = match rewritten_links(source, &bytes, renames) {
@@ -857,5 +879,86 @@ fn same_content(left: &ParsedMarkdown, right: &ParsedMarkdown) -> bool {
             },
         ) => left_body == right_body,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_targets_are_listed_again_only_after_the_index_changes() {
+        let workspace = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        engine.create_file("Garden.md", b"# Garden\n").unwrap();
+        let first = engine.link_targets().unwrap();
+        assert!(Arc::ptr_eq(&first, &engine.link_targets().unwrap()));
+        assert_eq!(
+            engine.resolve_link(None, "Garden").unwrap().as_deref(),
+            Some("Garden.md")
+        );
+
+        engine.create_file("Seeds.md", b"# Seeds\n").unwrap();
+        let second = engine.link_targets().unwrap();
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(
+            engine.resolve_link(None, "Seeds").unwrap().as_deref(),
+            Some("Seeds.md")
+        );
+
+        // Another process, such as the MCP server, indexes a file through
+        // its own connection.
+        let mut other = IndexStore::open(engine.index_path()).unwrap();
+        let bytes = b"# Shed\n";
+        other
+            .upsert_markdown(
+                "Shed.md",
+                bytes,
+                1,
+                &markdown::parse_markdown("Shed.md", bytes),
+            )
+            .unwrap();
+        assert!(!Arc::ptr_eq(&second, &engine.link_targets().unwrap()));
+        assert_eq!(
+            engine.resolve_link(None, "Shed").unwrap().as_deref(),
+            Some("Shed.md")
+        );
+
+        drop(other);
+        engine.rebuild_index().unwrap();
+        assert_eq!(engine.resolve_link(None, "Shed").unwrap(), None);
+    }
+
+    #[test]
+    fn a_link_to_an_object_names_the_file_the_index_holds_it_in() {
+        let workspace = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        let created = engine
+            .create_object(crate::CreateObjectInput {
+                object_type: "note".into(),
+                title: "Plan".into(),
+                body: String::new(),
+                relative_path: Some("Garden/Plan.md".into()),
+                properties: BTreeMap::new(),
+            })
+            .unwrap();
+        assert_eq!(
+            engine.link_to_object(&created.value.id).unwrap(),
+            "[[Plan]]"
+        );
+        engine.move_file("Garden/Plan.md", "Yard/Plan.md").unwrap();
+        engine
+            .create_file("Garden/Plan.md", b"# Another plan\n")
+            .unwrap();
+        assert_eq!(
+            engine.link_to_object(&created.value.id).unwrap(),
+            "[[Yard/Plan]]"
+        );
+        let error = engine.link_to_object(&new_object_id("note")).unwrap_err();
+        assert_eq!(error.code, "object_not_found");
     }
 }
