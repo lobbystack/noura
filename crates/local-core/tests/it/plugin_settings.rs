@@ -147,7 +147,6 @@ fn sync_lists_and_writes_the_settings_folder_and_nothing_else_under_noura() {
     assert_eq!(entries, ["Plan.md"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_copy_beside_a_plugins_file_reads_and_goes_to_the_trash_unchanged() {
     let (workspace, _app_data, engine) = engine();
@@ -263,6 +262,7 @@ fn a_link_in_the_settings_folder_reads_nothing_behind_it() {
     assert!(outside.path().join("secret.yaml").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_in_place_of_the_settings_folder_leads_sync_nowhere() {
     let (workspace, _app_data, engine) = engine();
