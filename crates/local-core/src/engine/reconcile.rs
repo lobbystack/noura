@@ -421,9 +421,7 @@ impl WorkspaceEngine {
         let _changes = self.hold_changes();
         // A read waits for the change gate before it trusts the marks, so
         // it never finds this one cleared before the reports behind it are
-        // applied. The watcher queues each report before it marks it: a
-        // report queued before the clear is drained here, and one queued
-        // after it marks again.
+        // applied. The reports queued since the drain above come along.
         self.watched.store(false, Ordering::SeqCst);
         let applied = self.watcher.drain_queued().and_then(|queued| {
             paths.extend(queued);

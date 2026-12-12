@@ -75,7 +75,7 @@ pub struct WatchCoordinator {
 
 impl WatchCoordinator {
     /// Start watching `root`. `on_event` runs on the watcher thread for every
-    /// native event after it is queued; it must be cheap and must not block.
+    /// native event before it is queued; it must be cheap and must not block.
     pub fn new(root: &Path, on_event: impl Fn(&Event) + Send + 'static) -> Self {
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
         let overflowed = Arc::new(AtomicBool::new(false));
@@ -98,17 +98,12 @@ impl WatchCoordinator {
                     return;
                 }
                 // A rescan request is noticed when the poller drains it.
-                let queued = event.as_ref().ok().cloned();
-                if event.is_err() {
-                    flag.store(true, Ordering::SeqCst);
+                match &event {
+                    Ok(event) => on_event(event),
+                    Err(_) => flag.store(true, Ordering::SeqCst),
                 }
                 if sender.try_send(event).is_err() {
                     flag.store(true, Ordering::SeqCst);
-                }
-                // After the queue, so a poller that takes the mark finds
-                // the report.
-                if let Some(event) = queued {
-                    on_event(&event);
                 }
             },
             Config::default(),
