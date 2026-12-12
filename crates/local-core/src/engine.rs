@@ -32,6 +32,7 @@ mod copy;
 mod durable;
 mod files;
 mod import;
+mod consent;
 mod links;
 mod manifest;
 mod objects;
@@ -62,6 +63,7 @@ pub use links::{
     Backlink, LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES,
     OutgoingLink, UnlinkedMention, UnlinkedMentions,
 };
+pub use consent::ConsentFile;
 pub use manifest::ManifestUpdateInput;
 pub use objects::{CreateObjectInput, ObjectPatch};
 pub use plugin_settings::PluginSettingsFile;

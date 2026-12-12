@@ -49,8 +49,15 @@ pub(crate) const ORB_SCHEMA: &str = r#"{"properties":[
   {"name":"effort","kind":{"enum":["off","low","medium","high"]},"nullable":true},
   {"name":"tools","kind":{"list":"string"},"default":[]},
   {"name":"reads","kind":{"list":{"reference":"*"}},"default":[]},
+  {"name":"writes","kind":{"list":"string"},"default":[]},
   {"name":"memory","kind":{"reference":"*"},"nullable":true},
   {"name":"triggers","kind":{"list":"string"},"default":[]},
+  {"name":"network","kind":{"list":"string"},"default":[]},
+  {"name":"connectors","kind":{"list":"string"},"default":[]},
+  {"name":"code","kind":"boolean","default":false},
+  {"name":"browser","kind":"boolean","default":false},
+  {"name":"full_access","kind":"boolean","default":false},
+  {"name":"approval","kind":{"enum":["auto","ask"]},"default":"auto"},
   {"name":"paused","kind":"boolean","default":false}
 ]}"#;
 

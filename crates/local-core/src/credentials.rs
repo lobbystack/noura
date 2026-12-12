@@ -101,6 +101,32 @@ impl CredentialStore for MemoryCredentials {
     }
 }
 
+/// Keeps device secrets in memory, for tests and clients without a
+/// credential store.
+impl SyncCredentials for MemoryCredentials {
+    fn read(&self, reference: &str) -> Result<Zeroizing<String>> {
+        self.get(reference).map(Zeroizing::new)
+    }
+
+    fn write(&self, reference: &str, value: &str) -> Result<()> {
+        self.set(reference, value)
+    }
+
+    fn read_optional(&self, reference: &str) -> Result<Option<Zeroizing<String>>> {
+        Ok(self
+            .secrets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(reference)
+            .cloned()
+            .map(Zeroizing::new))
+    }
+
+    fn delete(&self, reference: &str) -> Result<()> {
+        CredentialStore::delete(self, reference)
+    }
+}
+
 /// A credential store that refuses every request, for clients with no
 /// operating system services.
 pub struct NoCredentials;

@@ -10,15 +10,18 @@
         },
         { "name": "provider", "kind": "string", "nullable": true },
         { "name": "model", "kind": "string", "nullable": true },
-        {
-          "name": "effort",
-          "kind": { "enum": ["off", "low", "medium", "high"] },
-          "nullable": true
-        },
+        { "name": "effort", "kind": { "enum": ["off", "low", "medium", "high"] }, "nullable": true },
         { "name": "tools", "kind": { "list": "string" }, "default": [] },
         { "name": "reads", "kind": { "list": { "reference": "*" } }, "default": [] },
+        { "name": "writes", "kind": { "list": "string" }, "default": [] },
         { "name": "memory", "kind": { "reference": "*" }, "nullable": true },
         { "name": "triggers", "kind": { "list": "string" }, "default": [] },
+        { "name": "network", "kind": { "list": "string" }, "default": [] },
+        { "name": "connectors", "kind": { "list": "string" }, "default": [] },
+        { "name": "code", "kind": "boolean", "default": false },
+        { "name": "browser", "kind": "boolean", "default": false },
+        { "name": "full_access", "kind": "boolean", "default": false },
+        { "name": "approval", "kind": { "enum": ["auto", "ask"] }, "default": "auto" },
         { "name": "paused", "kind": "boolean", "default": false }
       ]
     },
@@ -60,8 +63,41 @@
         "effort": "high",
         "tools": ["tasks__create", "tasks__list", "noura__*"],
         "reads": ["Acme launch"],
+        "writes": [],
         "memory": "Memory",
         "triggers": ["event transcription.finished", "schedule 30 8 * * 1-5"],
+        "network": [],
+        "connectors": [],
+        "code": false,
+        "browser": false,
+        "full_access": false,
+        "approval": "auto",
+        "paused": false
+      }
+    },
+    {
+      "name": "an Orb with every capability field",
+      "path": "Orbs/Research/Research.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- noura__*\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "valid": true,
+      "orb": {
+        "title": "Research",
+        "instructions": "Keep the research notes current.\n",
+        "avatar": null,
+        "color": null,
+        "model": null,
+        "effort": null,
+        "tools": ["noura__*"],
+        "reads": [],
+        "writes": ["Research"],
+        "memory": null,
+        "triggers": ["schedule @daily"],
+        "network": ["api.github.com", "*.wikipedia.org"],
+        "connectors": ["linear"],
+        "code": true,
+        "browser": true,
+        "full_access": true,
+        "approval": "ask",
         "paused": false
       }
     },
@@ -79,8 +115,15 @@
         "effort": null,
         "tools": [],
         "reads": [],
+        "writes": [],
         "memory": null,
         "triggers": [],
+        "network": [],
+        "connectors": [],
+        "code": false,
+        "browser": false,
+        "full_access": false,
+        "approval": "auto",
         "paused": false
       }
     },
@@ -98,8 +141,15 @@
         "effort": null,
         "tools": [],
         "reads": [],
+        "writes": [],
         "memory": null,
         "triggers": [],
+        "network": [],
+        "connectors": [],
+        "code": false,
+        "browser": false,
+        "full_access": false,
+        "approval": "auto",
         "paused": true
       }
     },
@@ -172,6 +222,102 @@
       "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\npaused: sometimes\n---\n",
       "valid": false,
       "problem": { "property": "paused", "code": "wrong_type" }
+    },
+    {
+      "name": "a host is lowercase",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nnetwork:\n- API.github.com\n---\n",
+      "valid": false,
+      "problem": { "property": "network", "code": "invalid_host" }
+    },
+    {
+      "name": "a host has no scheme",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nnetwork:\n- https://api.github.com\n---\n",
+      "valid": false,
+      "problem": { "property": "network", "code": "invalid_host" }
+    },
+    {
+      "name": "a host repeats",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nnetwork:\n- api.github.com\n- api.github.com\n---\n",
+      "valid": false,
+      "problem": { "property": "network", "code": "duplicate_host" }
+    },
+    {
+      "name": "a connector uses a plugin ID's characters",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nconnectors:\n- Linear\n---\n",
+      "valid": false,
+      "problem": { "property": "connectors", "code": "invalid_connector" }
+    },
+    {
+      "name": "a connector repeats",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nconnectors:\n- linear\n- linear\n---\n",
+      "valid": false,
+      "problem": { "property": "connectors", "code": "duplicate_connector" }
+    },
+    {
+      "name": "approval is auto or ask",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\napproval: never\n---\n",
+      "valid": false,
+      "problem": { "property": "approval", "code": "not_allowed" }
+    },
+    {
+      "name": "code is a boolean",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\ncode: sandbox\n---\n",
+      "valid": false,
+      "problem": { "property": "code", "code": "wrong_type" }
+    },
+    {
+      "name": "full access is a boolean",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nfull_access: 'yes'\n---\n",
+      "valid": false,
+      "problem": { "property": "full_access", "code": "wrong_type" }
+    },
+    {
+      "name": "writes hold links or *",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nwrites:\n- Research\n---\n",
+      "valid": false,
+      "problem": { "property": "writes", "code": "invalid_write" }
+    },
+    {
+      "name": "a write repeats",
+      "path": "Orbs/Broken/Broken.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8y\ntype: orb\nwrites:\n- '*'\n- '*'\n---\n",
+      "valid": false,
+      "problem": { "property": "writes", "code": "duplicate_write" }
+    },
+    {
+      "name": "the whole workspace to write",
+      "path": "Orbs/Writer/Writer.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8w\ntype: orb\ntools:\n- noura__*\nwrites:\n- '*'\ncode: true\nbrowser: true\n---\n",
+      "valid": true,
+      "orb": {
+        "title": "Writer",
+        "instructions": "",
+        "avatar": null,
+        "color": null,
+        "model": null,
+        "effort": null,
+        "tools": ["noura__*"],
+        "reads": [],
+        "writes": ["*"],
+        "memory": null,
+        "triggers": [],
+        "network": [],
+        "connectors": [],
+        "code": true,
+        "browser": true,
+        "full_access": false,
+        "approval": "auto",
+        "paused": false
+      }
     }
   ],
   "triggers": [
@@ -395,10 +541,117 @@
           "model": null,
           "provider": null,
           "color": null,
-          "avatar": null
+          "avatar": null,
+          "approval": "auto",
+          "connectors": [],
+          "network": [],
+          "writes": [],
+          "code": false,
+          "browser": false,
+          "full_access": false
         }
       },
-      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nmemory: '[[Memory]]'\ntriggers: []\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\navatar: null\ncolor: null\nprovider: null\nmodel: null\neffort: null\ntools: []\nreads: []\nwrites: []\nmemory: '[[Memory]]'\ntriggers: []\nnetwork: []\nconnectors: []\ncode: false\nbrowser: false\nfull_access: false\napproval: auto\npaused: false\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:00:00Z\n---\n"
     }
+  ],
+  "capabilities": [
+    {
+      "name": "the defaults",
+      "path": "Orbs/A/A.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\n---\n",
+      "hash": "3d63e591dc9419f21340e99b66ee18679e397d1196166acac60a151bf06dac20",
+      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+    },
+    {
+      "name": "empty fields written out hash as the defaults",
+      "path": "Orbs/A/A.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\ntools: []\nwrites: []\nnetwork: []\ncode: false\napproval: auto\nprovider: null\n---\nOther instructions.\n",
+      "hash": "3d63e591dc9419f21340e99b66ee18679e397d1196166acac60a151bf06dac20",
+      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+    },
+    {
+      "name": "look, model, effort, memory, paused and the body don't count",
+      "path": "Orbs/A/A.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\navatar: A\ncolor: red\nmodel: m\neffort: low\nmemory: '[[Memory]]'\npaused: true\n---\nBe brief.\n",
+      "hash": "3d63e591dc9419f21340e99b66ee18679e397d1196166acac60a151bf06dac20",
+      "json": "{\"tools\":[],\"reads\":[],\"writes\":[],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":false,\"browser\":false,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+    },
+    {
+      "name": "every field",
+      "path": "Orbs/Research/Research.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- noura__*\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "hash": "769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454",
+      "json": "{\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
+    },
+    {
+      "name": "the order of a list doesn't count",
+      "path": "Orbs/Research/Research.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- noura__*\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- '*.wikipedia.org'\n- api.github.com\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "hash": "769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454",
+      "json": "{\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
+    },
+    {
+      "name": "one more tool counts",
+      "path": "Orbs/Research/Research.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: anthropic\ntools:\n- noura__*\n- tasks__create\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "hash": "e6b7d0cd332f9e212c754f6b98ee336e3f11e09a2c076338d5e232ce29038119",
+      "json": "{\"tools\":[\"noura__*\",\"tasks__create\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}"
+    },
+    {
+      "name": "the provider counts",
+      "path": "Orbs/Research/Research.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ntype: orb\nprovider: openai\ntools:\n- noura__*\nreads: []\nwrites:\n- '[[Research]]'\ntriggers:\n- schedule @daily\nnetwork:\n- api.github.com\n- '*.wikipedia.org'\nconnectors:\n- linear\ncode: true\nbrowser: true\nfull_access: true\napproval: ask\n---\nKeep the research notes current.\n",
+      "hash": "52938d9d0218d240e4d650d6770dbb88cb9ffd1f63dbe70f7463fef2dd5ecdda",
+      "json": "{\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"openai\"}"
+    },
+    {
+      "name": "a new Orb's defaults",
+      "path": "Orbs/A/A.md",
+      "markdown": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8v\ntype: orb\ntools:\n- noura__*\nreads: []\nwrites:\n- '*'\ncode: true\nbrowser: true\nfull_access: false\n---\n",
+      "hash": "7f358b523f95028c2264167ffb3fdcddd675234d8274d9dc071f6bc6158a9985",
+      "json": "{\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"*\"],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":true,\"browser\":true,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}"
+    }
+  ],
+  "fits": [
+    { "name": "the same fits", "granted": "every field", "current": "every field", "beyond": [] },
+    {
+      "name": "the defaults fit within anything with the same provider",
+      "granted": "a new Orb's defaults",
+      "current": "the defaults",
+      "beyond": []
+    },
+    {
+      "name": "one more tool is beyond",
+      "granted": "every field",
+      "current": "one more tool counts",
+      "beyond": ["tools"]
+    },
+    {
+      "name": "another provider is beyond",
+      "granted": "every field",
+      "current": "the provider counts",
+      "beyond": ["provider"]
+    },
+    {
+      "name": "the new Orb's defaults go beyond nothing granted",
+      "granted": "the defaults",
+      "current": "a new Orb's defaults",
+      "beyond": ["tools", "writes", "code", "browser"]
+    },
+    {
+      "name": "ask fits within auto, and the rest goes beyond the new Orb's defaults",
+      "granted": "a new Orb's defaults",
+      "current": "every field",
+      "beyond": ["triggers", "network", "connectors", "full_access", "provider"]
+    }
+  ],
+  "hosts": [
+    { "granted": "*.wikipedia.org", "host": "en.wikipedia.org", "covers": true },
+    { "granted": "*.wikipedia.org", "host": "*.en.wikipedia.org", "covers": true },
+    { "granted": "*.wikipedia.org", "host": "wikipedia.org", "covers": false },
+    { "granted": "*.wikipedia.org", "host": "enwikipedia.org", "covers": false },
+    { "granted": "api.github.com", "host": "api.github.com", "covers": true },
+    { "granted": "api.github.com", "host": "*.api.github.com", "covers": false },
+    { "granted": "github.com", "host": "api.github.com", "covers": false }
   ]
 }

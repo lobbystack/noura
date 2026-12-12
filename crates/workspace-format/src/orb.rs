@@ -78,8 +78,15 @@ pub const ORB_SCHEMA: &str = r#"{"properties":[
   {"name":"effort","kind":{"enum":["off","low","medium","high"]},"nullable":true},
   {"name":"tools","kind":{"list":"string"},"default":[]},
   {"name":"reads","kind":{"list":{"reference":"*"}},"default":[]},
+  {"name":"writes","kind":{"list":"string"},"default":[]},
   {"name":"memory","kind":{"reference":"*"},"nullable":true},
   {"name":"triggers","kind":{"list":"string"},"default":[]},
+  {"name":"network","kind":{"list":"string"},"default":[]},
+  {"name":"connectors","kind":{"list":"string"},"default":[]},
+  {"name":"code","kind":"boolean","default":false},
+  {"name":"browser","kind":"boolean","default":false},
+  {"name":"full_access","kind":"boolean","default":false},
+  {"name":"approval","kind":{"enum":["auto","ask"]},"default":"auto"},
   {"name":"paused","kind":"boolean","default":false}
 ]}"#;
 
@@ -148,9 +155,26 @@ pub struct Orb {
     /// The links its read tool and its trigger messages may follow. Empty
     /// means the whole workspace.
     pub reads: Vec<String>,
+    /// The links to the folders and objects it may change, each between
+    /// `[[` and `]]`, or [`EVERYTHING`] for the whole workspace. Empty
+    /// means none.
+    pub writes: Vec<String>,
     /// The link to its memory file, between `[[` and `]]`.
     pub memory: Option<String>,
     pub triggers: Vec<Trigger>,
+    /// The hosts its web, code and connector calls may reach, beyond web
+    /// search and page reads.
+    pub network: Vec<String>,
+    /// The connectors it may call, by connector ID.
+    pub connectors: Vec<String>,
+    /// Whether it may run code in Noura's sandbox (ADR 0011).
+    pub code: bool,
+    /// Whether it may use a browser.
+    pub browser: bool,
+    /// Whether its code and browser run without the sandbox.
+    pub full_access: bool,
+    /// Whether it asks before changes you can undo.
+    pub approval: ApprovalMode,
     /// You paused it: none of its triggers fire.
     pub paused: bool,
 }
@@ -163,8 +187,10 @@ pub struct OrbProblem {
     /// A schema code (`wrong_type`, `not_allowed`, `invalid_date`,
     /// `invalid_reference`) or an Orb rule's code: `invalid_avatar`,
     /// `invalid_provider`, `invalid_model`, `invalid_tool`,
-    /// `duplicate_tool`, `invalid_trigger`, `schedule_too_frequent` or
-    /// `duplicate_trigger`.
+    /// `duplicate_tool`, `invalid_trigger`, `schedule_too_frequent`,
+    /// `duplicate_trigger`, `invalid_write`, `duplicate_write`,
+    /// `invalid_host`, `duplicate_host`, `invalid_connector` or
+    /// `duplicate_connector`.
     pub code: String,
 }
 
@@ -239,10 +265,28 @@ pub fn read_orb(object: &WorkspaceObject) -> Result<Orb, OrbProblem> {
         }
         tools.push(pattern);
     }
-    let reads = strings(properties.get("reads"))
-        .iter()
-        .filter_map(|value| crate::links::property_link(value).map(str::to_owned))
-        .collect();
+    let links = |name: &str| -> Vec<String> {
+        strings(properties.get(name))
+            .iter()
+            .filter_map(|value| crate::links::property_link(value).map(str::to_owned))
+            .collect()
+    };
+    let reads = links("reads");
+    let mut writes = Vec::new();
+    for text in strings(properties.get("writes")) {
+        let write = if text == EVERYTHING {
+            text
+        } else {
+            crate::links::property_link(&text)
+                .filter(|link| *link != EVERYTHING)
+                .map(str::to_owned)
+                .ok_or_else(|| OrbProblem::new("writes", "invalid_write"))?
+        };
+        if writes.contains(&write) {
+            return Err(OrbProblem::new("writes", "duplicate_write"));
+        }
+        writes.push(write);
+    }
     let memory = properties
         .get("memory")
         .and_then(Value::as_str)
@@ -257,6 +301,21 @@ pub fn read_orb(object: &WorkspaceObject) -> Result<Orb, OrbProblem> {
         }
         triggers.push(trigger);
     }
+    let network = distinct(properties.get("network"), "network", "host", valid_host)?;
+    let connectors = distinct(
+        properties.get("connectors"),
+        "connectors",
+        "connector",
+        valid_plugin_id,
+    )?;
+    let flag = |name: &str| properties.get(name).and_then(Value::as_bool).unwrap_or(false);
+    let (code, browser, full_access) = (flag("code"), flag("browser"), flag("full_access"));
+    // The schema allows only the two words.
+    let approval = properties
+        .get("approval")
+        .and_then(Value::as_str)
+        .and_then(ApprovalMode::parse)
+        .unwrap_or_default();
     let paused = properties
         .get("paused")
         .and_then(Value::as_bool)
@@ -274,10 +333,366 @@ pub fn read_orb(object: &WorkspaceObject) -> Result<Orb, OrbProblem> {
         effort,
         tools,
         reads,
+        writes,
         memory,
         triggers,
+        network,
+        connectors,
+        code,
+        browser,
+        full_access,
+        approval,
         paused,
     })
+}
+
+/// The values of the list `value`, each passing `valid`, none twice.
+/// Fails with `invalid_<what>` or `duplicate_<what>` on `property`.
+fn distinct(
+    value: Option<&Value>,
+    property: &str,
+    what: &str,
+    valid: fn(&str) -> bool,
+) -> Result<Vec<String>, OrbProblem> {
+    let mut values = Vec::new();
+    for text in strings(value) {
+        if !valid(&text) {
+            return Err(OrbProblem::new(property, &format!("invalid_{what}")));
+        }
+        if values.contains(&text) {
+            return Err(OrbProblem::new(property, &format!("duplicate_{what}")));
+        }
+        values.push(text);
+    }
+    Ok(values)
+}
+
+/// Whether `host` is a host name as `network` lists it: lowercase ASCII
+/// labels of letters, digits and inner hyphens, one dot apart, at most
+/// 253 bytes, optionally after `*.` for every name under it.
+pub fn valid_host(host: &str) -> bool {
+    let name = host.strip_prefix("*.").unwrap_or(host);
+    !name.is_empty()
+        && host.len() <= 253
+        && name.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+}
+
+/// The `writes` entry that means the whole workspace.
+pub const EVERYTHING: &str = "*";
+
+/// Whether an Orb asks before changes you can undo (`ask`) or only before
+/// consequential ones (`auto`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ApprovalMode {
+    #[default]
+    Auto,
+    Ask,
+}
+
+impl ApprovalMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Ask => "ask",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Auto, Self::Ask]
+            .into_iter()
+            .find(|mode| mode.as_str() == text)
+    }
+}
+
+/// The tag the capability hash starts with.
+pub const CAPABILITIES_TAG: &str = "noura.orb.capabilities.v1";
+
+/// What an Orb may do: its capability fields, which a grant approves.
+/// Each list holds its values in canonical form, sorted, so the order the
+/// file lists them in doesn't count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Capabilities {
+    pub tools: Vec<String>,
+    /// Empty means the whole workspace.
+    pub reads: Vec<String>,
+    /// [`EVERYTHING`] means the whole workspace; empty means none.
+    pub writes: Vec<String>,
+    pub triggers: Vec<String>,
+    pub network: Vec<String>,
+    pub connectors: Vec<String>,
+    pub code: bool,
+    pub browser: bool,
+    pub full_access: bool,
+    pub approval: ApprovalMode,
+    pub provider: Option<String>,
+}
+
+fn sorted(mut values: Vec<String>) -> Vec<String> {
+    values.sort();
+    values.dedup();
+    values
+}
+
+impl Orb {
+    /// The Orb's capability fields.
+    pub fn capabilities(&self) -> Capabilities {
+        let writes = if self.writes.iter().any(|write| write == EVERYTHING) {
+            vec![EVERYTHING.to_owned()]
+        } else {
+            sorted(self.writes.clone())
+        };
+        Capabilities {
+            tools: sorted(self.tools.iter().map(ToString::to_string).collect()),
+            reads: sorted(self.reads.clone()),
+            writes,
+            triggers: sorted(self.triggers.iter().map(Trigger::canonical).collect()),
+            network: sorted(self.network.clone()),
+            connectors: sorted(self.connectors.clone()),
+            code: self.code,
+            browser: self.browser,
+            full_access: self.full_access,
+            approval: self.approval,
+            provider: self.provider.clone(),
+        }
+    }
+}
+
+/// The capability fields' names, in the order the hash and the JSON form
+/// take them.
+const CAPABILITY_FIELDS: [&str; 11] = [
+    "tools",
+    "reads",
+    "writes",
+    "triggers",
+    "network",
+    "connectors",
+    "code",
+    "browser",
+    "full_access",
+    "approval",
+    "provider",
+];
+
+impl Capabilities {
+    /// Each field's values as text, in [`CAPABILITY_FIELDS`] order: a list
+    /// field's values, a flag's `true` or `false`, `approval`'s word, and
+    /// none or one provider.
+    fn fields(&self) -> [Vec<&str>; 11] {
+        fn list(values: &[String]) -> Vec<&str> {
+            values.iter().map(String::as_str).collect()
+        }
+        let flag = |on: bool| vec![if on { "true" } else { "false" }];
+        [
+            list(&self.tools),
+            list(&self.reads),
+            list(&self.writes),
+            list(&self.triggers),
+            list(&self.network),
+            list(&self.connectors),
+            flag(self.code),
+            flag(self.browser),
+            flag(self.full_access),
+            vec![self.approval.as_str()],
+            self.provider.as_deref().into_iter().collect(),
+        ]
+    }
+
+    /// The capability hash: BLAKE3 over the tag, as one length byte and its
+    /// ASCII, then each field in [`CAPABILITY_FIELDS`] order, as a
+    /// big-endian `u32` count of values and each value as a big-endian
+    /// `u32` byte length and its UTF-8. A flag holds `true` or `false`,
+    /// `approval` its word, and `provider` none or one value.
+    pub fn hash(&self) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&tag_frame(CAPABILITIES_TAG));
+        for values in self.fields() {
+            hasher.update(&(values.len() as u32).to_be_bytes());
+            for value in values {
+                hasher.update(&(value.len() as u32).to_be_bytes());
+                hasher.update(value.as_bytes());
+            }
+        }
+        *hasher.finalize().as_bytes()
+    }
+
+    /// The capabilities as one line of JSON, the form a grant records:
+    /// every field in [`CAPABILITY_FIELDS`] order, no spaces, lists sorted,
+    /// flags as booleans and `provider` as a string or `null`.
+    pub fn to_json(&self) -> String {
+        let text = |value: &str| serde_json::Value::String(value.to_owned()).to_string();
+        let list = |values: &[String]| {
+            let items: Vec<String> = values.iter().map(|value| text(value)).collect();
+            format!("[{}]", items.join(","))
+        };
+        let parts = [
+            list(&self.tools),
+            list(&self.reads),
+            list(&self.writes),
+            list(&self.triggers),
+            list(&self.network),
+            list(&self.connectors),
+            self.code.to_string(),
+            self.browser.to_string(),
+            self.full_access.to_string(),
+            text(self.approval.as_str()),
+            self.provider
+                .as_deref()
+                .map_or_else(|| "null".to_owned(), text),
+        ];
+        let fields: Vec<String> = CAPABILITY_FIELDS
+            .iter()
+            .zip(parts)
+            .map(|(name, value)| format!("\"{name}\":{value}"))
+            .collect();
+        format!("{{{}}}", fields.join(","))
+    }
+
+    /// The capabilities `text` holds in the form [`Capabilities::to_json`]
+    /// writes, and only that form: every value passes the Orb rules.
+    pub fn from_json(text: &str) -> Option<Self> {
+        let value: Value = serde_json::from_str(text).ok()?;
+        let object = value.as_object()?;
+        let list = |name: &str| -> Option<Vec<String>> {
+            object
+                .get(name)?
+                .as_array()?
+                .iter()
+                .map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        };
+        let flag = |name: &str| object.get(name)?.as_bool();
+        let tools = list("tools")?;
+        if !tools
+            .iter()
+            .all(|tool| ToolPattern::parse(tool).is_some_and(|pattern| pattern.to_string() == *tool))
+        {
+            return None;
+        }
+        let triggers = list("triggers")?;
+        if !triggers
+            .iter()
+            .all(|trigger| Trigger::parse(trigger).is_ok_and(|parsed| parsed.canonical() == *trigger))
+        {
+            return None;
+        }
+        let reads = list("reads")?;
+        let writes = list("writes")?;
+        let network = list("network")?;
+        let connectors = list("connectors")?;
+        let named = |value: &String| single_line(value) && value.trim() == value;
+        let provider = match object.get("provider")? {
+            Value::Null => None,
+            Value::String(provider) if single_line(provider) => Some(provider.clone()),
+            _ => return None,
+        };
+        let valid = reads.iter().all(named)
+            && writes.iter().all(named)
+            && (writes.len() == 1 || !writes.iter().any(|write| write == EVERYTHING))
+            && network.iter().all(|host| valid_host(host))
+            && connectors.iter().all(|connector| valid_plugin_id(connector));
+        let capabilities = Self {
+            tools,
+            reads,
+            writes,
+            triggers,
+            network,
+            connectors,
+            code: flag("code")?,
+            browser: flag("browser")?,
+            full_access: flag("full_access")?,
+            approval: ApprovalMode::parse(object.get("approval")?.as_str()?)?,
+            provider,
+        };
+        (valid && object.len() == CAPABILITY_FIELDS.len() && capabilities.to_json() == text)
+            .then_some(capabilities)
+    }
+
+    /// The fields in which `self` reaches beyond `granted`, by name, in
+    /// [`CAPABILITY_FIELDS`] order. None means `self` fits within the
+    /// grant: every tool and host is covered by a granted pattern, the
+    /// links, triggers and connectors are among the granted ones, the
+    /// reads and writes reach no further, each flag is on only where the
+    /// grant's is, `ask` stands where the grant says `auto` or `ask`, and
+    /// the provider is the same.
+    pub fn beyond(&self, granted: &Capabilities) -> Vec<&'static str> {
+        let subset = |mine: &[String], theirs: &[String]| mine.iter().all(|value| theirs.contains(value));
+        let tools = self.tools.iter().all(|tool| {
+            let Some(tool) = ToolPattern::parse(tool) else {
+                return false;
+            };
+            granted
+                .tools
+                .iter()
+                .filter_map(|known| ToolPattern::parse(known))
+                .any(|known| known.covers(&tool))
+        });
+        let reads = granted.reads.is_empty() || (!self.reads.is_empty() && subset(&self.reads, &granted.reads));
+        let writes = granted.writes.iter().any(|write| write == EVERYTHING)
+            || subset(&self.writes, &granted.writes);
+        let network = self
+            .network
+            .iter()
+            .all(|host| granted.network.iter().any(|known| host_covers(known, host)));
+        let flag = |mine: bool, theirs: bool| !mine || theirs;
+        let approval = self.approval == ApprovalMode::Ask || granted.approval == ApprovalMode::Auto;
+        let fits = [
+            tools,
+            reads,
+            writes,
+            subset(&self.triggers, &granted.triggers),
+            network,
+            subset(&self.connectors, &granted.connectors),
+            flag(self.code, granted.code),
+            flag(self.browser, granted.browser),
+            flag(self.full_access, granted.full_access),
+            approval,
+            self.provider == granted.provider,
+        ];
+        CAPABILITY_FIELDS
+            .iter()
+            .zip(fits)
+            .filter(|(_, fits)| !fits)
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
+    /// Whether `self` fits within `granted`, as [`Capabilities::beyond`]
+    /// judges.
+    pub fn fits_within(&self, granted: &Capabilities) -> bool {
+        self.beyond(granted).is_empty()
+    }
+}
+
+/// Whether the `network` entry `granted` covers the host `host`: the same
+/// entry, or a name under a granted `*.` pattern's domain.
+pub fn host_covers(granted: &str, host: &str) -> bool {
+    if granted == host {
+        return true;
+    }
+    let Some(domain) = granted.strip_prefix("*.") else {
+        return false;
+    };
+    host.strip_prefix("*.")
+        .unwrap_or(host)
+        .strip_suffix(domain)
+        .is_some_and(|rest| rest.ends_with('.'))
+}
+
+/// A tag as the hashes and signatures of Orbs frame it: one byte holding
+/// its length, then its ASCII.
+pub fn tag_frame(tag: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(tag.len() + 1);
+    out.push(u8::try_from(tag.len()).expect("a tag is shorter than 256 bytes"));
+    out.extend_from_slice(tag.as_bytes());
+    out
 }
 
 /// How hard an Orb's model reasons before it answers, as its file names
@@ -371,6 +786,18 @@ impl ToolPattern {
                 tool: named,
             } => known == plugin && named == tool,
             Self::Plugin(known) => known == plugin && !tool.is_empty(),
+        }
+    }
+}
+
+impl ToolPattern {
+    /// Whether every tool `other` names falls under `self`.
+    pub fn covers(&self, other: &ToolPattern) -> bool {
+        match (self, other) {
+            (Self::Plugin(mine), Self::Plugin(theirs)) => mine == theirs,
+            (Self::Plugin(mine), Self::Tool { plugin, .. }) => mine == plugin,
+            (Self::Tool { .. }, Self::Plugin(_)) => false,
+            (mine @ Self::Tool { .. }, theirs @ Self::Tool { .. }) => mine == theirs,
         }
     }
 }
@@ -977,8 +1404,15 @@ mod conformance {
                     "effort": orb.effort.map(Effort::as_str),
                     "tools": tools,
                     "reads": orb.reads,
+                    "writes": orb.writes,
                     "memory": orb.memory,
                     "triggers": triggers,
+                    "network": orb.network,
+                    "connectors": orb.connectors,
+                    "code": orb.code,
+                    "browser": orb.browser,
+                    "full_access": orb.full_access,
+                    "approval": orb.approval.as_str(),
                     "paused": orb.paused,
                 });
                 assert_eq!(&actual, expected, "{name}");
@@ -987,6 +1421,45 @@ mod conformance {
                 assert_eq!(problem.property, case["problem"]["property"], "{name}");
                 assert_eq!(problem.code, case["problem"]["code"], "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn each_capability_hash_matches_its_vector() {
+        for case in cases(&fixture(), "capabilities") {
+            let capabilities = read_orb(&managed(case)).unwrap().capabilities();
+            let hash = crate::grants::to_hex(&capabilities.hash());
+            assert_eq!(hash, case["hash"].as_str().unwrap(), "{}", case["name"]);
+            let json = capabilities.to_json();
+            assert_eq!(json, case["json"].as_str().unwrap(), "{}", case["name"]);
+            assert_eq!(Capabilities::from_json(&json), Some(capabilities));
+        }
+    }
+
+    #[test]
+    fn each_orb_fits_within_its_grant_or_names_what_goes_beyond() {
+        let fixture = fixture();
+        let named = |name: &Value| {
+            let case = cases(&fixture, "capabilities")
+                .iter()
+                .find(|case| case["name"] == *name)
+                .unwrap();
+            read_orb(&managed(case)).unwrap().capabilities()
+        };
+        for case in cases(&fixture, "fits") {
+            let beyond = named(&case["current"]).beyond(&named(&case["granted"]));
+            let expected: Vec<&str> = case["beyond"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|field| field.as_str().unwrap())
+                .collect();
+            assert_eq!(beyond, expected, "{}", case["name"]);
+        }
+        for case in cases(&fixture, "hosts") {
+            let granted = case["granted"].as_str().unwrap();
+            let host = case["host"].as_str().unwrap();
+            assert_eq!(host_covers(granted, host), case["covers"] == true, "{host}");
         }
     }
 
@@ -1147,3 +1620,4 @@ mod conformance {
         }
     }
 }
+

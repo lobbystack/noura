@@ -692,17 +692,45 @@ impl Decode for Payload {
 pub const SETTINGS_FOLDER: &str = ".noura/settings";
 
 #[cfg(feature = "plugin-settings")]
+/// The folders whose files, one folder down, sync carries although they
+/// lie under the reserved root `.noura`: the grants each Orb's folder holds
+/// and the call approvals each run's folder holds (§13).
+pub const CONSENT_FOLDERS: [&str; 2] = [".noura/grants", ".noura/approvals"];
+
+#[cfg(feature = "plugin-settings")]
 /// Checks the path of a `file` payload against §13: [`validate_path`]'s
-/// rules, with one exception. A file directly in `.noura/settings`, whose
-/// name doesn't start with a dot, passes. A text-mode note's `path` takes
-/// no exception, so the collaboration sandbox keeps [`validate_path`].
+/// rules, with two exceptions. A file directly in `.noura/settings`, whose
+/// name doesn't start with a dot, passes, and so does a file one folder
+/// down in a folder of [`CONSENT_FOLDERS`], when neither the folder's name
+/// nor the file's starts with a dot. A text-mode note's `path` takes no
+/// exception, so the collaboration sandbox keeps [`validate_path`].
 pub fn validate_file_path(bytes: &[u8]) -> Result<&str, DecodeErrorKind> {
     match validate_path(bytes) {
-        Err(DecodeErrorKind::InvalidPath) if is_settings_file(bytes) => {
+        Err(DecodeErrorKind::InvalidPath) if is_settings_file(bytes) || is_consent_file(bytes) => {
             Ok(std::str::from_utf8(bytes).map_err(|_| DecodeErrorKind::InvalidUtf8)?)
         }
         other => other,
     }
+}
+
+#[cfg(feature = "plugin-settings")]
+/// Whether `bytes` names a file one folder down in a folder of
+/// [`CONSENT_FOLDERS`], whose folder and file names pass the path rules
+/// and don't start with a dot.
+pub fn is_consent_file(bytes: &[u8]) -> bool {
+    CONSENT_FOLDERS.iter().any(|folder| {
+        let Some(rest) = bytes
+            .strip_prefix(folder.as_bytes())
+            .and_then(|rest| rest.strip_prefix(b"/"))
+        else {
+            return false;
+        };
+        let parts: Vec<&[u8]> = rest.split(|byte| *byte == b'/').collect();
+        bytes.len() <= MAX_PATH_LEN
+            && parts.len() == 2
+            && parts.iter().all(|part| !part.starts_with(b"."))
+            && validate_path(rest).is_ok()
+    })
 }
 
 #[cfg(feature = "plugin-settings")]

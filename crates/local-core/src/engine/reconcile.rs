@@ -600,7 +600,10 @@ impl WorkspaceEngine {
             if let Some(relative) = relative
                 .to_str()
                 .map(|value| value.replace('\\', "/"))
-                .filter(|value| workspace_format::is_in_plugin_settings_folder(value))
+                .filter(|value| {
+                    workspace_format::is_in_plugin_settings_folder(value)
+                        || workspace_format::grants::is_consent_file(value)
+                })
             {
                 if !journal.reported(&relative, &path, now) {
                     settings.push(relative);
@@ -620,6 +623,31 @@ impl WorkspaceEngine {
                         && !journal.reported(&inside, &entry.path(), now)
                     {
                         settings.push(inside);
+                    }
+                }
+                continue;
+            }
+            // The same holds for an Orb's or a run's new folder of consent
+            // records, and for the folders that hold them.
+            if let Some(folder) = relative
+                .to_str()
+                .map(|value| value.replace('\\', "/"))
+                .filter(|value| workspace_format::grants::is_consent_folder(value))
+            {
+                let mut folders = vec![(folder, path.clone())];
+                while let Some((folder, path)) = folders.pop() {
+                    for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
+                        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                            continue;
+                        };
+                        let inside = format!("{folder}/{name}");
+                        if workspace_format::grants::is_consent_folder(&inside) {
+                            folders.push((inside, entry.path()));
+                        } else if workspace_format::grants::is_consent_file(&inside)
+                            && !journal.reported(&inside, &entry.path(), now)
+                        {
+                            settings.push(inside);
+                        }
                     }
                 }
                 continue;

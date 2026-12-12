@@ -449,6 +449,104 @@
 		{
 			"expect": true,
 			"kind": "file_path",
+			"name": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-48ab3b125beb5bdb50f6e73fd04d4bac.yaml",
+			"path": "2e6e6f7572612f6772616e74732f6f72625f30316a643878336b3971326d377634633662316e3070357238782f312d34386162336231323562656235626462353066366537336664303464346261632e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": true,
+			"kind": "file_path",
+			"name": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-48ab3b125beb5bdb50f6e73fd04d4bac (2).yaml",
+			"path": "2e6e6f7572612f6772616e74732f6f72625f30316a643878336b3971326d377634633662316e3070357238782f312d3438616233623132356265623562646235306636653733666430346434626163202832292e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": true,
+			"kind": "file_path",
+			"name": ".noura/approvals/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z/toolu_01.yaml",
+			"path": "2e6e6f7572612f617070726f76616c732f6f72622d72756e5f30316a643878336b3971326d377634633662316e30703572387a2f746f6f6c755f30312e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/.DS_Store",
+			"path": "2e6e6f7572612f6772616e74732f6f72625f30316a643878336b3971326d377634633662316e3070357238782f2e44535f53746f7265",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/grants/.orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-a.yaml",
+			"path": "2e6e6f7572612f6772616e74732f2e6f72625f30316a643878336b3971326d377634633662316e3070357238782f312d612e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/grants/1-a.yaml",
+			"path": "2e6e6f7572612f6772616e74732f312d612e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x",
+			"path": "2e6e6f7572612f6772616e74732f6f72625f30316a643878336b3971326d377634633662316e307035723878",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/",
+			"path": "2e6e6f7572612f6772616e74732f6f72625f30316a643878336b3971326d377634633662316e3070357238782f",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/a/1-a.yaml",
+			"path": "2e6e6f7572612f6772616e74732f6f72625f30316a643878336b3971326d377634633662316e3070357238782f612f312d612e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/../../workspace.yaml",
+			"path": "2e6e6f7572612f6772616e74732f6f72625f30316a643878336b3971326d377634633662316e3070357238782f2e2e2f2e2e2f776f726b73706163652e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/CON",
+			"path": "2e6e6f7572612f6772616e74732f6f72625f30316a643878336b3971326d377634633662316e3070357238782f434f4e",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/Grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-a.yaml",
+			"path": "2e6e6f7572612f4772616e74732f6f72625f30316a643878336b3971326d377634633662316e3070357238782f312d612e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/approvals/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z/a:b.yaml",
+			"path": "2e6e6f7572612f617070726f76616c732f6f72622d72756e5f30316a643878336b3971326d377634633662316e30703572387a2f613a622e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": false,
+			"kind": "file_path",
+			"name": ".noura/leases/orb_01jd8x3k9q2m7v4c6b1n0p5r8x.yaml",
+			"path": "2e6e6f7572612f6c65617365732f6f72625f30316a643878336b3971326d377634633662316e3070357238782e79616d6c",
+			"text_path": false
+		},
+		{
+			"expect": true,
+			"kind": "file_path",
 			"name": "Notes/.noura/settings/calendar.yaml",
 			"path": "4e6f7465732f2e6e6f7572612f73657474696e67732f63616c656e6461722e79616d6c",
 			"text_path": true

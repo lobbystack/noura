@@ -7,6 +7,7 @@
 //! overwritten, and is durable before it returns.
 
 use super::*;
+use workspace_format::grants::{APPROVALS_FOLDER, GRANTS_FOLDER, is_consent_file, is_consent_folder};
 use workspace_format::{PLUGIN_SETTINGS_FOLDER, is_in_plugin_settings_folder};
 
 /// The operation name the writes report.
@@ -192,31 +193,69 @@ impl WorkspaceEngine {
         Ok(listing)
     }
 
-    /// Adds the files directly in `.noura/settings`, the one folder under
-    /// `.noura` that sync carries (v1.md, Plugin settings). Dot files stay
-    /// out, as everywhere, and so do folders. A link in place of `.noura`
-    /// or of the folder leads elsewhere, so nothing behind it is listed.
+    /// Adds the files directly in `.noura/settings` (v1.md, Plugin
+    /// settings) and the consent records one folder down in
+    /// `.noura/grants` and `.noura/approvals` (v1.md, Grants): the folders
+    /// under `.noura` that sync carries.
     fn list_plugin_settings(&self, listing: &mut SyncedListing) {
-        let folder = self.root.join(PLUGIN_SETTINGS_FOLDER);
-        for part in [self.root.join(".noura"), folder.clone()] {
-            match std::fs::symlink_metadata(&part) {
+        self.list_flat(listing, PLUGIN_SETTINGS_FOLDER, is_in_plugin_settings_folder);
+        for parent in [GRANTS_FOLDER, APPROVALS_FOLDER] {
+            if !self.real_folder(listing, parent) {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(self.root.join(parent)) else {
+                listing.complete = false;
+                continue;
+            };
+            let mut owners: Vec<String> = entries
+                .flatten()
+                .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
+                .filter(|name| !name.starts_with('.'))
+                .map(|name| format!("{parent}/{name}"))
+                .filter(|folder| is_consent_folder(folder))
+                .collect();
+            owners.sort();
+            for owner in owners {
+                self.list_flat(listing, &owner, is_consent_file);
+            }
+        }
+    }
+
+    /// Whether `folder` and each folder above it under the root is a real
+    /// folder. A link in place of any of them leads elsewhere, so nothing
+    /// behind it is listed, and the listing says so.
+    fn real_folder(&self, listing: &mut SyncedListing, folder: &str) -> bool {
+        let mut cursor = self.root.clone();
+        for part in folder.split('/') {
+            cursor.push(part);
+            match std::fs::symlink_metadata(&cursor) {
                 Ok(metadata) if metadata.is_dir() => {}
                 Ok(metadata) if metadata.file_type().is_symlink() => {
                     listing.skipped.push(SkippedEntry {
-                        relative_path: Some(PLUGIN_SETTINGS_FOLDER.to_owned()),
+                        relative_path: Some(folder.to_owned()),
                         reason: SkipReason::Symlink,
                     });
-                    return;
+                    return false;
                 }
-                _ => return,
+                _ => return false,
             }
         }
-        let entries = match std::fs::read_dir(&folder) {
+        true
+    }
+
+    /// Adds the files directly in `folder`, a folder under `.noura` that
+    /// sync carries, whose paths `carried` accepts. Dot files stay out, as
+    /// everywhere, and so do folders.
+    fn list_flat(&self, listing: &mut SyncedListing, folder: &str, carried: fn(&str) -> bool) {
+        if !self.real_folder(listing, folder) {
+            return;
+        }
+        let entries = match std::fs::read_dir(self.root.join(folder)) {
             Ok(entries) => entries,
             Err(_) => {
                 listing.complete = false;
                 listing.skipped.push(SkippedEntry {
-                    relative_path: Some(PLUGIN_SETTINGS_FOLDER.to_owned()),
+                    relative_path: Some(folder.to_owned()),
                     reason: SkipReason::Unreadable,
                 });
                 return;
@@ -229,14 +268,14 @@ impl WorkspaceEngine {
             };
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 listing.skipped.push(SkippedEntry {
-                    relative_path: Some(PLUGIN_SETTINGS_FOLDER.to_owned()),
+                    relative_path: Some(folder.to_owned()),
                     reason: SkipReason::UnsupportedName,
                 });
                 continue;
             };
             if let Some(real) = placeholder_target(&name) {
-                let real = format!("{PLUGIN_SETTINGS_FOLDER}/{real}");
-                if is_in_plugin_settings_folder(&real) {
+                let real = format!("{folder}/{real}");
+                if carried(&real) {
                     listing.skipped.push(SkippedEntry {
                         relative_path: Some(real),
                         reason: SkipReason::NotDownloaded,
@@ -244,8 +283,8 @@ impl WorkspaceEngine {
                 }
                 continue;
             }
-            let relative = format!("{PLUGIN_SETTINGS_FOLDER}/{name}");
-            if !is_in_plugin_settings_folder(&relative) {
+            let relative = format!("{folder}/{name}");
+            if !carried(&relative) {
                 continue;
             }
             match std::fs::symlink_metadata(entry.path()) {
@@ -510,7 +549,9 @@ impl WorkspaceEngine {
     fn follow_sync_change(&self, paths: &[&str]) {
         let markdown: Vec<String> = paths
             .iter()
-            .filter(|path| is_markdown_path(path) && !is_in_plugin_settings_folder(path))
+            .filter(|path| {
+                is_markdown_path(path) && !is_in_plugin_settings_folder(path) && !is_consent_file(path)
+            })
             .map(|path| (*path).to_owned())
             .collect();
         if let Err(error) = self.reconcile_paths(&markdown, EventSource::Sync) {

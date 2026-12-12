@@ -1,0 +1,199 @@
+{
+  "description": "Signed consent records (v1.md, Grants): grants, revocations, skill approvals and call approvals with known Ed25519 test keys, records that fail to read, copies changed after signing whose signature fails, and the paths sync carries.",
+  "fixture_keys_are_public_test_values": true,
+  "keys": [
+    {
+      "name": "laptop",
+      "seed": "1111111111111111111111111111111111111111111111111111111111111111",
+      "public": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+      "device": "48ab3b125beb5bdb50f6e73fd04d4bac"
+    },
+    {
+      "name": "desktop",
+      "seed": "2222222222222222222222222222222222222222222222222222222222222222",
+      "public": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+      "device": "d00a08d4f10135cfb438925180bbfe92"
+    },
+    {
+      "name": "offline",
+      "seed": "3333333333333333333333333333333333333333333333333333333333333333",
+      "public": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+      "device": "f9cea32de41f9b200a7ea6cbfc5a55ec"
+    }
+  ],
+  "records": [
+    {
+      "name": "a grant from a synced device, for any of the account's devices",
+      "key": "laptop",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "signed_bytes": "126e6f7572612e6f72622e6772616e742e76317461673a206e6f7572612e6f72622e6772616e742e76310a776f726b73706163653a20776f726b73706163655f30316a643878336b3971326d377634633662316e3070357238610a6f72623a206f72625f30316a643878336b3971326d377634633662316e3070357238780a6361706162696c69746965733a20626c616b65333a373639613565386632663338323262663764613230386235656338636435323131613965383832323132653635643735623433666438336538383861363435340a616c6c6f77733a207b22746f6f6c73223a5b226e6f7572615f5f2a225d2c227265616473223a5b5d2c22777269746573223a5b225265736561726368225d2c227472696767657273223a5b227363686564756c6520406461696c79225d2c226e6574776f726b223a5b222a2e77696b6970656469612e6f7267222c226170692e6769746875622e636f6d225d2c22636f6e6e6563746f7273223a5b226c696e656172225d2c22636f6465223a747275652c2262726f77736572223a747275652c2266756c6c5f616363657373223a747275652c22617070726f76616c223a2261736b222c2270726f7669646572223a22616e7468726f706963227d0a73636f70653a20616c776179730a6578656375746f72733a20616e790a74696d655f7a6f6e653a20416d65726963612f546f726f6e746f0a6163636f756e743a2061316131613161316131613161316131613161316131613161316131613161310a7365713a20310a7369676e65723a2034386162336231323562656235626462353066366537336664303464346261630a"
+    },
+    {
+      "name": "a grant until a time, for two devices in order",
+      "key": "desktop",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: until 2027-01-31T23:00:00Z\nexecutors: [d00a08d4f10135cfb438925180bbfe92, 48ab3b125beb5bdb50f6e73fd04d4bac]\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 2\nsigner: d00a08d4f10135cfb438925180bbfe92\nsig: ed25519:51680ed2246600f152feca547ce8bf1c05a04321c64eb2e0ed8b1e2f849eff7d607bbb6f4d0df5e3a40d26a2e51355ff408d0be3551dd8814cc5be383ef3da07\n",
+      "signed_bytes": "126e6f7572612e6f72622e6772616e742e76317461673a206e6f7572612e6f72622e6772616e742e76310a776f726b73706163653a20776f726b73706163655f30316a643878336b3971326d377634633662316e3070357238610a6f72623a206f72625f30316a643878336b3971326d377634633662316e3070357238780a6361706162696c69746965733a20626c616b65333a373639613565386632663338323262663764613230386235656338636435323131613965383832323132653635643735623433666438336538383861363435340a616c6c6f77733a207b22746f6f6c73223a5b226e6f7572615f5f2a225d2c227265616473223a5b5d2c22777269746573223a5b225265736561726368225d2c227472696767657273223a5b227363686564756c6520406461696c79225d2c226e6574776f726b223a5b222a2e77696b6970656469612e6f7267222c226170692e6769746875622e636f6d225d2c22636f6e6e6563746f7273223a5b226c696e656172225d2c22636f6465223a747275652c2262726f77736572223a747275652c2266756c6c5f616363657373223a747275652c22617070726f76616c223a2261736b222c2270726f7669646572223a22616e7468726f706963227d0a73636f70653a20756e74696c20323032372d30312d33315432333a30303a30305a0a6578656375746f72733a205b64303061303864346631303133356366623433383932353138306262666539322c2034386162336231323562656235626462353066366537336664303464346261635d0a74696d655f7a6f6e653a20416d65726963612f546f726f6e746f0a6163636f756e743a2061316131613161316131613161316131613161316131613161316131613161310a7365713a20320a7369676e65723a2064303061303864346631303133356366623433383932353138306262666539320a"
+    },
+    {
+      "name": "a revocation",
+      "key": "laptop",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: revoked\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 3\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:b2edb0eeef8c3ce20b42b1419962aaa342593d73c506e0977ed1aa01bacc0ca5605cb52a66bbaa8fbf2591e8da1392b956739e5394b332bc94007d8810e4240c\n",
+      "signed_bytes": "126e6f7572612e6f72622e6772616e742e76317461673a206e6f7572612e6f72622e6772616e742e76310a776f726b73706163653a20776f726b73706163655f30316a643878336b3971326d377634633662316e3070357238610a6f72623a206f72625f30316a643878336b3971326d377634633662316e3070357238780a6361706162696c69746965733a20626c616b65333a373639613565386632663338323262663764613230386235656338636435323131613965383832323132653635643735623433666438336538383861363435340a616c6c6f77733a207b22746f6f6c73223a5b226e6f7572615f5f2a225d2c227265616473223a5b5d2c22777269746573223a5b225265736561726368225d2c227472696767657273223a5b227363686564756c6520406461696c79225d2c226e6574776f726b223a5b222a2e77696b6970656469612e6f7267222c226170692e6769746875622e636f6d225d2c22636f6e6e6563746f7273223a5b226c696e656172225d2c22636f6465223a747275652c2262726f77736572223a747275652c2266756c6c5f616363657373223a747275652c22617070726f76616c223a2261736b222c2270726f7669646572223a22616e7468726f706963227d0a73636f70653a207265766f6b65640a6578656375746f72733a20616e790a74696d655f7a6f6e653a20416d65726963612f546f726f6e746f0a6163636f756e743a2061316131613161316131613161316131613161316131613161316131613161310a7365713a20330a7369676e65723a2034386162336231323562656235626462353066366537336664303464346261630a"
+    },
+    {
+      "name": "a grant of a new Orb's defaults from a device without sync",
+      "key": "offline",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:7f358b523f95028c2264167ffb3fdcddd675234d8274d9dc071f6bc6158a9985\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"*\"],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":true,\"browser\":true,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}\nscope: always\nexecutors: any\ntime_zone: UTC\naccount: local\nseq: 1\nsigner: f9cea32de41f9b200a7ea6cbfc5a55ec\nsig: ed25519:1bbec3a405f621b682c59d6d556cdb8fbd5f5cf109a301615dd1c75335ade961ebb297534bc7ebbe651ce57161920f8bd0154396bfc18a6f30530ce66e193b00\n",
+      "signed_bytes": "126e6f7572612e6f72622e6772616e742e76317461673a206e6f7572612e6f72622e6772616e742e76310a776f726b73706163653a20776f726b73706163655f30316a643878336b3971326d377634633662316e3070357238610a6f72623a206f72625f30316a643878336b3971326d377634633662316e3070357238780a6361706162696c69746965733a20626c616b65333a376633353862353233663935303238633232363431363766666233666463646464363735323334643832373464396463303731663662633631353861393938350a616c6c6f77733a207b22746f6f6c73223a5b226e6f7572615f5f2a225d2c227265616473223a5b5d2c22777269746573223a5b222a225d2c227472696767657273223a5b5d2c226e6574776f726b223a5b5d2c22636f6e6e6563746f7273223a5b5d2c22636f6465223a747275652c2262726f77736572223a747275652c2266756c6c5f616363657373223a66616c73652c22617070726f76616c223a226175746f222c2270726f7669646572223a6e756c6c7d0a73636f70653a20616c776179730a6578656375746f72733a20616e790a74696d655f7a6f6e653a205554430a6163636f756e743a206c6f63616c0a7365713a20310a7369676e65723a2066396365613332646534316639623230306137656136636266633561353565630a"
+    },
+    {
+      "name": "a skill approval",
+      "key": "laptop",
+      "file": "tag: noura.skill.approval.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\nskill: pdf-tools\nfiles: blake3:5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e\nscope: always\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:ea98d8b777f25f593f3f449ca516e12802c33515abcfa6cfb3b916ab4e6a01a96703d658c173f2125b165cca553746b3dbd42837cca3c540b666125ba26eaf0b\n",
+      "signed_bytes": "176e6f7572612e736b696c6c2e617070726f76616c2e76317461673a206e6f7572612e736b696c6c2e617070726f76616c2e76310a776f726b73706163653a20776f726b73706163655f30316a643878336b3971326d377634633662316e3070357238610a736b696c6c3a207064662d746f6f6c730a66696c65733a20626c616b65333a356535653565356535653565356535653565356535653565356535653565356535653565356535653565356535653565356535653565356535653565356535650a73636f70653a20616c776179730a6163636f756e743a2061316131613161316131613161316131613161316131613161316131613161310a7365713a20310a7369676e65723a2034386162336231323562656235626462353066366537336664303464346261630a"
+    },
+    {
+      "name": "a call approval for one call",
+      "key": "desktop",
+      "file": "tag: noura.call.approval.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\nrun: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z\ncall: toolu_01ABCdef-2\narguments: blake3:c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4\nscope: once\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: d00a08d4f10135cfb438925180bbfe92\nsig: ed25519:78a74951e336360425895032c962e08c64d99b4535f0603ea92e24265e14d9533fb15c7ed3b1544a1d70a99a6cef87b51686c19f2a06471d8625fe47e2bcef04\n",
+      "signed_bytes": "166e6f7572612e63616c6c2e617070726f76616c2e76317461673a206e6f7572612e63616c6c2e617070726f76616c2e76310a776f726b73706163653a20776f726b73706163655f30316a643878336b3971326d377634633662316e3070357238610a6f72623a206f72625f30316a643878336b3971326d377634633662316e3070357238780a72756e3a206f72622d72756e5f30316a643878336b3971326d377634633662316e30703572387a0a63616c6c3a20746f6f6c755f30314142436465662d320a617267756d656e74733a20626c616b65333a633463346334633463346334633463346334633463346334633463346334633463346334633463346334633463346334633463346334633463346334633463340a73636f70653a206f6e63650a6163636f756e743a2061316131613161316131613161316131613161316131613161316131613161310a7365713a20310a7369676e65723a2064303061303864346631303133356366623433383932353138306262666539320a"
+    },
+    {
+      "name": "a field out of order",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nexecutors: any\nscope: always\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "scope", "code": "not_canonical" }
+    },
+    {
+      "name": "an unknown tag",
+      "file": "tag: noura.sync.op\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "tag", "code": "unknown_tag" }
+    },
+    {
+      "name": "a grant can't count once",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: once\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "scope", "code": "wrong_scope" }
+    },
+    {
+      "name": "a seq has one spelling",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 01\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "seq", "code": "invalid_value" }
+    },
+    {
+      "name": "a seq starts at 1",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 0\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "seq", "code": "invalid_value" }
+    },
+    {
+      "name": "an unknown signature scheme",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: rsa:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "sig", "code": "invalid_value" }
+    },
+    {
+      "name": "a short signature",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a75\n",
+      "problem": { "field": "sig", "code": "invalid_value" }
+    },
+    {
+      "name": "a line after the signature",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\nnote: mine\n",
+      "problem": { "field": "sig", "code": "not_canonical" }
+    },
+    {
+      "name": "no line feed at the end",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501",
+      "problem": { "field": "sig", "code": "not_canonical" }
+    },
+    {
+      "name": "an executor list without devices",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: []\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "executors", "code": "invalid_value" }
+    },
+    {
+      "name": "a device listed twice",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: [48ab3b125beb5bdb50f6e73fd04d4bac, 48ab3b125beb5bdb50f6e73fd04d4bac]\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "executors", "code": "invalid_value" }
+    },
+    {
+      "name": "an instant in another zone",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: until 2027-01-31T18:00:00-05:00\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "scope", "code": "invalid_value" }
+    },
+    {
+      "name": "an account in capitals",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "account", "code": "invalid_value" }
+    },
+    {
+      "name": "a workspace ID",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_x\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "workspace", "code": "invalid_value" }
+    },
+    {
+      "name": "capabilities another hash names",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:7f358b523f95028c2264167ffb3fdcddd675234d8274d9dc071f6bc6158a9985\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "capabilities", "code": "mismatch" }
+    },
+    {
+      "name": "capabilities in another spelling",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\": true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "allows", "code": "invalid_value" }
+    },
+    {
+      "name": "capabilities in another order",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"browser\":true,\"code\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "allows", "code": "invalid_value" }
+    },
+    {
+      "name": "capabilities that break an Orb rule",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"Linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "problem": { "field": "allows", "code": "invalid_value" }
+    }
+  ],
+  "tampered": [
+    {
+      "name": "a later seq",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 2\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "key": "laptop"
+    },
+    {
+      "name": "wider capabilities with their hash",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:7f358b523f95028c2264167ffb3fdcddd675234d8274d9dc071f6bc6158a9985\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"*\"],\"triggers\":[],\"network\":[],\"connectors\":[],\"code\":true,\"browser\":true,\"full_access\":false,\"approval\":\"auto\",\"provider\":null}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "key": "laptop"
+    },
+    {
+      "name": "another time zone",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Vancouver\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "key": "laptop"
+    },
+    {
+      "name": "one executor",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: [d00a08d4f10135cfb438925180bbfe92]\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "key": "laptop"
+    },
+    {
+      "name": "one bit of the signature",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: 48ab3b125beb5bdb50f6e73fd04d4bac\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7511\n",
+      "key": "laptop"
+    },
+    {
+      "name": "the signer of another key",
+      "file": "tag: noura.orb.grant.v1\nworkspace: workspace_01jd8x3k9q2m7v4c6b1n0p5r8a\norb: orb_01jd8x3k9q2m7v4c6b1n0p5r8x\ncapabilities: blake3:769a5e8f2f3822bf7da208b5ec8cd5211a9e882212e65d75b43fd83e888a6454\nallows: {\"tools\":[\"noura__*\"],\"reads\":[],\"writes\":[\"Research\"],\"triggers\":[\"schedule @daily\"],\"network\":[\"*.wikipedia.org\",\"api.github.com\"],\"connectors\":[\"linear\"],\"code\":true,\"browser\":true,\"full_access\":true,\"approval\":\"ask\",\"provider\":\"anthropic\"}\nscope: always\nexecutors: any\ntime_zone: America/Toronto\naccount: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\nseq: 1\nsigner: d00a08d4f10135cfb438925180bbfe92\nsig: ed25519:3d79f63b8495526496194debba8f9b3bd3da7195fc4bc717db133fe7a919131aa1882485dbad54a78732e986e2f5fe5167c13b9698bb76fb745e3cc33d2a7501\n",
+      "key": "desktop"
+    }
+  ],
+  "paths": [
+    { "path": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-48ab3b125beb5bdb50f6e73fd04d4bac.yaml", "consent": true },
+    {
+      "path": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-48ab3b125beb5bdb50f6e73fd04d4bac (2).yaml",
+      "consent": true
+    },
+    { "path": ".noura/approvals/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z/toolu_01ABCdef-2.yaml", "consent": true },
+    { "path": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/.DS_Store", "consent": false },
+    { "path": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/old/1-a.yaml", "consent": false },
+    { "path": ".noura/grants/notes.yaml", "consent": false },
+    { "path": ".noura/grants/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z/1-a.yaml", "consent": false },
+    { "path": ".noura/approvals/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/c.yaml", "consent": false },
+    { "path": ".noura/Grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-a.yaml", "consent": false },
+    { "path": ".noura/settings/calendar.yaml", "consent": false }
+  ]
+}

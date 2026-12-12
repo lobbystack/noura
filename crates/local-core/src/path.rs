@@ -21,8 +21,17 @@ fn may_use_internal_paths(operation: &str) -> bool {
 /// workspace's plugin settings, which sync carries (v1.md, Plugin
 /// settings).
 fn may_use_settings_folder(path: &str, operation: &str) -> bool {
-    matches!(operation, "sync_apply" | "plugin_settings")
-        && workspace_format::is_in_plugin_settings_folder(path)
+    (matches!(operation, "sync_apply" | "plugin_settings")
+        && workspace_format::is_in_plugin_settings_folder(path))
+        || may_use_consent_folders(path, operation)
+}
+
+/// Sync and the kernel's consent store reach the signed grants and call
+/// approvals (v1.md, Grants), which sync carries too.
+fn may_use_consent_folders(path: &str, operation: &str) -> bool {
+    use workspace_format::grants::{is_consent_file, is_consent_folder};
+    matches!(operation, "sync_apply" | "consent_record")
+        && (is_consent_file(path) || is_consent_folder(path))
 }
 
 pub fn validate_relative(path: &str, operation: &str) -> Result<PathBuf> {
