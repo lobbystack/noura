@@ -6,13 +6,16 @@
 //! `.noura-domain` file, and keeps listing the old review store.
 
 use crate::sync_support;
-use app_core::sync::SyncError;
+use app_core::sync::account_heads::KEPT_HEADS_FILE;
 use app_core::sync::marks::Mark;
 use app_core::sync::registry::Registry;
 use app_core::sync::workspace::WorkspaceSync;
 use app_core::sync::workspace::rebuild::HeldChoice;
 use app_core::sync::workspace::text::Entered;
-use sync_support::{Folder, Pair, approve, pair};
+use app_core::sync::{KeptHeads, SyncError, SyncService};
+use sync_protocol::codec::{Decode, Encode};
+use sync_protocol::messages::ChainsResponse;
+use sync_support::{Folder, Pair, approve, pair, pair_of_accounts_on, rounds};
 
 /// Removes `device`'s journal from `folder`, as a lost journal would.
 fn lose_journal(folder: &Folder, device: sync_protocol::types::Id) {
@@ -622,4 +625,158 @@ async fn a_rebuild_that_fails_keeps_the_review_list() {
         .await
         .expect("the folder syncs again");
     assert!(sync_a.archived().is_empty());
+}
+
+/// The seqno of the head `service` keeps of its own account's chain.
+fn own_head(service: &SyncService) -> u64 {
+    let account = service.credentials().account;
+    service
+        .kept_heads()
+        .kept_of(&account)
+        .iter()
+        .map(|head| head.seqno)
+        .max()
+        .expect("the own head")
+}
+
+/// Puts back an earlier copy of the laptop's kept heads, as a restored
+/// backup of its application data would, and checks that it lies below the
+/// credential store.
+fn roll_back_heads(laptop: &sync_support::Desktop, earlier: &[u8]) {
+    std::fs::write(laptop.state.path().join(KEPT_HEADS_FILE), earlier).unwrap();
+    let refused = KeptHeads::open(
+        laptop.state.path(),
+        laptop.credentials.account,
+        laptop.id(),
+        &*laptop.secrets,
+    );
+    assert!(
+        matches!(refused, Err(SyncError::Check("sync_journal_rollback"))),
+        "{refused:?}"
+    );
+}
+
+/// Kept account heads that a restored backup rolled back rebuild from the
+/// logs of the workspaces the device trusted at the next connect, and sync
+/// goes on (§15). The heads of the other account come back too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rolled_back_kept_heads_rebuild_and_sync_goes_on() {
+    let mut pair = pair_of_accounts_on(sync_support::Server::start().await).await;
+    rounds(&mut pair).await;
+    let member = pair.desktop.credentials.account;
+    let earlier = std::fs::read(pair.laptop.state.path().join(KEPT_HEADS_FILE)).unwrap();
+    // A second device of the laptop's account: its own head moves on, in
+    // the file and in the credential store.
+    let _phone = approve(
+        &pair.server,
+        &mut pair.laptop,
+        std::slice::from_mut(pair.sync_a.remote_mut().expect("connected")),
+    )
+    .await;
+    rounds(&mut pair).await;
+    let head = own_head(&pair.laptop.service);
+    assert!(head >= 2);
+    let workspace = pair.sync_a.workspace();
+    drop(pair.sync_a);
+
+    roll_back_heads(&pair.laptop, &earlier);
+    pair.service = SyncService::connect_keeping(
+        &pair.proxy.base,
+        pair.laptop.credentials.clone(),
+        pair.laptop.state.path(),
+        pair.laptop.secrets(),
+    )
+    .await
+    .expect("the heads rebuild");
+    assert_eq!(
+        own_head(&pair.service),
+        head,
+        "the rebuilt heads reach the stored one"
+    );
+    assert!(
+        !pair.service.kept_heads().kept_of(&member).is_empty(),
+        "the member's chain, from the workspace's log"
+    );
+    assert!(pair.service.kept_heads().stopped([member]).is_none());
+    KeptHeads::open(
+        pair.laptop.state.path(),
+        pair.laptop.credentials.account,
+        pair.laptop.id(),
+        &*pair.laptop.secrets,
+    )
+    .expect("the rebuilt heads open");
+
+    // The folder's journal stayed, and the workspace syncs both ways.
+    pair.sync_a = WorkspaceSync::open(
+        pair.a.engine.clone(),
+        pair.laptop.credentials.clone(),
+        pair.laptop.secrets(),
+        &pair.a.registry,
+    )
+    .expect("the journal opens");
+    assert_eq!(pair.sync_a.workspace(), workspace);
+    pair.a.write("After.md", b"# After the rollback\n");
+    pair.b.write("Member.md", b"# The member's\n");
+    rounds(&mut pair).await;
+    assert_eq!(pair.b.files()["After.md"], b"# After the rollback\n");
+    assert_eq!(pair.a.files()["Member.md"], b"# The member's\n");
+    assert_eq!(pair.sync_a.status().pending, 0);
+}
+
+/// The rebuild accepts no own-account head below the one the credential
+/// store keeps: a server that then serves the device's chain cut back below
+/// it is refused with `sync_account_forked`, which stops sync, as before
+/// the rollback (§7, §15).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chain_cut_back_after_the_rebuild_is_still_refused() {
+    let mut pair = pair().await;
+    let account = pair.laptop.credentials.account;
+    let earlier = std::fs::read(pair.laptop.state.path().join(KEPT_HEADS_FILE)).unwrap();
+    let _phone = approve(
+        &pair.server,
+        &mut pair.laptop,
+        std::slice::from_mut(pair.sync_a.remote_mut().expect("connected")),
+    )
+    .await;
+    rounds(&mut pair).await;
+    let head = own_head(&pair.laptop.service);
+    roll_back_heads(&pair.laptop, &earlier);
+
+    // The server serves the chain without its last link.
+    pair.proxy.tamper(Box::new(move |path, body| {
+        if path != "/v2/accounts/chains" {
+            return body;
+        }
+        let mut response = ChainsResponse::from_bytes(&body).unwrap();
+        for page in response.pages.0.iter_mut().filter(|p| p.account == account) {
+            let keep = (head - 1).saturating_sub(page.head_seqno - page.links.0.len() as u64);
+            page.links.0.truncate(keep as usize);
+            page.head_seqno = head - 1;
+        }
+        response.to_bytes()
+    }));
+    let mut service = SyncService::connect_keeping(
+        &pair.proxy.base,
+        pair.laptop.credentials.clone(),
+        pair.laptop.state.path(),
+        pair.laptop.secrets(),
+    )
+    .await
+    .expect("the heads rebuild");
+    let kept = service.kept_heads().kept_of(&account);
+    assert_eq!(kept.iter().map(|h| h.seqno).max(), Some(head));
+    let refused = service.own_chain().await.expect_err("cut back");
+    assert!(
+        matches!(refused, SyncError::Check("sync_account_forked")),
+        "{refused:?}"
+    );
+    assert_eq!(
+        service.kept_heads().stopped([]),
+        Some("sync_account_forked")
+    );
+    let workspace = pair.sync_a.workspace();
+    assert!(
+        service.open_workspace(workspace).await.is_err(),
+        "sync stays stopped"
+    );
 }

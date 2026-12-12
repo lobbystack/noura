@@ -305,7 +305,8 @@ impl KeptHeads {
     /// Opens the heads `device` of account `own` keeps in `dir`. A file
     /// whose keyed hash fails, or whose own-account head lies below the one
     /// the credential store keeps, reports `sync_journal_rollback`; the
-    /// device then rebuilds its heads with [`KeptHeads::rebuild`].
+    /// device then rebuilds its heads with [`KeptHeads::rebuild_from`], as
+    /// [`super::SyncService::connect_keeping`] does.
     pub fn open(
         dir: &Path,
         own: Id,
@@ -896,6 +897,21 @@ impl KeptHeads {
     ) -> Result<(), SyncError> {
         if self.refused.remove(account).is_some() {
             write_refusals(credentials, &self.device, &self.refused)?;
+        }
+        Ok(())
+    }
+
+    /// Lifts the stop of `account`'s chain in `device`'s credential store
+    /// alone, as [`KeptHeads::clear_refusal`] does, for heads whose file was
+    /// rolled back and that the next connect rebuilds.
+    pub fn clear_stored_refusal(
+        device: &Id,
+        account: &Id,
+        credentials: &dyn SyncCredentials,
+    ) -> Result<(), SyncError> {
+        let mut refused = stored_refusals(credentials, device)?;
+        if refused.remove(account).is_some() {
+            write_refusals(credentials, device, &refused)?;
         }
         Ok(())
     }

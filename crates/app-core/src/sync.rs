@@ -469,6 +469,85 @@ fn verify_served(
     Ok(chain)
 }
 
+/// The policies of the account's workspaces that this device accepted, for
+/// rebuilding kept heads that were rolled back (§15): each workspace whose
+/// credential store mark keeps a policy head, its log read up to that head,
+/// which must be the one the mark keeps, and verified against the account
+/// chains it records. The mark, which a rolled-back folder can't touch,
+/// anchors each log, as it does when the device opens the workspace (§8),
+/// and nothing past it enters: the device judges later changes and heads
+/// as it opens each workspace. A workspace whose log stops short of the
+/// mark, holds another change there, or doesn't verify is left out, and
+/// opening it reports why.
+async fn marked_policies(
+    client: &mut SyncClient,
+    credentials: &DeviceCredentials,
+    secrets: &dyn SyncCredentials,
+) -> Result<Vec<PolicyChain>, SyncError> {
+    let device = credentials.keys.device();
+    let listed = client.workspaces().await?;
+    let mut logs = Vec::new();
+    for info in listed.workspaces.iter() {
+        let Some(mark) = marks::Mark::read(secrets, &device, &info.workspace)? else {
+            continue;
+        };
+        let Ok(revision) = usize::try_from(mark.policy_revision) else {
+            continue;
+        };
+        if revision == 0 {
+            continue;
+        }
+        let mut changes: Vec<Signed<PolicyChange>> = Vec::new();
+        while changes.len() < revision {
+            let response = client.policy(info.workspace, changes.len() as u64).await?;
+            if response.changes.0.is_empty() {
+                break;
+            }
+            changes.extend(response.changes.0.into_iter().map(|c| c.0));
+        }
+        changes.truncate(revision);
+        if changes.len() == revision && changes[revision - 1].digest() == mark.policy_head {
+            logs.push(changes);
+        }
+    }
+    let recorded: BTreeSet<(Id, Digest)> = logs
+        .iter()
+        .flatten()
+        .flat_map(|change| change.body.heads.iter())
+        .map(|head| (head.account, head.genesis))
+        .collect();
+    let mut served: BTreeMap<Id, BTreeMap<Digest, Vec<Signed<AccountLink>>>> = BTreeMap::new();
+    for (account, genesis) in recorded {
+        match client.whole_chain(account, Some(genesis)).await {
+            Ok((links, _)) => {
+                served.entry(account).or_default().insert(genesis, links);
+            }
+            // A chain the session may no longer read is one no log verifies
+            // with.
+            Err(SyncError::Refused { status: 404, .. }) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let mut chains = AccountChains::new();
+    for (account, of_account) in &served {
+        for (genesis, links) in of_account {
+            let listed: BTreeSet<Id> = of_account
+                .iter()
+                .filter(|(other, _)| *other != genesis)
+                .filter_map(|(_, links)| AccountChain::verify(links, &BTreeSet::new()).ok())
+                .flat_map(|chain| chain.listed_devices())
+                .collect();
+            if let Ok(chain) = verify_served(*account, *genesis, links, &listed) {
+                chains.insert(chain);
+            }
+        }
+    }
+    Ok(logs
+        .iter()
+        .filter_map(|changes| PolicyChain::verify(changes, &chains).ok())
+        .collect())
+}
+
 /// The epoch records a device accepted for a domain, their keys, and the
 /// envelope of the latest epoch.
 pub(crate) type LoadedKeys = (
@@ -643,6 +722,34 @@ impl SyncService {
             recovery: None,
             recovery_removing: false,
         })
+    }
+
+    /// Connects as [`SyncService::connect`] does, with the heads the device
+    /// keeps in `dir`. Kept heads that were rolled back, whose file fails
+    /// its keyed hash or whose own-account head lies below the one the
+    /// credential store keeps (`sync_journal_rollback`), are rebuilt first
+    /// from the logs of the workspaces this device trusted (§15), as
+    /// [`marked_policies`] reads them. The rebuilt heads never fall below
+    /// the credential store's own-account head, and its refusals stay, so
+    /// a server that serves a chain cut back below either is still refused
+    /// when the device judges the chain.
+    pub async fn connect_keeping(
+        base: &str,
+        credentials: DeviceCredentials,
+        dir: &std::path::Path,
+        secrets: Secrets,
+    ) -> Result<Self, SyncError> {
+        let (account, device) = (credentials.account, credentials.keys.device());
+        let heads = match KeptHeads::open(dir, account, device, &*secrets) {
+            Err(SyncError::Check("sync_journal_rollback")) => {
+                tracing::warn!("this computer's account heads were rolled back; rebuilding them");
+                let mut client = SyncClient::connect(base, &credentials.session_token).await?;
+                let policies = marked_policies(&mut client, &credentials, &*secrets).await?;
+                KeptHeads::rebuild_from(dir, account, device, policies.iter(), &*secrets)?
+            }
+            opened => opened?,
+        };
+        Self::connect(base, credentials, heads, secrets).await
     }
 
     /// The device's credentials.

@@ -7,7 +7,7 @@
 use crate::sync_support;
 use std::time::Duration;
 
-use sync_store::{Backend, WriteTxn};
+use sync_store::Backend;
 use sync_support::{Pair, Server, pair_on};
 
 /// `len` bytes that don't compress, rounded to 32.
@@ -31,16 +31,7 @@ async fn both_rounds<B: Backend>(pair: &mut Pair<B>) {
 /// Puts the pair's workspace over plan, or back, as a downgrade or an
 /// upgrade would.
 async fn set_over_plan<B: Backend>(pair: &Pair<B>, over: bool) {
-    let workspace = pair.sync_a.workspace();
-    let today = pair.server.store.clock().now() / 86_400;
-    pair.server
-        .store
-        .backend()
-        .write(Box::new(move |txn: &mut B::Write| {
-            Box::pin(async move { txn.set_over_plan(workspace, over.then_some(today), 0).await })
-        }))
-        .await
-        .expect("set");
+    sync_support::set_over_plan(&pair.server, pair.sync_a.workspace(), over).await;
 }
 
 /// A server older than plans, or one with billing off, sets no largest

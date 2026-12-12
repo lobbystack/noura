@@ -100,6 +100,46 @@ pub fn keeping(report: &AccountResponse, keep: Id) -> Vec<Id> {
         .collect()
 }
 
+/// Whether the plan or what it allows changed from `before` to `after`:
+/// its name, its status, its storage or largest file, or which owned
+/// workspaces it keeps active. Usage alone changes nothing.
+pub fn limits_changed(before: &AccountResponse, after: &AccountResponse) -> bool {
+    let states = |report: &AccountResponse| {
+        report
+            .workspaces
+            .0
+            .iter()
+            .map(|w| (w.workspace, w.state))
+            .collect::<Vec<_>>()
+    };
+    before.plan != after.plan
+        || before.status != after.status
+        || before.storage_bytes != after.storage_bytes
+        || before.max_file_bytes != after.max_file_bytes
+        || before.owned_workspaces != after.owned_workspaces
+        || states(before) != states(after)
+}
+
+/// Whether the folder that syncs `workspace` holds another view of the
+/// plan than `report`, for a workspace the account owns: it waits over
+/// plan while the report keeps the workspace active, or the other way
+/// round, or it knows another largest file.
+pub fn folder_behind(
+    report: &AccountResponse,
+    workspace: Id,
+    over_plan: bool,
+    max_file: Option<u64>,
+) -> bool {
+    report
+        .workspaces
+        .0
+        .iter()
+        .find(|w| w.workspace == workspace)
+        .is_some_and(|owned| {
+            over_plan != (owned.state == OwnedState::OverPlan) || max_file != report.max_file_bytes
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use sync_protocol::codec::{List, Text};
@@ -157,5 +197,38 @@ mod tests {
         let mut plus = report(true);
         plus.owned_workspaces = 2;
         assert_eq!(keeping(&plus, Id([2; 16])), vec![Id([2; 16]), Id([1; 16])]);
+    }
+
+    #[test]
+    fn a_new_plan_or_workspace_state_is_a_change_and_usage_is_not() {
+        let before = report(true);
+        let mut used = report(true);
+        used.used_bytes += 1;
+        used.uploaded_today = 9;
+        assert!(!limits_changed(&before, &used));
+        let mut upgraded = report(true);
+        upgraded.plan = Text("plus_year".into());
+        upgraded.status = SubscriptionStatus::Active;
+        assert!(limits_changed(&before, &upgraded));
+        let mut kept = report(true);
+        kept.workspaces.0[1].state = OwnedState::Active;
+        assert!(limits_changed(&before, &kept));
+        let mut larger = report(true);
+        larger.max_file_bytes = Some(50_000_000);
+        assert!(limits_changed(&before, &larger));
+    }
+
+    #[test]
+    fn a_folder_that_waits_over_plan_while_the_report_keeps_it_active_is_behind() {
+        let report = report(true);
+        let active = Id([1; 16]);
+        assert!(!folder_behind(&report, active, false, Some(5_000_000)));
+        assert!(folder_behind(&report, active, true, Some(5_000_000)));
+        assert!(folder_behind(&report, active, false, None));
+        assert!(!folder_behind(&report, Id([2; 16]), true, Some(5_000_000)));
+        assert!(
+            !folder_behind(&report, Id([9; 16]), true, None),
+            "another owner's workspace"
+        );
     }
 }

@@ -926,6 +926,21 @@ pub struct Proxy {
     traffic: Arc<Traffic>,
 }
 
+/// Puts `workspace` over its owner's plan on `server`, or back, as a
+/// downgrade or an upgrade would.
+pub async fn set_over_plan<B: Backend>(server: &Server<B>, workspace: Id, over: bool) {
+    use sync_store::WriteTxn;
+    let today = server.store.clock().now() / 86_400;
+    server
+        .store
+        .backend()
+        .write(Box::new(move |txn: &mut B::Write| {
+            Box::pin(async move { txn.set_over_plan(workspace, over.then_some(today), 0).await })
+        }))
+        .await
+        .expect("set");
+}
+
 /// A domain's head row in the server's store.
 pub async fn domain_row<B: sync_store::Backend>(
     store: &sync_store::Store<B>,
