@@ -37,6 +37,8 @@ plugin-settings = []
 
 [dev-dependencies]
 proptest.workspace = true
+# The tests check the `file` path rule of the plugin-settings feature too.
+sync-protocol = { path = ".", features = ["plugin-settings"] }
 serde_json.workspace = true
 # Published test vectors: Wycheproof's XChaCha20-Poly1305 and Ed25519 cases.
 wycheproof = { version = "=0.7.0", default-features = false, features = ["aead", "eddsa"] }

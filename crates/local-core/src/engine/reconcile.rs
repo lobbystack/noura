@@ -540,6 +540,23 @@ impl WorkspaceEngine {
                 }
                 continue;
             }
+            // A watcher that reports a new folder watches it only from then
+            // on, so a file written into the settings folder as it appeared
+            // may go unreported: every file in it counts as changed.
+            if relative == Path::new(workspace_format::PLUGIN_SETTINGS_FOLDER) {
+                for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
+                    let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                        continue;
+                    };
+                    let inside = format!("{}/{name}", workspace_format::PLUGIN_SETTINGS_FOLDER);
+                    if workspace_format::is_in_plugin_settings_folder(&inside)
+                        && !journal.reported(&inside, &entry.path(), now)
+                    {
+                        settings.push(inside);
+                    }
+                }
+                continue;
+            }
             // Dot paths (.DS_Store, .obsidian/workspace.json, editor swap
             // files) are not workspace content; only iCloud placeholders for
             // Markdown files matter.

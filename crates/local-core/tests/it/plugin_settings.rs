@@ -210,4 +210,35 @@ fn an_edit_in_another_app_reaches_the_app_and_the_hosts_own_write_doesnt() {
     assert_eq!(heard.payload["paths"][0], ".noura/settings/calendar.yaml");
     // The edit stays out of the index.
     assert!(engine.list_workspace_entries().unwrap().is_empty());
+
+    // Another app makes the folder and a file in it at once, faster than
+    // a watcher that watches the new folder only once it reports it.
+    std::fs::remove_dir_all(workspace.path().join(".noura/settings")).unwrap();
+    std::fs::create_dir(workspace.path().join(".noura/settings")).unwrap();
+    std::fs::write(
+        workspace.path().join(".noura/settings/tasks.yaml"),
+        b"sort: due\n",
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        engine
+            .poll_external_changes(Duration::from_millis(50))
+            .unwrap();
+        let found = std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
+            event.source == local_core::EventSource::External
+                && event.payload["paths"].as_array().is_some_and(|paths| {
+                    paths
+                        .iter()
+                        .any(|path| path == ".noura/settings/tasks.yaml")
+                })
+        });
+        if found {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the new file never reached the app"
+        );
+    }
 }

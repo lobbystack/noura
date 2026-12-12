@@ -686,10 +686,12 @@ impl Decode for Payload {
     }
 }
 
+#[cfg(feature = "plugin-settings")]
 /// The folder whose files sync carries although it lies under the reserved
 /// root `.noura`: each plugin's workspace settings (§13).
 pub const SETTINGS_FOLDER: &str = ".noura/settings";
 
+#[cfg(feature = "plugin-settings")]
 /// Checks the path of a `file` payload against §13: [`validate_path`]'s
 /// rules, with one exception. A file directly in `.noura/settings`, whose
 /// name doesn't start with a dot, passes. A text-mode note's `path` takes
@@ -703,6 +705,7 @@ pub fn validate_file_path(bytes: &[u8]) -> Result<&str, DecodeErrorKind> {
     }
 }
 
+#[cfg(feature = "plugin-settings")]
 /// Whether `bytes` names a file directly in [`SETTINGS_FOLDER`] whose name
 /// passes the path rules and doesn't start with a dot.
 pub fn is_settings_file(bytes: &[u8]) -> bool {
@@ -719,9 +722,10 @@ pub fn is_settings_file(bytes: &[u8]) -> bool {
 }
 
 // The collaboration sandbox's guest module builds this crate without the
-// `plugin-settings` feature, so its `SyncPath` keeps the rule it was pinned
-// with. It judges only text records, and refuses a `file` payload whatever
-// its path (§22), so its verdicts don't change.
+// `plugin-settings` feature, so it compiles none of the items above and its
+// `SyncPath` keeps the rule it was pinned with. The guest judges only text
+// records, and refuses a `file` payload whatever its path (§22), so its
+// verdicts don't change either.
 #[cfg(feature = "plugin-settings")]
 use validate_file_path as file_path_rule;
 #[cfg(not(feature = "plugin-settings"))]
