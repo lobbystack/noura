@@ -6,6 +6,7 @@ mod sync_support;
 
 mod account_chains;
 mod account_screen;
+mod activity;
 mod agent;
 mod agent_plugins;
 mod agents_md;
@@ -171,6 +172,7 @@ mod text_storage;
 mod transcription;
 mod trash;
 mod tree_keys;
+mod undo;
 mod updates;
 mod windows;
 mod workspace;

@@ -2,7 +2,7 @@
 //! Each call reaches the session's AI service, the same one the AI plugin
 //! reaches through the `ai` interface, so no window holds Orb logic.
 
-use plugin_host::{AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiRun};
+use plugin_host::{AiChatRun, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiRun};
 
 use super::App;
 use crate::AppError;
@@ -27,6 +27,19 @@ impl App {
     /// The Orb `id`'s runs, the newest first, at most `limit`.
     pub fn orb_runs(&self, id: &str, limit: u32) -> Result<Vec<AiOrbRun>, AppError> {
         self.session.ai.orb_runs(id, limit).map_err(orb_error)
+    }
+
+    /// The runs in the chat `chat`, the oldest first, with what each
+    /// changed.
+    pub fn ai_chat_runs(&self, chat: &str) -> Result<Vec<AiChatRun>, AppError> {
+        self.session.ai.chat_runs(chat).map_err(orb_error)
+    }
+
+    /// Reverse the files the run `run` changed, as Undo run does.
+    pub fn undo_ai_run(&mut self, run: &str) -> Result<AiChatRun, AppError> {
+        let undone = self.session.ai.undo_run(run).map_err(orb_error);
+        self.ai_changed();
+        undone
     }
 
     /// Send `message` to the Orb `id` in its thread. Its tool calls run

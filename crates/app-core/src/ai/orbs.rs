@@ -1682,21 +1682,26 @@ fn public_run(run: &OrbRun) -> AiOrbRun {
             StartedBy::Event => AiOrbStart::Event,
         },
         trigger: run.trigger.clone(),
-        status: match run.status {
-            RunStatus::Running => AiOrbRunStatus::Running,
-            // The `ai` interface has no waiting run yet: one stopped at a
-            // limit, which you may continue, reads as interrupted.
-            RunStatus::Waiting => AiOrbRunStatus::Interrupted,
-            RunStatus::Succeeded => AiOrbRunStatus::Succeeded,
-            RunStatus::Failed => AiOrbRunStatus::Failed,
-            RunStatus::Interrupted => AiOrbRunStatus::Interrupted,
-            RunStatus::Cancelled => AiOrbRunStatus::Cancelled,
-        },
+        status: public_status(run.status),
         started: run.started.clone().unwrap_or_default(),
         finished: run.finished.clone(),
         tool_calls: run.tool_calls,
         error_code: run.error_code.clone(),
         quiet: run.quiet,
+    }
+}
+
+/// A run's status as a plugin sees it.
+pub(super) fn public_status(status: RunStatus) -> AiOrbRunStatus {
+    match status {
+        RunStatus::Running => AiOrbRunStatus::Running,
+        // The `ai` interface has no waiting run yet: one stopped at a
+        // limit, which you may continue, reads as interrupted.
+        RunStatus::Waiting => AiOrbRunStatus::Interrupted,
+        RunStatus::Succeeded => AiOrbRunStatus::Succeeded,
+        RunStatus::Failed => AiOrbRunStatus::Failed,
+        RunStatus::Interrupted => AiOrbRunStatus::Interrupted,
+        RunStatus::Cancelled => AiOrbRunStatus::Cancelled,
     }
 }
 

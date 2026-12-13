@@ -622,6 +622,7 @@ impl Ai {
             self.changed();
         }
         lock(&self.state).recovering.clear();
+        self.tend_undo(engine);
     }
 
     /// Whether Noura holds every Orb's triggers because you were away.

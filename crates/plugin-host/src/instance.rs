@@ -45,14 +45,14 @@ use bindings::exports::noura::plugin::{
     tools as tools_export, view as view_export,
 };
 pub use bindings::noura::plugin::ai::{
-    Chat as AiChat, Completion as AiCompletion, CompletionRequest as AiCompletionRequest,
-    Effort as AiEffort, Failure as AiFailure, Message as AiMessage, MessageKind as AiMessageKind,
-    MessageStatus as AiMessageStatus, Model as AiModel, Orb as AiOrb, OrbChanges as AiOrbChanges,
-    OrbRun as AiOrbRun, OrbRunStatus as AiOrbRunStatus, OrbStart as AiOrbStart,
-    OrbState as AiOrbState, Provider as AiProvider, Request as AiRequest, Retention as AiRetention,
-    Run as AiRun, RunStatus as AiRunStatus, ToolCall as AiToolCall,
-    ToolDefinition as AiToolDefinition, ToolResult as AiToolResult, WebPage as AiWebPage,
-    WebResult as AiWebResult,
+    Chat as AiChat, ChatRun as AiChatRun, Completion as AiCompletion,
+    CompletionRequest as AiCompletionRequest, Effort as AiEffort, Failure as AiFailure,
+    Message as AiMessage, MessageKind as AiMessageKind, MessageStatus as AiMessageStatus,
+    Model as AiModel, Orb as AiOrb, OrbChanges as AiOrbChanges, OrbRun as AiOrbRun,
+    OrbRunStatus as AiOrbRunStatus, OrbStart as AiOrbStart, OrbState as AiOrbState,
+    Provider as AiProvider, Request as AiRequest, Retention as AiRetention, Run as AiRun,
+    RunStatus as AiRunStatus, ToolCall as AiToolCall, ToolDefinition as AiToolDefinition,
+    ToolResult as AiToolResult, WebPage as AiWebPage, WebResult as AiWebResult,
 };
 pub use bindings::noura::plugin::config::{ConfigError, Scope as ConfigScope};
 pub use bindings::noura::plugin::global_shortcuts::Shortcut as ShortcutState;
@@ -928,6 +928,14 @@ impl ai::Host for HostState {
 
     fn orb_runs(&mut self, id: String, limit: u32) -> Result<Vec<ai::OrbRun>, types::Error> {
         self.with_ai(|ai| ai.orb_runs(&id, limit))
+    }
+
+    fn chat_runs(&mut self, chat: String) -> Result<Vec<ai::ChatRun>, types::Error> {
+        self.with_ai(|ai| ai.chat_runs(&chat))
+    }
+
+    fn undo_run(&mut self, run: String) -> Result<ai::ChatRun, types::Error> {
+        self.with_ai(|ai| ai.undo_run(&run))
     }
 
     fn send_to_orb(&mut self, id: String, message: String) -> Result<ai::Run, types::Error> {

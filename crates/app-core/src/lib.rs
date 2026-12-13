@@ -196,8 +196,8 @@ pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfP
 #[cfg(feature = "test-hooks")]
 pub use plugin_host::fake_github;
 pub use plugin_host::{
-    ActivityState, AiEffort, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus, AiOrbStart,
-    AiOrbState, Avatar as PluginAvatar, CalendarMode, Check as PluginCheck, Choice,
+    ActivityState, AiChatRun, AiEffort, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus,
+    AiOrbStart, AiOrbState, Avatar as PluginAvatar, CalendarMode, Check as PluginCheck, Choice,
     Color as PluginColor, Column, ColumnPress, EditableStyle, Event as PluginEvent, Field, Grant,
     HeadingLevel, Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove,
     Naming as PluginNaming, PickerOption, SortOrder, Submission, Target, Value as InputValue, View,

@@ -230,6 +230,20 @@ impl App {
         self.session.ai.set_tool_gate(gate);
     }
 
+    /// Call `answered` with each AI tool call's tool name, on the call's
+    /// own thread, once it returns and before Noura writes how it ended.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_ai_tool_answered(&mut self, answered: Option<crate::AiToolGate>) {
+        self.session.ai.set_tool_answered(answered);
+    }
+
+    /// The open workspace's engine, for tests that change its files as a
+    /// tool would.
+    #[cfg(feature = "test-hooks")]
+    pub fn workspace_engine(&self) -> Option<std::sync::Arc<local_core::WorkspaceEngine>> {
+        self.workspace().map(crate::Workspace::shared_engine)
+    }
+
     /// How many AI runs stopped where [`App::stop_ai_runs_at`] said.
     #[cfg(feature = "test-hooks")]
     pub fn ai_runs_stopped(&self) -> usize {

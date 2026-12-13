@@ -106,8 +106,11 @@ pub type ToolGate = Arc<dyn Fn(&str) + Send + Sync>;
 pub(crate) struct RunHooks {
     pub(crate) stop: Option<RunStop>,
     /// Called on each tool call's thread before it runs, with the call's
-    /// tool name.
+    /// tool name. What it changes in the workspace counts as the call's.
     pub(crate) gate: Option<ToolGate>,
+    /// Called on each tool call's thread once it returns, before Noura
+    /// writes anything about how it ended.
+    pub(crate) answered: Option<ToolGate>,
     /// The `ai` calls each plugin made that start work, by plugin.
     pub(crate) starts: HashMap<String, Vec<String>>,
     /// The runs a test stopped as a quit would.
@@ -970,7 +973,6 @@ impl Ai {
                         return;
                     }
                 }
-                ai.gate(&info.call.name);
                 // Each file the call changes lands in the record's activity
                 // log, with a copy of what it replaced, before the change.
                 let scope = match ai.record_path(&run) {
@@ -988,6 +990,7 @@ impl Ai {
                     }
                     Err(_) => None,
                 };
+                ai.gate(&info.call.name);
                 let settled = match &info.target {
                     Some(target) => ai.run_call(&run, target, &info.call),
                     None => tools::Settled::Failed {
@@ -996,6 +999,7 @@ impl Ai {
                     },
                 };
                 drop(scope);
+                ai.answered(&info.call.name);
                 if changes && ai.stops_in_tool(&stopped, RunStopPoint::AfterTool) {
                     return;
                 }
@@ -1035,6 +1039,20 @@ impl Ai {
             let gate = lock(&self.hooks).gate.clone();
             if let Some(gate) = gate {
                 gate(tool);
+            }
+        }
+        #[cfg(not(feature = "test-hooks"))]
+        let _ = tool;
+    }
+
+    /// Let a test look at the workspace once the tool call to `tool`
+    /// returned.
+    fn answered(&self, tool: &str) {
+        #[cfg(feature = "test-hooks")]
+        {
+            let answered = lock(&self.hooks).answered.clone();
+            if let Some(answered) = answered {
+                answered(tool);
             }
         }
         #[cfg(not(feature = "test-hooks"))]

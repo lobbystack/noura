@@ -43,7 +43,11 @@
     reason = "the run steps pass local-core's structured CoreError along, as local-core does"
 )]
 
+<<<<<<< HEAD
 mod agents_md;
+=======
+mod activity;
+>>>>>>> 63544f40 (Add Undo run to the ai interface and test the activity log end to end)
 mod asking;
 pub(crate) mod chatgpt;
 mod complete;
@@ -548,6 +552,13 @@ impl Ai {
     #[cfg(feature = "test-hooks")]
     pub(crate) fn set_tool_gate(&self, gate: Option<run::driver::ToolGate>) {
         lock(&self.hooks).gate = gate;
+    }
+
+    /// Call `answered` with each tool call's tool name once it returns,
+    /// before Noura writes how it ended.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_tool_answered(&self, answered: Option<run::driver::ToolGate>) {
+        lock(&self.hooks).answered = answered;
     }
 
     /// How many runs a test stopped as a quit would.
@@ -1886,6 +1897,15 @@ impl AiChats for Access {
 
     fn orb_runs(&self, id: &str, limit: u32) -> Result<Vec<plugin_host::AiOrbRun>, ServiceError> {
         self.ai.orb_runs(id, limit)
+    }
+
+    fn chat_runs(&self, chat: &str) -> Result<Vec<plugin_host::AiChatRun>, ServiceError> {
+        self.ai.chat_runs(chat)
+    }
+
+    fn undo_run(&self, run: &str) -> Result<plugin_host::AiChatRun, ServiceError> {
+        self.started("undo-run");
+        self.ai.undo_run(run)
     }
 
     fn send_to_orb(&self, id: &str, message: &str) -> Result<AiRun, ServiceError> {

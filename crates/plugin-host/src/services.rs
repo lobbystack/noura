@@ -5,10 +5,11 @@
 use std::fmt;
 
 use crate::{
-    AiChat, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb, AiOrbChanges,
-    AiOrbRun, AiProvider, AiRequest, AiRetention, AiRun, AiToolDefinition, AiToolResult, AiWebPage,
-    AiWebResult, ConfigError, ConfigScope, MenuBarEntry, Notification, PasteMethod, Recording,
-    RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel, SpeechPreferences,
+    AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb,
+    AiOrbChanges, AiOrbRun, AiProvider, AiRequest, AiRetention, AiRun, AiToolDefinition,
+    AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope, MenuBarEntry, Notification,
+    PasteMethod, Recording, RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel,
+    SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -449,6 +450,17 @@ pub trait AiChats: Send + Sync {
     /// The runs of the Orb `id`, the newest first, at most `limit`.
     fn orb_runs(&self, id: &str, _limit: u32) -> Result<Vec<AiOrbRun>, ServiceError> {
         Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    /// The runs in the chat `chat`, the oldest first, with what each
+    /// changed.
+    fn chat_runs(&self, chat: &str) -> Result<Vec<AiChatRun>, ServiceError> {
+        Err(ServiceError::NotFound(chat.to_owned()))
+    }
+
+    /// Reverse the files the run `run` changed.
+    fn undo_run(&self, run: &str) -> Result<AiChatRun, ServiceError> {
+        Err(ServiceError::NotFound(run.to_owned()))
     }
 
     /// Send `message` to the Orb `id` in its thread. Its tool calls run
