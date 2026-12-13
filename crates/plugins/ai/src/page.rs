@@ -347,10 +347,11 @@ fn draw_messages(
     // answer that follows them shows.
     let mut sources: Vec<(String, String)> = Vec::new();
     for (index, message) in messages.iter().enumerate() {
-        if message.kind == MessageKind::ToolResult && is_web_call(message) {
-            if let Some(web::Shown::Sources(found)) = web::shown_result(&message.content) {
-                sources.extend(found);
-            }
+        if message.kind == MessageKind::ToolResult
+            && is_web_call(message)
+            && let Some(web::Shown::Sources(found)) = web::shown_result(&message.content)
+        {
+            sources.extend(found);
         }
         match message.kind {
             MessageKind::ToolCall => {

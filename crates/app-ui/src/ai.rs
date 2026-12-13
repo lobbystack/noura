@@ -559,17 +559,6 @@ fn custom_form(
     saved
 }
 
-/// A labeled one-line text field. A secret one hides what you type.
-pub(crate) fn text_field(ui: &mut Ui, label: &str, text: &mut String, secret: bool) {
-    ui.label(label);
-    ui.add(
-        TextEdit::singleline(text)
-            .password(secret)
-            .desired_width(320.0),
-    )
-    .accessible_name(label);
-}
-
 pub(crate) fn alert(ui: &mut Ui, message: &str) {
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new().accessibility_role(Role::Alert);
