@@ -736,14 +736,27 @@ fn running_rows_follow_the_run() {
 
 #[test]
 fn done_lists_the_week() {
+    // The first run changed two files, one of them twice.
+    let (path, mut tidied) = record(
+        "orb-run_01jd8x3k9q2m7v4c6b1n0p5r81",
+        "Tidy the client list",
+        "succeeded",
+        false,
+        &days_ago(1),
+    );
+    // A call's key and a file's revision: 64 hex digits each.
+    let key = "534f".repeat(16);
+    let rev = "9f86".repeat(16);
+    for line in [
+        format!("- created `Clients/Acme.md` \u{b7} to {rev} \u{b7} key {key}"),
+        format!("- edited `Clients/Acme.md` \u{b7} from {rev} \u{b7} to {rev} \u{b7} key {key}"),
+        format!("- edited `Clients/Beta.md` \u{b7} from {rev} \u{b7} to {rev} \u{b7} key {key}"),
+    ] {
+        tidied.push_str(&line);
+        tidied.push('\n');
+    }
     let files = vec![
-        record(
-            "orb-run_01jd8x3k9q2m7v4c6b1n0p5r81",
-            "Tidy the client list",
-            "succeeded",
-            false,
-            &days_ago(1),
-        ),
+        (path, tidied),
         record(
             "orb-run_01jd8x3k9q2m7v4c6b1n0p5r82",
             "Morning brief",
@@ -787,7 +800,10 @@ fn done_lists_the_week() {
     assert_eq!(
         rows(harness),
         [
-            ("Tidy the client list".to_owned(), shown("Done")),
+            (
+                "Tidy the client list".to_owned(),
+                shown("Done \u{b7} 2 files")
+            ),
             ("Morning brief".to_owned(), shown("Nothing new")),
             ("Book the photographer".to_owned(), shown("Failed")),
         ]

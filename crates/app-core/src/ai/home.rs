@@ -186,7 +186,7 @@ impl Ai {
             location: ours.then_some(Location::ThisDevice(platform)),
             started: record.started.clone().unwrap_or_default(),
             finished: record.finished.clone(),
-            changed_files: 0,
+            changed_files: changed_files(record),
         }
     }
 
@@ -265,6 +265,15 @@ impl Ai {
             notifier.request_permission();
         }
     }
+}
+
+/// How many files the run `record` created, edited or deleted, as its
+/// activity log lists them, each file once.
+fn changed_files(record: &OrbRun) -> u32 {
+    let log = workspace_format::run_log::RunLog::parse(&record.log);
+    let files: std::collections::HashSet<&str> =
+        log.changes().map(|change| change.path.as_str()).collect();
+    u32::try_from(files.len()).unwrap_or(u32::MAX)
 }
 
 /// The names a run without a title of its own takes: its Orb's, or for a

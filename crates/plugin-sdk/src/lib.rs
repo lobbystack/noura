@@ -187,10 +187,9 @@ pub mod ai {
         OrbState, OrbsHome, Place, Provider, Request, Retention, Run, RunRow, RunStatus, ToolCall,
         ToolDefinition, ToolResult, WebError, WebPage, WebResult, answer_tools, chat_runs, chats,
         complete, create_chat, create_orb, delete_orb, home, keep_orbs_running, models, orb_runs,
-        orbs, orbs_held, providers, read_chat, read_orb, read_run, rename_chat, resume,
-        review_orb, run_orb, run_tools, send, send_to_orb, set_orb_paused, set_retention,
-        sign_in_with_chatgpt, start_run, stop, undo_run, update_orb, web_fetch, web_ready,
-        web_search, workspace_tools,
+        orbs, orbs_held, providers, read_chat, read_orb, read_run, rename_chat, resume, review_orb,
+        run_orb, run_tools, send, send_to_orb, set_orb_paused, set_retention, sign_in_with_chatgpt,
+        start_run, stop, undo_run, update_orb, web_fetch, web_ready, web_search, workspace_tools,
     };
 }
 

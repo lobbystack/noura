@@ -1057,10 +1057,7 @@ impl Ai {
                     }
                     Err(_) => None,
                 };
-                ai.set_step(
-                    &run,
-                    copy::doing(&info.call.name, &info.call.arguments),
-                );
+                ai.set_step(&run, copy::doing(&info.call.name, &info.call.arguments));
                 ai.gate(&info.call.name);
                 let settled = match &info.target {
                     Some(target) => ai.run_call(&run, target, &info.call),
