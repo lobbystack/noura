@@ -1080,9 +1080,12 @@ beside `Memory.md`, `Heartbeat.md` and a `Runs` folder with one record
 per run. Each Orb keeps one ongoing thread, a chat that every run adds
 to. An Orb runs the tools its file lists without asking, whether you
 wrote to it or one of its triggers started it, and Noura records each
-call in its thread and in the run's record. Triggers fire only while
-Noura is open on this device. `read-run` and `stop` reach every Orb
-run, whichever plugin or trigger started it.
+call in its thread and in the run's record. It runs only while a
+grant that one of your devices signed approves what its file says it
+may do; a change to its tools, reads or triggers puts it in `review`
+until you approve again. Triggers fire only while Noura is open on
+this device. `read-run` and `stop` reach every Orb run, whichever
+plugin or trigger started it.
 How an Orb stands.
 
 ##### Enum Cases
@@ -1103,6 +1106,12 @@ How an Orb stands.
 - <a id="orb_state.problem"></a>`problem`
   <p>Its file breaks the workspace format, so it doesn't run. `problem`
   says why.
+
+- <a id="orb_state.review"></a>`review`
+  <p>No grant from one of your devices approves what its file says it
+  may do, as after a change to its tools, reads or triggers, so it
+  doesn't run. `problem` says why in one sentence, and `review-orb`
+  opens Noura's sheet to approve it.
 
 
 #### <a id="orb"></a>`record orb`
@@ -1148,9 +1157,9 @@ An Orb, as its file holds it.
   transcription.finished` or `schedule 30 8 * * 1-5`.
 
 - <a id="orb.problem"></a>`problem`: option<`string`>
-  <p>Why it doesn't run, for an Orb in the `problem` state, as the
-  property that fails and its code, such as `triggers:
-  invalid_trigger`.
+  <p>Why it doesn't run: for an Orb in the `problem` state, the property
+  that fails and its code, such as `triggers: invalid_trigger`; for
+  one in the `review` state, one sentence.
 
 
 #### <a id="orb_start"></a>`enum orb-start`
@@ -1715,6 +1724,20 @@ they missed; no pauses every Orb that has triggers.
 ##### Return values
 
 - <a id="keep_orbs_running.0"></a> result<_, [`error`](#error)>
+
+#### <a id="review_orb"></a>`review-orb: func`
+
+Open Noura's sheet that shows what the Orb may do and lets you approve
+it, for an Orb in the `review` state. Only that sheet signs a grant,
+so no plugin approves an Orb by itself.
+
+##### Params
+
+- <a id="review_orb.id"></a>`id`: `string`
+
+##### Return values
+
+- <a id="review_orb.0"></a> result<_, [`error`](#error)>
 
 #### <a id="web_ready"></a>`web-ready: func`
 

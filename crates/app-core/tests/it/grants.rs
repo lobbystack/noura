@@ -7,7 +7,7 @@
 //! or a device you removed, ran out, names other devices, was revoked or
 //! was replaced by an older copy, or when there is none. Narrowing an Orb,
 //! or editing its instructions, never pauses it, whoever does it. Review
-//! then Allow signs a grant for what the file asks, and Noura never writes
+//! then Approve signs a grant for what the file asks, and Noura never writes
 //! the Orb's file to pause it. local-core's `grants` tests show that
 //! nothing but the kernel writes grants.
 
@@ -582,18 +582,18 @@ fn approve_signs_the_new_hash() {
     app.review_orb(MEETINGS).unwrap();
     let review = app.orb_review().unwrap();
     assert_eq!(review.orb_id, MEETINGS);
-    let new: Vec<&str> = review
+    let changed: Vec<(&str, bool)> = review
         .lines
         .iter()
-        .filter(|line| line.new)
-        .map(|line| line.text.as_str())
+        .map(|line| (line.text.as_str(), line.added))
         .collect();
-    assert_eq!(new, ["Reach api.github.com"]);
+    assert_eq!(changed, [("Reach api.github.com", true)]);
+    assert_eq!(review.reason, "Someone changed what it can do.");
     app.answer_orb_review(MEETINGS, false).unwrap();
     assert!(app.orb_review().is_none());
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
 
-    // Allow signs a grant of what the file asks for now.
+    // Approve signs a grant of what the file asks for now.
     app.review_orb(MEETINGS).unwrap();
     app.answer_orb_review(MEETINGS, true).unwrap();
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
@@ -647,7 +647,7 @@ fn stop_all_revokes_every_orb() {
         assert_eq!(stopped.problem.as_deref(), Some(Pause::Revoked.reason()));
     }
     assert!(app.send_to_orb(MEETINGS, "Hello.").is_err());
-    // Review then Allow lets one run again.
+    // Review then Approve lets one run again.
     app.review_orb(MEETINGS).unwrap();
     app.answer_orb_review(MEETINGS, true).unwrap();
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);

@@ -26,18 +26,18 @@ impl App {
         self.session.ai.orb_review()
     }
 
-    /// Answer the review sheet of the Orb `id`: Allow signs a grant of
+    /// Answer the review sheet of the Orb `id`: Approve signs a grant of
     /// what its file asks for; Keep paused leaves it waiting.
-    pub fn answer_orb_review(&mut self, id: &str, allow: bool) -> Result<(), AppError> {
+    pub fn answer_orb_review(&mut self, id: &str, approve: bool) -> Result<(), AppError> {
         self.session
             .ai
-            .answer_orb_review(id, allow)
+            .answer_orb_review(id, approve)
             .map_err(review_error)
     }
 
     /// Stop every Orb of the open workspace: revoke each one's grant on
     /// this device's account and stop their runs. Each waits for review
-    /// until you allow it again.
+    /// until you approve it again.
     pub fn stop_all_orbs(&mut self) -> Result<(), AppError> {
         self.session.ai.stop_all_orbs().map_err(review_error)
     }

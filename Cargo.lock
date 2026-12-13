@@ -430,6 +430,7 @@ dependencies = [
  "sync-key-envelope",
  "sync-protocol",
  "tempfile",
+ "workspace-format",
  "zeroize",
 ]
 

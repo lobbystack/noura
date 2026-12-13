@@ -579,12 +579,12 @@ impl Ai {
             .err()?;
         let allowed = self.grants.allowed(&engine, &orb);
         let providers = self.providers().unwrap_or_default();
-        let provider = orb.provider.as_ref().map(|id| {
+        let provider = |id: &str| {
             providers
                 .iter()
-                .find(|provider| &provider.id == id)
-                .map_or_else(|| id.clone(), |provider| provider.name.clone())
-        });
+                .find(|provider| provider.id == id)
+                .map_or_else(|| id.to_owned(), |provider| provider.name.clone())
+        };
         let plugins = self.toolbox();
         let plugin_name = |plugin: &str| {
             if plugin == KERNEL_PLUGIN_ID {
@@ -599,19 +599,19 @@ impl Ai {
             &orb,
             pause,
             allowed.as_ref(),
-            provider,
+            &provider,
             &plugin_name,
         ))
     }
 
-    /// Answer the review sheet: Allow signs a grant of what the Orb's file
-    /// asks for now; Keep paused leaves it waiting.
-    pub(crate) fn answer_orb_review(&self, id: &str, allow: bool) -> Result<(), ServiceError> {
+    /// Answer the review sheet: Approve signs a grant of what the Orb's
+    /// file asks for now; Keep paused leaves it waiting.
+    pub(crate) fn answer_orb_review(&self, id: &str, approve: bool) -> Result<(), ServiceError> {
         let open = lock(&self.orb_review).take();
         if open.as_deref() != Some(id) {
             return Err(ServiceError::NotFound(id.to_owned()));
         }
-        if allow {
+        if approve {
             let engine = self.orb_engine()?;
             let orb = read(&engine, id)?;
             self.grant_orb(&engine, &orb)?;
@@ -622,7 +622,8 @@ impl Ai {
     }
 
     /// Stop all Orbs: sign a revocation for each Orb of the workspace and
-    /// stop their runs. Each Orb waits for review until you allow it again.
+    /// stop their runs. Each Orb waits for review until you approve it
+    /// again.
     pub(crate) fn stop_all_orbs(&self) -> Result<(), ServiceError> {
         let engine = self.orb_engine()?;
         let running: Vec<String> = lock(&self.state)

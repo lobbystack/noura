@@ -140,10 +140,18 @@ fn typing_filters_commands_and_enter_runs_the_highlighted_one() {
         .get_by_role_and_label(Role::TextInput, "Search")
         .type_text("tab");
     harness.run();
-    // Reopen Closed Tab stays out while no tab was closed.
+    // Reopen Closed Tab stays out while no tab was closed. Stop All Orbs
+    // matches t, a and b in order, after the names that start with a word
+    // of the query.
     assert_eq!(
         listed(&harness),
-        ["New Tab", "Close Tab", "Next Tab", "Previous Tab"]
+        [
+            "New Tab",
+            "Close Tab",
+            "Next Tab",
+            "Previous Tab",
+            "Stop All Orbs"
+        ]
     );
     assert_eq!(
         row(&harness, "New Tab").accesskit_node().is_selected(),

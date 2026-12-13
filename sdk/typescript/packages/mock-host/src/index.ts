@@ -871,6 +871,7 @@ export class MockHost {
 				keepOrbsRunning: () => {
 					ai();
 				},
+				reviewOrb: (id: string) => (ai(), notFound(id)),
 				webSearch: () => web(),
 				webFetch: () => web(),
 				// The mock host has no provider to complete with.

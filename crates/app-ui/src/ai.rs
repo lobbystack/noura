@@ -678,15 +678,15 @@ pub(crate) struct OrbReviewView {
     showing: Option<String>,
 }
 
-/// The title of the sheet that asks whether an Orb may run.
+/// The title of the sheet that asks whether an Orb may run again.
 pub(crate) fn orb_review_title(title: &str) -> String {
-    format!("Allow {title}?")
+    format!("{title} is paused")
 }
 
-/// The sheet that shows what an Orb that waits for review may do, with
-/// what reaches beyond your approval marked New. It starts on Keep paused,
-/// and Escape or a click outside it keeps the Orb paused. Allow signs a
-/// grant on this device.
+/// The sheet that shows why an Orb waits for review and what changed in
+/// what it may do, a plus before each addition and a minus before each
+/// removal. It starts on Keep paused, and Escape or a click outside it
+/// keeps the Orb paused. Approve signs a grant on this device.
 pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
     let Some(review) = app.orb_review() else {
         view.showing = None;
@@ -703,27 +703,24 @@ pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
         ui.bounded_scope(builder, |ui| {
             ui.set_width(440.0);
             crate::common::dialog_title(ui, &title);
-            ui.add_space(4.0);
-            ui.label(&review.reason);
-            ui.add_space(8.0);
-            egui::ScrollArea::vertical()
-                .id_salt("orb-review-lines")
-                .max_height(TOOL_INPUT_HEIGHT)
-                .show(ui, |ui| {
-                    for line in &review.lines {
-                        ui.horizontal(|ui| {
-                            ui.label(&line.text);
-                            if line.new {
-                                badge(ui, "New");
-                            }
-                        });
-                    }
-                });
+            crate::common::muted(ui, &review.reason);
+            if !review.lines.is_empty() {
+                ui.add_space(12.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("orb-review-lines")
+                    .max_height(TOOL_INPUT_HEIGHT)
+                    .show(ui, |ui| {
+                        for line in &review.lines {
+                            let sign = if line.added { "+" } else { "−" };
+                            ui.label(format!("{sign}  {}", line.text));
+                        }
+                    });
+            }
             let pressed = crate::common::dialog_footer(
                 ui,
                 vec![
                     Btn::new("Keep paused"),
-                    Btn::new("Allow").variant(Variant::Default),
+                    Btn::new("Approve").variant(Variant::Default),
                 ],
             );
             if opened {
@@ -740,9 +737,9 @@ pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
     if answer.is_none() && crate::common::clicked_outside(&modal) {
         answer = Some(false);
     }
-    if let Some(allow) = answer {
+    if let Some(approve) = answer {
         // A review that no longer applies, as when the Orb went, just
         // closes.
-        let _ = app.answer_orb_review(&review.orb_id, allow);
+        let _ = app.answer_orb_review(&review.orb_id, approve);
     }
 }

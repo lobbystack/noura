@@ -333,17 +333,18 @@ impl Pause {
         }
     }
 
-    /// One sentence that says why, for the Orb's panel.
+    /// One sentence that says why, for the Orb's panel and its review
+    /// sheet.
     pub fn reason(self) -> &'static str {
         match self {
-            Self::Missing => "None of your devices approved it.",
-            Self::Widened => "It can do more than you approved.",
+            Self::Missing => "Not approved yet.",
+            Self::Widened => "Someone changed what it can do.",
             Self::OtherAccount => "Someone outside your account approved it.",
             Self::RemovedDevice => "A device you removed approved it.",
             Self::UnknownDevice => "A device this computer doesn't know yet approved it.",
             Self::BadSignature => "Its approval doesn't check out.",
-            Self::Expired => "Its approval ran out.",
-            Self::NotHere => "It runs on another device.",
+            Self::Expired => "Your approval ended.",
+            Self::NotHere => "It isn't set to run on this computer.",
             Self::Revoked => "You stopped it.",
             Self::Older => "An older copy replaced its approval.",
         }
@@ -819,12 +820,13 @@ impl Grants {
     }
 }
 
-/// One thing an Orb may do, in plain words, for the review sheet.
+/// One change to what an Orb may do, in plain words, for the review
+/// sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviewLine {
     pub text: String,
-    /// It reaches beyond what your devices approved.
-    pub new: bool,
+    /// It adds to what your devices approved; otherwise it removes.
+    pub added: bool,
 }
 
 /// What the review sheet shows for an Orb that waits for review.
@@ -834,90 +836,104 @@ pub struct OrbReview {
     pub title: String,
     /// Why it waits, in one sentence.
     pub reason: String,
-    /// What its file asks for, field by field.
+    /// What changed against the newest grant that counts, additions first,
+    /// or everything its file asks for when no grant counts.
     pub lines: Vec<ReviewLine>,
+}
+
+/// What `capabilities` allow, one plain line each. `provider` names each
+/// provider, and `plugin_name` each plugin.
+fn plain_lines(
+    capabilities: &Capabilities,
+    provider: &dyn Fn(&str) -> String,
+    plugin_name: &dyn Fn(&str) -> String,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    for tool in &capabilities.tools {
+        if let Some((plugin, name)) = tool.split_once("__") {
+            let plugin = plugin_name(plugin);
+            lines.push(if name == "*" {
+                format!("Use {plugin}")
+            } else {
+                format!("Use {plugin}: {name}")
+            });
+        }
+    }
+    if capabilities.reads.is_empty() {
+        lines.push("Read the whole workspace".to_owned());
+    }
+    for read in &capabilities.reads {
+        lines.push(format!("Read {read}"));
+    }
+    for write in &capabilities.writes {
+        lines.push(if write == workspace_format::orb::EVERYTHING {
+            "Change files in the whole workspace".to_owned()
+        } else {
+            format!("Change files in {write}")
+        });
+    }
+    for trigger in &capabilities.triggers {
+        lines.push(match trigger.split_once(' ') {
+            Some(("schedule", pattern)) => format!("Run on a schedule: {pattern}"),
+            Some((_, event)) => format!("Run when {event}"),
+            None => trigger.clone(),
+        });
+    }
+    for host in &capabilities.network {
+        lines.push(format!("Reach {host}"));
+    }
+    for connector in &capabilities.connectors {
+        lines.push(format!("Use {connector}"));
+    }
+    if capabilities.code {
+        lines.push("Run code".to_owned());
+    }
+    if capabilities.browser {
+        lines.push("Use a browser".to_owned());
+    }
+    if capabilities.full_access {
+        lines.push("Full access".to_owned());
+    }
+    if capabilities.approval == workspace_format::orb::ApprovalMode::Auto {
+        lines.push("Stop asking before changes".to_owned());
+    }
+    if let Some(id) = &capabilities.provider {
+        lines.push(format!("Use {}", provider(id)));
+    }
+    lines
 }
 
 impl OrbReview {
     /// The review of `orb`, which waits for `pause`, against what its
-    /// newest grant `allowed`, if one counts. `provider` names the
-    /// provider its file picks, and `plugin_name` each plugin.
+    /// newest grant `allowed`, if one counts. `provider` names each
+    /// provider, and `plugin_name` each plugin.
     pub fn new(
         orb: &Orb,
         pause: Pause,
         allowed: Option<&Capabilities>,
-        provider: Option<String>,
+        provider: &dyn Fn(&str) -> String,
         plugin_name: &dyn Fn(&str) -> String,
     ) -> Self {
-        let asked = orb.capabilities();
-        let beyond = allowed.map_or_else(
-            || workspace_format::orb::Capabilities::field_names().to_vec(),
-            |allowed| asked.beyond(allowed),
+        let asked = plain_lines(&orb.capabilities(), provider, plugin_name);
+        let had = allowed
+            .map(|allowed| plain_lines(allowed, provider, plugin_name))
+            .unwrap_or_default();
+        let mut lines: Vec<ReviewLine> = asked
+            .iter()
+            .filter(|line| !had.contains(line))
+            .map(|text| ReviewLine {
+                text: text.clone(),
+                added: true,
+            })
+            .collect();
+        lines.extend(
+            had.iter()
+                .filter(|line| !asked.contains(line))
+                .map(|text| ReviewLine {
+                    text: text.clone(),
+                    added: false,
+                }),
         );
-        let mut lines = Vec::new();
-        let mut line = |field: &str, text: String| {
-            lines.push(ReviewLine {
-                text,
-                new: beyond.contains(&field),
-            });
-        };
-        let joined = |values: &[String]| values.join(", ");
-        for tool in &asked.tools {
-            let Some((plugin, name)) = tool.split_once("__") else {
-                continue;
-            };
-            let plugin = plugin_name(plugin);
-            line(
-                "tools",
-                if name == "*" {
-                    format!("Use {plugin}'s tools")
-                } else {
-                    format!("Use {plugin}: {}", name.replace(['_', '-'], " "))
-                },
-            );
-        }
-        line(
-            "reads",
-            if asked.reads.is_empty() {
-                "Read the whole workspace".to_owned()
-            } else {
-                format!("Read {}", joined(&asked.reads))
-            },
-        );
-        if asked.writes.iter().any(|write| write == workspace_format::orb::EVERYTHING) {
-            line("writes", "Change the whole workspace".to_owned());
-        } else if !asked.writes.is_empty() {
-            line("writes", format!("Change {}", joined(&asked.writes)));
-        }
-        for trigger in &asked.triggers {
-            line("triggers", format!("Start by itself: {trigger}"));
-        }
-        if !asked.network.is_empty() {
-            line("network", format!("Reach {}", joined(&asked.network)));
-        }
-        if !asked.connectors.is_empty() {
-            line("connectors", format!("Use {}", joined(&asked.connectors)));
-        }
-        let sandbox = if asked.full_access {
-            "without the sandbox"
-        } else {
-            "in a sandbox"
-        };
-        if asked.code {
-            line("code", format!("Run code {sandbox}"));
-        }
-        if asked.browser {
-            line("browser", format!("Use a browser {sandbox}"));
-        }
-        if asked.full_access && !asked.code && !asked.browser {
-            line("full_access", "Full access".to_owned());
-        }
-        if asked.approval == workspace_format::orb::ApprovalMode::Auto {
-            line("approval", "Make changes you can undo without asking".to_owned());
-        }
-        if let Some(provider) = provider {
-            line("provider", format!("Send its work to {provider}"));
-        }
         Self {
             orb_id: orb.id.clone(),
             title: orb.title.clone(),
