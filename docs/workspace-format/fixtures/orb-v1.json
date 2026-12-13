@@ -472,7 +472,8 @@
         "quiet": false,
         "resumed": 0,
         "step": 0,
-        "executor": null
+        "executor": null,
+        "undo": null
       }
     },
     {
@@ -554,6 +555,7 @@
       "run": {
         "orb_id": "orb_00000000000000000000000000",
         "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "title": null,
         "started_by": "you",
         "status": "succeeded",
         "tool_calls": 3,
