@@ -108,9 +108,31 @@ fn default_orb_prompt_matches_its_fixture() {
 
 #[test]
 fn orb_prompt_matches_its_fixture() {
-    let fixture = meetings(&["noura__read", "noura__remember"]);
+    let mut files = orbs::meetings(
+        &["noura__read", "noura__remember"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    );
+    // Two skills on, listed by name whatever order the folder holds them
+    // in, and one left off.
+    for (name, description) in [
+        ("pdf-forms", "Fill PDF forms from notes."),
+        (
+            "brand-voice",
+            "Write in the studio's voice for client emails.",
+        ),
+        ("drafts", "Keep drafts short."),
+    ] {
+        files.push((
+            format!(".agents/skills/{name}/SKILL.md"),
+            format!("---\nname: {name}\ndescription: {description}\n---\nSteps.\n").into_bytes(),
+        ));
+    }
+    let fixture = fixture_with(&files);
     let provider = Scripted::new(|_| Reply::Text("Noted.".to_owned()));
     let mut app = app_with(&fixture, provider.clone(), "ollama", "llama3");
+    app.set_skill_on("pdf-forms", true).unwrap();
+    app.set_skill_on("brand-voice", true).unwrap();
 
     app.send_to_orb(MEETINGS, "Ada will send the deck on Friday.")
         .unwrap();

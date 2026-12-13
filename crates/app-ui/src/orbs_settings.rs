@@ -81,7 +81,10 @@ fn row(
                         .sense(Sense::click()),
                     );
                     name.widget_info(|| WidgetInfo::labeled(Role::Link, true, &skill.name));
-                    let name = name.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    // Where the skill came from.
+                    let name = name
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(&skill.path);
                     if name.clicked() {
                         *opened = Some(skill.name.clone());
                     }
