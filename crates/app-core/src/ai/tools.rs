@@ -36,7 +36,7 @@ pub struct AiToolPrompt {
     /// The run that asked, and the model's ID for the call.
     pub run: String,
     pub call: String,
-    /// The action, such as "Reach example.com" or "Use Tasks: create".
+    /// The action, such as "Reach example.com" or "Create a task".
     pub title: String,
     /// The Orb that asked, and the run's chat.
     pub orb: String,

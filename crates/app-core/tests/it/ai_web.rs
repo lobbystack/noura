@@ -613,18 +613,26 @@ fn while_web_search_is_off_web_calls_fail_closed_and_reach_no_web_provider() {
     chat.requests(1);
     // The model is offered the note tools but not the web tools...
     assert_eq!(chat.provider.requests()[0].tools, ai::NOTE_TOOLS);
-    // ...and when it asks for one anyway, the call fails closed: the run
-    // offers no tool by that name.
+    // ...and when it asks for one anyway, as after web calls earlier in
+    // the chat, the call fails closed and says web search is off, so the
+    // model tells you something true.
+    let off = json!({
+        "code": "web_search_off",
+        "message": "Web search is off. Turn it on in Settings > Plugins > AI.",
+    });
     chat.call(0, "call_1", "noura__web_search", search("tomato care"));
-    assert_eq!(chat.result(1, "call_1")["error"]["code"], "tool-not-found");
+    assert_eq!(chat.result(1, "call_1")["error"], off);
     chat.call(
         1,
         "call_2",
         "noura__web_fetch",
         json!({ "url": "https://garden.example.com/" }),
     );
-    assert_eq!(chat.result(2, "call_2")["error"]["code"], "tool-not-found");
-    chat.answer(2, "I can't search the web here.");
+    assert_eq!(chat.result(2, "call_2")["error"], off);
+    // A tool the run never offered still names no tool.
+    chat.call(2, "call_3", "noura__web_crawl", json!({}));
+    assert_eq!(chat.result(3, "call_3")["error"]["code"], "tool-not-found");
+    chat.answer(3, "Web search is off, so turn it on to search.");
 
     assert!(chat.web.calls().is_empty());
     assert!(chat.web.natives().is_empty());

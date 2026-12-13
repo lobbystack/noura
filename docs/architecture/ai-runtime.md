@@ -175,7 +175,7 @@ A run that read a web page or a web search's results is tainted: after that, `no
 
 An Orb's `approval` field picks Auto or Ask, and new Orbs start in Auto. The default Orb has no file, so this device keeps its mode in `ai/chats.json` in the app data, Auto unless you turn on Ask before the AI changes your workspace. With `full_access: true`, nothing asks except a call that may spend money.
 
-When a call asks, the run waits and the approval sheet shows it: the action in the kernel's words, such as "Read Notes/Budget.md" or "Use Tasks: create", the Orb and the run, the call's arguments by field, the plugin and the tool, and the scopes. The sheet starts on Deny, and Escape or a click outside denies. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting`, as [Budgets](#budgets) describes. Stopping the run or opening another workspace denies the calls still waiting.
+When a call asks, the run waits and the approval sheet shows it: the action in the kernel's words, such as "Read Notes/Budget.md" or "Create a task", the Orb and the run, the call's arguments by field, the plugin and the tool, and the scopes. The sheet starts on Deny, and Escape or a click outside denies. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting`, as [Budgets](#budgets) describes. Stopping the run or opening another workspace denies the calls still waiting.
 
 Each scope you allow becomes a record that sync carries ([Grants](../workspace-format/v1.md#grants)):
 

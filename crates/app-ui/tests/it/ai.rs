@@ -632,10 +632,10 @@ fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Optio
 
 /// The approval sheet before a call to Tasks' create, as its title names
 /// the action.
-const TOOL_PROMPT: &str = "Use Tasks: create";
+const TOOL_PROMPT: &str = "Create a task";
 
 /// The sheet before a call to Tasks' list.
-const LIST_PROMPT: &str = "Use Tasks: list";
+const LIST_PROMPT: &str = "List tasks";
 
 /// The approval sheet: its title is the action in the kernel's words,
 /// with the Orb and the run under it, then the call's arguments by
@@ -688,7 +688,7 @@ fn noura_s_tool_prompt_names_the_tool_its_plugin_and_input_and_escape_denies() {
     });
     // The call shows as a quiet row that says you denied it, and opens to
     // say what that did and what the model asked for.
-    let row = harness.get_by_role_and_label(Role::Button, "create from Tasks");
+    let row = harness.get_by_role_and_label(Role::Button, "Create a task");
     assert_eq!(
         row.accesskit_node().description().as_deref(),
         Some("Denied")
@@ -700,7 +700,7 @@ fn noura_s_tool_prompt_names_the_tool_its_plugin_and_input_and_escape_denies() {
     assert!(all_labels(harness).contains(&"You denied this call, so it didn't run.".to_owned()));
     assert_eq!(
         harness
-            .get_by_role_and_label(Role::Button, "create from Tasks")
+            .get_by_role_and_label(Role::Button, "Create a task")
             .accesskit_node()
             .data()
             .is_expanded(),
@@ -855,7 +855,7 @@ fn by_default_a_read_only_tool_runs_without_a_prompt() {
         return;
     };
     assert!(tooled.harness.state().app().ai_asks_before_changes());
-    ran_without_a_prompt(&mut tooled.harness, "list from Tasks");
+    ran_without_a_prompt(&mut tooled.harness, "Listed tasks");
     assert_eq!(tooled.provider.requests.load(Ordering::SeqCst), 2);
 }
 
@@ -865,7 +865,7 @@ fn with_asking_off_a_write_tool_runs_without_a_prompt_and_shows_what_it_did() {
     let Some(mut tooled) = calling("tasks__create", arguments, false) else {
         return;
     };
-    ran_without_a_prompt(&mut tooled.harness, "create from Tasks");
+    ran_without_a_prompt(&mut tooled.harness, "Created a task");
     assert!(
         tooled
             .workspace
@@ -880,7 +880,7 @@ fn undo_run_shows_under_a_run_that_changed_files_and_reverses_it() {
     let Some(mut tooled) = calling("tasks__create", arguments, false) else {
         return;
     };
-    ran_without_a_prompt(&mut tooled.harness, "create from Tasks");
+    ran_without_a_prompt(&mut tooled.harness, "Created a task");
     let task = tooled.workspace.join("Tasks/Water the tomatoes.md");
     assert!(task.exists());
     let harness = &mut tooled.harness;
@@ -910,7 +910,7 @@ fn an_undo_names_the_files_that_changed_after_the_run() {
     let Some(mut tooled) = calling("tasks__create", arguments, false) else {
         return;
     };
-    ran_without_a_prompt(&mut tooled.harness, "create from Tasks");
+    ran_without_a_prompt(&mut tooled.harness, "Created a task");
     let harness = &mut tooled.harness;
     wait_until(harness, |harness| {
         harness
