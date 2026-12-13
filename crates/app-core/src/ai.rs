@@ -43,11 +43,8 @@
     reason = "the run steps pass local-core's structured CoreError along, as local-core does"
 )]
 
-<<<<<<< HEAD
-mod agents_md;
-=======
 mod activity;
->>>>>>> 63544f40 (Add Undo run to the ai interface and test the activity log end to end)
+mod agents_md;
 mod asking;
 pub(crate) mod chatgpt;
 mod complete;

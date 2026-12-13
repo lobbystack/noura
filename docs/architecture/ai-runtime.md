@@ -164,7 +164,7 @@ An Orb is a named agent in the workspace: `Orbs/<name>/<name>.md`, its `Memory.m
 
 - **Noura's tools**: the note tools search, list and read notes inside the Orb's `reads`, `noura__remember` adds a line to its memory file, and `noura__web_search` and `noura__web_fetch` reach the web through the limits below. An Orb gets each one only when its file lists it.
 - **Model and effort**: an Orb's file may name a model of its provider and how hard it reasons, `off` to `high`. `crates/app-core/src/ai/models.rs` lists the models the Model menu offers and maps each effort to the provider's parameter, such as Anthropic's `output_config.effort` with adaptive thinking or OpenAI's `reasoning_effort`, and sends none to a model that takes none. A model that reasons only when asked, such as Claude Opus 4.8, answers its tool calls without reasoning, so a run resumed after a quit never needs reasoning blocks it no longer has. The default Orb's provider, model and effort live in `ai/default-orb.json` in the app data, and its plain chats ask with them.
-- **Run records**: Noura writes a run's record before its first message, its step after each answer, a line for each tool call, and its status when it ends. One run at a time works per Orb. A plain chat's runs get records too, beside the chat.
+- **Run records**: Noura writes a run's record before its first message, its step after each answer, a line for each tool call before it runs and again once it returns, a line for each file a call changes, and its status when it ends. One run at a time works per Orb. A plain chat's runs get records too, beside the chat, written the same way as the run goes.
 - **Triggers**: a thread checks them every 30 seconds while a workspace is open, and at once when a plugin emits an event. A schedule catches up once on the last time it missed. An event starts each Orb once per object revision. A trigger key in each record keeps a firing from running twice, and triggers start at most 20 runs per Orb an hour.
 - **Loops**: an event that a plugin emits during an Orb's tool call starts no Orb.
 - **A while away**: after 7 days without you on this device, Noura holds every Orb's triggers until you answer whether to keep them running. The time you were last active and the hold live in `ai/orbs.json` in the app data.
@@ -182,7 +182,11 @@ Provider errors reach a plugin as a stable code and a fixed message. They never 
 
 A chat runs one answer at a time, and a second start fails while the first runs. Stopping a stream cancels it and writes the partial text as a `cancelled` message.
 
-Noura recovers an interrupted plain chat when the plugin next reads it. A message left `in-progress` becomes `interrupted`. A tool call counts as completed only when a completed result with the same run ID, call ID and tool name exists. Its run record becomes `interrupted` at the next check. Noura never takes up a plain chat's run on its own: Resume answers your last message again in a new run.
+Noura takes up a plain chat's run after a quit as it takes up an Orb's, from the record and the chat, so a run can carry on wherever it stopped (ADR 0013). An answer the quit cut off stays `interrupted`. A tool call counts as completed only beside a completed result with the same run ID, call ID and tool name. A call that never started asks again when it asked before, and a call that may have run ends the run `interrupted`. The workspace format's [run records](../workspace-format/v1.md#run-records) list the rules. A run Noura can't take up becomes `interrupted`, and Resume answers your last message again in a new run.
+
+## Undo run
+
+Each run's record lists the files its calls created, edited or deleted, and the device that ran it keeps a copy of what each change replaced (see [Log and undo a run's changes](local-core.md#log-and-undo-a-runs-changes)). The `ai` interface's `chat-runs` tells the AI plugin which runs in a chat changed files and whether they can be undone, and `undo-run` reverses one. The Thread shows Undo run under each such run, and after it, the files the undo kept because they changed after the run. At each launch Noura finishes the undos a quit cut short, then lets undo copies older than 30 days, or past 500 MB, go.
 
 ## Durable chat records
 

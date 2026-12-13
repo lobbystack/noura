@@ -39,7 +39,14 @@ An Orb is a named agent that lives in the workspace: `Orbs/<name>/<name>.md`, wh
 - `deleteOrb(id, expectedRevision)`: move the Orb's folder to the trash. Its thread stays a chat.
 - `orbsHeld()` and `keepOrbsRunning(keep)`: whether Noura holds every Orb's triggers because you haven't used Noura in a week, and your answer: keep them running, so the schedules catch up, or pause every Orb that has triggers.
 
-A `send` to an Orb's thread goes to the Orb, as `sendToOrb` sends it. `resume` refuses an Orb's thread, whose runs Noura takes up by itself after a quit.
+A `send` to an Orb's thread goes to the Orb, as `sendToOrb` sends it. `resume` refuses an Orb's thread, whose runs Noura takes up by itself after a quit. Noura takes up a plain chat's run after a quit too, and `resume` answers your last message again only once Noura couldn't.
+
+## Undo a run
+
+Each run's record lists the files its tool calls created, edited or deleted, and the device that ran it keeps what each change replaced.
+
+- `chatRuns(chat)`: the runs in a chat or an Orb's thread, the oldest first. Each has its `status`, its `lastMessage` in the chat, under which the page shows it, how many `changes` it made, whether it `canUndo` on this device now, whether it was `undone`, and the files the undo `kept`.
+- `undoRun(run)`: reverse the run's changes, the newest first, and return the run as `chatRuns` lists it. A file that changed after the run stays as it is and shows in `kept`. Undoing a run again changes nothing. It throws `failed` while the run runs, when a line of its record breaks the format, and once this device no longer keeps the run's undo copies, which it drops 30 days after the run's last change.
 
 Each change takes the `revision` you read and throws `revision-conflict` when the file changed since. Plugins can't write Orbs or their run records through [`objects`](objects.md): Noura refuses, so no model tool can give an Orb more tools or triggers.
 

@@ -78,6 +78,7 @@ Noura sends a web call only when a model's answer asked for that exact query or 
 - **Grants**: the Orb's file declares what it may do, and one of your devices signs a grant that records those capabilities. Every device that runs the Orb checks the signature against the devices of your account in the chain it verified, and keeps the newest grant it accepted, so a deleted or restored grant revives nothing. When the file asks for more than the grant allows, the Orb waits for review and runs nothing until you approve. Your device signs without asking when you create an Orb or change it in Noura, and once for the Orbs a workspace held before grants. Edits to its instructions or memory, and narrowing it, never pause it. Stop All Orbs revokes every grant.
 - **One loop**: Noura runs every call of every run itself, never a plugin, and stops a run after 16 answers that ask for tools.
 - **Records**: every run writes a record and every call lands in the Orb's thread.
+- **Undo**: each file a run creates, edits or deletes lands in its record's activity log before the change, with a copy of what it replaced in `.noura/undo`, which never syncs and which plugins, model tools and the MCP server can't reach. Undo run puts the files back and leaves alone a file changed since.
 - **Limits**: triggers start at most 20 runs per Orb an hour. An event that a plugin emits during an Orb's tool call starts no Orb. After 7 days without you, Noura holds every Orb's triggers until you answer.
 - **Reads**: an Orb's read tool sees only what its `reads` allow, and never dot files, Noura's folders or ignored files.
 
@@ -86,7 +87,6 @@ Three limits apply today. A run that hasn't read untrusted content yet can still
 **Planned.** The planned design narrows the first limit and bounds the second:
 
 - **Budgets**: every run stops at limits on rounds, time and tokens. One command stops every Orb.
-- **Undo**: each run's changes land in an activity log with one-click undo.
 
 ## MCP server for other apps
 

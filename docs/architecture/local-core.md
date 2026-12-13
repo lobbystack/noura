@@ -10,6 +10,7 @@ WorkspaceEngine
 ├── SQLite full-text search derived index
 ├── scanner and rebuild path
 ├── watcher, self-write journal, and reconciliation
+├── run activity log, undo copies, and Undo run
 └── provider configuration and OS credential store
 ```
 
@@ -27,6 +28,7 @@ WorkspaceEngine
 | `manifest.rs` | `.noura/workspace.yaml` |
 | `scan.rs`, `reconcile.rs` | Workspace walks, index rebuilds, and external-change reconciliation |
 | `durable.rs` | Path normalization, atomic writes, and fsync helpers |
+| `activity.rs` | Run records' activity log, undo copies, Undo run, and their retention |
 
 `src/ai.rs` holds the AI provider API. The `genai` adapter, stream operations, and input checks live in `src/ai/`.
 
@@ -53,6 +55,16 @@ A rebuild indexes every file into `index.sqlite.next`, then copies that database
 Chat operations update two canonical Markdown files. The engine first stages both target byte sequences in `.noura/chat-mutations/`. Each staged record includes the expected base revisions. The engine then replaces and indexes both files before emitting the mutation event.
 
 Startup and reconciliation replay pending intents when the files match recorded base or target revisions. A divergent external edit remains unchanged. The pending intent remains available for conflict resolution.
+
+## Log and undo a run's changes
+
+An AI run's tool calls change files through the same engine methods as everything else. Before a call runs, `app-core` opens a run scope on the call's thread with `WorkspaceEngine::open_run_scope`, naming the run and the call's idempotency key. While the scope is open, each create, edit or delete that thread makes, through object writes, raw Markdown saves, new files or object deletes, first copies the bytes it replaces to `.noura/undo/<run-id>/<revision>`, then adds a change line to the run's record, and only then touches the file. A change whose copy or line can't be written fails without changing the file, and a change whose own write fails takes its line back. Any other caller that writes for a run, such as a command's write-back, opens the same scope and gets the same log and undo.
+
+`WorkspaceEngine::undo_run` reverses a run's changes, the newest first. It puts a file back only while the file holds the revision the run left: a new file goes to the trash, and an edited or deleted one gets its undo copy. A file that changed after the run keeps its bytes, and its line says `kept`. The record says `undo: undoing` until the last line settles, and each line's state reaches the disk before the next change, so calling `undo_run` again finishes an undo a quit cut short and changes nothing after one that finished. A record with a line that breaks the format refuses the undo with `run_log_malformed`.
+
+`WorkspaceEngine::expire_undo_folders` removes a run's undo folder 30 days after its last copy, and the oldest folders first while they hold more than 500 MB, after it writes `undo: expired` to the run's record. `app-core` calls it once each launch, after it finishes the undos a quit cut short. Each run keeps its copies in a folder of its own, so a run that moves to another device can take its folder along.
+
+Run records change in place many times during a run. `WorkspaceEngine::update_run_record` reads the record's file at the path the caller last saw, not the index, and finds a moved record by its ID. When the index refuses the record's new entry, the engine remembers that one path and indexes it on a later read, instead of marking the whole index stale, and the watcher's report of that write doesn't fail its poll. A refusing index then holds up neither the run nor its chat.
 
 ## Reconcile external changes
 
