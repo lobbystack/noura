@@ -2758,6 +2758,7 @@ dependencies = [
  "genai",
  "html2text",
  "html5ever",
+ "httparse",
  "ignore",
  "jiff",
  "keyring",

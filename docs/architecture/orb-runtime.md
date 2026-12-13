@@ -70,9 +70,9 @@ No other variable of Noura's process reaches a command.
 
 ## Network
 
-A sandboxed command can open no connection except to the egress proxy, a loopback port that `Policy::with_proxy` names. Without a proxy, a command has no network, and a host name doesn't resolve either, so a command can't leak data through DNS queries. `mxc-sdk` sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` for the command, and clears `NO_PROXY`.
+A sandboxed command can open no connection except to its egress proxy, a loopback port that the start request or `Policy::with_proxy` names. Without a proxy, a command has no network, and a host name doesn't resolve either, so a command can't leak data through DNS queries. `mxc-sdk` sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` for the command, and clears `NO_PROXY`.
 
-Each start request passes the command's own proxy token in `proxy_token`. The sandbox writes it into the proxy URL as `http://noura:<token>@127.0.0.1:<port>`, and curl, pip, npm and Git send it as `Proxy-Authorization: Basic`. A token holds 1 to 128 ASCII letters, digits, `-` or `_`; the runtime refuses any other with `InvalidProxyToken`. A command started without a token reaches the proxy, which refuses each of its requests.
+Each start request names the command's own proxy in `proxy`: the loopback address of the command's proxy pass, which replaces the policy's proxy for that command. The sandbox lets the command reach that port and no other, so the port tells the proxy which command and run a request comes from. The proxy URL carries no credential, because bubblewrap passes it on its command line, which every local user can read in `/proc`; `mxc-sdk` refuses a proxy URL with a password for that reason. An address off loopback fails with `ProxyNotLoopback`.
 
 Each backend reaches the proxy its own way:
 
@@ -84,7 +84,7 @@ Full access skips the proxy.
 
 ## The egress proxy
 
-`local_core::egress_proxy` runs the proxy that every sandboxed command and each Orb's browser reach the network through (ADR 0011). It listens on `127.0.0.1` at a free port and takes two kinds of request, one per client connection:
+`local_core::egress_proxy` runs the proxy that every sandboxed command and each Orb's browser reach the network through (ADR 0011). Each pass listens on a port of its own on `127.0.0.1` and takes two kinds of request, one per client connection:
 
 - **`CONNECT host:port`**: a tunnel. The proxy sees the host and port, and nothing inside, so HTTPS stays end to end.
 - **An absolute `http://` URL**: the proxy sends the request on in origin form, with the target's own `Host`, `Connection: close`, and no proxy or hop-by-hop headers. It forwards a body of known length and refuses a chunked request body.
@@ -98,7 +98,7 @@ Ticket 23 opens a `ProxyRun` for each run, with the Orb's `network` field and a 
 - **`open_command()`**: one pass per command, in command mode
 - **`open_browser()`**: one pass for the run's browser, in browser mode
 
-A pass holds a token of 64 random hexadecimal digits, which the command sends as the password in `Proxy-Authorization: Basic`. The proxy looks the token up by its BLAKE3 hash. Dropping the pass revokes its token and closes its open connections, and dropping the run does the same for each of its passes. A request with no token, an unknown one or a revoked one gets a `407`. A token carries only its own run's grants, so one run's command can't reach the hosts another run allowed.
+Each pass gets a fresh loopback port, which ticket 23 passes to the command as `StartRequest::proxy`. The port is the pass's credential: the sandbox lets a command reach only the port its policy names, so a command can't use another command's pass, and a pass carries only its own run's grants. Dropping the pass closes its port and its open connections, and dropping the run does the same for each of its passes. The proxy never hands out any of the 4,096 latest ports again, so a process left over from an ended command can't reach a newer pass that got its old port.
 
 ### Which hosts pass
 
@@ -138,7 +138,7 @@ Python shows the reason of a refused tunnel; curl shows only its status. Ticket 
 
 ### Connection limits
 
-Each run holds at most 256 open connections, tunnels and plain requests together. A connection that carries no bytes for 5 minutes closes. A client gets 30 seconds to send its request head, which may hold 16 KiB, and the proxy keeps at most 512 connections waiting for one.
+Each run holds at most 256 open connections, tunnels and plain requests together. A connection that carries no bytes for 5 minutes closes. A client gets 30 seconds to send its request head, which may hold 16 KiB, and the proxy keeps at most 512 connections waiting for one across every pass.
 
 ### Credentials on the host
 
@@ -146,6 +146,7 @@ Each run holds at most 256 open connections, tunnels and plain requests together
 
 ### Known limits of the proxy
 
+- **Programs outside the sandbox**: a pass's port has no password, so a program that runs as you outside the sandbox, such as a Full access command, could use a pass while it's open. Such a program already has your network without the proxy.
 - **Domain fronting**: inside a tunnel, a client can send a TLS server name or a `Host` header other than the host it named in `CONNECT`. A server that hosts several sites, as a CDN does, could then serve a site the run never allowed. Cloudflare and Amazon CloudFront refuse such requests, and the proxy can't see inside a tunnel without decrypting it.
 - **System trust on macOS**: Seatbelt keeps commands from reaching `trustd`, the service that checks certificates against the system's trust settings, because `trustd` fetches certificate addresses outside the proxy. Programs that verify certificates through it fail. macOS's own `curl` fails for roots missing from `/etc/ssl/cert.pem`, and pip 24.2 and later fail unless run with `--use-deprecated=legacy-certs`. Programs with their own roots, such as Node and npm, work.
 

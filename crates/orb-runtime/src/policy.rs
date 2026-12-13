@@ -8,7 +8,7 @@
 //! | Everything else | Denied |
 //!
 //! Network goes only to the egress proxy on a loopback port, when one is
-//! set, with each command's own token (`StartRequest::proxy_token`).
+//! set: each command's own (`StartRequest::proxy`), or the policy's.
 //! Without a proxy, commands have no network.
 //!
 //! The same policy gives Full access its folders and environment, without

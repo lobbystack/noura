@@ -42,8 +42,8 @@ pub(crate) struct LaunchPlan {
     pub env: Vec<(String, String)>,
     pub stdin: Stdin,
     pub limits: Limits,
-    /// The command's egress proxy token, already checked.
-    pub proxy_token: Option<String>,
+    /// The command's egress proxy: the start request's, or the policy's.
+    pub proxy: Option<std::net::SocketAddr>,
 }
 
 /// A started process and its pipes.
@@ -127,10 +127,11 @@ impl Sandbox for Executor {
             .unwrap_or_else(|| self.policy.folders().scratch().to_path_buf());
         let program = resolve_program(argv0, &self.policy.command_path(), &cwd)
             .ok_or_else(|| RuntimeError::ProgramNotFound(argv0.clone()))?;
-        if let Some(token) = &request.proxy_token
-            && !valid_proxy_token(token)
+        if request
+            .proxy
+            .is_some_and(|address| !address.ip().is_loopback())
         {
-            return Err(RuntimeError::InvalidProxyToken);
+            return Err(RuntimeError::ProxyNotLoopback);
         }
         let mut limits = self.policy.limits();
         if let Some(timeout) = request.timeout {
@@ -143,7 +144,7 @@ impl Sandbox for Executor {
             env: self.policy.environment(&request.env),
             stdin: request.stdin,
             limits,
-            proxy_token: request.proxy_token,
+            proxy: request.proxy.or(self.policy.proxy()),
         };
         let launched = self.launcher.launch(&self.policy, &plan)?;
         self.programs.record(&plan.program);
@@ -198,14 +199,6 @@ impl Drop for Executor {
             process.kill_now();
         }
     }
-}
-
-/// Whether `token` fits in a proxy URL's user info without escaping.
-fn valid_proxy_token(token: &str) -> bool {
-    (1..=128).contains(&token.len())
-        && token
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

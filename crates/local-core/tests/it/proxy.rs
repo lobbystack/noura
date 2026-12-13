@@ -3,10 +3,10 @@
 //! computer, so no test reaches the real network except the ignored live
 //! one.
 //!
-//! Commands run in this computer's sandbox with their own proxy token.
-//! Where `probe()` finds no sandbox, as on Windows Server, `curl` runs
-//! directly with the same proxy URL, after checking that CI expected no
-//! sandbox there.
+//! Commands run in this computer's sandbox with their own pass's port as
+//! their proxy. Where `probe()` finds no sandbox, as on Windows Server,
+//! `curl` runs directly with the same proxy URL, after checking that CI
+//! expected no sandbox there.
 
 use std::collections::HashMap;
 use std::io;
@@ -185,13 +185,12 @@ struct Harness {
 
 async fn harness(limits: ProxyLimits) -> Harness {
     let net = Arc::new(FakeNet::default());
-    let proxy = EgressProxy::start(ProxyOptions {
+    let proxy = EgressProxy::new(ProxyOptions {
         limits,
         resolver: net.clone(),
         dialer: net.clone(),
         ..ProxyOptions::default()
     })
-    .await
     .unwrap();
     Harness { net, proxy }
 }
@@ -225,23 +224,11 @@ fn open_run(proxy: &EgressProxy, network: &[&str], asks: &Asks) -> ProxyRun {
 
 // ---- Raw requests through the proxy ------------------------------------
 
-/// Sends one raw request head through the proxy, with `token` in
-/// `Proxy-Authorization` when given, and returns the status code and the
-/// open stream.
-async fn raw(
-    proxy: SocketAddr,
-    token: Option<&str>,
-    request_line: &str,
-    host: &str,
-) -> (u16, String, TcpStream) {
+/// Sends one raw request head to the proxy at `proxy` and returns the
+/// status code, the head and the open stream.
+async fn raw(proxy: SocketAddr, request_line: &str, host: &str) -> (u16, String, TcpStream) {
     let mut stream = TcpStream::connect(proxy).await.unwrap();
-    let mut head = format!("{request_line}\r\nHost: {host}\r\n");
-    if let Some(token) = token {
-        use base64::Engine as _;
-        let encoded = base64::engine::general_purpose::STANDARD.encode(format!("noura:{token}"));
-        head.push_str(&format!("Proxy-Authorization: Basic {encoded}\r\n"));
-    }
-    head.push_str("\r\n");
+    let head = format!("{request_line}\r\nHost: {host}\r\n\r\n");
     stream.write_all(head.as_bytes()).await.unwrap();
     let (status, text) = read_response_head(&mut stream).await;
     (status, text, stream)
@@ -263,27 +250,21 @@ async fn read_response_head(stream: &mut TcpStream) -> (u16, String) {
     (status, text)
 }
 
-/// A plain `GET` through the proxy: the status line, and the body when it
+/// A plain `GET` through `pass`: the status line, and the body when it
 /// succeeded.
-async fn get(proxy: SocketAddr, pass: &ProxyPass, url: &str) -> (u16, String) {
+async fn get(pass: &ProxyPass, url: &str) -> (u16, String) {
     let host = url.split('/').nth(2).unwrap();
-    let (status, head, mut stream) = raw(
-        proxy,
-        Some(pass.token()),
-        &format!("GET {url} HTTP/1.1"),
-        host,
-    )
-    .await;
+    let (status, head, mut stream) =
+        raw(pass.address(), &format!("GET {url} HTTP/1.1"), host).await;
     let mut body = String::new();
     let _ = tokio::time::timeout(Duration::from_secs(20), stream.read_to_string(&mut body)).await;
     (status, format!("{head}{body}"))
 }
 
-/// A `CONNECT` through the proxy.
-async fn connect(proxy: SocketAddr, pass: &ProxyPass, authority: &str) -> (u16, TcpStream) {
+/// A `CONNECT` through `pass`.
+async fn connect(pass: &ProxyPass, authority: &str) -> (u16, TcpStream) {
     let (status, _, stream) = raw(
-        proxy,
-        Some(pass.token()),
+        pass.address(),
         &format!("CONNECT {authority} HTTP/1.1"),
         authority,
     )
@@ -356,26 +337,20 @@ fn real(path: &std::path::Path) -> PathBuf {
     }
 }
 
-/// Runs `argv` in the sandbox with `pass`'s token, or, without a sandbox,
-/// directly with `curl -x` and the same proxy URL. Only `curl` runs
-/// without a sandbox.
-async fn command(proxy: SocketAddr, pass: Option<&ProxyPass>, argv: Vec<String>) -> Ran {
-    let token = pass.map(|pass| pass.token().to_owned());
-    let url = pass.map(|pass| pass.proxy_url(proxy));
+/// Runs `argv` in the sandbox with `pass`'s port as its proxy, or,
+/// without a sandbox, `curl` directly with `-x` and the same proxy URL.
+async fn command(pass: &ProxyPass, argv: Vec<String>) -> Ran {
+    let proxy = pass.address();
     tokio::task::spawn_blocking(move || {
         if sandboxed() {
             let place = run_place();
-            let policy = Policy::new(place.folders.clone())
-                .with_proxy(proxy)
-                .unwrap();
-            let sandbox = orb_runtime::sandboxed(policy);
-            in_sandbox(&sandbox, argv, token)
+            let sandbox = orb_runtime::sandboxed(Policy::new(place.folders.clone()));
+            in_sandbox(&sandbox, argv, Some(proxy))
         } else {
             assert_eq!(argv[0], "curl", "without a sandbox only curl runs");
-            let url = url.unwrap_or_else(|| format!("http://{proxy}"));
             let output = std::process::Command::new("curl")
                 .arg("-x")
-                .arg(url)
+                .arg(format!("http://{proxy}"))
                 .args(&argv[1..])
                 .env_remove("NO_PROXY")
                 .env_remove("no_proxy")
@@ -392,11 +367,11 @@ async fn command(proxy: SocketAddr, pass: Option<&ProxyPass>, argv: Vec<String>)
     .unwrap()
 }
 
-fn in_sandbox(sandbox: &dyn Sandbox, argv: Vec<String>, token: Option<String>) -> Ran {
+fn in_sandbox(sandbox: &dyn Sandbox, argv: Vec<String>, proxy: Option<SocketAddr>) -> Ran {
     let id = sandbox
         .start(StartRequest {
             argv,
-            proxy_token: token,
+            proxy,
             ..StartRequest::default()
         })
         .unwrap();
@@ -446,15 +421,14 @@ async fn command_mode_allows_granted_hosts() {
     h.net.route(PUBLIC, server);
     let asks = Asks::default();
     let run = open_run(&h.proxy, &["granted.example", "*.wild.example"], &asks);
-    let address = h.proxy.address();
 
     for target in [
         vec!["http://granted.example/"],
         vec!["--proxytunnel", "http://granted.example/"],
         vec!["--proxytunnel", "http://api.wild.example/"],
     ] {
-        let pass = run.open_command();
-        let ran = command(address, Some(&pass), curl(&target)).await;
+        let pass = run.open_command().unwrap();
+        let ran = command(&pass, curl(&target)).await;
         let host = target.last().unwrap().split('/').nth(2).unwrap();
         assert!(ran.success, "{target:?}: {ran:?}");
         assert_eq!(ran.stdout.trim(), format!("hello from {host}"));
@@ -472,16 +446,10 @@ async fn unknown_hosts_ask() {
     h.net.route(PUBLIC, server);
     let asks = Asks::default();
     let run = open_run(&h.proxy, &["granted.example"], &asks);
-    let address = h.proxy.address();
 
     // A plain request shows the reason as its body.
-    let pass = run.open_command();
-    let ran = command(
-        address,
-        Some(&pass),
-        curl(&["--fail-with-body", "http://other.example/"]),
-    )
-    .await;
+    let pass = run.open_command().unwrap();
+    let ran = command(&pass, curl(&["--fail-with-body", "http://other.example/"])).await;
     assert!(!ran.success, "{ran:?}");
     assert!(
         ran.stdout
@@ -489,12 +457,7 @@ async fn unknown_hosts_ask() {
         "{ran:?}"
     );
     // A tunnel fails with the proxy's 403.
-    let ran = command(
-        address,
-        Some(&pass),
-        curl(&["--proxytunnel", "http://other.example/"]),
-    )
-    .await;
+    let ran = command(&pass, curl(&["--proxytunnel", "http://other.example/"])).await;
     assert!(!ran.success, "{ran:?}");
     assert!(ran.stderr.contains("403"), "{ran:?}");
     let refusals: Vec<_> = pass.network_use().refusals().cloned().collect();
@@ -506,10 +469,10 @@ async fn unknown_hosts_ask() {
 
     // The same host from another command of the run doesn't ask again; a
     // new host does.
-    let second = run.open_command();
-    let (status, _) = get(address, &second, "http://other.example/").await;
+    let second = run.open_command().unwrap();
+    let (status, _) = get(&second, "http://other.example/").await;
     assert_eq!(status, 403);
-    let (status, _) = get(address, &second, "http://third.example/").await;
+    let (status, _) = get(&second, "http://third.example/").await;
     assert_eq!(status, 403);
     assert_eq!(asks.hosts(), ["other.example", "third.example"]);
     assert_eq!(asks.0.lock().unwrap()[0].port, 80);
@@ -518,7 +481,7 @@ async fn unknown_hosts_ask() {
 
     // Once you allow it, the command works when run again.
     run.allow("other.example");
-    let ran = command(address, Some(&pass), curl(&["http://other.example/"])).await;
+    let ran = command(&pass, curl(&["http://other.example/"])).await;
     assert!(ran.success, "{ran:?}");
     assert_eq!(ran.stdout.trim(), "hello from other.example");
 }
@@ -540,24 +503,22 @@ async fn package_indexes_pass() {
     h.net.route(PUBLIC, server);
     let asks = Asks::default();
     let run = open_run(&h.proxy, &[], &asks);
-    let address = h.proxy.address();
 
     for url in [
         "http://pypi.org/simple/",
         "http://files.pythonhosted.org/",
         "http://registry.npmjs.org/",
     ] {
-        let pass = run.open_command();
-        let ran = command(address, Some(&pass), curl(&["--proxytunnel", url])).await;
+        let pass = run.open_command().unwrap();
+        let ran = command(&pass, curl(&["--proxytunnel", url])).await;
         assert!(ran.success, "{url}: {ran:?}");
     }
 
     if sandboxed() && cfg!(unix) {
         if let Some(wheel) = wheel.as_ref() {
-            let pass = run.open_command();
+            let pass = run.open_command().unwrap();
             let ran = command(
-                address,
-                Some(&pass),
+                &pass,
                 vec![
                     "python3".into(),
                     "-m".into(),
@@ -587,10 +548,9 @@ async fn package_indexes_pass() {
             eprintln!("skipped pip download: no python3 with pip here");
         }
         if which("npm") {
-            let pass = run.open_command();
+            let pass = run.open_command().unwrap();
             let ran = command(
-                address,
-                Some(&pass),
+                &pass,
                 vec![
                     "npm".into(),
                     "view".into(),
@@ -607,7 +567,13 @@ async fn package_indexes_pass() {
             eprintln!("skipped npm view: no npm here");
         }
     }
-    assert!(asks.hosts().is_empty(), "{:?}", asks.hosts());
+    // A tool may try other hosts on its own, such as a version check;
+    // those ask as any host does. None of the indexes may.
+    let asked = asks.hosts();
+    eprintln!("hosts the tools asked about: {asked:?}");
+    for index in ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"] {
+        assert!(!asked.iter().any(|host| host == index), "{asked:?}");
+    }
 }
 
 struct Wheel {
@@ -725,15 +691,14 @@ async fn private_addresses_fail() {
     h.net.route(PUBLIC_2, server);
     let asks = Asks::default();
     let run = open_run(&h.proxy, &["*.example"], &asks);
-    let address = h.proxy.address();
 
-    for pass in [run.open_command(), run.open_browser()] {
+    for pass in [run.open_command().unwrap(), run.open_browser().unwrap()] {
         let mode = pass.mode();
         for (name, _) in cases.iter().chain(&[("mixed.example", "")]) {
-            let (status, text) = get(address, &pass, &format!("http://{name}/")).await;
+            let (status, text) = get(&pass, &format!("http://{name}/")).await;
             assert_eq!(status, 403, "{mode:?} {name}: {text}");
             assert!(text.contains("local or private"), "{text}");
-            let (status, _) = connect(address, &pass, &format!("{name}:443")).await;
+            let (status, _) = connect(&pass, &format!("{name}:443")).await;
             assert_eq!(status, 403, "{mode:?} {name}");
         }
         for literal in [
@@ -742,24 +707,19 @@ async fn private_addresses_fail() {
             "[::ffff:127.0.0.1]:80",
             "localhost:80",
         ] {
-            let (status, _) = connect(address, &pass, literal).await;
+            let (status, _) = connect(&pass, literal).await;
             assert_eq!(status, 403, "{mode:?} {literal}");
         }
         // The public host answers; its redirect to a private one is a new
         // request, which fails.
-        let (status, text) = get(
-            address,
-            &pass,
-            "http://redirector.example/to/private.example",
-        )
-        .await;
+        let (status, text) = get(&pass, "http://redirector.example/to/private.example").await;
         assert_eq!(status, 302, "{text}");
         assert!(text.contains("Location: http://private.example/"), "{text}");
-        let (status, _) = get(address, &pass, "http://private.example/").await;
+        let (status, _) = get(&pass, "http://private.example/").await;
         assert_eq!(status, 403);
-        let (status, _) = get(address, &pass, "http://redirector.example/to/127.0.0.1").await;
+        let (status, _) = get(&pass, "http://redirector.example/to/127.0.0.1").await;
         assert_eq!(status, 302);
-        let (status, _) = get(address, &pass, "http://127.0.0.1/").await;
+        let (status, _) = get(&pass, "http://127.0.0.1/").await;
         assert_eq!(status, 403);
     }
     // Only the public address was ever dialed.
@@ -775,10 +735,9 @@ async fn private_addresses_fail() {
     assert!(asks.hosts().is_empty(), "{:?}", asks.hosts());
 
     // A sandboxed `curl -L` stops at the private hop too.
-    let pass = run.open_command();
+    let pass = run.open_command().unwrap();
     let ran = command(
-        address,
-        Some(&pass),
+        &pass,
         curl(&[
             "-L",
             "--fail-with-body",
@@ -790,8 +749,9 @@ async fn private_addresses_fail() {
     assert!(ran.stdout.contains("local or private"), "{ran:?}");
 }
 
-/// A token works only for its own command, and only while that command's
-/// pass is open; it carries only its own run's grants.
+/// Each command's pass is its own port, which works only while the pass
+/// is open and carries only its own run's grants; the sandbox lets a
+/// command reach no other pass's port.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn tokens_bind_a_command() {
     let h = harness(ProxyLimits::default()).await;
@@ -802,39 +762,11 @@ async fn tokens_bind_a_command() {
     let granted = open_run(&h.proxy, &["granted.example"], &asks);
     let other_asks = Asks::default();
     let other = open_run(&h.proxy, &[], &other_asks);
-    let address = h.proxy.address();
 
-    // No token, or a made-up one: the proxy asks for a credential.
-    let (status, text, _) = raw(
-        address,
-        None,
-        "GET http://granted.example/ HTTP/1.1",
-        "granted.example",
-    )
-    .await;
-    assert_eq!(status, 407);
-    assert!(text.contains("Proxy-Authenticate: Basic"), "{text}");
-    let (status, _, _) = raw(
-        address,
-        Some(&"0".repeat(64)),
-        "GET http://granted.example/ HTTP/1.1",
-        "granted.example",
-    )
-    .await;
-    assert_eq!(status, 407);
-    let ran = command(
-        address,
-        None,
-        curl(&["--fail-with-body", "http://granted.example/"]),
-    )
-    .await;
-    assert!(!ran.success, "{ran:?}");
-
-    // A finished command's token stops working, in the sandbox too, and
-    // its open tunnel closes.
-    let first = granted.open_command();
-    let stale = first.token().to_owned();
-    let (status, mut tunnel) = connect(address, &first, "granted.example:80").await;
+    // A finished command's port closes, and so does its open tunnel.
+    let first = granted.open_command().unwrap();
+    let stale = first.address();
+    let (status, mut tunnel) = connect(&first, "granted.example:80").await;
     assert_eq!(status, 200);
     drop(first);
     let mut rest = Vec::new();
@@ -843,56 +775,76 @@ async fn tokens_bind_a_command() {
         closed.is_ok(),
         "the tunnel stayed open after its pass closed"
     );
-    let (status, _, _) = raw(
-        address,
-        Some(&stale),
-        "GET http://granted.example/ HTTP/1.1",
-        "granted.example",
-    )
-    .await;
-    assert_eq!(status, 407);
-    let stale_ran = tokio::task::spawn_blocking(move || {
-        if !sandboxed() {
-            return None;
+    assert!(
+        TcpStream::connect(stale).await.is_err(),
+        "the port stayed open"
+    );
+
+    // A sandboxed command can't reach another command's port, even when
+    // it names that port itself.
+    let mine = granted.open_command().unwrap();
+    let theirs = other.open_command().unwrap();
+    let elsewhere = theirs.address();
+    let reach = tokio::task::spawn_blocking({
+        let proxy = mine.address();
+        move || {
+            if !sandboxed() {
+                return None;
+            }
+            let place = run_place();
+            let sandbox = orb_runtime::sandboxed(Policy::new(place.folders.clone()));
+            Some(in_sandbox(
+                &sandbox,
+                curl(&[
+                    "--fail-with-body",
+                    "-x",
+                    &format!("http://{elsewhere}"),
+                    "http://granted.example/",
+                ]),
+                Some(proxy),
+            ))
         }
-        let place = run_place();
-        let policy = Policy::new(place.folders.clone())
-            .with_proxy(address)
-            .unwrap();
-        let sandbox = orb_runtime::sandboxed(policy);
-        Some(in_sandbox(
-            &sandbox,
-            curl(&["--fail-with-body", "http://granted.example/"]),
-            Some(stale),
-        ))
     })
     .await
     .unwrap();
-    if let Some(ran) = stale_ran {
+    if let Some(ran) = reach {
         assert!(!ran.success, "{ran:?}");
+        assert!(!theirs.network_use().reached_network());
     }
 
-    // Another run's command can't use this run's grant.
-    let theirs = other.open_command();
-    let (status, _) = get(address, &theirs, "http://granted.example/").await;
+    // Another run's command can't use this run's grant, while this run's
+    // own command can.
+    let (status, _) = get(&theirs, "http://granted.example/").await;
     assert_eq!(status, 403);
     assert_eq!(other_asks.hosts(), ["granted.example"]);
-    // While this run's own command can.
-    let ours = granted.open_command();
-    let (status, text) = get(address, &ours, "http://granted.example/").await;
+    let (status, text) = get(&mine, "http://granted.example/").await;
     assert_eq!(status, 200, "{text}");
 
-    // Closing the run ends its passes.
-    let token = ours.token().to_owned();
+    // Closing the run closes its passes' ports.
+    let port = mine.address();
     drop(granted);
-    let (status, _, _) = raw(
-        address,
-        Some(&token),
-        "GET http://granted.example/ HTTP/1.1",
-        "granted.example",
-    )
-    .await;
-    assert_eq!(status, 407);
+    eventually_async(|| async move { TcpStream::connect(port).await.is_err() }).await;
+
+    // A pass never gets a port an earlier pass had.
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..64 {
+        let pass = other.open_command().unwrap();
+        assert!(seen.insert(pass.address().port()), "a port came back");
+        assert_ne!(pass.address(), stale);
+    }
+}
+
+/// Waits for an async `condition`, polling, up to 10 seconds.
+async fn eventually_async<F, Fut>(mut condition: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !condition().await {
+        assert!(Instant::now() < deadline, "the condition never held");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// Each pass records what its command reached, refused attempts included,
@@ -906,12 +858,10 @@ async fn reports_network_use() {
     h.net.route(PUBLIC, server);
     let asks = Asks::default();
     let run = open_run(&h.proxy, &["granted.example", "private.example"], &asks);
-    let address = h.proxy.address();
 
-    let reached = run.open_command();
+    let reached = run.open_command().unwrap();
     let ran = command(
-        address,
-        Some(&reached),
+        &reached,
         curl(&["--proxytunnel", "http://granted.example/"]),
     )
     .await;
@@ -923,9 +873,9 @@ async fn reports_network_use() {
     assert_eq!(used.attempts[0].port, 80);
     assert_eq!(used.attempts[0].refused, None);
 
-    let refused = run.open_command();
+    let refused = run.open_command().unwrap();
     for url in ["http://elsewhere.example/", "http://private.example/"] {
-        let ran = command(address, Some(&refused), curl(&["--fail-with-body", url])).await;
+        let ran = command(&refused, curl(&["--fail-with-body", url])).await;
         assert!(!ran.success, "{ran:?}");
     }
     let used = refused.network_use();
@@ -944,8 +894,8 @@ async fn reports_network_use() {
     );
 
     // A pass whose command sent nothing.
-    let quiet = run.open_command();
-    let ran = command(address, Some(&quiet), curl(&["--version"])).await;
+    let quiet = run.open_command().unwrap();
+    let ran = command(&quiet, curl(&["--version"])).await;
     assert!(ran.success, "{ran:?}");
     assert!(!quiet.network_use().reached_network());
     // Other commands' use stays theirs.
@@ -986,17 +936,16 @@ async fn limits() {
     let asks = Asks::default();
     let run = open_run(&h.proxy, &["echo.example"], &asks);
     let other = open_run(&h.proxy, &["echo.example"], &asks);
-    let address = h.proxy.address();
-    let pass = run.open_command();
+    let pass = run.open_command().unwrap();
 
     let mut tunnels = Vec::new();
     for _ in 0..3 {
-        let (status, tunnel) = connect(address, &pass, "echo.example:7").await;
+        let (status, tunnel) = connect(&pass, "echo.example:7").await;
         assert_eq!(status, 200);
         tunnels.push(tunnel);
     }
     assert_eq!(run.open_tunnels(), 3);
-    let (status, _) = connect(address, &pass, "echo.example:7").await;
+    let (status, _) = connect(&pass, "echo.example:7").await;
     assert_eq!(status, 503);
     assert!(
         pass.network_use()
@@ -1004,13 +953,13 @@ async fn limits() {
             .any(|attempt| attempt.refused == Some(Refusal::TooManyTunnels))
     );
     // Another run has its own limit.
-    let (status, _other_tunnel) = connect(address, &other.open_command(), "echo.example:7").await;
+    let (status, _other_tunnel) = connect(&other.open_command().unwrap(), "echo.example:7").await;
     assert_eq!(status, 200);
 
     // A closed tunnel frees its place.
     drop(tunnels.pop());
     eventually(|| run.open_tunnels() == 2).await;
-    let (status, tunnel) = connect(address, &pass, "echo.example:7").await;
+    let (status, tunnel) = connect(&pass, "echo.example:7").await;
     assert_eq!(status, 200);
     tunnels.push(tunnel);
 
@@ -1041,38 +990,30 @@ async fn limits() {
 #[ignore = "reaches PyPI, npm and example.com"]
 async fn live_package_indexes() {
     assert!(sandboxed(), "the live test needs a sandbox");
-    let proxy = EgressProxy::start(ProxyOptions::default()).await.unwrap();
-    let address = proxy.address();
+    let proxy = EgressProxy::new(ProxyOptions::default()).unwrap();
     let asks = Asks::default();
     let run = open_run(&proxy, &["example.com"], &asks);
 
-    let pass = run.open_command();
+    let pass = run.open_command().unwrap();
     // Plain HTTP: macOS's own curl checks some certificates with the
     // system's trust service, which Seatbelt keeps commands from reaching.
     // pip and npm below check theirs with their own roots, over tunnels.
-    let ran = command(address, Some(&pass), curl(&["http://example.com/"])).await;
+    let ran = command(&pass, curl(&["http://example.com/"])).await;
     println!("curl example.com: {}", ran.success);
     assert!(
         ran.success && ran.stdout.contains("Example Domain"),
         "{ran:?}"
     );
 
-    let pass = run.open_command();
-    let ran = command(
-        address,
-        Some(&pass),
-        curl(&["--fail-with-body", "https://www.iana.org/"]),
-    )
-    .await;
+    let pass = run.open_command().unwrap();
+    let ran = command(&pass, curl(&["--fail-with-body", "https://www.iana.org/"])).await;
     println!("curl iana.org without a grant: {ran:?}");
     assert!(!ran.success);
     assert_eq!(asks.hosts(), ["www.iana.org"]);
 
-    let pass = run.open_command();
+    let pass = run.open_command().unwrap();
     let ran = command(
-        address,
-        Some(&pass),
-        // pip checks certificates with the system's trust service by
+        &pass, // pip checks certificates with the system's trust service by
         // default, which Seatbelt blocks; its own roots work everywhere.
         [
             "python3",
@@ -1094,10 +1035,9 @@ async fn live_package_indexes() {
     assert!(ran.success, "{ran:?}");
     println!("pip reached: {:?}", pass.network_use().attempts);
 
-    let pass = run.open_command();
+    let pass = run.open_command().unwrap();
     let ran = command(
-        address,
-        Some(&pass),
+        &pass,
         ["npm", "view", "left-pad", "version"]
             .map(String::from)
             .to_vec(),

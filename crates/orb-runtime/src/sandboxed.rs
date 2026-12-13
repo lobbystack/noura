@@ -14,9 +14,6 @@ use crate::executor::{ChildProcess, LaunchPlan, Launched, Launcher, RawExit, tex
 use crate::policy::Policy;
 use crate::sandbox::{Mode, Stdin};
 
-/// The user name in a command's proxy URL. The proxy ignores it.
-const PROXY_USER: &str = "noura";
-
 /// Extra time past the runtime's own limit before `mxc-sdk` kills a
 /// command itself, in case the runtime's terminate never ran.
 const BACKSTOP_MS: u64 = 30_000;
@@ -101,7 +98,7 @@ pub(crate) fn container_request(
     Ok(ContainerRequest {
         command: command_line(&program, &plan.args, plan.limits.memory),
         filesystem: Some(filesystem),
-        network: Some(network_policy(policy, plan.proxy_token.as_deref())),
+        network: Some(network_policy(plan.proxy)),
         ui: Some(ui_policy()),
         timeout_ms: Some(u32::try_from(timeout_ms).unwrap_or(u32::MAX)),
         containment: Containment::Process,
@@ -122,11 +119,11 @@ fn ui_policy() -> UiPolicy {
     }
 }
 
-/// Outbound traffic is denied except to the egress proxy, and nothing can
-/// connect in. The proxy URL carries the command's token as its password,
-/// which clients send as `Proxy-Authorization: Basic`.
-fn network_policy(policy: &Policy, token: Option<&str>) -> NetworkPolicy {
-    let proxy = policy.proxy();
+/// Outbound traffic is denied except to the command's egress proxy, and
+/// nothing can connect in. The proxy URL carries no credential: bubblewrap
+/// would pass it on a command line every local user can read, and the
+/// port alone names the command's pass.
+fn network_policy(proxy: Option<std::net::SocketAddr>) -> NetworkPolicy {
     // ProcessContainer reaches a proxy that runs in Noura's own process,
     // which has no package identity, only with loopback ingress allowed.
     // Windows's filtering platform still limits the command's outbound
@@ -148,10 +145,7 @@ fn network_policy(policy: &Policy, token: Option<&str>) -> NetworkPolicy {
             host_loopback: Some(ingress),
         }),
         runtime_config: proxy.map(|address| NetworkRuntimeConfig {
-            network_proxy: Some(match token {
-                Some(token) => format!("http://{PROXY_USER}:{token}@{address}"),
-                None => format!("http://{address}"),
-            }),
+            network_proxy: Some(format!("http://{address}")),
         }),
     }
 }

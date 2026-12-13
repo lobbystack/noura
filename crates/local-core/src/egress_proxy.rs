@@ -1,11 +1,13 @@
 //! The egress proxy (ADR 0011): the one way out for an Orb's sandboxed
 //! commands and its browser.
 //!
-//! The proxy listens on a loopback port and takes `CONNECT` tunnels and
-//! absolute-form `http://` requests, one per client connection. Each
-//! request names a pass in its `Proxy-Authorization` header: a run opens
-//! one [`ProxyPass`] per command, and one for its browser. A pass serves
-//! in one of two modes:
+//! A run opens one [`ProxyPass`] per command, and one for its browser. Each
+//! pass listens on a loopback port of its own and takes `CONNECT` tunnels
+//! and absolute-form `http://` requests, one per client connection. The
+//! port is the pass's credential: the sandbox lets a command reach only
+//! the one port its policy names, so a command can't use another
+//! command's pass or another run's grants. A pass serves in one of two
+//! modes:
 //!
 //! - **Command**: a host passes when the Orb's `network` field lists it,
 //!   an approval allowed it during the run, or it's a package index the
@@ -25,7 +27,7 @@ mod http;
 mod net;
 mod relay;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -34,9 +36,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use ring::rand::SecureRandom;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::runtime::Handle;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinHandle;
 
@@ -58,12 +60,14 @@ pub const TUNNEL_IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// npm's registry.
 pub const PACKAGE_INDEXES: &[&str] = &["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"];
 
-/// The user name in each pass's proxy URL. The proxy ignores it.
-pub const PROXY_USER: &str = "noura";
-
-/// The most connections waiting to send their request head. A command
-/// without a pass can't hold more than this many open.
+/// The most connections waiting to send their request head, across
+/// every pass.
 const MAX_WAITING: usize = 512;
+
+/// How many of the latest ports the proxy never hands out again, so a
+/// process left over from an ended command can't reach a newer pass that
+/// got its old port.
+const REMEMBERED_PORTS: usize = 4096;
 
 /// The most distinct attempts a pass records; later ones only count.
 const MAX_ATTEMPTS: usize = 256;
@@ -265,12 +269,10 @@ impl NetworkUse {
     }
 }
 
-/// The egress proxy. It runs on the Tokio runtime it started on until
-/// dropped, which closes every connection.
+/// The egress proxy. Its passes run on the Tokio runtime it started on;
+/// dropping it closes every connection.
 pub struct EgressProxy {
     shared: Arc<Shared>,
-    address: SocketAddr,
-    accept: JoinHandle<()>,
 }
 
 struct Shared {
@@ -279,8 +281,10 @@ struct Shared {
     resolver: Arc<dyn Resolver>,
     dialer: Arc<dyn Dialer>,
     credentials: Arc<dyn InjectedCredentials>,
-    /// Each open pass, by the BLAKE3 hash of its token.
-    passes: Mutex<HashMap<[u8; 32], Arc<PassState>>>,
+    runtime: Handle,
+    /// The latest ports handed out, oldest first, which the proxy never
+    /// hands out again.
+    ports: Mutex<VecDeque<u16>>,
     waiting: Arc<Semaphore>,
     shutdown: watch::Sender<bool>,
 }
@@ -302,33 +306,23 @@ struct PassState {
 }
 
 impl EgressProxy {
-    /// Starts a proxy on `127.0.0.1` at a free port. Call it inside a
-    /// Tokio runtime.
-    pub async fn start(options: ProxyOptions) -> io::Result<Self> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        let address = listener.local_addr()?;
-        let shared = Arc::new(Shared {
-            limits: options.limits,
-            package_indexes: Mutex::new(normalize_all(&options.package_indexes)),
-            resolver: options.resolver,
-            dialer: options.dialer,
-            credentials: options.credentials,
-            passes: Mutex::new(HashMap::new()),
-            waiting: Arc::new(Semaphore::new(MAX_WAITING)),
-            shutdown: watch::Sender::new(false),
-        });
-        let accept = tokio::spawn(accept(listener, Arc::clone(&shared)));
-        tracing::debug!(%address, "egress proxy listening");
+    /// A proxy whose passes run on the current Tokio runtime. Fails
+    /// outside one.
+    pub fn new(options: ProxyOptions) -> io::Result<Self> {
+        let runtime = Handle::try_current().map_err(io::Error::other)?;
         Ok(Self {
-            shared,
-            address,
-            accept,
+            shared: Arc::new(Shared {
+                limits: options.limits,
+                package_indexes: Mutex::new(normalize_all(&options.package_indexes)),
+                resolver: options.resolver,
+                dialer: options.dialer,
+                credentials: options.credentials,
+                runtime,
+                ports: Mutex::new(VecDeque::new()),
+                waiting: Arc::new(Semaphore::new(MAX_WAITING)),
+                shutdown: watch::Sender::new(false),
+            }),
         })
-    }
-
-    /// The loopback address commands and the browser reach the proxy at.
-    pub fn address(&self) -> SocketAddr {
-        self.address
     }
 
     /// Replaces the package indexes commands reach without a grant, as a
@@ -356,16 +350,13 @@ impl EgressProxy {
 
 impl Drop for EgressProxy {
     fn drop(&mut self) {
-        self.accept.abort();
         self.shared.shutdown.send_replace(true);
     }
 }
 
 impl fmt::Debug for EgressProxy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("EgressProxy")
-            .field("address", &self.address)
-            .finish_non_exhaustive()
+        f.debug_struct("EgressProxy").finish_non_exhaustive()
     }
 }
 
@@ -387,14 +378,15 @@ impl ProxyRun {
         self.run.asked.lock().remove(&host);
     }
 
-    /// A pass for one command. Drop it when the command ends: its token
-    /// stops working and its connections close.
-    pub fn open_command(&self) -> ProxyPass {
+    /// A pass for one command, listening on a port of its own. Start the
+    /// command with that port as its proxy, and drop the pass when the
+    /// command ends: the port closes, and so do its connections.
+    pub fn open_command(&self) -> io::Result<ProxyPass> {
         self.open(PassMode::Command)
     }
 
     /// A pass for the run's browser.
-    pub fn open_browser(&self) -> ProxyPass {
+    pub fn open_browser(&self) -> io::Result<ProxyPass> {
         self.open(PassMode::Browser)
     }
 
@@ -403,36 +395,36 @@ impl ProxyRun {
         self.run.open.load(Ordering::SeqCst)
     }
 
-    fn open(&self, mode: PassMode) -> ProxyPass {
-        let mut bytes = [0u8; 32];
-        ring::rand::SystemRandom::new()
-            .fill(&mut bytes)
-            .expect("the system's random number generator works");
-        let token = hex(&bytes);
-        let key = *blake3::hash(token.as_bytes()).as_bytes();
+    fn open(&self, mode: PassMode) -> io::Result<ProxyPass> {
+        let listener = self.shared.fresh_listener()?;
+        let address = listener.local_addr()?;
+        let listener = {
+            let _runtime = self.shared.runtime.enter();
+            TcpListener::from_std(listener)?
+        };
         let state = Arc::new(PassState {
             mode,
             run: Arc::clone(&self.run),
             used: Mutex::new(NetworkUse::default()),
             closed: watch::Sender::new(false),
         });
-        self.shared.passes.lock().insert(key, Arc::clone(&state));
-        ProxyPass {
-            shared: Arc::clone(&self.shared),
+        let accept = self.shared.runtime.spawn(accept(
+            listener,
+            Arc::clone(&self.shared),
+            Arc::clone(&state),
+        ));
+        tracing::debug!(%address, ?mode, "opened a proxy pass");
+        Ok(ProxyPass {
             state,
-            key,
-            token,
-        }
+            address,
+            accept,
+        })
     }
 }
 
 impl Drop for ProxyRun {
     fn drop(&mut self) {
         self.run.closed.send_replace(true);
-        self.shared
-            .passes
-            .lock()
-            .retain(|_, pass| !Arc::ptr_eq(&pass.run, &self.run));
     }
 }
 
@@ -444,30 +436,28 @@ impl fmt::Debug for ProxyRun {
     }
 }
 
-/// One command's or one browser's credential for the proxy. Its token
-/// works until the pass drops.
+/// One command's or one browser's way through the proxy: a loopback port
+/// of its own, open until the pass drops or its run closes.
 pub struct ProxyPass {
-    shared: Arc<Shared>,
     state: Arc<PassState>,
-    key: [u8; 32],
-    token: String,
+    address: SocketAddr,
+    accept: JoinHandle<()>,
 }
 
 impl ProxyPass {
-    /// The secret the holder sends as the password in `Proxy-Authorization:
-    /// Basic`. 64 lowercase hexadecimal digits.
-    pub fn token(&self) -> &str {
-        &self.token
+    /// The pass's loopback address: the proxy for one command
+    /// (`StartRequest::proxy` in `orb-runtime`) or the browser.
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    /// The pass as a proxy URL, for `HTTPS_PROXY` and its kin.
+    pub fn proxy_url(&self) -> String {
+        format!("http://{}", self.address)
     }
 
     pub fn mode(&self) -> PassMode {
         self.state.mode
-    }
-
-    /// The proxy URL with this pass's credential, for `HTTPS_PROXY` and
-    /// its kin.
-    pub fn proxy_url(&self, proxy: SocketAddr) -> String {
-        format!("http://{PROXY_USER}:{}@{proxy}", self.token)
     }
 
     /// What the holder tried to reach so far.
@@ -478,7 +468,7 @@ impl ProxyPass {
 
 impl Drop for ProxyPass {
     fn drop(&mut self) {
-        self.shared.passes.lock().remove(&self.key);
+        self.accept.abort();
         self.state.closed.send_replace(true);
     }
 }
@@ -487,13 +477,21 @@ impl fmt::Debug for ProxyPass {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ProxyPass")
             .field("mode", &self.state.mode)
-            .finish_non_exhaustive()
+            .field("address", &self.address)
+            .finish()
     }
 }
 
-async fn accept(listener: TcpListener, shared: Arc<Shared>) {
+async fn accept(listener: TcpListener, shared: Arc<Shared>, pass: Arc<PassState>) {
+    let mut run_closed = pass.run.closed.subscribe();
+    let mut shutdown = shared.shutdown.subscribe();
     loop {
-        let (stream, peer) = match listener.accept().await {
+        let accepted = tokio::select! {
+            accepted = listener.accept() => accepted,
+            _ = run_closed.wait_for(|closed| *closed) => return,
+            _ = shutdown.wait_for(|closed| *closed) => return,
+        };
+        let (stream, peer) = match accepted {
             Ok(accepted) => accepted,
             Err(error) => {
                 // Out of file descriptors or similar: wait, then go on.
@@ -508,29 +506,33 @@ async fn accept(listener: TcpListener, shared: Arc<Shared>) {
         let Ok(permit) = Arc::clone(&shared.waiting).try_acquire_owned() else {
             continue;
         };
-        tokio::spawn(serve(Arc::clone(&shared), stream, permit));
+        tokio::spawn(serve(
+            Arc::clone(&shared),
+            Arc::clone(&pass),
+            stream,
+            permit,
+        ));
     }
 }
 
-async fn serve(shared: Arc<Shared>, mut client: TcpStream, permit: OwnedSemaphorePermit) {
+async fn serve(
+    shared: Arc<Shared>,
+    pass: Arc<PassState>,
+    mut client: TcpStream,
+    permit: OwnedSemaphorePermit,
+) {
     let _ = client.set_nodelay(true);
     let head = tokio::time::timeout(shared.limits.head_timeout, http::read_head(&mut client)).await;
     drop(permit);
     let Ok(Some((head, rest))) = head else {
         return;
     };
-    let pass = head
-        .proxy_token()
-        .and_then(|token| shared.pass(&token))
-        .filter(|pass| !*pass.closed.borrow());
-    let Some(pass) = pass else {
-        let reply = http::refusal(407, "Noura's proxy needs this command's credential.", true);
-        let _ = client.write_all(&reply).await;
+    if *pass.closed.borrow() || *pass.run.closed.borrow() {
         return;
-    };
+    }
     let Some(target) = http::target(&head) else {
         let refusal = Refusal::Unsupported;
-        let reply = http::refusal(refusal.status(), &refusal.reason(""), false);
+        let reply = http::refusal(refusal.status(), &refusal.reason(""));
         let _ = client.write_all(&reply).await;
         return;
     };
@@ -545,7 +547,7 @@ async fn serve(shared: Arc<Shared>, mut client: TcpStream, permit: OwnedSemaphor
         Ok(opened) => opened,
         Err(refusal) => {
             tracing::debug!(%host, port = target.port, ?refusal, "the proxy refused a request");
-            let reply = http::refusal(refusal.status(), &refusal.reason(&host), false);
+            let reply = http::refusal(refusal.status(), &refusal.reason(&host));
             let _ = client.write_all(&reply).await;
             return;
         }
@@ -572,7 +574,7 @@ async fn serve(shared: Arc<Shared>, mut client: TcpStream, permit: OwnedSemaphor
     let injected = shared.credentials.headers_for(&host, target.port);
     let Some((upstream_head, body)) = http::upstream_head(&head, &target, &injected) else {
         let refusal = Refusal::Unsupported;
-        let reply = http::refusal(refusal.status(), &refusal.reason(&host), false);
+        let reply = http::refusal(refusal.status(), &refusal.reason(&host));
         let _ = client.write_all(&reply).await;
         return;
     };
@@ -603,9 +605,30 @@ impl Drop for Slot {
 }
 
 impl Shared {
-    fn pass(&self, token: &str) -> Option<Arc<PassState>> {
-        let key = blake3::hash(token.as_bytes());
-        self.passes.lock().get(key.as_bytes()).cloned()
+    /// A loopback listener on a port none of the latest passes had.
+    fn fresh_listener(&self) -> io::Result<std::net::TcpListener> {
+        // Holding each refused listener until the end keeps the system
+        // from handing the same port straight back.
+        let mut refused = Vec::new();
+        for _ in 0..32 {
+            let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+            let port = listener.local_addr()?.port();
+            let mut ports = self.ports.lock();
+            if ports.contains(&port) {
+                refused.push(listener);
+                continue;
+            }
+            if ports.len() == REMEMBERED_PORTS {
+                ports.pop_front();
+            }
+            ports.push_back(port);
+            listener.set_nonblocking(true)?;
+            return Ok(listener);
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AddrInUse,
+            "no fresh loopback port for a proxy pass",
+        ))
     }
 
     /// Judges a request, then resolves, checks and connects it.
@@ -727,16 +750,6 @@ fn normalize_all(hosts: &[String]) -> Vec<String> {
     out.sort();
     out.dedup();
     out
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes
-        .iter()
-        .fold(String::with_capacity(64), |mut out, byte| {
-            let _ = write!(out, "{byte:02x}");
-            out
-        })
 }
 
 #[cfg(test)]

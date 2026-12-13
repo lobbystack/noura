@@ -3,7 +3,6 @@
 
 use std::net::IpAddr;
 
-use base64::Engine as _;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use url::{Host, Url};
@@ -26,22 +25,6 @@ impl Head {
             .iter()
             .find(|(key, _)| key.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.as_slice())
-    }
-
-    /// The token in `Proxy-Authorization: Basic base64(user:token)`. The
-    /// user name is ignored.
-    pub fn proxy_token(&self) -> Option<String> {
-        let value = std::str::from_utf8(self.header("proxy-authorization")?).ok()?;
-        let (scheme, encoded) = value.trim().split_once(' ')?;
-        if !scheme.eq_ignore_ascii_case("basic") {
-            return None;
-        }
-        let decoded = base64::engine::general_purpose::STANDARD
-            .decode(encoded.trim())
-            .ok()?;
-        let decoded = String::from_utf8(decoded).ok()?;
-        let (_, token) = decoded.split_once(':')?;
-        (!token.is_empty()).then(|| token.to_owned())
     }
 }
 
@@ -240,7 +223,7 @@ pub(super) fn upstream_head(
 
 /// A response that ends the connection, with `reason` as both the status
 /// line's reason and the body, so a client that shows either shows why.
-pub(super) fn refusal(status: u16, reason: &str, challenge: bool) -> Vec<u8> {
+pub(super) fn refusal(status: u16, reason: &str) -> Vec<u8> {
     let phrase: String = reason
         .chars()
         .map(|c| {
@@ -256,9 +239,6 @@ pub(super) fn refusal(status: u16, reason: &str, challenge: bool) -> Vec<u8> {
         "HTTP/1.1 {status} {phrase}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nX-Noura-Proxy: refused\r\n",
         body.len()
     );
-    if challenge {
-        out.push_str("Proxy-Authenticate: Basic realm=\"Noura\"\r\n");
-    }
     out.push_str("\r\n");
     out.push_str(&body);
     out.into_bytes()
@@ -346,23 +326,5 @@ mod tests {
             &[("Transfer-Encoding", "chunked")],
         );
         assert!(upstream_head(&chunked, &target(&chunked).unwrap(), &[]).is_none());
-    }
-
-    #[test]
-    fn tokens_come_from_basic_proxy_authorization() {
-        let encoded = base64::engine::general_purpose::STANDARD.encode("noura:abc123");
-        let with = head(
-            "CONNECT",
-            "example.com:443",
-            &[("Proxy-Authorization", &format!("Basic {encoded}"))],
-        );
-        assert_eq!(with.proxy_token().as_deref(), Some("abc123"));
-        let bearer = head(
-            "CONNECT",
-            "example.com:443",
-            &[("Proxy-Authorization", "Bearer abc123")],
-        );
-        assert_eq!(bearer.proxy_token(), None);
-        assert_eq!(head("CONNECT", "example.com:443", &[]).proxy_token(), None);
     }
 }
