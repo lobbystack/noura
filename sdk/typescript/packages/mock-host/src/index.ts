@@ -259,7 +259,7 @@ const NOTE_TOOLS: ToolDefinition[] = [
 		description:
 			'Read a note or object in the workspace by its title or link, such as [[Weekly ' +
 			'sync]], or by its path from a search or a listing. Returns its title, path, ' +
-			'properties and Markdown body.',
+			'properties and Markdown body, or the image a PNG, JPEG, GIF or WebP file holds.',
 		inputSchema: JSON.stringify({
 			type: 'object',
 			properties: {
