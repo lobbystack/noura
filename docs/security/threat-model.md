@@ -41,7 +41,7 @@ Out of scope: malware running under your operating system account, someone using
 - **Limits**: 256 MiB of memory, 1 second of its own work per call and 120 seconds in all. WASI imports trap, so a plugin has no filesystem or sockets of its own.
 - **Approval**: you approve each capability, network host, command target and read-only tool on each device before a plugin from a folder or GitHub runs. Approvals live in the device's app data, never in workspace files, and an update that asks for more waits for you.
 - **Network**: a plugin reaches only the HTTPS hosts you approved, never a local or private address, with up to 3 redirects, each to an approved host.
-- **Checks**: `crates/plugin-host` checks the grant on every import and export call. A plugin can't write Orb files or chats through the objects interface.
+- **Checks**: `crates/plugin-host` checks the approved capabilities on every import and export call. A plugin can't write Orb files or chats through the objects interface.
 
 Nobody reviews a plugin you install from GitHub, and the install dialog warns you.
 
@@ -72,17 +72,17 @@ Noura sends a web call only when a model's answer asked for that exact query or 
 **Shipped.** An Orb runs on your device with the tools its file lists, and the [AI runtime](../architecture/ai-runtime.md) describes the rules:
 
 - **Default Orb**: plain chats ask before each tool call that may change the workspace, unless you turn asking off. Read-only tools and web calls run without asking.
-- **Orbs**: run the tools their file lists without asking, web tools included.
+- **Orbs**: run the tools their file lists without asking, web tools included, while a grant from your account allows what the file asks for.
+- **Grants**: the Orb's file declares what it may do, and one of your devices signs a grant that records those capabilities. Every device that runs the Orb checks the signature against the devices of your account in the chain it verified, and keeps the newest grant it accepted, so a deleted or restored grant revives nothing. When the file asks for more than the grant allows, the Orb waits for review and runs nothing until you approve. Your device signs without asking when you create an Orb or change it in Noura, and once for the Orbs a workspace held before grants. Edits to its instructions or memory, and narrowing it, never pause it. Stop All Orbs revokes every grant.
 - **One loop**: Noura runs every call of every run itself, never a plugin, and stops a run after 16 answers that ask for tools.
 - **Records**: every run writes a record and every call lands in the Orb's thread.
 - **Limits**: triggers start at most 20 runs per Orb an hour. An event that a plugin emits during an Orb's tool call starts no Orb. After 7 days without you, Noura holds every Orb's triggers until you answer.
 - **Reads**: an Orb's read tool sees only what its `reads` allow, and never dot files, Noura's folders or ignored files.
 
-Two limits apply today. An Orb with web tools and access to private notes can send their content to a public host if hostile text steers its model. Anyone who can edit the workspace, another member through sync included, can change an Orb's tools and instructions, and the Orb runs with the change on your device.
+Three limits apply today. An Orb with web tools and access to private notes can send their content to a public host if hostile text steers its model. Anyone who can edit the workspace, another member through sync included, can change an Orb's instructions, and the Orb runs with them within its grant. A plugin that holds the `ai` capability can change an Orb through the `ai` interface outside a run, and your device signs that change as yours; only the AI plugin that ships with Noura holds it today.
 
 **Planned.** The planned design closes the first limit and bounds the second:
 
-- **Grants**: the Orb's file declares what it wants, and one of your devices signs a grant bound to a hash of those fields. Every device that runs the Orb checks the signature against your account's devices. Any change to the Orb's capabilities pauses it until you approve again. Edits to its instructions, memory or skills don't pause it, so the grant and the approval classes bound what those edits can make it do.
 - **Approval classes**: reads and changes you can undo run without asking. Sending data to a new host, deleting, spending money, reaching outside the granted folders and writing to instruction files always ask, and the dialog shows the full arguments.
 - **Tainted runs**: a run that read web pages or other untrusted content asks before it sends data out or writes to its memory or instructions.
 - **Budgets**: every run stops at limits on rounds, time and tokens, and after 3 denials in a row. One command stops every Orb.
