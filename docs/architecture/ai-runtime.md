@@ -154,8 +154,8 @@ Noura decides whether a call asks you first, in `app-core`, from what the tool d
 
 | Class | Calls | Auto | Ask | Full access |
 |---|---|---|---|---|
-| Read | The note tools, the web tools, and a plugin tool that declares `read` and that you approved as read-only | Runs | Runs | Runs |
-| Reversible change | `noura__remember`, a plugin tool that declares `change`, and later a sandboxed command | Runs | Asks | Runs |
+| Read | The note tools, the web tools, `noura__plan`, `noura__ask`, and a plugin tool that declares `read` and that you approved as read-only | Runs | Runs | Runs |
+| Reversible change | `noura__remember`, `noura__write` and `noura__edit` inside the Orb's `writes`, a plugin tool that declares `change`, and later a sandboxed command | Runs | Asks | Runs |
 | Consequential | A plugin tool that declares `external`, `spend` or no effect, and any call that touches something on the list below | Asks | Asks | Runs, except spending money, which asks |
 
 A call is consequential, whatever its tool declares, when it:
@@ -163,7 +163,7 @@ A call is consequential, whatever its tool declares, when it:
 - deletes a file
 - reads outside the Orb's `reads` or writes outside its `writes`
 - sends data to a host the Orb's `network` doesn't list
-- writes an instruction surface: an Orb's file, its memory, an `AGENTS.md` or a skill
+- writes an instruction surface: an Orb's file, its memory or heartbeat, an `AGENTS.md` or a skill. The file tools refuse Orb files, `AGENTS.md` and skills outright, so of these only an Orb's `Memory.md` and `Heartbeat.md` ask
 - runs a command on a computer where `orb_runtime::probe()` reports no sandbox
 - takes the Orb's first action on a site in its browser
 
@@ -190,15 +190,31 @@ Every chat offers Noura's three note tools beside the plugins' tools, and an Orb
 
 - `noura__search_notes` searches titles and text through the search index, the way Search does. It returns 10 hits by default and 20 at most, each with its title, path, type, folder and snippet, plus `more` when it left hits out.
 - `noura__list_notes` lists the folders and Markdown files directly inside one folder, up to 200 entries, plus `more`.
-- `noura__read` reads one Markdown file by its title, a link or its path. It returns the title, path, properties and body. A body longer than 40,000 characters ends with `[Noura cut the rest.]`, and `truncated` is true. It also reads a PNG, JPEG, GIF or WebP file of up to 3.75 MB: the result names the image's path and type, and Noura adds the image to the next request, read once per run.
+- `noura__read` reads one Markdown or plain-text file by its title, a link or its path. It returns the title, path, the file's revision, and a note's properties and body or a text file's text. A body longer than 40,000 characters ends with `[Noura cut the rest.]`, and `truncated` is true. It also reads a PNG, JPEG, GIF or WebP file of up to 3.75 MB: the result names the image's path and type, and Noura adds the image to the next request, read once per run.
 
 `local-core` checks each path before Noura opens it. It refuses absolute paths, `..`, reserved folders and symlinks. The tools also leave out dot files, Noura's own folders and the files on the workspace's Ignored files list, and search and listings leave out chats, so a chat never finds its own messages. An Orb with `reads` searches and lists only the files they allow, and a read outside them asks first. The tools write nothing, and a note's text reaches the model as a tool result, which Noura's instructions treat as data.
+
+## File tools, the plan and questions
+
+Four more of Noura's tools change things. `crates/app-core/src/ai/files.rs` holds them, and every chat offers them beside the note tools.
+
+- `noura__write {path, content}` creates a Markdown or plain-text file, or replaces one. A note keeps its frontmatter when `content` has none, and a write that leaves out `id` or `type` gets the note's own.
+- `noura__edit {path, edits: [{oldText, newText}]}` replaces each `oldText`, which must appear exactly once in the file as it was, as the Pi coding agent's `edit` does. Overlapping matches count. Every byte outside the replaced ranges stays as it was: the byte-order mark, the line endings of untouched lines and the frontmatter.
+- `noura__plan {items: [{text, done}]}` rewrites the chat's plan, `Plan.md` in its folder (see [Plans](../workspace-format/v1.md#plans)). Every request of the chat's runs ends with the plan as a user message, `<plan path="…">` and its text, read from the file each time, so your edit to it shows in the next request. Plain chats and each Orb's thread keep their own.
+- `noura__ask {question, choices?}` asks you something, with up to 4 choices. Its result says the question went out, and once the other calls of its step settle, the run ends `waiting` with `limit: question`. Through the `ai` interface it reads as interrupted with the failure code `orb_question`, which Continue doesn't take.
+
+**Writes.** `local-core` writes through `write_text_checked` and `edit_text_checked` (see [Files a run writes](local-core.md#files-a-run-writes)). Each sends the revision the run last saw: the latest result of `noura__read`, `noura__write` or `noura__edit` in the chat that names the path. A file that changed since fails with `file_changed` and its `currentRevision`, and so does a write over a file the run never read, so the model reads it again. An edit whose `oldText` appears nowhere fails with `text_not_found`, one that appears more than once with `text_not_unique` and the `count`, and neither changes a byte. A write may not change a note's `id` or `type` (`identity_changed`), break its frontmatter (`frontmatter_invalid`), or give a new file an ID another holds (`duplicate_id`).
+
+**Refusals.** Both tools refuse with `path_not_writable` and a `reason`: an Orb's file or a run record (`protected_type`, also when its frontmatter is malformed), anything in `Chats` (`chat`), `AGENTS.md` or `AGENTS.override.md` at any level (`agents_md`), any hidden folder such as `.agents`, `.noura` or `.git` (`hidden`), `node_modules` and `target` (`reserved`), an absolute path, `..` or a name with control characters (`absolute`, `traversal`, `invalid`), a symlink (`symlink`), a file the Ignored files list hides (`ignored`), and anything but Markdown and plain text (`file_type`). A refused path fails without asking. Writing outside an Orb's `writes` asks first and runs only once you allow it; with Full access it runs.
+
+**Questions.** A question waits in Waiting for you, which the Inbox shows above Needs attention, with each choice as a button and Reply. `App::ai_waiting_questions` lists them and `App::answer_ai_question` answers one. Your answer is a message in the run's chat under the same run ID: Noura writes it, sets the record `running` again and takes the run up from its chat, as Continue does but without a new budget, so an answer continues the same run after a restart too. A message you send to that chat or thread is the answer, so a choice in the AI page sends its words. While an Orb's question waits, its triggers start nothing. When a workspace opens, Noura reads the waiting questions from the run records.
 
 ## Orbs
 
 An Orb is a named agent in the workspace: `Orbs/<name>/<name>.md`, its `Memory.md`, its `Heartbeat.md` checklist and a `Runs` folder of records, as [the workspace format](../workspace-format/v1.md#orbs) describes. Each Orb keeps one thread, a chat whose `orb_id` names it.
 
-- **Noura's tools**: the note tools search, list and read notes inside the Orb's `reads`, `noura__remember` adds a line to its memory file, and `noura__web_search` and `noura__web_fetch` reach the web through the limits below. An Orb gets each one only when its file lists it.
+- **Noura's tools**: the note tools search, list and read notes inside the Orb's `reads`, `noura__write` and `noura__edit` change files inside its `writes`, `noura__plan` and `noura__ask` keep its plan and ask you, `noura__remember` adds a line to its memory file, and `noura__web_search` and `noura__web_fetch` reach the web through the limits below. An Orb gets each one only when its file lists it.
+- **Working folder**: the folder whose `AGENTS.md` files a run loads is the folder of the object the Orb's first `writes` link leads to, the workspace's top when `writes` holds `'*'`, or without `writes` the folder of its first `reads` link.
 - **Model and effort**: an Orb's file may name a model of its provider and how hard it reasons, `off` to `high`. `crates/app-core/src/ai/models.rs` lists the models the Model menu offers and maps each effort to the provider's parameter, such as Anthropic's `output_config.effort` with adaptive thinking or OpenAI's `reasoning_effort`, and sends none to a model that takes none. A model that reasons only when asked, such as Claude Opus 4.8, answers its tool calls without reasoning, so a run resumed after a quit never needs reasoning blocks it no longer has. The default Orb's provider, model and effort live in `ai/default-orb.json` in the app data, and its plain chats ask with them.
 - **Run records**: Noura writes a run's record before its first message, its step, tokens and time after each answer, a line for each tool call before it runs and again once it returns, a line for each file a call changes, and its status and what it spent when it ends. One run at a time works per Orb. A plain chat's runs get records too, beside the chat, written the same way as the run goes.
 - **Triggers**: a thread checks them every 30 seconds while a workspace is open, and at once when a plugin emits an event. A schedule catches up once on the last time it missed. An event starts each Orb once per object revision. A trigger key in each record keeps a firing from running twice, and triggers start at most 20 runs per Orb an hour.

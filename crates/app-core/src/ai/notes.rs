@@ -99,7 +99,8 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
             READ,
             "Read a note or object in the workspace by its title or link, such as [[Weekly \
              sync]], or by its path from a search or a listing. Returns its title, path, \
-             properties and Markdown body, or the image a PNG, JPEG, GIF or WebP file holds.",
+             revision, properties and Markdown body, a text file's text, or the image a PNG, \
+             JPEG, GIF or WebP file holds.",
             json!({
                 "type": "object",
                 "properties": {
@@ -174,15 +175,13 @@ fn folder(arguments: &Value) -> String {
 }
 
 /// Whether a file of `object_type` at `path` is a chat's: the chat, a
-/// message, or the record of a plain chat's run, which lives beside it.
+/// message, or a file in the chat's folder, such as its plan or the
+/// record of a plain chat's run.
 fn is_chat(object_type: Option<&str>, path: &str) -> bool {
-    match object_type {
-        Some("chat" | "chat-message") => true,
-        Some(workspace_format::orb::ORB_RUN_TYPE) => path
+    matches!(object_type, Some("chat" | "chat-message"))
+        || path
             .split_once('/')
-            .is_some_and(|(top, _)| top == CHATS_FOLDER),
-        _ => false,
-    }
+            .is_some_and(|(top, _)| top.eq_ignore_ascii_case(CHATS_FOLDER))
 }
 
 fn search(workspace: &Workspace, reader: &Reader<'_>, arguments: &Value) -> Settled {
@@ -353,10 +352,11 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
         return read_skill_file(engine, &path);
     }
     let image = image_type(&path);
-    if !is_markdown(&path) && image.is_none() {
+    let text = !is_markdown(&path) && local_core::is_plain_text_path(&path);
+    if !is_markdown(&path) && !text && image.is_none() {
         return failed(
             tools::TOOL_FAILED,
-            "Only Markdown files and images can be read.",
+            "Only Markdown, text and image files can be read.",
         );
     }
     match engine.is_visible_file(&path) {
@@ -404,10 +404,24 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
                 (title, None, None, Value::Null, body)
             }
         };
+    let (title, id, object_type, properties, body) = if text {
+        (
+            local_core::title_from_path(&path),
+            None,
+            None,
+            Value::Null,
+            read.body,
+        )
+    } else {
+        (title, id, object_type, properties, body)
+    };
     let truncated = body.chars().count() > MAX_READ_CHARS;
+    // The revision a write or an edit of the file sends back, so a file
+    // someone changed since fails instead of losing their change.
     let mut answer = json!({
         "title": title,
         "path": path,
+        "revision": read.revision,
         "body": cut(&body, MAX_READ_CHARS),
         "truncated": truncated,
     });

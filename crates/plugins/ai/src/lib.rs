@@ -73,6 +73,9 @@ struct State {
     naming: bool,
     /// Why the last Orb you named wasn't created.
     sidebar_notice: Option<String>,
+    /// The choices of the question that waits in the open chat, by the
+    /// node ID of each one's button.
+    choices: BTreeMap<String, String>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -88,6 +91,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     renaming: None,
     naming: false,
     sidebar_notice: None,
+    choices: BTreeMap::new(),
 });
 
 fn state() -> std::sync::MutexGuard<'static, State> {

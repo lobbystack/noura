@@ -20,7 +20,7 @@ use workspace_format::{
 };
 
 use crate::{
-    ai::{Ai, Target, lock, notes, orbs},
+    ai::{Ai, Target, files, lock, notes, orbs},
     approvals::{
         self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, ToolWords, Touch,
     },
@@ -191,6 +191,20 @@ impl Ai {
                 }
             }
             "remember" => touches.push(Touch::Memory),
+            // A path the refusal list refuses fails without asking.
+            "write" | "edit" => {
+                if let Some(path) = files::path_of(&arguments)
+                    && engine.check_agent_write(&path).is_ok()
+                {
+                    if files::instruction_surface(engine, &path) {
+                        touches.push(Touch::InstructionSurface(path));
+                    } else if let Some(orb) = &policy.orb
+                        && !files::may_write(engine, orb, &path)
+                    {
+                        touches.push(Touch::WriteOutside(path));
+                    }
+                }
+            }
             "web_fetch" => {
                 if let Some(url) = text("url")
                     && !policy.trusted.contains(url)
@@ -239,10 +253,17 @@ impl Ai {
             self.note_approved(run, &reason);
             return None;
         }
+        // A write or an edit names its file, as a write outside `writes`
+        // does.
+        let path = (target.plugin == KERNEL_PLUGIN_ID
+            && matches!(target.tool.as_str(), "write" | "edit"))
+        .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
+        .flatten()
+        .and_then(|arguments| files::path_of(&arguments));
         let words = ToolWords {
             plugin_name: target.plugin_name.clone(),
             tool: target.tool.clone(),
-            ask: None,
+            ask: path.map(|path| format!("Change {path}")),
         };
         let holds = policy.orb.is_some()
             && match &reason {
@@ -278,12 +299,21 @@ impl Ai {
     }
 
     /// Note that you approved a call that asked for `reason` in the run
-    /// `run`, so a read outside its `reads` that you allowed can go ahead.
+    /// `run`, so a read outside its `reads` or a write outside its
+    /// `writes` that you allowed can go ahead.
     pub(crate) fn note_approved(&self, run: &str, reason: &Reason) {
-        if let Reason::ReadOutside(path) = reason
-            && let Some(run) = lock(&self.state).runs.get_mut(run)
-        {
-            run.outside_reads.insert(path.clone());
+        let mut state = lock(&self.state);
+        let Some(run) = state.runs.get_mut(run) else {
+            return;
+        };
+        match reason {
+            Reason::ReadOutside(path) => {
+                run.outside_reads.insert(path.clone());
+            }
+            Reason::WriteOutside(path) => {
+                run.outside_writes.insert(path.clone());
+            }
+            _ => {}
         }
     }
 }

@@ -518,6 +518,7 @@ impl Ai {
         let Ok(records) = runs(engine, None) else {
             return;
         };
+        self.load_questions(engine, &records);
         for record in records
             .into_iter()
             .filter(|run| run.status == orb::RunStatus::Running)

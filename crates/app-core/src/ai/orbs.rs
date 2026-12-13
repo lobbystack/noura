@@ -215,7 +215,7 @@ fn note_body(engine: &WorkspaceEngine, path: &str) -> Option<String> {
 }
 
 /// The path of the Orb's memory file, when its link leads to one.
-fn memory_path(engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
+pub(super) fn memory_path(engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
     let link = orb.memory.as_deref()?;
     engine
         .resolve_link(Some(&orb.relative_path), link)
@@ -258,10 +258,12 @@ pub(super) fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool 
 }
 
 /// Noura's own tools, as the model sees them, which an Orb lists as
-/// `noura__<tool>`: the note tools, which every chat offers too, then
-/// the memory tool and, while web search works, the web tools.
+/// `noura__<tool>`: the note tools and the write, edit, plan and ask
+/// tools, which every chat offers too, then the memory tool and, while
+/// web search works, the web tools.
 fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
     let mut tools = notes::definitions();
+    tools.extend(super::files::definitions());
     tools.push(kernel_tool(
         "remember",
         "Add one line to your memory file, for a fact worth keeping across runs.",
@@ -328,7 +330,7 @@ pub(super) fn is_web_tool(tool: &str) -> bool {
 
 /// The tools that `patterns` lets an Orb run, among `offered`, the tools of
 /// the plugins on in the workspace, and Noura's own.
-fn allowed_tools(
+pub(super) fn allowed_tools(
     patterns: &[ToolPattern],
     offered: &[PluginTool],
     web: bool,
@@ -857,6 +859,12 @@ impl Ai {
         let engine = self.orb_engine()?;
         let orb = read(&engine, id)?;
         self.note_activity();
+        // A message to an Orb that asked a question answers it.
+        if let Some(chat) = self.thread_of(&engine, &orb.id)?
+            && let Some(run) = self.question_in(&chat)
+        {
+            return self.answer_question(plugin, &run, message);
+        }
         self.start_orb_run(
             &engine,
             Start {
@@ -905,6 +913,13 @@ impl Ai {
         if self.orb_busy(&start.orb.id) {
             return Err(ServiceError::Failed(
                 "This Orb is still working on its last message.".to_owned(),
+            ));
+        }
+        // Its thread holds a question for you: nothing starts until you
+        // answer it.
+        if self.orb_asks(&start.orb.id) {
+            return Err(ServiceError::Failed(
+                "This Orb waits for your answer to its question.".to_owned(),
             ));
         }
         self.adopt_orbs(engine);
@@ -1089,7 +1104,7 @@ impl Ai {
 
     /// The provider an Orb's runs use: the one its file names when it is
     /// set up and on, otherwise your first.
-    fn orb_provider(&self, orb: &Orb) -> Result<String, ServiceError> {
+    pub(super) fn orb_provider(&self, orb: &Orb) -> Result<String, ServiceError> {
         let providers = self.providers()?;
         if let Some(chosen) = &orb.provider
             && providers.iter().any(|provider| &provider.id == chosen)
@@ -1103,14 +1118,19 @@ impl Ai {
     }
 
     /// The folder an Orb's run works in, whose `AGENTS.md` files it
-    /// loads: the folder of the object its first `reads` link leads to,
-    /// or the workspace's top.
+    /// loads: the folder of the object its first `writes` link leads to,
+    /// the workspace's top when `writes` holds `'*'`, or without `writes`
+    /// the folder of its first `reads` link, or the workspace's top.
     pub(super) fn orb_folder(&self, engine: &WorkspaceEngine, job: &OrbJob) -> String {
         let Ok(orb) = read(engine, &job.orb_id) else {
             return String::new();
         };
-        orb.reads
+        if orb.writes.iter().any(|write| write == orb::EVERYTHING) {
+            return String::new();
+        }
+        orb.writes
             .first()
+            .or(orb.reads.first())
             .and_then(|link| {
                 engine
                     .resolve_link(Some(&orb.relative_path), link)
@@ -1190,6 +1210,9 @@ impl Ai {
                 )
             },
         );
+        if super::files::is_own(tool) {
+            return self.files_call(run, &engine, orb_id.as_deref(), tool, &arguments);
+        }
         let Some(orb_id) = orb_id else {
             // A plain chat's run offers the note tools, over every file
             // the file tree shows, beside the web tools.
@@ -1238,6 +1261,51 @@ impl Ai {
                 }
             }
             _ => failed(tools::TOOL_NOT_FOUND, "Noura has no tool by this name."),
+        }
+    }
+
+    /// Run the write, edit, plan or ask tool `tool` of the run `run`, of
+    /// the Orb `orb_id` or a plain chat, with `arguments`.
+    fn files_call(
+        &self,
+        run: &str,
+        engine: &WorkspaceEngine,
+        orb_id: Option<&str>,
+        tool: &str,
+        arguments: &Value,
+    ) -> tools::Settled {
+        use super::files;
+        let failed = |message: &str| tools::Settled::Failed {
+            code: tools::TOOL_FAILED,
+            message: message.to_owned(),
+        };
+        let (chat, outside) = match lock(&self.state).runs.get(run) {
+            Some(known) => (known.chat.clone(), known.outside_writes.clone()),
+            None => return failed("The run ended."),
+        };
+        match tool {
+            files::PLAN => files::plan(engine, &chat, arguments),
+            files::ASK => files::ask(arguments),
+            _ => {
+                let messages = match engine.read_chat(&chat) {
+                    Ok(read) => read.messages,
+                    Err(_) => return failed("Noura couldn't read the chat."),
+                };
+                let orb = match orb_id.map(|orb_id| read(engine, orb_id)) {
+                    Some(Ok(orb)) => Some(orb),
+                    Some(Err(_)) => return failed("The Orb's file can't be read."),
+                    None => None,
+                };
+                let allowed = |path: &str| outside.contains(path);
+                let writer = match &orb {
+                    Some(orb) => files::Writer::Orb {
+                        orb,
+                        allowed: &allowed,
+                    },
+                    None => files::Writer::Anywhere,
+                };
+                files::call(engine, &writer, &messages, tool, arguments)
+            }
         }
     }
 

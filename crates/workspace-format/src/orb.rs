@@ -107,7 +107,7 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"step","kind":"number","default":0},
   {"name":"executor","kind":"string","nullable":true},
   {"name":"budgets","kind":"number","default":1},
-  {"name":"limit","kind":{"enum":["rounds","time","tokens","money","denials"]},"nullable":true},
+  {"name":"limit","kind":{"enum":["rounds","time","tokens","money","denials","question"]},"nullable":true},
   {"name":"input_tokens","kind":"number","default":0},
   {"name":"output_tokens","kind":"number","default":0},
   {"name":"seconds","kind":"number","default":0},
@@ -1078,6 +1078,9 @@ pub enum Limit {
     Money,
     /// The calls you denied in a row.
     Denials,
+    /// Not a budget: the run asked you a question with `noura__ask` and
+    /// waits for your answer, which continues it without a new budget.
+    Question,
 }
 
 impl Limit {
@@ -1088,6 +1091,7 @@ impl Limit {
             Self::Tokens => "tokens",
             Self::Money => "money",
             Self::Denials => "denials",
+            Self::Question => "question",
         }
     }
 
@@ -1098,6 +1102,7 @@ impl Limit {
             "tokens" => Self::Tokens,
             "money" => Self::Money,
             "denials" => Self::Denials,
+            "question" => Self::Question,
             _ => return None,
         })
     }

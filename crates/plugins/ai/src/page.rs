@@ -38,6 +38,12 @@ const RUN_LIMIT: &str = "run_limit_";
 
 /// How the line Noura puts before each summary, for the model, starts.
 const SUMMARY_PREFIX: &str = "Another language model started to solve this problem";
+/// A choice of the question that waits, before its call's message ID and
+/// the choice's place.
+const CHOICE: &str = "choice:";
+/// Noura's tools whose rows the thread draws its own way.
+const ASK_TOOL: &str = "noura__ask";
+const PLAN_TOOL: &str = "noura__plan";
 
 /// The Orb the page shows: the one you picked while it's still there, or
 /// the default Orb, which `orbs` lists first.
@@ -202,6 +208,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         .as_ref()
         .and_then(|chat| ai::chat_runs(&chat.id).ok())
         .unwrap_or_default();
+    state.choices.clear();
     draw_messages(
         &mut view,
         talk,
@@ -210,6 +217,13 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         &orb.title,
         &providers,
     );
+    if !busy && let Some((id, choices)) = open_question(&messages) {
+        for (index, choice) in choices.into_iter().enumerate() {
+            let node = format!("{CHOICE}{id}:{index}");
+            view.button(talk, &node, &choice);
+            state.choices.insert(node, choice);
+        }
+    }
     if let Some(run) = &run {
         // A message Noura didn't write to the chat, as when you said no or
         // the write failed, comes back to the message box.
@@ -261,6 +275,29 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         panel::draw(&mut view, state, &orb, chat.as_ref());
     }
     view.into_nodes()
+}
+
+/// The question that waits for your answer in `messages`, by its call's
+/// message ID, with its choices: the last question asked, when no message
+/// of yours came after it.
+fn open_question(messages: &[Message]) -> Option<(String, Vec<String>)> {
+    let at = messages.iter().rposition(|message| {
+        message.kind == MessageKind::ToolCall && message.tool_name.as_deref() == Some(ASK_TOOL)
+    })?;
+    if messages[at + 1..]
+        .iter()
+        .any(|message| message.kind == MessageKind::User)
+    {
+        return None;
+    }
+    let call: serde_json::Value = serde_json::from_str(&messages[at].content).ok()?;
+    let choices = call["choices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|choice| choice.as_str().map(str::to_owned))
+        .collect();
+    Some((messages[at].id.clone(), choices))
 }
 
 /// Whether a run is still at work: Noura asks you about a tool call, or
@@ -510,6 +547,35 @@ fn tool_title(name: &str) -> String {
     }
 }
 
+/// What a write or an edit does or did, by the path it names: `Writing`
+/// while it runs, then `Created`, `Replaced` or `Edited`, or `Write` and
+/// `Edit` when it didn't happen.
+fn file_title(tool: &str, call: Option<&Message>, result: Option<&Message>) -> Option<String> {
+    let write = match tool {
+        "noura__write" => true,
+        "noura__edit" => false,
+        _ => return None,
+    };
+    let call: serde_json::Value = serde_json::from_str(&call?.content).ok()?;
+    let path = call["path"].as_str()?;
+    let verb = match result {
+        None if write => "Writing",
+        None => "Editing",
+        Some(result) => {
+            let answer: serde_json::Value =
+                serde_json::from_str(&result.content).unwrap_or_default();
+            match (&answer["revision"], &answer["created"]) {
+                (serde_json::Value::String(_), serde_json::Value::Bool(true)) => "Created",
+                (serde_json::Value::String(_), _) if write => "Replaced",
+                (serde_json::Value::String(_), _) => "Edited",
+                _ if write => "Write",
+                _ => "Edit",
+            }
+        }
+    };
+    Some(format!("{verb} {path}"))
+}
+
 /// A tool call as a quiet row in `talk`, with the result that answers it
 /// once there is one: what it asked for and what came back show when you
 /// open it. `message` may be a result whose call isn't in the chat.
@@ -530,6 +596,20 @@ fn draw_tool_call(
         }
         return;
     }
+    // The plan shows in its file, and a question as the Orb's words.
+    match message.tool_name.as_deref() {
+        Some(PLAN_TOOL) => return,
+        Some(ASK_TOOL) => {
+            if let Some(call) = call
+                && let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&call.content)
+                && let Some(question) = arguments["question"].as_str()
+            {
+                view.markdown(talk, &format!("{}-question", call.id), question);
+            }
+            return;
+        }
+        _ => {}
+    }
     let web = is_web_call(message);
     let denied = result.is_some_and(|result| {
         serde_json::from_str::<serde_json::Value>(&result.content)
@@ -548,7 +628,7 @@ fn draw_tool_call(
             format!("Searched the web for \u{201c}{query}\u{201d}")
         }
         Some(sources::Shown::Read(url)) => format!("Read {url}"),
-        _ => tool_title(tool),
+        _ => file_title(tool, call, result).unwrap_or_else(|| tool_title(tool)),
     };
     let waiting = run.is_some_and(|run| run.status == RunStatus::WaitingForApproval);
     let status = call.map_or(MessageStatus::Completed, |call| call.status);
@@ -714,6 +794,15 @@ fn draw_run_status(view: &mut View, talk: u32, run: &Run, providers: &[ai::Provi
                 None
             }
         }),
+        // A question shows above, with its choices.
+        RunStatus::Interrupted
+            if run
+                .failure
+                .as_ref()
+                .is_some_and(|failure| failure.code == "orb_question") =>
+        {
+            None
+        }
         RunStatus::Interrupted => {
             Some("You turned off a plugin this answer relied on, so it stopped.".to_owned())
         }
@@ -751,6 +840,12 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         // The message box's stop button.
         Event::Pressed(node) if node == COMPOSER => stop(state),
         Event::Pressed(node) if node == RESUME => resume(state),
+        // A choice answers the question that waits, as a message of yours.
+        Event::Pressed(node) if node.starts_with(CHOICE) => {
+            if let Some(choice) = state.choices.get(&node).cloned() {
+                send(state, choice);
+            }
+        }
         Event::Pressed(node) if node.starts_with(UNDO_RUN) => {
             state.notice = ai::undo_run(&node[UNDO_RUN.len()..])
                 .err()

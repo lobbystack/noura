@@ -191,6 +191,9 @@ pub(crate) struct CallSpec {
     pub(crate) read_only: bool,
     pub(crate) reach: Reach,
     pub(crate) gate: Gate,
+    /// It asks you a question: once it and the other calls of its step
+    /// settle, the run ends waiting for your answer.
+    pub(crate) question: bool,
 }
 
 /// What a resumed run's thread says about one of the last step's calls.
@@ -359,6 +362,9 @@ pub(crate) struct RunState {
     found: Vec<(CallSpec, Found)>,
     /// How many calls in a row you denied.
     denials: u32,
+    /// A question of the step's ran, so the run waits for your answer
+    /// once the step settles.
+    asked: bool,
 }
 
 impl RunState {
@@ -376,6 +382,7 @@ impl RunState {
             releasing: false,
             found: Vec::new(),
             denials: 0,
+            asked: false,
         }
     }
 
@@ -537,6 +544,8 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
                 && found.state == CallState::Running
             {
                 found.state = CallState::Done;
+                let question = found.spec.question;
+                state.asked |= question;
                 // A call that ran breaks a run of denials.
                 state.spent.denials = 0;
                 pump(&mut state, &mut effects);
@@ -763,6 +772,10 @@ fn pump(state: &mut RunState, effects: &mut Vec<Effect>) {
     if state.calls.iter().all(|call| call.state == CallState::Done) {
         match state.stopping.take() {
             Some(ending) => end(state, ending, effects),
+            // A question ends the run until your answer takes it up.
+            None if std::mem::take(&mut state.asked) => {
+                end(state, Ending::Waiting(Limit::Question), effects);
+            }
             None => request(state, effects),
         }
     }
@@ -832,6 +845,7 @@ mod tests {
             read_only: true,
             reach: Reach::Reads,
             gate: Gate::Runs,
+            question: false,
         }
     }
 
@@ -841,7 +855,46 @@ mod tests {
             read_only: false,
             reach: Reach::Changes,
             gate,
+            question: false,
         }
+    }
+
+    fn question(id: &str) -> CallSpec {
+        CallSpec {
+            id: id.to_owned(),
+            read_only: false,
+            reach: Reach::Reads,
+            gate: Gate::Runs,
+            question: true,
+        }
+    }
+
+    #[test]
+    fn a_question_ends_the_run_waiting_once_its_step_settles() {
+        let (state, effects) = drive(
+            RunState::new("orb-run_1", LIMITS),
+            vec![
+                Event::Start,
+                Event::Answered(vec![question("call_1"), read("call_2")]),
+                Event::ToolDone("call_1".to_owned()),
+            ],
+        );
+        // The question keeps the model's order, as a change does.
+        assert_eq!(
+            effects[1..],
+            [run_tool(&state, "call_1"), run_tool(&state, "call_2")]
+        );
+        assert!(!state.ended());
+        let (state, effects) = advance(state, Event::ToolDone("call_2".to_owned()));
+        assert_eq!(effects, [Effect::End(Ending::Waiting(Limit::Question))]);
+        assert!(state.ended());
+        // Taken up after your answer, the settled question asks nothing.
+        let found = vec![(question("call_1"), Found::Settled)];
+        let (_, effects) = advance(
+            RunState::resumed("orb-run_1", 1, LIMITS, Spent::default(), found),
+            Event::Start,
+        );
+        assert_eq!(effects, [Effect::Request { step: 1 }]);
     }
 
     /// Feed `events` to `state` in turn, and return every effect.

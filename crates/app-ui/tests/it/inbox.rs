@@ -458,3 +458,66 @@ fn problems_and_links_carry_labels_that_name_their_files_and_the_keyboard_reache
     harness.run();
     assert_eq!(selected_tab(&harness).as_deref(), Some("broken (preview)"));
 }
+
+#[test]
+fn waiting_for_you_shows_each_question_with_its_choices_above_needs_attention() {
+    let Opened {
+        mut harness,
+        system,
+        _folders,
+    } = opened(&[("Broken.md", "---\nid: [broken\n---\n")], |_| {});
+    system.set_now("2026-11-16T14:06:00Z");
+    harness
+        .state_mut()
+        .app_mut()
+        .add_ai_question(app_core::AiQuestion {
+            run: "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b".to_owned(),
+            chat: "chat_01jd8x3k9q2m7v4c6b1n0p5r8c".to_owned(),
+            orb_id: "orb_00000000000000000000000000".to_owned(),
+            orb: "Noura".to_owned(),
+            run_title: "Trip".to_owned(),
+            question: "Which month?".to_owned(),
+            choices: vec!["May".to_owned(), "June".to_owned()],
+            since: "2026-11-16T14:00:00Z".parse().unwrap(),
+        });
+    open_inbox(&mut harness);
+
+    assert_eq!(
+        headings(&harness),
+        [
+            "Good morning",
+            "Waiting for you",
+            "Needs attention",
+            "Recent"
+        ]
+    );
+    let list = document(&harness).get_by_role_and_label(Role::List, "Waiting for you");
+    let item = list.get_by_role_and_label(Role::Group, "Which month?, Noura");
+    assert!(item.query_by_label("Noura · Trip · 6 min").is_some());
+    let buttons: Vec<String> = item
+        .get_all_by_role(Role::Button)
+        .filter_map(|button| button.accesskit_node().label())
+        .collect();
+    assert_eq!(buttons, ["May", "June", "Reply"]);
+
+    // A choice answers the question. This run's record is gone, as after
+    // an answer on another device, so the answer doesn't go out and the
+    // question leaves the list.
+    item.get_by_role_and_label(Role::Button, "June").click();
+    harness.run();
+    settle(&mut harness);
+    assert!(
+        document(&harness)
+            .query_by_role_and_label(Role::List, "Waiting for you")
+            .is_none()
+    );
+    assert!(harness.state().app().ai_waiting_questions().is_empty());
+    assert_eq!(
+        harness
+            .state()
+            .app()
+            .notice()
+            .map(|notice| notice.title.as_str()),
+        Some("Answer not sent")
+    );
+}

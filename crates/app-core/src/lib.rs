@@ -83,7 +83,7 @@ pub use agent::AgentWorkspace;
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::skills::SkillRow;
 pub use ai::{
-    AI_KEY_PROVIDERS, AiProviderChoice, AiProviderInput, AiProviderRow, AiToolPrompt,
+    AI_KEY_PROVIDERS, AiProviderChoice, AiProviderInput, AiProviderRow, AiQuestion, AiToolPrompt,
     DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WebSearchRow,
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
     run::budgets::AiWaitingRun,
@@ -109,7 +109,9 @@ pub use files::{
     DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
     TreeKey, TreeRow,
 };
-pub use inbox::{Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote};
+pub use inbox::{
+    Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote, WaitingQuestion,
+};
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;
