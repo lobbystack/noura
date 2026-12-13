@@ -92,10 +92,12 @@ jobs:
           }
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
-      - name: Keep Defender out of the build folders
+      # The temporary folders hold the browser tests' Chrome and profiles,
+      # which Defender would scan on every process start and file write.
+      - name: Keep Defender out of the build and temporary folders
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", $env:RUNNER_TEMP, $env:TEMP
       # Chrome's own sandbox needs user namespaces, and Chrome needs these
       # libraries, which a desktop has.
       - name: Prepare Linux for Chrome

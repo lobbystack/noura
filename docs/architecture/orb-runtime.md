@@ -254,7 +254,7 @@ The profile never lives in the workspace. An exported `StorageState` is a creden
 
 ### Tabs
 
-The controller lists tabs by number. A number stays the same when Chrome restarts and the tab reopens, so the model's references survive a crash. The first `open_tab` uses the blank tab Chrome opened with; later ones open beside it. Tabs a page opens itself join the list with a `TabOpened` note. `open_addresses()` returns the addresses without starting Chrome, for a move.
+The controller lists tabs by number. A number stays the same when Chrome restarts and the tab reopens, so the model's references survive a crash. `open_tab` creates the page on its address and returns once the tab exists, while the page may still load; `navigate` returns once the new page commits. The first `open_tab` takes the number of the blank tab Chrome started with, which then closes. The controller never sends a load to a page that's still committing its first blank page, because on Windows that late commit cancels the load. Tabs a page opens itself join the list with a `TabOpened` note. `open_addresses()` returns the addresses without starting Chrome, for a move.
 
 The model's calls are `tabs`, `open_tab`, `navigate`, `close_tab`, `switch_tab`, `active_tab`, `input`, and `call`, which sends a CDP command to one tab for ticket 27's tools. `call` refuses the `Browser`, `Target`, `Storage`, `Fetch`, `Security`, `SystemInfo` and `Tethering` domains, `Page.navigate`, the screencast commands, the cookie commands of `Network` and `Network.loadNetworkResource`, since the controller's own calls cover them or they load addresses no page asked for.
 

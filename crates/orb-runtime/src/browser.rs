@@ -475,7 +475,8 @@ impl OrbBrowser {
         Ok(self.inner.tab_list())
     }
 
-    /// Opens a tab on `url` and makes it active.
+    /// Opens a tab on `url` and makes it active. It returns once the tab
+    /// exists; the page may still be loading.
     pub async fn open_tab(&self, url: &str) -> Result<TabId> {
         let session = self.inner.for_orb().await?;
         self.inner.open_tab(&session, url).await
@@ -596,11 +597,16 @@ impl Takeover {
         self.inner.dispatch(&session, tab, &input).await
     }
 
+    /// Loads `url` in the active tab, or opens a tab on it when none is
+    /// open.
     pub async fn navigate(&self, url: &str) -> Result<()> {
         self.inner.touch();
         let session = self.inner.ensure_session().await?;
-        let tab = self.active_or_new(&session).await?;
-        self.inner.navigate(&session, tab, url).await
+        let active = *self.inner.active.borrow();
+        match active {
+            Some(tab) => self.inner.navigate(&session, tab, url).await,
+            None => self.inner.open_tab(&session, url).await.map(|_| ()),
+        }
     }
 
     pub async fn switch_tab(&self, tab: TabId) -> Result<()> {
@@ -880,27 +886,23 @@ impl Inner {
         Ok(())
     }
 
-    /// Opens a blank page for `tab`, attaches, and only then loads `url`,
-    /// so the controller sees the first load's events too. A load that
-    /// fails leaves the tab open on Chrome's error page.
+    /// Opens a page on `url` for `tab` and attaches to it. The page starts
+    /// on `url` itself: a page created blank is still committing that
+    /// blank load when a navigation sent right after reaches it, and on
+    /// Windows the late commit cancels the navigation. A load that fails
+    /// leaves the tab on Chrome's error page.
     async fn open_target(&self, session: &Session, tab: TabId, url: &str) -> Result<()> {
         let created = session
             .cdp
-            .call("Target.createTarget", json!({"url": "about:blank"}), None)
+            .call("Target.createTarget", json!({"url": url}), None)
             .await
             .map_err(BrowserError::cdp("Target.createTarget"))?;
         let target = created["targetId"].as_str().unwrap_or_default().to_owned();
         self.set_target(tab, &target);
-        self.attach(session, tab).await?;
-        if url != "about:blank" {
-            match self.navigate_session(session, tab, url).await {
-                Err(BrowserError::LoadFailed { .. }) | Ok(()) => {}
-                Err(error) => return Err(error),
-            }
-        }
         if let Some(entry) = self.tabs.lock().expect("tabs").get_mut(tab) {
             entry.url = url.to_owned();
         }
+        self.attach(session, tab).await?;
         Ok(())
     }
 
