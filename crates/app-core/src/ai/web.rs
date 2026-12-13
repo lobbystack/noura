@@ -1,18 +1,18 @@
 //! Web search for the AI: the switch that turns it on or off on this
-//! device, and the web searches and page reads that plugins holding `ai`
-//! and Orbs ask for.
+//! device, and the [`WebBackend`] a run's `noura__web_search` and
+//! `noura__web_fetch` calls go through.
 //!
 //! Web search is on until you turn it off and needs no key. A search goes
 //! to the provider the chat uses when that provider searches itself, with
 //! the chat's key or plan, and to the keyless search services otherwise or
 //! when the provider's search fails. While web search is off, a search or
-//! a page read fails with nothing sent. Even while it is on, a plugin's
-//! search or page read goes out only to answer a call its model made: a
-//! run the plugin sent completed asking for `web_search` with that query,
-//! or `web_fetch` with that address. The requests go out from here
-//! through `local-core`'s web access boundary, so the plugin opens no
-//! connection of its own, and nothing a plugin gets back holds a key or
-//! what a service or a site answered.
+//! a page read fails with nothing sent. The requests go out from here
+//! through `local-core`'s web access boundary, and nothing a run or a
+//! plugin gets back holds a key or what a service or a site answered.
+//!
+//! Every run calls the web tools in the kernel's loop (ADR 0010), so a
+//! plugin's own web search or page read answers no call of its model's
+//! and fails with `web_call_not_requested`, with nothing sent.
 
 use std::{
     future::Future,
@@ -24,14 +24,37 @@ use local_core::{
     CoreError, CredentialStore, LiveWebClient, NativeSearch, WebClient, WebFetchInput,
     WebFoundation, WebSearchInput,
 };
-use plugin_host::{AiFailure, AiRunStatus, AiWebPage, AiWebResult};
+use plugin_host::{AiFailure, AiWebPage, AiWebResult};
 
 use super::{Ai, lock};
 use crate::AppError;
 
-/// The tools whose calls a plugin's web searches and page reads answer.
-const SEARCH_TOOL: &str = "web_search";
-const FETCH_TOOL: &str = "web_fetch";
+/// Where a run's web searches and page reads go. Today's backend is the
+/// live web: the search of the run's provider when it searches itself,
+/// then the keyless search services.
+pub(crate) trait WebBackend {
+    /// Search the web for `query`, for at most `count` results.
+    fn search(&self, query: &str, count: Option<u32>) -> Result<Vec<AiWebResult>, AiFailure>;
+
+    /// Read the page at `url` as text.
+    fn fetch(&self, url: &str) -> Result<AiWebPage, AiFailure>;
+}
+
+/// The live web, for the run `run`.
+pub(super) struct LiveWeb<'a> {
+    ai: &'a Ai,
+    run: &'a str,
+}
+
+impl WebBackend for LiveWeb<'_> {
+    fn search(&self, query: &str, count: Option<u32>) -> Result<Vec<AiWebResult>, AiFailure> {
+        self.ai.kernel_web_search(self.run, query, count)
+    }
+
+    fn fetch(&self, url: &str) -> Result<AiWebPage, AiFailure> {
+        self.ai.kernel_web_fetch(url)
+    }
+}
 
 /// Where the web search settings live, under the app data folder.
 const SETTINGS_FILE: &str = "ai/web.json";
@@ -108,34 +131,35 @@ impl Ai {
 
     // What plugins reach.
 
+    /// Where the run `run`'s web searches and page reads go.
+    pub(super) fn web_backend<'a>(&'a self, run: &'a str) -> LiveWeb<'a> {
+        LiveWeb { ai: self, run }
+    }
+
     /// Whether the model may search the web and read pages.
     pub(super) fn web_ready(&self) -> bool {
         self.web.store().is_ok_and(WebFoundation::enabled)
     }
 
-    /// Search the web for `query` for the plugin `plugin`, whose model
-    /// asked for that search.
+    /// A plugin's own web search: it answers no call of its model's, since
+    /// Noura runs every run's web calls, so it fails with nothing sent.
     pub(super) fn web_search(
         &self,
         plugin: &str,
-        query: &str,
-        max_results: Option<u32>,
+        _query: &str,
+        _max_results: Option<u32>,
     ) -> Result<Vec<AiWebResult>, AiFailure> {
-        let (store, provider) = self.web_call(plugin, SEARCH_TOOL, "query", query)?;
-        self.search_with(store, provider.as_deref(), query, max_results)
+        Err(self.web_call(plugin))
     }
 
-    /// Read the page at `url` for the plugin `plugin`, whose model asked
-    /// to read it.
-    pub(super) fn web_fetch(&self, plugin: &str, url: &str) -> Result<AiWebPage, AiFailure> {
-        let (store, _) = self.web_call(plugin, FETCH_TOOL, "url", url)?;
-        self.fetch_with(store, url)
+    /// A plugin's own page read, which fails as [`Self::web_search`] does.
+    pub(super) fn web_fetch(&self, plugin: &str, _url: &str) -> Result<AiWebPage, AiFailure> {
+        Err(self.web_call(plugin))
     }
 
-    /// Search the web for `query` for the Orb run `run`, whose model asked
-    /// for it. Noura makes the call itself, so no plugin's run is
-    /// involved.
-    pub(super) fn kernel_web_search(
+    /// Search the web for `query` for the run `run`, whose model asked for
+    /// it, with the search of the run's provider first.
+    fn kernel_web_search(
         &self,
         run: &str,
         query: &str,
@@ -149,9 +173,8 @@ impl Ai {
         self.search_with(store, provider.as_deref(), query, max_results)
     }
 
-    /// Read the page at `url` for an Orb's run, whose model asked to read
-    /// it.
-    pub(super) fn kernel_web_fetch(&self, url: &str) -> Result<AiWebPage, AiFailure> {
+    /// Read the page at `url` for a run whose model asked to read it.
+    fn kernel_web_fetch(&self, url: &str) -> Result<AiWebPage, AiFailure> {
         let store = self.kernel_web_call()?;
         self.fetch_with(store, url)
     }
@@ -225,50 +248,14 @@ impl Ai {
             .await
     }
 
-    /// The web settings, and the provider of the run that asked, for a web
-    /// call the plugin `plugin` makes in the open workspace to answer its
-    /// model's call to `tool` with `argument` set to `value`. While web
-    /// search is off the call fails as it always does, and a call that
-    /// answers no call of the model's fails with nothing sent.
-    fn web_call(
-        &self,
-        plugin: &str,
-        tool: &str,
-        argument: &str,
-        value: &str,
-    ) -> Result<(&WebFoundation, Option<String>), AiFailure> {
-        let store = self.kernel_web_call()?;
-        let Some(provider) = self.model_asked(plugin, tool, argument, value) else {
-            tracing::warn!(%plugin, %tool, "a plugin's web call answered no call of its model's");
-            return Err(web_failure_code("web_call_not_requested"));
-        };
-        Ok((store, Some(provider)))
-    }
-
-    /// The provider of a run the plugin `plugin` sent that completed asking
-    /// for `tool` with `argument` set to `value`, so the call waits for its
-    /// answer.
-    fn model_asked(&self, plugin: &str, tool: &str, argument: &str, value: &str) -> Option<String> {
-        lock(&self.state)
-            .runs
-            .values()
-            .find(|run| {
-                run.plugin == plugin
-                    && run.status == AiRunStatus::Completed
-                    && run.tool_calls.iter().any(|call| {
-                        call.name == tool
-                            && serde_json::from_str::<serde_json::Value>(&call.arguments)
-                                .ok()
-                                .and_then(|arguments| {
-                                    arguments
-                                        .get(argument)?
-                                        .as_str()
-                                        .map(|asked| asked == value)
-                                })
-                                .unwrap_or(false)
-                    })
-            })
-            .map(|run| run.provider.clone())
+    /// Why the web call the plugin `plugin` made fails: no workspace,
+    /// web search off, or no call of its model's to answer.
+    fn web_call(&self, plugin: &str) -> AiFailure {
+        if let Err(failure) = self.kernel_web_call() {
+            return failure;
+        }
+        tracing::warn!(%plugin, "a plugin's web call answered no call of its model's");
+        web_failure_code("web_call_not_requested")
     }
 
     /// Run `future` on the service's runtime and wait for it, from a

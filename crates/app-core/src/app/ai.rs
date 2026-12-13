@@ -195,6 +195,32 @@ impl App {
         self.session.ai.set_client(client);
     }
 
+    /// Stop AI runs where `stop` says, as a quit would, from now on.
+    #[cfg(feature = "test-hooks")]
+    pub fn stop_ai_runs_at(&mut self, stop: Option<crate::AiRunStop>) {
+        self.session.ai.stop_runs_at(stop);
+    }
+
+    /// Call `gate` with each AI tool call's tool name, on the call's own
+    /// thread, before it runs.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_ai_tool_gate(&mut self, gate: Option<crate::AiToolGate>) {
+        self.session.ai.set_tool_gate(gate);
+    }
+
+    /// How many AI runs stopped where [`App::stop_ai_runs_at`] said.
+    #[cfg(feature = "test-hooks")]
+    pub fn ai_runs_stopped(&self) -> usize {
+        self.session.ai.stopped_runs()
+    }
+
+    /// The `ai` interface calls that start work which the plugin `plugin`
+    /// made, such as `send`, in order.
+    #[cfg(feature = "test-hooks")]
+    pub fn ai_plugin_starts(&self, plugin: &str) -> Vec<String> {
+        self.session.ai.plugin_starts(plugin)
+    }
+
     pub(super) fn ai_changed(&mut self) {
         self.ai_seen = self.session.ai.version();
         self.listeners.emit(Change::Ai);

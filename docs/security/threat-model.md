@@ -65,14 +65,15 @@ A provider sees everything you send it. Noura can't limit what the provider keep
 - **Size and time**: 10 results, 3 redirects, a 5 MiB response, 1 MiB of text, 15 seconds for a page and 25 for a search by default
 - **Content**: text types only. HTML becomes text, and Noura uses no browser cookies or history.
 
-Noura sends a web call only when a finished answer asked for that exact query or URL. A model that follows hostile instructions can still put workspace content into a query or a URL, which is how web access can leak data. The Orbs section below covers what limits this today and what will.
+Noura sends a web call only when a model's answer asked for that exact query or URL, and only from its own web tools: a plugin can't send one. A model that follows hostile instructions can still put workspace content into a query or a URL, which is how web access can leak data. The Orbs section below covers what limits this today and what will.
 
 ## Orbs and tool approval
 
 **Shipped.** An Orb runs on your device with the tools its file lists, and the [AI runtime](../architecture/ai-runtime.md) describes the rules:
 
-- **Default Orb**: plain chats ask before each tool call that may change the workspace, unless you turn asking off. Read-only tools run without asking.
-- **Orbs**: run the tools their file lists without asking, web tools included, up to 16 rounds per run.
+- **Default Orb**: plain chats ask before each tool call that may change the workspace, unless you turn asking off. Read-only tools and web calls run without asking.
+- **Orbs**: run the tools their file lists without asking, web tools included.
+- **One loop**: Noura runs every call of every run itself, never a plugin, and stops a run after 16 answers that ask for tools.
 - **Records**: every run writes a record and every call lands in the Orb's thread.
 - **Limits**: triggers start at most 20 runs per Orb an hour. An event that a plugin emits during an Orb's tool call starts no Orb. After 7 days without you, Noura holds every Orb's triggers until you answer.
 - **Reads**: an Orb's read tool sees only what its `reads` allow, and never dot files, Noura's folders or ignored files.

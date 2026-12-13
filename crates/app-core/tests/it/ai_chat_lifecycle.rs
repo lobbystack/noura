@@ -220,6 +220,18 @@ fn an_expired_chat_goes_to_the_trash_only_when_its_folder_is_whole_and_unchanged
             ephemeral_chat(A, "Expired", "2026-09-01T10:01:00Z"),
         ),
         message_path("chats/expired--wxyz0a", A),
+        // Its run's record, beside it, is one of its own files.
+        (
+            "chats/expired--wxyz0a/Runs/2026-09-01/orb-run_01jbcdefghjkmnpqrstvwxyz2a.md"
+                .to_owned(),
+            format!(
+                "---\nid: orb-run_01jbcdefghjkmnpqrstvwxyz2a\ntype: orb-run\n\
+                 orb_id: orb_00000000000000000000000000\nchat_id: chat_{A}\nstarted_by: you\n\
+                 status: succeeded\ncreated: 2026-09-01T10:01:00Z\n\
+                 updated: 2026-09-01T10:01:00Z\n---\n"
+            )
+            .into_bytes(),
+        ),
         (
             "chats/unknown--wxyz0b/chat.md".to_owned(),
             ephemeral_chat(B, "Unknown file", "2026-09-01T10:02:00Z"),
@@ -286,6 +298,12 @@ fn an_expired_chat_goes_to_the_trash_only_when_its_folder_is_whole_and_unchanged
         !fixture.exists("chats/expired--wxyz0a")
     });
     assert!(system.in_bin("expired--wxyz0a").join("chat.md").exists());
+    assert!(
+        system
+            .in_bin("expired--wxyz0a")
+            .join("Runs/2026-09-01/orb-run_01jbcdefghjkmnpqrstvwxyz2a.md")
+            .exists()
+    );
     for kept in [
         "chats/unknown--wxyz0b/notes.txt",
         "chats/unknown--wxyz0b/chat.md",

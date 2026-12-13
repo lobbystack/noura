@@ -1,0 +1,580 @@
+//! One loop for every run (ADR 0010). A plain chat's answer is a run of
+//! the default Orb: the AI plugin sends one request and Noura runs every
+//! call, web and workspace alike, writing a run record beside the chat.
+//! Each effect lands on disk before the next, so an Orb's run stopped at
+//! any point, as a quit stops it, finishes after the next launch without
+//! running any call twice. Calls that only read run side by side; calls
+//! that change something keep the model's order.
+
+use crate::support;
+use std::{
+    future::Future,
+    path::Path,
+    pin::Pin,
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use app_core::{AiOrbRunStatus, AiRunStop, App};
+use local_core::{
+    AiProviderEventStream, AiProviderStreamEvent, AiStopReason, AiStreamer, AiToolCall,
+    ResolvedAiStreamRequest,
+};
+use serde_json::{Value, json};
+use support::{
+    FakeSystem, Fixture,
+    ai::{self, FakeProvider},
+    orbs::{self, MEETINGS, MEMORY_FILE},
+    plugins,
+    web::{FakeWeb, FakeWebClient, WebCall},
+};
+
+fn fixture_with(files: &[(String, Vec<u8>)]) -> Fixture {
+    let files: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+        .collect();
+    Fixture::new(&files)
+}
+
+/// The app on `fixture`, talking to `provider` through the provider Local.
+fn app_with(fixture: &Fixture, provider: Arc<dyn AiStreamer>) -> App {
+    let system = FakeSystem::new();
+    system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    app.set_ai_client(provider);
+    if app.ai_providers().is_empty() {
+        app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+            .unwrap();
+    }
+    app
+}
+
+/// What a scripted model answers: text, or calls to tools.
+enum Says {
+    Text(&'static str),
+    Calls(Vec<(&'static str, Value)>),
+}
+
+type Script = dyn Fn(usize) -> Says + Send + Sync;
+
+/// A model that answers at once, by how many tool results the request
+/// carries, as `script` says. Call IDs never repeat, across instances too.
+struct Scripted {
+    script: Box<Script>,
+    requests: Mutex<Vec<Vec<String>>>,
+}
+
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+impl Scripted {
+    fn new(script: impl Fn(usize) -> Says + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            script: Box::new(script),
+            requests: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// Each request's messages, as `role: text` lines.
+    fn requests(&self) -> Vec<Vec<String>> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl AiStreamer for Scripted {
+    fn stream(
+        &self,
+        request: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = local_core::Result<AiProviderEventStream>> + Send + '_>> {
+        let lines: Vec<String> = request
+            .messages
+            .iter()
+            .filter(|message| message.role != "system")
+            .map(ai::message_line)
+            .collect();
+        let results = lines
+            .iter()
+            .filter(|line| line.starts_with("tool: result"))
+            .count();
+        self.requests.lock().unwrap().push(lines);
+        let (text, calls) = match (self.script)(results) {
+            Says::Text(text) => (text.to_owned(), Vec::new()),
+            Says::Calls(calls) => (
+                String::new(),
+                calls
+                    .into_iter()
+                    .map(|(name, arguments)| AiToolCall {
+                        call_id: format!("call_{}", CALLS.fetch_add(1, Ordering::SeqCst)),
+                        name: name.to_owned(),
+                        arguments,
+                    })
+                    .collect(),
+            ),
+        };
+        let mut events = Vec::new();
+        if !text.is_empty() {
+            events.push(Ok(AiProviderStreamEvent::TextDelta(text)));
+        }
+        events.push(Ok(AiProviderStreamEvent::Completed {
+            usage: None,
+            stop_reason: Some(AiStopReason::Completed { raw: "stop".into() }),
+            tool_calls: calls,
+        }));
+        Box::pin(async move {
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+/// The run record files under `folder`, by path, with their text.
+fn records(root: &Path, folder: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    walk(&root.join(folder), root, &mut found);
+    found.retain(|(path, _)| path.contains("/Runs/"));
+    found.sort();
+    found
+}
+
+fn walk(folder: &Path, root: &Path, found: &mut Vec<(String, String)>) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk(&path, root, found);
+        } else {
+            let relative = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            found.push((relative, std::fs::read_to_string(&path).unwrap_or_default()));
+        }
+    }
+}
+
+/// The chat's tool results for the tool `tool`.
+fn results_of(root: &Path, tool: &str) -> Vec<String> {
+    ai::message_files(root)
+        .into_iter()
+        .filter(|text| {
+            ai::frontmatter(text, "kind").as_deref() == Some("tool-result")
+                && ai::frontmatter(text, "tool_name").as_deref() == Some(tool)
+        })
+        .collect()
+}
+
+/// The memory lines that say `line`.
+fn remembered(fixture: &Fixture, line: &str) -> usize {
+    String::from_utf8(fixture.read(MEMORY_FILE))
+        .unwrap()
+        .lines()
+        .filter(|known| *known == format!("- {line}"))
+        .count()
+}
+
+#[test]
+fn a_plain_chat_runs_as_a_default_orb_run() {
+    let fixture = Fixture::new(&[("Notes/Garden.md", b"Tomatoes.\n")]);
+    let mut app = fixture.app_with(FakeSystem::new());
+    let provider = FakeProvider::new();
+    let Some(_plugin) = ai::with_ai(&mut app, &provider) else {
+        return;
+    };
+    let id = app
+        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+        .unwrap();
+    support::settle(&mut app);
+
+    ai::send(&mut app, "What's in my notes?", &id);
+    for index in 0..3 {
+        ai::wait_until(&mut app, &format!("request {index} leaves"), |_| {
+            provider.requests().len() > index
+        });
+        provider.call_tools(
+            index,
+            vec![AiToolCall {
+                call_id: format!("call_{index}"),
+                name: "noura__list_notes".into(),
+                arguments: json!({ "folder": "Notes" }),
+            }],
+        );
+    }
+    ai::wait_until(&mut app, "request 3 leaves", |_| {
+        provider.requests().len() > 3
+    });
+    provider.say(3, "One note: Garden.");
+    provider.finish(3);
+    ai::wait_until(&mut app, "the answer ends", |app| {
+        ai::lines(app).contains(&"md: One note: Garden.".to_owned())
+            && !ai::buttons(app).contains(&"Stop".to_owned())
+    });
+
+    // The plugin sent one request: Noura ran every call and asked again.
+    assert_eq!(app.ai_plugin_starts("ai"), ["send"]);
+    assert_eq!(provider.requests().len(), 4);
+    assert_eq!(results_of(&fixture.root, "noura__list_notes").len(), 3);
+    // The run's record sits beside the chat, as the default Orb's.
+    let records = records(&fixture.root, "Chats");
+    assert_eq!(records.len(), 1, "{records:?}");
+    let (path, record) = &records[0];
+    assert!(path.starts_with("Chats/"), "{path}");
+    assert!(path.contains("/Runs/2026-"), "{path}");
+    for (key, value) in [
+        ("orb_id", workspace_format::orb::DEFAULT_ORB_ID),
+        ("status", "succeeded"),
+        ("step", "4"),
+        ("tool_calls", "3"),
+        ("executor", "null"),
+    ] {
+        assert_eq!(
+            ai::frontmatter(record, key).as_deref(),
+            Some(value),
+            "{key}: {record}"
+        );
+    }
+}
+
+#[test]
+fn a_plain_chat_mixes_web_and_workspace_tools() {
+    let fixture = Fixture::new(&[("Notes/Garden.md", b"Stake the tomatoes.\n")]);
+    let mut app = fixture.app_with(FakeSystem::new());
+    let provider = FakeProvider::new();
+    let web = FakeWeb::new();
+    app.set_web_client(Arc::new(FakeWebClient(web.clone())));
+    let Some(_plugin) = ai::with_ai(&mut app, &provider) else {
+        return;
+    };
+    let id = app
+        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+        .unwrap();
+    support::settle(&mut app);
+
+    ai::send(&mut app, "Compare my notes with the web", &id);
+    ai::wait_until(&mut app, "the request leaves", |_| {
+        provider.requests().len() == 1
+    });
+    provider.call_tools(
+        0,
+        vec![
+            AiToolCall {
+                call_id: "call_1".into(),
+                name: "noura__web_search".into(),
+                arguments: json!({ "query": "tomato care" }),
+            },
+            AiToolCall {
+                call_id: "call_2".into(),
+                name: "noura__read".into(),
+                arguments: json!({ "link": "Garden" }),
+            },
+        ],
+    );
+    ai::wait_until(&mut app, "the answer goes on", |_| {
+        provider.requests().len() == 2
+    });
+
+    let search = ai::tool_result(&mut app, &fixture.root, "call_1");
+    assert!(search["results"].is_array(), "{search}");
+    let read = ai::tool_result(&mut app, &fixture.root, "call_2");
+    assert_eq!(read["body"], "Stake the tomatoes.\n", "{read}");
+    assert_eq!(web.calls(), [WebCall::Search("tomato care".into())]);
+    assert_eq!(app.ai_tool_prompt(), None, "neither call asks");
+    provider.say(1, "Both agree.");
+    provider.finish(1);
+    ai::wait_until(&mut app, "the answer ends", |app| {
+        ai::lines(app).contains(&"md: Both agree.".to_owned())
+    });
+    assert_eq!(app.ai_plugin_starts("ai"), ["send"]);
+}
+
+/// The Meetings Orb, which remembers a line, reads its memory, then
+/// answers.
+fn remembers_then_reads() -> Arc<Scripted> {
+    Scripted::new(|results| match results {
+        0 => Says::Calls(vec![(
+            "noura__remember",
+            json!({ "text": "Ada prefers Fridays." }),
+        )]),
+        1 => Says::Calls(vec![("noura__read", json!({ "link": "Memory" }))]),
+        _ => Says::Text("Noted."),
+    })
+}
+
+/// Wait until a test stop stopped a run.
+fn wait_for_stop(app: &mut App) {
+    plugins::wait_until(app, "the run stops", |app| app.ai_runs_stopped() > 0);
+    // Let the stopped run's threads notice.
+    std::thread::sleep(Duration::from_millis(150));
+}
+
+#[test]
+fn a_run_resumes_from_its_last_checkpoint() {
+    // A full run carries out six effects: a request, the memory call, a
+    // request, the read, a request, and its end. Stop it after each of
+    // the first five in turn.
+    for stop in 1..=5 {
+        let fixture = fixture_with(&orbs::meetings(
+            &["noura__remember", "noura__read"],
+            &[],
+            "2026-11-01T10:00:00Z",
+        ));
+        {
+            let mut app = app_with(&fixture, remembers_then_reads());
+            app.stop_ai_runs_at(Some(AiRunStop::AfterEffects(stop)));
+            app.send_to_orb(MEETINGS, "Remember Ada's day.").unwrap();
+            wait_for_stop(&mut app);
+            app.close_window();
+        }
+
+        let mut app = app_with(&fixture, remembers_then_reads());
+        app.check_orbs();
+        let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+        assert_eq!(runs.len(), 1, "after effect {stop}: {runs:?}");
+        assert_eq!(
+            runs[0].status,
+            AiOrbRunStatus::Succeeded,
+            "after effect {stop}: {runs:?}"
+        );
+        assert_eq!(
+            remembered(&fixture, "Ada prefers Fridays."),
+            1,
+            "after effect {stop}"
+        );
+        assert_eq!(
+            results_of(&fixture.root, "noura__remember").len(),
+            1,
+            "after effect {stop}"
+        );
+        assert_eq!(
+            results_of(&fixture.root, "noura__read").len(),
+            1,
+            "after effect {stop}"
+        );
+        let user = ai::message_files(&fixture.root)
+            .into_iter()
+            .filter(|text| ai::frontmatter(text, "kind").as_deref() == Some("user"))
+            .count();
+        assert_eq!(user, 1, "after effect {stop}");
+    }
+}
+
+#[test]
+fn a_finished_write_is_not_repeated_on_resume() {
+    let fixture = fixture_with(&orbs::meetings(
+        &["noura__remember", "noura__read"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    {
+        let mut app = app_with(&fixture, remembers_then_reads());
+        app.stop_ai_runs_at(Some(AiRunStop::BeforeResult));
+        app.send_to_orb(MEETINGS, "Remember Ada's day.").unwrap();
+        wait_for_stop(&mut app);
+        app.close_window();
+    }
+    // The line is in the memory and the call's key in the record, but the
+    // result never reached the chat.
+    assert_eq!(remembered(&fixture, "Ada prefers Fridays."), 1);
+    assert!(results_of(&fixture.root, "noura__remember").is_empty());
+    let record = &orbs::run_files(&fixture.root)[0].1;
+    let key = record
+        .lines()
+        .find(|line| line.starts_with("- `noura__remember` · completed · key "))
+        .unwrap_or_else(|| panic!("{record}"))
+        .rsplit(' ')
+        .next()
+        .unwrap()
+        .to_owned();
+
+    let mut app = app_with(&fixture, remembers_then_reads());
+    app.check_orbs();
+    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+    assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded, "{runs:?}");
+    assert_eq!(remembered(&fixture, "Ada prefers Fridays."), 1);
+    let results = results_of(&fixture.root, "noura__remember");
+    assert_eq!(results.len(), 1);
+    assert!(
+        ai::body(&results[0]).contains("\"done\":true"),
+        "{results:?}"
+    );
+    // The key names the run, the step and the call.
+    let run = runs[0].id.clone();
+    let call = ai::frontmatter(&results[0], "tool_call_id").unwrap();
+    assert_eq!(key, workspace_format::orb::call_key(&run, 1, &call));
+}
+
+#[test]
+fn an_outbound_call_is_never_repeated() {
+    let fixture = fixture_with(&orbs::meetings(
+        &["noura__web_fetch"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let reads = || {
+        Scripted::new(|results| match results {
+            0 => Says::Calls(vec![(
+                "noura__web_fetch",
+                json!({ "url": "https://garden.example.com/tomatoes" }),
+            )]),
+            _ => Says::Text("Read it."),
+        })
+    };
+    let first = FakeWeb::new();
+    {
+        let mut app = app_with(&fixture, reads());
+        app.set_web_client(Arc::new(FakeWebClient(first.clone())));
+        app.stop_ai_runs_at(Some(AiRunStop::AfterTool));
+        app.send_to_orb(MEETINGS, "Read the tomato page.").unwrap();
+        wait_for_stop(&mut app);
+        app.close_window();
+    }
+    assert_eq!(first.calls().len(), 1);
+
+    let again = FakeWeb::new();
+    let provider = reads();
+    let mut app = app_with(&fixture, provider.clone());
+    app.set_web_client(Arc::new(FakeWebClient(again.clone())));
+    app.check_orbs();
+    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+    assert_eq!(runs[0].status, AiOrbRunStatus::Interrupted, "{runs:?}");
+    assert_eq!(runs[0].error_code.as_deref(), Some("orb_interrupted"));
+    assert!(again.calls().is_empty(), "the page isn't read again");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(provider.requests().is_empty(), "nothing asks again");
+}
+
+/// How many gated calls waited at once, at most, and the tools in the
+/// order they reached the gate. Each call waits until `meet` calls wait
+/// together, or a moment passes.
+#[derive(Default)]
+struct Gate {
+    state: Mutex<(usize, usize, Vec<String>)>,
+    met: Condvar,
+}
+
+impl Gate {
+    fn hold(&self, tool: &str, meet: usize) {
+        let mut state = self.state.lock().unwrap();
+        state.0 += 1;
+        state.1 = state.1.max(state.0);
+        state.2.push(tool.to_owned());
+        self.met.notify_all();
+        let (mut state, _) = self
+            .met
+            .wait_timeout_while(state, Duration::from_millis(500), |state| state.0 < meet)
+            .unwrap();
+        state.0 -= 1;
+    }
+}
+
+#[test]
+fn read_only_calls_run_in_parallel() {
+    let fixture = fixture_with(&orbs::meetings(
+        &["noura__read"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let provider = Scripted::new(|results| match results {
+        0 => Says::Calls(
+            (0..6)
+                .map(|_| ("noura__read", json!({ "link": "Memory" })))
+                .collect(),
+        ),
+        _ => Says::Text("Read."),
+    });
+    let mut app = app_with(&fixture, provider);
+    let gate = Arc::new(Gate::default());
+    let held = gate.clone();
+    app.set_ai_tool_gate(Some(Arc::new(move |tool: &str| held.hold(tool, 4))));
+
+    app.send_to_orb(MEETINGS, "Read your memory six times.")
+        .unwrap();
+    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+    assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded, "{runs:?}");
+    let state = gate.state.lock().unwrap();
+    assert_eq!(state.1, 4, "four reads met at the gate");
+    assert_eq!(state.2.len(), 6);
+}
+
+#[test]
+fn changing_calls_keep_their_order() {
+    let fixture = fixture_with(&orbs::meetings(
+        &["noura__read", "noura__remember"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let provider = Scripted::new(|results| match results {
+        0 => Says::Calls(vec![
+            ("noura__read", json!({ "link": "Memory" })),
+            ("noura__remember", json!({ "text": "First." })),
+            ("noura__read", json!({ "link": "Memory" })),
+            ("noura__read", json!({ "link": "Memory" })),
+            ("noura__remember", json!({ "text": "Second." })),
+        ]),
+        _ => Says::Text("Done."),
+    });
+    let mut app = app_with(&fixture, provider);
+    let gate = Arc::new(Gate::default());
+    let held = gate.clone();
+    // Two reads in a row may meet; a change meets nothing.
+    app.set_ai_tool_gate(Some(Arc::new(move |tool: &str| held.hold(tool, 2))));
+
+    app.send_to_orb(MEETINGS, "Remember two things.").unwrap();
+    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+    assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded, "{runs:?}");
+    let state = gate.state.lock().unwrap();
+    assert_eq!(
+        state.2,
+        [
+            "noura__read",
+            "noura__remember",
+            "noura__read",
+            "noura__read",
+            "noura__remember"
+        ]
+    );
+    assert_eq!(state.1, 2, "only the two reads between the changes met");
+    let memory = String::from_utf8(fixture.read(MEMORY_FILE)).unwrap();
+    assert!(
+        memory.ends_with("- First.\n- Second.\n"),
+        "the changes kept the model's order: {memory}"
+    );
+}
+
+#[test]
+fn a_trigger_key_gives_one_run_id() {
+    let fixture = fixture_with(&orbs::meetings(
+        &[],
+        &["schedule 30 8 * * 1-5"],
+        "2026-11-16T06:00:00Z",
+    ));
+    let provider = Scripted::new(|_| Says::Text("HEARTBEAT_OK"));
+    let system = FakeSystem::new();
+    // Wednesday 18 November 2026, 13:00 in Toronto: the 8:30 went by.
+    system.set_clock("2026-11-18T18:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system);
+    app.set_ai_client(provider);
+    app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+        .unwrap();
+
+    app.check_orbs();
+    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+
+    let (path, _) = &orbs::run_files(&fixture.root)[0];
+    let trigger = workspace_format::orb::Trigger::parse("schedule 30 8 * * 1-5").unwrap();
+    let key = workspace_format::orb::trigger_key(MEETINGS, &trigger, "2026-11-18T13:30:00Z");
+    assert_eq!(runs[0].id, app_core::trigger_run_id(&key));
+    assert!(path.ends_with(&format!("/{}.md", runs[0].id)), "{path}");
+    // Another device that fires the same key names the same run.
+    assert_eq!(
+        app_core::trigger_run_id(&key),
+        workspace_format::orb::trigger_run_id(&key)
+    );
+}

@@ -1,0 +1,8 @@
+//! One loop for every run (ADR 0010): a plain chat's answer is a run of
+//! the default Orb, and an Orb's is a run of that Orb. [`machine`] holds
+//! the sans-IO step machine, and [`driver`] carries out its effects on
+//! this device: requests to the provider, tool calls, questions for you,
+//! checkpoints and the run record.
+
+pub(crate) mod driver;
+pub(crate) mod machine;

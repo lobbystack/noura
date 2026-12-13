@@ -116,12 +116,19 @@ pub(super) enum Settled {
     Failed { code: &'static str, message: String },
     /// The plugin the run relied on was turned off.
     Disabled,
+    /// A quit stopped the call, and Noura can't tell whether it ran, so it
+    /// doesn't run it again.
+    Interrupted,
+    /// The call ran before a quit, as its key in the run record says, and
+    /// its answer was lost.
+    Finished,
 }
 
 /// The error code a tool call records when it couldn't run.
 pub(super) const PLUGIN_DISABLED: &str = "plugin-disabled";
 pub(super) const TOOL_FAILED: &str = "tool-failed";
 pub(super) const TOOL_NOT_FOUND: &str = "tool-not-found";
+pub(super) const INTERRUPTED: &str = "orb_interrupted";
 
 impl Settled {
     /// The result's content, as JSON text for the model.
@@ -139,6 +146,16 @@ impl Settled {
                     "message": "The plugin that offers this tool was turned off.",
                 }
             }),
+            Self::Interrupted => serde_json::json!({
+                "error": {
+                    "code": INTERRUPTED,
+                    "message": "Noura stopped before this call finished and won't run it again.",
+                }
+            }),
+            Self::Finished => serde_json::json!({
+                "done": true,
+                "note": "This call finished before Noura stopped, and its answer was lost.",
+            }),
         };
         value.to_string()
     }
@@ -147,7 +164,10 @@ impl Settled {
     pub(super) fn status(&self) -> (local_core::ChatMessageStatus, Option<String>) {
         use local_core::ChatMessageStatus;
         match self {
-            Self::Answered(_) | Self::Denied => (ChatMessageStatus::Completed, None),
+            Self::Answered(_) | Self::Denied | Self::Finished => {
+                (ChatMessageStatus::Completed, None)
+            }
+            Self::Interrupted => (ChatMessageStatus::Interrupted, Some(INTERRUPTED.to_owned())),
             Self::Failed { code, .. } => (ChatMessageStatus::Failed, Some((*code).to_owned())),
             Self::Disabled => (
                 ChatMessageStatus::Interrupted,

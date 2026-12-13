@@ -1,12 +1,13 @@
 # AI runtime architecture
 
-AI chat and Orbs run in the desktop app's own process. The `Ai` service in `crates/app-core/src/ai.rs` runs each answer, `crates/app-core/src/ai/orbs.rs` runs Orbs and their triggers, and `crates/local-core` sends the provider requests and holds the credentials. The AI plugin in `crates/plugins/ai` draws the chat through the `ai` interface, while Noura's own code draws the settings and the tool prompt.
+AI chat and Orbs run in the desktop app's own process. The `Ai` service in `crates/app-core/src/ai.rs` runs each answer through one loop in `crates/app-core/src/ai/run/`, `crates/app-core/src/ai/orbs.rs` runs Orbs and their triggers, and `crates/local-core` sends the provider requests and holds the credentials. The AI plugin in `crates/plugins/ai` draws the chat through the `ai` interface and runs nothing itself, while Noura's own code draws the settings and the tool prompt.
 
 ```text
 AI plugin (crates/plugins/ai)       chat page, through the noura:plugin `ai` interface
    │
-app-core Ai service                 runs, completions, tool approval, chat records,
-   │                                Orbs, their triggers and run records
+app-core Ai service                 one run loop for plain chats and Orbs, tools,
+   │                                web tools, tool approval, chat and run records,
+   │                                completions, Orbs and their triggers
 local-core                          provider stream (genai), keyring, web access
 ```
 
@@ -14,8 +15,8 @@ local-core                          provider stream (genai), keyring, web access
 
 The run loop, the provider requests, the credentials and every durable write stay in Rust on your device:
 
-- **Run loop**: each answer runs on a thread of its own, and each round of tool calls on another
-- **Plugin access**: a plugin reaches the service only through the `ai` interface, which the `ai` capability gates, and sees only the runs it started
+- **Run loop**: each run has a thread of its own, and each tool call runs on another, as [One loop](#one-loop) describes
+- **Plugin access**: a plugin reaches the service only through the `ai` interface, which the `ai` capability gates, and sees only the runs it started. It sends a message and reads the run; it never answers a tool call or reaches the web itself
 - **Provider transport**: `local-core` streams through `genai`. A provider endpoint must use HTTPS, or HTTP to a loopback address.
 - **Credentials**: the operating system's credential store holds each provider key under the service `org.noura.ai`. `ai/providers.json` in the app data keeps only a reference to it, and `local-core` reads the key only when a request starts.
 
@@ -49,17 +50,35 @@ Setting up a provider is your say-so (ADR 0006). A run writes your message and s
 
 ## Instructions and context
 
-Each request of a plain chat starts with Noura's base instructions. Then come the body of the workspace's root `AGENTS.md`, unless the file is missing, empty or unreadable, and the newest context summary, if any. The conversation follows. When a chat grows past the provider's context window, Noura writes a summary message and sends that in place of the older messages.
+Each request of a plain chat, a run of the default Orb, starts with Noura's base instructions. Then come the body of the workspace's root `AGENTS.md`, unless the file is missing, empty or unreadable, and the newest context summary, if any. The conversation follows. When a chat grows past the provider's context window, Noura writes a summary message and sends that in place of the older messages.
 
 A request of an Orb's run starts with Noura's Orb instructions, which name the Orb, then the root `AGENTS.md`, the Orb's own instructions from its file's body, and its memory file, up to 20,000 characters. Noura reads them again for each request, so a line the Orb remembered shows in its next one.
 
-Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, and the model sees each one as `<plugin>__<tool>`. Turning a plugin off interrupts the runs it started or that offer its tools, with the code `plugin-disabled`, and later requests offer only the tools of plugins still on.
+Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, and the model sees each one as `<plugin>__<tool>`. Noura picks a run's tools: a plain chat offers every plugin tool, the note tools and, while web search works, `noura__web_search` and `noura__web_fetch`, picked again before each request; an Orb offers the tools its file lists. The tools a plugin names in its request don't reach the model. Turning a plugin off interrupts the runs it started or that offer its tools, with the code `plugin-disabled`.
+
+## One loop
+
+Every answer, in a plain chat or an Orb's thread, is a run, and one loop drives them all (ADR 0010). `run/machine.rs` holds the loop as a pure function, `advance(state, event) -> (state, effects)`, with no IO, clock or thread. `run/driver.rs` carries out each effect on the run's thread and feeds back the event it led to:
+
+- **Request**: ask the model, then write the answer, each tool call it asked for and the run record's `step`
+- **Run tool**: run one call and write its result
+- **Ask approval**: wait for your answer to the tool prompt
+- **Settle**: write a call's result without running it, such as `{"denied":true}`
+- **Cancel** and **End**: stop the stream, and write how the run ended to its record
+
+Each effect's bytes reach disk before the next effect starts, so the files alone tell where a run stands. Each call carries the idempotency key `BLAKE3(run ID, step, call ID)`, as the workspace format's [run records](../workspace-format/v1.md#run-records) define it.
+
+Calls that only read run side by side, up to 4 at a time: the note tools, the web tools and read-only plugin tools. A call that may change something waits for the calls before it and holds back the calls after it, so changes happen in the model's order. A run stops after 16 answers that ask for tools: the next one's calls are denied, and the run fails with `orb_round_limit`.
+
+A run started by a trigger takes its ID from the trigger key, so two devices that fire the same key write the same run record. A run record names the device that ran it in `executor` while the workspace syncs.
+
+The machine also stops a run at a step boundary without ending it, once the calls in flight finish, for a later version that moves a run to another device. The device that takes it up builds its state from the chat and the record.
 
 ## Tool approval
 
-A plain chat belongs to the default Orb. A call to a read-only tool runs without asking: Noura's note tools, or a plugin tool its manifest lists under `read-only` that you approved as one with the plugin, as [Capabilities](plugin-runtime.md#capabilities) describes. You approve each other call once, as it comes, unless you turned off Ask before the AI changes your workspace. The prompt shows the tool, its plugin and its input, and it starts on Deny. Closing it, stopping the run or opening another workspace denies the calls still waiting, and a denied call returns `{"denied":true}` to the model.
+A plain chat belongs to the default Orb. A call to a read-only tool runs without asking, as do web calls: Noura's note tools, or a plugin tool its manifest lists under `read-only` that you approved as one with the plugin, as [Capabilities](plugin-runtime.md#capabilities) describes. You approve each other call once, as it comes, unless you turned off Ask before the AI changes your workspace. The prompt shows the tool, its plugin and its input, and it starts on Deny. Closing it, stopping the run or opening another workspace denies the calls still waiting, and a denied call returns `{"denied":true}` to the model.
 
-An Orb runs its tools without asking (ADR 0007). Its file lists the tools it may run, and the model sees no others. When the model asks for calls, the service runs each one, writes its result to the Orb's thread and asks the model again, up to 16 rounds, whether you wrote to the Orb or a trigger started the run. Creating the Orb and writing its tools and triggers is your authorization. Plugins can't write Orb files, so no model tool can widen it.
+An Orb runs its tools without asking (ADR 0007). Its file lists the tools it may run, and the model sees no others. When the model asks for calls, the loop runs each one, writes its result to the Orb's thread and asks the model again, whether you wrote to the Orb or a trigger started the run. Creating the Orb and writing its tools and triggers is your authorization. Plugins can't write Orb files, so no model tool can widen it.
 
 ## Note tools
 
@@ -77,11 +96,11 @@ An Orb is a named agent in the workspace: `Orbs/<name>/<name>.md`, its `Memory.m
 
 - **Noura's tools**: the note tools search, list and read notes inside the Orb's `reads`, `noura__remember` adds a line to its memory file, and `noura__web_search` and `noura__web_fetch` reach the web through the limits below. An Orb gets each one only when its file lists it.
 - **Model and effort**: an Orb's file may name a model of its provider and how hard it reasons, `off` to `high`. `crates/app-core/src/ai/models.rs` lists the models the Model menu offers and maps each effort to the provider's parameter, such as Anthropic's `output_config.effort` with adaptive thinking or OpenAI's `reasoning_effort`, and sends none to a model that takes none. A model that reasons only when asked, such as Claude Opus 4.8, answers its tool calls without reasoning, so a run resumed after a quit never needs reasoning blocks it no longer has. The default Orb's provider, model and effort live in `ai/default-orb.json` in the app data, and its plain chats ask with them.
-- **Run records**: Noura writes a run's record before its first message and again when it ends, with its status, how many tool calls it made and a line for each. One run at a time works per Orb.
+- **Run records**: Noura writes a run's record before its first message, its step after each answer, a line for each tool call, and its status when it ends. One run at a time works per Orb. A plain chat's runs get records too, beside the chat.
 - **Triggers**: a thread checks them every 30 seconds while a workspace is open, and at once when a plugin emits an event. A schedule catches up once on the last time it missed. An event starts each Orb once per object revision. A trigger key in each record keeps a firing from running twice, and triggers start at most 20 runs per Orb an hour.
 - **Loops**: an event that a plugin emits during an Orb's tool call starts no Orb.
 - **A while away**: after 7 days without you on this device, Noura holds every Orb's triggers until you answer whether to keep them running. The time you were last active and the hold live in `ai/orbs.json` in the app data.
-- **Quits**: a run that Noura's quit left running answers again once at the next check, 10 seconds after the workspace opens. A run that quit during a tool call ends `interrupted` with `orb_interrupted`, and Noura never runs the call again.
+- **Quits**: Noura takes up a run that its quit left running at the next check, 10 seconds after the workspace opens, once per run, from the step its files show. A call whose result is in the chat is done. A call that may change something writes a line with its key to the record before it starts and again once it returns, so Noura writes the result of a call whose line says it ended, runs a call that never started, and ends the run `interrupted` with `orb_interrupted` at a call that only started. A call that only reads runs again. Until Noura takes a run up, its thread's messages stay as the quit left them.
 
 ## Streaming
 
@@ -95,17 +114,17 @@ Provider errors reach a plugin as a stable code and a fixed message. They never 
 
 A chat runs one answer at a time, and a second start fails while the first runs. Stopping a stream cancels it and writes the partial text as a `cancelled` message.
 
-Noura recovers an interrupted chat when the plugin next reads it. A message left `in-progress` becomes `interrupted`. A tool call counts as completed only when a completed result with the same run ID, call ID and tool name exists. Noura never runs a call again on its own, and you can resume the chat.
+Noura recovers an interrupted plain chat when the plugin next reads it. A message left `in-progress` becomes `interrupted`. A tool call counts as completed only when a completed result with the same run ID, call ID and tool name exists. Its run record becomes `interrupted` at the next check. Noura never takes up a plain chat's run on its own: Resume answers your last message again in a new run.
 
 ## Durable chat records
 
-Markdown files under `Chats/` hold each chat as `chat.md` and its messages under `messages/<date>/`. A new chat writes nothing until its first message goes out. Before a stream opens, Noura writes your message and an `in-progress` assistant record. When the stream ends, it writes the final text and status, then the turn's tool calls. Each tool result reaches disk after its call runs and before the next request goes out.
+Markdown files under `Chats/` hold each chat as `chat.md`, its messages under `messages/<date>/`, and a plain chat's run records under `Runs/<date>/`. A new chat writes nothing until its first message goes out. Before a stream opens, Noura writes your message, the run's record and an `in-progress` assistant record. When the stream ends, it writes the final text and status, then the turn's tool calls. Each tool result reaches disk after its call runs and before the next request goes out.
 
 Every write carries the expected revision of the chat, and of the message when Noura finishes one. A conflicting write retries up to three times. If someone edited the message elsewhere, the answer goes to a new message. Stream deltas never reach disk, and the SQLite index stays a cache that Noura rebuilds from the files.
 
 ## Web access
 
-The AI plugin and Orbs can search the web and read pages. Web search needs no key and stays on until you turn off the Web search switch, which `ai/web.json` in the app data keeps. While it is off, web calls fail closed with `web_search_off`. Noura also sends a call only when a finished run asked for that exact query or URL. An Orb's web calls go out without a prompt, as its other tools do.
+Runs search the web and read pages through Noura's own tools, `noura__web_search` and `noura__web_fetch`, which the loop runs like any other tool and without a prompt, behind the `WebBackend` trait in `crates/app-core/src/ai/web.rs`. Web search needs no key and stays on until you turn off the Web search switch, which `ai/web.json` in the app data keeps. While it is off, plain chats don't offer the web tools and an Orb's calls fail closed with `web_search_off`. A failed search or page read answers the model with its code and Noura's words, and the run goes on. The `ai` interface's own `web-search` and `web-fetch` answer no call of a model's, so they fail with `web_call_not_requested` and send nothing.
 
 A search goes to one of two places:
 

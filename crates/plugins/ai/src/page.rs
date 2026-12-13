@@ -1,20 +1,18 @@
 //! The Orbs page: the open Orb's thread as a conversation under the pill
 //! with its name, which opens its side panel. Your messages and its
 //! answers, the answer streaming in, the tool calls and web searches as
-//! quiet rows, Resume, and the box for the next message with Stop.
+//! quiet rows, Resume, and the box for the next message with Stop. Noura
+//! runs every answer and its tool calls; the page only draws them.
 
 use std::collections::BTreeMap;
 
 use plugin_sdk::{
     ActivityState, Event, MessageAuthor, Node, View,
-    ai::{
-        self, Chat, Message, MessageKind, MessageStatus, Orb, OrbState, Request, Run, RunStatus,
-        ToolDefinition,
-    },
+    ai::{self, Chat, Message, MessageKind, MessageStatus, Orb, OrbState, Request, Run, RunStatus},
     navigation::{self, SettingsSection},
 };
 
-use crate::{State, failures, look, panel, reason, web};
+use crate::{State, failures, look, panel, reason, sources};
 
 /// The node IDs events name.
 pub(crate) const PILL: &str = "orb-pill";
@@ -119,7 +117,6 @@ fn current_run(state: &State, orb: &Orb) -> Option<Run> {
 /// with the message box at the bottom, or a way to connect a provider,
 /// and its side panel while that's open.
 pub(crate) fn render(state: &mut State) -> Vec<Node> {
-    hand_over_tool_calls(state);
     let mut view = View::panel("ai", Some("Orbs"));
     let providers = match ai::providers() {
         Ok(providers) => providers,
@@ -238,63 +235,6 @@ fn busy(run: &Run) -> bool {
     )
 }
 
-/// The tools a plain chat's message offers the model: those of the
-/// plugins on in the workspace and Noura's note tools, then web search
-/// and page reads while they work.
-fn offered_tools() -> Vec<ToolDefinition> {
-    let mut tools = ai::workspace_tools().unwrap_or_default();
-    tools.extend(web::tools());
-    tools
-}
-
-/// Settle each plain chat run's tool calls once the model asked for them.
-/// The plugin answers a turn of web calls itself, through the host AI
-/// interface. Noura gets any other turn: it runs each call in turn, after
-/// asking you about each one that may change the workspace while you have
-/// it ask. Then the model answers again in the same run. Noura runs an
-/// Orb's calls itself.
-fn hand_over_tool_calls(state: &mut State) {
-    let mut problem = None;
-    let ids: Vec<String> = state
-        .runs
-        .values()
-        .filter(|id| !state.orb_runs.contains(*id))
-        .cloned()
-        .collect();
-    for id in ids {
-        let Ok(run) = ai::read_run(&id) else {
-            continue;
-        };
-        if run.status != RunStatus::Completed || run.tool_calls.is_empty() {
-            continue;
-        }
-        let web_only = run
-            .tool_calls
-            .iter()
-            .all(|call| matches!(call.name.as_str(), web::SEARCH | web::FETCH));
-        if !web_only {
-            if let Err(error) = ai::run_tools(&id) {
-                problem = Some(reason(&error));
-            }
-            continue;
-        }
-        let turn = std::iter::once(run.id.as_str())
-            .chain(run.tool_calls.iter().map(|call| call.id.as_str()))
-            .collect::<Vec<_>>()
-            .join(" ");
-        if state.failed_turns.contains(&turn) {
-            continue;
-        }
-        if let Err(error) = web::answer(&run, &offered_tools()) {
-            problem = Some(reason(&error));
-            state.failed_turns.insert(turn);
-        }
-    }
-    if problem.is_some() {
-        state.notice = problem;
-    }
-}
-
 /// Whether Noura stopped before your last message got its answer, as
 /// after a crash or a quit: a message after it is interrupted, with no
 /// code that says a plugin went, and no answer completed since.
@@ -349,7 +289,7 @@ fn draw_messages(
     for (index, message) in messages.iter().enumerate() {
         if message.kind == MessageKind::ToolResult
             && is_web_call(message)
-            && let Some(web::Shown::Sources(found)) = web::shown_result(&message.content)
+            && let Some(sources::Shown::Sources(found)) = sources::shown_result(&message.content)
         {
             sources.extend(found);
         }
@@ -368,7 +308,7 @@ fn draw_messages(
                     && !message.content.trim().is_empty() =>
             {
                 draw_message(view, talk, message, run, who, providers);
-                let shown = web::sources_markdown(&sources, &message.content);
+                let shown = sources::sources_markdown(&sources, &message.content);
                 if let Some(shown) = shown {
                     view.markdown(talk, &format!("{}-sources", message.id), &shown);
                 }
@@ -460,10 +400,10 @@ fn draw_message(
 /// Whether a tool call or result message is a web search's or a page
 /// read's: a plain chat's, or an Orb's through Noura's own tools.
 fn is_web_call(message: &Message) -> bool {
-    matches!(
-        message.tool_name.as_deref(),
-        Some(web::SEARCH | web::FETCH | "noura__web_search" | "noura__web_fetch")
-    )
+    message
+        .tool_name
+        .as_deref()
+        .is_some_and(|name| sources::TOOLS.contains(&name))
 }
 
 /// What a tool's name reads as: `create from Tasks` for the Tasks
@@ -510,17 +450,17 @@ fn draw_tool_call(
     });
     let shown_result = result
         .filter(|_| web)
-        .and_then(|result| web::shown_result(&result.content));
-    let failed_web = matches!(shown_result, Some(web::Shown::Failed(_)));
+        .and_then(|result| sources::shown_result(&result.content));
+    let failed_web = matches!(shown_result, Some(sources::Shown::Failed(_)));
     let tool = message.tool_name.as_deref().unwrap_or("a tool");
     let title = match call
         .filter(|_| web)
-        .and_then(|call| web::shown_call(&call.content))
+        .and_then(|call| sources::shown_call(&call.content))
     {
-        Some(web::Shown::Searched(query)) => {
+        Some(sources::Shown::Searched(query)) => {
             format!("Searched the web for \u{201c}{query}\u{201d}")
         }
-        Some(web::Shown::Read(url)) => format!("Read {url}"),
+        Some(sources::Shown::Read(url)) => format!("Read {url}"),
         _ => tool_title(tool),
     };
     let waiting = run.is_some_and(|run| run.status == RunStatus::WaitingForApproval);
@@ -578,27 +518,28 @@ fn code(json: &str) -> String {
 
 /// What a web search or a page read brought back, in its row at `row`:
 /// the sources a search found, or why the call failed.
-fn draw_web_result(view: &mut View, row: u32, id: &str, shown: Option<web::Shown>) {
+fn draw_web_result(view: &mut View, row: u32, id: &str, shown: Option<sources::Shown>) {
     let id = format!("{id}-web");
     match shown {
-        Some(web::Shown::Sources(sources)) if sources.is_empty() => {
+        Some(sources::Shown::Sources(sources)) if sources.is_empty() => {
             view.text(row, &id, "The search found nothing.");
         }
-        Some(web::Shown::Sources(sources)) => {
+        Some(sources::Shown::Sources(sources)) => {
             let list = view.list(row, &id, "Sources");
             for (index, (title, url)) in sources.iter().enumerate() {
                 view.item(
                     list,
                     &format!("{id}-{index}"),
                     title,
-                    Some(&web::domain(url)),
+                    Some(&sources::domain(url)),
                 );
             }
         }
-        Some(web::Shown::Failed(reason)) => {
+        Some(sources::Shown::Failed(reason)) => {
             view.text(row, &id, &format!("The web call failed: {reason}"));
         }
-        Some(web::Shown::Searched(_) | web::Shown::Read(_) | web::Shown::Page) | None => {}
+        Some(sources::Shown::Searched(_) | sources::Shown::Read(_) | sources::Shown::Page)
+        | None => {}
     }
 }
 
@@ -696,7 +637,7 @@ fn resume(state: &mut State) {
     else {
         return;
     };
-    match ai::resume(&chat, &provider.id, &offered_tools()) {
+    match ai::resume(&chat, &provider.id, &[]) {
         Ok(run) => {
             state.runs.insert(chat, run.id);
         }
@@ -705,9 +646,9 @@ fn resume(state: &mut State) {
 }
 
 /// Send `message` to the open Orb: to its thread, or for the default Orb
-/// to its open chat or a new one, from its provider, offering the tools of
-/// the plugins on in the workspace. A message that doesn't go out comes
-/// back to the message box.
+/// to its open chat or a new one, from its provider. Noura picks the
+/// tools the model may call. A message that doesn't go out comes back to
+/// the message box.
 fn send(state: &mut State, message: String) {
     if message.trim().is_empty() {
         return;
@@ -724,7 +665,6 @@ fn send(state: &mut State, message: String) {
                 if !run.message_written {
                     state.unsent.insert(run.id.clone(), message);
                 }
-                state.orb_runs.insert(run.id.clone());
                 state.runs.insert(orb.id.clone(), run.id);
                 state.draft.clear();
             }
@@ -757,7 +697,7 @@ fn send(state: &mut State, message: String) {
         chat: chat.clone(),
         provider: provider.id,
         message: message.clone(),
-        tools: offered_tools(),
+        tools: Vec::new(),
     };
     match ai::send(&request) {
         Ok(run) => {

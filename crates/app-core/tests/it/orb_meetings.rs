@@ -227,8 +227,9 @@ fn a_finished_transcription_starts_the_meetings_orb_which_creates_tasks_without_
         )),
         "{key}"
     );
+    // The call changed something, so its line carries its key.
     assert!(
-        record.ends_with("---\n- `tasks__create` · completed\n"),
+        record.contains("---\n- `tasks__create` · completed · key "),
         "{record}"
     );
 

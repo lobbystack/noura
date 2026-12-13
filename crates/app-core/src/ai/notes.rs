@@ -52,13 +52,6 @@ pub(super) fn is_note_tool(tool: &str) -> bool {
     matches!(tool, SEARCH | LIST | READ)
 }
 
-/// Whether the model's name `name` stands for a note tool: `noura__read`
-/// and the like.
-pub(super) fn names_note_tool(name: &str) -> bool {
-    tools::split(name)
-        .is_some_and(|(plugin, tool)| plugin == KERNEL_PLUGIN_ID && is_note_tool(tool))
-}
-
 /// The note tools, as the model sees them.
 pub(super) fn definitions() -> Vec<AiToolDefinition> {
     let tool = |name: &str, description: &str, schema: Value| AiToolDefinition {
@@ -176,9 +169,16 @@ fn folder(arguments: &Value) -> String {
         .to_owned()
 }
 
-/// Whether a file of `object_type` is a chat's.
-fn is_chat(object_type: Option<&str>) -> bool {
-    matches!(object_type, Some("chat" | "chat-message"))
+/// Whether a file of `object_type` at `path` is a chat's: the chat, a
+/// message, or the record of a plain chat's run, which lives beside it.
+fn is_chat(object_type: Option<&str>, path: &str) -> bool {
+    match object_type {
+        Some("chat" | "chat-message") => true,
+        Some(workspace_format::orb::ORB_RUN_TYPE) => path
+            .split_once('/')
+            .is_some_and(|(top, _)| top == CHATS_FOLDER),
+        _ => false,
+    }
 }
 
 fn search(workspace: &Workspace, reader: &Reader<'_>, arguments: &Value) -> Settled {
@@ -218,7 +218,9 @@ fn search(workspace: &Workspace, reader: &Reader<'_>, arguments: &Value) -> Sett
     let mut found: Vec<Value> = Vec::new();
     let mut more = false;
     for hit in hits {
-        if is_chat(hit.object_type.as_deref()) || !reader.sees(engine, &hit.relative_path) {
+        if is_chat(hit.object_type.as_deref(), &hit.relative_path)
+            || !reader.sees(engine, &hit.relative_path)
+        {
             continue;
         }
         if found.len() == limit {
@@ -273,7 +275,7 @@ fn list(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
             WorkspaceEntryKind::Folder => !(parent.is_empty() && entry.name == CHATS_FOLDER),
             WorkspaceEntryKind::File => {
                 is_markdown(&entry.relative_path)
-                    && !is_chat(entry.object_type.as_deref())
+                    && !is_chat(entry.object_type.as_deref(), &entry.relative_path)
                     && reader.sees(engine, &entry.relative_path)
             }
         };

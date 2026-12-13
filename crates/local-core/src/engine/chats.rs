@@ -1041,6 +1041,14 @@ impl WorkspaceEngine {
                 {
                     return Ok(false);
                 }
+            } else if let Some(run) = chat_run_record(&relative, &bytes) {
+                // A run record of the chat's own, in its `Runs` folder.
+                if run.0 != chat.id
+                    || path.file_name().and_then(|value| value.to_str())
+                        != Some(format!("{}.md", run.1).as_str())
+                {
+                    return Ok(false);
+                }
             } else {
                 let Some(message) = parse_chat_message(&relative, &bytes).ok() else {
                     return Ok(false);
@@ -1165,7 +1173,10 @@ fn collect_expiring_chat_files(
                 || child
                     .file_name()
                     .and_then(|value| value.to_str())
-                    .is_some_and(|name| name.starts_with("chat-message_") && name.ends_with(".md"))
+                    .is_some_and(|name| {
+                        (name.starts_with("chat-message_") || name.starts_with("orb-run_"))
+                            && name.ends_with(".md")
+                    })
             {
                 files.push(child);
                 continue;
@@ -1182,6 +1193,7 @@ fn collect_expiring_chat_files(
                 .and_then(|value| value.to_str())
                 .unwrap_or_default();
             if name == "messages"
+                || name == "Runs"
                 || (name.len() == 10
                     && name.as_bytes().get(4) == Some(&b'-')
                     && name.as_bytes().get(7) == Some(&b'-'))
@@ -1197,6 +1209,24 @@ fn collect_expiring_chat_files(
         ));
     }
     Ok(())
+}
+
+/// The chat and the stable ID of the run record `bytes` holds, when it is
+/// one: an `orb-run` object in the chat's `Runs` folder.
+fn chat_run_record(relative: &str, bytes: &[u8]) -> Option<(String, String)> {
+    let file = relative.rsplit('/').next()?;
+    if !file.starts_with("orb-run_") {
+        return None;
+    }
+    match workspace_format::parse_markdown(relative, bytes) {
+        workspace_format::ParsedMarkdown::Managed(object)
+            if object.object_type == workspace_format::orb::ORB_RUN_TYPE =>
+        {
+            let chat = object.properties.get("chat_id")?.as_str()?.to_owned();
+            Some((chat, object.id))
+        }
+        _ => None,
+    }
 }
 
 fn validate_chat_title<'a>(title: &'a str, operation: &str) -> Result<&'a str> {

@@ -102,6 +102,7 @@ mod remote_images;
 mod removal;
 mod rename;
 mod reset_fixtures;
+mod runs;
 mod schema_problems;
 mod search;
 mod search_palette;

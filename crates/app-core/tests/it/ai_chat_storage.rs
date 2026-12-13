@@ -176,9 +176,11 @@ fn chats_round_trip_and_reading_one_changes_no_byte() {
     chat_once(&mut app, &provider, &id, "And when?", "In **October**.");
     // What Noura wrote reads back through the workspace format as the
     // chat's objects, in today's layout.
+    // The run's record lives beside the chat, in its `Runs` folder.
     let written: Vec<(String, String)> = ai::chat_files(&fixture.root)
         .into_iter()
         .filter(|(path, _)| !before.iter().any(|(known, _)| known == path))
+        .filter(|(path, _)| !path.contains("/Runs/"))
         .collect();
     assert_eq!(written.len(), 2, "{written:?}");
     for (path, text) in &written {
@@ -658,8 +660,16 @@ fn a_chat_moved_elsewhere_keeps_its_messages_and_takes_new_ones_there() {
     });
 
     chat_once(&mut app, &provider, &id, "And when?", "In October.");
+    // Two messages and the chat, then your message, its answer and the
+    // run's record beside them.
     let moved = list(&fixture.root.join("Archive/garden"));
-    assert_eq!(moved.len(), 5, "{moved:?}");
+    assert_eq!(moved.len(), 6, "{moved:?}");
+    assert!(
+        moved.iter().any(|path| Path::new(path)
+            .components()
+            .any(|part| part.as_os_str() == "Runs")),
+        "{moved:?}"
+    );
     assert!(!fixture.exists("chats/garden--wxyz0a"));
 }
 

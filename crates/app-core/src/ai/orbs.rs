@@ -31,8 +31,8 @@ use local_core::{
 };
 use plugin_host::{
     AiChat, AiEffort, AiMessage, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus, AiOrbStart,
-    AiOrbState, AiRun, AiRunStatus, AiToolCall, AiToolDefinition, KERNEL_PLUGIN_ID,
-    PropertyProblem, ServiceError,
+    AiOrbState, AiRun, AiToolCall, AiToolDefinition, KERNEL_PLUGIN_ID, PropertyProblem,
+    ServiceError,
 };
 use serde_json::{Value, json};
 use workspace_format::{
@@ -40,7 +40,7 @@ use workspace_format::{
     orb::{self, Effort, Orb, OrbProblem, OrbRun, RunStatus, StartedBy, ToolPattern},
 };
 
-use super::{Ai, Ask, Run, lock, notes, service_error, tools};
+use super::{Ai, Ask, Record, Run, lock, notes, service_error, tools};
 use crate::PluginTool;
 
 /// The plugin whose views draw Orbs, which draw again as a run a trigger
@@ -49,10 +49,6 @@ pub(crate) const ORB_PLUGIN: &str = "ai";
 
 /// The title of the default Orb, which plain chats belong to.
 pub(crate) const DEFAULT_ORB_TITLE: &str = "Noura";
-
-/// The most times one run asks the model again after tool calls, so a
-/// model that keeps calling tools stops.
-const MAX_ROUNDS: u32 = 16;
 
 /// The most characters of the memory file a request carries, as
 /// OpenClaw's limit for a workspace file.
@@ -63,10 +59,7 @@ const MAX_MEMORY_CHARS: usize = 20_000;
 pub(super) const MAX_READ_CHARS: usize = 40_000;
 
 /// The error code of a run that Noura's quit stopped and didn't take up.
-pub(super) const INTERRUPTED: &str = "orb_interrupted";
-
-/// The error code of a run that asked for tools too many times.
-const ROUND_LIMIT: &str = "orb_round_limit";
+pub(super) const INTERRUPTED: &str = super::run::machine::INTERRUPTED;
 
 /// What Noura tells an Orb's model first, before the workspace's
 /// `AGENTS.md`, the Orb's instructions and its memory.
@@ -107,15 +100,6 @@ pub(super) struct OrbJob {
     pub(super) model: Option<String>,
     /// How hard the model reasons, or none for its own default.
     pub(super) effort: Option<Effort>,
-    /// How many times the model asked for tools.
-    pub(super) rounds: u32,
-    pub(super) tool_calls: u32,
-    /// One line per tool call, for the run's record.
-    pub(super) log: Vec<String>,
-    /// Noura began writing how it ended to its record.
-    pub(super) settling: bool,
-    /// Its record says how it ended.
-    pub(super) settled: bool,
 }
 
 /// Why an Orb's file doesn't make an Orb, for the plugin.
@@ -285,15 +269,10 @@ fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool {
 
 /// Noura's own tools, as the model sees them, which an Orb lists as
 /// `noura__<tool>`: the note tools, which every chat offers too, then
-/// the memory and web tools.
+/// the memory tool and, while web search works, the web tools.
 fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
-    let tool = |name: &str, description: &str, schema: Value| AiToolDefinition {
-        name: format!("{KERNEL_PLUGIN_ID}__{name}"),
-        description: description.to_owned(),
-        input_schema: schema.to_string(),
-    };
     let mut tools = notes::definitions();
-    tools.push(tool(
+    tools.push(kernel_tool(
         "remember",
         "Add one line to your memory file, for a fact worth keeping across runs.",
         json!({
@@ -304,9 +283,26 @@ fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
         }),
     ));
     if web {
-        tools.push(tool(
-            "web_search",
-            "Search the web. Returns each result's title, address and snippet.",
+        tools.extend(web_tools());
+    }
+    tools
+}
+
+fn kernel_tool(name: &str, description: &str, schema: Value) -> AiToolDefinition {
+    AiToolDefinition {
+        name: format!("{KERNEL_PLUGIN_ID}__{name}"),
+        description: description.to_owned(),
+        input_schema: schema.to_string(),
+    }
+}
+
+/// Noura's web tools, which every run offers while web search works.
+pub(super) fn web_tools() -> Vec<AiToolDefinition> {
+    vec![
+        kernel_tool(
+            WEB_SEARCH,
+            "Search the web. Returns each result's title, address and snippet. Cite the \
+             addresses you use.",
             json!({
                 "type": "object",
                 "properties": {
@@ -316,9 +312,9 @@ fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
                 "required": ["query"],
                 "additionalProperties": false
             }),
-        ));
-        tools.push(tool(
-            "web_fetch",
+        ),
+        kernel_tool(
+            WEB_FETCH,
             "Read a web page at an https address and return its text.",
             json!({
                 "type": "object",
@@ -326,9 +322,18 @@ fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
                 "required": ["url"],
                 "additionalProperties": false
             }),
-        ));
-    }
-    tools
+        ),
+    ]
+}
+
+/// The web tools' names, as Noura's own tools.
+const WEB_SEARCH: &str = "web_search";
+const WEB_FETCH: &str = "web_fetch";
+
+/// Whether `tool`, one of Noura's own, is a web tool. Each changes
+/// nothing, though its request leaves this device.
+pub(super) fn is_web_tool(tool: &str) -> bool {
+    matches!(tool, WEB_SEARCH | WEB_FETCH)
 }
 
 /// The tools that `patterns` lets an Orb run, among `offered`, the tools of
@@ -359,7 +364,7 @@ pub(super) struct Start {
 }
 
 /// A run record's changes as a property patch.
-fn record_properties(entries: &[(&str, Value)]) -> BTreeMap<String, Value> {
+pub(super) fn record_properties(entries: &[(&str, Value)]) -> BTreeMap<String, Value> {
     entries
         .iter()
         .map(|(key, value)| ((*key).to_owned(), value.clone()))
@@ -376,9 +381,10 @@ impl Ai {
     /// and its record doesn't say so yet.
     pub(super) fn orb_busy(&self, orb: &str) -> bool {
         lock(&self.state).runs.values().any(|run| {
-            run.orb
-                .as_ref()
-                .is_some_and(|job| job.orb_id == orb && (run.live() || !job.settled))
+            run.orb.as_ref().is_some_and(|job| {
+                job.orb_id == orb
+                    && (run.live() || run.record.as_ref().is_some_and(|record| !record.settled))
+            })
         })
     }
 
@@ -671,7 +677,12 @@ impl Ai {
             .map(|toolbox| toolbox.tools())
             .unwrap_or_default();
         let tools = allowed_tools(&start.orb.tools, &offered, self.web_ready());
-        let id = local_core::new_object_id(orb::ORB_RUN_TYPE);
+        // A trigger's firing names its run, so two devices that fire it
+        // write one record.
+        let id = start.key.as_deref().map_or_else(
+            || local_core::new_object_id(orb::ORB_RUN_TYPE),
+            orb::trigger_run_id,
+        );
         let now = self.system.now();
         let date = now.to_zoned(self.system.time_zone()).date().to_string();
         engine
@@ -709,6 +720,7 @@ impl Ai {
                             "status",
                             Value::String(RunStatus::Running.as_str().to_owned()),
                         ),
+                        ("executor", self.executor_value()),
                     ]),
                 },
                 &orb::orb_registry(),
@@ -719,47 +731,36 @@ impl Ai {
             title: start.orb.title.clone(),
             model: start.orb.model.clone(),
             effort: start.orb.effort,
-            rounds: 0,
-            tool_calls: 0,
-            log: Vec::new(),
-            settling: false,
-            settled: false,
         };
-        self.begin_orb(
+        self.add_orb_run(
             &id,
-            &start.plugin,
-            &chat,
-            &provider,
-            Ask::Message(start.message),
+            (&start.plugin, &chat, &provider),
+            false,
             tools,
             job,
-        )
+            Record::default(),
+        );
+        self.launch(&id, engine, Ask::Message(start.message));
+        self.changed();
+        self.read_run(id.as_str())
     }
 
-    /// Put the Orb run `id` in the service's runs and start it.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "an Orb run names its plugin, its thread, its provider, its ask, its tools and its Orb"
-    )]
-    fn begin_orb(
-        self: &Arc<Self>,
+    /// Put the Orb run `id` of `plugin`, in `chat`, asking `provider`, in
+    /// the service's runs, with what its `record` holds so far.
+    pub(super) fn add_orb_run(
+        &self,
         id: &str,
-        plugin: &str,
-        chat: &str,
-        provider: &str,
-        ask: Ask,
+        (plugin, chat, provider): (&str, &str, &str),
+        resumed: bool,
         tools: Vec<AiToolDefinition>,
         job: OrbJob,
-    ) -> Result<AiRun, ServiceError> {
-        {
-            let mut state = lock(&self.state);
-            let mut run = Run::new(id, plugin, chat, provider, ask, tools);
-            run.orb = Some(job);
-            state.runs.insert(id.to_owned(), run);
-        }
-        self.start(id);
-        self.changed();
-        self.read_run(id)
+        record: Record,
+    ) {
+        let mut state = lock(&self.state);
+        let mut run = Run::new(id, plugin, chat, provider, resumed, tools);
+        run.orb = Some(job);
+        run.record = Some(record);
+        state.runs.insert(id.to_owned(), run);
     }
 
     /// The provider an Orb's runs use: the one its file names when it is
@@ -818,81 +819,6 @@ impl Ai {
         }
     }
 
-    /// The model of the Orb run `id` asked for tool calls: run each one
-    /// without asking, then ask again. A run that asked too many times
-    /// stops.
-    pub(super) fn orb_continue(self: &Arc<Self>, id: &str, engine: Arc<WorkspaceEngine>) {
-        let toolbox = self.toolbox();
-        let offered = toolbox
-            .as_ref()
-            .map(|toolbox| toolbox.tools())
-            .unwrap_or_default();
-        let names: HashMap<String, String> = offered
-            .iter()
-            .map(|tool| {
-                let name = toolbox
-                    .as_ref()
-                    .and_then(|toolbox| toolbox.plugin_name(&tool.plugin_id))
-                    .unwrap_or_else(|| tool.plugin_id.clone());
-                (tool.plugin_id.clone(), name)
-            })
-            .collect();
-        let over = {
-            let mut state = lock(&self.state);
-            let Some(run) = state.runs.get_mut(id) else {
-                return;
-            };
-            let Some(job) = run.orb.as_mut() else {
-                return;
-            };
-            job.rounds += 1;
-            let over = job.rounds > MAX_ROUNDS;
-            let mut calls = super::pending_calls(run, &offered, &names);
-            for pending in &mut calls {
-                pending.answer = Some(!over);
-            }
-            run.calls = calls;
-            run.status = AiRunStatus::Streaming;
-            if over {
-                run.stop_requested = true;
-            }
-            over
-        };
-        if over {
-            tracing::warn!("an Orb's run asked for tools too many times and stopped");
-        }
-        self.start_round(id, engine);
-    }
-
-    /// Whether the Orb run `id` stopped because it asked for tools too
-    /// many times.
-    pub(super) fn orb_over_limit(&self, id: &str) -> bool {
-        lock(&self.state)
-            .runs
-            .get(id)
-            .and_then(|run| run.orb.as_ref())
-            .is_some_and(|job| job.rounds > MAX_ROUNDS)
-    }
-
-    /// Record a tool call of the Orb run `id` that ended with `status`.
-    pub(super) fn orb_called(&self, id: &str, call: &AiToolCall, status: &ChatMessageStatus) {
-        if let Some(job) = lock(&self.state)
-            .runs
-            .get_mut(id)
-            .and_then(|run| run.orb.as_mut())
-        {
-            job.tool_calls += 1;
-            let ended = match status {
-                ChatMessageStatus::Completed => "completed",
-                ChatMessageStatus::Failed => "failed",
-                ChatMessageStatus::Interrupted => "interrupted",
-                ChatMessageStatus::Cancelled => "cancelled",
-                ChatMessageStatus::InProgress => "in progress",
-            };
-            job.log.push(format!("- `{}` · {ended}", call.name));
-        }
-    }
-
     /// Run the call `call` of the Orb run `run` to `tool`, one of Noura's
     /// own tools.
     pub(super) fn kernel_call(&self, run: &str, tool: &str, call: &AiToolCall) -> tools::Settled {
@@ -905,14 +831,17 @@ impl Ai {
         };
         let engine = workspace.shared_engine();
         let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+        if is_web_tool(tool) {
+            return self.web_tool_call(run, tool, &arguments);
+        }
         let orb_id = lock(&self.state)
             .runs
             .get(run)
             .and_then(|known| known.orb.as_ref())
             .map(|job| job.orb_id.clone());
         let Some(orb_id) = orb_id else {
-            // A plain chat's run offers only the note tools, over every
-            // file the file tree shows.
+            // A plain chat's run offers the note tools, over every file
+            // the file tree shows, beside the web tools.
             if !notes::is_note_tool(tool) {
                 return failed(
                     tools::TOOL_NOT_FOUND,
@@ -949,15 +878,39 @@ impl Ai {
                     Err(message) => failed(tools::TOOL_FAILED, &message),
                 }
             }
-            "web_search" => {
-                let Some(query) = text("query").filter(|query| !query.is_empty()) else {
-                    return failed(tools::TOOL_FAILED, "A search needs a query.");
+            _ => failed(tools::TOOL_NOT_FOUND, "Noura has no tool by this name."),
+        }
+    }
+
+    /// Run the web tool `tool` with `arguments` through the web backend. A
+    /// failure answers the model with its code and Noura's words, so the
+    /// run goes on without the web.
+    fn web_tool_call(&self, run: &str, tool: &str, arguments: &Value) -> tools::Settled {
+        use super::web::WebBackend;
+        let error = |code: &str, message: &str| {
+            tools::Settled::Answered(
+                json!({ "error": { "code": code, "message": message } }).to_string(),
+            )
+        };
+        let failed = |message: &str| error("tool_arguments_invalid", message);
+        let text = |name: &str| {
+            arguments
+                .get(name)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+        };
+        let backend = self.web_backend(run);
+        match tool {
+            WEB_SEARCH => {
+                let Some(query) = text("query") else {
+                    return failed("A search needs a query.");
                 };
                 let count = arguments
                     .get("count")
                     .and_then(Value::as_u64)
                     .and_then(|count| u32::try_from(count.clamp(1, 10)).ok());
-                match self.kernel_web_search(run, query, count) {
+                match backend.search(query, count) {
                     Ok(results) => tools::Settled::Answered(
                         json!({
                             "query": query,
@@ -972,14 +925,14 @@ impl Ai {
                         })
                         .to_string(),
                     ),
-                    Err(failure) => failed(tools::TOOL_FAILED, &failure.message),
+                    Err(failure) => error(&failure.code, &failure.message),
                 }
             }
-            "web_fetch" => {
-                let Some(url) = text("url").filter(|url| !url.is_empty()) else {
-                    return failed(tools::TOOL_FAILED, "A page read needs an https address.");
+            _ => {
+                let Some(url) = text("url") else {
+                    return failed("A page read needs an https address.");
                 };
-                match self.kernel_web_fetch(url) {
+                match backend.fetch(url) {
                     Ok(page) => tools::Settled::Answered(
                         json!({
                             "url": page.url,
@@ -989,10 +942,9 @@ impl Ai {
                         })
                         .to_string(),
                     ),
-                    Err(failure) => failed(tools::TOOL_FAILED, &failure.message),
+                    Err(failure) => error(&failure.code, &failure.message),
                 }
             }
-            _ => failed(tools::TOOL_NOT_FOUND, "Noura has no tool by this name."),
         }
     }
 
@@ -1000,74 +952,6 @@ impl Ai {
     /// run caused.
     pub(super) fn orb_plugin_call<R>(&self, run: &str, call: impl FnOnce() -> R) -> R {
         caused_by(run, call)
-    }
-
-    /// Write how the Orb run `id` ended to its record, once it ended.
-    pub(super) fn settle_orb(&self, id: &str) {
-        let settled = {
-            let mut state = lock(&self.state);
-            let Some(run) = state.runs.get_mut(id) else {
-                return;
-            };
-            let ended = match run.status {
-                AiRunStatus::Completed if run.tool_calls.is_empty() => Some(RunStatus::Succeeded),
-                AiRunStatus::Failed => Some(RunStatus::Failed),
-                AiRunStatus::Cancelled => Some(RunStatus::Cancelled),
-                AiRunStatus::Interrupted => Some(RunStatus::Interrupted),
-                _ => None,
-            };
-            let text = run.text.clone();
-            let failure = run.failure.as_ref().map(|failure| failure.code.clone());
-            let Some(job) = run.orb.as_mut() else {
-                return;
-            };
-            let Some(ended) = ended else {
-                return;
-            };
-            if job.settling {
-                return;
-            }
-            job.settling = true;
-            (ended, text, failure, job.clone())
-        };
-        let (mut ended, text, mut failure, job) = settled;
-        if self.orb_over_limit(id) {
-            ended = RunStatus::Failed;
-            failure = Some(ROUND_LIMIT.to_owned());
-        }
-        let quiet = ended == RunStatus::Succeeded && orb::is_quiet(&text);
-        let Ok(engine) = self.engine() else {
-            return;
-        };
-        let finished = self.system.now().to_string();
-        let error_code = match ended {
-            RunStatus::Failed | RunStatus::Interrupted => {
-                Some(failure.unwrap_or_else(|| "ai_request_failed".to_owned()))
-            }
-            _ => None,
-        };
-        let changes = vec![
-            ("status", Value::String(ended.as_str().to_owned())),
-            ("error_code", error_code.map_or(Value::Null, Value::String)),
-            ("tool_calls", Value::from(job.tool_calls)),
-            ("quiet", Value::Bool(quiet)),
-            ("finished", Value::String(finished)),
-        ];
-        let mut log = job.log.join("\n");
-        if !log.is_empty() {
-            log.push('\n');
-        }
-        if let Err(error) = update_record(&engine, id, &changes, Some(log)) {
-            tracing::warn!(code = %error.code, "an Orb's run record kept its old status");
-        }
-        if let Some(job) = lock(&self.state)
-            .runs
-            .get_mut(id)
-            .and_then(|run| run.orb.as_mut())
-        {
-            job.settled = true;
-        }
-        self.changed();
     }
 
     /// Change the Orb `id`'s file as `changes` say.
@@ -1507,6 +1391,9 @@ fn public_run(run: &OrbRun) -> AiOrbRun {
         trigger: run.trigger.clone(),
         status: match run.status {
             RunStatus::Running => AiOrbRunStatus::Running,
+            // The `ai` interface has no waiting run yet: one stopped at a
+            // limit, which you may continue, reads as interrupted.
+            RunStatus::Waiting => AiOrbRunStatus::Interrupted,
             RunStatus::Succeeded => AiOrbRunStatus::Succeeded,
             RunStatus::Failed => AiOrbRunStatus::Failed,
             RunStatus::Interrupted => AiOrbRunStatus::Interrupted,
@@ -1520,20 +1407,15 @@ fn public_run(run: &OrbRun) -> AiOrbRun {
     }
 }
 
-/// Whether the thread messages of the run `run` hold a tool call that
-/// waits without its result, as after a quit during the call.
-pub(super) fn call_unfinished(messages: &[local_core::ChatMessage], run: &str) -> bool {
-    messages.iter().any(|message| {
-        message.run_id == run
-            && message.kind == ChatMessageKind::ToolCall
-            && message.status != ChatMessageStatus::Completed
-            && !messages.iter().any(|result| {
-                result.kind == ChatMessageKind::ToolResult
-                    && result.run_id == run
-                    && result.tool_call_id == message.tool_call_id
-                    && result.status == ChatMessageStatus::Completed
-            })
-    })
+/// The threads of the Orb runs a quit left `running` in the workspace,
+/// whose messages stay as the quit left them until Noura takes the runs up.
+pub(super) fn left_running(engine: &WorkspaceEngine) -> std::collections::HashSet<String> {
+    runs(engine, None)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|run| run.status == RunStatus::Running && run.orb_id != orb::DEFAULT_ORB_ID)
+        .map(|run| run.chat_id)
+        .collect()
 }
 
 /// Whether the thread holds a message of yours from the run `run` to

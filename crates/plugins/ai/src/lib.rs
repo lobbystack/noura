@@ -10,14 +10,13 @@
 //! recent runs and its triggers. The default Orb's plain chats are listed
 //! there, each with a menu to rename it or have it removed after 30 days.
 //!
-//! An Orb runs the tools its file lists without asking. A plain chat
-//! offers the model the tools of the plugins on in the workspace, and the
-//! plugin hands the calls the model asks for to Noura, which asks you
-//! about each one. Noura keeps the providers and their keys, and writes
-//! the chat and Orb files; the plugin reaches them only through the host
-//! AI interface. While web search is on, as it is until you turn it off in
-//! Settings, a plain chat's model may also search the web and read pages,
-//! which Noura does for the plugin.
+//! Noura runs every answer and its tool calls itself (ADR 0010): an Orb
+//! runs the tools its file lists without asking, and a plain chat offers
+//! the tools of the plugins on in the workspace and, while web search is
+//! on, Noura's web tools, asking you about each call that may change the
+//! workspace. Noura keeps the providers and their keys, and writes the
+//! chat and Orb files; the plugin sends your message and draws, through
+//! the host AI interface.
 //!
 //! Build it with `crates/plugin-sdk/build-plugins.sh`, then install the
 //! folder holding `plugin.toml` and the built `ai_plugin.wasm`.
@@ -28,13 +27,10 @@ mod page;
 mod panel;
 mod schemas;
 mod sidebar;
+mod sources;
 mod triggers;
-mod web;
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Mutex,
-};
+use std::{collections::BTreeMap, sync::Mutex};
 
 use plugin_sdk::{Error, Event, Node, ObjectType, Page, Plugin, View, navigation, objects};
 
@@ -58,8 +54,6 @@ struct State {
     panel: bool,
     /// The run of the last message you sent in each chat, by chat ID.
     runs: BTreeMap<String, String>,
-    /// The runs that are an Orb's, whose tool calls Noura runs itself.
-    orb_runs: BTreeSet<String>,
     /// What the message box holds when it next draws: a message that
     /// didn't go out. The box empties itself when you send.
     draft: String,
@@ -79,12 +73,6 @@ struct State {
     naming: bool,
     /// Why the last Orb you named wasn't created.
     sidebar_notice: Option<String>,
-    /// The turns of the model's whose tool calls the plugin couldn't
-    /// answer, by run ID and call IDs, so a failed answer doesn't search
-    /// the web again each time the page draws. An answer that goes in
-    /// leaves no entry: the run streams again, and its next calls are a
-    /// new turn even when the model gives them the same IDs.
-    failed_turns: BTreeSet<String>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -93,7 +81,6 @@ static STATE: Mutex<State> = Mutex::new(State {
     new_chat: false,
     panel: false,
     runs: BTreeMap::new(),
-    orb_runs: BTreeSet::new(),
     draft: String::new(),
     unsent: BTreeMap::new(),
     notice: None,
@@ -101,7 +88,6 @@ static STATE: Mutex<State> = Mutex::new(State {
     renaming: None,
     naming: false,
     sidebar_notice: None,
-    failed_turns: BTreeSet::new(),
 });
 
 fn state() -> std::sync::MutexGuard<'static, State> {

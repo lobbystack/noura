@@ -28,7 +28,7 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Thread**: An Orb's one ongoing conversation, a chat that every run of the Orb adds to. _Avoid_: session, conversation
 
-**Run**: One answer of an Orb, from the message that starts it to its last tool call, with a record in the Orb's folder. _Avoid_: job, task, execution
+**Run**: One answer of an Orb, from the message that starts it to its last tool call, with a record in the Orb's folder, or beside the chat for the default Orb's. One loop in the kernel drives every run. _Avoid_: job, task, execution
 
 **Trigger**: What starts an Orb's run without you: a schedule, or an event a plugin tells Noura about. _Avoid_: routine, automation, hook
 

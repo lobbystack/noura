@@ -30,7 +30,7 @@ use serde_json::Value;
 use workspace_format::orb::{self, StartedBy, Trigger};
 
 use super::{INTERRUPTED, Listed, ORB_PLUGIN, OrbJob, Start, list, runs, update_record};
-use crate::ai::{Ai, Ask, lock, service_error};
+use crate::ai::{Ai, Record, lock, service_error};
 use crate::store::JsonStore;
 
 /// How often the runner checks the triggers while Noura is open.
@@ -506,9 +506,12 @@ impl Ai {
         }
     }
 
-    /// Take up the runs that a quit left `running`: answer again once, or
-    /// mark interrupted the runs a quit stopped during a tool call, whose
-    /// call Noura never runs again by itself.
+    /// Take up the runs that a quit left `running`, from their last
+    /// checkpoint: each Orb run once, and only while the calls it left
+    /// can't have changed anything twice (see [`Ai::take_up`]). A plain
+    /// chat's run, or an Orb run Noura already took up once, becomes
+    /// `interrupted`: a plain chat answers again only when you press
+    /// Resume.
     fn recover_orb_runs(self: &Arc<Self>, engine: &Arc<local_core::WorkspaceEngine>) {
         let Ok(records) = runs(engine, None) else {
             return;
@@ -520,15 +523,14 @@ impl Ai {
             if lock(&self.state).runs.contains_key(&record.id) {
                 continue;
             }
-            let read = engine
-                .recover_interrupted_chat(&record.chat_id)
-                .or_else(|_| engine.read_chat(&record.chat_id));
-            let messages = read.map(|read| read.messages).unwrap_or_default();
+            let messages = engine
+                .read_chat(&record.chat_id)
+                .map(|read| read.messages)
+                .unwrap_or_default();
+            lock(&self.state).recovering.remove(&record.chat_id);
             let orb = super::read(engine, &record.orb_id).ok();
-            let resumable = orb.is_some()
-                && record.resumed == 0
-                && super::asked(&messages, &record.id)
-                && !super::call_unfinished(&messages, &record.id);
+            let resumable =
+                orb.is_some() && record.resumed == 0 && super::asked(&messages, &record.id);
             let interrupted = |ai: &Self| {
                 let finished = ai.system.now().to_string();
                 if let Err(error) = update_record(
@@ -544,8 +546,10 @@ impl Ai {
                     ],
                     None,
                 ) {
-                    tracing::warn!(code = %error.code, "an interrupted Orb run kept its record");
+                    tracing::warn!(code = %error.code, "an interrupted run kept its record");
                 }
+                // Its messages read as the quit left them.
+                let _ = engine.recover_interrupted_chat(&record.chat_id);
             };
             let Some(orb) = orb.filter(|_| resumable) else {
                 interrupted(self);
@@ -574,24 +578,27 @@ impl Ai {
                 title: orb.title.clone(),
                 model: orb.model.clone(),
                 effort: orb.effort,
-                rounds: 0,
-                tool_calls: record.tool_calls,
-                log: record.log.lines().map(str::to_owned).collect(),
-                settling: false,
-                settled: false,
             };
-            if let Err(error) = self.begin_orb(
+            self.add_orb_run(
                 &record.id,
-                ORB_PLUGIN,
-                &record.chat_id,
-                &provider,
-                Ask::Resume,
+                (ORB_PLUGIN, &record.chat_id, &provider),
+                true,
                 tools,
                 job,
-            ) {
-                tracing::warn!(?error, "an Orb run wasn't taken up");
+                Record {
+                    tool_calls: record.tool_calls,
+                    steps: record.step,
+                    log: record.log.lines().map(str::to_owned).collect(),
+                    ..Record::default()
+                },
+            );
+            if let Err(error) = self.take_up(engine, &record, &messages) {
+                tracing::warn!(code = %error.code, "an Orb run wasn't taken up");
+                self.fail(&record.id, &error);
             }
+            self.changed();
         }
+        lock(&self.state).recovering.clear();
     }
 
     /// Whether Noura holds every Orb's triggers because you were away.

@@ -263,6 +263,11 @@ impl Session {
                 }
             }));
             ai.set_toolbox(Arc::new(SessionTools(session.clone())));
+            // Run records name this device while the open workspace syncs.
+            let syncing = session.clone();
+            ai.set_executor(Arc::new(move || {
+                syncing.upgrade().and_then(|session| session.this_device())
+            }));
             plugins.set_ai(ai.clone());
             // Speech records, transcribes and pastes with the system's
             // devices, and wakes every window as text arrives.
@@ -336,6 +341,27 @@ impl Session {
             shares: Mutex::new(Arc::new(crate::shares::NoShares::default())),
             members: Mutex::new(Arc::new(crate::members::NoMembers::default())),
             ai,
+        }
+    }
+
+    /// This device's ID in your sync account, while the open workspace
+    /// syncs, as run records name their executor.
+    fn this_device(&self) -> Option<String> {
+        use crate::folder_sync::FolderSyncPhase;
+        let phase = self.folder_sync().screen().phase;
+        if !matches!(
+            phase,
+            FolderSyncPhase::On | FolderSyncPhase::Paused | FolderSyncPhase::Unreachable
+        ) {
+            return None;
+        }
+        match self.account().screen().phase {
+            crate::account::AccountPhase::SignedIn(view) => view
+                .devices
+                .iter()
+                .find(|device| device.this_device)
+                .map(|device| device.device.to_hex()),
+            _ => None,
         }
     }
 

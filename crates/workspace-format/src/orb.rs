@@ -92,11 +92,13 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"trigger_key","kind":"string","nullable":true},
   {"name":"object_id","kind":"string","nullable":true},
   {"name":"slot","kind":"date","nullable":true},
-  {"name":"status","kind":{"enum":["running","succeeded","failed","interrupted","cancelled"]}},
+  {"name":"status","kind":{"enum":["running","waiting","succeeded","failed","interrupted","cancelled"]}},
   {"name":"error_code","kind":"string","nullable":true},
   {"name":"tool_calls","kind":"number","default":0},
   {"name":"quiet","kind":"boolean","default":false},
   {"name":"resumed","kind":"number","default":0},
+  {"name":"step","kind":"number","default":0},
+  {"name":"executor","kind":"string","nullable":true},
   {"name":"finished","kind":"date","nullable":true}
 ]}"#;
 
@@ -560,6 +562,32 @@ pub fn trigger_key(orb: &str, trigger: &Trigger, occurrence: &str) -> String {
     format!("{orb}|{}|{occurrence}", trigger.canonical())
 }
 
+/// The ID of the run a trigger key starts: the first 128 bits of a BLAKE3
+/// key derivation over the key, as a ULID. Two devices that fire the same
+/// trigger write the same run record.
+pub fn trigger_run_id(key: &str) -> String {
+    let mut hasher = blake3::Hasher::new_derive_key("noura orb-run id from a trigger key v1");
+    hasher.update(key.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&hasher.finalize().as_bytes()[..16]);
+    let ulid = ulid::Ulid::from(u128::from_be_bytes(bytes));
+    format!("{ORB_RUN_TYPE}_{}", ulid.to_string().to_ascii_lowercase())
+}
+
+/// The idempotency key of the tool call `call` that the model asked for in
+/// step `step` of the run `run`: BLAKE3 over the three, each
+/// length-prefixed, as 64 hex digits. A run record names the key of each
+/// call that changed something, so a run taken up after a quit never
+/// makes that change twice.
+pub fn call_key(run: &str, step: u32, call: &str) -> String {
+    let mut hasher = blake3::Hasher::new_derive_key("noura orb-run tool call key v1");
+    for part in [run.as_bytes(), &step.to_be_bytes(), call.as_bytes()] {
+        hasher.update(&(part.len() as u64).to_be_bytes());
+        hasher.update(part);
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
 /// What started a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartedBy {
@@ -595,6 +623,9 @@ impl StartedBy {
 pub enum RunStatus {
     /// It runs now, or Noura quit while it ran and hasn't looked since.
     Running,
+    /// It stopped at one of its limits with nothing failed, and you can
+    /// let it continue.
+    Waiting,
     /// It finished with an answer.
     Succeeded,
     /// The provider or a write failed. `error_code` says why.
@@ -610,6 +641,7 @@ impl RunStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Running => "running",
+            Self::Waiting => "waiting",
             Self::Succeeded => "succeeded",
             Self::Failed => "failed",
             Self::Interrupted => "interrupted",
@@ -620,6 +652,7 @@ impl RunStatus {
     pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
             "running" => Self::Running,
+            "waiting" => Self::Waiting,
             "succeeded" => Self::Succeeded,
             "failed" => Self::Failed,
             "interrupted" => Self::Interrupted,
@@ -653,6 +686,12 @@ pub struct OrbRun {
     pub quiet: bool,
     /// How many times Noura took the run up again after a quit.
     pub resumed: u32,
+    /// How many answers of the model the run's thread holds, each with
+    /// its tool calls.
+    pub step: u32,
+    /// The ID of the device that runs it, or none for a workspace that
+    /// doesn't sync.
+    pub executor: Option<String>,
     pub started: Option<String>,
     pub finished: Option<String>,
     /// One line per tool call the run made.
@@ -713,6 +752,8 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         resumed: count("resumed")?,
+        step: count("step")?,
+        executor: optional_string(properties.get("executor")),
         started: object.created.clone(),
         finished: optional_string(properties.get("finished")),
         log: object.body.clone(),
@@ -997,6 +1038,22 @@ mod conformance {
                 case["occurrence"].as_str().unwrap(),
             );
             assert_eq!(key, case["key"].as_str().unwrap());
+            if let Some(run) = case.get("run_id") {
+                assert_eq!(trigger_run_id(&key), run.as_str().unwrap());
+                assert!(valid_object_id(&trigger_run_id(&key), ORB_RUN_TYPE));
+            }
+        }
+    }
+
+    #[test]
+    fn each_call_key_names_one_call_of_one_step() {
+        for case in cases(&fixture(), "call_keys") {
+            let key = call_key(
+                case["run"].as_str().unwrap(),
+                u32::try_from(case["step"].as_u64().unwrap()).unwrap(),
+                case["call"].as_str().unwrap(),
+            );
+            assert_eq!(key, case["key"].as_str().unwrap(), "{case}");
         }
     }
 
@@ -1015,6 +1072,8 @@ mod conformance {
                     "tool_calls": run.tool_calls,
                     "quiet": run.quiet,
                     "resumed": run.resumed,
+                    "step": run.step,
+                    "executor": run.executor,
                 });
                 assert_eq!(&actual, &case["run"], "{name}");
             } else {

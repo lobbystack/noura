@@ -83,6 +83,8 @@ pub use ai::{
     DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WebSearchRow,
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
 };
+#[cfg(feature = "test-hooks")]
+pub use ai::{AiRunStop, AiToolGate, trigger_run_id};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,

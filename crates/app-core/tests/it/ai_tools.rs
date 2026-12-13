@@ -1,9 +1,8 @@
-//! Seam 1: tools in AI chats. A plugin offers tools with a request, the
-//! run lists the calls the model asked for once Noura wrote each one to
-//! the chat, and the plugin's results go back to the model in the same
-//! run, written to the chat before the next request leaves. The AI page
-//! offers the tools that plugins on in the workspace register, such as
-//! the Tasks plugin's. A call to a tool that may change the workspace
+//! Seam 1: tools in AI chats. Noura runs every call the model asks for
+//! itself, writes each to the chat, and carries its result back to the
+//! model in the same run, written to the chat before the next request
+//! leaves. A plain chat offers the tools that plugins on in the workspace
+//! register, such as the Tasks plugin's, and Noura's note tools. A call to a tool that may change the workspace
 //! waits for Noura's prompt: it runs only once you allow it, and a denial,
 //! Stop or another workspace keeps it from running. A tool its manifest
 //! lists as read-only, and that you approved as one, never asks, and with
@@ -39,111 +38,109 @@ fn id_after<'a>(line: &'a str, prefix: &str) -> &'a str {
     rest.split_whitespace().next().unwrap()
 }
 
-#[test]
-fn a_run_lists_the_tool_calls_and_carries_their_results_to_the_model() {
-    let fixture = Fixture::new(&[]);
+/// The probe's chat run `run` once its line starts with `status`, as
+/// `read-run` writes it.
+fn run_line(app: &mut App, run: &str, status: &str, until: impl Fn(&str) -> bool) -> String {
+    let wanted = format!("hello ai run {run} RunStatus::{status} message");
+    let mut line = String::new();
+    for _ in 0..400 {
+        line = press(app, &format!("ai:read-run:{run}"))
+            .pop()
+            .unwrap_or_default();
+        if line.starts_with(&wanted) && until(&line) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    line
+}
+
+/// The probe set up to chat as the plugin `chatter`, with the provider
+/// Local, in a new chat: the app, the provider's ID and the chat.
+fn chatter(
+    fixture: &Fixture,
+    provider: &Arc<FakeProvider>,
+) -> Option<(App, plugins::PluginFolder, String, String)> {
     let mut app = fixture.app_with(FakeSystem::new());
-    let provider = FakeProvider::new();
-    let Some(probe) = plugins::folder_for(
+    let probe = plugins::folder_for(
         "probe_plugin",
         "chatter",
         &["name = \"views\"", "name = \"ai\""],
-    ) else {
-        return;
-    };
+    )?;
     app.set_ai_client(provider.clone());
     plugins::install_and_enable(&mut app, probe.path(), "chatter");
     let id = app
         .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();
-
     let created = press(&mut app, "ai:create-chat");
     let chat = id_after(&created[0], "hello ai chat ").to_owned();
-    let sent = press(&mut app, &format!("ai:send-with-tool:{chat}:{id}:Echo hi"));
+    Some((app, probe, id, chat))
+}
+
+/// Noura runs a plain chat's tool calls itself (ADR 0010): the tools a
+/// plugin names with its request don't reach the model, Noura's do, and
+/// the plugin's own results are refused while the run goes on without it.
+#[test]
+fn noura_runs_a_plain_chat_s_calls_and_carries_their_results_to_the_model() {
+    let fixture = Fixture::new(&[("Notes/Garden.md", b"Tomatoes.\n")]);
+    let provider = FakeProvider::new();
+    let Some((mut app, _probe, id, chat)) = chatter(&fixture, &provider) else {
+        return;
+    };
+
+    let sent = press(
+        &mut app,
+        &format!("ai:send-with-tool:{chat}:{id}:List my notes"),
+    );
     let run = id_after(&sent[0], "hello ai run ").to_owned();
     plugins::wait_until(&mut app, "the request leaves", |_| {
         provider.requests().len() == 1
     });
-    assert_eq!(provider.requests()[0].tools, ["echo"]);
+    assert_eq!(provider.requests()[0].tools, ai::chat_tools(&[]));
 
-    provider.say(0, "Let me echo that.");
+    provider.say(0, "Let me look.");
     provider.call_tools(
         0,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "echo".into(),
-            arguments: serde_json::json!({ "text": "hi" }),
+            name: "noura__list_notes".into(),
+            arguments: serde_json::json!({ "folder": "Notes" }),
         }],
     );
-    let completed = format!("hello ai run {run} RunStatus::Completed message");
-    let mut line = String::new();
-    for _ in 0..200 {
-        line = press(&mut app, &format!("ai:read-run:{run}"))
-            .pop()
-            .unwrap_or_default();
-        if line.starts_with(&completed) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert!(line.starts_with(&completed), "{line}");
-    assert!(
-        line.contains("calls [call_1=echo({\"text\":\"hi\"})]"),
-        "{line}"
-    );
-    let call = ai::chat_files(&fixture.root)
-        .into_iter()
-        .map(|(_, text)| text)
-        .find(|text| text.contains("kind: tool-call"))
-        .expect("the call is in the chat");
-    assert!(call.contains("status: in-progress"), "{call}");
-    assert!(call.contains("tool_call_id: call_1") && call.contains("tool_name: echo"));
-
-    let answered = press(
-        &mut app,
-        &format!("ai:answer-tools:{run}:{{\"echoed\":\"hi\"}}"),
-    );
-    assert!(answered[0].contains("RunStatus::Streaming"), "{answered:?}");
     plugins::wait_until(&mut app, "the next request leaves", |_| {
         provider.requests().len() == 2
     });
+    let result = ai::tool_result(&mut app, &fixture.root, "call_1");
     assert_eq!(
         provider.requests()[1].messages,
         [
-            "user: Echo hi",
-            "assistant: Let me echo that. | call call_1 echo {\"text\":\"hi\"}",
-            "tool: result call_1 {\"echoed\":\"hi\"}",
+            "user: List my notes".to_owned(),
+            "assistant: Let me look. | call call_1 noura__list_notes {\"folder\":\"Notes\"}"
+                .to_owned(),
+            format!("tool: result call_1 {result}"),
         ]
     );
-    let files: Vec<String> = ai::chat_files(&fixture.root)
-        .into_iter()
-        .map(|(_, text)| text)
-        .collect();
-    let call = files
-        .iter()
-        .find(|text| text.contains("kind: tool-call"))
-        .unwrap();
-    assert!(call.contains("status: completed"), "{call}");
-    let result = files
-        .iter()
-        .find(|text| text.contains("kind: tool-result"))
-        .expect("the result is in the chat");
-    assert!(result.contains("{\"echoed\":\"hi\"}"), "{result}");
+    let refused = press(
+        &mut app,
+        &format!("ai:answer-tools:{run}:{{\"echoed\":\"hi\"}}"),
+    );
+    assert!(
+        refused[0].contains("Noura runs an Orb's tool calls itself."),
+        "{refused:?}"
+    );
+    let refused = press(&mut app, &format!("ai:run-tools:{run}"));
+    assert!(
+        refused[0].contains("Noura runs an Orb's tool calls itself."),
+        "{refused:?}"
+    );
 
-    provider.say(1, "hi");
+    provider.say(1, "One note: Garden.");
     provider.finish(1);
-    let done = format!("hello ai run {run} RunStatus::Completed message");
-    let mut line = String::new();
-    for _ in 0..200 {
-        line = press(&mut app, &format!("ai:read-run:{run}"))
-            .pop()
-            .unwrap_or_default();
-        if line.starts_with(&done) && line.contains("calls []") {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert!(line.ends_with("calls [] text hi"), "{line}");
+    let line = run_line(&mut app, &run, "Completed", |line| {
+        line.contains("calls []")
+    });
+    assert!(line.ends_with("calls [] text One note: Garden."), "{line}");
+    assert_eq!(provider.requests().len(), 2);
 }
 
 /// Reasoning that came with an answer's tool calls goes back with their
@@ -152,35 +149,22 @@ fn a_run_lists_the_tool_calls_and_carries_their_results_to_the_model() {
 #[test]
 fn the_reasoning_behind_a_tool_call_goes_back_with_its_result() {
     let fixture = Fixture::new(&[]);
-    let mut app = fixture.app_with(FakeSystem::new());
     let provider = FakeProvider::new();
-    let Some(probe) = plugins::folder_for(
-        "probe_plugin",
-        "chatter",
-        &["name = \"views\"", "name = \"ai\""],
-    ) else {
+    let Some((mut app, _probe, id, chat)) = chatter(&fixture, &provider) else {
         return;
     };
-    app.set_ai_client(provider.clone());
-    plugins::install_and_enable(&mut app, probe.path(), "chatter");
-    let id = app
-        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
-        .unwrap();
-    let created = press(&mut app, "ai:create-chat");
-    let chat = id_after(&created[0], "hello ai chat ").to_owned();
-    let sent = press(&mut app, &format!("ai:send-with-tool:{chat}:{id}:Echo hi"));
-    let run = id_after(&sent[0], "hello ai run ").to_owned();
+    press(&mut app, &format!("ai:send:{chat}:{id}:List my notes"));
     plugins::wait_until(&mut app, "the request leaves", |_| {
         provider.requests().len() == 1
     });
 
-    provider.say(0, "Let me echo that.");
+    provider.say(0, "Let me look.");
     provider.think(
         0,
         vec![local_core::AiContentPart::Thought {
             kind: "ollama".into(),
             signature: Some("sig-1".into()),
-            text: Some("Echo it.".into()),
+            text: Some("List them.".into()),
             block: None,
             call_id: None,
         }],
@@ -189,103 +173,59 @@ fn the_reasoning_behind_a_tool_call_goes_back_with_its_result() {
         0,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "echo".into(),
-            arguments: serde_json::json!({ "text": "hi" }),
+            name: "noura__list_notes".into(),
+            arguments: serde_json::json!({}),
         }],
-    );
-    let completed = format!("hello ai run {run} RunStatus::Completed message");
-    let mut line = String::new();
-    for _ in 0..200 {
-        line = press(&mut app, &format!("ai:read-run:{run}"))
-            .pop()
-            .unwrap_or_default();
-        if line.starts_with(&completed) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert!(line.starts_with(&completed), "{line}");
-    press(
-        &mut app,
-        &format!("ai:answer-tools:{run}:{{\"echoed\":\"hi\"}}"),
     );
     plugins::wait_until(&mut app, "the next request leaves", |_| {
         provider.requests().len() == 2
     });
     assert_eq!(
         provider.requests()[1].messages[1],
-        "assistant: thought ollama sig-1 | Let me echo that. | call call_1 echo {\"text\":\"hi\"}"
+        "assistant: thought ollama sig-1 | Let me look. | call call_1 noura__list_notes {}"
     );
     // The reasoning never reaches the chat's files.
     for (_, text) in ai::chat_files(&fixture.root) {
         assert!(
-            !text.contains("sig-1") && !text.contains("Echo it."),
+            !text.contains("sig-1") && !text.contains("List them."),
             "{text}"
         );
     }
 }
 
 #[test]
-fn a_call_to_a_workspace_tool_the_run_didn_t_offer_fails_without_a_prompt() {
+fn a_call_to_a_tool_the_run_didn_t_offer_fails_without_a_prompt() {
     let fixture = Fixture::new(&[]);
-    let mut app = fixture.app_with(FakeSystem::new());
     let provider = FakeProvider::new();
-    app.set_ai_client(provider.clone());
-    let Some(_tasks) = tasks::with_tasks(&mut app) else {
+    let Some((mut app, _probe, id, chat)) = chatter(&fixture, &provider) else {
         return;
     };
-    let Some(probe) = plugins::folder_for(
-        "probe_plugin",
-        "chatter",
-        &["name = \"views\"", "name = \"ai\""],
-    ) else {
-        return;
-    };
-    plugins::install_and_enable(&mut app, probe.path(), "chatter");
-    let id = app
-        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
-        .unwrap();
 
-    // The probe offers the model no tool, and the model asks for the
-    // Tasks plugin's anyway.
-    let created = press(&mut app, "ai:create-chat");
-    let chat = id_after(&created[0], "hello ai chat ").to_owned();
-    let sent = press(&mut app, &format!("ai:send:{chat}:{id}:Add a task"));
-    let run = id_after(&sent[0], "hello ai run ").to_owned();
+    // A plain chat doesn't offer the memory tool, and the model asks for
+    // it anyway.
+    press(&mut app, &format!("ai:send:{chat}:{id}:Remember this"));
     plugins::wait_until(&mut app, "the request leaves", |_| {
         provider.requests().len() == 1
     });
-    assert!(provider.requests()[0].tools.is_empty());
+    assert!(
+        !provider.requests()[0]
+            .tools
+            .contains(&"noura__remember".to_owned())
+    );
     provider.call_tools(
         0,
         vec![AiToolCall {
             call_id: "call_1".into(),
-            name: "tasks__create".into(),
-            arguments: serde_json::json!({ "title": "Water the tomatoes" }),
+            name: "noura__remember".into(),
+            arguments: serde_json::json!({ "text": "Water the tomatoes" }),
         }],
     );
-    let completed = format!("hello ai run {run} RunStatus::Completed message");
-    let mut line = String::new();
-    for _ in 0..200 {
-        line = press(&mut app, &format!("ai:read-run:{run}"))
-            .pop()
-            .unwrap_or_default();
-        if line.starts_with(&completed) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(line.contains("calls [call_1=tasks__create("), "{line}");
-
-    press(&mut app, &format!("ai:run-tools:{run}"));
-    assert_eq!(app.ai_tool_prompt(), None, "Noura asks about nothing");
-    let result = ai::tool_result(&mut app, &fixture.root, "call_1");
-    assert_eq!(result["error"]["code"], "tool-not-found", "{result}");
     plugins::wait_until(&mut app, "the model hears so", |_| {
         provider.requests().len() == 2
     });
-    assert_eq!(app.ai_tool_prompt(), None);
-    assert!(!fixture.exists("Tasks/Water the tomatoes.md"));
+    assert_eq!(app.ai_tool_prompt(), None, "Noura asks about nothing");
+    let result = ai::tool_result(&mut app, &fixture.root, "call_1");
+    assert_eq!(result["error"]["code"], "tool-not-found", "{result}");
 }
 
 /// The Tasks plugin and the AI plugin on, with the provider Local set up.

@@ -33,12 +33,14 @@
         { "name": "slot", "kind": "date", "nullable": true },
         {
           "name": "status",
-          "kind": { "enum": ["running", "succeeded", "failed", "interrupted", "cancelled"] }
+          "kind": { "enum": ["running", "waiting", "succeeded", "failed", "interrupted", "cancelled"] }
         },
         { "name": "error_code", "kind": "string", "nullable": true },
         { "name": "tool_calls", "kind": "number", "default": 0 },
         { "name": "quiet", "kind": "boolean", "default": false },
         { "name": "resumed", "kind": "number", "default": 0 },
+        { "name": "step", "kind": "number", "default": 0 },
+        { "name": "executor", "kind": "string", "nullable": true },
         { "name": "finished", "kind": "date", "nullable": true }
       ]
     }
@@ -240,13 +242,35 @@
       "orb": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
       "trigger": "schedule 30 8 * * 1-5",
       "occurrence": "2026-11-20T13:30:00Z",
-      "key": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t|schedule 30 8 * * 1-5|2026-11-20T13:30:00Z"
+      "key": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t|schedule 30 8 * * 1-5|2026-11-20T13:30:00Z",
+      "run_id": "orb-run_2rk9jqb3nsfvnhna4b2x5qvrfd"
     },
     {
       "orb": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
       "trigger": "event   transcription.finished",
       "occurrence": "transcription_01jd8x3k9q2m7v4c6b1n0p5r8a@9f86d081884c7d65",
-      "key": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t|event transcription.finished|transcription_01jd8x3k9q2m7v4c6b1n0p5r8a@9f86d081884c7d65"
+      "key": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t|event transcription.finished|transcription_01jd8x3k9q2m7v4c6b1n0p5r8a@9f86d081884c7d65",
+      "run_id": "orb-run_0r7v6svj3cn5dcgyqr9x2cenny"
+    }
+  ],
+  "call_keys": [
+    {
+      "run": "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b",
+      "step": 1,
+      "call": "call_1",
+      "key": "534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966"
+    },
+    {
+      "run": "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b",
+      "step": 2,
+      "call": "call_1",
+      "key": "bead48bb00ad4e8799a20c3c6e8c9d3643056c74024d6614a945eea74c782d91"
+    },
+    {
+      "run": "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b",
+      "step": 1,
+      "call": "call_2",
+      "key": "499448f3bfd6ff329b35edb86ef5ffc76f7bebb369bac7d4e7e7d8ad037e5f43"
     }
   ],
   "runs": [
@@ -262,7 +286,9 @@
         "status": "succeeded",
         "tool_calls": 2,
         "quiet": false,
-        "resumed": 0
+        "resumed": 0,
+        "step": 0,
+        "executor": null
       }
     },
     {
@@ -277,7 +303,9 @@
         "status": "running",
         "tool_calls": 0,
         "quiet": false,
-        "resumed": 0
+        "resumed": 0,
+        "step": 0,
+        "executor": null
       }
     },
     {
@@ -288,9 +316,33 @@
       "problem": { "property": "orb_id", "code": "invalid_reference" }
     },
     {
+      "name": "a plain chat's run waits beside its chat",
+      "path": "Chats/garden--5r8c0c/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8g.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8g\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\ntrigger: null\ntrigger_key: null\nobject_id: null\nslot: null\nstatus: waiting\nerror_code: null\ntool_calls: 3\nquiet: false\nresumed: 0\nstep: 4\nexecutor: 01jd8x3k9q2m7v4c6b1n0p5r8d\nfinished: 2026-11-21T12:03:00Z\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:03:00Z\n---\n- `noura__read` · completed\n- `noura__web_search` · completed\n- `noura__remember` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "valid": true,
+      "run": {
+        "orb_id": "orb_00000000000000000000000000",
+        "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "started_by": "you",
+        "status": "waiting",
+        "tool_calls": 3,
+        "quiet": false,
+        "resumed": 0,
+        "step": 4,
+        "executor": "01jd8x3k9q2m7v4c6b1n0p5r8d"
+      }
+    },
+    {
+      "name": "a step that isn't a count",
+      "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8h.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8h\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nstep: two\n---\n",
+      "valid": false,
+      "problem": { "property": "step", "code": "wrong_type" }
+    },
+    {
       "name": "a status outside the list",
       "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f.md",
-      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: waiting\n---\n",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: paused\n---\n",
       "valid": false,
       "problem": { "property": "status", "code": "not_allowed" }
     }
@@ -314,6 +366,14 @@
       "run": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md",
       "memory": "Orbs/Meetings/Memory.md",
       "heartbeat": "Orbs/Meetings/Heartbeat.md"
+    },
+    {
+      "orb_path": "Chats/garden--5r8c0c/chat.md",
+      "date": "2026-11-21",
+      "id": "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8g",
+      "run": "Chats/garden--5r8c0c/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8g.md",
+      "memory": "Chats/garden--5r8c0c/Memory.md",
+      "heartbeat": "Chats/garden--5r8c0c/Heartbeat.md"
     }
   ],
   "serialization": [

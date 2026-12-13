@@ -10,32 +10,31 @@
 //! data, never in the workspace, and nothing the service hands a plugin
 //! holds a key.
 //!
-//! A run writes your message and an in-progress answer to the chat before
-//! the request leaves the computer. The answer streams in on a thread of
-//! its own, outside any plugin call, so an answer may take longer than a
-//! plugin call's deadline; the plugin draws again as text arrives. The
-//! answer and its status reach the chat's files before the run shows as
-//! finished. Each request starts with Noura's instructions and the
-//! workspace's `AGENTS.md`, and a chat that outgrew the provider's context
-//! window gets a summary of its earlier messages first.
+//! Every answer, in a plain chat or an Orb's thread, is a run, and one
+//! loop drives them all, in [`run`]: a plain chat's run is the default
+//! Orb's. A run writes your message and its record before the request
+//! leaves the computer, then the answer streams in on a thread of its
+//! own, outside any plugin call, so an answer may take longer than a
+//! plugin call's deadline; the plugin draws again as text arrives. Each
+//! answer, tool call and result reaches the chat's files, and the run
+//! record its step, before the run goes on. Each request starts with
+//! Noura's instructions and the workspace's `AGENTS.md`, and a chat that
+//! outgrew the provider's context window gets a summary of its earlier
+//! messages first.
 //!
-//! The model may ask to call the tools that plugins on in the workspace
-//! register. A call to a tool its plugin's manifest lists as read-only,
-//! and that you approved as one with the plugin, runs in its plugin as
-//! the model asks. A call to any other tool, which
-//! may change the workspace, waits for the prompt Noura draws and runs
-//! only once you allow that one call, unless you turned off Ask before
-//! the AI changes your workspace, in [`asking`]. The plugin capability
-//! checks apply to every call either way.
-//! Every chat also offers Noura's own note tools, in [`notes`], which
-//! search, list and read the workspace's notes. They only read, so their
-//! calls run without asking, as a read-only plugin tool's do.
+//! The model may ask to call the tools the run offers: in a plain chat,
+//! the tools that plugins on in the workspace register, Noura's note tools
+//! in [`notes`] and, while web search works, the web tools in [`web`]; in
+//! an Orb's run, the tools its file lists. Noura runs every call itself,
+//! never the plugin that sent the message. In a plain chat, a call to a
+//! tool that may change the workspace waits for the prompt Noura draws
+//! and runs only once you allow that one call, unless you turned off Ask
+//! before the AI changes your workspace, in [`asking`]; a call that only
+//! reads runs at once. An Orb's run calls its tools without asking. The
+//! plugin capability checks apply to every call either way.
 //!
-//! The service also holds web search: its switch and the searches and
-//! page reads plugins and Orbs ask for, in [`web`], and Orbs, the
-//! workspace's personal agents, in [`orbs`]: an Orb's run calls the tools
-//! its file lists without asking, and triggers start runs while you're
-//! away.
+//! Orbs, the workspace's personal agents, live in [`orbs`], whose
+//! triggers start runs while you're away.
 //!
 //! [`App`]: crate::App
 
@@ -51,16 +50,22 @@ mod history;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod orbs;
+pub(crate) mod run;
 mod tools;
 mod web;
 
 pub use web::WebSearchRow;
+#[cfg(feature = "test-hooks")]
+pub use {
+    run::driver::{RunStop as AiRunStop, ToolGate as AiToolGate},
+    workspace_format::orb::trigger_run_id,
+};
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::Path,
     sync::{
-        Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak,
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicU64, Ordering},
     },
     thread::JoinHandle,
@@ -71,18 +76,17 @@ use local_core::{
     AI_PROVIDER_KINDS, AiFoundation, AiModelRef, AiProviderConfig, AiStreamEvent, AiStreamFrame,
     AiStreamInput, AiStreamer, AiTransportMessage, AppendChatContextSummaryInput,
     AppendChatToolResultInput, AppendChatUserMessageInput, BeginChatAssistantInput,
-    BeginChatToolCallInput, ChangeChatRetentionInput, Chat, ChatMessage, ChatMessageKind,
-    ChatMessageStatus, ChatRead, ChatRetention, CoreError, CreateChatInput,
-    FinishChatAssistantInput, FinishChatToolCallInput, GenAiStreamer, RenameChatInput,
-    WorkspaceEngine,
+    ChangeChatRetentionInput, Chat, ChatMessage, ChatMessageKind, ChatMessageStatus, ChatRead,
+    ChatRetention, CoreError, CreateChatInput, FinishChatAssistantInput, FinishChatToolCallInput,
+    GenAiStreamer, RenameChatInput, WorkspaceEngine,
 };
 use plugin_host::{
     AiChat, AiChats, AiFailure, AiMessage, AiMessageKind, AiMessageStatus, AiProvider, AiRequest,
     AiRetention, AiRun, AiRunStatus, AiToolCall, AiToolDefinition, AiToolResult, ServiceError,
 };
 pub use tools::AiToolPrompt;
+use tools::PLUGIN_DISABLED;
 pub(crate) use tools::ToolBox;
-use tools::{PLUGIN_DISABLED, Settled, TOOL_NOT_FOUND};
 
 use crate::{AppError, System, Workspace};
 
@@ -107,6 +111,7 @@ const EXPIRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const PROVIDERS_FILE: &str = "ai/providers.json";
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
+type Executor = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 /// A provider as Settings lists it. It holds whether the provider has a
 /// key, never the key.
@@ -161,7 +166,7 @@ impl std::fmt::Debug for AiProviderInput {
     }
 }
 
-/// What a run asks its provider.
+/// What a run asks its provider first.
 enum Ask {
     /// Write this message of yours to the chat, then answer it.
     Message(String),
@@ -176,26 +181,27 @@ struct Target {
     plugin_name: String,
     tool: String,
     /// Its plugin's manifest says it only reads the workspace and you
-    /// approved that, or it is one of Noura's note tools.
+    /// approved that, or it is one of Noura's tools that change nothing.
     read_only: bool,
 }
 
-/// A tool call of a run that `run-tools` handed to Noura.
-#[derive(Clone)]
-struct PendingCall {
-    call: AiToolCall,
-    /// Its tool-call message.
-    message: Option<String>,
-    /// The registered tool it names, when the run offered it to the model
-    /// and a plugin on in the workspace still offered it when the call was
-    /// handed over.
-    target: Option<Target>,
-    /// Your answer to the prompt about it, once you gave one, or the
-    /// answer a call that runs without asking starts with.
-    answer: Option<bool>,
+/// What a run's record holds beyond its start, as the run goes.
+#[derive(Clone, Default)]
+struct Record {
+    tool_calls: u32,
+    /// How many answers its chat holds.
+    steps: u32,
+    /// One line per tool call, for the record's body. A call that may have
+    /// changed something carries its idempotency key.
+    log: Vec<String>,
+    /// Noura began writing how the run ended to its record.
+    settling: bool,
+    /// Its record says how it ended.
+    settled: bool,
 }
 
-/// A message sent and its answer.
+/// A run: one message of yours and the answers and tool calls it led to,
+/// which [`run`]'s step machine drives.
 struct Run {
     id: String,
     /// The plugin that sent it, which draws again as the answer arrives.
@@ -203,45 +209,47 @@ struct Run {
     chat: String,
     provider: String,
     status: AiRunStatus,
+    /// The answer streaming in now.
     text: String,
     /// The assistant message the answer goes to.
     message: Option<String>,
-    /// That message's revision as Noura began it.
-    message_revision: String,
     /// The messages of yours this run wrote, which its requests carry even
     /// when the index doesn't list them yet.
     written: Vec<ChatMessage>,
+    /// The tool calls of the run's last answer.
     tool_calls: Vec<AiToolCall>,
     /// The tool-call message of each of `tool_calls`, by call ID.
     tool_messages: HashMap<String, String>,
+    /// The registered tool each of `tool_calls` names, by call ID, when the
+    /// run offers it.
+    targets: HashMap<String, Target>,
     failure: Option<AiFailure>,
-    /// What to ask, until the run starts.
-    waiting: Option<Ask>,
     /// The stream's operation ID while it streams.
     operation: Option<String>,
-    /// Stop was pressed while the run streamed but before its stream
-    /// started, or while its tool calls waited, so it stops as soon as it
-    /// can.
+    /// Stop was pressed before the stream started, so it stops as soon as
+    /// it does.
     stop_requested: bool,
     /// The tools it offers the model.
     tools: Vec<AiToolDefinition>,
     /// The plugins whose tools it offers.
     relies_on: Vec<String>,
-    /// The tool calls `run-tools` handed over, in order, and the one the
-    /// prompt asks about.
-    calls: Vec<PendingCall>,
-    asking: Option<usize>,
+    /// The call that waits for your answer.
+    asking: Option<String>,
     /// A plugin it relied on was turned off.
     interrupted: bool,
     /// It answers your last message again, which it doesn't write.
     resumed: bool,
-    /// The Orb it runs for, whose tool calls run without asking.
+    /// The Orb it runs for, or none for a plain chat, the default Orb's.
     orb: Option<orbs::OrbJob>,
+    /// Its run record, once Noura wrote it.
+    record: Option<Record>,
     /// The reasoning each of its answers that asked for tools came with,
     /// by the IDs of those calls, to send back unchanged with their
     /// results. It lives as long as the run in memory: a run resumed after
     /// a quit sends its results without it.
     thoughts: Vec<history::Thoughts>,
+    /// Where its driver hears Stop, your answers and a plugin that went.
+    events: Option<std::sync::mpsc::Sender<run::machine::Event>>,
 }
 
 impl Run {
@@ -250,7 +258,7 @@ impl Run {
         plugin: &str,
         chat: &str,
         provider: &str,
-        ask: Ask,
+        resumed: bool,
         tools: Vec<AiToolDefinition>,
     ) -> Self {
         Self {
@@ -261,22 +269,22 @@ impl Run {
             status: AiRunStatus::Streaming,
             text: String::new(),
             message: None,
-            message_revision: String::new(),
             written: Vec::new(),
             tool_calls: Vec::new(),
             tool_messages: HashMap::new(),
+            targets: HashMap::new(),
             failure: None,
-            resumed: matches!(ask, Ask::Resume),
-            waiting: Some(ask),
+            resumed,
             operation: None,
             stop_requested: false,
             relies_on: tools::plugins_of(&tools),
             tools,
-            calls: Vec::new(),
             asking: None,
             interrupted: false,
             orb: None,
+            record: None,
             thoughts: Vec::new(),
+            events: None,
         }
     }
 
@@ -294,15 +302,13 @@ impl Run {
         }
     }
 
-    /// Whether the run still has work in its chat: it streams, it waits
-    /// for you about a tool call, or the model's tool calls wait for
-    /// `run-tools`. Its messages in progress are its own.
+    /// Whether the run still works in its chat: it asks the model, runs
+    /// tools or waits for you.
     fn live(&self) -> bool {
-        match self.status {
-            AiRunStatus::Streaming | AiRunStatus::WaitingForApproval => true,
-            AiRunStatus::Completed => !self.tool_calls.is_empty() && self.calls.is_empty(),
-            _ => false,
-        }
+        matches!(
+            self.status,
+            AiRunStatus::Streaming | AiRunStatus::WaitingForApproval
+        )
     }
 
     /// Whether it relies on the plugin `plugin`: the plugin sent it, or it
@@ -311,11 +317,11 @@ impl Run {
         self.plugin == plugin || self.relies_on.iter().any(|known| known == plugin)
     }
 
-    fn interrupt(&mut self) {
-        self.interrupted = true;
-        self.waiting = None;
-        self.status = AiRunStatus::Interrupted;
-        self.failure = Some(failure_of(&plugin_disabled()));
+    /// Tell its driver `event`.
+    fn tell(&self, event: run::machine::Event) {
+        if let Some(events) = &self.events {
+            let _ = events.send(event);
+        }
     }
 }
 
@@ -331,6 +337,10 @@ struct State {
     /// By chat: the prompt tokens the provider counted for its last
     /// request, and that request's size in characters.
     counted: HashMap<String, (u64, usize)>,
+    /// The threads of Orb runs a quit left running, which Noura takes up
+    /// soon after the workspace opens. Until then their messages stay as
+    /// the quit left them.
+    recovering: HashSet<String>,
 }
 
 pub(crate) struct Ai {
@@ -345,9 +355,6 @@ pub(crate) struct Ai {
     /// The tools of the plugins running in the open workspace.
     toolbox: Mutex<Option<Arc<dyn ToolBox>>>,
     state: Mutex<State>,
-    /// Wakes the runs whose tool calls wait, when you answer the prompt,
-    /// stop a run, a plugin goes or the workspace closes.
-    answered: Condvar,
     /// The plugins to draw again, as text arrived for their runs.
     redraws: Mutex<Vec<String>>,
     wake: Mutex<Option<Wake>>,
@@ -380,6 +387,12 @@ pub(crate) struct Ai {
     asking: Mutex<asking::Asking>,
     /// Continue with ChatGPT's sign-in under way, and what it left to say.
     chatgpt: Mutex<chatgpt::Flow>,
+    /// Says this device's ID in the open workspace's sync, which run
+    /// records name as their executor, or none while it doesn't sync.
+    executor: Mutex<Option<Executor>>,
+    /// What tests hook into the runs.
+    #[cfg(feature = "test-hooks")]
+    hooks: Mutex<run::driver::RunHooks>,
 }
 
 impl Drop for Ai {
@@ -439,7 +452,6 @@ impl Ai {
             client: Mutex::new(Arc::new(GenAiStreamer)),
             toolbox: Mutex::new(None),
             state: Mutex::new(State::default()),
-            answered: Condvar::new(),
             redraws: Mutex::new(Vec::new()),
             wake: Mutex::new(None),
             version: AtomicU64::new(0),
@@ -455,6 +467,9 @@ impl Ai {
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
             asking: Mutex::new(asking::Asking::load(app_data)),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
+            executor: Mutex::new(None),
+            #[cfg(feature = "test-hooks")]
+            hooks: Mutex::new(run::driver::RunHooks::default()),
         })
     }
 
@@ -462,9 +477,42 @@ impl Ai {
         *lock(&self.wake) = Some(wake);
     }
 
+    /// Learn this device's sync ID from `executor` when a run starts.
+    pub(crate) fn set_executor(&self, executor: Executor) {
+        *lock(&self.executor) = Some(executor);
+    }
+
     /// Reach the running plugins' tools through `toolbox`.
     pub(crate) fn set_toolbox(&self, toolbox: Arc<dyn ToolBox>) {
         *lock(&self.toolbox) = Some(toolbox);
+    }
+
+    /// Stop runs where `stop` says, as a quit would.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn stop_runs_at(&self, stop: Option<run::driver::RunStop>) {
+        lock(&self.hooks).stop = stop;
+    }
+
+    /// Call `gate` on each tool call's thread before the call runs.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn set_tool_gate(&self, gate: Option<run::driver::ToolGate>) {
+        lock(&self.hooks).gate = gate;
+    }
+
+    /// How many runs a test stopped as a quit would.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn stopped_runs(&self) -> usize {
+        lock(&self.hooks).stopped.len()
+    }
+
+    /// The `ai` calls that start work the plugin `plugin` made, in order.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn plugin_starts(&self, plugin: &str) -> Vec<String> {
+        lock(&self.hooks)
+            .starts
+            .get(plugin)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Talk to providers through `client` from the next request on.
@@ -544,15 +592,21 @@ impl Ai {
             .values()
             .filter_map(|run| run.operation.clone())
             .collect();
+        // Each run's driver writes a denial for each call left to the
+        // closing workspace's chat, and ends.
+        for run in state.runs.values() {
+            run.tell(run::machine::Event::Stop);
+        }
         state.runs.clear();
         state.approvals.clear();
         state.new_chats.clear();
         state.counted.clear();
+        state.recovering = workspace
+            .as_ref()
+            .map(|workspace| orbs::left_running(&workspace.shared_engine()))
+            .unwrap_or_default();
         state.workspace = workspace;
         drop(state);
-        // The runs whose tool calls wait find themselves gone, and write a
-        // denial for each call to the closing workspace's chat.
-        self.answered.notify_all();
         if let Ok(store) = self.store() {
             for operation in operations {
                 let _ = store.cancel_stream(&operation);
@@ -709,7 +763,16 @@ impl Ai {
                     "Noura couldn't save this setting. Try again.",
                 )
             })?;
-        self.answered.notify_all();
+        if !on {
+            let waiting: Vec<(String, String)> = lock(&self.state)
+                .runs
+                .values()
+                .filter_map(|run| Some((run.id.clone(), run.asking.clone()?)))
+                .collect();
+            for (run, call) in waiting {
+                self.answer_tool(&run, &call, true);
+            }
+        }
         self.changed();
         Ok(())
     }
@@ -720,15 +783,16 @@ impl Ai {
         let state = lock(&self.state);
         state.approvals.iter().find_map(|id| {
             let run = state.runs.get(id)?;
-            let pending = run.calls.get(run.asking?)?;
-            let target = pending.target.as_ref()?;
-            pending.answer.is_none().then(|| AiToolPrompt {
+            let call = run.asking.as_ref()?;
+            let target = run.targets.get(call)?;
+            let asked = run.tool_calls.iter().find(|known| &known.id == call)?;
+            Some(AiToolPrompt {
                 run: run.id.clone(),
-                call: pending.call.id.clone(),
+                call: call.clone(),
                 tool: target.tool.clone(),
                 plugin_id: target.plugin.clone(),
                 plugin_name: target.plugin_name.clone(),
-                input: tools::indented(&pending.call.arguments),
+                input: tools::indented(&asked.arguments),
             })
         })
     }
@@ -739,77 +803,63 @@ impl Ai {
     pub(crate) fn answer_tool(&self, run: &str, call: &str, allow: bool) {
         {
             let mut state = lock(&self.state);
-            let Some(run) = state.runs.get_mut(run) else {
+            let Some(found) = state.runs.get_mut(run) else {
                 return;
             };
-            let Some(index) = run.asking else {
+            if found.asking.as_deref() != Some(call) {
                 return;
-            };
-            match run.calls.get_mut(index) {
-                Some(pending) if pending.call.id == call && pending.answer.is_none() => {
-                    pending.answer = Some(allow);
-                }
-                _ => return,
             }
-            run.asking = None;
+            found.asking = None;
+            if found.status == AiRunStatus::WaitingForApproval {
+                found.status = AiRunStatus::Streaming;
+            }
+            found.tell(if allow {
+                run::machine::Event::Approved(call.to_owned())
+            } else {
+                run::machine::Event::Denied(call.to_owned())
+            });
+            state.approvals.retain(|waiting| waiting != run);
         }
-        self.answered.notify_all();
         self.changed();
+        self.redraw_run(run);
     }
 
     /// The plugin `plugin` was turned off or removed: the runs it sent,
     /// and the runs that offer its tools, end as interrupted with the
     /// `plugin-disabled` code. Its files stay.
     pub(crate) fn plugin_disabled(self: &Arc<Self>, plugin: &str) {
-        let engine = self.workspace().map(|workspace| workspace.shared_engine());
         let mut operations = Vec::new();
-        let mut rounds = Vec::new();
         let mut plugins = Vec::new();
         {
             let mut state = lock(&self.state);
             for run in state.runs.values_mut() {
-                if !run.relies_on(plugin) {
+                if !run.relies_on(plugin) || !run.live() {
                     continue;
                 }
-                match run.status {
-                    AiRunStatus::Streaming => {
-                        run.interrupted = true;
-                        match &run.operation {
-                            Some(operation) => operations.push(operation.clone()),
-                            // The stream stops as soon as it starts.
-                            None => run.stop_requested = true,
-                        }
-                    }
-                    // The run's round writes a result for each call left.
-                    AiRunStatus::WaitingForApproval => run.interrupted = true,
-                    AiRunStatus::Completed if run.live() => {
-                        // Nobody ran the model's calls: each gets its
-                        // result now, and the run ends.
-                        run.interrupted = true;
-                        run.calls = pending_calls(run, &[], &HashMap::new());
-                        run.status = AiRunStatus::WaitingForApproval;
-                        rounds.push(run.id.clone());
-                    }
-                    _ => continue,
+                run.interrupted = true;
+                match &run.operation {
+                    Some(operation) => operations.push(operation.clone()),
+                    // The stream stops as soon as it starts.
+                    None => run.stop_requested = true,
                 }
+                run.asking = None;
+                run.tell(run::machine::Event::Interrupt);
                 plugins.push(run.plugin.clone());
             }
-            for run in &rounds {
-                state.approvals.push_back(run.clone());
-            }
+            let ended: Vec<String> = state
+                .runs
+                .values()
+                .filter(|run| run.interrupted)
+                .map(|run| run.id.clone())
+                .collect();
+            state.approvals.retain(|waiting| !ended.contains(waiting));
         }
         if plugins.is_empty() {
             return;
         }
-        self.answered.notify_all();
         if let Ok(store) = self.store() {
             for operation in operations {
                 let _ = store.cancel_stream(&operation);
-            }
-        }
-        if let Some(engine) = engine {
-            for run in rounds {
-                self.start_round(&run, engine.clone());
             }
         }
         self.changed();
@@ -852,6 +902,9 @@ impl Ai {
         if request.message.trim().is_empty() {
             return Err(ServiceError::Failed("The message is empty.".to_owned()));
         }
+        // Noura picks a run's tools itself: the tools a request names
+        // only need to be well formed.
+        check_tools(&request.tools)?;
         let unwritten = lock(&self.state).new_chats.contains(&request.chat);
         let orb = if unwritten {
             self.new_thread(&request.chat).map(|(orb, _)| orb)
@@ -872,7 +925,6 @@ impl Ai {
             &request.chat,
             &request.provider,
             Ask::Message(request.message),
-            request.tools,
         )
     }
 
@@ -884,6 +936,7 @@ impl Ai {
         tools: Vec<AiToolDefinition>,
     ) -> Result<AiRun, ServiceError> {
         let engine = self.engine()?;
+        check_tools(&tools)?;
         let nothing = || {
             ServiceError::Failed("This chat has no message of yours to answer again.".to_owned())
         };
@@ -903,24 +956,23 @@ impl Ai {
         }) {
             return Err(nothing());
         }
-        self.begin_run(plugin, chat, provider, Ask::Resume, tools)
+        self.begin_run(plugin, chat, provider, Ask::Resume)
     }
 
-    /// Start a run of `plugin` in `chat` that asks `provider` what `ask`
-    /// says, offering `tools`.
+    /// Start a plain chat's run of `plugin` in `chat`, a run of the default
+    /// Orb, that asks `provider` what `ask` says, offering every workspace
+    /// tool and, while web search works, the web tools.
     fn begin_run(
         self: &Arc<Self>,
         plugin: &str,
         chat: &str,
         provider: &str,
         ask: Ask,
-        tools: Vec<AiToolDefinition>,
     ) -> Result<AiRun, ServiceError> {
-        self.workspace()
-            .ok_or_else(|| ServiceError::Failed("No workspace is open.".to_owned()))?;
+        let engine = self.engine()?;
         let provider = self.provider(provider)?;
-        check_tools(&tools)?;
-        let id = format!("run_{}", uuid_v4());
+        let tools = self.plain_tools()?;
+        let id = local_core::new_object_id(workspace_format::orb::ORB_RUN_TYPE);
         {
             let mut state = lock(&self.state);
             if state
@@ -932,41 +984,39 @@ impl Ai {
                     "This chat is still answering your last message.".to_owned(),
                 ));
             }
-            let run = Run::new(&id, plugin, chat, &provider.id, ask, tools);
+            let run = Run::new(
+                &id,
+                plugin,
+                chat,
+                &provider.id,
+                matches!(ask, Ask::Resume),
+                tools,
+            );
             state.runs.insert(id.clone(), run);
         }
-        self.start(&id);
+        self.launch(&id, &engine, ask);
         self.read_run(&id)
     }
 
     /// Write the message of the run `id`, unless it answers your last one
-    /// again, then begin its answer.
-    fn start(self: &Arc<Self>, id: &str) {
-        let (chat, provider_id, ask, tools) = {
-            let mut state = lock(&self.state);
-            let Some(run) = state.runs.get_mut(id) else {
-                return;
-            };
-            let Some(ask) = run.waiting.take() else {
-                return;
-            };
-            run.status = AiRunStatus::Streaming;
-            (
-                run.chat.clone(),
-                run.provider.clone(),
-                ask,
-                run.tools.clone(),
-            )
+    /// again, and for a plain chat its record beside the chat, then drive
+    /// it.
+    fn launch(self: &Arc<Self>, id: &str, engine: &Arc<WorkspaceEngine>, ask: Ask) {
+        let (chat, plain) = match lock(&self.state).runs.get(id) {
+            Some(run) => (run.chat.clone(), run.orb.is_none()),
+            None => return,
         };
         let written = (|| {
-            let engine = self.engine().map_err(|_| no_workspace_core())?;
             if let Ask::Message(message) = ask {
-                self.write_message(id, &engine, &chat, &message)?;
+                self.write_message(id, engine, &chat, &message)?;
             }
-            Ok::<_, CoreError>(engine)
+            if plain {
+                self.write_plain_record(id, engine, &chat)?;
+            }
+            Ok::<_, CoreError>(())
         })();
         match written {
-            Ok(engine) => self.ask(id, &engine, &provider_id, tools),
+            Ok(()) => self.drive(id, engine.clone(), None),
             Err(error) => self.fail(id, &error),
         }
     }
@@ -1032,170 +1082,6 @@ impl Ai {
         }
         Ok(())
     }
-
-    /// Begin the run's next answer in progress, then ask its provider on a
-    /// thread of the run's own.
-    fn ask(
-        self: &Arc<Self>,
-        id: &str,
-        engine: &Arc<WorkspaceEngine>,
-        provider_id: &str,
-        tools: Vec<AiToolDefinition>,
-    ) {
-        let chat = match lock(&self.state).runs.get(id) {
-            Some(run) => run.chat.clone(),
-            None => return,
-        };
-        let (model, effort) = self.run_choice(id, provider_id);
-        let begun = (|| {
-            let mut provider = self.provider(provider_id).map_err(|_| provider_missing())?;
-            if let Some(model) = model {
-                provider.model = model;
-            }
-            let read = engine.read_chat(&chat)?;
-            let begun = engine.begin_chat_assistant(BeginChatAssistantInput {
-                chat_id: chat.clone(),
-                run_id: id.to_owned(),
-                provider_id: provider.id.clone(),
-                model_id: provider.model.clone(),
-                expected_chat_revision: read.chat.revision,
-            })?;
-            Ok::<_, CoreError>((provider, begun.value.id, begun.revision))
-        })();
-        let (provider, message, revision) = match begun {
-            Ok(begun) => begun,
-            Err(error) => {
-                self.fail(id, &error);
-                return;
-            }
-        };
-        if let Some(run) = lock(&self.state).runs.get_mut(id) {
-            run.message = Some(message.clone());
-            run.message_revision = revision.clone();
-            run.text.clear();
-            run.tool_calls.clear();
-            run.tool_messages.clear();
-            run.calls.clear();
-            run.asking = None;
-            run.tools = tools.clone();
-        }
-        let answer = Answer {
-            chat,
-            message,
-            begun: revision,
-            provider: provider.id.clone(),
-            model: provider.model.clone(),
-            effort,
-            text: String::new(),
-            calls: Vec::new(),
-        };
-        let ai = self.clone();
-        let run = id.to_owned();
-        let followed = engine.clone();
-        let started = std::thread::Builder::new()
-            .name("ai-run".to_owned())
-            .spawn(move || ai.answer(&run, &followed, &provider, answer, &tools));
-        if let Err(error) = started {
-            tracing::warn!(%error, "an AI run's thread didn't start");
-            self.fail(id, &incomplete());
-        }
-        self.redraw_run(id);
-    }
-
-    /// Ask the provider for the answer the run `id` began, summarizing the
-    /// chat first when it no longer fits the provider's context window,
-    /// then write the answer and how it ended.
-    fn answer(
-        self: &Arc<Self>,
-        id: &str,
-        engine: &Arc<WorkspaceEngine>,
-        provider: &AiProviderConfig,
-        mut answer: Answer,
-        tools: &[AiToolDefinition],
-    ) {
-        let ended = self
-            .answer_steps(id, engine, provider, &mut answer, tools)
-            .unwrap_or_else(|error| {
-                if error.code == CANCELLED {
-                    Ended::Cancelled
-                } else {
-                    Ended::Failed(Box::new(error))
-                }
-            });
-        self.end(id, engine, answer, ended);
-    }
-
-    fn answer_steps(
-        &self,
-        id: &str,
-        engine: &WorkspaceEngine,
-        provider: &AiProviderConfig,
-        answer: &mut Answer,
-        tools: &[AiToolDefinition],
-    ) -> Result<Ended, CoreError> {
-        let job = lock(&self.state)
-            .runs
-            .get(id)
-            .and_then(|run| run.orb.clone());
-        let instructions = match &job {
-            Some(job) => self.orb_instructions(engine, job),
-            None => history::instructions(engine),
-        };
-        let mut request = self.request(id, engine, &instructions, &answer.message)?;
-        if self.too_long(&answer.chat, provider, &request) {
-            if let Some(ended) =
-                self.summarize(id, engine, provider, &instructions, &answer.chat)?
-            {
-                return Ok(ended);
-            }
-            request = self.request(id, engine, &instructions, &answer.message)?;
-        }
-        let characters = history::characters(&request);
-        let answers_tools = request.last().is_some_and(|message| message.role == "tool");
-        let reasoning = answer.effort.and_then(|effort| {
-            models::reasoning(
-                &provider.kind,
-                &provider.model,
-                orbs::public_effort(effort),
-                answers_tools,
-            )
-        });
-        let Some(frames) = self.open_stream(
-            id,
-            provider,
-            (request, reasoning),
-            Some(history::tools(tools)),
-        )?
-        else {
-            return Ok(Ended::Cancelled);
-        };
-        let chat = answer.chat.clone();
-        let mut text = String::new();
-        let mut calls = Vec::new();
-        let ended = self.take(
-            id,
-            &chat,
-            frames,
-            Some(characters),
-            |delta| {
-                text.push_str(delta);
-                if let Some(run) = lock(&self.state).runs.get_mut(id) {
-                    run.text.push_str(delta);
-                }
-                self.redraw_run(id);
-            },
-            |call| {
-                if let Some(run) = lock(&self.state).runs.get_mut(id) {
-                    run.tool_calls.push(call.clone());
-                }
-                calls.push(call);
-            },
-        );
-        answer.text = text;
-        answer.calls = calls;
-        Ok(ended)
-    }
-
     /// The request for the answer `answering` of the run `id`, with the
     /// messages of yours it wrote even when the index doesn't list them
     /// yet.
@@ -1401,391 +1287,36 @@ impl Ai {
         ended
     }
 
-    /// Write the run's answer with how it ended, and the tool calls it
-    /// asked for, then show the run as ended. The answer reaches its file
-    /// even when the run is gone, as after a switch to another workspace.
-    /// A run a plugin it relied on left ends as interrupted.
-    fn end(
-        self: &Arc<Self>,
-        id: &str,
-        engine: &Arc<WorkspaceEngine>,
-        answer: Answer,
-        ended: Ended,
-    ) {
-        let interrupted = lock(&self.state)
-            .runs
-            .get(id)
-            .is_some_and(|run| run.interrupted);
-        let ended = match ended {
-            Ended::Completed | Ended::Cancelled if interrupted => Ended::Interrupted,
-            ended => ended,
-        };
-        let (status, error) = match &ended {
-            Ended::Completed => (ChatMessageStatus::Completed, None),
-            Ended::Cancelled => (ChatMessageStatus::Cancelled, None),
-            Ended::Interrupted => (
-                ChatMessageStatus::Interrupted,
-                Some(PLUGIN_DISABLED.to_owned()),
-            ),
-            Ended::Failed(error) => (ChatMessageStatus::Failed, Some(error_code(error))),
-        };
-        let chat = answer.chat.clone();
-        let calls = answer.calls.clone();
-        let mut holder = None;
-        let written =
-            finish_answer(engine, id, &answer, status, error.as_deref()).and_then(|message| {
-                holder = Some(message);
-                if !matches!(ended, Ended::Completed) {
-                    return Ok(HashMap::new());
-                }
-                let mut messages = HashMap::new();
-                for call in &calls {
-                    let read = engine.read_chat(&chat)?;
-                    let begun = engine.begin_chat_tool_call(BeginChatToolCallInput {
-                        chat_id: chat.clone(),
-                        run_id: id.to_owned(),
-                        tool_call_id: call.id.clone(),
-                        tool_name: call.name.clone(),
-                        content: call.arguments.clone(),
-                        expected_chat_revision: read.chat.revision,
-                    })?;
-                    messages.insert(call.id.clone(), begun.value.id);
-                }
-                Ok(messages)
-            });
-        {
-            let mut state = lock(&self.state);
-            if let Some(run) = state.runs.get_mut(id) {
-                run.operation = None;
-                if holder.is_some() {
-                    run.message = holder;
-                }
-                match (&ended, written) {
-                    (_, Err(error)) => {
-                        run.status = AiRunStatus::Failed;
-                        run.failure = Some(failure_of(&error));
-                    }
-                    (Ended::Completed, Ok(messages)) => {
-                        run.status = AiRunStatus::Completed;
-                        run.tool_messages = messages;
-                    }
-                    (Ended::Cancelled, Ok(_)) => run.status = AiRunStatus::Cancelled,
-                    (Ended::Interrupted, Ok(_)) => run.interrupt(),
-                    (Ended::Failed(error), Ok(_)) => {
-                        run.status = AiRunStatus::Failed;
-                        run.failure = Some(failure_of(error));
-                    }
-                }
-                run.stop_requested = false;
-            }
-        }
-        // An Orb runs the calls its model asked for without asking you.
-        let continues = lock(&self.state).runs.get(id).is_some_and(|run| {
-            run.orb.is_some()
-                && run.status == AiRunStatus::Completed
-                && !run.tool_calls.is_empty()
-                && run.calls.is_empty()
-        });
-        if continues {
-            self.orb_continue(id, engine.clone());
-        }
-        self.redraw_run(id);
-    }
-
     /// The run `id` failed before its provider answered.
-    fn fail(&self, id: &str, error: &CoreError) {
+    fn fail(self: &Arc<Self>, id: &str, error: &CoreError) {
         tracing::warn!(code = %error.code, "an AI run failed");
         if let Some(run) = lock(&self.state).runs.get_mut(id) {
             run.status = AiRunStatus::Failed;
             run.failure = Some(failure_of(error));
             run.operation = None;
         }
+        self.settle_record(id);
         self.redraw_run(id);
     }
 
     fn redraw_run(&self, id: &str) {
-        let (plugin, orb) = match lock(&self.state).runs.get(id) {
-            Some(run) => (Some(run.plugin.clone()), run.orb.is_some()),
-            None => (None, false),
-        };
-        if orb {
-            self.settle_orb(id);
-        }
+        let plugin = lock(&self.state).runs.get(id).map(|run| run.plugin.clone());
         if let Some(plugin) = plugin {
             self.redraw(&plugin);
         }
     }
 
-    fn answer_tools(
-        self: &Arc<Self>,
-        id: &str,
-        results: Vec<AiToolResult>,
-        tools: Vec<AiToolDefinition>,
-    ) -> Result<AiRun, ServiceError> {
-        let engine = self.engine()?;
-        check_tools(&tools)?;
-        let (chat, provider, calls) = {
-            let mut state = lock(&self.state);
-            let run = state
-                .runs
-                .get_mut(id)
-                .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
-            if run.orb.is_some() {
-                return Err(orb_calls());
-            }
-            if run.status != AiRunStatus::Completed
-                || run.tool_calls.is_empty()
-                || !run.calls.is_empty()
-            {
-                return Err(ServiceError::Failed(
-                    "This run isn't waiting for tool results.".to_owned(),
-                ));
-            }
-            let mut calls = Vec::new();
-            for call in &run.tool_calls {
-                let result = results
-                    .iter()
-                    .find(|result| result.call_id == call.id)
-                    .ok_or_else(|| {
-                        ServiceError::Failed(format!("The tool call {} has no result.", call.id))
-                    })?;
-                if serde_json::from_str::<serde_json::Value>(&result.content).is_err() {
-                    return Err(ServiceError::Failed(
-                        "A tool result must be JSON.".to_owned(),
-                    ));
-                }
-                let message = run.tool_messages.get(&call.id).cloned();
-                calls.push((call.clone(), result.content.clone(), message));
-            }
-            run.status = AiRunStatus::Streaming;
-            run.stop_requested = false;
-            (run.chat.clone(), run.provider.clone(), calls)
-        };
-        let written = calls.iter().try_for_each(|(call, content, message)| {
-            write_result(
-                &engine,
-                id,
-                &chat,
-                call,
-                message.as_deref(),
-                content,
-                ChatMessageStatus::Completed,
-                None,
-            )
-        });
-        match written {
-            Ok(()) => self.ask(id, &engine, &provider, tools),
-            Err(error) => self.fail(id, &error),
-        }
-        self.read_run(id)
+    /// Noura runs every run's tool calls itself, so a plugin's results
+    /// answer nothing.
+    fn answer_tools(&self, id: &str) -> Result<AiRun, ServiceError> {
+        self.read_run(id)?;
+        Err(own_calls())
     }
 
-    /// Hand the model's tool calls of the completed run `id` to Noura: each
-    /// runs in turn, after the prompt when it asks, and the provider
-    /// answers again once each has its result.
-    fn run_tools(self: &Arc<Self>, id: &str) -> Result<AiRun, ServiceError> {
-        let engine = self.engine()?;
-        let toolbox = self.toolbox();
-        let offered = toolbox
-            .as_ref()
-            .map(|toolbox| toolbox.tools())
-            .unwrap_or_default();
-        let names: HashMap<String, String> = offered
-            .iter()
-            .map(|tool| {
-                let name = toolbox
-                    .as_ref()
-                    .and_then(|toolbox| toolbox.plugin_name(&tool.plugin_id))
-                    .unwrap_or_else(|| tool.plugin_id.clone());
-                (tool.plugin_id.clone(), name)
-            })
-            .collect();
-        {
-            let mut state = lock(&self.state);
-            let run = state
-                .runs
-                .get_mut(id)
-                .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
-            if run.orb.is_some() {
-                return Err(orb_calls());
-            }
-            if !run.live() || run.status != AiRunStatus::Completed {
-                return Err(ServiceError::Failed(
-                    "This run has no tool calls waiting to run.".to_owned(),
-                ));
-            }
-            run.calls = pending_calls(run, &offered, &names);
-            run.status = AiRunStatus::WaitingForApproval;
-            run.stop_requested = false;
-            state.approvals.push_back(id.to_owned());
-        }
-        self.start_round(id, engine);
-        self.changed();
-        self.redraw_run(id);
-        self.read_run(id)
-    }
-
-    /// Run the tool calls of the run `id` on a thread of its own.
-    fn start_round(self: &Arc<Self>, id: &str, engine: Arc<WorkspaceEngine>) {
-        let ai = self.clone();
-        let run = id.to_owned();
-        let started = std::thread::Builder::new()
-            .name("ai-tools".to_owned())
-            .spawn(move || ai.round(&run, &engine));
-        if let Err(error) = started {
-            tracing::warn!(%error, "an AI run's tool thread didn't start");
-            lock(&self.state).approvals.retain(|waiting| waiting != id);
-            self.fail(id, &incomplete());
-        }
-    }
-
-    /// Settle each tool call of the run `id` in turn: wait for your answer
-    /// when the call asks, run it in its plugin unless you denied it, and
-    /// write its result.
-    /// Then ask the provider again, unless the run stopped or a plugin it
-    /// relied on went.
-    fn round(self: &Arc<Self>, id: &str, engine: &Arc<WorkspaceEngine>) {
-        let Some((chat, calls)) = lock(&self.state)
-            .runs
-            .get(id)
-            .map(|run| (run.chat.clone(), run.calls.clone()))
-        else {
-            return;
-        };
-        for (index, pending) in calls.iter().enumerate() {
-            let settled = match self.decide(id, index, pending) {
-                Decision::Run(target) => self.run_call(id, &target, &pending.call),
-                Decision::Deny => Settled::Denied,
-                Decision::Unknown => Settled::Failed {
-                    code: TOOL_NOT_FOUND,
-                    message: "This chat offers no tool by this name.".to_owned(),
-                },
-                Decision::Disabled => Settled::Disabled,
-            };
-            let (status, error_code) = settled.status();
-            self.orb_called(id, &pending.call, &status);
-            let written = write_result(
-                engine,
-                id,
-                &chat,
-                &pending.call,
-                pending.message.as_deref(),
-                &settled.content(),
-                status,
-                error_code,
-            );
-            if let Err(error) = written {
-                // The calls left stay in progress, and read as interrupted
-                // once the run is over.
-                lock(&self.state).approvals.retain(|waiting| waiting != id);
-                self.fail(id, &error);
-                return;
-            }
-        }
-        let next = {
-            let mut state = lock(&self.state);
-            state.approvals.retain(|waiting| waiting != id);
-            match state.runs.get_mut(id) {
-                None => None,
-                Some(run) => {
-                    run.asking = None;
-                    if run.interrupted {
-                        run.interrupt();
-                        None
-                    } else if std::mem::take(&mut run.stop_requested) {
-                        run.status = AiRunStatus::Cancelled;
-                        None
-                    } else {
-                        run.status = AiRunStatus::Streaming;
-                        Some((run.provider.clone(), run.tools.clone()))
-                    }
-                }
-            }
-        };
-        match next {
-            Some((provider, tools)) => self.ask(id, engine, &provider, tools),
-            None => self.redraw_run(id),
-        }
-        self.changed();
-    }
-
-    /// What to do with the tool call at `index` of the run `id`: run it,
-    /// or, when it may change the workspace and you asked to be asked,
-    /// wait for your answer to the prompt. A run that stopped, a plugin it
-    /// relied on that went, or a workspace that closed runs nothing.
-    fn decide(&self, id: &str, index: usize, pending: &PendingCall) -> Decision {
-        let mut announced = false;
-        loop {
-            let asks = self.asks_before_changes();
-            let mut state = lock(&self.state);
-            let Some(run) = state.runs.get_mut(id) else {
-                return Decision::Deny;
-            };
-            if run.interrupted {
-                return Decision::Disabled;
-            }
-            if run.stop_requested {
-                return Decision::Deny;
-            }
-            let Some(target) = &pending.target else {
-                return Decision::Unknown;
-            };
-            match run.calls.get(index).and_then(|call| call.answer) {
-                Some(true) => return Decision::Run(target.clone()),
-                Some(false) => return Decision::Deny,
-                None => {}
-            }
-            if !asks || target.read_only {
-                if announced {
-                    // The prompt no longer asks about it.
-                    run.asking = None;
-                    drop(state);
-                    self.changed();
-                }
-                return Decision::Run(target.clone());
-            }
-            if !announced {
-                run.asking = Some(index);
-                drop(state);
-                announced = true;
-                self.changed();
-                self.redraw_run(id);
-                continue;
-            }
-            drop(
-                self.answered
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner),
-            );
-        }
-    }
-
-    /// Run `call` of the run `run` in the plugin `target` names: one that
-    /// ran without asking, that you allowed, or that an Orb lists. A plugin that stopped offering the
-    /// tool meanwhile runs nothing. Noura's own tools run in the service.
-    fn run_call(&self, run: &str, target: &Target, call: &AiToolCall) -> Settled {
-        if target.plugin == plugin_host::KERNEL_PLUGIN_ID {
-            return self.kernel_call(run, &target.tool, call);
-        }
-        let Some(toolbox) = self.toolbox() else {
-            return Settled::Disabled;
-        };
-        let offered = toolbox.tools();
-        if tools::find(&call.name, &offered).is_none() {
-            return Settled::Disabled;
-        }
-        let orb = lock(&self.state)
-            .runs
-            .get(run)
-            .is_some_and(|known| known.orb.is_some());
-        let answer = if orb {
-            self.orb_plugin_call(run, || {
-                toolbox.call(&target.plugin, &target.tool, &call.arguments)
-            })
-        } else {
-            toolbox.call(&target.plugin, &target.tool, &call.arguments)
-        };
-        Settled::of(answer)
+    /// Noura runs every run's tool calls itself, as the model asks.
+    fn run_tools(&self, id: &str) -> Result<AiRun, ServiceError> {
+        self.read_run(id)?;
+        Err(own_calls())
     }
 
     fn read_run(&self, id: &str) -> Result<AiRun, ServiceError> {
@@ -1796,6 +1327,8 @@ impl Ai {
             .ok_or_else(|| ServiceError::NotFound(id.to_owned()))
     }
 
+    /// Stop the run `id`: its stream ends, and the calls that haven't run
+    /// count as denied.
     fn stop(&self, id: &str) -> Result<(), ServiceError> {
         let operation = {
             let mut state = lock(&self.state);
@@ -1803,27 +1336,26 @@ impl Ai {
                 .runs
                 .get_mut(id)
                 .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
-            match run.status {
-                AiRunStatus::WaitingForApproval => {
-                    // The calls left count as denied, and the run ends.
-                    run.stop_requested = true;
-                    None
-                }
-                AiRunStatus::Streaming if run.operation.is_none() => {
-                    // The stream hasn't started yet: it stops as it does.
-                    run.stop_requested = true;
-                    None
-                }
-                _ => run.operation.clone(),
+            if !run.live() {
+                return Ok(());
             }
+            if run.operation.is_none() {
+                // A stream that hasn't started yet stops as it does.
+                run.stop_requested = true;
+            }
+            run.asking = None;
+            run.tell(run::machine::Event::Stop);
+            let operation = run.operation.clone();
+            state.approvals.retain(|waiting| waiting != id);
+            operation
         };
-        self.answered.notify_all();
         if let Some(operation) = operation {
             self.store()
                 .map_err(|error| ServiceError::Failed(error.message))?
                 .cancel_stream(&operation)
                 .map_err(service_error)?;
         }
+        self.changed();
         Ok(())
     }
 
@@ -1876,6 +1408,7 @@ impl Ai {
                 return Ok((new_chat(id), Vec::new()));
             }
             state.runs.values().any(|run| run.chat == id && run.live())
+                || state.recovering.contains(id)
         };
         let read = if live {
             engine.read_chat(id)
@@ -1965,69 +1498,6 @@ impl Ai {
         tools.extend(notes::definitions());
         Ok(tools)
     }
-}
-
-/// The tool calls of `run` for a round, each with the registered tool it
-/// names among `offered`, and that tool's plugin named as `names` says. A
-/// call names no tool unless the run offered it to the model, whatever
-/// else the workspace's plugins register.
-fn pending_calls(
-    run: &Run,
-    offered: &[crate::PluginTool],
-    names: &HashMap<String, String>,
-) -> Vec<PendingCall> {
-    run.tool_calls
-        .iter()
-        .map(|call| {
-            let offered_tool = run.tools.iter().find(|tool| tool.name == call.name);
-            // Noura's own tools: an Orb's run offers those its file lists,
-            // and a chat's offers the note tools.
-            let kernel = offered_tool
-                .filter(|tool| run.orb.is_some() || notes::names_note_tool(&tool.name))
-                .and_then(|tool| {
-                    let (plugin, name) = tools::split(&tool.name)?;
-                    (plugin == plugin_host::KERNEL_PLUGIN_ID).then(|| Target {
-                        plugin: plugin.to_owned(),
-                        plugin_name: "Noura".to_owned(),
-                        tool: name.to_owned(),
-                        read_only: notes::is_note_tool(name),
-                    })
-                });
-            let target = kernel.or_else(|| {
-                offered_tool
-                    .and_then(|_| tools::find(&call.name, offered))
-                    .map(|tool| Target {
-                        plugin: tool.plugin_id.clone(),
-                        plugin_name: names
-                            .get(&tool.plugin_id)
-                            .cloned()
-                            .unwrap_or_else(|| tool.plugin_id.clone()),
-                        tool: tool.name.clone(),
-                        read_only: tool.read_only,
-                    })
-            });
-            PendingCall {
-                call: call.clone(),
-                message: run.tool_messages.get(&call.id).cloned(),
-                target,
-                answer: None,
-            }
-        })
-        .collect()
-}
-
-/// What happens to a tool call that waited for you.
-enum Decision {
-    /// You allowed it: run it in this plugin.
-    Run(Target),
-    /// You denied it or closed the prompt, the run stopped, or the
-    /// workspace closed.
-    Deny,
-    /// The run didn't offer its tool, or no plugin on in the workspace
-    /// offers it.
-    Unknown,
-    /// A plugin the run relied on was turned off.
-    Disabled,
 }
 
 /// Write the result `content` of the tool call `call` of the run `run` to
@@ -2175,6 +1645,7 @@ impl AiChats for Access {
     }
 
     fn send(&self, request: AiRequest) -> Result<AiRun, ServiceError> {
+        self.started("send");
         self.ai.send(&self.plugin, request)
     }
 
@@ -2184,11 +1655,14 @@ impl AiChats for Access {
         results: Vec<AiToolResult>,
         tools: Vec<AiToolDefinition>,
     ) -> Result<AiRun, ServiceError> {
+        self.started("answer-tools");
         self.own(run)?;
-        self.ai.answer_tools(run, results, tools)
+        let _ = (results, tools);
+        self.ai.answer_tools(run)
     }
 
     fn run_tools(&self, run: &str) -> Result<AiRun, ServiceError> {
+        self.started("run-tools");
         self.own(run)?;
         self.ai.run_tools(run)
     }
@@ -2199,6 +1673,7 @@ impl AiChats for Access {
         provider: &str,
         tools: Vec<AiToolDefinition>,
     ) -> Result<AiRun, ServiceError> {
+        self.started("resume");
         self.ai.resume(&self.plugin, chat, provider, tools)
     }
 
@@ -2221,10 +1696,12 @@ impl AiChats for Access {
         query: &str,
         max_results: Option<u32>,
     ) -> Result<Vec<plugin_host::AiWebResult>, AiFailure> {
+        self.started("web-search");
         self.ai.web_search(&self.plugin, query, max_results)
     }
 
     fn web_fetch(&self, url: &str) -> Result<plugin_host::AiWebPage, AiFailure> {
+        self.started("web-fetch");
         self.ai.web_fetch(&self.plugin, url)
     }
 
@@ -2232,6 +1709,7 @@ impl AiChats for Access {
         &self,
         request: plugin_host::AiCompletionRequest,
     ) -> Result<plugin_host::AiCompletion, AiFailure> {
+        self.started("complete");
         self.ai.complete(request)
     }
 
@@ -2255,10 +1733,12 @@ impl AiChats for Access {
     }
 
     fn send_to_orb(&self, id: &str, message: &str) -> Result<AiRun, ServiceError> {
+        self.started("send-to-orb");
         self.ai.send_to_orb(&self.plugin, id, message)
     }
 
     fn run_orb(&self, id: &str) -> Result<AiRun, ServiceError> {
+        self.started("run-orb");
         self.ai.run_orb(&self.plugin, id)
     }
 
@@ -2294,6 +1774,19 @@ impl AiChats for Access {
 }
 
 impl Access {
+    /// Note, for tests, that the plugin made the `ai` call `name`, which
+    /// starts work.
+    fn started(&self, name: &str) {
+        #[cfg(feature = "test-hooks")]
+        lock(&self.ai.hooks)
+            .starts
+            .entry(self.plugin.clone())
+            .or_default()
+            .push(name.to_owned());
+        #[cfg(not(feature = "test-hooks"))]
+        let _ = name;
+    }
+
     /// Refuse the run `id` unless this plugin sent it: another plugin's
     /// run is not found, though its ID is in the chat's files. Every
     /// plugin that holds `ai` reaches Orbs' runs, which their triggers
@@ -2513,6 +2006,10 @@ fn failure_of(error: &CoreError) -> AiFailure {
         "provider_plan_limit" => "The ChatGPT plan has no usage left for Noura.",
         "provider_signed_out" => "Noura is signed out of ChatGPT. Sign in again in AI settings.",
         PLUGIN_DISABLED => "You turned off a plugin this answer relied on.",
+        run::machine::ROUND_LIMIT => {
+            "The model asked for tools too many times, so Noura stopped it."
+        }
+        run::machine::INTERRUPTED => "Noura stopped before this answer finished.",
         _ => match error.category {
             local_core::ErrorCategory::Provider | local_core::ErrorCategory::Transient => {
                 "The provider couldn't answer. Try again."
@@ -2592,8 +2089,9 @@ fn settings_error(error: CoreError) -> AppError {
     AppError::new(&error.code, message)
 }
 
-/// An Orb's run takes no tool results from a plugin: Noura runs its calls.
-fn orb_calls() -> ServiceError {
+/// No run takes tool results from a plugin: Noura runs every run's calls,
+/// a plain chat's as the default Orb's.
+fn own_calls() -> ServiceError {
     ServiceError::Failed("Noura runs an Orb's tool calls itself.".to_owned())
 }
 
@@ -2843,11 +2341,10 @@ mod tests {
             plugin,
             "chat_01jbcdefghjkmnpqrstvwxyz0a",
             "local",
-            Ask::Resume,
+            true,
             Vec::new(),
         );
         run.status = status;
-        run.waiting = None;
         lock(&ai.state).runs.insert(id.to_owned(), run);
         (ai, app_data)
     }
