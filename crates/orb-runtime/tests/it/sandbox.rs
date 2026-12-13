@@ -300,3 +300,32 @@ mod limits {
         assert!(!with.stdout.contains("done"), "{with:?}");
     }
 }
+
+/// Temporary: what PowerShell sees in the Windows sandbox.
+#[test]
+#[ignore]
+fn diagnose_powershell() {
+    let app_data = crate::support::app_data();
+    let Some(sandbox) = crate::support::sandbox(crate::support::policy(&app_data)) else {
+        return;
+    };
+    for script in [
+        "$PSVersionTable.PSVersion.ToString(); $env:PSModulePath; Test-Path $env:TEMP; Test-Path $env:HOME",
+        "Import-Module Microsoft.PowerShell.Management -Verbose 4>&1; Join-Path a b",
+        "Get-Module -ListAvailable -Name Microsoft.PowerShell.Management | Format-List *",
+        "[Environment]::GetFolderPath('LocalApplicationData'); [Environment]::GetFolderPath('MyDocuments'); Get-ChildItem env: | Format-Table -AutoSize | Out-String -Width 300",
+    ] {
+        let argv = vec![
+            "powershell".to_string(),
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-Command".into(),
+            script.into(),
+        ];
+        let finished = crate::support::run(&sandbox, argv);
+        println!(
+            "=== {script}\n{}\n--- stderr\n{}\n--- {:?}",
+            finished.stdout, finished.stderr, finished.exit
+        );
+    }
+}
