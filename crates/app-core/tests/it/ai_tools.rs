@@ -380,9 +380,10 @@ fn with_asking_off_the_model_creates_and_completes_a_real_task_without_a_prompt(
     tooled.wait_for_request(2);
     tooled.provider.say(2, "Done.");
     tooled.provider.finish(2);
-    // The chat still shows each call the AI made.
+    // The chat still shows each call the AI made, and Undo run under the
+    // run, which changed a file.
     ai::wait_until(&mut tooled.app, "the answer ends", |app| {
-        ai::lines(app).contains(&"md: Done.".to_owned()) && ai::buttons(app).is_empty()
+        ai::lines(app).contains(&"md: Done.".to_owned()) && ai::buttons(app) == ["Undo run"]
     });
     assert_eq!(
         ai::activities(&tooled.app),
@@ -579,7 +580,7 @@ fn the_model_creates_and_completes_a_real_task_once_you_allow_each_call() {
     tooled.provider.say(2, "Done.");
     tooled.provider.finish(2);
     ai::wait_until(&mut tooled.app, "the answer ends", |app| {
-        ai::lines(app).contains(&"md: Done.".to_owned()) && ai::buttons(app).is_empty()
+        ai::lines(app).contains(&"md: Done.".to_owned()) && ai::buttons(app) == ["Undo run"]
     });
 }
 
@@ -792,8 +793,9 @@ fn turning_off_a_plugin_mid_answer_ends_the_run_as_interrupted_and_keeps_its_fil
         Some("plugin-disabled")
     );
     assert!(answer.ends_with("\nI added\n"), "{answer}");
+    // The task it made stays, and Undo run can take it back.
     ai::wait_until(&mut tooled.app, "the page says why", |app| {
-        ai::lines(app).contains(&STOPPED.to_owned()) && ai::buttons(app).is_empty()
+        ai::lines(app).contains(&STOPPED.to_owned()) && ai::buttons(app) == ["Undo run"]
     });
     assert!(
         tooled.provider.cancelled(1),
