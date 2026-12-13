@@ -308,7 +308,12 @@ pub fn read_orb(object: &WorkspaceObject) -> Result<Orb, OrbProblem> {
         "connector",
         valid_plugin_id,
     )?;
-    let flag = |name: &str| properties.get(name).and_then(Value::as_bool).unwrap_or(false);
+    let flag = |name: &str| {
+        properties
+            .get(name)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
     let (code, browser, full_access) = (flag("code"), flag("browser"), flag("full_access"));
     // The schema allows only the two words.
     let approval = properties
@@ -576,17 +581,15 @@ impl Capabilities {
         };
         let flag = |name: &str| object.get(name)?.as_bool();
         let tools = list("tools")?;
-        if !tools
-            .iter()
-            .all(|tool| ToolPattern::parse(tool).is_some_and(|pattern| pattern.to_string() == *tool))
-        {
+        if !tools.iter().all(|tool| {
+            ToolPattern::parse(tool).is_some_and(|pattern| pattern.to_string() == *tool)
+        }) {
             return None;
         }
         let triggers = list("triggers")?;
-        if !triggers
-            .iter()
-            .all(|trigger| Trigger::parse(trigger).is_ok_and(|parsed| parsed.canonical() == *trigger))
-        {
+        if !triggers.iter().all(|trigger| {
+            Trigger::parse(trigger).is_ok_and(|parsed| parsed.canonical() == *trigger)
+        }) {
             return None;
         }
         let reads = list("reads")?;
@@ -603,7 +606,9 @@ impl Capabilities {
             && writes.iter().all(named)
             && (writes.len() == 1 || !writes.iter().any(|write| write == EVERYTHING))
             && network.iter().all(|host| valid_host(host))
-            && connectors.iter().all(|connector| valid_plugin_id(connector));
+            && connectors
+                .iter()
+                .all(|connector| valid_plugin_id(connector));
         let capabilities = Self {
             tools,
             reads,
@@ -629,7 +634,8 @@ impl Capabilities {
     /// grant's is, `ask` stands where the grant says `auto` or `ask`, and
     /// the provider is the same.
     pub fn beyond(&self, granted: &Capabilities) -> Vec<&'static str> {
-        let subset = |mine: &[String], theirs: &[String]| mine.iter().all(|value| theirs.contains(value));
+        let subset =
+            |mine: &[String], theirs: &[String]| mine.iter().all(|value| theirs.contains(value));
         let tools = self.tools.iter().all(|tool| {
             let Some(tool) = ToolPattern::parse(tool) else {
                 return false;
@@ -640,7 +646,8 @@ impl Capabilities {
                 .filter_map(|known| ToolPattern::parse(known))
                 .any(|known| known.covers(&tool))
         });
-        let reads = granted.reads.is_empty() || (!self.reads.is_empty() && subset(&self.reads, &granted.reads));
+        let reads = granted.reads.is_empty()
+            || (!self.reads.is_empty() && subset(&self.reads, &granted.reads));
         let writes = granted.writes.iter().any(|write| write == EVERYTHING)
             || subset(&self.writes, &granted.writes);
         let network = self
@@ -1626,4 +1633,3 @@ mod conformance {
         }
     }
 }
-

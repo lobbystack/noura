@@ -354,52 +354,6 @@ fn a_new_orb_opens_no_dialog_writes_a_grant_and_stays_idle() {
     );
 }
 
-/// A grant of `file`'s Orb that a device of another account signed.
-fn foreign_grant(root: &std::path::Path, id: &str, file: &[u8]) -> (String, Vec<u8>) {
-    use workspace_format::grants::{
-        Account, DeviceId, Digest, Executors, Record, Scope, Signature, SignatureScheme,
-        SignedRecord, Subject, grant_path,
-    };
-    let path = format!("Orbs/Meetings/Meetings.md");
-    let workspace_format::ParsedMarkdown::Managed(object) =
-        workspace_format::parse_markdown(&path, file)
-    else {
-        panic!("the Orb's file reads");
-    };
-    let orb = workspace_format::orb::read_orb(&object).unwrap();
-    let manifest = std::fs::read_to_string(root.join(".noura/workspace.yaml")).unwrap();
-    let workspace = manifest
-        .lines()
-        .find_map(|line| line.strip_prefix("id: "))
-        .unwrap()
-        .to_owned();
-    let keys = sync_key_envelope::v2::DeviceKeys::from_seeds(
-        &sync_protocol::types::SecretKey([9; 32]),
-        sync_protocol::types::SecretKey([6; 32]),
-    );
-    let allows = orb.capabilities();
-    let record = Record {
-        workspace,
-        subject: Subject::Orb {
-            orb: id.to_owned(),
-            capabilities: Digest(allows.hash()),
-            allows,
-            executors: Executors::Any,
-            time_zone: "UTC".to_owned(),
-        },
-        scope: Scope::Always,
-        account: Account::Synced([0xb2; 16]),
-        seq: 2,
-        signer: DeviceId(keys.device().0),
-    };
-    let signature = Signature {
-        scheme: SignatureScheme::Ed25519,
-        bytes: keys.signing().sign(&record.signed_bytes()).0.to_vec(),
-    };
-    let relative = grant_path(id, record.seq, &record.signer);
-    (relative, SignedRecord { record, signature }.to_bytes())
-}
-
 #[test]
 fn an_orb_another_account_widened_waits_until_review_and_approve() {
     let Some(mut opened) = opened() else {
@@ -419,7 +373,13 @@ fn an_orb_another_account_widened_waits_until_review_and_approve() {
         .unwrap()
         .replace("network: []", "network:\n- api.github.com");
     std::fs::write(&path, &widened).unwrap();
-    let (grant, bytes) = foreign_grant(&opened.root, &created.id, widened.as_bytes());
+    let (grant, bytes) = app_core::grants::testing::grant_from(
+        &opened.root,
+        "Orbs/Meetings/Meetings.md",
+        2,
+        9,
+        [0xb2; 16],
+    );
     std::fs::write(opened.root.join(grant), bytes).unwrap();
     let harness = &mut opened.harness;
     harness.state_mut().app_mut().rescan();
@@ -465,7 +425,9 @@ fn an_orb_another_account_widened_waits_until_review_and_approve() {
     );
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 
-    harness.get_by_role_and_label(Role::Button, "Approve").click();
+    harness
+        .get_by_role_and_label(Role::Button, "Approve")
+        .click();
     settle(harness);
     wait_until(harness, |harness| {
         harness.query_by_role(Role::AlertDialog).is_none() && orbs(harness) == ["Noura", "Meetings"]

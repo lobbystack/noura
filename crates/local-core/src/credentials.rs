@@ -101,15 +101,31 @@ impl CredentialStore for MemoryCredentials {
     }
 }
 
-/// Keeps device secrets in memory, for tests and clients without a
-/// credential store.
-impl SyncCredentials for MemoryCredentials {
+/// Device secrets in memory, for tests and clients without a credential
+/// store. Nothing survives the value.
+#[derive(Default)]
+pub struct MemorySecrets {
+    secrets: Mutex<HashMap<String, String>>,
+}
+
+impl MemorySecrets {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl SyncCredentials for MemorySecrets {
     fn read(&self, reference: &str) -> Result<Zeroizing<String>> {
-        self.get(reference).map(Zeroizing::new)
+        self.read_optional(reference)?
+            .ok_or_else(|| credential_error("sync_credential_get"))
     }
 
     fn write(&self, reference: &str, value: &str) -> Result<()> {
-        self.set(reference, value)
+        self.secrets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(reference.to_owned(), value.to_owned());
+        Ok(())
     }
 
     fn read_optional(&self, reference: &str) -> Result<Option<Zeroizing<String>>> {
@@ -123,7 +139,11 @@ impl SyncCredentials for MemoryCredentials {
     }
 
     fn delete(&self, reference: &str) -> Result<()> {
-        CredentialStore::delete(self, reference)
+        self.secrets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(reference);
+        Ok(())
     }
 }
 

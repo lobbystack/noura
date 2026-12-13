@@ -151,7 +151,10 @@ fn an_edit_in_another_app_reaches_the_app() {
         if found {
             break;
         }
-        assert!(Instant::now() < deadline, "the record never reached the app");
+        assert!(
+            Instant::now() < deadline,
+            "the record never reached the app"
+        );
     }
     // The record stays out of the index.
     assert!(engine.list_workspace_entries().unwrap().is_empty());

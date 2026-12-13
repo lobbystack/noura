@@ -243,7 +243,10 @@ pub fn local_keys(secrets: &dyn SyncCredentials) -> Result<Option<DeviceKeys>, G
             .ok_or_else(|| keychain_failed("a stored seed doesn't parse"))
     };
     let signing = Zeroizing::new(seed(&stored.signing_seed)?);
-    Ok(Some(DeviceKeys::from_seeds(&signing, seed(&stored.hpke_seed)?)))
+    Ok(Some(DeviceKeys::from_seeds(
+        &signing,
+        seed(&stored.hpke_seed)?,
+    )))
 }
 
 /// The keys of a device without sync: the ones it keeps, or new ones it
@@ -436,7 +439,12 @@ impl Marks {
     /// Raise the mark of the Orb `orb` to `mark`, and keep it on disk.
     pub fn raise(&mut self, workspace: &str, orb: &str, mark: Mark) -> Result<(), GrantError> {
         let key = mark_key(workspace, orb);
-        if self.kept.marks.get(&key).is_some_and(|kept| kept.seq >= mark.seq) {
+        if self
+            .kept
+            .marks
+            .get(&key)
+            .is_some_and(|kept| kept.seq >= mark.seq)
+        {
             return Ok(());
         }
         self.kept.marks.insert(key, mark);
@@ -530,7 +538,8 @@ pub fn judge(
             failed = pick(failed, Pause::BadSignature);
             continue;
         };
-        let names_orb = matches!(&signed.record.subject, Subject::Orb { orb: named, .. } if *named == orb.id);
+        let names_orb =
+            matches!(&signed.record.subject, Subject::Orb { orb: named, .. } if *named == orb.id);
         if !names_orb || !workspaces.contains(&signed.record.workspace) {
             failed = pick(failed, Pause::BadSignature);
             continue;
@@ -799,9 +808,7 @@ impl Grants {
 
     /// What the newest grant of `orb` that counts on this device allows.
     pub(crate) fn allowed(&self, engine: &WorkspaceEngine, orb: &Orb) -> Option<Capabilities> {
-        let files = engine
-            .read_consent_records(&grant_folder(&orb.id))
-            .ok()?;
+        let files = engine.read_consent_records(&grant_folder(&orb.id)).ok()?;
         let identity = self.identity().ok()?;
         newest_allowed(&files, orb, &self.workspaces(engine), &identity)
     }
@@ -940,6 +947,63 @@ impl OrbReview {
             reason: pause.reason().to_owned(),
             lines,
         }
+    }
+}
+
+/// Helpers for tests of other crates, which reach no workspace crate.
+#[cfg(feature = "test-hooks")]
+pub mod testing {
+    use super::*;
+
+    /// Keep the device key whose seeds repeat `seed` as this computer's
+    /// key without sync, in `secrets`.
+    pub fn keep_local_seed(secrets: &dyn SyncCredentials, seed: u8) {
+        let keys = DeviceKeys::from_seeds(&SecretKey([seed; 32]), SecretKey([!seed; 32]));
+        keep_local_keys(secrets, &keys).expect("the key is kept");
+    }
+
+    /// A grant, numbered `seq`, of what the Orb file at `orb_path` under
+    /// `root` asks for, which a device of the sync account `account`
+    /// signed with the key whose seeds repeat `seed`: its path and its
+    /// bytes.
+    pub fn grant_from(
+        root: &Path,
+        orb_path: &str,
+        seq: u64,
+        seed: u8,
+        account: [u8; 16],
+    ) -> (String, Vec<u8>) {
+        let bytes = std::fs::read(root.join(orb_path)).expect("the Orb's file");
+        let workspace_format::ParsedMarkdown::Managed(object) =
+            workspace_format::parse_markdown(orb_path, &bytes)
+        else {
+            panic!("the Orb's file reads");
+        };
+        let orb = workspace_format::orb::read_orb(&object).expect("an Orb");
+        let workspace = WorkspaceEngine::read_manifest_at(root)
+            .expect("the manifest")
+            .expect("a workspace")
+            .id;
+        let keys = DeviceKeys::from_seeds(&SecretKey([seed; 32]), SecretKey([!seed; 32]));
+        let allows = orb.capabilities();
+        let record = Record {
+            workspace,
+            subject: Subject::Orb {
+                orb: orb.id.clone(),
+                capabilities: Digest(allows.hash()),
+                allows,
+                executors: Executors::Any,
+                time_zone: "UTC".to_owned(),
+            },
+            scope: Scope::Always,
+            account: Account::Synced(account),
+            seq,
+            signer: DeviceId(keys.device().0),
+        };
+        let signer = CardKey(keys);
+        let signature = signer.sign(&record.signed_bytes());
+        let path = grant_path(&orb.id, seq, &record.signer);
+        (path, SignedRecord { record, signature }.to_bytes())
     }
 }
 

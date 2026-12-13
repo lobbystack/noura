@@ -7,7 +7,9 @@
 //! overwritten, and is durable before it returns.
 
 use super::*;
-use workspace_format::grants::{APPROVALS_FOLDER, GRANTS_FOLDER, is_consent_file, is_consent_folder};
+use workspace_format::grants::{
+    APPROVALS_FOLDER, GRANTS_FOLDER, is_consent_file, is_consent_folder,
+};
 use workspace_format::{PLUGIN_SETTINGS_FOLDER, is_in_plugin_settings_folder};
 
 /// The operation name the writes report.
@@ -198,7 +200,11 @@ impl WorkspaceEngine {
     /// `.noura/grants` and `.noura/approvals` (v1.md, Grants): the folders
     /// under `.noura` that sync carries.
     fn list_plugin_settings(&self, listing: &mut SyncedListing) {
-        self.list_flat(listing, PLUGIN_SETTINGS_FOLDER, is_in_plugin_settings_folder);
+        self.list_flat(
+            listing,
+            PLUGIN_SETTINGS_FOLDER,
+            is_in_plugin_settings_folder,
+        );
         for parent in [GRANTS_FOLDER, APPROVALS_FOLDER] {
             if !self.real_folder(listing, parent) {
                 continue;
@@ -550,7 +556,9 @@ impl WorkspaceEngine {
         let markdown: Vec<String> = paths
             .iter()
             .filter(|path| {
-                is_markdown_path(path) && !is_in_plugin_settings_folder(path) && !is_consent_file(path)
+                is_markdown_path(path)
+                    && !is_in_plugin_settings_folder(path)
+                    && !is_consent_file(path)
             })
             .map(|path| (*path).to_owned())
             .collect();

@@ -93,7 +93,12 @@ impl Signing<'_> {
         };
         let signature = workspace_format::grants::Signature {
             scheme: workspace_format::grants::SignatureScheme::Ed25519,
-            bytes: self.signer.signing().sign(&record.signed_bytes()).0.to_vec(),
+            bytes: self
+                .signer
+                .signing()
+                .sign(&record.signed_bytes())
+                .0
+                .to_vec(),
         };
         let relative_path = grant_path(&orb.id, record.seq, &record.signer);
         ConsentFile {
@@ -118,7 +123,12 @@ fn now() -> jiff::Timestamp {
     "2026-12-12T12:00:00Z".parse().unwrap()
 }
 
-fn judge(files: &[ConsentFile], orb: &Orb, identity: &Identity, mark: Option<Mark>) -> grants::Verdict {
+fn judge(
+    files: &[ConsentFile],
+    orb: &Orb,
+    identity: &Identity,
+    mark: Option<Mark>,
+) -> grants::Verdict {
     grants::judge(files, orb, &[WORKSPACE.to_owned()], identity, mark, now())
 }
 
@@ -210,7 +220,12 @@ fn pauses() {
     let later = signing(&laptop, &granted, 2).file(&granted, WORKSPACE);
     let mark = judge(std::slice::from_ref(&later), &granted, &identity, None).unwrap();
     assert_eq!(
-        judge(std::slice::from_ref(&grant), &granted, &identity, Some(mark)),
+        judge(
+            std::slice::from_ref(&grant),
+            &granted,
+            &identity,
+            Some(mark)
+        ),
         Err(Pause::Older)
     );
 
@@ -220,7 +235,9 @@ fn pauses() {
     // A grant with a byte changed after signing.
     let mut tampered = grant.clone();
     let text = String::from_utf8(tampered.bytes).unwrap();
-    tampered.bytes = text.replace("time_zone: UTC", "time_zone: GMT").into_bytes();
+    tampered.bytes = text
+        .replace("time_zone: UTC", "time_zone: GMT")
+        .into_bytes();
     assert_eq!(
         judge(&[tampered], &granted, &identity, None),
         Err(Pause::BadSignature)
@@ -239,7 +256,13 @@ fn a_narrower_file_fits_within_its_grant() {
         "triggers:\n- event transcription.finished\nreads:\n- '[[Acme]]'\n",
     ] {
         assert!(
-            judge(std::slice::from_ref(&grant), &orb(narrower), &identity, None).is_ok(),
+            judge(
+                std::slice::from_ref(&grant),
+                &orb(narrower),
+                &identity,
+                None
+            )
+            .is_ok(),
             "{narrower}"
         );
     }
@@ -263,7 +286,12 @@ fn a_local_key_becomes_the_card_key() {
         assert!(judge(std::slice::from_ref(&grant), &granted, &before, None).is_ok());
         // Another computer's local grant doesn't count here.
         assert_eq!(
-            judge(std::slice::from_ref(&grant), &granted, &Identity::local(keys(7)), None),
+            judge(
+                std::slice::from_ref(&grant),
+                &granted,
+                &Identity::local(keys(7)),
+                None
+            ),
             Err(Pause::OtherAccount)
         );
 
@@ -460,7 +488,11 @@ fn a_new_orb_is_granted() {
 
 #[test]
 fn orbs_from_before_grants_keep_running() {
-    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
     let mut app = launch(&fixture);
 
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
@@ -470,7 +502,11 @@ fn orbs_from_before_grants_keep_running() {
 
 #[test]
 fn an_edit_from_this_devices_ui_signs_without_asking() {
-    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
     let mut app = launch(&fixture);
     let before = orbs::orb(&app, MEETINGS);
 
@@ -493,7 +529,11 @@ fn an_edit_from_this_devices_ui_signs_without_asking() {
 
 #[test]
 fn own_instruction_edits_dont_pause() {
-    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
     let mut app = launch(&fixture);
     let before = orbs::orb(&app, MEETINGS);
     let granted = grant_files(&fixture, MEETINGS);
@@ -520,7 +560,11 @@ fn own_instruction_edits_dont_pause() {
 
 #[test]
 fn another_accounts_instruction_edit_doesnt_pause() {
-    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
     let mut app = launch(&fixture);
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
 
@@ -552,14 +596,23 @@ fn a_narrowing_by_another_member_doesnt_pause() {
     let mut app = launch(&fixture);
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
 
-    edit_outside(&mut app, &fixture, "tools:\n- tasks__list\n", "Follow up.\n");
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__list\n",
+        "Follow up.\n",
+    );
 
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
 }
 
 #[test]
 fn approve_signs_the_new_hash() {
-    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
     let mut app = launch(&fixture);
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
 
@@ -628,13 +681,20 @@ fn a_new_orb_file_with_another_accounts_grant_waits() {
 
     let waiting = orbs::orb(&app, MEETINGS);
     assert_eq!(waiting.state, AiOrbState::Review);
-    assert_eq!(waiting.problem.as_deref(), Some(Pause::OtherAccount.reason()));
+    assert_eq!(
+        waiting.problem.as_deref(),
+        Some(Pause::OtherAccount.reason())
+    );
     assert!(app.send_to_orb(MEETINGS, "Hello.").is_err());
 }
 
 #[test]
 fn stop_all_revokes_every_orb() {
-    let fixture = fixture_with(&orbs::meetings(&["tasks__create"], &[], "2026-11-01T10:00:00Z"));
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
     let mut app = launch(&fixture);
     let research = app.create_orb("Research").unwrap();
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);

@@ -643,10 +643,11 @@ pub fn notice(app: &App) -> Option<(String, String)> {
 /// launches, in this process or another, holds the same device key, as
 /// a computer keeps its key from one launch to the next.
 pub fn device_secrets() -> app_core::sync::Secrets {
-    static SECRETS: std::sync::OnceLock<Arc<local_core::MemoryCredentials>> = std::sync::OnceLock::new();
+    static SECRETS: std::sync::OnceLock<Arc<local_core::MemorySecrets>> =
+        std::sync::OnceLock::new();
     SECRETS
         .get_or_init(|| {
-            let store = local_core::MemoryCredentials::new();
+            let store = local_core::MemorySecrets::new();
             let seed = sync_protocol::types::SecretKey([0x5a; 32]);
             let keys = sync_key_envelope::v2::DeviceKeys::from_seeds(
                 &seed,

@@ -30,13 +30,13 @@ mod web_search;
 pub use ai::*;
 pub use chat::*;
 pub use credentials::{
-    CredentialStore, MemoryCredentials, NoCredentials, SyncCredentials, SystemCredentials,
+    CredentialStore, MemoryCredentials, MemorySecrets, NoCredentials, SyncCredentials,
+    SystemCredentials,
 };
 pub use device_keychain::{DEVICE_SERVICE, DeviceKeychain};
 pub use durable_settings::write as write_device_settings;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use engine::ChatRecoveryPoint;
-pub use engine::{ConsentFile, PluginSettingsFile};
 pub use engine::{
     Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, ImportResult, LinkMention,
     LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch,
@@ -45,6 +45,7 @@ pub use engine::{
     SyncedExpect, SyncedFile, SyncedListing, SystemTrash, UnlinkedMention, UnlinkedMentions,
     WatchPoll, WorkspaceEngine, is_online_only, os_trash,
 };
+pub use engine::{ConsentFile, PluginSettingsFile};
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{
     IdentityConflict, IndexStore, ObjectFilter, ObjectSummary, ObjectSummaryQuery, PropertyValue,

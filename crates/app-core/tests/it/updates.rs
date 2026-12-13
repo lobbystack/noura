@@ -250,7 +250,7 @@ impl System for HeldSystem {
     }
 
     fn device_secrets(&self) -> app_core::sync::Secrets {
-        Arc::new(local_core::MemoryCredentials::new())
+        Arc::new(local_core::MemorySecrets::new())
     }
 }
 

@@ -175,7 +175,7 @@ impl System for NoSystem {
 
     /// Keys that last as long as the service that asked for them.
     fn device_secrets(&self) -> crate::sync::Secrets {
-        std::sync::Arc::new(local_core::MemoryCredentials::new())
+        std::sync::Arc::new(local_core::MemorySecrets::new())
     }
 }
 

@@ -50,9 +50,4 @@ futures.workspace = true
 rusqlite.workspace = true
 # The fake AI provider's tool calls carry JSON arguments.
 serde_json.workspace = true
-# The tests' computer keeps one device key, and signs Orb grants as
-# devices of other accounts.
-sync-key-envelope = { version = "0.4.8", path = "../sync-key-envelope" }
-sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plugin-settings"] }
 tempfile.workspace = true
-workspace-format = { version = "0.4.8", path = "../workspace-format" }

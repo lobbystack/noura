@@ -279,7 +279,12 @@ impl Signature {
 
 impl std::fmt::Display for Signature {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}:{}", self.scheme.as_str(), to_hex(&self.bytes))
+        write!(
+            formatter,
+            "{}:{}",
+            self.scheme.as_str(),
+            to_hex(&self.bytes)
+        )
     }
 }
 
@@ -391,12 +396,17 @@ impl Record {
     /// until a time, or revokes; a skill approval counts always or
     /// revokes; a call approval counts once, for the run or until a time.
     fn scope_fits(&self) -> bool {
-        match (&self.subject, self.scope) {
-            (Subject::Orb { .. }, Scope::Always | Scope::Until(_) | Scope::Revoked) => true,
-            (Subject::Skill { .. }, Scope::Always | Scope::Revoked) => true,
-            (Subject::Call { .. }, Scope::Once | Scope::Run | Scope::Until(_)) => true,
-            _ => false,
-        }
+        matches!(
+            (&self.subject, self.scope),
+            (
+                Subject::Orb { .. },
+                Scope::Always | Scope::Until(_) | Scope::Revoked
+            ) | (Subject::Skill { .. }, Scope::Always | Scope::Revoked)
+                | (
+                    Subject::Call { .. },
+                    Scope::Once | Scope::Run | Scope::Until(_)
+                )
+        )
     }
 
     /// Why the record breaks a rule, or none.
@@ -631,7 +641,8 @@ pub fn is_consent_file(path: &str) -> bool {
                         .any(|c| c.is_control() || "/\\:<>\"|?*".contains(c))
             })
     };
-    inside(GRANTS_FOLDER, crate::orb::ORB_TYPE) || inside(APPROVALS_FOLDER, crate::orb::ORB_RUN_TYPE)
+    inside(GRANTS_FOLDER, crate::orb::ORB_TYPE)
+        || inside(APPROVALS_FOLDER, crate::orb::ORB_RUN_TYPE)
 }
 
 /// Whether `path` is a folder that holds consent records: one of the two
@@ -662,7 +673,7 @@ pub fn to_hex(bytes: &[u8]) -> String {
 
 /// The bytes lowercase hex `text` spells, or none.
 pub fn from_hex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     let digit = |byte: u8| match byte {
@@ -737,7 +748,10 @@ mod tests {
             (text.trim_end().to_owned(), "sig"),
             (text.replace("executors: any", "executors: []"), "executors"),
             (text.replace("ed25519:", "p256:"), "sig"),
-            (text.replace("\"code\":true", "\"code\":false"), "capabilities"),
+            (
+                text.replace("\"code\":true", "\"code\":false"),
+                "capabilities",
+            ),
             (text.replace("\"code\":true", "\"code\": true"), "allows"),
         ] {
             let problem = SignedRecord::parse(changed.as_bytes()).unwrap_err();

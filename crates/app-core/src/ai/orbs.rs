@@ -41,8 +41,8 @@ use workspace_format::{
 };
 
 use super::{Ai, Ask, Record, Run, lock, notes, service_error, tools};
-use crate::grants::Pause;
 use crate::PluginTool;
+use crate::grants::Pause;
 
 /// The plugin whose views draw Orbs, which draw again as a run a trigger
 /// started changes. A run you send from a plugin redraws that plugin.
@@ -573,10 +573,7 @@ impl Ai {
             *lock(&self.orb_review) = None;
             return None;
         };
-        let pause = self
-            .grants
-            .check(&engine, &orb, self.system.now())
-            .err()?;
+        let pause = self.grants.check(&engine, &orb, self.system.now()).err()?;
         let allowed = self.grants.allowed(&engine, &orb);
         let providers = self.providers().unwrap_or_default();
         let provider = |id: &str| {
@@ -1214,8 +1211,11 @@ impl Ai {
         // device signs for what you gave it. A change an Orb's run makes
         // signs nothing.
         let signs = current_cause().is_none()
-            && orb::read_orb(&object)
-                .is_ok_and(|before| self.grants.check(&engine, &before, self.system.now()).is_ok());
+            && orb::read_orb(&object).is_ok_and(|before| {
+                self.grants
+                    .check(&engine, &before, self.system.now())
+                    .is_ok()
+            });
         // Check the Orb the changes make before any byte moves.
         let mut changed = object.clone();
         changed.properties.extend(properties.clone());

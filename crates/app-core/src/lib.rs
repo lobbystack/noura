@@ -28,8 +28,8 @@ mod commands;
 mod diagnostics;
 mod error;
 mod files;
-pub mod grants;
 pub mod folder_sync;
+pub mod grants;
 mod ignored;
 mod image_density;
 mod inbox;
@@ -131,7 +131,7 @@ pub use local_core::chatgpt::ChatGptEndpoints;
 #[cfg(feature = "test-hooks")]
 pub use local_core::chatgpt_fake;
 pub use local_core::{
-    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, MemoryCredentials, RemoteImage,
+    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, MemoryCredentials, MemorySecrets, RemoteImage,
 };
 pub use speech_kernel::{
     GlobalShortcut, MenuBarItems, NoNotifier, NoPaste, NotificationChosen, Notifier, SpeechDevices,
