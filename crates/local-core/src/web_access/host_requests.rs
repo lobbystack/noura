@@ -128,12 +128,25 @@ pub trait WebTransport: Send + Sync {
 pub struct HostRequests {
     transport: Arc<dyn WebTransport>,
     limits: WebAccessLimits,
+    /// Connect only to a host's IPv4 addresses.
+    ipv4_only: bool,
 }
 
 impl HostRequests {
     pub fn new(transport: Arc<dyn WebTransport>, limits: WebAccessLimits) -> Result<Self> {
         limits.validate(OPERATION)?;
-        Ok(Self { transport, limits })
+        Ok(Self {
+            transport,
+            limits,
+            ipv4_only: false,
+        })
+    }
+
+    /// The same requests, connecting only to each host's IPv4 addresses,
+    /// for a service that refuses requests that reach it over IPv6.
+    pub fn ipv4_only(mut self) -> Self {
+        self.ipv4_only = true;
+        self
     }
 
     /// Requests over HTTPS on this device's network, with the default
@@ -142,6 +155,7 @@ impl HostRequests {
         Self {
             transport: Arc::new(HttpsTransport),
             limits: WebAccessLimits::default(),
+            ipv4_only: false,
         }
     }
 
@@ -267,6 +281,10 @@ impl HostRequests {
             Some(Host::Ipv6(address)) => vec![IpAddr::V6(address)],
             None => return Err(invalid_url()),
         };
+        let addresses: Vec<IpAddr> = addresses
+            .into_iter()
+            .filter(|address| !self.ipv4_only || address.is_ipv4())
+            .collect();
         if addresses.is_empty() {
             return Err(CoreError::new(
                 "web_host_unresolved",
@@ -823,6 +841,46 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(error.code, "web_response_limit_exceeded");
+    }
+
+    #[tokio::test]
+    async fn an_ipv4_only_request_connects_only_to_ipv4_addresses() {
+        let mut fake = FakeServer {
+            answers: vec![("https://api.example.com/", ok("hi"))],
+            ..FakeServer::default()
+        };
+        fake.dns = vec![
+            (
+                "api.example.com",
+                vec!["2606:4700::1111".parse().unwrap(), PUBLIC.parse().unwrap()],
+            ),
+            ("six.example.com", vec!["2606:4700::1111".parse().unwrap()]),
+        ];
+        let server = Arc::new(fake);
+        let requests = requests(&server).ipv4_only();
+
+        let response = requests
+            .send(
+                get("https://api.example.com/"),
+                &hosts(&["api.example.com"]),
+            )
+            .await
+            .unwrap();
+        let error = requests
+            .send(
+                get("https://six.example.com/"),
+                &hosts(&["six.example.com"]),
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(response.body, b"hi");
+        assert_eq!(
+            server.hops()[0].addresses,
+            [SocketAddr::new(PUBLIC.parse().unwrap(), 443)]
+        );
+        assert_eq!(error.code, "web_host_unresolved");
+        assert_eq!(server.hops().len(), 1);
     }
 
     #[test]

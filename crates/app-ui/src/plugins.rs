@@ -67,7 +67,7 @@ fn plugin_icon(row: &PluginRow) -> icons::Icon {
 }
 
 /// What plugin details pages keep between frames: what plugin settings
-/// views draw with, AI providers, Brave Search, and Speech models.
+/// views draw with, AI providers, Web search, and Speech models.
 pub(crate) struct PluginPages<'a> {
     pub(crate) pass: crate::plugin_view::Pass<'a>,
     pub(crate) ai: &'a mut crate::ai::AiSettingsView,
@@ -275,8 +275,8 @@ fn details_page(
 
     // Each plugin that asks the AI providers holds their settings, so they
     // stay in reach while the AI plugin is off. The AI plugin's page adds
-    // whether its chats ask before changing the workspace, and the Brave
-    // Search key they search the web with.
+    // whether its chats ask before changing the workspace, and whether
+    // they may search the web.
     if row.id == app_core::AI_PLUGIN || row.uses_ai() {
         crate::ai::settings(ui, app, pages.ai);
         if row.id == app_core::AI_PLUGIN {

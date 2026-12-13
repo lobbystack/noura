@@ -214,7 +214,7 @@ impl AiChats for FakeAi {
         if query == "too often" {
             return Err(AiFailure {
                 code: "web_search_rate_limited".to_owned(),
-                message: "Brave Search's limit for your key was reached.".to_owned(),
+                message: "The search services are busy.".to_owned(),
             });
         }
         Ok(vec![AiWebResult {
@@ -322,7 +322,7 @@ fn only_a_plugin_approved_for_ai_reaches_web_search_and_page_reads() {
     );
     assert_eq!(
         lines(&plugin, "ai:web-search:too often"),
-        ["web-failed web_search_rate_limited Brave Search's limit for your key was reached."]
+        ["web-failed web_search_rate_limited The search services are busy."]
     );
     assert_eq!(
         ai.calls(),

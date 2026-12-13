@@ -19,9 +19,10 @@ pub(crate) const SEARCH: &str = "web_search";
 pub(crate) const FETCH: &str = "web_fetch";
 
 /// The most calls the plugin answers in one turn of the model's. Each
-/// later one gets an error. Each call may wait up to Noura's 15-second
-/// web timeout, and the plugin's call may take two minutes in all.
-const MAX_CALLS: usize = 5;
+/// later one gets an error. A search may wait up to Noura's 25-second
+/// search timeout and a page read up to its 15-second web timeout, and the
+/// plugin's call may take two minutes in all.
+const MAX_CALLS: usize = 4;
 
 /// The most results a search asks for.
 const MAX_RESULTS: u64 = 10;
@@ -39,8 +40,8 @@ pub(crate) fn tools() -> Vec<ToolDefinition> {
     vec![
         ToolDefinition {
             name: SEARCH.into(),
-            description: "Search the web with Brave Search. Returns each result's title, \
-                          address and snippet. Cite the addresses you use."
+            description: "Search the web. Returns each result's title, address and snippet. \
+                          Cite the addresses you use."
                 .into(),
             input_schema: json!({
                 "type": "object",
@@ -226,6 +227,82 @@ pub(crate) fn shown_result(content: &str) -> Option<Shown> {
     (result.get("text").is_some() && result.get("url").is_some()).then_some(Shown::Page)
 }
 
+/// The host of `url`, as a source shows it: without `www.`.
+pub(crate) fn domain(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = host.split(':').next().unwrap_or_default();
+    host.strip_prefix("www.")
+        .unwrap_or(host)
+        .to_ascii_lowercase()
+}
+
+/// The sources an answer shows under it, as Markdown: each address once,
+/// as its title linked to it and its domain. When the answer links some
+/// of `sources`, only those show. `None` when there are none.
+pub(crate) fn sources_markdown(sources: &[(String, String)], answer: &str) -> Option<String> {
+    let mut unique: Vec<&(String, String)> = Vec::new();
+    for source in sources {
+        let key = source.1.trim_end_matches('/');
+        if !unique
+            .iter()
+            .any(|known| known.1.trim_end_matches('/') == key)
+        {
+            unique.push(source);
+        }
+    }
+    let cited: Vec<&(String, String)> = unique
+        .iter()
+        .copied()
+        .filter(|(_, url)| answer.contains(url.trim_end_matches('/')))
+        .collect();
+    let shown = if cited.is_empty() { unique } else { cited };
+    if shown.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = shown
+        .iter()
+        .map(|(title, url)| {
+            let domain = domain(url);
+            let title = if title.trim().is_empty() || title == url {
+                domain.as_str()
+            } else {
+                title.trim()
+            };
+            format!("- [{}]({}) · {domain}", escape(title), link(url))
+        })
+        .collect();
+    Some(format!("Sources\n\n{}", lines.join("\n")))
+}
+
+/// `text` with the characters Markdown would read as markup escaped.
+fn escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if matches!(
+            character,
+            '[' | ']' | '(' | ')' | '*' | '_' | '`' | '<' | '>' | '\\'
+        ) {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
+}
+
+/// `url` as a Markdown link's destination, with the characters that would
+/// end it encoded.
+fn link(url: &str) -> String {
+    url.replace(' ', "%20")
+        .replace('(', "%28")
+        .replace(')', "%29")
+        .replace('<', "%3C")
+        .replace('>', "%3E")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,13 +349,44 @@ mod tests {
             ]
         );
         assert!(matches!(
-            shown_result(r#"{"error":{"code":"web_search_key_missing","message":"Add a key."}}"#),
-            Some(Shown::Failed(message)) if message == "Add a key."
+            shown_result(r#"{"error":{"code":"web_search_off","message":"Web search is off."}}"#),
+            Some(Shown::Failed(message)) if message == "Web search is off."
         ));
         assert!(matches!(
             shown_result(r#"{"url":"https://garden.example.com/","text":"Grow."}"#),
             Some(Shown::Page)
         ));
         assert!(shown_result(r#"{"echoed":"hi"}"#).is_none());
+    }
+
+    #[test]
+    fn a_source_shows_its_real_domain() {
+        assert_eq!(domain("https://www.Example.com/a?b#c"), "example.com");
+        assert_eq!(domain("https://docs.rs:443/tokio"), "docs.rs");
+        assert_eq!(
+            domain("https://user@garden.example.com/"),
+            "garden.example.com"
+        );
+        assert_eq!(domain("https://tokio.rs"), "tokio.rs");
+    }
+
+    #[test]
+    fn an_answer_shows_each_source_once_and_only_those_it_links_when_it_links_some() {
+        let sources = vec![
+            ("Tokio [docs]".to_owned(), "https://tokio.rs/".to_owned()),
+            ("Again".to_owned(), "https://tokio.rs".to_owned()),
+            (String::new(), "https://www.docs.rs/tokio (1)".to_owned()),
+        ];
+        assert_eq!(
+            sources_markdown(&sources, "Tokio is a runtime.").unwrap(),
+            "Sources\n\n\
+             - [Tokio \\[docs\\]](https://tokio.rs/) · tokio.rs\n\
+             - [docs.rs](https://www.docs.rs/tokio%20%281%29) · docs.rs"
+        );
+        assert_eq!(
+            sources_markdown(&sources, "See [Tokio](https://tokio.rs).").unwrap(),
+            "Sources\n\n- [Tokio \\[docs\\]](https://tokio.rs/) · tokio.rs"
+        );
+        assert_eq!(sources_markdown(&[], "Hi."), None);
     }
 }

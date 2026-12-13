@@ -8,7 +8,7 @@ Noura guards these assets:
 
 - **Workspace content**: the files in your workspace folder, which hold your notes, tasks, projects, chats and Orbs
 - **Integrity of your files**: a change from Noura, a plugin, an Orb or another device never silently overwrites an edit made elsewhere
-- **Secrets**: AI provider keys, the Brave Search key, ChatGPT sign-in tokens, sync device keys and session tokens
+- **Secrets**: AI provider keys, ChatGPT sign-in tokens, sync device keys and session tokens
 - **Identity**: the stable ID of each object, your account's device chain and each workspace's membership
 - **Your intent**: an Orb or a plugin does only what you approved
 
@@ -58,11 +58,11 @@ A provider sees everything you send it. Noura can't limit what the provider keep
 
 ## Web access
 
-**Shipped.** Chats and Orbs search the web and read pages through Brave Search, once you add a Brave Search key. `local-core` makes every request:
+**Shipped.** Chats and Orbs search the web and read pages while the Web search switch is on, as it is by default. A search goes to the chat provider's own search when that provider has one, with your key or ChatGPT plan, and to the keyless services Exa, Parallel and Tavily otherwise. Those services see the query and the address of your device. `local-core` makes every request:
 
 - **Destinations**: HTTPS only, with no user info in the URL
 - **Addresses**: no loopback, link-local, private or cloud metadata address, checked on each resolved address and each redirect
-- **Size and time**: 10 results, 3 redirects, a 5 MiB response, 1 MiB of text and 15 seconds by default
+- **Size and time**: 10 results, 3 redirects, a 5 MiB response, 1 MiB of text, 15 seconds for a page and 25 for a search by default
 - **Content**: text types only. HTML becomes text, and Noura uses no browser cookies or history.
 
 Noura sends a web call only when a finished answer asked for that exact query or URL. A model that follows hostile instructions can still put workspace content into a query or a URL, which is how web access can leak data. The Orbs section below covers what limits this today and what will.

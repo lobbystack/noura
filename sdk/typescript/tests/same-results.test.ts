@@ -421,17 +421,17 @@ describe.each(HOSTS)('a plugin that declares ai, on %s', (_name, start) => {
 		expect(notes.ok).toEqual(notesSeen[0]);
 	});
 
-	test('searches and reads nothing on the web before you add a Brave Search key', async (context) => {
+	test('has web search on, and searches and reads nothing no model asked for', async (context) => {
 		if (!host) return context.skip();
-		expect(await probe(host, 'ai-web-ready')).toEqual({ ok: false });
+		expect(await probe(host, 'ai-web-ready')).toEqual({ ok: true });
 		for (const call of ['ai-web-search', 'ai-web-fetch']) {
 			expect(await probe(host, call)).toEqual({
 				error: {
 					tag: 'failed',
 					val: {
-						code: 'web_search_key_missing',
+						code: 'web_call_not_requested',
 						message:
-							'Add a Brave Search key in Settings > AI to search the web.',
+							'Noura searches the web or reads a page only when the model asks for that query or address.',
 					},
 				},
 			});

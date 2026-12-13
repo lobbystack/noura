@@ -306,8 +306,7 @@ fn kernel_tools(web: bool) -> Vec<AiToolDefinition> {
     if web {
         tools.push(tool(
             "web_search",
-            "Search the web with Brave Search. Returns each result's title, address and \
-             snippet.",
+            "Search the web. Returns each result's title, address and snippet.",
             json!({
                 "type": "object",
                 "properties": {
@@ -958,7 +957,7 @@ impl Ai {
                     .get("count")
                     .and_then(Value::as_u64)
                     .and_then(|count| u32::try_from(count.clamp(1, 10)).ok());
-                match self.kernel_web_search(query, count) {
+                match self.kernel_web_search(run, query, count) {
                     Ok(results) => tools::Settled::Answered(
                         json!({
                             "query": query,

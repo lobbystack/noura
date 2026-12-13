@@ -31,8 +31,8 @@
 //! search, list and read the workspace's notes. They only read, so their
 //! calls run without asking, as a read-only plugin tool's do.
 //!
-//! The service also holds web search: the Brave Search key and the
-//! searches and page reads plugins ask for, in [`web`], and Orbs, the
+//! The service also holds web search: its switch and the searches and
+//! page reads plugins and Orbs ask for, in [`web`], and Orbs, the
 //! workspace's personal agents, in [`orbs`]: an Orb's run calls the tools
 //! its file lists without asking, and triggers start runs while you're
 //! away.
@@ -54,7 +54,7 @@ pub(crate) mod orbs;
 mod tools;
 mod web;
 
-pub use web::{WEB_SEARCH_PROVIDER_NAME, WebSearchRow};
+pub use web::WebSearchRow;
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -361,7 +361,7 @@ pub(crate) struct Ai {
     /// The expiry threads that may still run. Each holds its workspace's
     /// index open, so the service waits for them when it goes.
     expiries: Mutex<Vec<JoinHandle<()>>>,
-    /// The web search key.
+    /// The web search switch and the web it searches.
     web: web::Web,
     /// What Orbs' triggers keep between checks.
     orb_triggers: Mutex<orbs::triggers::State>,

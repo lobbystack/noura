@@ -36,7 +36,17 @@ impl FakeServer {
             dns: vec![
                 ("garden.example.com", vec![public]),
                 ("notes.example.com", vec![public]),
-                ("api.search.brave.com", vec![public]),
+                (
+                    "mcp.exa.ai",
+                    vec!["2606:4700::6810:1".parse().unwrap(), public],
+                ),
+                ("mcp.parallel.ai", vec![public]),
+                ("api.tavily.com", vec![public]),
+                ("api.openai.com", vec![public]),
+                ("api.anthropic.com", vec![public]),
+                ("api.deepseek.com", vec![public]),
+                ("api.x.ai", vec![public]),
+                ("openrouter.ai", vec![public]),
                 ("intranet.example.com", vec!["10.0.0.5".parse().unwrap()]),
                 ("loopback.example.com", vec!["127.0.0.1".parse().unwrap()]),
                 (
@@ -76,18 +86,30 @@ impl WebTransport for FakeServer {
         Box::pin(async move { Ok(addresses) })
     }
 
+    /// Answers with the URL's scripted answers in turn, the last one again
+    /// once they run out.
     fn send(&self, request: TransportRequest) -> WebAccessFuture<'_, TransportResponse> {
-        let answer = self
+        let mut hops = self.hops.lock().unwrap();
+        let earlier = hops
+            .iter()
+            .filter(|hop| hop.url.as_str() == request.url.as_str())
+            .count();
+        let scripted: Vec<&TransportResponse> = self
             .answers
             .iter()
-            .find(|(url, _)| url == request.url.as_str())
-            .map(|(_, answer)| answer.clone())
+            .filter(|(url, _)| url == request.url.as_str())
+            .map(|(_, answer)| answer)
+            .collect();
+        let answer = scripted
+            .get(earlier.min(scripted.len().saturating_sub(1)))
+            .map(|answer| (*answer).clone())
             .unwrap_or(TransportResponse {
                 status: 404,
                 headers: Vec::new(),
                 body: Vec::new(),
             });
-        self.hops.lock().unwrap().push(request);
+        hops.push(request);
+        drop(hops);
         let delay = self.delay;
         Box::pin(async move {
             tokio::time::sleep(delay).await;

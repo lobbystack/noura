@@ -275,8 +275,8 @@ impl Capability {
             }
             Self::Ai => whole(
                 "Send your messages, chats and this workspace's content to the AI providers you \
-                 set up, and keep the chats in your workspace. Once you add a Brave Search key, \
-                 search the web and read public web pages when the AI asks to.",
+                 set up, keep the chats in your workspace, and search the web and read public \
+                 web pages when the AI asks to.",
             ),
             Self::Speech => whole(
                 "Record your microphone and the sound other apps play, and turn speech into \

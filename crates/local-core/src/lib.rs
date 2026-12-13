@@ -56,7 +56,9 @@ pub use watcher::WatchCoordinator;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use watcher::WatchFault;
 pub use web_access::*;
-pub use web_search::{BraveClient, WEB_SEARCH_PROVIDER, WebClient, WebFoundation};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use web_search::OfflineWebClient;
+pub use web_search::{LiveWebClient, WEB_SEARCH_PROVIDER, WebClient, WebFoundation};
 pub use workspace_format::merge::merge_text;
 pub use workspace_format::{
     MAX_FILE_NAME_CHARS, WORKSPACE_MANIFEST_PATH, WorkspaceManifest, WorkspaceObject,

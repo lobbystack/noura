@@ -1,19 +1,19 @@
-//! A fake web provider for the AI's web search: it records the key it was
-//! made with and every search and page read it gets, and answers from a
-//! script. Nothing leaves the computer.
+//! A fake web provider for the AI's web search: it records every search
+//! and page read it gets, and the provider search each call was made
+//! with, and answers from a script. Nothing leaves the computer.
 
 use std::sync::{Arc, Mutex};
 
 use app_core::web_client::{
-    WebAccessFuture, WebAccessProvider, WebClient, WebFetchRequest, WebFetchResponse,
-    WebSearchRequest, WebSearchResponse, WebSearchResult,
+    NativeSearch, NativeSearchApi, WebAccessFuture, WebAccessProvider, WebClient, WebFetchRequest,
+    WebFetchResponse, WebSearchRequest, WebSearchResponse, WebSearchResult,
 };
 use local_core::{CoreError, ErrorCategory};
 
-/// What a failing search's error carries: what Brave Search answered and
-/// the key, neither of which may reach a plugin, a chat file or the log.
+/// What a failing search's error carries: what a search service answered
+/// and a key, neither of which may reach a plugin, a chat file or the log.
 pub const RAW_WEB_FAILURE: &str =
-    "HTTP 422 {\"error\":{\"code\":\"SUBSCRIPTION_TOKEN_INVALID\"}} X-Subscription-Token: BSA-raw";
+    "HTTP 429 {\"error\":\"free quota exhausted\"} authorization: Bearer sk-raw-search-key";
 
 /// What the fake web provider got, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +24,9 @@ pub enum WebCall {
 
 #[derive(Default)]
 pub struct FakeWeb {
-    keys: Mutex<Vec<String>>,
+    /// The provider search each call was made with: its API, model and
+    /// credential.
+    natives: Mutex<Vec<Option<(NativeSearchApi, String, String)>>>,
     calls: Mutex<Vec<WebCall>>,
 }
 
@@ -33,9 +35,10 @@ impl FakeWeb {
         Arc::new(Self::default())
     }
 
-    /// The keys providers were made with.
-    pub fn keys(&self) -> Vec<String> {
-        self.keys.lock().unwrap().clone()
+    /// The provider search each call was made with, as its API, model and
+    /// credential, or `None` for the keyless services.
+    pub fn natives(&self) -> Vec<Option<(NativeSearchApi, String, String)>> {
+        self.natives.lock().unwrap().clone()
     }
 
     /// Every search and page read so far.
@@ -48,8 +51,14 @@ impl FakeWeb {
 pub struct FakeWebClient(pub Arc<FakeWeb>);
 
 impl WebClient for FakeWebClient {
-    fn provider(&self, key: &str) -> Arc<dyn WebAccessProvider> {
-        self.0.keys.lock().unwrap().push(key.to_owned());
+    fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider> {
+        self.0.natives.lock().unwrap().push(native.map(|native| {
+            (
+                native.api,
+                native.model.clone(),
+                native.credential.to_string(),
+            )
+        }));
         Arc::new(Provider(self.0.clone()))
     }
 }
@@ -66,7 +75,7 @@ fn raw_failure(code: &str, category: ErrorCategory) -> CoreError {
 
 impl WebAccessProvider for Provider {
     /// Finds two results for any query, and fails for the queries
-    /// `rejected key` and `rate limited` as Brave Search does.
+    /// `rate limited` and `broken` as the search services do.
     fn search(&self, request: WebSearchRequest) -> WebAccessFuture<'_, WebSearchResponse> {
         self.0
             .calls
@@ -75,14 +84,11 @@ impl WebAccessProvider for Provider {
             .push(WebCall::Search(request.query.clone()));
         Box::pin(async move {
             match request.query.as_str() {
-                "rejected key" => Err(raw_failure(
-                    "web_search_key_rejected",
-                    ErrorCategory::Credential,
-                )),
                 "rate limited" => Err(raw_failure(
                     "web_search_rate_limited",
                     ErrorCategory::Transient,
                 )),
+                "broken" => Err(raw_failure("web_search_failed", ErrorCategory::Provider)),
                 query => Ok(WebSearchResponse {
                     results: vec![
                         WebSearchResult {
@@ -92,7 +98,7 @@ impl WebAccessProvider for Provider {
                         },
                         WebSearchResult {
                             title: "Pruning".into(),
-                            url: "https://notes.example.com/prune".into(),
+                            url: "https://www.notes.example.com/prune".into(),
                             snippet: "Pinch the suckers.".into(),
                         },
                     ],

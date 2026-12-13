@@ -45,9 +45,6 @@ const META_PRESCAN_BYTES: usize = 1024;
 /// The width the text of an HTML page wraps at.
 const TEXT_WIDTH: usize = 100;
 
-/// The width a one-line fragment renders at before its lines join.
-const LINE_WIDTH: usize = 1000;
-
 /// How deeply a page's elements may nest. Pages people read nest a few
 /// dozen deep; converting one nested this deep takes milliseconds.
 const MAX_NESTING: usize = 1024;
@@ -122,18 +119,6 @@ pub(crate) async fn fetch(
         response_bytes: response.body.len(),
         truncated,
     })
-}
-
-/// The text of an HTML fragment on one line, as for a search result's
-/// title or snippet: tags gone, entities decoded, runs of white space as
-/// one space. A fragment Noura can't read by `deadline`, or that nests
-/// too deeply, comes back empty.
-pub(crate) fn plain_line(fragment: &str, deadline: Instant) -> String {
-    let config = html2text::config::plain_no_decorate().allow_width_overflow();
-    match convert(&config, fragment, LINE_WIDTH, deadline) {
-        Ok(text) => text.split_whitespace().collect::<Vec<_>>().join(" "),
-        Err(_) => String::new(),
-    }
 }
 
 /// The text of an HTML page, with emphasis marked as in Markdown and its
@@ -478,7 +463,8 @@ mod tests {
 
     use super::*;
     use crate::web_access::{
-        BraveSearch, WebAccessLimits, WebAccessProviderConfig, WebAccessService, WebFetchInput,
+        KeylessPool, LiveWeb, WebAccessLimits, WebAccessProviderConfig, WebAccessService,
+        WebFetchInput,
         test_server::{FakeServer, page, redirect},
     };
 
@@ -487,10 +473,14 @@ mod tests {
         service
             .configure(
                 WebAccessProviderConfig {
-                    id: "brave-search".into(),
+                    id: "web-search".into(),
                     user_consent_granted: true,
                 },
-                Arc::new(BraveSearch::with_transport("key", server.clone())),
+                Arc::new(LiveWeb::new(
+                    server.clone(),
+                    Arc::new(KeylessPool::default()),
+                    None,
+                )),
             )
             .unwrap();
         service
@@ -909,19 +899,5 @@ mod tests {
         assert_eq!(depth(&shallow).unwrap(), MAX_NESTING);
         let deep = format!("{}x", "<div>".repeat(MAX_NESTING - 1));
         assert_eq!(depth(&deep).unwrap_err().code, "web_page_unreadable");
-    }
-
-    #[test]
-    fn a_snippet_loses_its_markup_and_extra_white_space() {
-        let later = Instant::now() + Duration::from_secs(10);
-        assert_eq!(
-            plain_line(
-                "Grow <strong>tomatoes</strong> &amp; basil\n  in   sun",
-                later
-            ),
-            "Grow tomatoes & basil in sun"
-        );
-        assert_eq!(plain_line("", later), "");
-        assert_eq!(plain_line(&"<rb>".repeat(5000), later), "");
     }
 }

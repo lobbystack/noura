@@ -18,8 +18,8 @@ Noura keeps the providers and their keys on this device, and no call returns a k
 - `readRun(id)`: the run as it stands now, with the answer so far in `text`.
 - `answerTools(run, results, tools)`: answer the tool calls of a completed run, one result per call, and stream the model's next answer into the same run.
 - `stop(id)`: stop a run. The answer so far stays in the chat as a cancelled message.
-- `webReady()`: whether the model may search the web and read pages. It returns `true` once you add a Brave Search key in Settings > Web search.
-- `webSearch(query, maxResults)`: search the web with Brave Search and get each result's `title`, `url` and `snippet`. Pass from 1 to 10 for `maxResults`, or `undefined` for 10. The query must be one the model asked for in a `web_search` call.
+- `webReady()`: whether the model may search the web and read pages. It returns `true` while Web search is on in Settings, as it is until you turn it off.
+- `webSearch(query, maxResults)`: search the web and get each result's `title`, `url` and `snippet`. The `snippet` may be empty. Pass from 1 to 10 for `maxResults`, or `undefined` for 10. The query must be one the model asked for in a `web_search` call.
 - `complete(request)`: send one prompt to a provider and get its answer, without a chat. Pass the provider's `id`, or `undefined` for your first provider, `instructions` for the model, the `prompt`, and `json: true` when the answer must be one JSON value, which Noura checks. The answer's `text` holds Markdown or the JSON text. Noura waits up to two minutes, and the wait doesn't count toward the call's deadline. A failure throws a `completion-error`: `refused` with an error, or `failed` with a `failure` whose `code` is, for example, `no_provider`, `provider_request_failed` or `invalid_json`.
 - `webFetch(url)`: read the page at an `https` address and get its `text`, the `url` that answered after redirects, its `contentType` and whether Noura cut the text at its size limit (`truncated`). The address must be one the model asked for in a `web_fetch` call.
 
@@ -58,14 +58,14 @@ Offer the model web tools in `send` and `answerTools` only while `webReady()` re
 
 Noura sends a search or a page read only to answer your model. One of your runs must have completed with a `web_search` call whose `query` matches, or a `web_fetch` call whose `url` matches, and still wait for `answerTools`. Any other call fails with `web_call_not_requested`, and nothing leaves the device.
 
-Noura sends each web request for the plugin through its own boundary, so the plugin needs no `network` capability and opens no connection. Adding the Brave Search key is your say-so, so Noura asks nothing before each call.
+Noura sends each web request for the plugin through its own boundary, so the plugin needs no `network` capability and opens no connection. Web search needs no key, and Noura asks nothing before each call. A search goes to the provider of the run that asked when that provider searches the web itself, such as OpenAI, Anthropic or DeepSeek, with the provider's key or your ChatGPT plan. Otherwise it goes to a keyless search service: Exa, Parallel or Tavily.
 
 A web call that fails throws a `web-error`:
 
 - `refused`: Noura refused the call as it refuses the interface's other calls, such as `capability-not-declared` with `ai`.
-- `failed`: the call failed with a `failure`, whose `code` says why, such as `web_search_key_missing`, `web_call_not_requested`, `web_search_key_rejected`, `web_search_rate_limited`, `web_url_not_https` or `web_url_unsafe_host`. Its `message` holds Noura's own words for the model or for you.
+- `failed`: the call failed with a `failure`, whose `code` says why, such as `web_search_off`, `web_call_not_requested`, `web_search_rate_limited`, `web_url_not_https` or `web_url_unsafe_host`. Noura no longer returns `web_search_key_missing` or `web_search_key_rejected`. Its `message` holds Noura's own words for the model or for you.
 
-Pass a failure back to the model as the call's result, so the chat goes on without the web. A failure never holds the key or what Brave Search or the site answered.
+Pass a failure back to the model as the call's result, so the chat goes on without the web. A failure never holds a key or what a search service or the site answered.
 
 `webFetch` reads only HTML and plain text, up to 5 MiB. It follows up to three redirects and checks every address each host resolves to. It refuses local and private addresses before it connects, and it cuts the text at 1 MiB. Noura gives up on a page after 15 seconds, turning it into text included, and refuses a page whose elements nest more than 1,024 deep with `web_page_unreadable`.
 
@@ -200,4 +200,4 @@ export const view: ViewExports = {
 - A chat is a folder of Markdown files in the workspace: `chat.md` and one file per message. A plugin with `workspace-read` reads them like other files, but only `ai` changes them.
 - The mock host asks no provider. Pass `providers` to `createMockHost` to list some. A run there streams until the plugin stops it, and `complete` fails with `no_provider`.
 - In the mock host, your plugin is the only one on, so `workspaceTools` returns your plugin's own tools, then Noura's note tools. No run there completes, so `runTools` and `resume` have nothing to do.
-- The mock host has no Brave Search key. Its `webReady` returns `false`, and `webSearch` and `webFetch` fail with `web_search_key_missing`, as Noura's do before you add a key.
+- The mock host has web search on, as Noura does, but no model there asks for a search. Its `webReady` returns `true`, and `webSearch` and `webFetch` fail with `web_call_not_requested`, as Noura's do for a query or address no model asked for.

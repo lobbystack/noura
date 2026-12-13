@@ -662,6 +662,35 @@ impl AiFoundation {
         Ok(AiStreamOperation { receiver })
     }
 
+    /// The web search the provider `provider_id` answers itself, with the
+    /// model `model` or the provider's own, and its key or a fresh access
+    /// token for your ChatGPT plan. `None` when the provider doesn't
+    /// search, has no key, or isn't there: the keyless services search
+    /// then.
+    pub async fn native_search(
+        &self,
+        provider_id: &str,
+        model: Option<&str>,
+    ) -> Option<crate::NativeSearch> {
+        let provider = self.provider(provider_id, "web_search").ok()?;
+        let api =
+            crate::NativeSearchApi::for_provider(&provider.kind, provider.endpoint.as_deref())?;
+        let reference = provider.credential_ref.as_deref()?;
+        let (credential, base) = if api == crate::NativeSearchApi::ChatGpt {
+            let sessions = self.plan();
+            let token = sessions.access_token(reference, false).await.ok()?;
+            (token, Some(sessions.endpoints.api.clone()))
+        } else {
+            (self.credentials.get(reference).ok()?, None)
+        };
+        Some(crate::NativeSearch {
+            api,
+            model: model.unwrap_or(&provider.model).to_owned(),
+            credential: zeroize::Zeroizing::new(credential),
+            base,
+        })
+    }
+
     pub fn cancel_stream(&self, operation_id: &str) -> Result<AiCancelOutcome> {
         validate_operation_id(operation_id, "ai_stream_cancel")?;
         Ok(AiCancelOutcome {
@@ -857,6 +886,134 @@ mod tests {
             }
             self.inner.delete(reference)
         }
+    }
+
+    /// Each provider that searches itself searches with its key, or your
+    /// plan's access token, and its model; any other provider, one at an
+    /// address you set and one without a key leave the search to the
+    /// keyless services.
+    #[tokio::test]
+    async fn a_provider_that_searches_itself_searches_with_its_own_key_and_model() {
+        let folder = tempdir().unwrap();
+        let credentials = Arc::new(crate::MemoryCredentials::new());
+        let foundation =
+            AiFoundation::open_with(folder.path().join("ai.json"), credentials.clone()).unwrap();
+        let hosted = |id: &str, kind: &str, endpoint: Option<&str>| AiProviderConfig {
+            id: id.into(),
+            kind: kind.into(),
+            display_name: id.into(),
+            model: format!("{id}-model"),
+            endpoint: endpoint.map(str::to_owned),
+            credential_ref: None,
+            enabled: true,
+            context_window: None,
+        };
+        for (id, kind, endpoint, key) in [
+            ("openai", "openai", None, Some("sk-openai")),
+            ("anthropic", "anthropic", None, Some("sk-ant")),
+            ("deepseek", "deepseek", None, Some("sk-deepseek")),
+            ("xai", "xai", None, Some("xai-key")),
+            ("openrouter", "open_router", None, Some("sk-or")),
+            ("gemini", "gemini", None, Some("gemini-key")),
+            ("ollama", "ollama", None, None),
+            (
+                "lmstudio",
+                "openai",
+                Some("http://localhost:1234/v1"),
+                Some("lm"),
+            ),
+            ("keyless", "anthropic", None, None),
+        ] {
+            foundation
+                .save_provider(hosted(id, kind, endpoint))
+                .unwrap();
+            if let Some(key) = key {
+                foundation.set_credential(id, key).unwrap();
+            }
+        }
+        let credential = chatgpt::ChatGptCredential {
+            email: None,
+            issuer: "https://auth.openai.com".into(),
+            subject: "user-1".into(),
+            client_id: "oaiapp_1".into(),
+            ext_agent_host_id: "host-1".into(),
+            id_token: "id-token".into(),
+            access_token: "plan-access-token".into(),
+            refresh_token: "plan-refresh-token".into(),
+            token_type: "Bearer".into(),
+            expires_at: chatgpt::now() + 3600,
+            scopes: Vec::new(),
+            saved_at: chatgpt::now(),
+        };
+        foundation.save_chatgpt(&credential, "gpt-6.2-sol").unwrap();
+
+        let searched = |found: Option<crate::NativeSearch>| {
+            found.map(|search| {
+                (
+                    search.api,
+                    search.model.clone(),
+                    search.credential.to_string(),
+                    search.base.clone(),
+                )
+            })
+        };
+        use crate::NativeSearchApi as Api;
+        for (id, expected) in [
+            (
+                "openai",
+                Some((Api::OpenAi, "openai-model", "sk-openai", None)),
+            ),
+            (
+                "anthropic",
+                Some((Api::Anthropic, "anthropic-model", "sk-ant", None)),
+            ),
+            (
+                "deepseek",
+                Some((Api::DeepSeek, "deepseek-model", "sk-deepseek", None)),
+            ),
+            ("xai", Some((Api::Xai, "xai-model", "xai-key", None))),
+            (
+                "openrouter",
+                Some((Api::OpenRouter, "openrouter-model", "sk-or", None)),
+            ),
+            (
+                "chatgpt",
+                Some((
+                    Api::ChatGpt,
+                    "gpt-6.2-sol",
+                    "plan-access-token",
+                    Some(chatgpt::RESOURCE),
+                )),
+            ),
+            ("gemini", None),
+            ("ollama", None),
+            ("lmstudio", None),
+            ("keyless", None),
+            ("missing", None),
+        ] {
+            let expected = expected.map(|(api, model, key, base)| {
+                (
+                    api,
+                    model.to_owned(),
+                    key.to_owned(),
+                    base.map(str::to_owned),
+                )
+            });
+            assert_eq!(
+                searched(foundation.native_search(id, None).await),
+                expected,
+                "{id}"
+            );
+        }
+        // An Orb that names another model of the provider searches with it.
+        assert_eq!(
+            foundation
+                .native_search("anthropic", Some("claude-haiku-5-5"))
+                .await
+                .unwrap()
+                .model,
+            "claude-haiku-5-5"
+        );
     }
 
     /// Whoever reads the provider list as without a provider finds its key

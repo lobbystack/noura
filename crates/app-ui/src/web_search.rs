@@ -1,23 +1,20 @@
-//! What the kernel draws for web search: the Web search section of
-//! Settings, where you keep the Brave Search key in the credential store.
-//! Plugins don't draw it, so no plugin can read the key.
+//! What the kernel draws for web search: the Web search switch in
+//! Settings, on until you turn it off.
 
 use app_core::App;
 use egui::{Ui, UiBuilder, accesskit::Role};
-use zeroize::Zeroizing;
 
 use crate::{
-    ai::{alert, text_field},
-    common::{
-        Btn, NodeBounds, Size, Variant, description, field_label, primary_button, settings_card,
-    },
+    ai::alert,
+    common::{NodeBounds, field_label, settings_card, switch},
 };
+
+/// The switch's label.
+const WEB_SEARCH: &str = "Web search";
 
 /// What the Web search section remembers between frames.
 #[derive(Default)]
 pub(crate) struct WebSettingsView {
-    /// The key being typed. It leaves memory once saved.
-    key: Zeroizing<String>,
     /// Why the last change didn't go in.
     problem: Option<String>,
 }
@@ -28,40 +25,30 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
         alert(ui, &problem);
         return;
     }
-    if let Some(problem) = &view.problem {
-        alert(ui, problem);
-    }
-    let row = app.web_search();
+    let mut on = app.web_search().enabled;
+    let mut flipped = false;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
-        .accessibility_label("Brave Search key");
-    let mut changed = None;
+        .accessibility_label(WEB_SEARCH);
     ui.bounded_scope(builder, |ui| {
         settings_card(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
-            field_label(ui, "Brave Search key");
-            description(ui, if row.has_key { "Saved" } else { "No key" });
-            let label = if row.has_key { "New key" } else { "Key" };
-            text_field(ui, label, &mut view.key, true);
-            ui.horizontal(|ui| {
-                let ready = !view.key.trim().is_empty();
-                if primary_button(ui, "Save key", ready).clicked() {
-                    changed = Some(app.save_web_search_key(&view.key));
-                    view.key = Zeroizing::new(String::new());
-                }
-                if row.has_key
-                    && Btn::new("Remove key")
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm)
-                        .show(ui)
-                        .clicked()
-                {
-                    changed = Some(app.remove_web_search_key());
-                }
+            ui.horizontal_top(|ui| {
+                let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    field_label(ui, WEB_SEARCH);
+                    if let Some(problem) = &view.problem {
+                        alert(ui, problem);
+                    }
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    flipped = switch(ui, &mut on, WEB_SEARCH, true).changed();
+                });
             });
         });
     });
-    if let Some(changed) = changed {
-        view.problem = changed.err().map(|error| error.message);
+    if flipped {
+        view.problem = app.set_web_search(on).err().map(|error| error.message);
     }
 }

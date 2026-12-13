@@ -94,6 +94,19 @@
 			of it.
 		</li>
 		<li>
+			<strong>Web search.</strong> Web search stays on until you turn it off in the
+			AI settings. When a chat or an Orb searches the web, Noura sends the query from
+			your device to that chat's AI provider if the provider searches the web itself:
+			OpenAI, including your ChatGPT plan, Anthropic, DeepSeek, xAI, or OpenRouter.
+			With any other provider, or when that search fails, Noura sends the query to
+			<a href="https://exa.ai/privacy-policy">Exa</a>,
+			<a href="https://parallel.ai/privacy-policy">Parallel</a>, or
+			<a href="https://www.tavily.com/privacy">Tavily</a>, which need no account.
+			Each gets the query and your IP address and handles them under its own
+			privacy policy. When the AI reads a web page, that site gets your IP address,
+			as it would from your browser. We don't receive any of it.
+		</li>
+		<li>
 			<strong>API keys.</strong> Noura stores provider keys and your ChatGPT sign-in
 			in your operating system's credential store. They never reach us. If you continue
 			with ChatGPT, OpenAI handles that sign-in.

@@ -533,8 +533,9 @@ export class MockHost {
 				refused('speech');
 			}
 		};
-		// The mock host has no Brave Search key, so web calls fail closed as
-		// Noura's do without one. A refusal comes wrapped as `refused`.
+		// The mock host has web search on, as Noura does, but no model there
+		// asks for a search, so web calls fail as Noura's do for a query or
+		// address no model asked for. A refusal comes wrapped as `refused`.
 		const web = (): never => {
 			if (!this.declares('ai')) {
 				throw {
@@ -545,9 +546,9 @@ export class MockHost {
 			throw {
 				tag: 'failed',
 				val: {
-					code: 'web_search_key_missing',
+					code: 'web_call_not_requested',
 					message:
-						'Add a Brave Search key in Settings > AI to search the web.',
+						'Noura searches the web or reads a page only when the model asks for that query or address.',
 				},
 			};
 		};
@@ -835,7 +836,7 @@ export class MockHost {
 				},
 				webReady: () => {
 					ai();
-					return false;
+					return true;
 				},
 				// The mock host keeps no Orbs: only the default Orb, which
 				// plain chats belong to.

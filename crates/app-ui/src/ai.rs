@@ -214,7 +214,7 @@ fn key_field(
 /// may read in the open workspace.
 pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
     // The rows below set their own spacing; what follows on the page, such
-    // as the Brave Search card, gets its spacing back.
+    // as the Web search card, gets its spacing back.
     ui.scope(|ui| providers(ui, app, view));
 }
 

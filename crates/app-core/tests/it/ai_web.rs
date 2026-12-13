@@ -1,24 +1,26 @@
 //! Seam 1: web search and page reads for the AI, with a fake provider and
-//! a fake web provider. You add a Brave Search key in Settings, which
-//! goes only to the credential store. Adding it is your say-so, so
-//! nothing asks per workspace. Until it's there, web calls fail closed
-//! and the fake web provider gets nothing. Once it is, the model's
-//! searches and page reads reach it, and the chat records each call and
-//! its sources. A plugin's search or page read goes out only to answer a
-//! call its own model made, for the query or address the model named.
-//! Removing the key fails the next call and the chat goes on, and
-//! failures reach
-//! the chat as public errors without the key or what Brave Search
-//! answered. One test joins the real Brave Search client to a chat, with a
+//! a fake web provider. Web search is on until you turn it off in
+//! Settings, and needs no key. The model's searches and page reads reach
+//! the web provider, and the chat records each call and its sources, with
+//! the sources under the answer. A search goes to the chat's provider's
+//! own search, with its key, when it searches itself, and to the keyless
+//! services otherwise. A plugin's search or page read goes out only to
+//! answer a call its own model made, for the query or address the model
+//! named. Turning web search off fails the next call and the chat goes on,
+//! and failures reach the chat as public errors without a key or what a
+//! service answered. One test joins the live web client to a chat, with a
 //! scripted stand-in for the network below the request boundary.
 
 use crate::support;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 
-use app_core::web_client::{WebAccessFuture, WebAccessProvider, WebClient};
+use app_core::web_client::{
+    KeylessPool, KeylessService, LiveWeb, NativeSearch, NativeSearchApi, WebAccessFuture,
+    WebAccessProvider, WebClient,
+};
 use app_core::{App, PluginEvent, PluginPlace, ViewKind, ViewNode};
-use local_core::{AiToolCall, BraveSearch, TransportRequest, TransportResponse, WebTransport};
+use local_core::{AiToolCall, TransportRequest, TransportResponse, WebTransport};
 use serde_json::{Value, json};
 use support::{
     FakeSystem, Fixture,
@@ -27,7 +29,8 @@ use support::{
     web::{FakeWeb, FakeWebClient, RAW_WEB_FAILURE, WebCall},
 };
 
-const KEY: &str = "BSA-live-0123456789abcdef";
+/// The chat provider's key, which its own search uses.
+const KEY: &str = "sk-openai-live-0123456789abcdef";
 
 /// A workspace with the AI plugin on and one provider, talking to a fake
 /// provider and a fake web provider. The app comes first, so it closes
@@ -46,10 +49,17 @@ struct Searching {
 /// What a test sets up before the chat.
 #[derive(Clone, Copy)]
 struct Setup {
-    key: Option<&'static str>,
+    /// Whether web search is on.
+    on: bool,
+    /// The chat's provider: its kind, model and key.
+    provider: (&'static str, &'static str, Option<&'static str>),
 }
 
-const READY: Setup = Setup { key: Some(KEY) };
+/// A chat with a model on this computer, which doesn't search itself.
+const READY: Setup = Setup {
+    on: true,
+    provider: ("ollama", "llama3", None),
+};
 
 impl Searching {
     fn new(setup: Setup) -> Option<Self> {
@@ -70,11 +80,12 @@ impl Searching {
         let web = FakeWeb::new();
         app.set_web_client(Arc::new(FakeWebClient(web.clone())));
         let plugin = ai::with_ai(&mut app, &provider)?;
+        let (kind, model, key) = setup.provider;
         let id = app
-            .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+            .save_ai_provider(ai::provider("Chat", kind, model, key))
             .unwrap();
-        if let Some(key) = setup.key {
-            app.save_web_search_key(key).unwrap();
+        if !setup.on {
+            app.set_web_search(false).unwrap();
         }
         support::settle(&mut app);
         Some(Self {
@@ -177,10 +188,7 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
 
     chat.send("Find a tomato guide");
     chat.requests(1);
-    assert_eq!(
-        chat.provider.requests()[0].tools,
-        [ai::NOTE_TOOLS.as_slice(), &["web_search", "web_fetch"]].concat()
-    );
+    assert_eq!(chat.provider.requests()[0].tools, ai::chat_tools(&[]));
 
     chat.provider.say(0, "Let me look.");
     chat.call(0, "call_1", "web_search", search("tomato care"));
@@ -197,16 +205,13 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
                 },
                 {
                     "title": "Pruning",
-                    "url": "https://notes.example.com/prune",
+                    "url": "https://www.notes.example.com/prune",
                     "snippet": "Pinch the suckers."
                 }
             ]
         })
     );
-    assert_eq!(
-        chat.provider.requests()[1].tools,
-        [ai::NOTE_TOOLS.as_slice(), &["web_search", "web_fetch"]].concat()
-    );
+    assert_eq!(chat.provider.requests()[1].tools, ai::chat_tools(&[]));
 
     chat.call(
         1,
@@ -255,13 +260,18 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
             .iter()
             .any(|text| text.contains("tool_name: web_search")
                 && text.contains("https://garden.example.com/tomatoes")
-                && text.contains("https://notes.example.com/prune")
+                && text.contains("https://www.notes.example.com/prune")
                 && text.contains("Pinch the suckers.")),
         "{results:?}"
     );
 
-    // The page shows what the model searched for and read, and the
-    // sources it found.
+    // A model on this computer doesn't search itself, so each call went to
+    // the keyless services.
+    assert_eq!(chat.web.natives(), [None, None]);
+
+    // The page shows what the model searched for and read, the sources it
+    // found with their domains, and the sources again under the answer,
+    // as links.
     let lines = ai::lines(&chat.app);
     assert!(
         lines.contains(&"Searched the web for \u{201c}tomato care\u{201d}".to_owned()),
@@ -271,23 +281,94 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
         lines.contains(&"Read https://garden.example.com/tomatoes".to_owned()),
         "{lines:?}"
     );
-    assert!(
-        lines.contains(&"md: Water them weekly.".to_owned()),
-        "{lines:?}"
+    let answer = lines
+        .iter()
+        .position(|line| line == "md: Water them weekly.")
+        .unwrap_or_else(|| panic!("{lines:?}"));
+    assert_eq!(
+        lines[answer + 1],
+        "md: Sources\n\n\
+         - [tomato care guide](https://garden.example.com/tomatoes) · garden.example.com\n\
+         - [Pruning](https://www.notes.example.com/prune) · notes.example.com"
     );
     assert_eq!(
         items(&chat.app),
         [
             (
                 "tomato care guide".to_owned(),
-                Some("https://garden.example.com/tomatoes".to_owned())
+                Some("garden.example.com".to_owned())
             ),
-            (
-                "Pruning".to_owned(),
-                Some("https://notes.example.com/prune".to_owned())
-            ),
+            ("Pruning".to_owned(), Some("notes.example.com".to_owned())),
         ]
     );
+}
+
+/// An answer that links some of the sources shows only those under it.
+#[test]
+fn an_answer_shows_only_the_sources_it_links() {
+    let Some(mut chat) = Searching::new(READY) else {
+        return;
+    };
+    chat.send("Find a tomato guide");
+    chat.requests(1);
+    chat.call(0, "call_1", "web_search", search("tomato care"));
+    chat.answer(
+        1,
+        "Water them weekly ([guide](https://garden.example.com/tomatoes)).",
+    );
+
+    let lines = ai::lines(&chat.app);
+    assert!(
+        lines.contains(
+            &"md: Sources\n\n\
+              - [tomato care guide](https://garden.example.com/tomatoes) · garden.example.com"
+                .to_owned()
+        ),
+        "{lines:?}"
+    );
+}
+
+/// Each provider that searches itself gets the search, with its key and
+/// its model; one that doesn't, such as Gemini, leaves it to the keyless
+/// services.
+#[test]
+fn a_search_goes_to_the_chats_own_provider_when_it_searches_itself() {
+    for (kind, model, key, native) in [
+        (
+            "openai",
+            "gpt-6-luna",
+            Some(KEY),
+            Some((NativeSearchApi::OpenAi, "gpt-6-luna", KEY)),
+        ),
+        (
+            "deepseek",
+            "deepseek-flash",
+            Some("sk-deepseek"),
+            Some((NativeSearchApi::DeepSeek, "deepseek-flash", "sk-deepseek")),
+        ),
+        (
+            "anthropic",
+            "claude-sonnet-5-5",
+            Some("sk-ant"),
+            Some((NativeSearchApi::Anthropic, "claude-sonnet-5-5", "sk-ant")),
+        ),
+        ("gemini", "gemini-4-hydrogen", Some("gemini-key"), None),
+    ] {
+        let Some(mut chat) = Searching::new(Setup {
+            on: true,
+            provider: (kind, model, key),
+        }) else {
+            return;
+        };
+        chat.send("Find a tomato guide");
+        chat.requests(1);
+        chat.call(0, "call_1", "web_search", search("tomato care"));
+        assert!(chat.result(1, "call_1")["results"].is_array(), "{kind}");
+        chat.answer(1, "Water them weekly.");
+
+        let expected = native.map(|(api, model, key)| (api, model.to_owned(), key.to_owned()));
+        assert_eq!(chat.web.natives(), [expected], "{kind}");
+    }
 }
 
 /// The model sees the workspace's tools beside the web tools in every
@@ -529,51 +610,64 @@ fn a_plugin_reaches_the_web_only_to_answer_its_own_models_call() {
     assert_eq!(chat.web.calls(), [WebCall::Search("tomato care".into())]);
 }
 
+const OFF: Setup = Setup {
+    on: false,
+    provider: ("ollama", "llama3", None),
+};
+
 #[test]
-fn without_a_key_web_calls_fail_closed_and_reach_no_web_provider() {
-    {
-        let code = "web_search_key_missing";
-        let Some(mut chat) = Searching::new(Setup { key: None }) else {
-            return;
-        };
+fn while_web_search_is_off_web_calls_fail_closed_and_reach_no_web_provider() {
+    let Some(mut chat) = Searching::new(OFF) else {
+        return;
+    };
 
-        chat.send("Find a tomato guide");
-        chat.requests(1);
-        // The model is offered the note tools but not the web tools...
-        assert_eq!(chat.provider.requests()[0].tools, ai::NOTE_TOOLS, "{code}");
-        // ...and when it asks for one anyway, the call fails closed.
-        chat.call(0, "call_1", "web_search", search("tomato care"));
-        assert_eq!(chat.result(1, "call_1")["error"]["code"], code);
-        chat.call(
-            1,
-            "call_2",
-            "web_fetch",
-            json!({ "url": "https://garden.example.com/" }),
-        );
-        assert_eq!(chat.result(2, "call_2")["error"]["code"], code);
-        chat.answer(2, "I can't search the web here.");
+    chat.send("Find a tomato guide");
+    chat.requests(1);
+    // The model is offered the note tools but not the web tools...
+    assert_eq!(chat.provider.requests()[0].tools, ai::NOTE_TOOLS);
+    // ...and when it asks for one anyway, the call fails closed.
+    chat.call(0, "call_1", "web_search", search("tomato care"));
+    assert_eq!(
+        chat.result(1, "call_1"),
+        json!({ "error": {
+            "code": "web_search_off",
+            "message": "Web search is off. Turn it on in Settings > AI."
+        }})
+    );
+    chat.call(
+        1,
+        "call_2",
+        "web_fetch",
+        json!({ "url": "https://garden.example.com/" }),
+    );
+    assert_eq!(chat.result(2, "call_2")["error"]["code"], "web_search_off");
+    chat.answer(2, "I can't search the web here.");
 
-        assert!(chat.web.calls().is_empty(), "{code}");
-        assert!(chat.web.keys().is_empty(), "{code}");
-    }
+    assert!(chat.web.calls().is_empty());
+    assert!(chat.web.natives().is_empty());
 }
 
 #[test]
-fn the_key_stays_on_this_device_and_a_relaunch_reads_it_back() {
-    let Some(chat) = Searching::new(READY) else {
+fn web_search_is_on_by_default_and_turning_it_off_lasts_on_this_device() {
+    let Some(mut chat) = Searching::new(READY) else {
         return;
     };
-    assert!(chat.app.web_search().has_key);
-    // The key's reference lives in this device's app data, and the
-    // workspace holds nothing of it.
-    let app_data = chat.fixture.app_data.path();
+    assert!(chat.app.web_search().enabled);
+    // Nothing is written until you change it, and the workspace never
+    // holds it.
+    let app_data = chat.fixture.app_data.path().to_owned();
+    assert!(!app_data.join("ai/web.json").exists());
+
+    chat.app.set_web_search(false).unwrap();
+    assert!(!chat.app.web_search().enabled);
     assert!(app_data.join("ai/web.json").exists());
-    assert!(!app_data.join("ai/web-consents.json").exists());
-    assert!(chat.fixture.snapshot().iter().all(|(_, bytes)| {
-        bytes
-            .as_deref()
-            .is_none_or(|bytes| !String::from_utf8_lossy(bytes).contains(KEY))
-    }));
+    assert!(
+        chat.fixture
+            .snapshot()
+            .iter()
+            .all(|(path, _)| !path.contains("web.json"))
+    );
+
     let system = chat.system.clone();
     let Searching {
         app,
@@ -583,11 +677,11 @@ fn the_key_stays_on_this_device_and_a_relaunch_reads_it_back() {
     } = chat;
     drop(app);
     let app = fixture.app_with(system);
-    assert!(app.web_search().has_key);
+    assert!(!app.web_search().enabled);
 }
 
 #[test]
-fn removing_the_key_fails_the_next_web_call_and_the_chat_goes_on() {
+fn turning_web_search_off_fails_the_next_web_call_and_the_chat_goes_on() {
     let Some(mut chat) = Searching::new(READY) else {
         return;
     };
@@ -596,15 +690,12 @@ fn removing_the_key_fails_the_next_web_call_and_the_chat_goes_on() {
     chat.call(0, "call_1", "web_search", search("tomato care"));
     assert!(chat.result(1, "call_1")["results"].is_array());
 
-    chat.app.remove_web_search_key().unwrap();
+    chat.app.set_web_search(false).unwrap();
     support::settle(&mut chat.app);
-    assert!(!chat.app.web_search().has_key);
+    assert!(!chat.app.web_search().enabled);
     chat.call(1, "call_2", "web_search", search("more tomatoes"));
 
-    assert_eq!(
-        chat.result(2, "call_2")["error"]["code"],
-        "web_search_key_missing"
-    );
+    assert_eq!(chat.result(2, "call_2")["error"]["code"], "web_search_off");
     assert_eq!(chat.provider.requests()[2].tools, ai::NOTE_TOOLS);
     assert_eq!(chat.web.calls(), [WebCall::Search("tomato care".into())]);
     chat.answer(2, "Water them weekly.");
@@ -658,36 +749,36 @@ fn assert_nowhere(chat: &Searching, log: &support::logs::Capture, secrets: &[&st
     }
 }
 
+/// The chat provider's key reaches its own search and nothing else: not
+/// the page, the workspace, the app data's files or the log.
 #[test]
-fn the_brave_search_key_goes_only_to_the_credential_store_and_the_web_provider() {
+fn the_providers_key_goes_only_to_its_own_search() {
     let log = log();
-    let Some(mut chat) = Searching::new(Setup { key: None }) else {
+    let Some(mut chat) = Searching::new(Setup {
+        on: true,
+        provider: ("openai", "gpt-6-luna", Some(KEY)),
+    }) else {
         return;
     };
-    assert!(!chat.app.web_search().has_key);
-
-    chat.app.save_web_search_key(KEY).unwrap();
-
-    assert!(chat.app.web_search().has_key);
-    assert_eq!(chat.system.credentials.secrets(), [KEY.to_owned()]);
-    let settings =
-        std::fs::read_to_string(chat.fixture.app_data.path().join("ai/web.json")).unwrap();
-    assert!(settings.contains("credential_"), "{settings}");
 
     chat.send("Find a tomato guide");
     chat.requests(1);
     chat.call(0, "call_1", "web_search", search("tomato care"));
     chat.answer(1, "Water them weekly.");
-    assert_eq!(chat.web.keys(), [KEY.to_owned()]);
-    assert_nowhere(&chat, &log, &[KEY]);
 
-    chat.app.remove_web_search_key().unwrap();
-    assert!(!chat.app.web_search().has_key);
-    assert!(chat.system.credentials.secrets().is_empty());
+    assert_eq!(
+        chat.web.natives(),
+        [Some((
+            NativeSearchApi::OpenAi,
+            "gpt-6-luna".to_owned(),
+            KEY.to_owned()
+        ))]
+    );
+    assert_nowhere(&chat, &log, &[KEY]);
 }
 
 #[test]
-fn brave_search_failures_reach_the_chat_as_public_errors_without_the_key_or_its_answer() {
+fn search_failures_reach_the_chat_as_public_errors_without_what_the_service_answered() {
     let log = log();
     let Some(mut chat) = Searching::new(READY) else {
         return;
@@ -695,12 +786,12 @@ fn brave_search_failures_reach_the_chat_as_public_errors_without_the_key_or_its_
     chat.send("Find a tomato guide");
     chat.requests(1);
 
-    chat.call(0, "call_1", "web_search", search("rejected key"));
+    chat.call(0, "call_1", "web_search", search("broken"));
     assert_eq!(
         chat.result(1, "call_1"),
         json!({ "error": {
-            "code": "web_search_key_rejected",
-            "message": "Brave Search refused the key. Check it in Settings > AI."
+            "code": "web_search_failed",
+            "message": "The search didn't work. Try again."
         }})
     );
     chat.call(1, "call_2", "web_search", search("rate limited"));
@@ -708,17 +799,14 @@ fn brave_search_failures_reach_the_chat_as_public_errors_without_the_key_or_its_
         chat.result(2, "call_2"),
         json!({ "error": {
             "code": "web_search_rate_limited",
-            "message": "Your Brave Search limit was reached. Try again in a moment."
+            "message": "The search services are busy. Try again in a few minutes."
         }})
     );
-    chat.answer(2, "Brave Search isn't answering.");
+    chat.answer(2, "The search isn't answering.");
 
     let lines = ai::lines(&chat.app);
     assert!(
-        lines.contains(
-            &"The web call failed: Brave Search refused the key. Check it in Settings > AI."
-                .to_owned()
-        ),
+        lines.contains(&"The web call failed: The search didn't work. Try again.".to_owned()),
         "{lines:?}"
     );
     let results: Vec<String> = chat
@@ -735,25 +823,26 @@ fn brave_search_failures_reach_the_chat_as_public_errors_without_the_key_or_its_
     assert_nowhere(
         &chat,
         &log,
-        &[
-            KEY,
-            RAW_WEB_FAILURE,
-            "SUBSCRIPTION_TOKEN_INVALID",
-            "BSA-raw",
-        ],
+        &[RAW_WEB_FAILURE, "free quota exhausted", "sk-raw-search-key"],
     );
 }
 
-/// The network below the request boundary: it answers as Brave Search and
-/// a web page do, and records what reached it.
+/// The network below the request boundary: Exa says its limit is
+/// reached, Parallel answers as its MCP server does, a page answers as
+/// HTML, and every hop is recorded.
 #[derive(Default)]
 struct Network {
     hops: Mutex<Vec<TransportRequest>>,
 }
 
 impl WebTransport for Network {
-    fn resolve<'a>(&'a self, _host: &'a str, _port: u16) -> WebAccessFuture<'a, Vec<IpAddr>> {
-        Box::pin(async { Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))]) })
+    fn resolve<'a>(&'a self, host: &'a str, _port: u16) -> WebAccessFuture<'a, Vec<IpAddr>> {
+        // Exa's host has an IPv6 address too, which its requests don't use.
+        let mut addresses = vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))];
+        if host == "mcp.exa.ai" {
+            addresses.insert(0, "2606:4700::6810:1".parse().unwrap());
+        }
+        Box::pin(async move { Ok(addresses) })
     }
 
     fn send(&self, request: TransportRequest) -> WebAccessFuture<'_, TransportResponse> {
@@ -766,31 +855,34 @@ impl WebTransport for Network {
                 body,
             };
             Ok(match url.host_str() {
-                Some("api.search.brave.com") if url.as_str().contains("q=rejected") => answer(
-                    422,
-                    "application/json",
-                    json!({"error": {"code": "SUBSCRIPTION_TOKEN_INVALID", "detail": KEY}})
-                        .to_string()
-                        .into_bytes(),
-                ),
-                Some("api.search.brave.com") => answer(
-                    200,
-                    "application/json",
-                    json!({"type": "search", "web": {"results": [
+                Some("mcp.exa.ai") => answer(429, "application/json", b"{}".to_vec()),
+                Some("mcp.parallel.ai") => {
+                    let structured = json!({ "results": [
                         {
-                            "title": "Tomato <strong>care</strong> guide",
-                            "url": "https://garden.example.com/tomatoes",
-                            "description": "Water &amp; feed <strong>tomatoes</strong> weekly."
+                            "url": "https://garden.example.com/tomatoes?utm_source=parallel",
+                            "title": "Tomato care guide",
+                            "excerpts": ["Water & feed tomatoes weekly."]
                         },
                         {
-                            "title": "Plain page",
                             "url": "http://old.example.com/",
-                            "description": "Not over HTTPS"
+                            "title": "Plain page",
+                            "excerpts": ["Not over HTTPS"]
                         }
-                    ]}})
-                    .to_string()
-                    .into_bytes(),
-                ),
+                    ]});
+                    let message = json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "content": [{ "type": "text", "text": structured.to_string() }],
+                            "structuredContent": structured
+                        }
+                    });
+                    answer(
+                        200,
+                        "text/event-stream",
+                        format!("event: message\ndata: {message}\n\n").into_bytes(),
+                    )
+                }
                 _ => answer(
                     200,
                     "text/html",
@@ -802,30 +894,36 @@ impl WebTransport for Network {
     }
 }
 
-/// The real Brave Search client over `network`.
-struct RealBrave(Arc<Network>);
+/// The live web client over `network`, with the keyless services tried in
+/// order.
+struct LiveOver(Arc<Network>, Arc<KeylessPool>);
 
-impl WebClient for RealBrave {
-    fn provider(&self, key: &str) -> Arc<dyn WebAccessProvider> {
-        Arc::new(BraveSearch::with_transport(key, self.0.clone()))
+impl WebClient for LiveOver {
+    fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider> {
+        Arc::new(LiveWeb::new(self.0.clone(), self.1.clone(), native))
     }
 }
 
 #[test]
-fn the_real_brave_client_answers_a_chat_through_the_request_boundary() {
+fn the_live_web_client_answers_a_chat_through_the_request_boundary() {
     let Some(mut chat) = Searching::new(READY) else {
         return;
     };
     let network = Arc::new(Network::default());
+    let pool = Arc::new(KeylessPool::new(
+        KeylessService::ALL.to_vec(),
+        Arc::new(std::time::Instant::now),
+        false,
+    ));
     chat.app
-        .set_web_client(Arc::new(RealBrave(network.clone())));
+        .set_web_client(Arc::new(LiveOver(network.clone(), pool.clone())));
 
     chat.send("Find a tomato guide");
     chat.requests(1);
     chat.call(0, "call_1", "web_search", search("tomato care"));
 
-    // The model reads Brave Search's answer as plain text, without the
-    // result that isn't HTTPS.
+    // Exa is busy, so Parallel answers, and the model reads its answer
+    // without the result that isn't HTTPS.
     assert_eq!(
         chat.result(1, "call_1"),
         json!({
@@ -839,17 +937,14 @@ fn the_real_brave_client_answers_a_chat_through_the_request_boundary() {
     );
     {
         let hops = network.hops.lock().unwrap();
-        assert_eq!(hops.len(), 1);
-        assert_eq!(hops[0].url.host_str(), Some("api.search.brave.com"));
-        assert!(hops[0].url.as_str().contains("q=tomato+care"));
-        assert!(
-            hops[0]
-                .headers
-                .contains(&("x-subscription-token".to_owned(), KEY.to_owned()))
-        );
+        let hosts: Vec<&str> = hops.iter().map(|hop| hop.url.host_str().unwrap()).collect();
+        assert_eq!(hosts, ["mcp.exa.ai", "mcp.parallel.ai"]);
+        assert!(hops[0].addresses.iter().all(std::net::SocketAddr::is_ipv4));
+        assert!(String::from_utf8_lossy(&hops[1].body).contains("tomato care"));
     }
+    assert_eq!(pool.current(), Some(KeylessService::Parallel));
 
-    // A page read goes to its own host and carries no key.
+    // A page read goes to its own host.
     chat.call(
         1,
         "call_2",
@@ -860,31 +955,14 @@ fn the_real_brave_client_answers_a_chat_through_the_request_boundary() {
     assert!(page.to_string().contains("Stake them early."), "{page}");
     {
         let hops = network.hops.lock().unwrap();
-        assert_eq!(hops.len(), 2);
-        assert_eq!(hops[1].url.host_str(), Some("garden.example.com"));
-        assert!(
-            hops[1]
-                .headers
-                .iter()
-                .all(|(name, value)| name != "x-subscription-token" && value != KEY)
-        );
+        assert_eq!(hops.len(), 3);
+        assert_eq!(hops[2].url.host_str(), Some("garden.example.com"));
     }
-
-    // A refused key reaches the chat in Noura's words.
-    chat.call(2, "call_3", "web_search", search("rejected"));
-    assert_eq!(
-        chat.result(3, "call_3"),
-        json!({ "error": {
-            "code": "web_search_key_rejected",
-            "message": "Brave Search refused the key. Check it in Settings > AI."
-        }})
-    );
-    chat.answer(3, "Stake them early.");
+    chat.answer(2, "Stake them early.");
 
     let files = chat.files();
     assert!(
         files.iter().any(|file| file.contains("tomato care")),
         "the chat records the search"
     );
-    assert!(!files.iter().any(|file| file.contains(KEY)));
 }

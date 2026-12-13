@@ -15,8 +15,9 @@
 //! plugin hands the calls the model asks for to Noura, which asks you
 //! about each one. Noura keeps the providers and their keys, and writes
 //! the chat and Orb files; the plugin reaches them only through the host
-//! AI interface. Once you add a Brave Search key, a plain chat's model may
-//! also search the web and read pages, which Noura does for the plugin.
+//! AI interface. While web search is on, as it is until you turn it off in
+//! Settings, a plain chat's model may also search the web and read pages,
+//! which Noura does for the plugin.
 //!
 //! Build it with `crates/plugin-sdk/build-plugins.sh`, then install the
 //! folder holding `plugin.toml` and the built `ai_plugin.wasm`.

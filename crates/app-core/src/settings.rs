@@ -50,9 +50,9 @@ pub mod settings_section {
     /// The sync account: the server, this computer's sign-in, your devices
     /// and the recovery kit.
     pub const SYNC_ACCOUNT: &str = "sync-account";
-    /// The AI providers on this device, their keys and the Brave Search
-    /// key, which the AI plugin's page in Plugins shows. Opening it opens
-    /// that page.
+    /// The AI providers on this device, their keys and the web search
+    /// switch, which the AI plugin's page in Plugins shows. Opening it
+    /// opens that page.
     pub const AI: &str = "ai-providers";
     /// The version, license, links and Copy diagnostics.
     pub const ABOUT: &str = "about";
@@ -177,7 +177,7 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
         }
         settings_section::PLUGINS => "install tasks calendar projects dictation transcription",
         settings_section::AI => {
-            "ai providers models api keys openai anthropic gemini chatgpt plan web search brave"
+            "ai providers models api keys openai anthropic gemini chatgpt plan web search internet"
         }
         settings_section::AI_TOOLS => "mcp claude cursor assistant model context protocol",
         settings_section::SYNC => {

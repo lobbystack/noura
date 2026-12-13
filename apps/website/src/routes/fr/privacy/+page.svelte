@@ -103,6 +103,22 @@
 			s’applique. Nous ne recevons rien de tout cela.
 		</li>
 		<li>
+			<strong>Recherche sur le Web.</strong> La recherche sur le Web reste activée
+			jusqu’à ce que vous la désactiviez dans les réglages de l’IA. Quand une
+			conversation ou un Orb fait une recherche sur le Web, Noura envoie la requête,
+			de votre appareil, au fournisseur d’IA de cette conversation si ce fournisseur
+			fait lui-même ses recherches&nbsp;: OpenAI, y compris votre forfait ChatGPT,
+			Anthropic, DeepSeek, xAI ou OpenRouter. Avec tout autre fournisseur, ou si
+			cette recherche échoue, Noura envoie la requête à
+			<a href="https://exa.ai/privacy-policy">Exa</a>,
+			<a href="https://parallel.ai/privacy-policy">Parallel</a> ou
+			<a href="https://www.tavily.com/privacy">Tavily</a>, qui n’exigent aucun compte.
+			Chacun reçoit la requête et votre adresse IP, et les traite selon sa propre
+			politique de confidentialité (en anglais). Quand l’IA lit une page Web, ce site
+			reçoit votre adresse IP, comme il la recevrait de votre navigateur. Nous ne
+			recevons rien de tout cela.
+		</li>
+		<li>
 			<strong>Clés d’API.</strong> Noura conserve les clés des fournisseurs et votre
 			connexion ChatGPT dans le gestionnaire d’identifiants de votre système d’exploitation.
 			Elles ne nous parviennent jamais. Si vous continuez avec ChatGPT, c’est OpenAI

@@ -80,7 +80,7 @@ mod writes;
 pub use agent::AgentWorkspace;
 pub use ai::{
     AI_KEY_PROVIDERS, AiProviderChoice, AiProviderInput, AiProviderRow, AiToolPrompt,
-    DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WEB_SEARCH_PROVIDER_NAME, WebSearchRow,
+    DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WebSearchRow,
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
 };
 pub use app::{
@@ -148,12 +148,13 @@ pub mod ai_client {
 }
 
 /// What a client passes to [`App::set_web_client`] searches the web and
-/// reads pages in these terms. Noura uses Brave Search unless a client
+/// reads pages in these terms. Noura uses the live web unless a client
 /// sets another, as tests do with a fake web provider.
 #[cfg(feature = "test-hooks")]
 pub mod web_client {
     pub use local_core::{
-        BraveClient, WebAccessFuture, WebAccessProvider, WebClient, WebFetchRequest,
+        KeylessPool, KeylessService, LiveWeb, LiveWebClient, NativeSearch, NativeSearchApi,
+        OfflineWebClient, WebAccessFuture, WebAccessProvider, WebClient, WebFetchRequest,
         WebFetchResponse, WebSearchRequest, WebSearchResponse, WebSearchResult,
     };
 }

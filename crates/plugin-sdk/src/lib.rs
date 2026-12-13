@@ -120,9 +120,9 @@ pub mod navigation {
 /// as Markdown files in the workspace, and one-off prompts with
 /// `complete`. Needs the `ai` capability. Choosing a provider is your
 /// say-so, so Noura asks nothing before a request goes out, and no call
-/// returns a provider's key. Once you add a Brave Search key, `web_search`
-/// and `web_fetch` search the web and read pages for the model, and
-/// `web_ready` says whether they work. Each one answers a call the model
+/// returns a provider's key. While web search is on in Settings,
+/// `web_search` and `web_fetch` search the web and read pages for the
+/// model, and `web_ready` says whether they work. Each one answers a call the model
 /// made: a run of the plugin's completed with a `web_search` call for
 /// that query, or a `web_fetch` call for that address.
 ///

@@ -1167,7 +1167,7 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
     assert_eq!(settings.plugin_details.as_deref(), Some("ai"));
     settle(&mut harness);
     harness.get_by_role_and_label(Role::Group, "OpenAI");
-    harness.get_by_role_and_label(Role::Group, "Brave Search key");
+    harness.get_by_role_and_label(Role::Group, "Web search");
 }
 
 /// Continue with ChatGPT in the OpenAI row: the browser opens on the
@@ -1300,10 +1300,10 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     settle(&mut harness);
     harness.get_by_role_and_label(Role::Group, "OpenAI");
     harness.get_by_role_and_label(Role::Group, "Anthropic");
-    // Web search is for the AI plugin's chats, so its key stays there.
+    // Web search is for the AI plugin's chats, so its switch stays there.
     assert!(
         harness
-            .query_by_role_and_label(Role::Group, "Brave Search key")
+            .query_by_role_and_label(Role::Group, "Web search")
             .is_none()
     );
 
@@ -1323,7 +1323,7 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
     harness.get_by_role_and_label(Role::Group, "OpenAI");
     assert!(
         harness
-            .query_by_role_and_label(Role::Group, "Brave Search key")
+            .query_by_role_and_label(Role::Group, "Web search")
             .is_none()
     );
 }

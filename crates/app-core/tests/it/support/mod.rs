@@ -333,8 +333,11 @@ impl Fixture {
     }
 
     /// The app with this workspace open, using `system`.
+    /// The app on the workspace, with a web that fails every call until a
+    /// test sets up another, so no test reaches the network.
     pub fn app_with(&self, system: Arc<FakeSystem>) -> App {
         let mut app = App::launch_with(self.app_data.path(), system);
+        app.set_web_client(Arc::new(app_core::web_client::OfflineWebClient));
         settle(&mut app);
         assert!(app.workspace().is_some(), "the workspace didn't open");
         app

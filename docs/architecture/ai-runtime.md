@@ -19,7 +19,7 @@ The run loop, the provider requests, the credentials and every durable write sta
 - **Provider transport**: `local-core` streams through `genai`. A provider endpoint must use HTTPS, or HTTP to a loopback address.
 - **Credentials**: the operating system's credential store holds each provider key under the service `org.noura.ai`. `ai/providers.json` in the app data keeps only a reference to it, and `local-core` reads the key only when a request starts.
 
-The AI settings have no section of their own in Settings. They sit on the page in Settings > Plugins of each plugin that declares the `ai` capability: the AI plugin's page, which also holds the Brave Search key, and Transcription's. The `ai-providers` and `web-search` sections, which "Open AI settings" and Search settings use, open the AI plugin's page while it's installed, on or off, or else the page of the first installed plugin that uses the providers. External tools stays a section of its own: it sets up Noura's MCP server for apps outside Noura, which needs no provider and works with the AI plugin off.
+The AI settings have no section of their own in Settings. They sit on the page in Settings > Plugins of each plugin that declares the `ai` capability: the AI plugin's page, which also holds the Web search switch, and Transcription's. The `ai-providers` and `web-search` sections, which "Open AI settings" and Search settings use, open the AI plugin's page while it's installed, on or off, or else the page of the first installed plugin that uses the providers. External tools stays a section of its own: it sets up Noura's MCP server for apps outside Noura, which needs no provider and works with the AI plugin off.
 
 Noura loads the provider file when the session starts. If it can't read them, AI requests fail with `ai_settings_unreadable` until Noura restarts.
 
@@ -105,13 +105,28 @@ Every write carries the expected revision of the chat, and of the message when N
 
 ## Web access
 
-The AI plugin and Orbs can search the web and read pages through Brave Search. Web access needs a Brave Search key in the credential store, and it fails closed until the key exists. Noura also sends a call only when a finished run asked for that exact query or URL. An Orb's web calls go out without a prompt, as its other tools do.
+The AI plugin and Orbs can search the web and read pages. Web search needs no key and stays on until you turn off the Web search switch, which `ai/web.json` in the app data keeps. While it is off, web calls fail closed with `web_search_off`. Noura also sends a call only when a finished run asked for that exact query or URL. An Orb's web calls go out without a prompt, as its other tools do.
+
+A search goes to one of two places:
+
+| Chat provider | Where the search goes |
+| --- | --- |
+| ChatGPT plan | The plan's own search, through the Responses API |
+| DeepSeek | DeepSeek's own search, through its Messages API, which charges nothing per search |
+| OpenAI, Anthropic, xAI or OpenRouter with your key | The provider's own search, billed to your key |
+| Gemini, Ollama, a server at an address you set, or any other provider | The keyless pool: Exa, Parallel and Tavily |
+
+A provider's own search is one request to the provider with only its search tool, separate from the chat's request. Noura reads the sources the answer cites from the provider's raw response, with the cited text as each result's snippet. Noura skips Gemini's grounding because Google's display rules for it don't fit the chat. If the provider's search fails, takes more than 16 seconds or cites nothing, the keyless pool answers instead.
+
+The keyless pool needs no account. Exa and Parallel answer an MCP `tools/call` over HTTP; Tavily answers a JSON request with its keyless header. Exa refuses requests over IPv6, so Noura connects to it over IPv4 only. The pool keeps the service that answered last. When a service fails, Noura tries the next free one in the same search. A 429 rests the service for as long as its `Retry-After` header asks, or a minute; a 402, a 432 or a tool error that reports a used-up quota rests it for 15 minutes. A search takes 25 seconds at most.
+
+The chat shows the sources of each answer that used search under it, as linked titles and domains. When the answer links some of them, it shows only those.
 
 `local-core` applies these limits:
 
 - **Destinations**: HTTPS only, with no user info in the URL
 - **Addresses**: no loopback, link-local, private or cloud metadata address, checked on each resolved address and each redirect
-- **Size and time**: by default 10 results, 3 redirects, a 5 MiB response, 1 MiB of text and a 15 second timeout
+- **Size and time**: by default 10 results, 3 redirects, a 5 MiB response, 1 MiB of text, a 15 second timeout for a page and 25 seconds for a search
 - **Content**: text types only, with HTML turned into text and its links kept as footnotes
 
 Web access never uses browser cookies, browser history or local URL schemes.

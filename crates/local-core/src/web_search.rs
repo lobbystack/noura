@@ -1,7 +1,8 @@
-//! Web search and page reads for the AI: your Brave Search key, kept in
-//! the operating system's credential store, outside the workspace. A
-//! search or a page read fails closed, with nothing sent, until the key is
-//! there. Adding the key is your say-so, so nothing asks per workspace.
+//! Web search and page reads for the AI, and the switch that turns them on
+//! or off on this device. Web search is on until you turn it off, and
+//! needs no key: a search goes to the provider you chat with when it
+//! searches itself, or else to the keyless search services. While it is
+//! off, a search or a page read fails with nothing sent.
 
 use std::{
     path::{Path, PathBuf},
@@ -11,47 +12,116 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BraveSearch, CoreError, CredentialStore, ErrorCategory, Result, SystemCredentials,
-    WebAccessLimits, WebAccessProvider, WebAccessProviderConfig, WebAccessService, WebFetchInput,
-    WebFetchResponse, WebSearchInput, WebSearchResponse,
+    CoreError, CredentialStore, ErrorCategory, KeylessPool, LiveWeb, NativeSearch, Result,
+    SystemCredentials, WebAccessLimits, WebAccessProvider, WebAccessProviderConfig,
+    WebAccessService, WebFetchInput, WebFetchResponse, WebSearchInput, WebSearchResponse,
 };
 
-/// The ID of the web search provider.
-pub const WEB_SEARCH_PROVIDER: &str = "brave-search";
+/// The ID of the web access provider.
+pub const WEB_SEARCH_PROVIDER: &str = "web-search";
 
-const SETTINGS_VERSION: u32 = 1;
+const SETTINGS_VERSION: u32 = 2;
 
-/// Makes the provider that searches with your key and reads pages:
-/// Brave Search over this device's network, or a stand-in in tests.
+/// Makes the provider that searches and reads pages for one call: the
+/// live web, or a stand-in in tests.
 pub trait WebClient: Send + Sync {
-    /// The provider that searches with `key`.
-    fn provider(&self, key: &str) -> Arc<dyn WebAccessProvider>;
+    /// The provider that searches with `native` first, when there is one.
+    fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider>;
 }
 
-/// Brave Search over HTTPS on this device's network.
-pub struct BraveClient;
+/// The live web over HTTPS on this device's network. Its keyless services
+/// remember which one answers and which rest for as long as it lives.
+#[derive(Default)]
+pub struct LiveWebClient {
+    pool: Arc<KeylessPool>,
+}
 
-impl WebClient for BraveClient {
-    fn provider(&self, key: &str) -> Arc<dyn WebAccessProvider> {
-        Arc::new(BraveSearch::new(key))
+impl LiveWebClient {
+    pub fn new() -> Self {
+        Self::default()
     }
 }
 
-#[derive(Default, Serialize, Deserialize)]
+impl WebClient for LiveWebClient {
+    fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider> {
+        Arc::new(LiveWeb::https(self.pool.clone(), native))
+    }
+}
+
+/// A web that fails every call without leaving the computer, for tests
+/// that must never reach the network.
+#[cfg(any(test, feature = "test-hooks"))]
+pub struct OfflineWebClient;
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl WebClient for OfflineWebClient {
+    fn provider(&self, _native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider> {
+        Arc::new(Offline)
+    }
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+struct Offline;
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl WebAccessProvider for Offline {
+    fn search(
+        &self,
+        _request: crate::WebSearchRequest,
+    ) -> crate::WebAccessFuture<'_, WebSearchResponse> {
+        Box::pin(async { Err(offline()) })
+    }
+
+    fn fetch(
+        &self,
+        _request: crate::WebFetchRequest,
+    ) -> crate::WebAccessFuture<'_, WebFetchResponse> {
+        Box::pin(async { Err(offline()) })
+    }
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+fn offline() -> CoreError {
+    let mut error = CoreError::new(
+        "web_request_failed",
+        ErrorCategory::Transient,
+        "The web request failed",
+        "web_request",
+    );
+    error.retryable = true;
+    error
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SettingsFile {
     version: u32,
-    /// The credential store's reference to the Brave Search key.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default = "on")]
+    enabled: bool,
+    /// The credential store's reference to the Brave Search key an older
+    /// version kept, which leaves the store when Noura reads the file.
+    #[serde(default, skip_serializing)]
     brave_search_key: Option<String>,
 }
 
-/// The Brave Search key on this device.
+fn on() -> bool {
+    true
+}
+
+impl Default for SettingsFile {
+    fn default() -> Self {
+        Self {
+            version: SETTINGS_VERSION,
+            enabled: true,
+            brave_search_key: None,
+        }
+    }
+}
+
+/// Whether web search is on, on this device.
 pub struct WebFoundation {
     settings_path: PathBuf,
-    /// The credential store's reference to the key, if there is one.
-    key: Mutex<Option<String>>,
-    credentials: Arc<dyn CredentialStore>,
+    enabled: Mutex<bool>,
     limits: WebAccessLimits,
 }
 
@@ -60,18 +130,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl WebFoundation {
-    /// Open the web settings at `settings_path`, with the key in the
-    /// operating system's credential store.
+    /// Open the web settings at `settings_path`.
     pub fn open(settings_path: impl AsRef<Path>) -> Result<Self> {
         Self::open_with(settings_path, Arc::new(SystemCredentials))
     }
 
-    /// [`WebFoundation::open`] with the key in `credentials`.
+    /// [`WebFoundation::open`], with the Brave Search key an older version
+    /// kept in `credentials`, which leaves it.
     ///
     /// A file Noura can't read moves aside, to the same name with
-    /// `.unreadable` added, and Noura starts again without it: with no
-    /// key, so web calls fail closed until you add it again. A file a newer version of Noura wrote stays where it
-    /// is, and opening fails.
+    /// `.unreadable` added, and Noura starts again without it, with web
+    /// search on. A file a newer version of Noura wrote stays where it is,
+    /// and opening fails.
     pub fn open_with(
         settings_path: impl AsRef<Path>,
         credentials: Arc<dyn CredentialStore>,
@@ -80,71 +150,52 @@ impl WebFoundation {
         let settings = match read::<SettingsFile>(&settings_path)? {
             Read::Missing => SettingsFile::default(),
             Read::Value(file) if file.version > SETTINGS_VERSION => return Err(invalid()),
-            Read::Value(file) if file.brave_search_key.as_deref().is_none_or(valid_reference) => {
-                file
-            }
-            Read::Value(_) | Read::Unreadable => {
+            Read::Value(file) => file,
+            Read::Unreadable => {
                 set_aside(&settings_path)?;
                 SettingsFile::default()
             }
         };
-        Ok(Self {
+        let foundation = Self {
             settings_path,
-            key: Mutex::new(settings.brave_search_key),
-            credentials,
+            enabled: Mutex::new(settings.enabled),
             limits: WebAccessLimits::default(),
-        })
+        };
+        if let Some(reference) = settings.brave_search_key {
+            // Web search needs no key now: the old one leaves the store
+            // once the settings no longer name it.
+            foundation.write_settings(settings.enabled)?;
+            if valid_reference(&reference) && credentials.delete(&reference).is_err() {
+                tracing::warn!("an old Brave Search key couldn't leave the credential store");
+            }
+        }
+        Ok(foundation)
     }
 
-    /// Whether the Brave Search key is in the credential store.
-    pub fn has_key(&self) -> bool {
-        lock(&self.key).is_some()
+    /// Whether web search is on.
+    pub fn enabled(&self) -> bool {
+        *lock(&self.enabled)
     }
 
-    /// Keep `secret` as the Brave Search key, in the credential store. The
-    /// settings keep only a new reference to it, and the key it replaces
-    /// leaves the store.
-    pub fn set_key(&self, secret: &str) -> Result<()> {
-        let secret = secret.trim();
-        if secret.is_empty() {
-            return Err(CoreError::validation(
-                "credential_empty",
-                "A credential value is required",
-                "web_key_set",
-            ));
-        }
-        let mut key = lock(&self.key);
-        let reference = format!("credential_{}", uuid::Uuid::new_v4());
-        self.credentials.set(&reference, secret)?;
-        if let Err(error) = self.write_settings(Some(&reference)) {
-            let _ = self.credentials.delete(&reference);
-            return Err(error);
-        }
-        if let Some(previous) = key.replace(reference) {
-            let _ = self.credentials.delete(&previous);
-        }
+    /// Turn web search on or off.
+    pub fn set_enabled(&self, enabled: bool) -> Result<()> {
+        let mut current = lock(&self.enabled);
+        self.write_settings(enabled)?;
+        *current = enabled;
         Ok(())
     }
 
-    /// Forget the Brave Search key: its reference leaves the settings and
-    /// the key leaves the credential store.
-    pub fn clear_key(&self) -> Result<()> {
-        let mut key = lock(&self.key);
-        let Some(reference) = key.clone() else {
-            return Ok(());
-        };
-        self.write_settings(None)?;
-        *key = None;
-        self.credentials.delete(&reference)
-    }
-
-    /// Search the web through `client`.
+    /// Search the web through `client`, with `native` first when there is
+    /// one.
     pub async fn search(
         &self,
         client: &dyn WebClient,
+        native: Option<NativeSearch>,
         input: WebSearchInput,
     ) -> Result<WebSearchResponse> {
-        self.access(client, "web_search")?.search(input).await
+        self.access(client, native, "web_search")?
+            .search(input)
+            .await
     }
 
     /// Read a page through `client`.
@@ -153,53 +204,59 @@ impl WebFoundation {
         client: &dyn WebClient,
         input: WebFetchInput,
     ) -> Result<WebFetchResponse> {
-        self.access(client, "web_fetch")?.fetch(input).await
+        self.access(client, None, "web_fetch")?.fetch(input).await
     }
 
-    /// Fail as a web call would without the key, and succeed once it's
-    /// there.
+    /// Fail as a web call would while web search is off.
     pub fn check_ready(&self) -> Result<()> {
-        self.key_reference("web_access").map(|_| ())
+        if self.enabled() {
+            Ok(())
+        } else {
+            Err(off("web_access"))
+        }
     }
 
-    /// The web access boundary with a provider for your key, once the key
-    /// is there. Without it, nothing reaches `client`.
-    fn access(&self, client: &dyn WebClient, operation: &str) -> Result<WebAccessService> {
-        let reference = self.key_reference(operation)?;
-        let key = zeroize::Zeroizing::new(self.credentials.get(&reference)?);
+    /// The web access boundary with `client`'s provider, while web search
+    /// is on. While it is off, nothing reaches `client`.
+    fn access(
+        &self,
+        client: &dyn WebClient,
+        native: Option<NativeSearch>,
+        operation: &str,
+    ) -> Result<WebAccessService> {
+        if !self.enabled() {
+            return Err(off(operation));
+        }
         let mut service = WebAccessService::new(self.limits)?;
         service.configure(
             WebAccessProviderConfig {
                 id: WEB_SEARCH_PROVIDER.to_owned(),
                 user_consent_granted: true,
             },
-            client.provider(&key),
+            client.provider(native),
         )?;
         Ok(service)
     }
 
-    /// The credential store's reference to the key, once it's there.
-    fn key_reference(&self, operation: &str) -> Result<String> {
-        let reference = lock(&self.key).clone().ok_or_else(|| {
-            CoreError::new(
-                "web_search_key_missing",
-                ErrorCategory::Credential,
-                "Web search needs a Brave Search key",
-                operation,
-            )
-        })?;
-        Ok(reference)
-    }
-
-    fn write_settings(&self, reference: Option<&str>) -> Result<()> {
+    fn write_settings(&self, enabled: bool) -> Result<()> {
         write(
             &self.settings_path,
             &SettingsFile {
                 version: SETTINGS_VERSION,
-                brave_search_key: reference.map(str::to_owned),
+                enabled,
+                brave_search_key: None,
             },
         )
     }
+}
+
+fn off(operation: &str) -> CoreError {
+    CoreError::new(
+        "web_search_off",
+        ErrorCategory::Permission,
+        "Web search is off",
+        operation,
+    )
 }
 
 /// What reading a settings file found.
@@ -272,24 +329,26 @@ mod tests {
 
     use super::*;
     use crate::{
-        MemoryCredentials, WebAccessFuture, WebFetchRequest, WebSearchRequest, WebSearchResult,
+        MemoryCredentials, NativeSearchApi, WebAccessFuture, WebFetchRequest, WebSearchRequest,
+        WebSearchResult,
     };
 
-    const KEY: &str = "BSA-secret-0123456789";
-
-    /// A web provider that records the key it was made with and each
-    /// search, and finds one result.
+    /// A web provider that records each search and the provider search it
+    /// was made with, and finds one result.
     #[derive(Default)]
     struct FakeWeb {
-        keys: Mutex<Vec<String>>,
+        natives: Mutex<Vec<Option<NativeSearchApi>>>,
         searches: Mutex<Vec<String>>,
     }
 
     struct Provider(Arc<FakeWeb>);
 
     impl WebClient for Arc<FakeWeb> {
-        fn provider(&self, key: &str) -> Arc<dyn WebAccessProvider> {
-            self.keys.lock().unwrap().push(key.to_owned());
+        fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider> {
+            self.natives
+                .lock()
+                .unwrap()
+                .push(native.map(|native| native.api));
             Arc::new(Provider(self.clone()))
         }
     }
@@ -326,45 +385,54 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_key_goes_to_the_credential_store_and_the_settings_keep_a_reference() {
-        let root = tempdir().unwrap();
-        let credentials = Arc::new(MemoryCredentials::new());
-        let web = open(root.path(), &credentials);
-        assert!(!web.has_key());
-
-        web.set_key("first-key").unwrap();
-        web.set_key(&format!("  {KEY} ")).unwrap();
-
-        assert!(web.has_key());
-        assert_eq!(credentials.secrets(), [KEY.to_owned()]);
-        let settings = std::fs::read_to_string(root.path().join("ai/web.json")).unwrap();
-        assert!(settings.contains("credential_"), "{settings}");
-        assert!(!settings.contains(KEY) && !settings.contains("first-key"));
-        drop(web);
-
-        let web = open(root.path(), &credentials);
-        assert!(web.has_key());
-        web.clear_key().unwrap();
-        assert!(!web.has_key());
-        assert!(credentials.secrets().is_empty());
-        assert!(!open(root.path(), &credentials).has_key());
-        assert_eq!(web.set_key("   ").unwrap_err().code, "credential_empty");
-    }
-
     #[tokio::test]
-    async fn without_the_key_nothing_reaches_the_web() {
+    async fn web_search_is_on_by_default_and_needs_no_key() {
         let root = tempdir().unwrap();
         let credentials = Arc::new(MemoryCredentials::new());
         let web = open(root.path(), &credentials);
         let fake = Arc::new(FakeWeb::default());
 
-        let error = web.search(&fake, query()).await.unwrap_err();
-        assert_eq!(error.code, "web_search_key_missing");
+        assert!(web.enabled());
+        web.check_ready().unwrap();
+        let found = web.search(&fake, None, query()).await.unwrap();
+
+        assert_eq!(found.results[0].title, "Tomatoes");
+        assert_eq!(*fake.searches.lock().unwrap(), ["tomatoes".to_owned()]);
+        assert!(credentials.secrets().is_empty());
+        assert!(!root.path().join("ai/web.json").exists());
+    }
+
+    #[tokio::test]
+    async fn the_providers_own_search_reaches_the_client() {
+        let root = tempdir().unwrap();
+        let web = open(root.path(), &Arc::new(MemoryCredentials::new()));
+        let fake = Arc::new(FakeWeb::default());
+        let native = NativeSearch {
+            api: NativeSearchApi::DeepSeek,
+            model: "deepseek-flash".into(),
+            credential: zeroize::Zeroizing::new("sk".into()),
+            base: None,
+        };
+
+        web.search(&fake, Some(native), query()).await.unwrap();
+
         assert_eq!(
-            web.check_ready().unwrap_err().code,
-            "web_search_key_missing"
+            *fake.natives.lock().unwrap(),
+            [Some(NativeSearchApi::DeepSeek)]
         );
+    }
+
+    #[tokio::test]
+    async fn while_web_search_is_off_nothing_reaches_the_web_and_a_relaunch_keeps_it_off() {
+        let root = tempdir().unwrap();
+        let credentials = Arc::new(MemoryCredentials::new());
+        let web = open(root.path(), &credentials);
+        let fake = Arc::new(FakeWeb::default());
+
+        web.set_enabled(false).unwrap();
+        let error = web.search(&fake, None, query()).await.unwrap_err();
+        assert_eq!(error.code, "web_search_off");
+        assert_eq!(web.check_ready().unwrap_err().code, "web_search_off");
         let error = web
             .fetch(
                 &fake,
@@ -374,57 +442,70 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert_eq!(error.code, "web_search_key_missing");
-        assert!(fake.keys.lock().unwrap().is_empty());
+        assert_eq!(error.code, "web_search_off");
+        assert!(fake.natives.lock().unwrap().is_empty());
         assert!(fake.searches.lock().unwrap().is_empty());
 
-        web.set_key(KEY).unwrap();
-        web.check_ready().unwrap();
-        let found = web.search(&fake, query()).await.unwrap();
-        assert_eq!(found.results[0].title, "Tomatoes");
-        assert_eq!(*fake.keys.lock().unwrap(), [KEY.to_owned()]);
-        assert_eq!(*fake.searches.lock().unwrap(), ["tomatoes".to_owned()]);
+        drop(web);
+        let web = open(root.path(), &credentials);
+        assert!(!web.enabled());
+        web.set_enabled(true).unwrap();
+        assert!(open(root.path(), &credentials).enabled());
     }
 
-    /// A file Noura can't read moves aside and Noura starts again without
-    /// it, so web calls fail closed until you set them up again. A file
-    /// from a newer version stays, and opening fails without its contents.
+    /// An older version kept a Brave Search key: it leaves the credential
+    /// store and the settings, and web search stays on.
+    #[test]
+    fn an_old_brave_search_key_leaves_the_credential_store() {
+        let root = tempdir().unwrap();
+        let credentials = Arc::new(MemoryCredentials::new());
+        let reference = format!("credential_{}", uuid::Uuid::new_v4());
+        credentials.set(&reference, "BSA-old-secret").unwrap();
+        std::fs::create_dir_all(root.path().join("ai")).unwrap();
+        std::fs::write(
+            root.path().join("ai/web.json"),
+            format!(r#"{{"version":1,"braveSearchKey":"{reference}"}}"#),
+        )
+        .unwrap();
+
+        let web = open(root.path(), &credentials);
+
+        assert!(web.enabled());
+        assert!(credentials.secrets().is_empty());
+        let settings = std::fs::read_to_string(root.path().join("ai/web.json")).unwrap();
+        assert!(!settings.contains("credential_"), "{settings}");
+        assert!(settings.contains("\"enabled\": true"), "{settings}");
+    }
+
+    /// A file Noura can't read moves aside and Noura starts again with web
+    /// search on. A file from a newer version stays, and opening fails
+    /// without its contents.
     #[test]
     fn unreadable_settings_move_aside_and_newer_ones_stay() {
-        for (file, text, opens) in [
-            ("ai/web.json", "not json BSA-secret", true),
-            (
-                "ai/web.json",
-                r#"{"version":1,"braveSearchKey":"BSA-secret"}"#,
-                true,
-            ),
-            ("ai/web.json", r#"{"version":9}"#, false),
+        for (text, opens) in [
+            ("not json BSA-secret", true),
+            (r#"{"enabled":"yes"}"#, true),
+            (r#"{"version":9}"#, false),
         ] {
             let root = tempdir().unwrap();
             std::fs::create_dir_all(root.path().join("ai")).unwrap();
-            let path = root.path().join(file);
+            let path = root.path().join("ai/web.json");
             std::fs::write(&path, text).unwrap();
-            let aside = root.path().join(format!("{file}.unreadable"));
+            let aside = root.path().join("ai/web.json.unreadable");
 
-            let opened = WebFoundation::open_with(
-                root.path().join("ai/web.json"),
-                Arc::new(MemoryCredentials::new()),
-            );
+            let opened = WebFoundation::open_with(&path, Arc::new(MemoryCredentials::new()));
 
             match opened {
                 Ok(foundation) => {
                     assert!(opens, "{text} should stay where it is");
                     assert!(!path.exists(), "{text}");
                     assert_eq!(std::fs::read_to_string(&aside).unwrap(), text);
-                    assert!(!foundation.has_key(), "{text}");
-                    // The next change writes a fresh file.
-                    foundation.set_key("BSA-new").unwrap();
-                    let reopened = WebFoundation::open_with(
-                        root.path().join("ai/web.json"),
-                        Arc::new(MemoryCredentials::new()),
-                    )
-                    .unwrap();
-                    assert!(reopened.has_key());
+                    assert!(foundation.enabled(), "{text}");
+                    foundation.set_enabled(false).unwrap();
+                    let reopened =
+                        WebFoundation::open_with(&path, Arc::new(MemoryCredentials::new()))
+                            .unwrap();
+                    assert!(!reopened.enabled());
                 }
                 Err(error) => {
                     assert!(!opens, "{text} should move aside: {}", error.code);

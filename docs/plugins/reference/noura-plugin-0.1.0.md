@@ -774,10 +774,12 @@ first asks the provider to summarize the earlier ones, writes the
 summary to the chat as a context summary, and from then on sends the
 summary in their place. Their files stay in the chat.
 
-`web-search` and `web-fetch` let the model search the web with Brave
-Search and read pages. Noura sends each request for the plugin, so the
-plugin opens no connection of its own. They work once you add your
-Brave Search key in Settings. Noura asks nothing per call.
+`web-search` and `web-fetch` let the model search the web and read
+pages. Noura sends each request for the plugin, so the plugin opens no
+connection of its own. A search goes to the provider the chat uses when
+that provider searches itself, and otherwise to keyless search
+services. They work while web search is on in Settings, as it is until
+you turn it off. Noura asks nothing per call.
 
 Noura sends a search or a page read only to answer the model. One of
 the plugin's runs must have completed with a call to the `web_search`
@@ -1250,7 +1252,8 @@ A page a web search found.
   <p>The page's `https` address.
 
 - <a id="web_result.snippet"></a>`snippet`: `string`
-  <p>The lines of the page Brave Search shows, as plain text.
+  <p>An excerpt of the page, or the text of the answer that cites it,
+  as plain text. It may be empty.
 
 
 #### <a id="web_page"></a>`record web-page`
@@ -1287,10 +1290,12 @@ Why a web search or a page read failed.
 
 - <a id="web_error.failed"></a>`failed`: [`failure`](#failure)
   <p>Noura or the web refused or failed. The code says why, such as
-  `web_search_key_missing`, `web_call_not_requested`, `web_search_key_rejected`,
+  `web_search_off`, `web_call_not_requested`,
   `web_search_rate_limited`, `web_url_not_https` or
-  `web_url_unsafe_host`. The failure never holds the key or what
-  Brave Search or the site answered.
+  `web_url_unsafe_host`. Noura no longer sends
+  `web_search_key_missing` or `web_search_key_rejected`: web search
+  needs no key. The failure never holds a key or what a search
+  service or the site answered.
 
 
 #### <a id="completion_request"></a>`record completion-request`
@@ -1713,8 +1718,8 @@ they missed; no pauses every Orb that has triggers.
 
 #### <a id="web_ready"></a>`web-ready: func`
 
-Whether the model may search the web and read pages: you added a
-Brave Search key. Offer the model web tools only then.
+Whether the model may search the web and read pages: web search is
+on in Settings. Offer the model web tools only then.
 
 ##### Return values
 
@@ -1722,7 +1727,7 @@ Brave Search key. Offer the model web tools only then.
 
 #### <a id="web_search"></a>`web-search: func`
 
-Search the web with Brave Search for `query`, for at most
+Search the web for `query`, for at most
 `max-results` results, from 1 to 10. Without a limit Noura asks for
 10. Noura leaves out results without an `https` address. The query
 must be one the model asked for in a `web_search` call.

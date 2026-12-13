@@ -90,6 +90,8 @@ pub fn harness_on(
 ) -> Harness<'static, NouraUi> {
     let platform = system.platform;
     let mut app = App::launch_with(app_data, system);
+    // No test reaches the network: a web search or page read fails.
+    app.set_web_client(Arc::new(app_core::web_client::OfflineWebClient));
     register(&mut app);
     test_window(app, platform, picker, ())
 }

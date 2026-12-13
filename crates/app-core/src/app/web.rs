@@ -1,11 +1,10 @@
-//! Web search in Settings: the Brave Search key. Adding it is your say-so,
-//! so Noura asks nothing per workspace.
+//! Web search in Settings: one switch, on until you turn it off.
 
 use super::App;
 use crate::{AppError, WebSearchRow};
 
 impl App {
-    /// Whether the Brave Search key is saved.
+    /// Whether web search is on.
     pub fn web_search(&self) -> WebSearchRow {
         self.session.ai.web_row()
     }
@@ -16,24 +15,15 @@ impl App {
         self.session.ai.web_problem()
     }
 
-    /// Keep `key` as the Brave Search key. It goes to this computer's
-    /// credential store, and the settings in this device's app data keep
-    /// only a reference to it.
-    pub fn save_web_search_key(&mut self, key: &str) -> Result<(), AppError> {
-        let saved = self.session.ai.set_web_key(key);
+    /// Turn web search on or off, on this device.
+    pub fn set_web_search(&mut self, enabled: bool) -> Result<(), AppError> {
+        let set = self.session.ai.set_web_search(enabled);
         self.ai_changed();
-        saved
-    }
-
-    /// Remove the Brave Search key from the credential store.
-    pub fn remove_web_search_key(&mut self) -> Result<(), AppError> {
-        let removed = self.session.ai.remove_web_key();
-        self.ai_changed();
-        removed
+        set
     }
 
     /// Search the web and read pages through `client` from the next call
-    /// on. Noura uses Brave Search until a client sets another, as tests
+    /// on. Noura uses the live web until a client sets another, as tests
     /// do with a fake.
     #[cfg(feature = "test-hooks")]
     pub fn set_web_client(&mut self, client: std::sync::Arc<dyn local_core::WebClient>) {

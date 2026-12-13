@@ -10,17 +10,26 @@ use url::{Host, Url};
 
 use crate::{CoreError, ErrorCategory, Result};
 
-mod brave;
 mod host_requests;
+mod live;
+mod mcp;
+mod native_search;
 mod pages;
+mod search_services;
 #[cfg(test)]
 mod test_server;
 
-pub use brave::{BRAVE_SEARCH_HOST, BraveSearch};
 pub use host_requests::{
     HostRequest, HostRequests, HostResponse, TransportRequest, TransportResponse, WebMethod,
     WebTransport,
 };
+pub use live::LiveWeb;
+pub use native_search::{NativeSearch, NativeSearchApi};
+pub use search_services::{Clock, KeylessPool, KeylessService};
+
+/// The longest one web search may take: the provider you chat with
+/// searching, then the keyless services when it can't.
+pub const SEARCH_TIMEOUT: Duration = Duration::from_secs(25);
 
 const MAX_SEARCH_QUERY_BYTES: usize = 4 * 1024;
 const MAX_SEARCH_RESULTS: usize = 20;
@@ -183,12 +192,9 @@ impl WebAccessService {
         let provider = self.provider.as_ref().ok_or_else(unavailable_error)?;
         let request = validate_search_input(input, self.limits)?;
         let max_results = request.max_results;
-        let response = tokio::time::timeout(
-            self.limits.request_timeout,
-            provider.provider.search(request),
-        )
-        .await
-        .map_err(|_| timeout_error("web_search"))??;
+        let response = tokio::time::timeout(SEARCH_TIMEOUT, provider.provider.search(request))
+            .await
+            .map_err(|_| timeout_error("web_search"))??;
         validate_search_response(response, max_results, self.limits, "web_search")
     }
 

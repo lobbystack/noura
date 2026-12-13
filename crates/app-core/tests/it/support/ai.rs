@@ -26,11 +26,16 @@ pub const PAGE: &str = "plugin:ai:ai";
 /// Noura's note tools, which every chat offers after the plugins' tools.
 pub const NOTE_TOOLS: [&str; 3] = ["noura__search_notes", "noura__list_notes", "noura__read"];
 
-/// `plugin_tools`, then the note tools, as a plain chat offers them.
+/// The web tools, which a plain chat offers last while web search is on.
+pub const WEB_TOOLS: [&str; 2] = ["web_search", "web_fetch"];
+
+/// `plugin_tools`, then the note tools and the web tools, as a plain chat
+/// offers them while web search is on, as it is until you turn it off.
 pub fn chat_tools(plugin_tools: &[&str]) -> Vec<String> {
     plugin_tools
         .iter()
         .chain(NOTE_TOOLS.iter())
+        .chain(WEB_TOOLS.iter())
         .map(|tool| (*tool).to_owned())
         .collect()
 }

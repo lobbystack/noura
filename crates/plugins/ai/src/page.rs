@@ -343,13 +343,36 @@ fn draw_messages(
         }
     }
     let answered: Vec<usize> = answers.values().copied().collect();
+    // The sources the searches since your last message found, which the
+    // answer that follows them shows.
+    let mut sources: Vec<(String, String)> = Vec::new();
     for (index, message) in messages.iter().enumerate() {
+        if message.kind == MessageKind::ToolResult && is_web_call(message) {
+            if let Some(web::Shown::Sources(found)) = web::shown_result(&message.content) {
+                sources.extend(found);
+            }
+        }
         match message.kind {
             MessageKind::ToolCall => {
                 let result = answers.get(&index).map(|&result| &messages[result]);
                 draw_tool_call(view, talk, message, result, run);
             }
             MessageKind::ToolResult if answered.contains(&index) => {}
+            MessageKind::User => {
+                sources.clear();
+                draw_message(view, talk, message, run, who, providers);
+            }
+            MessageKind::Assistant
+                if message.status == MessageStatus::Completed
+                    && !message.content.trim().is_empty() =>
+            {
+                draw_message(view, talk, message, run, who, providers);
+                let shown = web::sources_markdown(&sources, &message.content);
+                if let Some(shown) = shown {
+                    view.markdown(talk, &format!("{}-sources", message.id), &shown);
+                }
+                sources.clear();
+            }
             _ => draw_message(view, talk, message, run, who, providers),
         }
     }
@@ -563,7 +586,12 @@ fn draw_web_result(view: &mut View, row: u32, id: &str, shown: Option<web::Shown
         Some(web::Shown::Sources(sources)) => {
             let list = view.list(row, &id, "Sources");
             for (index, (title, url)) in sources.iter().enumerate() {
-                view.item(list, &format!("{id}-{index}"), title, Some(url));
+                view.item(
+                    list,
+                    &format!("{id}-{index}"),
+                    title,
+                    Some(&web::domain(url)),
+                );
             }
         }
         Some(web::Shown::Failed(reason)) => {
