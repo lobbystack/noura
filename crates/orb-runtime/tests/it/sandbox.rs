@@ -36,18 +36,24 @@ mod policy {
         let Some(sandbox) = support::sandbox(support::policy(&app_data)) else {
             return;
         };
-        let outside = tempfile::tempdir().unwrap();
-        let target = support::real(outside.path()).join("escaped.txt");
-        let finished = run(
-            &sandbox,
+        let write = |target: &std::path::Path| {
             shell(
                 &format!("echo escaped > '{}'", target.display()),
                 &format!(
                     "Set-Content -LiteralPath '{}' -Value escaped",
                     target.display()
                 ),
-            ),
-        );
+            )
+        };
+        // The same command works inside the scratch folder.
+        let inside = sandbox.policy().folders().scratch().join("inside.txt");
+        let control = run(&sandbox, write(&inside));
+        assert!(control.exit.success(), "{control:?}");
+        assert!(inside.is_file());
+
+        let outside = tempfile::tempdir().unwrap();
+        let target = support::real(outside.path()).join("escaped.txt");
+        let finished = run(&sandbox, write(&target));
         assert!(!finished.exit.success(), "{finished:?}");
         assert!(
             !target.exists(),
@@ -70,6 +76,7 @@ mod policy {
         if ssh.is_file() {
             files.push(ssh);
         }
+        assert_reads_work(&sandbox);
         for file in files {
             let finished = run(&sandbox, read_command(&file));
             assert!(
@@ -92,6 +99,7 @@ mod policy {
         std::fs::write(&other_file, "secret").unwrap();
         let settings = app_data.path.join("settings.json");
         std::fs::write(&settings, "secret").unwrap();
+        assert_reads_work(&sandbox);
         for file in [other_file, settings] {
             let finished = run(&sandbox, read_command(&file));
             assert!(
@@ -120,6 +128,8 @@ mod policy {
         let Some(sandbox) = support::sandbox(support::policy(&app_data)) else {
             return;
         };
+        let version = run(&sandbox, vec!["curl".into(), "--version".into()]);
+        assert!(version.exit.success(), "{version:?}");
         let finished = run(&sandbox, curl("https://example.com/"));
         assert!(!finished.exit.success(), "{finished:?}");
         assert!(!finished.stdout.contains("Example Domain"), "{finished:?}");
@@ -149,7 +159,9 @@ mod policy {
         };
         let finished = run(&sandbox, argv);
         assert!(!finished.exit.success(), "{finished:?}");
-        if cfg!(target_os = "macos") {
+        if cfg!(windows) {
+            assert!(finished.stderr.contains("GetHostAddresses"), "{finished:?}");
+        } else if cfg!(target_os = "macos") {
             assert!(finished.stderr.contains("cannot resolve"), "{finished:?}");
         } else if cfg!(target_os = "linux") {
             assert_eq!(finished.exit.code, Some(2), "{finished:?}");
@@ -194,6 +206,16 @@ mod policy {
             request.starts_with("GET http://example.com/ HTTP/1.1"),
             "{request}"
         );
+    }
+
+    /// The read command works on a file in the scratch folder, so a failed
+    /// read elsewhere means a denial.
+    fn assert_reads_work(sandbox: &orb_runtime::Executor) {
+        let file = sandbox.policy().folders().scratch().join("readable.txt");
+        std::fs::write(&file, "readable").unwrap();
+        let finished = run(sandbox, read_command(&file));
+        assert!(finished.exit.success(), "{finished:?}");
+        assert_eq!(finished.stdout.trim(), "readable");
     }
 
     fn read_command(file: &std::path::Path) -> Vec<String> {
@@ -309,23 +331,46 @@ fn diagnose_powershell() {
     let Some(sandbox) = crate::support::sandbox(crate::support::policy(&app_data)) else {
         return;
     };
-    for script in [
-        "$PSVersionTable.PSVersion.ToString(); $env:PSModulePath; Test-Path $env:TEMP; Test-Path $env:HOME",
-        "Import-Module Microsoft.PowerShell.Management -Verbose 4>&1; Join-Path a b",
-        "Get-Module -ListAvailable -Name Microsoft.PowerShell.Management | Format-List *",
-        "[Environment]::GetFolderPath('LocalApplicationData'); [Environment]::GetFolderPath('MyDocuments'); Get-ChildItem env: | Format-Table -AutoSize | Out-String -Width 300",
+    let nested = "& powershell -NoProfile -NonInteractive -Command 'Join-Path a b' 2>&1 | Select-Object -First 1";
+    let mut scripts = vec![format!("'baseline'; {nested}")];
+    for (name, value) in [
+        ("LOCALAPPDATA", "C:\\nope"),
+        ("APPDATA", "C:\\nope"),
+        ("TEMP", "C:\\nope"),
+        ("TMP", "C:\\nope"),
+        ("USERPROFILE", "C:\\nope"),
+        ("HOME", "C:\\nope"),
+        ("PSModuleAnalysisCachePath", ""),
     ] {
+        scripts.push(format!("'{name}'; $env:{name} = '{value}'; {nested}"));
+    }
+    scripts.push(format!(
+        "'TEMP+TMP'; $env:TEMP = 'C:\\nope'; $env:TMP = 'C:\\nope'; {nested}"
+    ));
+    scripts.push(format!("'all'; $env:TEMP = 'C:\\nope'; $env:TMP = 'C:\\nope'; $env:LOCALAPPDATA = 'C:\\nope'; $env:APPDATA = 'C:\\nope'; $env:USERPROFILE = 'C:\\nope'; {nested}"));
+    for script in scripts {
         let argv = vec![
             "powershell".to_string(),
             "-NoProfile".into(),
             "-NonInteractive".into(),
             "-Command".into(),
-            script.into(),
+            script.clone(),
         ];
         let finished = crate::support::run(&sandbox, argv);
         println!(
-            "=== {script}\n{}\n--- stderr\n{}\n--- {:?}",
-            finished.stdout, finished.stderr, finished.exit
+            "=== {script}\n{}\n{}",
+            finished.stdout.trim(),
+            finished.stderr.trim()
         );
     }
+    let tree = crate::support::run(
+        &sandbox,
+        vec![
+            "cmd".into(),
+            "/d".into(),
+            "/c".into(),
+            "dir /s /b %NOURA_SCRATCH%".into(),
+        ],
+    );
+    println!("=== scratch\n{}", tree.stdout);
 }
