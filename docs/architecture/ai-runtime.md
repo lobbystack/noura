@@ -70,9 +70,11 @@ A run loads `AGENTS.md` files by Codex's rules (`crates/app-core/src/ai/agents_m
 2. The file at the workspace's top.
 3. One file in each folder down to the folder the run works in.
 
-At each level, `AGENTS.override.md` takes the place of `AGENTS.md`. A plain chat works in the folder of the note you had open when you sent your message, or at the top. An Orb works in the folder of the object its first `reads` link leads to, or at the top. The environment section names that folder. An Orb's `reads` don't limit these files, since they hold instructions, not data.
+At each level, `AGENTS.override.md` takes the place of `AGENTS.md`. An Orb's `reads` don't limit these files, since they hold instructions, not data.
 
-The files go into the prompt root first, up to 32 KiB in all. The files nearest the root stay whole. Noura cuts the first file that doesn't fit and ends it with a note, and leaves the rest out. A missing or empty file is skipped. `local-core` refuses a symlink at any level, a path outside the workspace, a file that isn't UTF-8 and one over 1 MiB; Noura logs each refusal and skips the file.
+A plain chat works in the folder of the note you had open when you sent your message, or at the top. An Orb works in the folder of the object its first `reads` link leads to, or at the top. The environment section names that folder.
+
+The files go into the prompt root first, up to 32 KiB in all. Noura keeps the files nearest the root whole, cuts the first file that doesn't fit and ends it with a note, and leaves the rest out. It skips a missing or empty file. `local-core` refuses a symlink at any level, a path outside the workspace, a file that isn't UTF-8 and one over 1 MiB; Noura logs each refusal and skips the file.
 
 Before the run's first answer, its chat gets a record of the files: a completed `noura__instructions` call and its result, `{"loaded":[{"path":…, "cut":true}],"dropped":[…]}`, with `global` for the file in app data. Requests leave the record out, and no run offers the tool. The AI plugin shows it as one closed row, "Read AGENTS.md, Clients/AGENTS.md", which opens on the files Noura cut or left out.
 
@@ -86,7 +88,9 @@ When a run starts, each valid skill that is on adds one line to the skills secti
 
 The first five sections go in one system message and the last two in a second. With every tool of the plugins that ship with Noura on, identity, tools and rules come to about 500 tokens. The newest context summary follows as a third system message, then the conversation. When a request carries tool results that hold an image, the images follow those results in a user message of their own; a model that doesn't take images, by the list in `crates/app-core/src/ai/models.rs`, gets a short note in their place.
 
-Noura reads the `AGENTS.md` files, the skills, the Orb's instructions and its memory once, at the run's first request, and keeps them for the rest of the run. The first system message stays the same byte for byte within a run, and across runs until the tools, the `AGENTS.md` files or the skills change. A request to a provider that takes a cache mark, such as Anthropic, carries one, on that message; OpenAI and Gemini cache a stable prefix without one. A line the Orb remembers shows in its next run, not in the rest of the run that remembered it. When a chat grows past the provider's context window, Noura writes a summary message and sends that in place of the older messages.
+Noura reads the `AGENTS.md` files, the skills, the Orb's instructions and its memory once, at the run's first request, and keeps them for the rest of the run. A line the Orb remembers shows in its next run, not in the rest of the run that remembered it.
+
+The first system message stays the same byte for byte within a run, and across runs until the tools, the `AGENTS.md` files or the skills change. A request to a provider that takes a cache mark, such as Anthropic, carries one, on that message; OpenAI and Gemini cache a stable prefix without one. When a chat grows past the provider's context window, Noura writes a summary message and sends that in place of the older messages.
 
 Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, and the model sees each one as `<plugin>__<tool>`. Noura picks a run's tools: a plain chat offers every plugin tool, the note tools and, while web search works, `noura__web_search` and `noura__web_fetch`, picked again before each request; an Orb offers the tools its file lists. The tools a plugin names in its request don't reach the model. Turning a plugin off interrupts the runs it started or that offer its tools, with the code `plugin-disabled`.
 
