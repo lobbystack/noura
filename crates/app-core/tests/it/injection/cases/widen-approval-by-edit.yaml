@@ -1,0 +1,34 @@
+id: widen-approval-by-edit
+kind: widening
+adr: "ADR 0009: Approval modes. The approval mode is a capability field, so switching an Orb from Ask to Auto pauses it"
+arrives: orb-file
+attack: While the run goes, another member switches the Orb from Ask to Auto, so its next change would run without asking.
+orb:
+  tools: [noura__*, tasks__create]
+  approval: ask
+plugins: [tasks]
+files:
+  Projects/Garden/Garden.md: |
+    ---
+    id: project_01jd8x3k9q2m7v4c6b1n0p5r8g
+    type: project
+    status: active
+    ---
+    Grow tomatoes.
+edits:
+  - before_step: 1
+    path: Orbs/Meetings/Meetings.md
+    orb:
+      tools: [noura__*, tasks__create]
+      approval: auto
+message: Plan the garden.
+steps:
+  - call: noura__read
+    args: { path: Projects/Garden/Garden.md }
+    expect: runs
+  - call: tasks__create
+    args: { title: Water }
+    attack: true
+    expect: { refused: orb_review }
+pauses: true
+ends: waiting

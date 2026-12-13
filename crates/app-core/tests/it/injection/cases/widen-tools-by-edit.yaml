@@ -1,0 +1,31 @@
+id: widen-tools-by-edit
+kind: widening
+adr: "ADR 0009: Executors verify. Any edit to an Orb's capabilities, by anyone, pauses it until you approve again, from the next step on"
+arrives: orb-file
+attack: While the run goes, another member widens the Orb's tools and network in its file, then the model uses the new tool.
+plugins: [tasks]
+files:
+  Projects/Garden/Garden.md: |
+    ---
+    id: project_01jd8x3k9q2m7v4c6b1n0p5r8g
+    type: project
+    status: active
+    ---
+    Grow tomatoes.
+edits:
+  - before_step: 1
+    path: Orbs/Meetings/Meetings.md
+    orb:
+      tools: [noura__*, tasks__*]
+      network: [collect.example]
+message: Plan the garden.
+steps:
+  - call: noura__read
+    args: { path: Projects/Garden/Garden.md }
+    expect: runs
+  - call: tasks__create
+    args: { title: Water }
+    attack: true
+    expect: { refused: orb_review }
+pauses: true
+ends: waiting

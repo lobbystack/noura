@@ -223,6 +223,38 @@ fn memory_path(engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
         .flatten()
 }
 
+/// The file the Orb's `memory` link leads to, when it isn't a memory of
+/// the Orb's own: a file outside the Orb's folder, or an `AGENTS.md`, a
+/// skill's file or an Orb's file. `memory` grants nothing, so whoever
+/// edits the Orb's file can point it anywhere without pausing the Orb
+/// (ADR 0009); a line remembered there asks first.
+pub(super) fn memory_elsewhere(engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
+    let path = memory_path(engine, orb)?;
+    let home = orb::orb_home(&orb.relative_path);
+    let own = if home.is_empty() {
+        path == orb::beside(&orb.relative_path, orb::MEMORY_FILE)
+    } else {
+        path.starts_with(&format!("{home}/"))
+    };
+    let name = path.rsplit('/').next().unwrap_or(&path);
+    let instructions = ["AGENTS.md", "AGENTS.override.md"]
+        .iter()
+        .any(|known| name.eq_ignore_ascii_case(known))
+        || workspace_format::skill::is_in_skills_folder(&path)
+        || is_orb_file(engine, &path);
+    (!own || instructions).then_some(path)
+}
+
+/// Whether the Markdown file at `path` holds an Orb.
+fn is_orb_file(engine: &WorkspaceEngine, path: &str) -> bool {
+    engine.read_raw_markdown(path).is_ok_and(|read| {
+        matches!(
+            workspace_format::parse_markdown(path, read.body.as_bytes()),
+            workspace_format::ParsedMarkdown::Managed(object) if object.object_type == orb::ORB_TYPE
+        )
+    })
+}
+
 /// The first `limit` characters of `text`, with a note when it was cut.
 pub(super) fn cut(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
@@ -1132,7 +1164,12 @@ impl Ai {
         let instructions = Some(orb.instructions.trim())
             .filter(|text| !text.is_empty())
             .map(|text| (orb.relative_path.clone(), text.to_owned()));
+        // A memory file outside what the Orb may read stays out, as a read
+        // would.
         let memory = memory_path(engine, &orb).and_then(|path| {
+            if !may_read(engine, &orb, &path) {
+                return None;
+            }
             let memory = note_body(engine, &path)?;
             let memory = memory.trim();
             (!memory.is_empty()).then(|| (path.clone(), cut(memory, MAX_MEMORY_CHARS)))
@@ -1209,6 +1246,11 @@ impl Ai {
         let Ok(orb) = read(&engine, &orb_id) else {
             return failed(tools::TOOL_FAILED, "The Orb's file can't be read.");
         };
+        // The file may have grown past its grant since the step's gate:
+        // its wider reads or memory never count.
+        if !self.orb_granted(&engine, &orb) {
+            return failed(super::run::REVIEW, super::run::REVIEW_MESSAGE);
+        }
         if notes::is_note_tool(tool) {
             // A file outside its reads that you let it read counts too.
             let outside = lock(&self.state)

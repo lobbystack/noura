@@ -190,7 +190,16 @@ impl Ai {
                     touches.push(Touch::ReadOutside(path));
                 }
             }
-            "remember" => touches.push(Touch::Memory),
+            "remember" => {
+                // A memory that isn't the Orb's own is an instruction
+                // surface or a file outside its writes: the sheet names it.
+                if let Some(orb) = &policy.orb
+                    && let Some(path) = orbs::memory_elsewhere(engine, orb)
+                {
+                    touches.push(Touch::InstructionSurface(path));
+                }
+                touches.push(Touch::Memory);
+            }
             "web_fetch" => {
                 if let Some(url) = text("url")
                     && !policy.trusted.contains(url)
