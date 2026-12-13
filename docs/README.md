@@ -25,6 +25,7 @@ Use these documents to understand component responsibilities and the boundaries 
 - [Local core](architecture/local-core.md)
 - [Plugin runtime](architecture/plugin-runtime.md)
 - [AI runtime](architecture/ai-runtime.md)
+- [Orb runtime](architecture/orb-runtime.md)
 - [Encrypted synchronization service](architecture/sync-server.md)
 
 ## Security and provenance

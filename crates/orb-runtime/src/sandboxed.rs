@@ -196,12 +196,13 @@ impl ChildProcess for MxcChild {
         }
     }
 
-    fn interrupt(&mut self) -> io::Result<()> {
+    fn interrupt(&mut self) -> io::Result<bool> {
         // mxc-sdk starts each command as the leader of a new session.
         #[cfg(unix)]
-        return crate::platform::unix::signal_group(self.process.id(), libc::SIGTERM);
+        return crate::platform::unix::signal_group(self.process.id(), libc::SIGTERM)
+            .map(|()| true);
         #[cfg(not(unix))]
-        Ok(())
+        Ok(false)
     }
 
     fn kill(&mut self) -> io::Result<()> {

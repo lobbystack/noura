@@ -123,11 +123,11 @@ impl ChildProcess for PlainChild {
         }))
     }
 
-    fn interrupt(&mut self) -> io::Result<()> {
+    fn interrupt(&mut self) -> io::Result<bool> {
         #[cfg(unix)]
-        return crate::platform::unix::signal_group(self.child.id(), libc::SIGTERM);
+        return crate::platform::unix::signal_group(self.child.id(), libc::SIGTERM).map(|()| true);
         #[cfg(not(unix))]
-        Ok(())
+        Ok(false)
     }
 
     fn kill(&mut self) -> io::Result<()> {

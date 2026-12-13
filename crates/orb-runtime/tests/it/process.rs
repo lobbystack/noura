@@ -127,10 +127,15 @@ fn terminate_kills_a_group_that_ignores_sigterm() {
         let started = Instant::now();
         sandbox.terminate(id).expect("terminates");
         let waited = started.elapsed();
-        assert!(
-            waited >= orb_runtime::TERMINATE_GRACE,
-            "SIGKILL came after {waited:?}"
-        );
+        // Under bubblewrap, bwrap itself is in the group and ends at
+        // SIGTERM, taking its namespace's processes with it. Elsewhere every
+        // process in the group ignores SIGTERM, so only SIGKILL ends them.
+        if sandbox.mode() == orb_runtime::Mode::FullAccess || cfg!(target_os = "macos") {
+            assert!(
+                waited >= orb_runtime::TERMINATE_GRACE,
+                "SIGKILL came after {waited:?}"
+            );
+        }
         assert!(
             waited < Duration::from_secs(10),
             "terminate took {waited:?}"

@@ -112,14 +112,12 @@ impl OutputLog {
         }
         let start = self.chunks.partition_point(|chunk| chunk.seq <= after_seq);
         let mut total = 0;
-        let mut data = 0;
-        for chunk in self.chunks.range(start..) {
+        for (index, chunk) in self.chunks.range(start..).enumerate() {
             let len = chunk.output.len();
-            if data > 0 && total + len > max_bytes {
+            if index > 0 && total + len > max_bytes {
                 break;
             }
             total += len;
-            data += 1;
             out.push(chunk.clone());
         }
         out

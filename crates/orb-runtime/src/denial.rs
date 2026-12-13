@@ -2,8 +2,10 @@
 //!
 //! Adapted from Codex's `is_likely_sandbox_denied` and
 //! `is_likely_executor_managed_sandbox_denied` (`openai/codex` at
-//! `55a27cd7`, `codex-rs/sandboxing/src/denial.rs`, Apache-2.0). See
-//! `docs/provenance/codex.md`.
+//! `55a27cd7`, `codex-rs/sandboxing/src/denial.rs`), Copyright 2025 OpenAI,
+//! under the Apache License, Version 2.0. Noura changed it to take an exit
+//! code, a signal and a flag in place of Codex's output type, and to apply
+//! to every sandbox backend. See `docs/provenance/codex.md`.
 
 /// Words in a command's output that suggest a denial. Codex's list.
 const KEYWORDS: [&str; 7] = [

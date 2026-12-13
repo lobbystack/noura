@@ -548,6 +548,47 @@ jobs:
       # Lockbook's crates, a git source, a mobile host library or an HTTP
       # client; the build holds one wgpu version.
       - run: scripts/check-editor-deps.sh
+      # orb-runtime depends on no UI crate and not on app-core.
+      - run: scripts/check-orb-runtime-deps.sh
+
+  # orb-runtime's command sandbox on Windows 11, the only hosted Windows
+  # image with ProcessContainer: its tests in a debug build, then its
+  # telemetry test in a release build while the runner records mxc-sdk's
+  # ETW events and its own packets.
+  orb-runtime-windows-11:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Show the Windows build
+        shell: pwsh
+        run: |
+          $v = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          "$($v.ProductName) $($v.DisplayVersion), build $($v.CurrentBuild).$($v.UBR)"
+      - name: Install rustup when the image lacks it
+        shell: pwsh
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            Invoke-WebRequest https://win.rustup.rs/aarch64 -OutFile "$env:RUNNER_TEMP\rustup-init.exe"
+            & "$env:RUNNER_TEMP\rustup-init.exe" -y --default-toolchain none --profile minimal
+            "$env:USERPROFILE\.cargo\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - run: rustc --version
+      - name: Keep Defender out of the build folders
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+      - name: Run orb-runtime's tests in the sandbox
+        run: cargo test -p orb-runtime --locked
+        env:
+          NOURA_SANDBOX_EXPECTED: sandboxed
+      - name: Check that a release build sends no telemetry
+        shell: pwsh
+        run: scripts/check-mxc-telemetry.ps1
 
   sync-protocol:
     needs: changes
@@ -723,6 +764,7 @@ jobs:
       - postgres
       - restore-fleet
       - editor-dependencies
+      - orb-runtime-windows-11
       - sync-protocol
       - collab-sandbox
       - account-web

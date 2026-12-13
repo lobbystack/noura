@@ -62,10 +62,10 @@ pub(crate) struct RawExit {
 pub(crate) trait ChildProcess: Send {
     /// Reaps the process if it exited.
     fn try_wait(&mut self) -> io::Result<Option<RawExit>>;
-    /// Asks the process group to stop: SIGTERM on Unix. Windows has no
-    /// such signal, so it does nothing there and [`ChildProcess::kill`]
-    /// follows.
-    fn interrupt(&mut self) -> io::Result<()>;
+    /// Asks the process group to stop: SIGTERM on Unix. Returns `false`
+    /// where no such signal exists, as on Windows, so
+    /// [`ChildProcess::kill`] follows at once.
+    fn interrupt(&mut self) -> io::Result<bool>;
     /// Ends the process group or the job object's processes now.
     fn kill(&mut self) -> io::Result<()>;
     /// Unblocks the output readers when children keep the pipes open.
@@ -400,13 +400,17 @@ impl Process {
             }
         }
         lock(&self.stdin).take();
-        if let Err(error) = lock(&self.child).interrupt() {
-            tracing::debug!(%error, "couldn't interrupt a command");
-        }
-        if !self.wait_for_raw_exit(TERMINATE_GRACE) {
-            if let Err(error) = lock(&self.child).kill() {
-                tracing::warn!(%error, "couldn't kill a command");
+        let interrupted = match lock(&self.child).interrupt() {
+            Ok(sent) => sent,
+            Err(error) => {
+                tracing::debug!(%error, "couldn't interrupt a command");
+                false
             }
+        };
+        if !(interrupted && self.wait_for_raw_exit(TERMINATE_GRACE))
+            && let Err(error) = lock(&self.child).kill()
+        {
+            tracing::warn!(%error, "couldn't kill a command");
         }
         // The main process may have exited at SIGTERM while a child it
         // started ignores it: kill the rest of the group too.

@@ -162,6 +162,11 @@ jobs:
       - name: Install the Linux libraries
         if: runner.os == 'Linux'
         run: scripts/install-linux-build-deps.sh
+      # orb-runtime's policy tests run commands in bubblewrap, with the
+      # tools its proxy-only network needs.
+      - name: Prepare the command sandbox
+        if: runner.os == 'Linux'
+        run: scripts/install-sandbox-deps.sh
       # Some tests run Cargo: plugin-host's builds a plugin outside the
       # repository, and app-core's reads the dependency graph.
       - name: Install the pinned Rust toolchain and the WebAssembly component target
@@ -229,6 +234,11 @@ jobs:
           -E "${{ runner.os == 'Linux' && 'all()' || format('not ({0})', env.LINUX_ONLY_TESTS) }}"
         env:
           NOURA_REQUIRE_PLUGINS: '1'
+          # What orb-runtime's probe() must report on this runner. Windows
+          # Server 2025 has no ProcessContainer, so the Windows shards check
+          # that the probe says so; the orb-runtime-windows-11 job in
+          # ci.yml runs the policy tests on Windows 11.
+          NOURA_SANDBOX_EXPECTED: ${{ runner.os == 'Windows' && 'unavailable' || 'sandboxed' }}
       - name: Show the stacks of hung tests
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
