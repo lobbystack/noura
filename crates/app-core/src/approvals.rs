@@ -329,34 +329,31 @@ impl ApprovalScope {
 
 /// The scopes an approval for `reason` offers. Always shows only when
 /// the reason names something the Orb's file can hold, a host or a path,
-/// and the Orb has a file to hold it.
-pub fn scopes(reason: &Reason, has_file: bool) -> Vec<ApprovalScope> {
+/// and `holds` says the Orb's file can hold it: the Orb has a file, and a
+/// path is an object's, since `reads` and `writes` link to objects.
+pub fn scopes(reason: &Reason, holds: bool) -> Vec<ApprovalScope> {
     let mut scopes = vec![
         ApprovalScope::Once,
         ApprovalScope::Run,
         ApprovalScope::Hour,
         ApprovalScope::Today,
     ];
-    if has_file && widens(reason).is_some() {
+    if holds && widens(reason).is_some() {
         scopes.push(ApprovalScope::Always);
     }
     scopes
 }
 
-/// The capability field Always adds to for `reason`, and the entry.
+/// The capability field Always adds to for `reason`, and the entry: a
+/// host, or the path, which the kernel turns into a link for the Orb's
+/// file.
 pub fn widens(reason: &Reason) -> Option<(&'static str, String)> {
     match reason {
         Reason::NewHost(host) => Some(("network", host.clone())),
-        Reason::ReadOutside(path) => Some(("reads", link_to(path))),
-        Reason::WriteOutside(path) => Some(("writes", link_to(path))),
+        Reason::ReadOutside(path) => Some(("reads", path.clone())),
+        Reason::WriteOutside(path) => Some(("writes", path.clone())),
         _ => None,
     }
-}
-
-/// A link to the file at `path`, as `reads` and `writes` hold links.
-fn link_to(path: &str) -> String {
-    let path = path.strip_suffix(".md").unwrap_or(path);
-    format!("[[{path}]]")
 }
 
 /// `capabilities` with `entry` added to `field`, as Always signs them.
@@ -490,7 +487,7 @@ mod tests {
     fn always_adds_the_target_once() {
         let caps = Capabilities {
             tools: Vec::new(),
-            reads: vec!["[[Acme]]".to_owned()],
+            reads: vec!["Acme".to_owned()],
             writes: Vec::new(),
             triggers: Vec::new(),
             network: Vec::new(),
@@ -504,7 +501,7 @@ mod tests {
         let wider = widened(&caps, "network", "example.com");
         assert_eq!(wider.network, ["example.com"]);
         assert_eq!(widened(&wider, "network", "example.com"), wider);
-        let read = widened(&caps, "reads", "[[Finance/Budget]]");
-        assert_eq!(read.reads, ["[[Acme]]", "[[Finance/Budget]]"]);
+        let read = widened(&caps, "reads", "Finance/Budget");
+        assert_eq!(read.reads, ["Acme", "Finance/Budget"]);
     }
 }

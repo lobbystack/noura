@@ -55,6 +55,8 @@ pub struct AiToolPrompt {
     pub scopes: Vec<crate::approvals::ApprovalScope>,
     /// When it asked.
     pub since: jiff::Timestamp,
+    /// The call as an approval record names it.
+    pub asked: crate::approvals::Asked,
 }
 
 /// The fields of `arguments`, a JSON object, in the order the JSON Schema

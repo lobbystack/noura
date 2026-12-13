@@ -23,6 +23,7 @@ mod ai_tools;
 mod ai_web;
 mod app;
 mod approval;
+mod approvals;
 mod broken_notes;
 mod calendar_calendars;
 mod calendar_entries;

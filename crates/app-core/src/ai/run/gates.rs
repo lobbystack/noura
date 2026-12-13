@@ -243,9 +243,21 @@ impl Ai {
             tool: target.tool.clone(),
             ask: None,
         };
+        let holds = policy.orb.is_some()
+            && match &reason {
+                Reason::ReadOutside(path) | Reason::WriteOutside(path) => {
+                    engine.read_raw_markdown(path).is_ok_and(|read| {
+                        matches!(
+                            workspace_format::parse_markdown(path, read.body.as_bytes()),
+                            workspace_format::ParsedMarkdown::Managed(_)
+                        )
+                    })
+                }
+                _ => true,
+            };
         Some(Ask {
             action: approvals::action(&reason, &words),
-            scopes: approvals::scopes(&reason, policy.orb.is_some()),
+            scopes: approvals::scopes(&reason, holds),
             reason,
             asked,
             orb_title: policy.orb_title.clone(),

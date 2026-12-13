@@ -2223,6 +2223,7 @@ fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
         input: tools::indented(&asked.arguments),
         scopes: ask.scopes.clone(),
         since: ask.since,
+        asked: ask.asked.clone(),
     })
 }
 

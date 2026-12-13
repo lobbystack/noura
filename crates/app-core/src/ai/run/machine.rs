@@ -1060,6 +1060,74 @@ mod tests {
     }
 
     #[test]
+    fn three_denials_in_a_row_end_the_run_waiting() {
+        let calls: Vec<CallSpec> = (1..=4)
+            .map(|index| change(&format!("call_{index}"), Gate::Asks))
+            .collect();
+        let (state, effects) = drive(
+            RunState::new("orb-run_1", LIMITS),
+            vec![Event::Start, Event::Answered(calls)],
+        );
+        assert_eq!(
+            effects.last(),
+            Some(&Effect::AskApproval {
+                call: "call_1".to_owned()
+            })
+        );
+        let (state, _) = drive(
+            state,
+            vec![
+                Event::Denied("call_1".to_owned()),
+                Event::Denied("call_2".to_owned()),
+            ],
+        );
+        assert!(!state.ended());
+        let (state, effects) = drive(state, vec![Event::Denied("call_3".to_owned())]);
+        assert!(state.ended());
+        assert!(effects.contains(&Effect::Settle {
+            call: "call_4".to_owned(),
+            key: call_key("orb-run_1", 1, "call_4"),
+            why: Unrun::Denied,
+        }));
+        assert_eq!(
+            effects.last(),
+            Some(&Effect::End(Ending::Waiting(DENIED.to_owned())))
+        );
+
+        // A call that runs between them breaks the row.
+        let (state, _) = drive(
+            RunState::new("orb-run_2", LIMITS).with_denials(2),
+            vec![
+                Event::Start,
+                Event::Answered(vec![change("call_1", Gate::Runs)]),
+                Event::ToolDone("call_1".to_owned()),
+                Event::Answered(vec![change("call_2", Gate::Asks)]),
+                Event::Denied("call_2".to_owned()),
+            ],
+        );
+        assert!(!state.ended());
+    }
+
+    #[test]
+    fn a_resumed_call_that_never_ran_asks_again() {
+        let (_, effects) = drive(
+            RunState::resumed(
+                "orb-run_1",
+                1,
+                LIMITS,
+                vec![(change("call_1", Gate::Asks), Found::NotStarted)],
+            ),
+            vec![Event::Start],
+        );
+        assert_eq!(
+            effects,
+            [Effect::AskApproval {
+                call: "call_1".to_owned()
+            }]
+        );
+    }
+
+    #[test]
     fn an_ended_run_ignores_what_comes_after() {
         let (state, _) = drive(
             RunState::new("orb-run_1", LIMITS),

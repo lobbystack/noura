@@ -534,18 +534,35 @@ impl Ai {
             .read_object(id)
             .map_err(|error| orb_error(error, id))?;
         let orb = orb::read_orb(&object).map_err(|problem| problem_error(&problem))?;
-        let wider = crate::approvals::widened(&orb.capabilities(), field, &entry);
+        // A path goes in as the link Noura writes for it from the Orb's
+        // file; its grant holds the link's target, as capabilities do.
+        let (written, granted) = match reason {
+            crate::approvals::Reason::ReadOutside(path)
+            | crate::approvals::Reason::WriteOutside(path) => {
+                let link = engine
+                    .link_to_path(Some(&orb.relative_path), path)
+                    .map_err(service_error)?;
+                let target = workspace_format::links::property_link(&link)
+                    .unwrap_or(&link)
+                    .to_owned();
+                (link, target)
+            }
+            _ => (entry.clone(), entry),
+        };
+        let wider = crate::approvals::widened(&orb.capabilities(), field, &granted);
         if wider == orb.capabilities() {
             return Ok(());
         }
         self.sign_orb_grant(engine, &orb, &wider)?;
-        let list = match field {
-            "network" => &wider.network,
-            "reads" => &wider.reads,
-            _ => &wider.writes,
-        };
+        let mut list: Vec<Value> = object
+            .properties
+            .get(field)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        list.push(Value::String(written));
         let mut properties = BTreeMap::new();
-        properties.insert(field.to_owned(), json!(list));
+        properties.insert(field.to_owned(), Value::Array(list));
         engine
             .update_object_checked(
                 id,
