@@ -41,7 +41,7 @@ use super::machine::{
     Unrun,
 };
 use crate::ai::{
-    Ai, Answer, CANCELLED, Ended, Record, Run, Target, compact, error_code, failure_of,
+    Ai, Answer, CANCELLED, Ended, Record, Run, Target, compact, copy, error_code, failure_of,
     finish_answer, history, incomplete, lock, models, notes, orbs, plugin_disabled,
     provider_missing, tools, write_result,
 };
@@ -125,12 +125,14 @@ impl Ai {
         Ok(tools)
     }
 
-    /// Write the record of the plain chat run `id` beside `chat`.
+    /// Write the record of the plain chat run `id` beside `chat`, titled
+    /// `title` when your message started it.
     pub(crate) fn write_plain_record(
         &self,
         id: &str,
         engine: &WorkspaceEngine,
         chat: &str,
+        title: Option<String>,
     ) -> Result<(), CoreError> {
         let path = engine.read_chat(chat)?.chat.relative_path;
         let date = self
@@ -150,6 +152,7 @@ impl Ai {
                 properties: orbs::record_properties(&[
                     ("orb_id", Value::String(orb::DEFAULT_ORB_ID.to_owned())),
                     ("chat_id", Value::String(chat.to_owned())),
+                    ("title", title.map_or(Value::Null, Value::String)),
                     ("started_by", Value::String("you".to_owned())),
                     (
                         "status",
@@ -1055,6 +1058,10 @@ impl Ai {
                     Err(_) => None,
                 };
                 ai.gate(&info.call.name);
+                ai.set_step(
+                    &run,
+                    copy::doing(&info.call.name, &info.call.arguments),
+                );
                 let settled = match &info.target {
                     Some(target) => ai.run_call(&run, target, &info.call),
                     None => tools::Settled::Failed {
@@ -1082,6 +1089,7 @@ impl Ai {
                 if stopped.load(Ordering::SeqCst) {
                     return;
                 }
+                ai.set_step(&run, copy::done(&info.call.name, &info.call.arguments));
                 if let Err(error) = written {
                     let _ = sender.send(ai.write_failed(&run, &error));
                 }

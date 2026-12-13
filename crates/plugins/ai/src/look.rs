@@ -150,6 +150,17 @@ pub(crate) fn ago(then: &str, now: &str) -> Option<String> {
     })
 }
 
+/// How long a run has run, from `started` to `now`, both in RFC 3339:
+/// `1 min`, `21 min`, `3 h` or `2 d`.
+pub(crate) fn lasted(started: &str, now: &str) -> Option<String> {
+    let minutes = ((seconds(now)? - seconds(started)?) / 60).max(1);
+    Some(match minutes {
+        1..=59 => format!("{minutes} min"),
+        60..=1439 => format!("{} h", minutes / 60),
+        _ => format!("{} d", minutes / 1440),
+    })
+}
+
 /// Seconds since 1970 of an RFC 3339 instant, such as
 /// `2026-11-21T12:00:00Z` or `2026-11-21T07:00:00.5-05:00`.
 fn seconds(instant: &str) -> Option<i64> {
@@ -228,6 +239,15 @@ mod tests {
             Some("30 min ago")
         );
         assert_eq!(ago("yesterday", now), None);
+    }
+
+    #[test]
+    fn a_running_run_reads_as_how_long_it_has_run() {
+        let now = "2026-11-21T12:00:00Z";
+        assert_eq!(lasted("2026-11-21T11:59:50Z", now).as_deref(), Some("1 min"));
+        assert_eq!(lasted("2026-11-21T11:39:00Z", now).as_deref(), Some("21 min"));
+        assert_eq!(lasted("2026-11-21T09:00:00Z", now).as_deref(), Some("3 h"));
+        assert_eq!(lasted("2026-11-19T12:00:00Z", now).as_deref(), Some("2 d"));
     }
 
     #[test]

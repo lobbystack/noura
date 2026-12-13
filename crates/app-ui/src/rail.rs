@@ -115,6 +115,29 @@ fn paint_symbol(
     );
 }
 
+/// A page's count on its symbol's top right corner: white digits on an
+/// orange dot, as an app icon's badge.
+fn paint_count(painter: &egui::Painter, rect: Rect, count: u32) {
+    let text = if count > 99 {
+        "99+".to_owned()
+    } else {
+        count.to_string()
+    };
+    let galley = painter.layout_no_wrap(
+        text,
+        FontId::proportional(10.0),
+        Color32::WHITE,
+    );
+    let width = (galley.size().x + 8.0).max(16.0);
+    let badge = Rect::from_center_size(
+        pos2(rect.right() - 7.0, rect.top() + 7.0),
+        vec2(width, 16.0),
+    );
+    let orange = crate::theme::plugin_color(painter.ctx(), app_core::PluginColor::Orange);
+    painter.rect_filled(badge, 8.0, orange);
+    painter.galley(badge.center() - galley.size() / 2.0, galley, Color32::WHITE);
+}
+
 pub(crate) fn show(ui: &mut Ui, app: &mut App) {
     let pages: Vec<(String, String)> = app
         .rail()
@@ -122,6 +145,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
         .map(|page| (page.id.clone(), page.title.clone()))
         .collect();
     let current = app.current_page().to_owned();
+    // A page's count, such as what waits for you in Orbs, sits on its
+    // symbol.
+    let counts: Vec<Option<u32>> = pages.iter().map(|(id, _)| app.rail_count(id)).collect();
     let palette = Palette::of(ui.ctx());
     let mut open = None;
     let mut open_side = None;
@@ -153,10 +179,14 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
             let response = ui.interact(rect, id, Sense::click_and_drag());
             response.widget_info(|| WidgetInfo::labeled(Role::Link, true, title));
             let is_current = *page_id == current;
+            let count = counts[index];
             ui.ctx().accesskit_node_builder(id, |node| {
                 node.add_action(Action::Focus);
                 if is_current {
                     node.set_aria_current(AriaCurrent::Page);
+                }
+                if let Some(count) = count {
+                    node.set_description(count.to_string());
                 }
             });
             let response = response.on_hover_text(title);
@@ -240,6 +270,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
                     color = color.gamma_multiply(0.4);
                 }
                 paint_symbol(painter, page_id, title, rect, color, is_current);
+                if let Some(count) = count {
+                    paint_count(painter, rect, count);
+                }
                 if let Some(gap) = hovering {
                     let y = if gap == index {
                         rect.top() - ITEM_GAP / 2.0

@@ -50,9 +50,10 @@ pub use bindings::noura::plugin::ai::{
     Message as AiMessage, MessageKind as AiMessageKind, MessageStatus as AiMessageStatus,
     Model as AiModel, Orb as AiOrb, OrbChanges as AiOrbChanges, OrbRun as AiOrbRun,
     OrbRunStatus as AiOrbRunStatus, OrbStart as AiOrbStart, OrbState as AiOrbState,
-    Provider as AiProvider, Request as AiRequest, Retention as AiRetention, Run as AiRun,
-    RunStatus as AiRunStatus, ToolCall as AiToolCall, ToolDefinition as AiToolDefinition,
-    ToolResult as AiToolResult, WebPage as AiWebPage, WebResult as AiWebResult,
+    OrbsHome as AiOrbsHome, Place as AiPlace, Provider as AiProvider, Request as AiRequest,
+    Retention as AiRetention, Run as AiRun, RunRow as AiRunRow, RunStatus as AiRunStatus,
+    ToolCall as AiToolCall, ToolDefinition as AiToolDefinition, ToolResult as AiToolResult,
+    WebPage as AiWebPage, WebResult as AiWebResult,
 };
 pub use bindings::noura::plugin::config::{ConfigError, Scope as ConfigScope};
 pub use bindings::noura::plugin::global_shortcuts::Shortcut as ShortcutState;
@@ -69,9 +70,10 @@ pub(crate) use bindings::noura::plugin::types::Error as CallError;
 pub use bindings::noura::plugin::ui::{
     Activity, ActivityState, Avatar, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
     Column, ColumnPress, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
-    Form, Heading, HeadingLevel, Icon, Input, Item, ItemList, MenuItem, Message, MessageAuthor,
-    Move, NameField, Naming, Node, NodeKind, Picker, PickerOption, Pill, Popover, SidePanel,
-    SortOrder, Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
+    Form, Heading, HeadingLevel, Icon, Input, Item, ItemList, LinkRow, MenuItem, Message,
+    MessageAuthor, Move, NameField, Naming, Node, NodeKind, Picker, PickerOption, Pill, Popover,
+    Section, SidePanel, SortOrder, Status as ItemStatus, Submission, Table, Target, Value,
+    VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
     ai, clock, command_calls, config, events, global_shortcuts, menu_bar, navigation, network,
@@ -978,6 +980,23 @@ impl ai::Host for HostState {
 
     fn review_orb(&mut self, id: String) -> Result<(), types::Error> {
         self.with_ai(|ai| ai.review_orb(&id))
+    }
+
+    fn home(&mut self) -> Result<ai::OrbsHome, types::Error> {
+        self.with_ai(|ai| ai.home())
+    }
+
+    fn start_run(
+        &mut self,
+        orb: String,
+        message: String,
+        place: String,
+    ) -> Result<ai::Run, types::Error> {
+        self.with_ai(|ai| ai.start_run(&orb, &message, &place))
+    }
+
+    fn sign_in_with_chatgpt(&mut self) -> Result<(), types::Error> {
+        self.with_ai(|ai| ai.sign_in_with_chatgpt())
     }
 
     fn web_ready(&mut self) -> Result<bool, types::Error> {

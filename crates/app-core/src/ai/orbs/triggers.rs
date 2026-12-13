@@ -396,6 +396,7 @@ impl Ai {
                         object_id: event.object.clone(),
                         slot: None,
                         message,
+                        title: None,
                     },
                 );
             }
@@ -479,6 +480,7 @@ impl Ai {
                         object_id: None,
                         slot: Some(slot.to_string()),
                         message,
+                        title: None,
                     },
                 );
             }

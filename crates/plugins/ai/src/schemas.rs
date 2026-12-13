@@ -64,6 +64,7 @@ pub(crate) const ORB_SCHEMA: &str = r#"{"properties":[
 pub(crate) const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"orb_id","kind":{"id":"orb"}},
   {"name":"chat_id","kind":{"id":"chat"}},
+  {"name":"title","kind":"string","nullable":true},
   {"name":"started_by","kind":{"enum":["you","schedule","event"]}},
   {"name":"trigger","kind":"string","nullable":true},
   {"name":"trigger_key","kind":"string","nullable":true},

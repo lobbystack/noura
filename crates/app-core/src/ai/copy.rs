@@ -1,0 +1,170 @@
+//! The words Orbs show that Noura, not the AI plugin, decides: how a run
+//! stands, what it does now, and where it runs. Every client takes them
+//! from here, so a phone and the desktop say the same thing. They follow
+//! the Strings table of the Orbs interface design.
+
+use serde_json::Value;
+use workspace_format::orb::RunStatus;
+
+use crate::Platform;
+
+/// The ID of the place that is this device.
+pub const THIS_DEVICE: &str = "this-device";
+
+/// This device's name as a place a run runs: `This Mac`, `This PC` or
+/// `This computer`.
+pub fn this_device(platform: Platform) -> &'static str {
+    match platform {
+        Platform::MacOs => "This Mac",
+        Platform::Windows => "This PC",
+        Platform::Linux => "This computer",
+    }
+}
+
+/// How a run stands or ended, in a word or two. `quiet` says it found
+/// nothing to report.
+pub fn run_status(status: RunStatus, quiet: bool) -> &'static str {
+    match status {
+        RunStatus::Running => "Running",
+        RunStatus::Waiting => "Waiting for you",
+        RunStatus::Succeeded if quiet => "Nothing new",
+        RunStatus::Succeeded => "Done",
+        RunStatus::Interrupted | RunStatus::Cancelled => "Stopped",
+        RunStatus::Failed => "Failed",
+    }
+}
+
+/// What a run does while a call to `tool` with `arguments`, JSON text,
+/// runs: `Searching the web`, `Reading twilio.com/pricing`.
+pub fn doing(tool: &str, arguments: &str) -> String {
+    let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
+    let field = |name: &str| arguments[name].as_str().map(one_line);
+    match tool {
+        "web_search" => "Searching the web".to_owned(),
+        "web_fetch" => match field("url") {
+            Some(url) => format!("Reading {}", page(&url)),
+            None => "Reading a page".to_owned(),
+        },
+        "noura__read" => match field("path") {
+            Some(path) => format!("Reading {path}"),
+            None => "Reading a note".to_owned(),
+        },
+        "noura__search_notes" => "Searching notes".to_owned(),
+        "noura__list_notes" => "Listing notes".to_owned(),
+        "noura__remember" => "Remembering".to_owned(),
+        "noura__ask" => "Waiting for you".to_owned(),
+        _ => format!("Using {}", plugin_tool(tool)),
+    }
+}
+
+/// What a run did once a call to `tool` with `arguments` ended:
+/// `Searched the web for "query"`, `Opened twilio.com/pricing`.
+pub fn done(tool: &str, arguments: &str) -> String {
+    let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
+    let field = |name: &str| arguments[name].as_str().map(one_line);
+    match tool {
+        "web_search" => match field("query") {
+            Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
+            None => "Searched the web".to_owned(),
+        },
+        "web_fetch" => match field("url") {
+            Some(url) => format!("Opened {}", page(&url)),
+            None => "Opened a page".to_owned(),
+        },
+        "noura__read" => match field("path") {
+            Some(path) => format!("Read {path}"),
+            None => "Read a note".to_owned(),
+        },
+        "noura__search_notes" => "Searched notes".to_owned(),
+        "noura__list_notes" => "Listed notes".to_owned(),
+        "noura__remember" => "Remembered".to_owned(),
+        "noura__ask" => "Asked you".to_owned(),
+        _ => format!("Used {}", plugin_tool(tool)),
+    }
+}
+
+/// The longest a step's words run, in characters, so a long address or
+/// query can't fill a row.
+const STEP_CHARS: usize = 80;
+
+/// `text` on one line, cut to fit a step.
+fn one_line(text: &str) -> String {
+    let line: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+    if line.chars().count() <= STEP_CHARS {
+        return line;
+    }
+    let mut cut: String = line.chars().take(STEP_CHARS - 1).collect();
+    cut.push('\u{2026}');
+    cut
+}
+
+/// A page's address without its scheme, `www.`, query or trailing slash:
+/// `twilio.com/pricing`.
+fn page(url: &str) -> String {
+    let rest = url
+        .split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .trim_start_matches("www.");
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    rest.trim_end_matches('/').to_owned()
+}
+
+/// A plugin tool's name as `Plugin: tool`, such as `Tasks: create` for
+/// `tasks__create`, or the name itself when it names no plugin.
+fn plugin_tool(name: &str) -> String {
+    match name.split_once("__") {
+        Some((plugin, tool)) if !plugin.is_empty() && !tool.is_empty() => {
+            let mut letters = plugin.chars();
+            let plugin: String = letters
+                .next()
+                .map(|first| first.to_uppercase().chain(letters).collect())
+                .unwrap_or_default();
+            format!("{plugin}: {tool}")
+        }
+        _ => name.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_read_from_the_tool_and_its_arguments() {
+        let fetch = r#"{"url":"https://www.twilio.com/pricing/?ref=x"}"#;
+        assert_eq!(doing("web_fetch", fetch), "Reading twilio.com/pricing");
+        assert_eq!(done("web_fetch", fetch), "Opened twilio.com/pricing");
+        let search = r#"{"query":"Italian\nnumbers"}"#;
+        assert_eq!(doing("web_search", search), "Searching the web");
+        assert_eq!(
+            done("web_search", search),
+            "Searched the web for \u{201c}Italian numbers\u{201d}"
+        );
+        let read = r#"{"path":"Clients/Acme.md"}"#;
+        assert_eq!(doing("noura__read", read), "Reading Clients/Acme.md");
+        assert_eq!(done("noura__read", read), "Read Clients/Acme.md");
+        assert_eq!(doing("tasks__create", "{}"), "Using Tasks: create");
+        assert_eq!(done("tasks__create", "not json"), "Used Tasks: create");
+    }
+
+    #[test]
+    fn a_long_step_is_cut_to_one_short_line() {
+        let long = format!(r#"{{"path":"{}"}}"#, "a/".repeat(100));
+        let words = doing("noura__read", &long);
+        assert_eq!(words.chars().count(), "Reading ".len() + STEP_CHARS);
+        assert!(words.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn this_device_has_its_platforms_name() {
+        assert_eq!(this_device(Platform::MacOs), "This Mac");
+        assert_eq!(this_device(Platform::Windows), "This PC");
+        assert_eq!(this_device(Platform::Linux), "This computer");
+    }
+}

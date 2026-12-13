@@ -1,8 +1,10 @@
 //! The AI plugin. It registers the `chat` and `chat-message` object types
 //! with today's v1 fields, and the `orb` and `orb-run` types of Orbs, and
-//! adds the Orbs page. The sidebar lists your Orbs, the default Orb first,
-//! each with its avatar and a dot when it works, waits or failed, and New
-//! Orb creates one. Each Orb keeps one thread: your messages and its
+//! adds the Orbs page. The page opens on Home: a box that starts a run of
+//! any Orb, then the runs under way and those that ended this week. The
+//! sidebar lists New Orb, Home with how many things wait for you, then
+//! your Orbs, the default Orb first, each with its avatar and a dot when
+//! it works, waits or failed. Each Orb keeps one thread: your messages and its
 //! answers, drawn as Markdown while they stream in, its tool calls as
 //! quiet rows, and a box at the bottom to write to it, with Stop while an
 //! answer comes in. The pill with the Orb's name at the top opens its side
@@ -22,6 +24,7 @@
 //! folder holding `plugin.toml` and the built `ai_plugin.wasm`.
 
 mod failures;
+mod home;
 mod look;
 mod page;
 mod panel;
@@ -43,6 +46,17 @@ const PAGE: &str = "ai";
 
 /// What the AI page shows, between calls.
 struct State {
+    /// Home shows, rather than an Orb's thread.
+    home: bool,
+    /// The Orb Home's box starts a run of, or none for the default Orb.
+    home_orb: Option<String>,
+    /// What Home's box holds when it next draws: a message that didn't go
+    /// out.
+    home_draft: String,
+    /// Why the last run you started from Home didn't start.
+    home_notice: Option<String>,
+    /// Home's Done section is open.
+    done_open: bool,
     /// The Orb the page shows, or none for the default Orb.
     orb: Option<String>,
     /// The default Orb's plain chat the page shows: none for its latest,
@@ -76,6 +90,11 @@ struct State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
+    home: true,
+    home_orb: None,
+    home_draft: String::new(),
+    home_notice: None,
+    done_open: false,
     orb: None,
     chat: None,
     new_chat: false,
@@ -121,12 +140,16 @@ impl Plugin for Ai {
     fn pages() -> Vec<Page> {
         vec![Page {
             id: PAGE.into(),
-            title: "AI".into(),
+            title: "Orbs".into(),
         }]
     }
 
     fn render(_page: String) -> Vec<Node> {
-        page::render(&mut state())
+        let mut state = state();
+        if state.home {
+            return home::render(&state);
+        }
+        page::render(&mut state)
     }
 
     fn sidebar(_page: String) -> Vec<Node> {

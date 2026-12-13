@@ -574,12 +574,25 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     });
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    for child in &node.children {
-                        ui.push_id(&child.id, |ui| match &child.kind {
-                            ViewKind::Input { .. } => form::picker(ui, child, kit),
-                            ViewKind::Button { label } => tool_button(ui, child, label, kit),
-                            _ => {}
-                        });
+                    if ui.available_width() < FOLD_ROOM && !node.children.is_empty() {
+                        folded(ui, node, kit);
+                    } else {
+                        for child in &node.children {
+                            ui.push_id(&child.id, |ui| match &child.kind {
+                                ViewKind::Input { .. } => form::picker(ui, child, kit),
+                                ViewKind::Button { label } if !child.children.is_empty() => {
+                                    super::menu::styled_button(
+                                        ui,
+                                        child,
+                                        label,
+                                        super::menu::Look::Ghost,
+                                        kit,
+                                    );
+                                }
+                                ViewKind::Button { label } => tool_button(ui, child, label, kit),
+                                _ => {}
+                            });
+                        }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         match parts.stop {
@@ -621,6 +634,103 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
         ui.memory_mut(|memory| memory.request_focus(text_id));
     }
     ui.data_mut(|data| data.insert_temp(id, draft));
+}
+
+/// A composer narrower than this folds its choices and buttons into one
+/// menu, as in a side panel.
+const FOLD_ROOM: f32 = 400.0;
+
+/// A composer's choices and buttons folded into one menu, named More:
+/// each choice's options under its name, with a check on the chosen one,
+/// each button's menu under its name, and each other button as an item.
+fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
+    let trigger = Btn::icon_only(icons::MORE, "More")
+        .variant(Variant::Ghost)
+        .size(Size::Sm)
+        .show(ui);
+    ui.ctx().accesskit_node_builder(trigger.id, |builder| {
+        builder.set_has_popup(egui::accesskit::HasPopup::Menu);
+    });
+    let mut events = Vec::new();
+    egui::Popup::menu(&trigger)
+        .frame(crate::common::menu_frame(ui.ctx()))
+        .align(egui::RectAlign::TOP_START)
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_min_width(220.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (index, child) in node.children.iter().enumerate() {
+                if index > 0 {
+                    crate::common::menu_separator(ui);
+                }
+                ui.push_id(&child.id, |ui| match &child.kind {
+                    ViewKind::Input {
+                        label,
+                        value,
+                        choices,
+                    } => {
+                        crate::common::menu_label(ui, label);
+                        let chosen = match value {
+                            InputValue::Choice(chosen) => chosen.as_deref(),
+                            _ => None,
+                        };
+                        for choice in choices {
+                            let checked = chosen == Some(choice.id.as_str());
+                            let item = crate::common::menu_item(
+                                ui,
+                                None,
+                                &choice.label,
+                                None,
+                                checked,
+                                true,
+                            );
+                            if item.clicked() {
+                                if !checked {
+                                    events.push(PluginEvent::Changed(Field {
+                                        node: child.id.clone(),
+                                        value: InputValue::Choice(Some(choice.id.clone())),
+                                    }));
+                                }
+                                ui.close();
+                            }
+                        }
+                    }
+                    ViewKind::Button { label } => {
+                        let menu = child
+                            .children
+                            .first()
+                            .filter(|menu| matches!(menu.kind, ViewKind::Menu { .. }));
+                        let Some(menu) = menu else {
+                            let item =
+                                crate::common::menu_item(ui, None, label, None, false, true);
+                            if item.clicked() {
+                                events.push(PluginEvent::Pressed(child.id.clone()));
+                                ui.close();
+                            }
+                            return;
+                        };
+                        crate::common::menu_label(ui, label);
+                        for entry in &menu.children {
+                            match &entry.kind {
+                                ViewKind::MenuItem { label, enabled } => {
+                                    let item = crate::common::menu_item(
+                                        ui, None, label, None, false, *enabled,
+                                    );
+                                    if item.clicked() {
+                                        events.push(PluginEvent::Chosen(entry.id.clone()));
+                                        ui.close();
+                                    }
+                                }
+                                ViewKind::Separator => crate::common::menu_separator(ui),
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                });
+            }
+        });
+    kit.events.extend(events);
 }
 
 /// A button in a composer's row, such as one that attaches a file: small,

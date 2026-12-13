@@ -12,7 +12,8 @@
 //! color, a form that requires anything but a text input inside it, a
 //! composer that isn't a conversation's last node or holds anything but
 //! choices and buttons, a popover in another popover or pointing at
-//! anything but an item, a card, an entry or a button of the view, or a
+//! anything but an item, a card, an entry or a button of the view, a
+//! column too narrow or too wide, an untitled section or link row, or a
 //! view too large or deep to draw.
 //! [`check_rows`] does the same for the rows of a virtual list.
 
@@ -262,10 +263,36 @@ pub enum ViewKind {
         label: String,
         anchor: String,
     },
+    /// Its children, laid out like a panel's, in a column at most `width`
+    /// points wide in the middle of the page.
+    Column {
+        width: u32,
+    },
+    /// A part of a page under `title`, with `count` after it, whose
+    /// children it lays out like a panel's. With `open` set, its title
+    /// opens and closes it, and its children show only while open.
+    Section {
+        title: String,
+        count: Option<u32>,
+        open: Option<bool>,
+    },
+    /// A row that opens something, as a link does: `title` with
+    /// `subtitle` under it, a mark for `state` before it, and `chip` and
+    /// `detail` at its end.
+    LinkRow {
+        title: String,
+        subtitle: Option<String>,
+        state: Option<ActivityState>,
+        chip: Option<String>,
+        detail: Option<String>,
+    },
 }
 
 /// The narrowest and widest a split's first pane may be, in points.
 pub const SPLIT_WIDTHS: std::ops::RangeInclusive<u32> = 160..=640;
+
+/// The narrowest and widest a column may be, in points.
+pub const COLUMN_WIDTHS: std::ops::RangeInclusive<u32> = 320..=960;
 
 /// The narrowest and widest a side panel may be, in points.
 pub const SIDE_PANEL_WIDTHS: std::ops::RangeInclusive<u32> = 240..=480;
@@ -439,6 +466,9 @@ fn kind_name(kind: &NodeKind) -> &'static str {
         NodeKind::Activity(_) => "activity",
         NodeKind::Composer(_) => "composer",
         NodeKind::Popover(_) => "popover",
+        NodeKind::Column(_) => "column",
+        NodeKind::Section(_) => "section",
+        NodeKind::LinkRow(_) => "link row",
     }
 }
 
@@ -480,6 +510,16 @@ fn check_node(node: &Node) -> Result<(), ViewError> {
             ))
         }
         NodeKind::SidePanel(_) => Ok(()),
+        NodeKind::Column(width) if !COLUMN_WIDTHS.contains(width) => invalid(format!(
+            "The column {id} is {width} points wide; it must be {} to {}.",
+            COLUMN_WIDTHS.start(),
+            COLUMN_WIDTHS.end()
+        )),
+        NodeKind::Column(_) => Ok(()),
+        NodeKind::Section(section) if blank(&section.title) => Err(unlabeled()),
+        NodeKind::Section(_) => Ok(()),
+        NodeKind::LinkRow(row) if blank(&row.title) => Err(unlabeled()),
+        NodeKind::LinkRow(_) => Ok(()),
         NodeKind::Avatar(avatar) => check_avatar(id, avatar),
         NodeKind::Pill(pill) if blank(&pill.label) => Err(unlabeled()),
         NodeKind::Pill(pill) => pill
@@ -825,7 +865,9 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
         | NodeKind::Form(_)
         | NodeKind::Activity(_)
         | NodeKind::SidePanel(_)
-        | NodeKind::Popover(_) => {
+        | NodeKind::Popover(_)
+        | NodeKind::Column(_)
+        | NodeKind::Section(_) => {
             for child in children {
                 check_place(child, Some(parent))?;
             }
@@ -845,7 +887,8 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
             }
             Ok(())
         }
-        // A composer holds the choices and buttons under its text.
+        // A composer holds the choices and buttons under its text, and a
+        // button may open a menu.
         NodeKind::Composer(_) => {
             for child in children {
                 let choice = matches!(
@@ -1039,7 +1082,8 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
         | NodeKind::DatePicker(_)
         | NodeKind::Picker(_)
         | NodeKind::Avatar(_)
-        | NodeKind::Pill(_) => {
+        | NodeKind::Pill(_)
+        | NodeKind::LinkRow(_) => {
             if parent.children.is_empty() {
                 Ok(())
             } else {
@@ -1223,6 +1267,19 @@ fn build(
         NodeKind::Popover(popover) => ViewKind::Popover {
             label: popover.label.clone(),
             anchor: popover.anchor.clone(),
+        },
+        NodeKind::Column(width) => ViewKind::Column { width: *width },
+        NodeKind::Section(section) => ViewKind::Section {
+            title: section.title.clone(),
+            count: section.count,
+            open: section.open,
+        },
+        NodeKind::LinkRow(row) => ViewKind::LinkRow {
+            title: row.title.clone(),
+            subtitle: row.subtitle.clone().filter(|subtitle| !blank(subtitle)),
+            state: row.state,
+            chip: row.chip.clone().filter(|chip| !blank(chip)),
+            detail: row.detail.clone().filter(|detail| !blank(detail)),
         },
     };
     let children: Vec<ViewNode> = node

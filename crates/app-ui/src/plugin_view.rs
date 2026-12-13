@@ -15,6 +15,7 @@
 mod avatar;
 mod board;
 mod calendar;
+mod column;
 mod conversation;
 mod drag;
 mod edit;
@@ -258,22 +259,25 @@ pub(crate) fn show_sidebar(ui: &mut Ui, app: &mut App, pass: Pass, page_id: &str
 }
 
 /// Whether the plugin page `page_id` starts with a page heading of its
-/// own, or a pill that stands in for one.
+/// own, or a pill or a large avatar that stands in for one, at its top or
+/// at the top of a column there.
 pub(crate) fn has_page_heading(frame: &PluginFrame, page_id: &str) -> bool {
+    fn titles(node: &ViewNode) -> bool {
+        match &node.kind {
+            ViewKind::Heading {
+                level: app_core::HeadingLevel::Page | app_core::HeadingLevel::Period,
+                ..
+            }
+            | ViewKind::Pill { .. }
+            | ViewKind::Avatar(_) => true,
+            ViewKind::Column { .. } => node.children.first().is_some_and(titles),
+            _ => false,
+        }
+    }
     frame
         .page(page_id)
         .and_then(|view| view.as_ref().ok())
-        .is_some_and(|view| {
-            view.root().children.first().is_some_and(|child| {
-                matches!(
-                    child.kind,
-                    ViewKind::Heading {
-                        level: app_core::HeadingLevel::Page | app_core::HeadingLevel::Period,
-                        ..
-                    } | ViewKind::Pill { .. }
-                )
-            })
-        })
+        .is_some_and(|view| view.root().children.first().is_some_and(titles))
 }
 
 /// The plugin page `page_id`.
@@ -473,9 +477,20 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
                 }
                 ViewKind::List { label, .. } => {
                     let titled = index > 0 && matches!(nodes[index - 1].kind, ViewKind::Text(_));
-                    if sidebar && !titled {
+                    // A list of one item that bears the list's name, such
+                    // as Home, names itself.
+                    let named_by_item = matches!(
+                        nodes[index].children.as_slice(),
+                        [only] if matches!(&only.kind, ViewKind::Item { label: item, .. } if item == label)
+                    );
+                    if sidebar && !titled && !named_by_item {
                         sidebar_label(ui, label);
                     }
+                    self::node(ui, &nodes[index], kit);
+                }
+                // A section stands apart from what comes before it.
+                ViewKind::Section { .. } if index > 0 => {
+                    ui.add_space(heading::SECTION_GAP * 2.0);
                     self::node(ui, &nodes[index], kit);
                 }
                 _ if heading::is_section(&nodes[index], kit) => {
@@ -637,6 +652,26 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         } => edit::picker(ui, node, label, (options, chosen.as_deref()), kit),
         // Their list, table, board or menu draws them, and the view draws
         // its popovers over the rest.
+        ViewKind::Column { width } => column::column(ui, node, *width, kit),
+        ViewKind::Section { title, count, open } => {
+            column::section(ui, node, (title, *count, *open), kit);
+        }
+        ViewKind::LinkRow {
+            title,
+            subtitle,
+            state,
+            chip,
+            detail,
+        } => {
+            let parts = column::RowParts {
+                title,
+                subtitle: subtitle.as_deref(),
+                state: *state,
+                chip: chip.as_deref(),
+                detail: detail.as_deref(),
+            };
+            column::link_row(ui, node, &parts, kit);
+        }
         ViewKind::Popover { .. }
         | ViewKind::Item { .. }
         | ViewKind::Row { .. }
