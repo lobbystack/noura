@@ -42,7 +42,7 @@ use super::machine::{
 };
 use crate::ai::{
     Ai, Answer, CANCELLED, Ended, Record, Run, Target, compact, copy, error_code, failure_of,
-    finish_answer, history, incomplete, lock, models, notes, orbs, plugin_disabled,
+    files, finish_answer, history, incomplete, lock, models, notes, orbs, plugin_disabled,
     provider_missing, tools, write_result,
 };
 
@@ -735,8 +735,15 @@ impl Ai {
             |call, name, content| self.run_image(id, engine, call, name, content),
             models::takes_images(&provider.kind, &provider.model),
         );
-        let characters = history::characters(&request);
         let answers_tools = request.last().is_some_and(|message| message.role == "tool");
+        // The plan goes last, so the model reads it after everything else,
+        // as Manus recites its `todo.md`. Noura reads the file for each
+        // request, so your edit to it shows in the next one.
+        let mut request = request;
+        if let Some(plan) = plan_message(engine, &answer.chat) {
+            request.push(plan);
+        }
+        let characters = history::characters(&request);
         let reasoning = answer.effort.and_then(|effort| {
             models::reasoning(
                 &provider.kind,
@@ -1057,7 +1064,9 @@ impl Ai {
                     }
                     Err(_) => None,
                 };
-                ai.set_step(&run, copy::doing(&info.call.name, &info.call.arguments));
+                if let Some(words) = copy::doing(&info.call.name, &info.call.arguments) {
+                    ai.set_step(&run, words);
+                }
                 ai.gate(&info.call.name);
                 let settled = match &info.target {
                     Some(target) => ai.run_call(&run, target, &info.call),
@@ -1086,7 +1095,9 @@ impl Ai {
                 if stopped.load(Ordering::SeqCst) {
                     return;
                 }
-                ai.set_step(&run, copy::done(&info.call.name, &info.call.arguments));
+                if let Some(words) = copy::done(&info.call.name, &info.call.arguments) {
+                    ai.set_step(&run, words);
+                }
                 if let Err(error) = written {
                     let _ = sender.send(ai.write_failed(&run, &error));
                 }
@@ -1303,6 +1314,9 @@ impl Ai {
             }
         }
         self.settle_record(id);
+        if matches!(ending, Ending::Waiting(machine::Limit::Question)) {
+            self.note_question(id);
+        }
         // Once and This run approvals end with the run.
         if let Ok(engine) = self.engine() {
             self.grants
@@ -1554,6 +1568,22 @@ impl Ai {
     }
 }
 
+/// The chat `chat`'s plan as the request's last message, when it has one
+/// with text in it.
+fn plan_message(engine: &WorkspaceEngine, chat: &str) -> Option<local_core::AiTransportMessage> {
+    let plan = engine.read_chat_plan(chat).ok()??;
+    let text = plan.body.trim();
+    (!text.is_empty()).then(|| {
+        history::text(
+            "user",
+            &format!(
+                "<plan path=\"{}\">\n{text}\n</plan>",
+                plan.relative_path.replace('"', "&quot;")
+            ),
+        )
+    })
+}
+
 /// How many of the run `run`'s last calls in a row you denied, as its
 /// chat holds their results.
 fn denials_in_a_row(run: &str, messages: &[ChatMessage]) -> u32 {
@@ -1669,11 +1699,16 @@ fn target_of(
     })
 }
 
-/// What a call to `target` may touch: only Noura's note tools surely stay
-/// on this device and change nothing.
+/// What a call to `target` may touch: Noura's note tools surely stay on
+/// this device and change nothing, and the plan and a question change
+/// only the run's own chat, so running them again is harmless.
 fn reach_of(target: Option<&Target>) -> Reach {
     match target {
-        Some(target) if target.plugin == KERNEL_PLUGIN_ID && notes::is_note_tool(&target.tool) => {
+        Some(target)
+            if target.plugin == KERNEL_PLUGIN_ID
+                && (notes::is_note_tool(&target.tool)
+                    || matches!(target.tool.as_str(), files::PLAN | files::ASK)) =>
+        {
             Reach::Reads
         }
         // A call to no tool runs nothing.
@@ -1694,5 +1729,9 @@ fn spec_of(info: &CallInfo) -> CallSpec {
             Some(_) if info.asks => Gate::Asks,
             Some(_) => Gate::Runs,
         },
+        question: info
+            .target
+            .as_ref()
+            .is_some_and(|target| target.plugin == KERNEL_PLUGIN_ID && target.tool == files::ASK),
     }
 }

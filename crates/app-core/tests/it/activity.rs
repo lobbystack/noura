@@ -82,9 +82,17 @@ pub(crate) fn files(root: &Path) -> Vec<(String, Vec<u8>)> {
 
 /// The run records under the workspace's chats, by path, with their text.
 pub(crate) fn records(root: &Path) -> Vec<(String, String)> {
+    // A hidden file beside a record is the temporary file of a write in
+    // progress, as one that settles the run makes.
     let mut found: Vec<(String, String)> = ai::chat_files(root)
         .into_iter()
-        .filter(|(path, _)| path.contains("/Runs/"))
+        .filter(|(path, _)| {
+            path.contains("/Runs/")
+                && !path
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|name| name.starts_with('.'))
+        })
         .collect();
     found.sort();
     found

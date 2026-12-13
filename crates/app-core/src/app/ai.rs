@@ -4,7 +4,8 @@
 
 use super::{App, Change};
 use crate::{
-    AiProviderChoice, AiProviderInput, AiProviderRow, AiToolPrompt, AppError, ChatGptStatus,
+    AiProviderChoice, AiProviderInput, AiProviderRow, AiQuestion, AiToolPrompt, AppError,
+    ChatGptStatus,
     ai::{chatgpt::CHATGPT_USAGE_URL, provider_choices},
 };
 
@@ -232,6 +233,39 @@ impl App {
     /// Every tool call that waits for your answer, the newest first.
     pub fn ai_waiting_approvals(&self) -> Vec<AiToolPrompt> {
         self.session.ai.waiting_prompts()
+    }
+
+    /// Every question a run asked that waits for your answer, the newest
+    /// first.
+    pub fn ai_waiting_questions(&self) -> Vec<AiQuestion> {
+        self.session.ai.waiting_questions()
+    }
+
+    /// Answer the question the run `run` waits on with `answer`, a choice
+    /// or words of your own. The answer joins the run's chat and the same
+    /// run goes on.
+    pub fn answer_ai_question(&mut self, run: &str, answer: &str) -> Result<(), AppError> {
+        let answered = self
+            .session
+            .ai
+            .answer_question(crate::ai::orbs::ORB_PLUGIN, run, answer)
+            .map(|_| ())
+            .map_err(|error| match error {
+                plugin_host::ServiceError::Failed(message) => AppError::new("ai_question", message),
+                _ => AppError::new("ai_question", "Noura couldn't send your answer."),
+            });
+        if let Err(error) = &answered {
+            self.show_notice("Answer not sent", error.clone(), None);
+        }
+        self.ai_changed();
+        answered
+    }
+
+    /// Show `question` in Waiting for you as if a run had asked it.
+    #[cfg(feature = "test-hooks")]
+    pub fn add_ai_question(&mut self, question: AiQuestion) {
+        self.session.ai.add_question(question);
+        self.ai_changed();
     }
 
     /// Talk to AI providers through `client` from the next request on.

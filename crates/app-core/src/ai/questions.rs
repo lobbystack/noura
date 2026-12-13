@@ -1,0 +1,282 @@
+//! Questions a run asked with `noura__ask`. The run ends `waiting` with
+//! `limit: question` in its record, and the question waits in
+//! Waiting for you until you answer. Your answer is your next message in
+//! the run's chat, under the same run ID: Noura writes it, sets the record
+//! running again and takes the run up from its chat, as after a quit, so
+//! an answer continues the run on any device and after a restart.
+//!
+//! The question's words live in the chat, as the `noura__ask` call's
+//! arguments; this service keeps the open ones in memory and reads them
+//! again from the run records when a workspace opens.
+
+use std::sync::Arc;
+
+use jiff::Timestamp;
+use local_core::{ChatMessage, ChatMessageKind, WorkspaceEngine};
+use plugin_host::{AiRun, AiRunStatus, KERNEL_PLUGIN_ID, ServiceError};
+use serde_json::Value;
+use workspace_format::orb::{self, Limit, OrbRun, RunStatus};
+
+use super::{Ai, Record, files, lock, orbs, service_error};
+
+/// A question a run asked and waits on, newest first in Waiting for you.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiQuestion {
+    /// The run that asked, which your answer continues.
+    pub run: String,
+    pub chat: String,
+    /// The Orb that asked, by ID and name: the default Orb, Noura, for a
+    /// plain chat.
+    pub orb_id: String,
+    pub orb: String,
+    /// The chat's title.
+    pub run_title: String,
+    pub question: String,
+    /// The answers it offers as buttons. Any other answer is a reply.
+    pub choices: Vec<String>,
+    /// When it asked.
+    pub since: Timestamp,
+}
+
+/// The tool name of a question in a chat.
+fn ask_tool() -> String {
+    format!("{KERNEL_PLUGIN_ID}__{}", files::ASK)
+}
+
+/// The last question the run `run` asked in `messages`.
+fn last_question(messages: &[ChatMessage], run: &str) -> Option<files::Asked> {
+    let tool = ask_tool();
+    messages.iter().rev().find_map(|message| {
+        if message.run_id != run
+            || message.kind != ChatMessageKind::ToolCall
+            || message.tool_name.as_deref() != Some(tool.as_str())
+        {
+            return None;
+        }
+        files::asked(&serde_json::from_str::<Value>(&message.content).ok()?)
+    })
+}
+
+impl Ai {
+    /// The questions that wait for your answer, newest first.
+    pub(crate) fn waiting_questions(&self) -> Vec<AiQuestion> {
+        let mut questions = lock(&self.state).questions.clone();
+        questions.sort_by_key(|question| std::cmp::Reverse(question.since));
+        questions
+    }
+
+    /// The run whose question waits in the chat `chat`, if one does.
+    pub(super) fn question_in(&self, chat: &str) -> Option<String> {
+        lock(&self.state)
+            .questions
+            .iter()
+            .find(|question| question.chat == chat)
+            .map(|question| question.run.clone())
+    }
+
+    /// Show `question` in Waiting for you, for a test.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn add_question(&self, question: AiQuestion) {
+        let mut state = lock(&self.state);
+        state.questions.retain(|known| known.run != question.run);
+        state.questions.push(question);
+    }
+
+    /// Whether a run of the Orb `orb` waits for your answer.
+    pub(super) fn orb_asks(&self, orb: &str) -> bool {
+        lock(&self.state)
+            .questions
+            .iter()
+            .any(|question| question.orb_id == orb)
+    }
+
+    /// Note the question the run `id` ended on, from its last answer's
+    /// calls.
+    pub(super) fn note_question(&self, id: &str) {
+        let tool = ask_tool();
+        let (chat, orb, asked) = {
+            let state = lock(&self.state);
+            let Some(run) = state.runs.get(id) else {
+                return;
+            };
+            let asked = run
+                .tool_calls
+                .iter()
+                .rev()
+                .filter(|call| call.name == tool)
+                .find_map(|call| {
+                    files::asked(&serde_json::from_str::<Value>(&call.arguments).ok()?)
+                });
+            (run.chat.clone(), run.orb.clone(), asked)
+        };
+        let Some(asked) = asked else {
+            return;
+        };
+        let run_title = self
+            .engine()
+            .ok()
+            .and_then(|engine| engine.read_chat(&chat).ok())
+            .map(|read| read.chat.title)
+            .unwrap_or_default();
+        let question = AiQuestion {
+            run: id.to_owned(),
+            chat,
+            orb_id: orb
+                .as_ref()
+                .map_or_else(|| orb::DEFAULT_ORB_ID.to_owned(), |job| job.orb_id.clone()),
+            orb: orb.map_or_else(|| orbs::DEFAULT_ORB_TITLE.to_owned(), |job| job.title),
+            run_title,
+            question: asked.question,
+            choices: asked.choices,
+            since: self.system.now(),
+        };
+        let mut state = lock(&self.state);
+        state.questions.retain(|known| known.run != id);
+        state.questions.push(question);
+    }
+
+    /// Read the questions that wait in the workspace from its run
+    /// `records`, as when it opens.
+    pub(super) fn load_questions(&self, engine: &WorkspaceEngine, records: &[OrbRun]) {
+        let mut questions = Vec::new();
+        for record in records.iter().filter(|record| {
+            record.status == RunStatus::Waiting && record.limit == Some(Limit::Question)
+        }) {
+            let Ok(read) = engine.read_chat(&record.chat_id) else {
+                continue;
+            };
+            let Some(asked) = last_question(&read.messages, &record.id) else {
+                continue;
+            };
+            let orb = if record.orb_id == orb::DEFAULT_ORB_ID {
+                orbs::DEFAULT_ORB_TITLE.to_owned()
+            } else {
+                match orbs::read(engine, &record.orb_id) {
+                    Ok(orb) => orb.title,
+                    Err(_) => continue,
+                }
+            };
+            let since = record
+                .finished
+                .as_deref()
+                .or(record.started.as_deref())
+                .and_then(|time| time.parse::<Timestamp>().ok())
+                .unwrap_or_else(|| self.system.now());
+            questions.push(AiQuestion {
+                run: record.id.clone(),
+                chat: record.chat_id.clone(),
+                orb_id: record.orb_id.clone(),
+                orb,
+                run_title: read.chat.title,
+                question: asked.question,
+                choices: asked.choices,
+                since,
+            });
+        }
+        lock(&self.state).questions = questions;
+    }
+
+    /// Answer the question the run `id` waits on with `answer`, and
+    /// continue the run: your answer joins its chat under its ID, its
+    /// record says `running` again, and Noura takes it up from its chat, as
+    /// Continue does, without a new budget.
+    pub(crate) fn answer_question(
+        self: &Arc<Self>,
+        plugin: &str,
+        id: &str,
+        answer: &str,
+    ) -> Result<AiRun, ServiceError> {
+        let answer = answer.trim();
+        if answer.is_empty() {
+            return Err(ServiceError::Failed("The answer is empty.".to_owned()));
+        }
+        let engine = self.engine()?;
+        let gone = || ServiceError::Failed("This question was answered already.".to_owned());
+        let Some(mut record) = engine
+            .read_object(id)
+            .ok()
+            .and_then(|object| orb::read_orb_run(&object).ok())
+            .filter(|record| {
+                record.status == RunStatus::Waiting && record.limit == Some(Limit::Question)
+            })
+        else {
+            lock(&self.state).questions.retain(|known| known.run != id);
+            return Err(gone());
+        };
+        let (known, busy) = {
+            let state = lock(&self.state);
+            (
+                state.runs.contains_key(id),
+                state
+                    .runs
+                    .values()
+                    .any(|run| run.chat == record.chat_id && run.live()),
+            )
+        };
+        if busy {
+            return Err(ServiceError::Failed(
+                "This chat is still answering your last message.".to_owned(),
+            ));
+        }
+        if record.orb_id != orb::DEFAULT_ORB_ID {
+            let orb = orbs::read(&engine, &record.orb_id)?;
+            if let Err(pause) = self.grants.check(&engine, &orb, self.system.now()) {
+                return Err(ServiceError::Failed(format!(
+                    "{} Review it before it runs.",
+                    pause.reason()
+                )));
+            }
+        }
+        if !known {
+            self.restore_run(plugin, &engine, &record, None)?;
+        }
+        self.write_message(id, &engine, &record.chat_id, answer)
+            .map_err(service_error)?;
+        record.limit = None;
+        record.status = RunStatus::Running;
+        orbs::update_record(
+            &engine,
+            id,
+            Some(&record.relative_path),
+            &[
+                (
+                    "status",
+                    Value::String(RunStatus::Running.as_str().to_owned()),
+                ),
+                ("limit", Value::Null),
+                ("finished", Value::Null),
+            ],
+        )
+        .map_err(service_error)?;
+        {
+            let mut state = lock(&self.state);
+            state.questions.retain(|known| known.run != id);
+            if let Some(run) = state.runs.get_mut(id) {
+                run.plugin = plugin.to_owned();
+                run.status = AiRunStatus::Streaming;
+                run.failure = None;
+                run.waiting = None;
+                run.interrupted = false;
+                run.stop_requested = false;
+                run.resumed = true;
+                run.text.clear();
+                run.message = None;
+                run.tool_calls.clear();
+                run.asking = None;
+                run.usage = super::run::machine::Usage::default();
+                run.record = Some(Record::of(&record));
+            }
+        }
+        let messages = engine
+            .read_chat(&record.chat_id)
+            .map(|read| read.messages)
+            .map_err(service_error)?;
+        if let Err(error) = self.take_up(&engine, &record, &messages, true) {
+            tracing::warn!(code = %error.code, "an answer didn't continue its run");
+            self.fail(id, &error);
+        }
+        self.changed();
+        self.redraw_run(id);
+        self.read_run(id)
+    }
+}

@@ -23,14 +23,23 @@ use super::plugins::{self, PluginFolder};
 /// The AI page.
 pub const PAGE: &str = "plugin:ai:ai";
 
-/// Noura's note tools, which every chat offers after the plugins' tools.
-pub const NOTE_TOOLS: [&str; 3] = ["noura__search_notes", "noura__list_notes", "noura__read"];
+/// Noura's note tools, then its write, edit, plan and ask tools, which
+/// every chat offers after the plugins' tools.
+pub const NOTE_TOOLS: [&str; 7] = [
+    "noura__search_notes",
+    "noura__list_notes",
+    "noura__read",
+    "noura__write",
+    "noura__edit",
+    "noura__plan",
+    "noura__ask",
+];
 
 /// Noura's web tools, which a plain chat offers last while web search is
 /// on.
 pub const WEB_TOOLS: [&str; 2] = ["noura__web_search", "noura__web_fetch"];
 
-/// `plugin_tools`, then the note tools and the web tools, as a plain chat
+/// `plugin_tools`, then Noura's own tools and the web tools, as a plain chat
 /// offers them while web search is on, as it is until you turn it off.
 pub fn chat_tools(plugin_tools: &[&str]) -> Vec<String> {
     plugin_tools

@@ -222,6 +222,56 @@ impl WorkspaceEngine {
         Ok(ChatRead { chat, messages })
     }
 
+    /// Where the plan of the chat `id` lives: `Plan.md` in the chat's
+    /// folder.
+    pub fn chat_plan_path(&self, id: &str) -> Result<String> {
+        let chat = self.read_canonical_chat(id, "chat_plan")?;
+        Ok(match chat.relative_path.rsplit_once('/') {
+            Some((folder, _)) => format!("{folder}/{}", workspace_format::plan::PLAN_FILE),
+            None => workspace_format::plan::PLAN_FILE.to_owned(),
+        })
+    }
+
+    /// The plan of the chat `id`, as its file holds it now, or none before
+    /// a run wrote one.
+    pub fn read_chat_plan(&self, id: &str) -> Result<Option<RawMarkdownRead>> {
+        let relative = self.chat_plan_path(id)?;
+        match self.read_raw_markdown(&relative) {
+            Ok(read) => Ok(Some(read)),
+            Err(error) if error.code == "raw_markdown_missing" => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Replace the plan of the chat `id` with `text` and return its path
+    /// once the bytes are on disk. The plan belongs to the chat, so a run's
+    /// activity log doesn't list it and Undo run leaves it.
+    pub fn write_chat_plan(&self, id: &str, text: &str) -> Result<String> {
+        const OPERATION: &str = "chat_plan";
+        let relative = self.chat_plan_path(id)?;
+        let path = resolve_for_write(&self.root, &relative, OPERATION)?;
+        let guard = self.write_lock(OPERATION)?;
+        let created = std::fs::symlink_metadata(&path).is_err();
+        let bytes = text.as_bytes();
+        self.expect_own_write(&relative, Some(&markdown::revision(bytes)));
+        atomic_write_checked(&self.root, Path::new(&relative), bytes, None, OPERATION)
+            .inspect_err(|_| self.forget_own_write(&relative))?;
+        if created {
+            drop(guard);
+            self.reconcile_after_change(OPERATION, Some(std::slice::from_ref(&relative)));
+            self.announce_own_change(&[&relative]);
+        } else {
+            self.reindex_raw_markdown(&relative, bytes, OPERATION)?;
+            drop(guard);
+            self.emit(
+                "file:changed",
+                EventSource::Application,
+                serde_json::json!({ "paths": [relative] }),
+            );
+        }
+        Ok(relative)
+    }
+
     /// Messages of one chat, found through the index's `chat_id` relation and
     /// read from their files, oldest first.
     fn read_chat_messages(&self, id: &str) -> Result<Vec<ChatMessage>> {
@@ -1032,7 +1082,14 @@ impl WorkspaceEngine {
                 Ok(bytes) => bytes,
                 Err(_) => return Ok(false),
             };
-            if path.file_name().and_then(|value| value.to_str()) == Some("chat.md") {
+            if path.file_name().and_then(|value| value.to_str())
+                == Some(workspace_format::plan::PLAN_FILE)
+            {
+                // The chat's plan, beside its `chat.md` and nowhere else.
+                if path.parent() != Some(source.as_path()) {
+                    return Ok(false);
+                }
+            } else if path.file_name().and_then(|value| value.to_str()) == Some("chat.md") {
                 if parse_chat(&relative, &bytes)
                     .ok()
                     .as_ref()
@@ -1169,14 +1226,16 @@ fn collect_expiring_chat_files(
             ));
         }
         if file_type.is_file() {
-            if child.file_name().and_then(|value| value.to_str()) == Some("chat.md")
-                || child
-                    .file_name()
-                    .and_then(|value| value.to_str())
-                    .is_some_and(|name| {
-                        (name.starts_with("chat-message_") || name.starts_with("orb-run_"))
-                            && name.ends_with(".md")
-                    })
+            if matches!(
+                child.file_name().and_then(|value| value.to_str()),
+                Some("chat.md" | workspace_format::plan::PLAN_FILE)
+            ) || child
+                .file_name()
+                .and_then(|value| value.to_str())
+                .is_some_and(|name| {
+                    (name.starts_with("chat-message_") || name.starts_with("orb-run_"))
+                        && name.ends_with(".md")
+                })
             {
                 files.push(child);
                 continue;

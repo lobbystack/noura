@@ -398,7 +398,7 @@ describe.each(HOSTS)('a plugin that declares ai, on %s', (_name, start) => {
 		});
 	});
 
-	test("offers the model the tools of the plugins on in the workspace, then Noura's note tools", async (context) => {
+	test("offers the model the tools of the plugins on in the workspace, then Noura's own", async (context) => {
 		if (!host) return context.skip();
 		expect(await probe(host, 'ai-workspace-tools')).toEqual({
 			ok: [
@@ -406,6 +406,10 @@ describe.each(HOSTS)('a plugin that declares ai, on %s', (_name, start) => {
 				'noura__search_notes',
 				'noura__list_notes',
 				'noura__read',
+				'noura__write',
+				'noura__edit',
+				'noura__plan',
+				'noura__ask',
 			],
 		});
 		// The mock host's copy of the note tools matches Noura's.
@@ -416,6 +420,10 @@ describe.each(HOSTS)('a plugin that declares ai, on %s', (_name, start) => {
 			'noura__search_notes',
 			'noura__list_notes',
 			'noura__read',
+			'noura__write',
+			'noura__edit',
+			'noura__plan',
+			'noura__ask',
 		]);
 		notesSeen.push(notes.ok);
 		expect(notes.ok).toEqual(notesSeen[0]);

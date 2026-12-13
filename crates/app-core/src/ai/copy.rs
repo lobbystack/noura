@@ -35,11 +35,15 @@ pub fn run_status(status: RunStatus, quiet: bool) -> &'static str {
 }
 
 /// What a run does while a call to `tool` with `arguments`, JSON text,
-/// runs: `Searching the web`, `Reading twilio.com/pricing`.
-pub fn doing(tool: &str, arguments: &str) -> String {
+/// runs: `Searching the web`, `Reading twilio.com/pricing`. None for a
+/// call that shows no step, as `noura__plan`'s, whose plan shows itself.
+pub fn doing(tool: &str, arguments: &str) -> Option<String> {
+    if tool == "noura__plan" {
+        return None;
+    }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
-    match tool {
+    Some(match tool {
         "noura__web_search" | "web_search" => "Searching the web".to_owned(),
         "noura__web_fetch" | "web_fetch" => match field("url") {
             Some(url) => format!("Reading {}", page(&url)),
@@ -49,20 +53,32 @@ pub fn doing(tool: &str, arguments: &str) -> String {
             Some(path) => format!("Reading {path}"),
             None => "Reading a note".to_owned(),
         },
+        "noura__write" => match field("path") {
+            Some(path) => format!("Writing {path}"),
+            None => "Writing a file".to_owned(),
+        },
+        "noura__edit" => match field("path") {
+            Some(path) => format!("Editing {path}"),
+            None => "Editing a file".to_owned(),
+        },
         "noura__search_notes" => "Searching notes".to_owned(),
         "noura__list_notes" => "Listing notes".to_owned(),
         "noura__remember" => "Remembering".to_owned(),
         "noura__ask" => "Waiting for you".to_owned(),
         _ => format!("Using {}", plugin_tool(tool)),
-    }
+    })
 }
 
 /// What a run did once a call to `tool` with `arguments` ended:
-/// `Searched the web for "query"`, `Opened twilio.com/pricing`.
-pub fn done(tool: &str, arguments: &str) -> String {
+/// `Searched the web for "query"`, `Opened twilio.com/pricing`. None for a
+/// call that shows no step.
+pub fn done(tool: &str, arguments: &str) -> Option<String> {
+    if tool == "noura__plan" {
+        return None;
+    }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
-    match tool {
+    Some(match tool {
         "noura__web_search" | "web_search" => match field("query") {
             Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
             None => "Searched the web".to_owned(),
@@ -75,12 +91,20 @@ pub fn done(tool: &str, arguments: &str) -> String {
             Some(path) => format!("Read {path}"),
             None => "Read a note".to_owned(),
         },
+        "noura__write" => match field("path") {
+            Some(path) => format!("Wrote {path}"),
+            None => "Wrote a file".to_owned(),
+        },
+        "noura__edit" => match field("path") {
+            Some(path) => format!("Edited {path}"),
+            None => "Edited a file".to_owned(),
+        },
         "noura__search_notes" => "Searched notes".to_owned(),
         "noura__list_notes" => "Listed notes".to_owned(),
         "noura__remember" => "Remembered".to_owned(),
         "noura__ask" => "Asked you".to_owned(),
         _ => format!("Used {}", plugin_tool(tool)),
-    }
+    })
 }
 
 /// The longest a step's words run, in characters, so a long address or
@@ -135,31 +159,46 @@ fn plugin_tool(name: &str) -> String {
 mod tests {
     use super::*;
 
+    fn doing_(tool: &str, arguments: &str) -> String {
+        doing(tool, arguments).unwrap()
+    }
+
+    fn done_(tool: &str, arguments: &str) -> String {
+        done(tool, arguments).unwrap()
+    }
+
     #[test]
     fn steps_read_from_the_tool_and_its_arguments() {
         let fetch = r#"{"url":"https://www.twilio.com/pricing/?ref=x"}"#;
         assert_eq!(
-            doing("noura__web_fetch", fetch),
+            doing_("noura__web_fetch", fetch),
             "Reading twilio.com/pricing"
         );
-        assert_eq!(done("noura__web_fetch", fetch), "Opened twilio.com/pricing");
-        let search = r#"{"query":"Italian\nnumbers"}"#;
-        assert_eq!(doing("noura__web_search", search), "Searching the web");
         assert_eq!(
-            done("noura__web_search", search),
+            done_("noura__web_fetch", fetch),
+            "Opened twilio.com/pricing"
+        );
+        let search = r#"{"query":"Italian\nnumbers"}"#;
+        assert_eq!(doing_("noura__web_search", search), "Searching the web");
+        assert_eq!(
+            done_("noura__web_search", search),
             "Searched the web for \u{201c}Italian numbers\u{201d}"
         );
         let read = r#"{"path":"Clients/Acme.md"}"#;
-        assert_eq!(doing("noura__read", read), "Reading Clients/Acme.md");
-        assert_eq!(done("noura__read", read), "Read Clients/Acme.md");
-        assert_eq!(doing("tasks__create", "{}"), "Using Tasks: create");
-        assert_eq!(done("tasks__create", "not json"), "Used Tasks: create");
+        assert_eq!(doing_("noura__read", read), "Reading Clients/Acme.md");
+        assert_eq!(done_("noura__read", read), "Read Clients/Acme.md");
+        let edit = r#"{"path":"Clients/Acme.md","edits":[]}"#;
+        assert_eq!(doing_("noura__edit", edit), "Editing Clients/Acme.md");
+        assert_eq!(done_("noura__edit", edit), "Edited Clients/Acme.md");
+        assert_eq!(doing("noura__plan", "{}"), None);
+        assert_eq!(doing_("tasks__create", "{}"), "Using Tasks: create");
+        assert_eq!(done_("tasks__create", "not json"), "Used Tasks: create");
     }
 
     #[test]
     fn a_long_step_is_cut_to_one_short_line() {
         let long = format!(r#"{{"path":"{}"}}"#, "a/".repeat(100));
-        let words = doing("noura__read", &long);
+        let words = doing_("noura__read", &long);
         assert_eq!(words.chars().count(), "Reading ".len() + STEP_CHARS);
         assert!(words.ends_with('\u{2026}'));
     }
