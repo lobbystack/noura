@@ -999,7 +999,7 @@ impl Ai {
                     },
                 };
                 drop(scope);
-                ai.answered(&info.call.name);
+                ai.tool_returned(&info.call.name);
                 if changes && ai.stops_in_tool(&stopped, RunStopPoint::AfterTool) {
                     return;
                 }
@@ -1047,7 +1047,7 @@ impl Ai {
 
     /// Let a test look at the workspace once the tool call to `tool`
     /// returned.
-    fn answered(&self, tool: &str) {
+    fn tool_returned(&self, tool: &str) {
         #[cfg(feature = "test-hooks")]
         {
             let answered = lock(&self.hooks).answered.clone();
