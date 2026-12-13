@@ -331,46 +331,49 @@ fn diagnose_powershell() {
     let Some(sandbox) = crate::support::sandbox(crate::support::policy(&app_data)) else {
         return;
     };
-    let nested = "& powershell -NoProfile -NonInteractive -Command 'Join-Path a b' 2>&1 | Select-Object -First 1";
-    let mut scripts = vec![format!("'baseline'; {nested}")];
-    for (name, value) in [
-        ("LOCALAPPDATA", "C:\\nope"),
-        ("APPDATA", "C:\\nope"),
-        ("TEMP", "C:\\nope"),
-        ("TMP", "C:\\nope"),
-        ("USERPROFILE", "C:\\nope"),
-        ("HOME", "C:\\nope"),
-        ("PSModuleAnalysisCachePath", ""),
-    ] {
-        scripts.push(format!("'{name}'; $env:{name} = '{value}'; {nested}"));
-    }
-    scripts.push(format!(
-        "'TEMP+TMP'; $env:TEMP = 'C:\\nope'; $env:TMP = 'C:\\nope'; {nested}"
-    ));
-    scripts.push(format!("'all'; $env:TEMP = 'C:\\nope'; $env:TMP = 'C:\\nope'; $env:LOCALAPPDATA = 'C:\\nope'; $env:APPDATA = 'C:\\nope'; $env:USERPROFILE = 'C:\\nope'; {nested}"));
-    for script in scripts {
-        let argv = vec![
+    let cmd = |line: &str| {
+        vec![
+            "cmd".to_string(),
+            "/d".into(),
+            "/c".into(),
+            line.to_string(),
+        ]
+    };
+    let ps = |script: &str| {
+        vec![
             "powershell".to_string(),
             "-NoProfile".into(),
             "-NonInteractive".into(),
             "-Command".into(),
-            script.clone(),
-        ];
-        let finished = crate::support::run(&sandbox, argv);
+            script.to_string(),
+        ]
+    };
+    let nested = "& powershell -NoProfile -NonInteractive -Command 'Join-Path a b'";
+    let mut runs = vec![
+        cmd("dir %NOURA_SCRATCH%"),
+        cmd("dir C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules"),
+        cmd("dir C:\\Windows\\System32\\drivers\\etc"),
+        cmd("set"),
+        ps(
+            "[System.IO.Directory]::GetDirectories('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules').Length",
+        ),
+        ps("[System.IO.Directory]::GetFileSystemEntries($env:NOURA_SCRATCH).Length"),
+        ps(&format!("'baseline'; {nested}")),
+    ];
+    for name in ["LOCALAPPDATA", "APPDATA", "TEMP", "USERPROFILE", "HOME"] {
+        runs.push(ps(&format!("'{name}'; $env:{name} = 'C:\\nope'; {nested}")));
+    }
+    runs.push(ps(&format!(
+        "'all'; $env:TEMP = 'C:\\nope'; $env:TMP = 'C:\\nope'; $env:LOCALAPPDATA = 'C:\\nope'; $env:APPDATA = 'C:\\nope'; $env:USERPROFILE = 'C:\\nope'; $env:HOME = 'C:\\nope'; {nested}"
+    )));
+    for argv in runs {
+        let finished = crate::support::run(&sandbox, argv.clone());
         println!(
-            "=== {script}\n{}\n{}",
+            "=== {}\n{}\n--- {}\n--- {:?}",
+            argv.last().unwrap(),
             finished.stdout.trim(),
-            finished.stderr.trim()
+            finished.stderr.trim(),
+            finished.exit.code
         );
     }
-    let tree = crate::support::run(
-        &sandbox,
-        vec![
-            "cmd".into(),
-            "/d".into(),
-            "/c".into(),
-            "dir /s /b %NOURA_SCRATCH%".into(),
-        ],
-    );
-    println!("=== scratch\n{}", tree.stdout);
 }
