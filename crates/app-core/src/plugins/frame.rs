@@ -242,6 +242,7 @@ impl Plugins {
                     description: tool.description.clone(),
                     input_schema: tool.input_schema.clone(),
                     read_only: tool.read_only,
+                    effect: tool.effect,
                 }));
             frame.views.insert(id.clone(), running.views.clone());
         }

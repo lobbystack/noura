@@ -187,6 +187,28 @@ impl App {
         self.ai_changed();
     }
 
+    /// Answer the approval sheet about `prompt`'s call: allow it for
+    /// `scope`, or deny it with none. Allowing writes a signed approval,
+    /// or for Always widens the Orb's file and signs its grant; the call
+    /// runs either way, and the error says what wasn't kept.
+    pub fn answer_ai_approval(
+        &mut self,
+        prompt: &AiToolPrompt,
+        scope: Option<crate::approvals::ApprovalScope>,
+    ) -> Result<(), AppError> {
+        let answered = self
+            .session
+            .ai
+            .answer_approval(&prompt.run, &prompt.call, scope);
+        self.ai_changed();
+        answered
+    }
+
+    /// Every tool call that waits for your answer, the newest first.
+    pub fn ai_waiting_approvals(&self) -> Vec<AiToolPrompt> {
+        self.session.ai.waiting_prompts()
+    }
+
     /// Talk to AI providers through `client` from the next request on.
     /// Noura uses the `genai` client until a client sets another, as tests
     /// do with a fake provider.

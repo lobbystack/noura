@@ -103,6 +103,7 @@ impl Plugin for Misbehave {
             name: name.into(),
             description: description.into(),
             input_schema: NO_ARGUMENTS.into(),
+            effect: None,
         })
         .collect()
     }

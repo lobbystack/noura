@@ -104,6 +104,8 @@ pub(super) struct ToolEntry {
     /// The manifest lists it under the `tools` capability's `read-only`
     /// and you approved that: it only reads the workspace.
     pub(super) read_only: bool,
+    /// What it says it does beyond answering.
+    pub(super) effect: Option<plugin_host::ToolEffect>,
 }
 
 /// What a plugin registered under its registration capabilities.
@@ -451,6 +453,7 @@ fn register(plugin: &RunningPlugin) -> Registrations {
             match jsonschema::validator_for(&schema) {
                 Ok(validator) => Some(ToolEntry {
                     read_only: read_only.contains(&tool.name),
+                    effect: tool.effect,
                     name: tool.name,
                     description: tool.description,
                     input_schema: tool.input_schema,

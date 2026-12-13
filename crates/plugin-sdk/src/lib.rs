@@ -62,7 +62,7 @@ pub use exports::noura::plugin::kernel_events::{
     KernelEvent, MicrophoneUse, NotificationChoice, ShortcutEvent,
 };
 pub use exports::noura::plugin::object_types::ObjectType;
-pub use exports::noura::plugin::tools::Tool;
+pub use exports::noura::plugin::tools::{Effect as ToolEffect, Tool};
 pub use exports::noura::plugin::view::Page;
 pub use noura::plugin::types::{Error, PropertyError};
 pub use noura::plugin::ui::{

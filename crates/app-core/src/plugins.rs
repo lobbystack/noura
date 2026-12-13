@@ -373,6 +373,9 @@ pub struct PluginTool {
     /// approved that, so a chat never asks before it runs. Any other tool
     /// may change the workspace.
     pub read_only: bool,
+    /// What the tool says it does beyond answering, which decides when a
+    /// run asks before it calls the tool, or none when it doesn't say.
+    pub effect: Option<plugin_host::ToolEffect>,
 }
 
 /// What a plugin view shows: the view, or why it can't be drawn.

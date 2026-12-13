@@ -53,6 +53,8 @@ struct CallInfo {
     message: Option<String>,
     target: Option<Target>,
     reach: Reach,
+    /// It waits for your answer before it runs.
+    asks: bool,
 }
 
 /// What the run's thread keeps beside the machine.
@@ -67,6 +69,9 @@ struct Local {
     answers: u32,
     /// The run stopped as a quit would stop it, in a test.
     stopped: Arc<AtomicBool>,
+    /// The call that waits for your answer, which an approval from another
+    /// device can answer too.
+    asking: Option<String>,
     /// How many effects it carried out, for a test that stops it after
     /// one of them.
     effects: usize,
@@ -190,6 +195,7 @@ impl Ai {
             sender,
             answers: machine.step(),
             stopped: Arc::new(AtomicBool::new(false)),
+            asking: None,
             effects: 0,
         };
         for seed in seeds {
@@ -218,11 +224,16 @@ impl Ai {
         loop {
             let event = match events.pop_front() {
                 Some(event) => event,
-                None => match self.next_event(&local, receiver) {
+                None => match self.next_event(id, engine, &local, receiver) {
                     Some(event) => event,
                     None => return,
                 },
             };
+            if let Event::Approved(call) | Event::Denied(call) = &event
+                && local.asking.as_ref() == Some(call)
+            {
+                local.asking = None;
+            }
             if matches!(event, Event::ToolDone(_)) && self.stops_here(id, &mut local) {
                 return;
             }
@@ -244,24 +255,64 @@ impl Ai {
     }
 
     /// The run's next event, or none once nothing can send one, or once a
-    /// test stopped the run as a quit would.
-    fn next_event(&self, local: &Local, receiver: &Receiver<Event>) -> Option<Event> {
-        #[cfg(feature = "test-hooks")]
+    /// test stopped the run as a quit would. While a call waits for your
+    /// answer, an approval that sync brings from another device answers
+    /// it too.
+    fn next_event(
+        &self,
+        id: &str,
+        engine: &WorkspaceEngine,
+        local: &Local,
+        receiver: &Receiver<Event>,
+    ) -> Option<Event> {
+        let mut waited = std::time::Duration::ZERO;
         loop {
+            #[cfg(feature = "test-hooks")]
             if local.stopped.load(Ordering::SeqCst) {
                 return None;
             }
-            match receiver.recv_timeout(std::time::Duration::from_millis(50)) {
+            let tick = if local.asking.is_some() || cfg!(feature = "test-hooks") {
+                TICK
+            } else {
+                // Nothing to look for: wait for the next event.
+                match receiver.recv() {
+                    Ok(event) => return Some(event),
+                    Err(_) => return None,
+                }
+            };
+            match receiver.recv_timeout(tick) {
                 Ok(event) => return Some(event),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return None,
             }
+            waited += tick;
+            if let Some(call) = &local.asking
+                && waited >= APPROVAL_LOOK
+            {
+                waited = std::time::Duration::ZERO;
+                if self.approved_meanwhile(id, engine, call) {
+                    self.answered(id, call);
+                    return Some(Event::Approved(call.clone()));
+                }
+            }
         }
-        #[cfg(not(feature = "test-hooks"))]
-        {
-            let _ = local;
-            receiver.recv().ok()
+    }
+
+    /// Whether an approval of yours now covers the call `call` of the run
+    /// `id`, which asks.
+    fn approved_meanwhile(&self, id: &str, engine: &WorkspaceEngine, call: &str) -> bool {
+        let ask = lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.asks.get(call).cloned());
+        let Some(ask) = ask else {
+            return false;
+        };
+        let approved = self.approved_elsewhere(engine, &ask);
+        if approved {
+            self.note_approved(id, &ask.reason);
         }
+        approved
     }
 
     /// Count one more effect carried out, and whether a test stops the run
@@ -314,7 +365,7 @@ impl Ai {
     ) -> Option<Event> {
         match effect {
             Effect::Request { .. } => Some(self.request_step(id, engine, local)),
-            Effect::AskApproval { call } => self.ask_approval(id, &call),
+            Effect::AskApproval { call } => self.ask_approval(id, engine, local, &call),
             Effect::RunTool { call, key } => {
                 self.start_tool(id, engine, local, &call, &key);
                 None
@@ -381,12 +432,19 @@ impl Ai {
         orbs::update_record(engine, id, &[("step", Value::from(step))], None)
     }
 
-    /// Ask whether the call `call` may run. With Ask before the AI changes
-    /// your workspace turned off meanwhile, it runs.
-    fn ask_approval(&self, id: &str, call: &str) -> Option<Event> {
-        if !self.asks_before_changes() {
+    /// Ask whether the call `call` may run, unless an approval of yours
+    /// came meanwhile, as from another device.
+    fn ask_approval(
+        &self,
+        id: &str,
+        engine: &WorkspaceEngine,
+        local: &mut Local,
+        call: &str,
+    ) -> Option<Event> {
+        if self.approved_meanwhile(id, engine, call) {
             return Some(Event::Approved(call.to_owned()));
         }
+        local.asking = Some(call.to_owned());
         {
             let mut state = lock(&self.state);
             let Some(run) = state.runs.get_mut(id) else {
@@ -627,6 +685,28 @@ impl Ai {
                 Ok(messages)
             });
         let (offered, names) = self.offered();
+        // Each call's gate, from what the run's Orb may do and what its
+        // chat holds now, before the run's state locks.
+        let mut gates = HashMap::new();
+        if matches!((&written, &ended), (Ok(_), Ended::Completed)) {
+            let targets: Vec<(AiToolCall, Option<Target>)> = {
+                let state = lock(&self.state);
+                match state.runs.get(id) {
+                    Some(run) => calls
+                        .iter()
+                        .map(|call| (call.clone(), target_of(run, call, &offered, &names)))
+                        .collect(),
+                    None => Vec::new(),
+                }
+            };
+            let mut policy = self.policy(id, engine);
+            for (call, target) in targets {
+                if let Some(target) = target {
+                    let ask = self.gate_call(engine, &mut policy, id, &target, &call);
+                    gates.insert(call.id.clone(), ask);
+                }
+            }
+        }
         let mut state = lock(&self.state);
         let run = state.runs.get_mut(id);
         let messages = match (written, &ended) {
@@ -658,17 +738,22 @@ impl Ai {
             run.message = holder;
         }
         run.operation = None;
-        let asks = run.orb.is_none() && self.asks_before_changes();
+        run.asks.clear();
         let mut specs = Vec::new();
         for call in &calls {
             let target = target_of(run, call, &offered, &names);
+            let ask = gates.remove(&call.id).flatten();
+            if let Some(ask) = &ask {
+                run.asks.insert(call.id.clone(), ask.clone());
+            }
             let info = CallInfo {
                 call: call.clone(),
                 message: messages.get(&call.id).cloned(),
                 reach: reach_of(target.as_ref()),
                 target: target.clone(),
+                asks: ask.is_some(),
             };
-            specs.push(spec_of(&info, asks));
+            specs.push(spec_of(&info));
             local.calls.insert(call.id.clone(), info);
             if let Some(target) = target {
                 run.targets.insert(call.id.clone(), target);
@@ -968,6 +1053,14 @@ impl Ai {
                         )));
                     }
                 }
+                Ending::Waiting(code) => {
+                    run.status = AiRunStatus::Interrupted;
+                    run.failure = Some(failure_of(&CoreError::validation(
+                        code,
+                        "You denied 3 times",
+                        "ai_run",
+                    )));
+                }
                 Ending::Interrupted(code) => {
                     run.status = AiRunStatus::Interrupted;
                     run.failure = Some(if code == PLUGIN_DISABLED {
@@ -983,6 +1076,11 @@ impl Ai {
             }
         }
         self.settle_record(id);
+        // Once and This run approvals end with the run.
+        if let Ok(engine) = self.engine() {
+            self.grants
+                .tidy_call_approvals(&engine, id, self.system.now());
+        }
         self.changed();
         self.redraw_run(id);
     }
@@ -994,10 +1092,15 @@ impl Ai {
             let Some(run) = state.runs.get_mut(id) else {
                 return;
             };
+            let waits = run
+                .failure
+                .as_ref()
+                .is_some_and(|failure| failure.code == machine::DENIED);
             let ended = match run.status {
                 AiRunStatus::Completed => RunStatus::Succeeded,
                 AiRunStatus::Failed => RunStatus::Failed,
                 AiRunStatus::Cancelled => RunStatus::Cancelled,
+                AiRunStatus::Interrupted if waits => RunStatus::Waiting,
                 AiRunStatus::Interrupted => RunStatus::Interrupted,
                 AiRunStatus::Streaming | AiRunStatus::WaitingForApproval => return,
             };
@@ -1020,7 +1123,7 @@ impl Ai {
         };
         let finished = self.system.now().to_string();
         let error_code = match ended {
-            RunStatus::Failed | RunStatus::Interrupted => {
+            RunStatus::Failed | RunStatus::Interrupted | RunStatus::Waiting => {
                 Some(failure.unwrap_or_else(|| "ai_request_failed".to_owned()))
             }
             _ => None,
@@ -1088,8 +1191,7 @@ impl Ai {
             .step
             .max(u32::try_from(answers.len()).unwrap_or(u32::MAX));
         let (offered, names) = self.offered();
-        let mut seeds = Vec::new();
-        let mut found = Vec::new();
+        let mut listed = Vec::new();
         {
             let state = lock(&self.state);
             let Some(run) = state.runs.get(&record.id) else {
@@ -1104,45 +1206,90 @@ impl Ai {
                     continue;
                 };
                 let call = AiToolCall {
-                    id: call_id.clone(),
+                    id: call_id,
                     name: message.tool_name.clone().unwrap_or_default(),
                     arguments: message.content.clone(),
                 };
                 let target = target_of(run, &call, &offered, &names);
-                let info = CallInfo {
-                    call,
-                    message: Some(message.id.clone()),
-                    reach: reach_of(target.as_ref()),
-                    target,
-                };
-                let settled = messages.iter().any(|result| {
-                    result.kind == ChatMessageKind::ToolResult
-                        && result.run_id == record.id
-                        && result.tool_call_id.as_deref() == Some(call_id.as_str())
-                        && result.status == ChatMessageStatus::Completed
-                });
-                let key = orb::call_key(&record.id, step, &call_id);
-                let line = record.log.lines().find(|line| line.ends_with(&key));
-                let state = match line {
-                    _ if settled => Found::Settled,
-                    Some(line) if line.contains(&format!(" · {STARTED} · ")) => Found::Unsettled,
-                    Some(_) => Found::Recorded,
-                    // The record took this step before any of its calls
-                    // started, and a call that may change something notes
-                    // its start: none did. A record behind the chat, as
-                    // one from before Noura kept steps, can't tell.
-                    None if record.step >= step => Found::NotStarted,
-                    None => Found::Unsettled,
-                };
-                found.push((spec_of(&info, false), state));
-                seeds.push(CallInfoSeed(info));
+                listed.push((call, message.id.clone(), target));
             }
         }
-        let machine = RunState::resumed(&record.id, step, LIMITS, found);
+        // A call that never ran goes through its gate again: it asks
+        // unless an approval of yours, from any device, covers it.
+        let mut policy = self.policy(&record.id, engine);
+        let mut seeds = Vec::new();
+        let mut found = Vec::new();
+        let mut asks = HashMap::new();
+        for (call, message, target) in listed {
+            let ask = target
+                .as_ref()
+                .and_then(|target| self.gate_call(engine, &mut policy, &record.id, target, &call));
+            let call_id = call.id.clone();
+            let info = CallInfo {
+                call,
+                message: Some(message),
+                reach: reach_of(target.as_ref()),
+                target,
+                asks: ask.is_some(),
+            };
+            if let Some(ask) = ask {
+                asks.insert(call_id.clone(), ask);
+            }
+            let settled = messages.iter().any(|result| {
+                result.kind == ChatMessageKind::ToolResult
+                    && result.run_id == record.id
+                    && result.tool_call_id.as_deref() == Some(call_id.as_str())
+                    && result.status == ChatMessageStatus::Completed
+            });
+            let key = orb::call_key(&record.id, step, &call_id);
+            let line = record.log.lines().find(|line| line.ends_with(&key));
+            let state = match line {
+                _ if settled => Found::Settled,
+                Some(line) if line.contains(&format!(" · {STARTED} · ")) => Found::Unsettled,
+                Some(_) => Found::Recorded,
+                // The record took this step before any of its calls
+                // started, and a call that may change something notes
+                // its start: none did. A record behind the chat, as
+                // one from before Noura kept steps, can't tell.
+                None if record.step >= step => Found::NotStarted,
+                None => Found::Unsettled,
+            };
+            found.push((spec_of(&info), state));
+            seeds.push(CallInfoSeed(info));
+        }
+        if let Some(run) = lock(&self.state).runs.get_mut(&record.id) {
+            run.asks = asks;
+        }
+        let denials = denials_in_a_row(&record.id, messages);
+        let machine = RunState::resumed(&record.id, step, LIMITS, found).with_denials(denials);
         self.drive(&record.id, engine.clone(), Some((machine, seeds)));
         Ok(())
     }
 }
+
+/// How many of the run `run`'s last calls in a row you denied, as its
+/// chat holds their results.
+fn denials_in_a_row(run: &str, messages: &[ChatMessage]) -> u32 {
+    let denied = tools::Settled::Denied.content();
+    let mut count = 0;
+    for message in messages.iter().rev() {
+        if message.run_id != run || message.kind != ChatMessageKind::ToolResult {
+            continue;
+        }
+        if message.content != denied {
+            break;
+        }
+        count += 1;
+    }
+    count
+}
+
+/// How long a run waits for its next event before it looks again.
+const TICK: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// How often a run that waits for your answer looks for an approval from
+/// another device.
+const APPROVAL_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The line of a call that may change something, from its start until it
 /// ends.
@@ -1191,6 +1338,7 @@ fn target_of(
             plugin_name: "Noura".to_owned(),
             tool: name.to_owned(),
             read_only: notes::is_note_tool(name) || orbs::is_web_tool(name),
+            effect: None,
         });
     }
     tools::find(&call.name, offered).map(|tool| Target {
@@ -1201,6 +1349,7 @@ fn target_of(
             .unwrap_or_else(|| tool.plugin_id.clone()),
         tool: tool.name.clone(),
         read_only: tool.read_only,
+        effect: tool.effect,
     })
 }
 
@@ -1217,9 +1366,8 @@ fn reach_of(target: Option<&Target>) -> Reach {
     }
 }
 
-/// The machine's view of the call `info`. With `asks`, a call that may
-/// change the workspace waits for your answer.
-fn spec_of(info: &CallInfo, asks: bool) -> CallSpec {
+/// The machine's view of the call `info`.
+fn spec_of(info: &CallInfo) -> CallSpec {
     let read_only = info.target.as_ref().is_some_and(|target| target.read_only);
     CallSpec {
         id: info.call.id.clone(),
@@ -1227,7 +1375,7 @@ fn spec_of(info: &CallInfo, asks: bool) -> CallSpec {
         reach: info.reach,
         gate: match &info.target {
             None => Gate::Missing,
-            Some(_) if asks && !read_only => Gate::Asks,
+            Some(_) if info.asks => Gate::Asks,
             Some(_) => Gate::Runs,
         },
     }

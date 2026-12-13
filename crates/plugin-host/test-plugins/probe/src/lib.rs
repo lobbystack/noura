@@ -416,6 +416,7 @@ impl Plugin for Probe {
             name: "echo".into(),
             description: "Repeats the text it gets.".into(),
             input_schema: ECHO_SCHEMA.into(),
+            effect: None,
         }];
         // Only a probe whose manifest declares `events` offers `emit`. An
         // event no manifest declares tells which: Noura refuses it without
@@ -428,6 +429,7 @@ impl Plugin for Probe {
                 name: "emit".into(),
                 description: "Tells Noura the event ping happened.".into(),
                 input_schema: r#"{"type":"object"}"#.into(),
+                effect: None,
             });
         }
         tools

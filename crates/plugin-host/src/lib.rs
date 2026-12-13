@@ -43,7 +43,7 @@ pub use instance::{
     InboxSection, Input, Item, ItemList, ItemStatus, MenuItem, Message, MessageAuthor, Move,
     NameField, Naming, Node, NodeKind, ObjectType, Page, Picker, PickerOption, Pill, Placement,
     PluginError, Popover, Registration, Services, SettingsSection, SidePanel, SortOrder,
-    Submission, Table, Target, Tool, Value, VirtualList, VirtualRow,
+    Submission, Table, Target, Tool, ToolEffect, Value, VirtualList, VirtualRow,
 };
 pub use instance::{
     AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,

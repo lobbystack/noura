@@ -7,7 +7,7 @@
 //! carries a revision the task's file no longer holds, changes nothing and
 //! answers with the command's refusal.
 
-use plugin_sdk::Tool;
+use plugin_sdk::{Tool, ToolEffect};
 
 use crate::commands;
 
@@ -45,6 +45,7 @@ pub(crate) fn tools() -> Vec<Tool> {
   "additionalProperties": false
 }"#
             .into(),
+            effect: Some(ToolEffect::Read),
         },
         Tool {
             name: "create".into(),
@@ -64,6 +65,7 @@ pub(crate) fn tools() -> Vec<Tool> {
   "additionalProperties": false
 }}"#
             ),
+            effect: Some(ToolEffect::Change),
         },
         Tool {
             name: "update".into(),
@@ -84,6 +86,7 @@ pub(crate) fn tools() -> Vec<Tool> {
   "additionalProperties": false
 }}"#
             ),
+            effect: Some(ToolEffect::Change),
         },
         Tool {
             name: "complete".into(),
@@ -100,6 +103,7 @@ pub(crate) fn tools() -> Vec<Tool> {
   "additionalProperties": false
 }"#
             .into(),
+            effect: Some(ToolEffect::Change),
         },
     ]
 }

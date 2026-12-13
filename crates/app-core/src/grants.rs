@@ -615,6 +615,59 @@ pub fn newest_allowed(
         .map(|(_, allows)| allows)
 }
 
+/// The call approval `file` holds, when it reads, sits in the folder of
+/// the run it names, names one of `workspaces`, and a device of
+/// `identity`'s account signed it.
+pub fn verified_call_approval(
+    file: &local_core::ConsentFile,
+    workspaces: &[String],
+    identity: &Identity,
+) -> Option<Record> {
+    let signed = SignedRecord::parse(&file.bytes).ok()?;
+    let Subject::Call { run, call, .. } = &signed.record.subject else {
+        return None;
+    };
+    let in_place = file.relative_path == workspace_format::grants::approval_path(run, call);
+    (in_place
+        && workspaces.contains(&signed.record.workspace)
+        && judge_record(&signed, &file.bytes, identity).is_ok())
+    .then_some(signed.record)
+}
+
+/// Signs your approval of a call, `subject`, for `scope` as `identity`,
+/// in the workspace named `workspace`, and writes it to its run's folder
+/// in the workspace `engine` opens.
+pub fn sign_call_approval(
+    engine: &WorkspaceEngine,
+    workspace: &str,
+    subject: Subject,
+    scope: Scope,
+    identity: &Identity,
+) -> Result<(), GrantError> {
+    let Subject::Call { run, call, .. } = &subject else {
+        return Err(GrantError("Only a call's approval signs here.".into()));
+    };
+    let path = workspace_format::grants::approval_path(run, call);
+    let record = Record {
+        workspace: workspace.to_owned(),
+        subject,
+        scope,
+        account: identity.account,
+        seq: 1,
+        signer: identity.device(),
+    };
+    if let Some(problem) = record.problem() {
+        tracing::warn!(%problem, "a call's approval can't be written");
+        return Err(GrantError("Noura couldn't save the approval.".into()));
+    }
+    let signature = identity.signer.sign(&record.signed_bytes());
+    let bytes = SignedRecord { record, signature }.to_bytes();
+    engine.write_consent_record(&path, &bytes).map_err(|error| {
+        tracing::warn!(code = %error.code, "a call's approval wasn't written");
+        GrantError("Noura couldn't save the approval.".into())
+    })
+}
+
 fn pick(current: Pause, next: Pause) -> Pause {
     if next.weight() > current.weight() {
         next
@@ -811,6 +864,77 @@ impl Grants {
         let files = engine.read_consent_records(&grant_folder(&orb.id)).ok()?;
         let identity = self.identity().ok()?;
         newest_allowed(&files, orb, &self.workspaces(engine), &identity)
+    }
+
+    /// The call approvals in the workspace `engine` opens that a device
+    /// of this account signed for this workspace, from every run's
+    /// folder, so an approval made on another device counts here. A
+    /// record that doesn't read or verify stays out.
+    pub(crate) fn call_approvals(&self, engine: &WorkspaceEngine) -> Vec<Record> {
+        let Ok(identity) = self.identity() else {
+            return Vec::new();
+        };
+        let workspaces = self.workspaces(engine);
+        let folders = engine
+            .consent_folders(workspace_format::grants::APPROVALS_FOLDER)
+            .unwrap_or_default();
+        folders
+            .iter()
+            .filter_map(|folder| engine.read_consent_records(folder).ok())
+            .flatten()
+            .filter_map(|file| verified_call_approval(&file, &workspaces, &identity))
+            .collect()
+    }
+
+    /// Sign your approval of a call, `subject`, for `scope`, and write it
+    /// to its run's folder.
+    pub(crate) fn sign_call_approval(
+        &self,
+        engine: &WorkspaceEngine,
+        subject: Subject,
+        scope: Scope,
+    ) -> Result<(), GrantError> {
+        let identity = self.identity()?;
+        sign_call_approval(
+            engine,
+            &self.workspaces(engine)[0],
+            subject,
+            scope,
+            &identity,
+        )
+    }
+
+    /// Remove the approvals of the run `run` that end with it, and every
+    /// timed approval whose time passed by `now`.
+    pub(crate) fn tidy_call_approvals(&self, engine: &WorkspaceEngine, run: &str, now: Timestamp) {
+        let folders = engine
+            .consent_folders(workspace_format::grants::APPROVALS_FOLDER)
+            .unwrap_or_default();
+        let own = workspace_format::grants::approval_folder(run);
+        let mut gone = Vec::new();
+        for folder in folders {
+            let Ok(files) = engine.read_consent_records(&folder) else {
+                continue;
+            };
+            for file in files {
+                let keep = match SignedRecord::parse(&file.bytes) {
+                    Ok(signed) => match signed.record.scope {
+                        Scope::Until(end) => end > now,
+                        _ => folder != own,
+                    },
+                    // Leave what Noura can't read to whoever wrote it.
+                    Err(_) => true,
+                };
+                if !keep {
+                    gone.push(file.relative_path);
+                }
+            }
+        }
+        if !gone.is_empty()
+            && let Err(error) = engine.remove_consent_records(&gone)
+        {
+            tracing::warn!(code = %error.code, "a run's approvals stayed");
+        }
     }
 
     /// Whether this device still has to adopt the Orbs that the workspace

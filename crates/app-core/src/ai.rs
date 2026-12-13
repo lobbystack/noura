@@ -97,7 +97,10 @@ pub use tools::AiToolPrompt;
 use tools::PLUGIN_DISABLED;
 pub(crate) use tools::ToolBox;
 
-use crate::{AppError, System, Workspace};
+use crate::{
+    AppError, System, Workspace,
+    approvals::{self, ApprovalScope},
+};
 
 /// The title a chat has until its first message names it.
 pub const NEW_CHAT_TITLE: &str = "New chat";
@@ -192,6 +195,8 @@ struct Target {
     /// Its plugin's manifest says it only reads the workspace and you
     /// approved that, or it is one of Noura's tools that change nothing.
     read_only: bool,
+    /// What a plugin's tool says it does beyond answering.
+    effect: Option<plugin_host::ToolEffect>,
 }
 
 /// What a run's record holds beyond its start, as the run goes.
@@ -244,6 +249,10 @@ struct Run {
     relies_on: Vec<String>,
     /// The call that waits for your answer.
     asking: Option<String>,
+    /// Why each of the last answer's calls that ask asks, by call ID.
+    asks: HashMap<String, run::gates::Ask>,
+    /// The files outside its Orb's `reads` that you let it read.
+    outside_reads: HashSet<String>,
     /// A plugin it relied on was turned off.
     interrupted: bool,
     /// It answers your last message again, which it doesn't write.
@@ -293,6 +302,8 @@ impl Run {
             relies_on: tools::plugins_of(&tools),
             tools,
             asking: None,
+            asks: HashMap::new(),
+            outside_reads: HashSet::new(),
             interrupted: false,
             orb: None,
             record: None,
@@ -786,13 +797,24 @@ impl Ai {
                 )
             })?;
         if !on {
+            // A plain chat's change that waited only because you asked
+            // before changes runs now; any other ask stays.
             let waiting: Vec<(String, String)> = lock(&self.state)
                 .runs
                 .values()
-                .filter_map(|run| Some((run.id.clone(), run.asking.clone()?)))
+                .filter(|run| run.orb.is_none())
+                .filter_map(|run| {
+                    let call = run.asking.clone()?;
+                    let ask = run.asks.get(&call)?;
+                    (ask.reason == approvals::Reason::AskMode).then(|| (run.id.clone(), call))
+                })
                 .collect();
             for (run, call) in waiting {
-                self.answer_tool(&run, &call, true);
+                if self.answered(&run, &call)
+                    && let Some(found) = lock(&self.state).runs.get(&run)
+                {
+                    found.tell(run::machine::Event::Approved(call));
+                }
             }
         }
         self.changed();
@@ -803,47 +825,130 @@ impl Ai {
     /// call that the run waits on.
     pub(crate) fn tool_prompt(&self) -> Option<AiToolPrompt> {
         let state = lock(&self.state);
-        state.approvals.iter().find_map(|id| {
-            let run = state.runs.get(id)?;
-            let call = run.asking.as_ref()?;
-            let target = run.targets.get(call)?;
-            let asked = run.tool_calls.iter().find(|known| &known.id == call)?;
-            Some(AiToolPrompt {
-                run: run.id.clone(),
-                call: call.clone(),
-                tool: target.tool.clone(),
-                plugin_id: target.plugin.clone(),
-                plugin_name: target.plugin_name.clone(),
-                input: tools::indented(&asked.arguments),
-            })
-        })
+        state
+            .approvals
+            .iter()
+            .find_map(|id| prompt_of(state.runs.get(id)?))
+    }
+
+    /// Every call that waits for your answer, the newest first.
+    pub(crate) fn waiting_prompts(&self) -> Vec<AiToolPrompt> {
+        let state = lock(&self.state);
+        let mut prompts: Vec<AiToolPrompt> = state
+            .approvals
+            .iter()
+            .filter_map(|id| prompt_of(state.runs.get(id)?))
+            .collect();
+        prompts.sort_by(|left, right| right.since.cmp(&left.since));
+        prompts
     }
 
     /// Answer the prompt about the call `call` of the run `run`: run it
     /// once, or not. An answer about a call the prompt no longer asks
     /// about changes nothing.
     pub(crate) fn answer_tool(&self, run: &str, call: &str, allow: bool) {
-        {
-            let mut state = lock(&self.state);
-            let Some(found) = state.runs.get_mut(run) else {
-                return;
+        let scope = allow.then_some(ApprovalScope::Once);
+        if let Err(error) = self.answer_approval(run, call, scope) {
+            tracing::warn!(code = %error.code, "an approval wasn't kept");
+        }
+    }
+
+    /// Answer the approval of the call `call` of the run `run`: allow it
+    /// for `scope`, or deny it when there's none. Once, This run, 1 hour
+    /// and Today become a signed approval record, so a device that runs
+    /// the call honours it too; Always adds the call's target to the Orb's
+    /// file and signs a grant for it in the same step. The call runs once
+    /// you allowed it, even when the record couldn't be written. An answer
+    /// about a call that no longer asks changes nothing.
+    pub(crate) fn answer_approval(
+        &self,
+        run: &str,
+        call: &str,
+        scope: Option<ApprovalScope>,
+    ) -> Result<(), AppError> {
+        let ask = {
+            let state = lock(&self.state);
+            let Some(found) = state.runs.get(run) else {
+                return Ok(());
             };
             if found.asking.as_deref() != Some(call) {
-                return;
+                return Ok(());
             }
-            found.asking = None;
-            if found.status == AiRunStatus::WaitingForApproval {
-                found.status = AiRunStatus::Streaming;
-            }
-            found.tell(if allow {
+            found.asks.get(call).cloned()
+        };
+        let mut kept = Ok(());
+        if let (Some(scope), Some(ask)) = (scope, &ask) {
+            kept = self.keep_approval(ask, scope);
+            self.note_approved(run, &ask.reason);
+        }
+        if self.answered(run, call) {
+            let event = if scope.is_some() {
                 run::machine::Event::Approved(call.to_owned())
             } else {
                 run::machine::Event::Denied(call.to_owned())
-            });
-            state.approvals.retain(|waiting| waiting != run);
+            };
+            if let Some(found) = lock(&self.state).runs.get(run) {
+                found.tell(event);
+            }
         }
         self.changed();
         self.redraw_run(run);
+        kept
+    }
+
+    /// Keep your approval of `ask` for `scope`: a signed record, or for
+    /// Always a wider Orb file and its grant.
+    fn keep_approval(&self, ask: &run::gates::Ask, scope: ApprovalScope) -> Result<(), AppError> {
+        let engine = self
+            .engine()
+            .map_err(|_| AppError::new("approval_unsaved", "Open the workspace again."))?;
+        let unsaved = |message: String| AppError::new("approval_unsaved", message);
+        if scope == ApprovalScope::Always {
+            return self
+                .always_allow(&engine, &ask.asked.orb, &ask.reason)
+                .map_err(|error| unsaved(service_message(&error)));
+        }
+        let record_scope = match scope {
+            ApprovalScope::Once => workspace_format::grants::Scope::Once,
+            ApprovalScope::Run => workspace_format::grants::Scope::Run,
+            ApprovalScope::Hour | ApprovalScope::Today => {
+                let zone = self.system.time_zone();
+                match approvals::until(scope, self.system.now(), &zone) {
+                    Some(end) => workspace_format::grants::Scope::Until(end),
+                    None => workspace_format::grants::Scope::Once,
+                }
+            }
+            ApprovalScope::Always => unreachable!("Always returned above"),
+        };
+        let subject = workspace_format::grants::Subject::Call {
+            orb: ask.asked.orb.clone(),
+            run: ask.asked.run.clone(),
+            call: ask.asked.call.clone(),
+            tool: ask.asked.tool.clone(),
+            target: ask.asked.target.clone(),
+            arguments: ask.asked.arguments,
+        };
+        self.grants
+            .sign_call_approval(&engine, subject, record_scope)
+            .map_err(|error| unsaved(error.0))
+    }
+
+    /// The call `call` of the run `run` no longer waits for your answer.
+    /// Returns whether it waited.
+    pub(crate) fn answered(&self, run: &str, call: &str) -> bool {
+        let mut state = lock(&self.state);
+        let Some(found) = state.runs.get_mut(run) else {
+            return false;
+        };
+        if found.asking.as_deref() != Some(call) {
+            return false;
+        }
+        found.asking = None;
+        if found.status == AiRunStatus::WaitingForApproval {
+            found.status = AiRunStatus::Streaming;
+        }
+        state.approvals.retain(|waiting| waiting != run);
+        true
     }
 
     /// The plugin `plugin` was turned off or removed: the runs it sent,
@@ -2090,6 +2195,42 @@ fn chat_write_error(error: CoreError, id: &str) -> ServiceError {
         "revision_conflict" => ServiceError::RevisionConflict(id.to_owned()),
         "chat_title_required" => ServiceError::Failed("Give the chat a name.".to_owned()),
         _ => chat_error(error, id),
+    }
+}
+
+/// The approval sheet for the call the run `run` waits on, if one does.
+fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
+    let call = run.asking.as_ref()?;
+    let target = run.targets.get(call)?;
+    let asked = run.tool_calls.iter().find(|known| &known.id == call)?;
+    let ask = run.asks.get(call)?;
+    let schema = run
+        .tools
+        .iter()
+        .find(|tool| tool.name == asked.name)
+        .map(|tool| tool.input_schema.as_str())
+        .unwrap_or("{}");
+    Some(AiToolPrompt {
+        run: run.id.clone(),
+        call: call.clone(),
+        title: ask.action.clone(),
+        orb: ask.orb_title.clone(),
+        run_title: ask.run_title.clone(),
+        tool: target.tool.clone(),
+        plugin_id: target.plugin.clone(),
+        plugin_name: target.plugin_name.clone(),
+        fields: tools::fields(&asked.arguments, schema),
+        input: tools::indented(&asked.arguments),
+        scopes: ask.scopes.clone(),
+        since: ask.since,
+    })
+}
+
+/// A plugin-facing error's message, for you.
+fn service_message(error: &ServiceError) -> String {
+    match error {
+        ServiceError::Failed(message) => message.clone(),
+        _ => "Noura couldn't save the approval.".to_owned(),
     }
 }
 

@@ -5,4 +5,5 @@
 //! checkpoints and the run record.
 
 pub(crate) mod driver;
+pub(crate) mod gates;
 pub(crate) mod machine;

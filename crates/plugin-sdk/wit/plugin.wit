@@ -2048,9 +2048,28 @@ interface config-events {
 // Tools that AI assistants call through MCP and in Noura's chats. Noura
 // calls these only when the manifest declares the `tools` capability. The
 // capability's `read-only` list names the tools that only read the
-// workspace. You approve each one with the plugin, and a chat asks you
-// before it calls any other.
+// workspace. You approve each one with the plugin. Each tool's `effect`
+// decides whether a run asks you before it calls the tool: one that
+// only reads never asks, one that changes the workspace asks only while
+// the Orb asks before changes, and any other asks every time.
 interface tools {
+  // What a tool does beyond answering.
+  enum effect {
+    // It only reads the workspace. It counts only when the manifest's
+    // `read-only` list names the tool and you approved it; otherwise it
+    // counts as `change`.
+    read,
+    // It changes the workspace through the `objects` interface, which a
+    // run's undo can take back.
+    change,
+    // It reaches past the workspace, such as sending a message, or does
+    // something a run's undo can't take back.
+    external,
+    // It may charge a card or an account: a payment, a purchase or a
+    // subscription. It asks even when the Orb has Full access.
+    spend,
+  }
+
   record tool {
     // Lowercase letters, digits, hyphens and underscores, starting with a
     // letter, and unique within the plugin.
@@ -2061,6 +2080,9 @@ interface tools {
     // Noura checks each call's arguments against it before the plugin
     // sees them.
     input-schema: string,
+    // What the tool does beyond answering. A tool without one counts as
+    // `external`.
+    effect: option<effect>,
   }
 
   // The tools the plugin offers.

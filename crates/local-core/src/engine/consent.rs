@@ -120,4 +120,86 @@ impl WorkspaceEngine {
         records.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
         Ok(records)
     }
+
+    /// The folders in `parent`, [`GRANTS_FOLDER`] or [`APPROVALS_FOLDER`],
+    /// that hold consent records: one per Orb or run, by path. A missing
+    /// folder holds none; a link stays out.
+    ///
+    /// [`GRANTS_FOLDER`]: workspace_format::grants::GRANTS_FOLDER
+    /// [`APPROVALS_FOLDER`]: workspace_format::grants::APPROVALS_FOLDER
+    pub fn consent_folders(&self, parent: &str) -> Result<Vec<String>> {
+        use workspace_format::grants::{APPROVALS_FOLDER, GRANTS_FOLDER};
+        if parent != GRANTS_FOLDER && parent != APPROVALS_FOLDER {
+            return Err(CoreError::validation(
+                "invalid_path",
+                "Consent records live in .noura/grants or .noura/approvals",
+                OPERATION,
+            ));
+        }
+        let path = resolve_for_write(&self.root, parent, OPERATION)?;
+        let entries = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => std::fs::read_dir(&path)
+                .map_err(|error| CoreError::io(error, OPERATION, Some(parent)))?,
+            Ok(_) => return Ok(Vec::new()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(CoreError::io(error, OPERATION, Some(parent))),
+        };
+        let mut folders: Vec<String> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
+            .map(|name| format!("{parent}/{name}"))
+            .filter(|folder| is_consent_folder(folder))
+            .collect();
+        folders.sort();
+        Ok(folders)
+    }
+
+    /// Removes the consent records `paths` name, each a path
+    /// [`is_consent_file`] accepts, and the folder they leave empty. A
+    /// record that's already gone counts as removed. Returns once the
+    /// removals are on disk.
+    pub fn remove_consent_records(&self, paths: &[String]) -> Result<()> {
+        if paths.iter().any(|path| !is_consent_file(path)) {
+            return Err(CoreError::validation(
+                "invalid_path",
+                "A consent record lives one folder down in .noura/grants or .noura/approvals",
+                OPERATION,
+            ));
+        }
+        let _changes = self.hold_changes();
+        let guard = self.write_lock(OPERATION)?;
+        let mut removed = Vec::new();
+        for relative in paths {
+            let path = resolve_for_write(&self.root, relative, OPERATION)?;
+            match std::fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.is_file() => {}
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(CoreError::io(error, OPERATION, Some(relative))),
+            }
+            self.expect_own_write(relative, None);
+            if let Err(error) = std::fs::remove_file(&path) {
+                self.forget_own_write(relative);
+                return Err(CoreError::io(error, OPERATION, Some(relative)));
+            }
+            if let Some(folder) = path.parent() {
+                sync_parent(&path, OPERATION)?;
+                // The run's folder goes once it holds nothing.
+                if std::fs::remove_dir(folder).is_ok() {
+                    sync_parent(folder, OPERATION)?;
+                }
+            }
+            removed.push(relative.clone());
+        }
+        drop(guard);
+        if !removed.is_empty() {
+            self.emit(
+                "file:changed",
+                EventSource::Application,
+                serde_json::json!({ "paths": removed }),
+            );
+        }
+        Ok(())
+    }
 }

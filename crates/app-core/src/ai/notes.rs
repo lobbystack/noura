@@ -310,6 +310,24 @@ fn list(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
     )
 }
 
+/// The path a `read` call names, by its `link`, resolved from `from`, or
+/// its `path`, when it names one that way.
+pub(super) fn read_path(
+    engine: &WorkspaceEngine,
+    from: Option<&str>,
+    link: Option<&str>,
+    path: Option<&str>,
+) -> Option<String> {
+    match (link, path) {
+        (Some(link), None) => {
+            let link = link.trim_start_matches("[[").trim_end_matches("]]");
+            engine.resolve_link(from, link).ok().flatten()
+        }
+        (None, Some(path)) => Some(path.to_owned()),
+        _ => None,
+    }
+}
+
 fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Settled {
     let path = match (text(arguments, "link"), text(arguments, "path")) {
         (Some(link), None) => {

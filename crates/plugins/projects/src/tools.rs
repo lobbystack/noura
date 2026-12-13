@@ -5,7 +5,7 @@
 //! `projects`, each without its body. Noura checks each call's arguments
 //! against the tool's schema before the plugin sees them.
 
-use plugin_sdk::Tool;
+use plugin_sdk::{Tool, ToolEffect};
 
 use crate::commands;
 
@@ -34,6 +34,7 @@ pub(crate) fn tools() -> Vec<Tool> {
   "additionalProperties": false
 }"#
             .into(),
+            effect: Some(ToolEffect::Read),
         },
         Tool {
             name: "create".into(),
@@ -52,6 +53,7 @@ pub(crate) fn tools() -> Vec<Tool> {
   "additionalProperties": false
 }}"#
             ),
+            effect: Some(ToolEffect::Change),
         },
         Tool {
             name: "update".into(),
@@ -71,6 +73,7 @@ pub(crate) fn tools() -> Vec<Tool> {
   "additionalProperties": false
 }}"#
             ),
+            effect: Some(ToolEffect::Change),
         },
     ]
 }

@@ -209,11 +209,16 @@ pub enum Subject {
     },
     /// A skill's folder in `.agents/skills`, and a hash of its files.
     Skill { skill: String, files: Digest },
-    /// One tool call of an Orb's run, bound to a hash of its arguments.
+    /// A tool call of an Orb's run that waited for your answer: the call
+    /// and a hash of its arguments, which `once` binds to, and the tool
+    /// and what the call was about, which `run` and `until` approve for
+    /// every call of the same tool to the same target.
     Call {
         orb: String,
         run: String,
         call: String,
+        tool: String,
+        target: String,
         arguments: Digest,
     },
 }
@@ -360,11 +365,15 @@ impl Record {
                 orb,
                 run,
                 call,
+                tool,
+                target,
                 arguments,
             } => {
                 fields.push(("orb", orb.clone()));
                 fields.push(("run", run.clone()));
                 fields.push(("call", call.clone()));
+                fields.push(("tool", tool.clone()));
+                fields.push(("target", target.clone()));
                 fields.push(("arguments", arguments.to_string()));
                 fields.push(("scope", self.scope.to_string()));
             }
@@ -503,12 +512,16 @@ impl SignedRecord {
                 let orb = next("orb")?.to_owned();
                 let run = next("run")?.to_owned();
                 let call = next("call")?.to_owned();
+                let tool = next("tool")?.to_owned();
+                let target = next("target")?.to_owned();
                 let arguments = digest("arguments", next("arguments")?)?;
                 (
                     Subject::Call {
                         orb,
                         run,
                         call,
+                        tool,
+                        target,
                         arguments,
                     },
                     next("scope")?,
@@ -554,6 +567,7 @@ fn valid_value(field: &str, value: &str) -> bool {
         "orb" => valid_object_id(value, crate::orb::ORB_TYPE),
         "run" => valid_object_id(value, crate::orb::ORB_RUN_TYPE),
         "call" => valid_call_id(value),
+        "tool" => valid_tool_name(value),
         "skill" => valid_skill_name(value),
         "time_zone" => valid_time_zone(value),
         _ => !value.is_empty() && !value.chars().any(char::is_control),
@@ -587,6 +601,12 @@ pub fn valid_call_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+/// Whether `name` is a tool's name as a run offers it to the model:
+/// ASCII letters, digits, `_` and `-`, at most 128 bytes.
+pub fn valid_tool_name(name: &str) -> bool {
+    valid_call_id(name)
 }
 
 /// Whether `name` looks like an IANA time zone name, such as

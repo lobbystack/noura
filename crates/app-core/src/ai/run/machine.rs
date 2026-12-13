@@ -59,6 +59,10 @@ pub(crate) const INTERRUPTED: &str = "orb_interrupted";
 /// The error code of a run whose plugin went.
 pub(crate) const PLUGIN_DISABLED: &str = "plugin-disabled";
 
+/// The code of a run that waits after you denied
+/// [`crate::approvals::DENIALS`] calls in a row.
+pub(crate) const DENIED: &str = "orb_denied";
+
 /// The limits a run stops at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
@@ -140,6 +144,9 @@ pub(crate) enum Ending {
     Cancelled,
     /// It failed, with this code.
     Failed(String),
+    /// It stopped to wait for you, with this code, as after you denied
+    /// three calls in a row.
+    Waiting(String),
     /// A plugin it relied on went, or a quit stopped it, with this code.
     Interrupted(String),
 }
@@ -253,6 +260,8 @@ pub(crate) struct RunState {
     releasing: bool,
     /// Calls a resumed run found, to sort at [`Event::Start`].
     found: Vec<(CallSpec, Found)>,
+    /// How many calls in a row you denied.
+    denials: u32,
 }
 
 impl RunState {
@@ -267,7 +276,13 @@ impl RunState {
             stopping: None,
             releasing: false,
             found: Vec::new(),
+            denials: 0,
         }
+    }
+
+    /// The run, after you denied `denials` of its calls in a row.
+    pub(crate) fn with_denials(self, denials: u32) -> Self {
+        Self { denials, ..self }
     }
 
     /// The run `run` taken up after a quit: its thread holds `step`
@@ -337,6 +352,7 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
                 && found.state == CallState::Asking
             {
                 found.state = CallState::Allowed;
+                state.denials = 0;
                 pump(&mut state, &mut effects);
             }
         }
@@ -351,7 +367,18 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
                     key,
                     why: Unrun::Denied,
                 });
-                pump(&mut state, &mut effects);
+                state.denials += 1;
+                // Denials in a row end the run waiting for you, as a
+                // model that keeps asking for what you refuse won't stop.
+                if state.denials >= crate::approvals::DENIALS {
+                    stop(
+                        &mut state,
+                        Ending::Waiting(DENIED.to_owned()),
+                        &mut effects,
+                    );
+                } else {
+                    pump(&mut state, &mut effects);
+                }
             }
         }
         Event::ToolDone(call) => {
@@ -359,6 +386,7 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
                 && found.state == CallState::Running
             {
                 found.state = CallState::Done;
+                state.denials = 0;
                 pump(&mut state, &mut effects);
             }
         }
@@ -412,8 +440,17 @@ fn start(state: &mut RunState, effects: &mut Vec<Effect>) {
                 });
                 CallState::Done
             }
-            // It never started, or it only reads: it runs, with no
-            // question, as it would have.
+            // It never started, or it only reads: it goes through its gate
+            // again, as it would have.
+            Found::NotStarted | Found::Unsettled if spec.gate == Gate::Missing => {
+                effects.push(Effect::Settle {
+                    call: spec.id.clone(),
+                    key: key.clone(),
+                    why: Unrun::Missing,
+                });
+                CallState::Done
+            }
+            Found::NotStarted | Found::Unsettled if spec.gate == Gate::Asks => CallState::Waiting,
             Found::NotStarted | Found::Unsettled => CallState::Allowed,
         };
         state.calls.push(Call {

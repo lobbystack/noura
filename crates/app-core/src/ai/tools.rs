@@ -28,21 +28,62 @@ pub(crate) trait ToolBox: Send + Sync {
     fn call(&self, plugin: &str, name: &str, arguments: &str) -> Result<String, AppError>;
 }
 
-/// The question Noura asks before a call to a tool that may change the
-/// workspace runs, while Ask before the AI changes your workspace is on:
-/// may the tool of this plugin run with this input?
+/// The approval sheet (ADR 0009): Noura asks before a call whose class
+/// asks under its Orb's approval mode. The kernel writes every word, from
+/// the tool and the call's arguments, never from the model's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiToolPrompt {
     /// The run that asked, and the model's ID for the call.
     pub run: String,
     pub call: String,
+    /// The action, such as "Reach example.com" or "Use Tasks: create".
+    pub title: String,
+    /// The Orb that asked, and the run's chat.
+    pub orb: String,
+    pub run_title: String,
     /// The tool, as its plugin names it. Its description is written for
     /// the model, so the prompt leaves it out.
     pub tool: String,
     pub plugin_id: String,
     pub plugin_name: String,
+    /// The call's arguments, one field each in its schema's order, when
+    /// the tool's schema names every field the call holds.
+    pub fields: Vec<(String, String)>,
     /// The call's input, as indented JSON.
     pub input: String,
+    /// The scopes you may allow it for, Once first.
+    pub scopes: Vec<crate::approvals::ApprovalScope>,
+    /// When it asked.
+    pub since: jiff::Timestamp,
+}
+
+/// The fields of `arguments`, a JSON object, in the order the JSON Schema
+/// `schema` lists its properties, each value as text, or none when the
+/// schema doesn't name every one of them.
+pub(super) fn fields(arguments: &str, schema: &str) -> Vec<(String, String)> {
+    let Ok(serde_json::Value::Object(values)) = serde_json::from_str(arguments) else {
+        return Vec::new();
+    };
+    let Ok(schema) = serde_json::from_str::<serde_json::Value>(schema) else {
+        return Vec::new();
+    };
+    let Some(properties) = schema.get("properties").and_then(|value| value.as_object()) else {
+        return Vec::new();
+    };
+    if values.is_empty() || values.keys().any(|key| !properties.contains_key(key)) {
+        return Vec::new();
+    }
+    properties
+        .keys()
+        .filter_map(|key| {
+            let value = values.get(key)?;
+            let text = match value {
+                serde_json::Value::String(text) => text.clone(),
+                other => serde_json::to_string_pretty(other).unwrap_or_default(),
+            };
+            Some((key.clone(), text))
+        })
+        .collect()
 }
 
 /// The name the model sees for the tool `tool` of the plugin `plugin`,
@@ -203,6 +244,7 @@ mod tests {
             description: "Does it.".to_owned(),
             input_schema: "{}".to_owned(),
             read_only: false,
+            effect: None,
         }
     }
 

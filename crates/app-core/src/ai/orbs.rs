@@ -165,7 +165,7 @@ pub(super) fn list(engine: &WorkspaceEngine) -> Result<Vec<Listed>, CoreError> {
 }
 
 /// The Orb `id`, read from its file.
-fn read(engine: &WorkspaceEngine, id: &str) -> Result<Orb, ServiceError> {
+pub(super) fn read(engine: &WorkspaceEngine, id: &str) -> Result<Orb, ServiceError> {
     if !workspace_format::valid_object_id(id, orb::ORB_TYPE) {
         return Err(ServiceError::NotFound(id.to_owned()));
     }
@@ -236,7 +236,7 @@ pub(super) fn cut(text: &str, limit: usize) -> String {
 /// file is one they link to, or it sits in the folder of a linked object
 /// whose file is named after its folder, such as a project's. The Orb's
 /// own folder is always readable.
-fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool {
+pub(super) fn may_read(engine: &WorkspaceEngine, orb: &Orb, path: &str) -> bool {
     let home = orb::orb_home(&orb.relative_path);
     if orb.reads.is_empty() || (!home.is_empty() && path.starts_with(&format!("{home}/"))) {
         return true;
@@ -514,6 +514,53 @@ impl Ai {
                 &self.grant_time_zone(),
             )
             .map_err(|error| ServiceError::Failed(error.0))
+    }
+
+    /// Always allow what `reason` asked about for the Orb `id`: add its
+    /// host or path to the Orb's file, after signing a grant that covers
+    /// the wider file, so the Orb never waits for review over it.
+    pub(crate) fn always_allow(
+        &self,
+        engine: &WorkspaceEngine,
+        id: &str,
+        reason: &crate::approvals::Reason,
+    ) -> Result<(), ServiceError> {
+        let Some((field, entry)) = crate::approvals::widens(reason) else {
+            return Err(ServiceError::Failed(
+                "This can only be allowed for now.".to_owned(),
+            ));
+        };
+        let object = engine
+            .read_object(id)
+            .map_err(|error| orb_error(error, id))?;
+        let orb = orb::read_orb(&object).map_err(|problem| problem_error(&problem))?;
+        let wider = crate::approvals::widened(&orb.capabilities(), field, &entry);
+        if wider == orb.capabilities() {
+            return Ok(());
+        }
+        self.sign_orb_grant(engine, &orb, &wider)?;
+        let list = match field {
+            "network" => &wider.network,
+            "reads" => &wider.reads,
+            _ => &wider.writes,
+        };
+        let mut properties = BTreeMap::new();
+        properties.insert(field.to_owned(), json!(list));
+        engine
+            .update_object_checked(
+                id,
+                ObjectPatch {
+                    title: None,
+                    body: None,
+                    properties,
+                    remove_properties: Vec::new(),
+                    expected_revision: object.revision,
+                },
+                &orb::orb_registry(),
+            )
+            .map_err(|error| orb_error(error, id))?;
+        self.changed();
+        Ok(())
     }
 
     /// Grant, once per workspace, each Orb the workspace held before this
@@ -1043,7 +1090,13 @@ impl Ai {
             return failed(tools::TOOL_FAILED, "The Orb's file can't be read.");
         };
         if notes::is_note_tool(tool) {
-            let reads = |path: &str| may_read(&engine, &orb, path);
+            // A file outside its reads that you let it read counts too.
+            let outside = lock(&self.state)
+                .runs
+                .get(run)
+                .map(|known| known.outside_reads.clone())
+                .unwrap_or_default();
+            let reads = |path: &str| may_read(&engine, &orb, path) || outside.contains(path);
             let reader = notes::Reader {
                 from: Some(&orb.relative_path),
                 may_read: &reads,
