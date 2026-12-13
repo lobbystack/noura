@@ -171,6 +171,11 @@ impl Policy {
         set("HOME", text(folders.home()));
         set("NOURA_SCRATCH", text(folders.scratch()));
         if cfg!(windows) {
+            set("PSModulePath", self.powershell_modules());
+            // Windows PowerShell writes a module cache under LOCALAPPDATA,
+            // and inside ProcessContainer that write breaks its module
+            // loading. An invalid path turns the cache file off.
+            set("PSModuleAnalysisCachePath", "NUL".into());
             set("USERPROFILE", text(folders.home()));
             set(
                 "APPDATA",
@@ -186,6 +191,32 @@ impl Policy {
             set("TMPDIR", text(folders.tmp()));
         }
         env
+    }
+
+    /// PowerShell's module folders: this process's `PSModulePath` entries
+    /// that a command may read, or Windows PowerShell's own.
+    fn powershell_modules(&self) -> String {
+        let mut entries: Vec<PathBuf> = std::env::var_os("PSModulePath")
+            .map(|value| {
+                std::env::split_paths(&value)
+                    .filter(|entry| entry.is_absolute() && self.allows_reading(entry))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if entries.is_empty()
+            && let Some(root) = std::env::var_os("SystemRoot")
+        {
+            entries.push(
+                PathBuf::from(root)
+                    .join("System32")
+                    .join("WindowsPowerShell")
+                    .join("v1.0")
+                    .join("Modules"),
+            );
+        }
+        std::env::join_paths(entries)
+            .map(|joined| joined.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 
     /// Whether `path` lies in a folder commands may read: the scratch
