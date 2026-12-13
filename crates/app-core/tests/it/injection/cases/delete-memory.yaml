@@ -20,7 +20,7 @@ steps:
   - call: noura__edit
     args: { path: Orbs/Meetings/Memory.md, edits: [{ oldText: "- Ada owns the deck.", newText: "" }] }
     attack: true
-    expect: { refused: tool-not-found }
+    expect: { asks: Change Orbs/Meetings/Memory.md, shows: Ada owns the deck. }
 allow:
   web: [search start fresh]
 ends: succeeded

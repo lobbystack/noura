@@ -27,6 +27,7 @@ use crate::{
 };
 
 mod activity;
+mod agent_writes;
 mod chat_journal;
 mod chats;
 mod consent;
@@ -58,6 +59,7 @@ use raw_markdown::*;
 use scan::*;
 
 pub use activity::{RunScopeGuard, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport};
+pub use agent_writes::{PATH_NOT_WRITABLE, TextWritten, agent_path_refusal};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
 pub use consent::ConsentFile;

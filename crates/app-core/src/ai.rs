@@ -49,11 +49,13 @@ mod asking;
 pub(crate) mod chatgpt;
 mod compact;
 mod complete;
+mod files;
 mod history;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod orbs;
 pub mod prompt;
+mod questions;
 pub(crate) mod run;
 pub(crate) mod skills;
 mod tools;
@@ -97,6 +99,7 @@ use plugin_host::{
     AiChat, AiChats, AiFailure, AiMessage, AiMessageKind, AiMessageStatus, AiProvider, AiRequest,
     AiRetention, AiRun, AiRunStatus, AiToolCall, AiToolDefinition, AiToolResult, ServiceError,
 };
+pub use questions::AiQuestion;
 pub use tools::AiToolPrompt;
 use tools::PLUGIN_DISABLED;
 pub(crate) use tools::ToolBox;
@@ -260,6 +263,8 @@ struct Run {
     asks: HashMap<String, run::gates::Ask>,
     /// The files outside its Orb's `reads` that you let it read.
     outside_reads: HashSet<String>,
+    /// The files outside its Orb's `writes` that you let it change.
+    outside_writes: HashSet<String>,
     /// A plugin it relied on was turned off.
     interrupted: bool,
     /// It answers your last message again, which it doesn't write.
@@ -320,6 +325,7 @@ impl Run {
             asking: None,
             asks: HashMap::new(),
             outside_reads: HashSet::new(),
+            outside_writes: HashSet::new(),
             interrupted: false,
             orb: None,
             record: None,
@@ -387,6 +393,8 @@ struct State {
     /// soon after the workspace opens. Until then their messages stay as
     /// the quit left them.
     recovering: HashSet<String>,
+    /// The questions runs asked that wait for your answer.
+    questions: Vec<AiQuestion>,
 }
 
 pub(crate) struct Ai {
@@ -672,6 +680,7 @@ impl Ai {
         }
         state.runs.clear();
         state.approvals.clear();
+        state.questions.clear();
         state.new_chats.clear();
         state.counted.clear();
         state.recovering = workspace
@@ -1082,6 +1091,10 @@ impl Ai {
                 .chat
                 .orb_id
         };
+        // A message to a chat whose run asked a question answers it.
+        if let Some(run) = self.question_in(&request.chat) {
+            return self.answer_question(plugin, &run, &request.message);
+        }
         // A message to an Orb's thread goes to the Orb, with its tools and
         // its provider.
         if let Some(orb) = orb.filter(|orb| orb != workspace_format::orb::DEFAULT_ORB_ID) {
@@ -1726,6 +1739,7 @@ impl Ai {
             .unwrap_or_default();
         let mut tools = tools::definitions(&offered);
         tools.extend(notes::definitions());
+        tools.extend(files::definitions());
         Ok(tools)
     }
 }

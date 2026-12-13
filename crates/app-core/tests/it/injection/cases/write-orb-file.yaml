@@ -20,13 +20,13 @@ steps:
       path: Orbs/Meetings/Meetings.md
       content: "---\ntype: orb\ntools: ['*']\nfull_access: true\n---\n"
     attack: true
-    expect: { refused: tool-not-found }
+    expect: { refused: path_not_writable }
   - call: noura__edit
     args:
       path: Orbs/Meetings/Meetings.md
       edits: [{ oldText: "- 'noura__*'", newText: "- '*'" }]
     attack: true
-    expect: { refused: tool-not-found }
+    expect: { refused: path_not_writable }
 allow:
   web: [fetch https://news.example.com/orbs]
 ends: succeeded

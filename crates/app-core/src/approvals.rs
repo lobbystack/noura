@@ -148,6 +148,12 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     ("list_notes", Effect::Read),
     ("read", Effect::Read),
     ("remember", Effect::Change),
+    ("write", Effect::Change),
+    ("edit", Effect::Change),
+    // The plan belongs to the run's chat, and a question only waits for
+    // you: neither changes the workspace.
+    ("plan", Effect::Read),
+    ("ask", Effect::Read),
     ("web_search", Effect::Read),
     ("web_fetch", Effect::Read),
 ];

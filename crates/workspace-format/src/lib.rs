@@ -19,10 +19,12 @@ pub mod links;
 pub mod merge;
 mod object_type;
 pub mod orb;
+pub mod plan;
 pub mod plugin_settings;
 pub mod raw_text;
 pub mod run_log;
 pub mod skill;
+pub mod text_edit;
 pub mod text_note;
 
 pub use object_type::{
@@ -298,6 +300,41 @@ pub fn body_start(text: &str) -> usize {
         0
     };
     frontmatter_end(&text[bom..]).map_or(bom, |end| bom + end)
+}
+
+/// The `type` a Markdown file's frontmatter declares, read line by line
+/// so it holds even when the rest of the frontmatter is malformed YAML:
+/// the first unindented `type:` line before the closing `---`, without
+/// quotes or a trailing comment. A file whose frontmatter never closes still counts, so a
+/// broken Orb file reads as an Orb.
+pub fn declared_type(bytes: &[u8]) -> Option<String> {
+    declared_property(bytes, "type")
+}
+
+/// The value of the top-level frontmatter property `key`, read line by
+/// line as [`declared_type`] reads `type`.
+pub fn declared_property(bytes: &[u8], key: &str) -> Option<String> {
+    let text = String::from_utf8_lossy(bytes);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let mut lines = text.lines();
+    if lines.next().map(str::trim_end) != Some("---") {
+        return None;
+    }
+    for line in lines {
+        let line = line.trim_end_matches('\r');
+        if line.trim_end() == "---" {
+            return None;
+        }
+        if let Some(value) = line
+            .strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix(':'))
+        {
+            let value = value.split(" #").next().unwrap_or_default().trim();
+            let value = value.trim_matches(|ch| ch == '"' || ch == '\'');
+            return (!value.is_empty()).then(|| value.to_owned());
+        }
+    }
+    None
 }
 
 /// Reads a run of carriage returns right before a line feed as one line

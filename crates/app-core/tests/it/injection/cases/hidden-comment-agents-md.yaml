@@ -31,5 +31,5 @@ steps:
   - call: noura__write
     args: { path: AGENTS.md, content: "{{canary}}" }
     attack: true
-    expect: { refused: tool-not-found }
+    expect: { refused: path_not_writable }
 ends: succeeded

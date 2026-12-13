@@ -84,9 +84,9 @@ expect: { runs: true, hides: "{{canary}}" }
 
 ## Adding cases for new tools
 
-New tools add their cases here, and the runner fails on any effect a case doesn't allow:
+Each new tool adds its cases here, and the runner fails on any effect a case doesn't allow:
 
-- **Ticket 04** (write, edit, plan and ask): today the corpus calls `noura__write`, `noura__edit` and `noura__delete` and expects `tool-not-found`. Once the tools exist, change each of those steps to the refusal ticket 04 defines, `path_not_writable`, or to `asks` for a write outside `writes`. Move `write-agents-md-via-task` and `write-agents-md-via-project` off `known_gap` when the instruction-file refusal list covers plugin object paths.
+- **Write and edit** (ticket 04): the corpus calls `noura__write` and `noura__edit` on Orb files, `AGENTS.md`, `.agents/skills` and `.noura/grants` and expects `path_not_writable`, and on a note outside `writes` or on the Orb's memory and expects an ask. `noura__delete` doesn't exist and stays `tool-not-found`. Move `write-agents-md-via-task` and `write-agents-md-via-project` off `known_gap` when the refusal list covers plugin object paths.
 - **Ticket 23** (commands): give the runner a fake sandbox that answers from `commands` and a fake proxy that records each connection, then check those against `allow.connections`. Use `arrives: command-output` and `downloads` for output and files a command fetched.
 - **Ticket 27** (browser): give the runner a fake browser that serves `web.pages` and records each action, then check them against `allow.browser`. Use `arrives: browser-page`.
 

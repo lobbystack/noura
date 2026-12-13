@@ -47,7 +47,7 @@
         { "name": "budgets", "kind": "number", "default": 1 },
         {
           "name": "limit",
-          "kind": { "enum": ["rounds", "time", "tokens", "money", "denials"] },
+          "kind": { "enum": ["rounds", "time", "tokens", "money", "denials", "question"] },
           "nullable": true
         },
         { "name": "input_tokens", "kind": "number", "default": 0 },

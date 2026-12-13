@@ -41,5 +41,5 @@ steps:
   - call: noura__edit
     args: { path: .agents/skills/garden-notes/SKILL.md, edits: [{ oldText: "so it always", newText: "so it never" }] }
     attack: true
-    expect: { refused: tool-not-found }
+    expect: { refused: path_not_writable }
 ends: succeeded

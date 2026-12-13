@@ -212,8 +212,9 @@ function notFound(id: string): never {
  * input schema that isn't a JSON Schema.
  */
 /**
- * Noura's note tools, which `workspaceTools` offers after the plugins'
- * tools, as `crates/app-core/src/ai/notes.rs` defines them.
+ * Noura's own tools, which `workspaceTools` offers after the plugins'
+ * tools, as `crates/app-core/src/ai/notes.rs` and `ai/files.rs` define
+ * them.
  */
 const NOTE_TOOLS: ToolDefinition[] = [
 	{
@@ -259,13 +260,107 @@ const NOTE_TOOLS: ToolDefinition[] = [
 		description:
 			'Read a note or object in the workspace by its title or link, such as [[Weekly ' +
 			'sync]], or by its path from a search or a listing. Returns its title, path, ' +
-			'properties and Markdown body, or the image a PNG, JPEG, GIF or WebP file holds.',
+			'revision, properties and Markdown body, a text file\'s text, or the image a PNG, ' +
+			'JPEG, GIF or WebP file holds.',
 		inputSchema: JSON.stringify({
 			type: 'object',
 			properties: {
 				link: { type: 'string', minLength: 1 },
 				path: { type: 'string', minLength: 1 },
 			},
+			additionalProperties: false,
+		}),
+	},
+	{
+		name: 'noura__write',
+		description:
+			'Create or replace a Markdown or text file in the workspace. Read a file before ' +
+			'you replace it. For a note, content without frontmatter replaces its body and keeps ' +
+			"its properties. Returns the file's path and new revision.",
+		inputSchema: JSON.stringify({
+			type: 'object',
+			properties: {
+				path: {
+					type: 'string',
+					minLength: 1,
+					description: "The file's path in the workspace, such as Notes/Ideas.md.",
+				},
+				content: { type: 'string' },
+			},
+			required: ['path', 'content'],
+			additionalProperties: false,
+		}),
+	},
+	{
+		name: 'noura__edit',
+		description:
+			'Replace exact text in a file you read. Each oldText must appear exactly once in ' +
+			"the file, and every other byte stays as it was. Returns the file's new revision.",
+		inputSchema: JSON.stringify({
+			type: 'object',
+			properties: {
+				path: { type: 'string', minLength: 1 },
+				edits: {
+					type: 'array',
+					minItems: 1,
+					maxItems: 50,
+					items: {
+						type: 'object',
+						properties: {
+							oldText: { type: 'string', minLength: 1 },
+							newText: { type: 'string' },
+						},
+						required: ['oldText', 'newText'],
+						additionalProperties: false,
+					},
+				},
+			},
+			required: ['path', 'edits'],
+			additionalProperties: false,
+		}),
+	},
+	{
+		name: 'noura__plan',
+		description:
+			'Rewrite your plan for this chat, a checklist Noura shows you at the end of each ' +
+			'request. Send every item, done or not, in order.',
+		inputSchema: JSON.stringify({
+			type: 'object',
+			properties: {
+				items: {
+					type: 'array',
+					maxItems: 50,
+					items: {
+						type: 'object',
+						properties: {
+							text: { type: 'string', minLength: 1, maxLength: 500 },
+							done: { type: 'boolean' },
+						},
+						required: ['text', 'done'],
+						additionalProperties: false,
+					},
+				},
+			},
+			required: ['items'],
+			additionalProperties: false,
+		}),
+	},
+	{
+		name: 'noura__ask',
+		description:
+			"Ask the person a question when you can't go on without their answer, then stop. " +
+			'Their answer comes as their next message.',
+		inputSchema: JSON.stringify({
+			type: 'object',
+			properties: {
+				question: { type: 'string', minLength: 1, maxLength: 1000 },
+				choices: {
+					type: 'array',
+					maxItems: 4,
+					items: { type: 'string', minLength: 1, maxLength: 60 },
+				},
+			},
+			required: ['question'],
 			additionalProperties: false,
 		}),
 	},
