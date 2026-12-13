@@ -364,6 +364,15 @@ impl Default for Options {
     }
 }
 
+impl Drop for Harness {
+    /// A failing test also says what the browser asked the proxy for.
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("proxy saw: {:?}", self.pass.network_use());
+        }
+    }
+}
+
 impl Harness {
     pub async fn start(net: Arc<FakeNet>, options: Options) -> Self {
         let proxy = EgressProxy::new(ProxyOptions {
@@ -427,7 +436,8 @@ pub async fn eval(
 }
 
 /// Polls `expression` until it returns `true`, for up to 60 seconds:
-/// Chrome under emulation on a busy Windows on Arm runner is slow.
+/// Chrome under emulation on a busy Windows on Arm runner is slow. A
+/// failure says where the tab was and what it showed.
 pub async fn wait_until(browser: &OrbBrowser, tab: orb_runtime::browser::TabId, expression: &str) {
     for _ in 0..600 {
         if eval(browser, tab, expression).await == serde_json::Value::Bool(true) {
@@ -435,7 +445,14 @@ pub async fn wait_until(browser: &OrbBrowser, tab: orb_runtime::browser::TabId, 
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("{expression} never held");
+    let page = eval(
+        browser,
+        tab,
+        "JSON.stringify({href: location.href, ready: document.readyState, title: document.title, text: document.body ? document.body.innerText.slice(0, 300) : null})",
+    )
+    .await;
+    let tabs = browser.tabs().await;
+    panic!("{expression} never held. The page: {page}. The tabs: {tabs:?}");
 }
 
 // ---- Chrome's processes ------------------------------------------------
