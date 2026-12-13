@@ -9,8 +9,9 @@ use std::{sync::Arc, time::Duration};
 use local_core::{
     AiContentPart, AiFoundation, AiModelRef, AiStreamEvent, AiStreamInput, AiToolDefinition,
     MemoryCredentials,
-    chatgpt::{ChatGptEndpoints, ChatGptRegistration, ChatGptSignIn},
-    chatgpt_fake::{CLIENT, EMAIL, FakeOpenAi, SUBJECT, query},
+    chatgpt::{ChatGptCredential, ChatGptEndpoints, ChatGptRegistration, ChatGptSignIn, SignedIn},
+    chatgpt_fake::{CLIENT, EMAIL, FakeOpenAi, SUBJECT, Visit, query},
+    chatgpt_page::Page,
 };
 use serde_json::json;
 
@@ -18,22 +19,63 @@ use super::ai_provider::{events, text};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// Sign in as a browser would, through the fake.
-async fn sign_in(
+/// Sign in as a browser would, through the fake: the credential or the
+/// error's code, the page the browser showed last, and each client
+/// the sign-in kept.
+async fn sign_in_seen(
     fake: &Arc<FakeOpenAi>,
     registration: &ChatGptRegistration,
-) -> Result<local_core::chatgpt::ChatGptCredential, String> {
+) -> (Result<ChatGptCredential, String>, Visit, Vec<String>) {
     let sign_in = ChatGptSignIn::start(fake.endpoints.clone(), registration)
         .await
         .unwrap();
     let url = sign_in.url().to_owned();
     let browser = {
         let fake = fake.clone();
-        tokio::task::spawn_blocking(move || fake.come_back(&url))
+        tokio::task::spawn_blocking(move || fake.browse(&url))
     };
-    let finished = sign_in.finish(PATIENCE).await;
-    assert_eq!(browser.await.unwrap(), 200);
-    finished.map_err(|error| error.code)
+    let kept = std::sync::Mutex::new(Vec::new());
+    let keep = |client: &str| kept.lock().unwrap().push(client.to_owned());
+    let finished = match sign_in.finish(PATIENCE, &keep).await {
+        Ok(SignedIn {
+            credential,
+            browser,
+        }) => {
+            browser.show(Page::SignedIn).await;
+            Ok(credential)
+        }
+        Err(error) => Err(error.code),
+    };
+    let visit = browser.await.unwrap();
+    (finished, visit, kept.into_inner().unwrap())
+}
+
+/// [`sign_in_seen`], when only the outcome matters.
+async fn sign_in(
+    fake: &Arc<FakeOpenAi>,
+    registration: &ChatGptRegistration,
+) -> Result<ChatGptCredential, String> {
+    let (finished, visit, _) = sign_in_seen(fake, registration).await;
+    assert_eq!(visit.status, 200);
+    finished
+}
+
+/// Whether the page names any of the sign-in's secrets or OpenAI's error.
+fn leaks(fake: &FakeOpenAi, page: &str) -> bool {
+    let fake = fake.state();
+    let states = fake
+        .authorizations
+        .iter()
+        .filter_map(|asked| asked.get("state").cloned());
+    let codes = (1..=fake.authorizations.len()).map(|n| format!("code_{n}"));
+    states
+        .chain(codes)
+        .chain([
+            "invalid_grant".to_owned(),
+            "access_".to_owned(),
+            "refresh_".to_owned(),
+        ])
+        .any(|secret| page.contains(&secret))
 }
 
 fn foundation(
@@ -373,10 +415,17 @@ async fn declining_in_the_browser_ends_the_sign_in() {
         .await
         .unwrap();
     let url = sign_in.url().to_owned();
-    let browser = tokio::task::spawn_blocking(move || fake.decline(&url));
-    let error = sign_in.finish(PATIENCE).await.unwrap_err();
+    let browser = tokio::task::spawn_blocking(move || fake.decline_page(&url));
+    let error = sign_in.finish(PATIENCE, &|_| {}).await.unwrap_err();
     assert_eq!(error.code, "chatgpt_sign_in_declined");
-    assert_eq!(browser.await.unwrap(), 200);
+    let page = browser.await.unwrap();
+    assert_eq!(page.status, 200);
+    assert!(
+        page.body.contains(Page::Canceled.heading()),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains(Page::Failed.line()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -387,8 +436,155 @@ async fn a_sign_in_nobody_finishes_times_out() {
         .await
         .unwrap();
     let error = sign_in
-        .finish(Duration::from_millis(200))
+        .finish(Duration::from_millis(200), &|_| {})
         .await
         .unwrap_err();
     assert_eq!(error.code, "chatgpt_sign_in_timed_out");
+}
+
+/// OpenAI's documented rules for the dynamic-agent flow: the exchange and
+/// each refresh name the client the registration issued, never
+/// `dynamic_agent_client`, with the resource; a refresh sends no scope.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_exchange_and_each_refresh_name_the_issued_client() {
+    let fake = Arc::new(FakeOpenAi::start());
+    let endpoints = fake.endpoints.clone();
+    let (_folder, _credentials, ai) = foundation(&endpoints);
+    fake.state().expires_in = 1;
+    let (finished, page, kept) = sign_in_seen(&fake, &ai.chatgpt_registration().unwrap()).await;
+    let credential = finished.unwrap();
+    assert_eq!(
+        kept,
+        [CLIENT],
+        "the issued client is kept before the exchange"
+    );
+    ai.save_chatgpt(&credential, "gpt-6-luna").unwrap();
+    fake.state().expires_in = 3600;
+    let events = events(ask(&ai, "01890a5d-ac96-7000-8000-0000000000a1")).await;
+    assert!(
+        matches!(events.last(), Some(AiStreamEvent::Completed { .. })),
+        "{events:?}"
+    );
+
+    let fake_state = fake.state();
+    let exchange = &fake_state.exchanges[0];
+    assert_eq!(exchange["client_id"], CLIENT);
+    assert_eq!(exchange["resource"], "https://api.openai.com/v1");
+    assert_eq!(
+        exchange["redirect_uri"],
+        fake_state.authorizations[0]["redirect_uri"]
+    );
+    let refresh = &fake_state.refresh_requests[0];
+    assert_eq!(refresh["client_id"], CLIENT);
+    assert_eq!(refresh["resource"], "https://api.openai.com/v1");
+    assert!(!refresh.contains_key("scope"));
+    drop(fake_state);
+    assert!(
+        page.body.contains(Page::SignedIn.heading()),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains(Page::SignedIn.line()));
+    assert!(!leaks(&fake, &page.body), "{}", page.body);
+}
+
+/// OpenAI may refuse a new registration's code. Its recovery is a fresh
+/// authorization with the client that registration issued, so the browser
+/// goes back once, with that client and the same host and callback, and
+/// the sign-in finishes without registering another client.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_code_signs_in_again_with_the_issued_client() {
+    let fake = Arc::new(FakeOpenAi::start());
+    fake.state().refuse_codes = 1;
+    let registration = ChatGptRegistration::new();
+    let (finished, page, kept) = sign_in_seen(&fake, &registration).await;
+    let credential = finished.unwrap();
+    assert_eq!(credential.client_id, CLIENT);
+    assert_eq!(kept, [CLIENT]);
+
+    let fake_state = fake.state();
+    let asked = &fake_state.authorizations;
+    assert_eq!(asked.len(), 2, "one more authorization, no more");
+    assert_eq!(asked[0]["client_id"], "dynamic_agent_client");
+    assert_eq!(asked[1]["client_id"], CLIENT);
+    assert!(!asked[1].contains_key("agent_name_hint"));
+    assert_eq!(
+        asked[1]["ext_agent_host_id"],
+        registration.ext_agent_host_id
+    );
+    assert_eq!(asked[1]["redirect_uri"], asked[0]["redirect_uri"]);
+    for fresh in ["state", "nonce", "code_challenge"] {
+        assert_ne!(asked[1][fresh], asked[0][fresh], "{fresh}");
+    }
+    assert_eq!(fake_state.exchanges.len(), 2);
+    assert!(
+        fake_state
+            .exchanges
+            .iter()
+            .all(|exchange| exchange["client_id"] == CLIENT)
+    );
+    drop(fake_state);
+    assert!(
+        page.body.contains(Page::SignedIn.heading()),
+        "{}",
+        page.body
+    );
+}
+
+/// A sign-in whose exchange fails shows the failure page only once the
+/// exchange failed, names none of its secrets or OpenAI's error, and keeps
+/// the issued client for the next sign-in, which reuses it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_exchange_shows_the_failure_page_and_keeps_the_client() {
+    let fake = Arc::new(FakeOpenAi::start());
+    fake.state().refuse_codes = 2;
+    let (finished, page, kept) = sign_in_seen(&fake, &ChatGptRegistration::new()).await;
+    assert_eq!(finished.unwrap_err(), "chatgpt_code_refused");
+    assert_eq!(kept, [CLIENT]);
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains(Page::Failed.heading()), "{}", page.body);
+    assert!(page.body.contains(Page::Failed.line()));
+    assert!(!page.body.contains(Page::SignedIn.heading()));
+    assert!(!leaks(&fake, &page.body), "{}", page.body);
+    assert_eq!(fake.state().authorizations.len(), 2, "one retry only");
+
+    // The next sign-in starts with the kept client and registers nothing.
+    let registration = ChatGptRegistration {
+        client_id: Some(CLIENT.into()),
+        ..ChatGptRegistration::new()
+    };
+    let (finished, _, kept) = sign_in_seen(&fake, &registration).await;
+    finished.unwrap();
+    assert!(kept.is_empty(), "a returning sign-in keeps no new client");
+    let fake = fake.state();
+    assert_eq!(fake.authorizations[2]["client_id"], CLIENT);
+    assert!(
+        fake.authorizations
+            .iter()
+            .filter(|asked| asked["client_id"] == "dynamic_agent_client")
+            .count()
+            == 1
+    );
+}
+
+/// The browser hears nothing until Noura decides: a tab Noura drops
+/// without a page, as when saving the sign-in fails, shows the failure
+/// page.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_browser_waits_for_noura_and_a_dropped_tab_shows_the_failure() {
+    let fake = Arc::new(FakeOpenAi::start());
+    let sign_in = ChatGptSignIn::start(fake.endpoints.clone(), &ChatGptRegistration::new())
+        .await
+        .unwrap();
+    let url = sign_in.url().to_owned();
+    let browser = {
+        let fake = fake.clone();
+        tokio::task::spawn_blocking(move || fake.browse(&url))
+    };
+    let signed_in = sign_in.finish(PATIENCE, &|_| {}).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!browser.is_finished(), "the browser waits for Noura");
+    drop(signed_in);
+    let page = browser.await.unwrap();
+    assert!(page.body.contains(Page::Failed.heading()), "{}", page.body);
 }

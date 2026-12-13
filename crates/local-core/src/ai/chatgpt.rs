@@ -3,9 +3,14 @@
 //!
 //! The first sign-in registers Noura as a client of your ChatGPT account
 //! with `dynamic_agent_client`, and OpenAI returns the client ID to use
-//! from then on. The browser comes back to a listener on `127.0.0.1`, the
-//! code is exchanged with PKCE and no secret, and the ID token is checked
-//! against OpenAI's published keys. The tokens live only in the credential
+//! from then on. Noura keeps that client as soon as the callback brings
+//! it, before the exchange, so a later sign-in never registers another.
+//! The browser comes back to a listener on `127.0.0.1`, the code is
+//! exchanged with the issued client, PKCE and no secret, and the ID token
+//! is checked against OpenAI's published keys. When OpenAI refuses the
+//! code, the browser goes back to OpenAI once with the issued client, as
+//! OpenAI's recovery asks. The browser's tab waits for the outcome and
+//! then shows a page that says how it went. The tokens live only in the credential
 //! store, as one record per account. Access tokens last an hour and
 //! refresh tokens 30 days, replaced on each refresh. Requests go to the
 //! public Responses API with the access token as a bearer token.
@@ -24,6 +29,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
+use super::chatgpt_page::{self, Page};
 use crate::{CoreError, ErrorCategory, Result};
 
 /// The provider kind of a ChatGPT plan.
@@ -160,13 +166,71 @@ impl ChatGptRegistration {
     }
 }
 
+/// One authorization attempt's own values: a fresh `state`, OIDC `nonce`
+/// and PKCE verifier each time the browser goes to OpenAI.
+struct Attempt {
+    state: String,
+    nonce: String,
+    verifier: String,
+}
+
+impl Attempt {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            state: random_token()?,
+            nonce: random_token()?,
+            verifier: random_token()?,
+        })
+    }
+
+    fn challenge(&self) -> String {
+        URL_SAFE_NO_PAD.encode(ring::digest::digest(
+            &ring::digest::SHA256,
+            self.verifier.as_bytes(),
+        ))
+    }
+}
+
+/// The address that opens OpenAI's sign-in for `attempt`. Without a
+/// `client_id`, it registers a new client; with one, it signs in to that
+/// client's account again, with `email` as a hint when Noura has it.
+fn authorize_url(
+    endpoints: &ChatGptEndpoints,
+    client_id: Option<&str>,
+    email: Option<&str>,
+    host_id: &str,
+    redirect_uri: &str,
+    attempt: &Attempt,
+) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("client_id", client_id.unwrap_or(DYNAMIC_CLIENT));
+    if client_id.is_none() {
+        query.append_pair("agent_name_hint", AGENT_NAME);
+    } else if let Some(email) = email {
+        query.append_pair("login_hint", email);
+    }
+    query
+        .append_pair("ext_agent_host_id", host_id)
+        .append_pair("response_type", "code")
+        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("scope", SCOPES)
+        .append_pair("resource", RESOURCE)
+        .append_pair("state", &attempt.state)
+        .append_pair("nonce", &attempt.nonce)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("code_challenge", &attempt.challenge());
+    format!(
+        "{}?{}",
+        endpoints.at("/api/accounts/authorize"),
+        query.finish()
+    )
+}
+
 /// A sign-in waiting for the browser to come back.
 pub struct ChatGptSignIn {
     listener: TcpListener,
     redirect_uri: String,
-    state: String,
-    nonce: String,
-    verifier: String,
+    attempt: Attempt,
     /// The issued client ID, when this device registered one before.
     client_id: Option<String>,
     host_id: String,
@@ -180,6 +244,55 @@ impl fmt::Debug for ChatGptSignIn {
             .debug_struct("ChatGptSignIn")
             .field("redirect_uri", &self.redirect_uri)
             .finish_non_exhaustive()
+    }
+}
+
+/// A finished sign-in: its checked credential, and the browser tab that
+/// waits to hear whether Noura kept it.
+#[derive(Debug)]
+pub struct SignedIn {
+    pub credential: ChatGptCredential,
+    pub browser: BrowserTab,
+}
+
+/// The browser's request to the callback, held open until Noura knows how
+/// the sign-in went. A tab dropped without a page shows the failure page.
+pub struct BrowserTab {
+    socket: Option<TcpStream>,
+}
+
+impl fmt::Debug for BrowserTab {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BrowserTab")
+            .field("waiting", &self.socket.is_some())
+            .finish()
+    }
+}
+
+impl BrowserTab {
+    /// Show `page` in the tab, and close the connection.
+    pub async fn show(mut self, page: Page) {
+        if let Some(mut socket) = self.socket.take() {
+            respond(&mut socket, "200 OK", page).await;
+        }
+    }
+}
+
+impl Drop for BrowserTab {
+    fn drop(&mut self) {
+        let Some(socket) = self.socket.take() else {
+            return;
+        };
+        // No runtime may be left to write with, so the page goes out on
+        // the plain socket.
+        let Ok(mut socket) = socket.into_std() else {
+            return;
+        };
+        let _ = socket.set_nonblocking(false);
+        let _ = socket.set_write_timeout(Some(Duration::from_secs(1)));
+        let _ = std::io::Write::write_all(&mut socket, response("200 OK", Page::Failed).as_bytes());
+        let _ = socket.shutdown(std::net::Shutdown::Both);
     }
 }
 
@@ -203,42 +316,20 @@ impl ChatGptSignIn {
             .map_err(|_| failure("chatgpt_sign_in_unavailable"))?
             .port();
         let redirect_uri = format!("http://127.0.0.1:{port}{CALLBACK_PATH}");
-        let state = random_token()?;
-        let nonce = random_token()?;
-        let verifier = random_token()?;
-        let challenge = URL_SAFE_NO_PAD.encode(ring::digest::digest(
-            &ring::digest::SHA256,
-            verifier.as_bytes(),
-        ));
+        let attempt = Attempt::new()?;
         let client_id = registration.client_id.clone();
-        let mut query = url::form_urlencoded::Serializer::new(String::new());
-        query.append_pair("client_id", client_id.as_deref().unwrap_or(DYNAMIC_CLIENT));
-        if client_id.is_none() {
-            query.append_pair("agent_name_hint", AGENT_NAME);
-        } else if let Some(email) = &registration.email {
-            query.append_pair("login_hint", email);
-        }
-        query
-            .append_pair("ext_agent_host_id", &registration.ext_agent_host_id)
-            .append_pair("response_type", "code")
-            .append_pair("redirect_uri", &redirect_uri)
-            .append_pair("scope", SCOPES)
-            .append_pair("resource", RESOURCE)
-            .append_pair("state", &state)
-            .append_pair("nonce", &nonce)
-            .append_pair("code_challenge_method", "S256")
-            .append_pair("code_challenge", &challenge);
-        let url = format!(
-            "{}?{}",
-            endpoints.at("/api/accounts/authorize"),
-            query.finish()
+        let url = authorize_url(
+            &endpoints,
+            client_id.as_deref(),
+            registration.email.as_deref(),
+            &registration.ext_agent_host_id,
+            &redirect_uri,
+            &attempt,
         );
         Ok(Self {
             listener,
             redirect_uri,
-            state,
-            nonce,
-            verifier,
+            attempt,
             client_id,
             host_id: registration.ext_agent_host_id.clone(),
             endpoints,
@@ -252,64 +343,172 @@ impl ChatGptSignIn {
     }
 
     /// Wait up to `patience` for the browser to come back, then exchange
-    /// the code and check the ID token and the plan scope.
-    pub async fn finish(self, patience: Duration) -> Result<ChatGptCredential> {
-        let callback =
-            tokio::time::timeout(patience, wait_for_callback(&self.listener, &self.state))
-                .await
-                .map_err(|_| failure("chatgpt_sign_in_timed_out"))??;
-        drop(self.listener);
-        let client_id = match (&self.client_id, callback.client_id) {
-            // A sign-in again keeps the client it registered.
-            (Some(saved), Some(issued)) if *saved != issued => {
-                return Err(failure("chatgpt_account_mismatch"));
-            }
-            (Some(saved), _) => saved.clone(),
-            (None, Some(issued)) if issued != DYNAMIC_CLIENT => issued,
-            (None, _) => return Err(failure("chatgpt_registration_incomplete")),
-        };
-        let http = client()?;
-        let tokens = token_request(
-            &http,
-            &self.endpoints,
-            &[
-                ("grant_type", "authorization_code"),
-                ("client_id", &client_id),
-                ("code", &callback.code),
-                ("code_verifier", &self.verifier),
-                ("redirect_uri", &self.redirect_uri),
-                ("resource", RESOURCE),
-            ],
-        )
-        .await?;
-        let id_token = tokens
-            .id_token
-            .clone()
-            .ok_or_else(|| failure("chatgpt_id_token_invalid"))?;
-        let claims =
-            validate_id_token(&http, &self.endpoints, &id_token, &client_id, &self.nonce).await?;
-        let scopes = scopes_of(tokens.scope.as_deref().or(callback.scope.as_deref()));
-        if !scopes.iter().any(|scope| scope == PLAN_SCOPE) {
-            return Err(failure("chatgpt_plan_not_granted"));
-        }
-        let now = now();
-        Ok(ChatGptCredential {
-            email: claims.email,
-            issuer: self.endpoints.issuer.clone(),
-            subject: claims.sub,
+    /// the code and check the ID token and the plan scope. A new
+    /// registration's issued client ID goes to `keep_client` before the
+    /// exchange, so a later sign-in reuses that client rather than
+    /// registering another. When OpenAI refuses the code, the browser goes
+    /// back to OpenAI once with the issued client, as OpenAI's recovery
+    /// asks. The browser waits for the outcome: a failure shows the
+    /// failure page; a success hands its tab back with the credential.
+    pub async fn finish(
+        self,
+        patience: Duration,
+        keep_client: &(dyn Fn(&str) + Send + Sync),
+    ) -> Result<SignedIn> {
+        let Self {
+            listener,
+            redirect_uri,
+            mut attempt,
             client_id,
-            ext_agent_host_id: self.host_id,
-            id_token,
-            access_token: tokens.access_token,
-            refresh_token: tokens
-                .refresh_token
-                .ok_or_else(|| failure("chatgpt_sign_in_failed"))?,
-            token_type: tokens.token_type.unwrap_or_else(|| "Bearer".to_owned()),
-            expires_at: now + tokens.expires_in.unwrap_or(3600),
-            scopes,
-            saved_at: now,
-        })
+            host_id,
+            endpoints,
+            ..
+        } = self;
+        let deadline = tokio::time::Instant::now() + patience;
+        let http = client()?;
+        let mut client_id = client_id;
+        let mut retried = false;
+        loop {
+            let (mut socket, returned) =
+                tokio::time::timeout_at(deadline, wait_for_callback(&listener, &attempt.state))
+                    .await
+                    .map_err(|_| failure("chatgpt_sign_in_timed_out"))?;
+            let callback = match returned {
+                Returned::Code(callback) => callback,
+                Returned::Declined => {
+                    respond(&mut socket, "200 OK", Page::Canceled).await;
+                    return Err(failure("chatgpt_sign_in_declined"));
+                }
+                Returned::Failed => {
+                    respond(&mut socket, "200 OK", Page::Failed).await;
+                    return Err(failure("chatgpt_sign_in_failed"));
+                }
+            };
+            let chosen = match (&client_id, callback.client_id.as_deref()) {
+                // A sign-in again keeps the client it registered.
+                (Some(saved), Some(issued)) if saved != issued => {
+                    Err(failure("chatgpt_account_mismatch"))
+                }
+                (Some(saved), _) => Ok(saved.clone()),
+                (None, Some(issued)) if issued != DYNAMIC_CLIENT => {
+                    keep_client(issued);
+                    Ok(issued.to_owned())
+                }
+                (None, _) => Err(failure("chatgpt_registration_incomplete")),
+            };
+            let chosen = match chosen {
+                Ok(chosen) => chosen,
+                Err(error) => {
+                    respond(&mut socket, "200 OK", Page::Failed).await;
+                    return Err(error);
+                }
+            };
+            client_id = Some(chosen.clone());
+            let exchanged = tokio::time::timeout(
+                EXCHANGE_PATIENCE,
+                exchange(
+                    &http,
+                    &endpoints,
+                    &chosen,
+                    &callback,
+                    &attempt,
+                    &redirect_uri,
+                    &host_id,
+                ),
+            )
+            .await
+            .unwrap_or_else(|_| Err(retryable(failure("chatgpt_unreachable"))));
+            match exchanged {
+                Ok(credential) => {
+                    return Ok(SignedIn {
+                        credential,
+                        browser: BrowserTab {
+                            socket: Some(socket),
+                        },
+                    });
+                }
+                Err(error) if error.code == CODE_REFUSED && !retried => {
+                    retried = true;
+                    attempt = Attempt::new()?;
+                    let again = authorize_url(
+                        &endpoints,
+                        Some(&chosen),
+                        None,
+                        &host_id,
+                        &redirect_uri,
+                        &attempt,
+                    );
+                    tracing::info!(
+                        "ChatGPT refused the sign-in's code, so the browser signs in again with its client"
+                    );
+                    redirect(&mut socket, &again).await;
+                }
+                Err(error) => {
+                    respond(&mut socket, "200 OK", Page::Failed).await;
+                    return Err(error);
+                }
+            }
+        }
     }
+}
+
+/// How long the browser waits for the exchange and the ID token's checks.
+const EXCHANGE_PATIENCE: Duration = Duration::from_secs(60);
+
+/// The code `token_request` fails with when OpenAI refuses an
+/// authorization code.
+const CODE_REFUSED: &str = "chatgpt_code_refused";
+
+/// Exchange `callback`'s code for tokens with `client_id`, then check the
+/// ID token and the plan scope.
+async fn exchange(
+    http: &reqwest::Client,
+    endpoints: &ChatGptEndpoints,
+    client_id: &str,
+    callback: &Callback,
+    attempt: &Attempt,
+    redirect_uri: &str,
+    host_id: &str,
+) -> Result<ChatGptCredential> {
+    let tokens = token_request(
+        http,
+        endpoints,
+        &[
+            ("grant_type", "authorization_code"),
+            ("client_id", client_id),
+            ("code", &callback.code),
+            ("code_verifier", &attempt.verifier),
+            ("redirect_uri", redirect_uri),
+            ("resource", RESOURCE),
+        ],
+    )
+    .await?;
+    let id_token = tokens
+        .id_token
+        .clone()
+        .ok_or_else(|| failure("chatgpt_id_token_invalid"))?;
+    let claims = validate_id_token(http, endpoints, &id_token, client_id, &attempt.nonce).await?;
+    let scopes = scopes_of(tokens.scope.as_deref().or(callback.scope.as_deref()));
+    if !scopes.iter().any(|scope| scope == PLAN_SCOPE) {
+        return Err(failure("chatgpt_plan_not_granted"));
+    }
+    let now = now();
+    Ok(ChatGptCredential {
+        email: claims.email,
+        issuer: endpoints.issuer.clone(),
+        subject: claims.sub,
+        client_id: client_id.to_owned(),
+        ext_agent_host_id: host_id.to_owned(),
+        id_token,
+        access_token: tokens.access_token,
+        refresh_token: tokens
+            .refresh_token
+            .ok_or_else(|| failure("chatgpt_sign_in_failed"))?,
+        token_type: tokens.token_type.unwrap_or_else(|| "Bearer".to_owned()),
+        expires_at: now + tokens.expires_in.unwrap_or(3600),
+        scopes,
+        saved_at: now,
+    })
 }
 
 /// What the browser brought back.
@@ -319,72 +518,97 @@ struct Callback {
     scope: Option<String>,
 }
 
+/// What a callback with this attempt's `state` says.
+enum Returned {
+    Code(Callback),
+    Declined,
+    Failed,
+}
+
+/// How long a connection may take to send its request.
+const REQUEST_PATIENCE: Duration = Duration::from_secs(10);
+
 /// Answer the browser's requests until one comes back to the callback
-/// with this attempt's `state`. A request with another state, as a page
-/// could forge, gets an error page and changes nothing.
-async fn wait_for_callback(listener: &TcpListener, state: &str) -> Result<Callback> {
+/// with this attempt's `state`, and return its connection unanswered. A
+/// request with another state, as a page could forge, gets the failure
+/// page and changes nothing. Connections are read side by side, so one a
+/// browser opens ahead and leaves idle holds up none of the others.
+async fn wait_for_callback(listener: &TcpListener, state: &str) -> (TcpStream, Returned) {
+    let mut reading = tokio::task::JoinSet::new();
     loop {
-        let Ok((mut socket, _)) = listener.accept().await else {
-            continue;
-        };
-        let Some(target) = request_target(&mut socket).await else {
-            continue;
-        };
-        let Some(query) = target
-            .strip_prefix(CALLBACK_PATH)
-            .and_then(|rest| rest.strip_prefix('?'))
-        else {
-            respond(&mut socket, "404 Not Found", "Not found.").await;
-            continue;
-        };
-        let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
-            .map(|(name, value)| (name.into_owned(), value.into_owned()))
-            .collect();
-        let value = |name: &str| {
-            pairs
-                .iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value.clone())
-        };
-        if value("state").as_deref() != Some(state) {
-            respond(&mut socket, "400 Bad Request", PAGE_FAILED).await;
-            continue;
+        tokio::select! {
+            accepted = listener.accept() => {
+                if let Ok((socket, _)) = accepted {
+                    reading.spawn(read_request(socket));
+                }
+            }
+            Some(read) = reading.join_next(), if !reading.is_empty() => {
+                let Ok(Some((mut socket, target))) = read else {
+                    continue;
+                };
+                match judge_callback(&target, state) {
+                    Judged::NotFound => respond_text(&mut socket, "404 Not Found", "Not found.").await,
+                    Judged::Refused => respond(&mut socket, "400 Bad Request", Page::Failed).await,
+                    Judged::Returned(returned) => return (socket, returned),
+                }
+            }
         }
-        if let Some(error) = value("error") {
-            respond(&mut socket, "200 OK", PAGE_FAILED).await;
-            let code = if error == "access_denied" {
-                "chatgpt_sign_in_declined"
-            } else {
-                "chatgpt_sign_in_failed"
-            };
-            tracing::warn!(code, "ChatGPT sign-in came back with an error");
-            return Err(failure(code));
-        }
-        let Some(code) = value("code") else {
-            respond(&mut socket, "400 Bad Request", PAGE_FAILED).await;
-            continue;
-        };
-        respond(&mut socket, "200 OK", PAGE_DONE).await;
-        return Ok(Callback {
-            code,
-            client_id: value("client_id"),
-            scope: value("scope"),
-        });
     }
 }
 
-/// The page the browser shows once Noura has what it needs.
-const PAGE_DONE: &str = "You're signed in. You can close this tab.";
-/// The page the browser shows when the sign-in didn't finish.
-const PAGE_FAILED: &str = "Sign-in didn't finish. Go back to Noura to try again.";
+enum Judged {
+    NotFound,
+    Refused,
+    Returned(Returned),
+}
 
-/// The request target of the GET the browser sent, such as
-/// `/auth/callback?code=…`.
-async fn request_target(socket: &mut TcpStream) -> Option<String> {
+/// What the request for `target` is to this attempt, whose state is
+/// `state`.
+fn judge_callback(target: &str, state: &str) -> Judged {
+    let Some(query) = target
+        .strip_prefix(CALLBACK_PATH)
+        .and_then(|rest| rest.strip_prefix('?'))
+    else {
+        return Judged::NotFound;
+    };
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect();
+    let value = |name: &str| {
+        pairs
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+    };
+    if value("state").as_deref() != Some(state) {
+        return Judged::Refused;
+    }
+    if let Some(error) = value("error") {
+        let declined = error == "access_denied";
+        tracing::warn!(declined, "ChatGPT sign-in came back with an error");
+        return Judged::Returned(if declined {
+            Returned::Declined
+        } else {
+            Returned::Failed
+        });
+    }
+    let Some(code) = value("code") else {
+        return Judged::Refused;
+    };
+    Judged::Returned(Returned::Code(Callback {
+        code,
+        client_id: value("client_id"),
+        scope: value("scope"),
+    }))
+}
+
+/// The connection and the request target of the GET it sent, such as
+/// `/auth/callback?code=…`, or nothing when it sends none in time.
+async fn read_request(mut socket: TcpStream) -> Option<(TcpStream, String)> {
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 2048];
     while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
-        let read = tokio::time::timeout(Duration::from_secs(10), socket.read(&mut chunk))
+        let read = tokio::time::timeout(REQUEST_PATIENCE, socket.read(&mut chunk))
             .await
             .ok()?
             .ok()?;
@@ -397,18 +621,44 @@ async fn request_target(socket: &mut TcpStream) -> Option<String> {
     let line = head.lines().next()?;
     let mut parts = line.split(' ');
     (parts.next()? == "GET").then_some(())?;
-    parts.next().map(str::to_owned)
+    let target = parts.next()?.to_owned();
+    Some((socket, target))
 }
 
-async fn respond(socket: &mut TcpStream, status: &str, text: &str) {
-    let body = format!(
-        "<!doctype html><meta charset=utf-8><title>Noura</title>\
-         <body style=\"font-family:system-ui;margin:4rem\"><p>{text}</p>"
-    );
-    let response = format!(
+/// The response that shows `page`.
+fn response(status: &str, page: Page) -> String {
+    let body = chatgpt_page::html(page);
+    format!(
         "HTTP/1.1 {status}\r\ncontent-type: text/html; charset=utf-8\r\n\
+         content-security-policy: {}; frame-ancestors 'none'\r\n\
+         referrer-policy: no-referrer\r\nx-content-type-options: nosniff\r\n\
          cache-control: no-store\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        chatgpt_page::content_security_policy(),
         body.len()
+    )
+}
+
+async fn respond(socket: &mut TcpStream, status: &str, page: Page) {
+    let _ = socket.write_all(response(status, page).as_bytes()).await;
+    let _ = socket.shutdown().await;
+}
+
+async fn respond_text(socket: &mut TcpStream, status: &str, text: &str) {
+    let response = format!(
+        "HTTP/1.1 {status}\r\ncontent-type: text/plain; charset=utf-8\r\n\
+         cache-control: no-store\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+        text.len()
+    );
+    let _ = socket.write_all(response.as_bytes()).await;
+    let _ = socket.shutdown().await;
+}
+
+/// Send the browser on to `url`. The callback's address, with its code,
+/// stays out of the next request's `Referer`.
+async fn redirect(socket: &mut TcpStream, url: &str) {
+    let response = format!(
+        "HTTP/1.1 302 Found\r\nlocation: {url}\r\nreferrer-policy: no-referrer\r\n\
+         cache-control: no-store\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
     );
     let _ = socket.write_all(response.as_bytes()).await;
     let _ = socket.shutdown().await;
@@ -568,14 +818,41 @@ async fn token_request(
         .get("error")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    let grant = fields
+        .iter()
+        .find(|(name, _)| *name == "grant_type")
+        .map_or("", |(_, value)| *value);
+    // OpenAI's description goes to the log for diagnosis, without any of
+    // the request's secrets and only as plain text.
+    let secrets: Vec<&str> = fields
+        .iter()
+        .filter(|(name, _)| matches!(*name, "code" | "code_verifier" | "refresh_token"))
+        .map(|(_, value)| *value)
+        .collect();
+    let description = body
+        .get("error_description")
+        .and_then(Value::as_str)
+        .map(|text| plain_text(text, &secrets));
     tracing::warn!(
         status = status.as_u16(),
+        grant,
         error = error
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_')
             .then_some(error),
+        description,
         "a ChatGPT token request failed"
     );
+    if grant == "authorization_code" {
+        // A refused code means signing in again with the same client.
+        return Err(if error == "invalid_grant" {
+            failure(CODE_REFUSED)
+        } else if status.is_server_error() {
+            retryable(failure("chatgpt_unreachable"))
+        } else {
+            failure("chatgpt_sign_in_failed")
+        });
+    }
     let unusable = matches!(
         error,
         "invalid_grant"
@@ -719,6 +996,19 @@ fn scopes_of(scope: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+/// `text` fit for a log: each of `secrets` cut out, printable ASCII only,
+/// and at most 160 characters.
+fn plain_text(text: &str, secrets: &[&str]) -> String {
+    let mut text = text.to_owned();
+    for secret in secrets.iter().filter(|secret| !secret.is_empty()) {
+        text = text.replace(secret, "…");
+    }
+    text.chars()
+        .filter(|c| *c == '…' || c.is_ascii_graphic() || *c == ' ')
+        .take(160)
+        .collect()
+}
+
 fn form(fields: &[(&str, &str)]) -> String {
     let mut form = url::form_urlencoded::Serializer::new(String::new());
     for (name, value) in fields {
@@ -826,6 +1116,16 @@ mod tests {
         assert!(allowed_url("http://127.0.0.1:9/keys"));
         assert!(!allowed_url("http://auth.openai.com/keys"));
         assert!(!allowed_url("file:///etc/passwd"));
+    }
+
+    #[test]
+    fn a_logged_description_holds_no_secret_and_no_control_characters() {
+        let shown = plain_text(
+            "code code_123 was used\nby verifier_9\u{1b}[31m",
+            &["code_123", "verifier_9", ""],
+        );
+        assert_eq!(shown, "code … was usedby …[31m");
+        assert_eq!(plain_text(&"x".repeat(500), &[]).len(), 160);
     }
 
     #[test]

@@ -6,8 +6,9 @@
 
 use std::{sync::Arc, time::Duration};
 
-use local_core::chatgpt::{
-    CHATGPT_DEFAULT_MODEL, CHATGPT_PROVIDER, ChatGptSignIn, MANAGE_USAGE_URL,
+use local_core::{
+    chatgpt::{CHATGPT_DEFAULT_MODEL, CHATGPT_PROVIDER, ChatGptSignIn, MANAGE_USAGE_URL, SignedIn},
+    chatgpt_page::Page,
 };
 
 use super::{Ai, lock};
@@ -15,6 +16,10 @@ use crate::AppError;
 
 /// How long a sign-in waits for the browser to come back.
 const PATIENCE: Duration = Duration::from_secs(10 * 60);
+
+/// How long a finished sign-in waits for the plan's list of models while
+/// the browser waits for the outcome.
+const MODELS_PATIENCE: Duration = Duration::from_secs(10);
 
 /// Where you review and limit what Noura uses of your ChatGPT plan.
 pub const CHATGPT_USAGE_URL: &str = MANAGE_USAGE_URL;
@@ -132,19 +137,44 @@ impl Ai {
                 "Noura couldn't open your browser to sign in.",
             )
         })?;
-        let credential = sign_in.finish(PATIENCE).await.map_err(sign_in_error)?;
+        // The client a new registration issues stays, even when the rest
+        // of the sign-in fails, so the next one reuses it.
+        let keep_client = |client_id: &str| {
+            let mut kept = registration.clone();
+            kept.client_id = Some(client_id.to_owned());
+            if let Err(error) = store.save_chatgpt_registration(&kept) {
+                tracing::warn!(code = %error.code, "the issued ChatGPT client wasn't kept");
+            }
+        };
+        let SignedIn {
+            credential,
+            browser,
+        } = sign_in
+            .finish(PATIENCE, &keep_client)
+            .await
+            .map_err(sign_in_error)?;
         // The plan's own list of models picks the first one, unless it
-        // offers Noura's default.
-        let model = match store.chatgpt_models(&credential.access_token).await {
-            Ok(models) if !models.iter().any(|(slug, _)| slug == CHATGPT_DEFAULT_MODEL) => models
-                .into_iter()
-                .next()
-                .map_or_else(|| CHATGPT_DEFAULT_MODEL.to_owned(), |(slug, _)| slug),
+        // offers Noura's default. The browser waits, so the list gets a
+        // few seconds.
+        let models = tokio::time::timeout(
+            MODELS_PATIENCE,
+            store.chatgpt_models(&credential.access_token),
+        )
+        .await;
+        let model = match models {
+            Ok(Ok(models)) if !models.iter().any(|(slug, _)| slug == CHATGPT_DEFAULT_MODEL) => {
+                models
+                    .into_iter()
+                    .next()
+                    .map_or_else(|| CHATGPT_DEFAULT_MODEL.to_owned(), |(slug, _)| slug)
+            }
             _ => CHATGPT_DEFAULT_MODEL.to_owned(),
         };
-        store
-            .save_chatgpt(&credential, &model)
-            .map_err(sign_in_error)?;
+        if let Err(error) = store.save_chatgpt(&credential, &model) {
+            browser.show(Page::Failed).await;
+            return Err(sign_in_error(error));
+        }
+        browser.show(Page::SignedIn).await;
         registration = store.chatgpt_registration().map_err(sign_in_error)?;
         let mut flow = lock(&self.chatgpt);
         flow.email = Some(registration.email.clone());
