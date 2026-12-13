@@ -16,6 +16,29 @@ publish = false
 mxc-sdk = "=1.2.0"
 thiserror.workspace = true
 tracing.workspace = true
+# The toolchain client.
+blake3.workspace = true
+flate2.workspace = true
+fs2.workspace = true
+minisign-verify.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+tokio.workspace = true
+zip.workspace = true
+# The noura-toolchains command, which builds and signs the manifest.
+base64 = { workspace = true, optional = true }
+minisign = { workspace = true, optional = true }
+sha2 = { version = "0.10", optional = true }
+
+[features]
+# Builds the noura-toolchains command for CI and runner images.
+manifest-tool = ["dep:base64", "dep:minisign", "dep:sha2"]
+
+[[bin]]
+name = "noura-toolchains"
+required-features = ["manifest-tool"]
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
@@ -24,4 +47,6 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
+# Signs fixture manifests with test keys.
+minisign.workspace = true
 tempfile.workspace = true

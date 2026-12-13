@@ -131,6 +131,8 @@ hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
 # with minisign, which the desktop tests use to sign a local feed.
 cargo-packager-updater = "0.2.3"
 minisign = "0.7"
+# Checks the toolchain manifest's signature on devices (ADR 0011). MIT.
+minisign-verify = "0.2.5"
 # The editor's Markdown parser. Pinned to the release Lockbook's editor was
 # built and tested against; see docs/provenance/lockbook-editor.md.
 comrak = { version = "=0.50.0", default-features = false, features = ["shortcodes"] }
@@ -249,6 +251,9 @@ sys-locale = "0.3.2"
 # 0.9 accepts the libsqlite3-sys release that rusqlite 0.37 links.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio"] }
 tempfile = "3"
+# Unpacks Python, uv and Node downloads (ADR 0011). MIT/Apache-2.0.
+tar = { version = "0.4.46", default-features = false }
+flate2 = "1.1"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 # Reads plugin manifests, with the line and column of each error.

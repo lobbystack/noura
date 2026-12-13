@@ -1,0 +1,294 @@
+{
+  "format": 1,
+  "version": 1,
+  "min_chrome": "159.0.8154.59",
+  "package_indexes": [
+    "files.pythonhosted.org",
+    "pypi.org",
+    "registry.npmjs.org"
+  ],
+  "platforms": {
+    "linux-arm64": {
+      "chrome": {
+        "version": "159.0.8154.59",
+        "executable": "chrome-linux-arm64/chrome",
+        "parts": [
+          {
+            "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux-arm64/chrome-linux-arm64.zip",
+            "format": "zip"
+          }
+        ]
+      },
+      "node": {
+        "version": "26.15.0",
+        "executable": "node-v26.15.0-linux-arm64/bin/node",
+        "parts": [
+          {
+            "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.gz",
+            "format": "tar.gz",
+            "sha256": "7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67"
+          }
+        ]
+      },
+      "python": {
+        "version": "3.13.18",
+        "executable": "python/bin/python3",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.13.18%2B20261211-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+            "format": "tar.gz",
+            "sha256": "6e0b9d535850b27141d953ebeec44a92e6bef5fe4e72987b14527e4942b1e6f9"
+          }
+        ]
+      },
+      "uv": {
+        "version": "0.13.15",
+        "executable": "uv-aarch64-unknown-linux-gnu/uv",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-unknown-linux-gnu.tar.gz",
+            "format": "tar.gz",
+            "sha256": "9c7ffc5ef480251577f6388ef1c09b5d717a61df5b23bdbd03ebf63ee9102767"
+          }
+        ]
+      }
+    },
+    "linux-x64": {
+      "chrome": {
+        "version": "159.0.8154.59",
+        "executable": "chrome-linux64/chrome",
+        "parts": [
+          {
+            "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-linux64.zip",
+            "format": "zip"
+          }
+        ]
+      },
+      "node": {
+        "version": "26.15.0",
+        "executable": "node-v26.15.0-linux-x64/bin/node",
+        "parts": [
+          {
+            "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz",
+            "format": "tar.gz",
+            "sha256": "a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0"
+          }
+        ]
+      },
+      "python": {
+        "version": "3.13.18",
+        "executable": "python/bin/python3",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.13.18%2B20261211-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+            "format": "tar.gz",
+            "sha256": "611aa9224aa2888f72cb561e68938a16fd6fdfef92a2bbdaee439adf54b61dca"
+          }
+        ]
+      },
+      "uv": {
+        "version": "0.13.15",
+        "executable": "uv-x86_64-unknown-linux-gnu/uv",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz",
+            "format": "tar.gz",
+            "sha256": "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"
+          }
+        ]
+      }
+    },
+    "macos-arm64": {
+      "chrome": {
+        "version": "159.0.8154.59",
+        "executable": "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+        "parts": [
+          {
+            "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-arm64/chrome-mac-arm64.zip",
+            "format": "zip"
+          }
+        ]
+      },
+      "node": {
+        "version": "26.15.0",
+        "executable": "node-v26.15.0-darwin-arm64/bin/node",
+        "parts": [
+          {
+            "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-arm64.tar.gz",
+            "format": "tar.gz",
+            "sha256": "6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406"
+          }
+        ]
+      },
+      "python": {
+        "version": "3.13.18",
+        "executable": "python/bin/python3",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.13.18%2B20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
+            "format": "tar.gz",
+            "sha256": "20f92cc152f5aa46ea47acace237833feb7c1b2a538e7845cca186aa69f99041"
+          }
+        ]
+      },
+      "uv": {
+        "version": "0.13.15",
+        "executable": "uv-aarch64-apple-darwin/uv",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-apple-darwin.tar.gz",
+            "format": "tar.gz",
+            "sha256": "fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21"
+          }
+        ]
+      }
+    },
+    "macos-x64": {
+      "chrome": {
+        "version": "159.0.8154.59",
+        "executable": "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+        "parts": [
+          {
+            "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/mac-x64/chrome-mac-x64.zip",
+            "format": "zip"
+          }
+        ]
+      },
+      "node": {
+        "version": "26.15.0",
+        "executable": "node-v26.15.0-darwin-x64/bin/node",
+        "parts": [
+          {
+            "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-x64.tar.gz",
+            "format": "tar.gz",
+            "sha256": "4cb7bb2d4757f21159359588d340a77df31c6055af4948e0891de910474f7f06"
+          }
+        ]
+      },
+      "python": {
+        "version": "3.13.18",
+        "executable": "python/bin/python3",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.13.18%2B20261211-x86_64-apple-darwin-install_only_stripped.tar.gz",
+            "format": "tar.gz",
+            "sha256": "55b6910ea46be6277d7076bae8a837f941907af146cba5327076a6d3e22d63ae"
+          }
+        ]
+      },
+      "uv": {
+        "version": "0.13.15",
+        "executable": "uv-x86_64-apple-darwin/uv",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-apple-darwin.tar.gz",
+            "format": "tar.gz",
+            "sha256": "75e3ab5a3697d6dcc63c1a164d22e1737b7f3d14f81ee0a139eae6727f95def5"
+          }
+        ]
+      }
+    },
+    "windows-arm64": {
+      "chrome": {
+        "version": "159.0.8154.59",
+        "executable": "chrome-win64/chrome.exe",
+        "parts": [
+          {
+            "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/win64/chrome-win64.zip",
+            "format": "zip"
+          }
+        ]
+      },
+      "node": {
+        "version": "26.15.0",
+        "executable": "node-v26.15.0-win-arm64/node.exe",
+        "parts": [
+          {
+            "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-arm64.zip",
+            "format": "zip",
+            "sha256": "bc314197252db356d936f0e3d9c5e6f7fe3440769d1e34360994dae99cbdf32b"
+          }
+        ]
+      },
+      "python": {
+        "version": "3.13.17",
+        "executable": "python.exe",
+        "site_packages": "Lib/site-packages",
+        "parts": [
+          {
+            "url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-arm64.zip",
+            "format": "zip"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl",
+            "format": "zip",
+            "into": "Lib/site-packages",
+            "sha256": "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb"
+          }
+        ]
+      },
+      "uv": {
+        "version": "0.13.15",
+        "executable": "uv.exe",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-aarch64-pc-windows-msvc.zip",
+            "format": "zip",
+            "sha256": "3992b7145b046670430ef0b7797c6df30072f934c944cc3cd0ef67630eef2055"
+          }
+        ]
+      }
+    },
+    "windows-x64": {
+      "chrome": {
+        "version": "159.0.8154.59",
+        "executable": "chrome-win64/chrome.exe",
+        "parts": [
+          {
+            "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/win64/chrome-win64.zip",
+            "format": "zip"
+          }
+        ]
+      },
+      "node": {
+        "version": "26.15.0",
+        "executable": "node-v26.15.0-win-x64/node.exe",
+        "parts": [
+          {
+            "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip",
+            "format": "zip",
+            "sha256": "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"
+          }
+        ]
+      },
+      "python": {
+        "version": "3.13.17",
+        "executable": "python.exe",
+        "site_packages": "Lib/site-packages",
+        "parts": [
+          {
+            "url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
+            "format": "zip"
+          },
+          {
+            "url": "https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl",
+            "format": "zip",
+            "into": "Lib/site-packages",
+            "sha256": "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb"
+          }
+        ]
+      },
+      "uv": {
+        "version": "0.13.15",
+        "executable": "uv.exe",
+        "parts": [
+          {
+            "url": "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-pc-windows-msvc.zip",
+            "format": "zip",
+            "sha256": "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c"
+          }
+        ]
+      }
+    }
+  }
+}

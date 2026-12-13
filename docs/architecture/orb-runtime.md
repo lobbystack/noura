@@ -150,6 +150,60 @@ Each run holds at most 256 open connections, tunnels and plain requests together
 - **Domain fronting**: inside a tunnel, a client can send a TLS server name or a `Host` header other than the host it named in `CONNECT`. A server that hosts several sites, as a CDN does, could then serve a site the run never allowed. Cloudflare and Amazon CloudFront refuse such requests, and the proxy can't see inside a tunnel without decrypting it.
 - **System trust on macOS**: Seatbelt keeps commands from reaching `trustd`, the service that checks certificates against the system's trust settings, because `trustd` fetches certificate addresses outside the proxy. Programs that verify certificates through it fail. macOS's own `curl` fails for roots missing from `/etc/ssl/cert.pem`, and pip 24.2 and later fail unless run with `--use-deprecated=legacy-certs`. Programs with their own roots, such as Node and npm, work.
 
+## Toolchains
+
+`orb_runtime::toolchains` gives runs Chrome for Testing, Python, uv and Node, pinned per platform by one manifest that Noura signs (ADR 0011). A device downloads a toolchain the first time a run asks for it and keeps it in a cache that every run on the device shares.
+
+### The manifest
+
+The manifest is a JSON document. For each platform (`macos-arm64`, `macos-x64`, `windows-x64`, `windows-arm64`, `linux-x64` and `linux-arm64`) it names each tool's version, the program to run, and the parts to download. Each part has an `https://` address, an exact size, a BLAKE3 hash, an archive format (`zip` or `tar.gz`) and the folder it unpacks into. The manifest also holds:
+
+- **`version`**: a number that grows with each published manifest
+- **`min_chrome`**: the oldest Chrome a run may keep using (ticket 25)
+- **`package_indexes`**: the hosts the egress proxy lets every command reach, passed to `EgressProxy::set_package_indexes`
+
+`toolchains/source.json` holds the same document without sizes and hashes, with the SHA-256 hash the publisher states where one exists. `noura-toolchains build` downloads each part, checks that hash, and writes the manifest. [Releasing](../releasing.md#publish-the-toolchain-manifest) covers signing and publishing.
+
+The client accepts a manifest only when its minisign signature verifies under the key in `MANIFEST_PUBLIC_KEY`, it parses with no field this build doesn't know, and its version is newer than the one the device holds. The same version with other contents fails too. A build without a key verifies nothing, and every toolchain is unavailable there.
+
+### What the manifest pins
+
+| Tool | macOS and Linux | Windows |
+|---|---|---|
+| Chrome | Chrome for Testing, including Google's `linux-arm64` build | Chrome for Testing `win64`, which runs under emulation on `windows-arm64` |
+| Python | python-build-standalone, stripped | The Python Software Foundation's embeddable Python, with pip unpacked into `Lib/site-packages` |
+| uv | Astral's release | Astral's release |
+| Node | The official build from nodejs.org | The official build from nodejs.org |
+
+On Windows, Python, Node, uv and Chrome carry valid Authenticode signatures, so Smart App Control lets them run. The embeddable Python ignores `site-packages` until its `._pth` file names it, so the client adds `Lib\site-packages` and `import site` to that file when it unpacks Python.
+
+### The client
+
+`ToolchainClient::open(app_data, options)` opens the cache in `<app data>/toolchains/` and the manifest it holds there, if that still verifies. Noura calls `keep_fresh()` once at launch: it fetches the manifest at once, then every 24 hours, and an hour after a failure.
+
+Each run opens a `RunToolchains` and asks it for a tool with `ensure(tool)`:
+
+1. The client finds the tool's entry for this platform in the manifest. A toolchain's identity is the BLAKE3 hash of its entry, and its folder is `toolchains/<id>/`.
+2. When that folder exists, the run uses it.
+3. Otherwise the client takes a lock for that identity, in this process and on disk, so two runs never unpack one toolchain twice. It downloads each part into `.downloads/`, counting bytes as they arrive and checking the hash at the end. A part whose size or hash differs from the manifest is deleted and never unpacked.
+4. The client unpacks the parts into a staging folder, checks that the program exists, and renames the folder to `toolchains/<id>/`.
+
+A run keeps the build it first used of each tool, even after a newer manifest arrives. `RunToolchains::used()` returns the manifest version and each toolchain's version, identity and program, for the run's checkpoint (ticket 29). `prefetch(platform)` installs every toolchain of a platform, for a runner image (ticket 33) or a setting that fetches them ahead.
+
+When the device can't get a toolchain, as offline, `ensure` fails with `toolchain_unavailable` and names the tool. Toolchains already in the cache keep working.
+
+### Unpacking
+
+Every archive entry must stay inside the toolchain's folder. An absolute path, a `..` or a symlink whose target leaves the folder fails the whole install, and the client writes symlinks after every file, so no file lands through one. Device files and other special entries are skipped. Windows toolchains hold no symlinks.
+
+### Removing unused toolchains
+
+Each `ensure` records the time in `toolchains/<id>.used`. `collect_garbage()` removes each toolchain no run used for 30 days, unless an open run still holds it, and the leftovers of installs that stopped more than a day ago.
+
+### Smart App Control
+
+On Windows 11, Smart App Control lets only signed or reputable code load. A Python package with an unsigned native extension fails to import while it's on. `smart_app_control::state()` reads whether it's on, and `smart_app_control::explain(output, state)` returns a reason for a command whose output shows Windows' application control error, so ticket 23 can put that reason in the command's result instead of a bare `ImportError`.
+
 ## Limits
 
 Each command runs for 10 minutes at most, unless the start request sets its own time. At the limit, the runtime terminates it as `terminate` does and reports `timed_out`. `mxc-sdk` has its own timeout 30 seconds later, as a backstop.
@@ -204,6 +258,8 @@ The policy tests (`sandbox::policy`), the limits tests (`sandbox::limits`) and t
 | `windows-latest` (Windows Server 2025) | None | `probe()` must report `Unavailable` |
 
 The egress proxy's tests, `local-core`'s `proxy::` module, run on the same runners. They run `curl`, and pip and npm where installed, in the sandbox through the proxy, against a fake resolver and local servers. On Windows Server, without a sandbox, `curl` runs directly with the same proxy URL. An ignored test, `proxy::live_package_indexes`, reaches the real PyPI, npm and `example.com` when you run it by hand.
+
+The toolchain tests, `manifest::` and `toolchains::`, sign fixture manifests with test keys and serve fixture archives from a local server. The `Toolchains` workflow runs the ignored `toolchains::each_platform_starts_its_tools` on `macos-latest`, `ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest` and `windows-11-arm`, with the real manifest signed by a throwaway key: each platform's Chrome, Python, uv and Node start from the cache and print their versions, and Chrome opens a page headless.
 
 `scripts/check-orb-runtime-deps.sh` checks, on every target, that the crate depends on no UI crate and not on `app-core`.
 

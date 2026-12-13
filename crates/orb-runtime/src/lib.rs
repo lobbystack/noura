@@ -22,6 +22,7 @@ mod probe;
 mod programs;
 mod sandbox;
 mod sandboxed;
+pub mod toolchains;
 
 pub use error::RuntimeError;
 pub use executor::{Executor, TERMINATE_GRACE};

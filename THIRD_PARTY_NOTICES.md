@@ -416,6 +416,18 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Toolchains Orbs download
+
+Noura ships none of these programs. When an Orb's run first needs one, your device downloads it from its publisher at the address in the signed toolchain manifest, `toolchains/source.json` in this repository, and Noura mirrors none of them. Each download carries its own license files, and its license governs your use of it:
+
+- **Chrome for Testing**, from Google's `chrome-for-testing-public` storage: Google's build of Chromium, under the Chromium license (BSD-3-Clause) and the licenses of its third-party components, which `chrome://credits` lists
+- **Python** on macOS and Linux, from python-build-standalone (Astral, build scripts under MPL-2.0): CPython under the Python Software Foundation License Version 2, with the libraries it bundles, such as OpenSSL (Apache-2.0), SQLite (public domain), libffi (MIT), zlib (Zlib), bzip2 and XZ Utils, each under its own license
+- **Python** on Windows, the Python Software Foundation's embeddable package: CPython under the Python Software Foundation License Version 2, with the libraries it bundles, and pip (MIT) from PyPI beside it
+- **uv**, from Astral's GitHub releases: MIT OR Apache-2.0
+- **Node.js**, from nodejs.org: Node.js under the MIT license, with npm (Artistic-2.0), V8 (BSD-3-Clause), OpenSSL (Apache-2.0), ICU (Unicode-3.0) and the other components its `LICENSE` file lists
+
+The Orb runtime that downloads them unpacks archives with `zip` (MIT), `tar` and `flate2` (MIT/Apache-2.0), and checks the manifest's signature with `minisign-verify` (MIT). These are dependencies, not copied donor implementations.
+
 ## OpenAI Codex (command sandbox, AGENTS.md discovery and the skills catalog)
 
 `crates/orb-runtime/src/denial.rs` adapts Codex's guess of whether a sandbox refused a failed command, from https://github.com/openai/codex at commit `55a27cd7`. `crates/app-core/src/ai/agents_md.rs` follows Codex's rules for finding nested `AGENTS.md` files, and the skills section in `crates/app-core/src/ai/prompt.rs` uses its catalog wording, both from commit `3960d8f5`. All three come under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Each file names its source and says that Noura changed it. [The Codex provenance record](docs/provenance/codex.md) lists the source paths and the changes. Codex's `NOTICE` file reads:

@@ -84,6 +84,50 @@ The workflow in `.github/workflows/release.yml` runs these jobs in order:
 
 The website links to `releases/latest/download/<file>`, so its buttons serve the newest release without a site change.
 
+## Publish the toolchain manifest
+
+Orbs run Chrome for Testing, Python, uv and Node, which Noura downloads on first use from the addresses in a signed toolchain manifest. The manifest publishes on its own, without an app release, to the `toolchain-manifest` release on GitHub. The [Orb runtime architecture](architecture/orb-runtime.md#toolchains) describes what it pins and how devices use it.
+
+### Create the manifest key once
+
+The manifest has a minisign key of its own, separate from the updater key. Devices accept only manifests that verify under the public key compiled into the app, so a lost private key means shipping an app with a new public key.
+
+1. Create the key pair, without a password, with the repository's own tool:
+
+   ```bash
+   cargo run -p orb-runtime --features manifest-tool --bin noura-toolchains -- keygen ~/.noura/toolchains
+   ```
+
+   It prints the public key and writes `manifest.key` and `manifest.pub` into `~/.noura/toolchains`. Use this tool rather than the `minisign` command: minisign 2.0 writes public keys in a newer format the app doesn't read.
+
+2. Put the printed public key, which starts with `RW`, in `MANIFEST_PUBLIC_KEY` in `crates/orb-runtime/src/toolchains.rs`, as `Some("RW…")`, and merge that change.
+3. Store the private key in the `release` environment:
+
+   ```bash
+   gh secret set NOURA_TOOLCHAIN_MANIFEST_KEY --env release < ~/.noura/toolchains/manifest.key
+   ```
+
+4. In **Settings** > **Environments** > **release**, add the tag rule `toolchains-*` under **Deployment branches and tags**, next to `v*`.
+5. Back up `manifest.key` somewhere safe, outside the repository.
+
+### Publish a new manifest
+
+1. Change `toolchains/source.json`: each part's address, its `sha256` when the publisher states one, the tool's `version` and its `executable`, and `min_chrome` when Chrome's release fixes a security bug. Raise `version` by one.
+2. Open a pull request. The `Toolchains` workflow builds the manifest and, on macOS, Ubuntu x64 and ARM64, Windows Server and Windows 11 on ARM, installs each toolchain from it and starts it. Merge once it passes.
+3. Tag the merged commit on `main` with `toolchains-` plus the new version, and push the tag:
+
+   ```bash
+   git tag toolchains-2 && git push origin toolchains-2
+   ```
+
+4. Approve the `release` deployment when GitHub asks.
+
+For a tag, the workflow checks that the tag matches the source's `version` and points to a commit on `main`, then builds and tries the manifest as for a pull request. The `sign` job then waits for approval, signs the manifest, checks the signature under the app's public key, and uploads `manifest.json` and `manifest.json.minisig` to the `toolchain-manifest` release, replacing the previous ones, with copies named after the version. Devices fetch it within a day.
+
+Ticket 25 adds a scheduled job that opens these pull requests when Chrome ships a release. Chrome for Testing has no updater, so a new manifest needs to follow each Chrome security release within 2 working days.
+
+You can run any step by hand with `cargo run -p orb-runtime --features manifest-tool --bin noura-toolchains`: `build`, `sign`, `verify`, `keygen` for a throwaway key pair, and `prefetch`, which installs one platform's toolchains into an app data folder.
+
 ## Update the website's screenshots
 
 When a change alters how the interface looks, run `scripts/website-screens.sh` and commit the images it writes. The script renders the Files, Tasks, Calendar and AI screens from the app itself into `apps/website/static/screens/`, crops the feature cards' pieces of the interface into `apps/website/static/parts/`, and builds the social card `apps/website/static/og.png` from the Files screen. It needs a GPU, `cwebp` and ImageMagick, which you can install with `brew install webp imagemagick`.

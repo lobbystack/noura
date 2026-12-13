@@ -1,0 +1,164 @@
+name: Toolchains
+
+# Builds the toolchain manifest from toolchains/source.json, checks on each
+# platform that the pinned Chrome, Python, uv and Node start, and signs and
+# publishes it for a `toolchains-<version>` tag once a maintainer approves.
+# docs/releasing.md describes the steps.
+on:
+  pull_request:
+    paths:
+      - toolchains/**
+      - crates/orb-runtime/src/toolchains.rs
+      - crates/orb-runtime/src/toolchains/**
+      - crates/orb-runtime/src/bin/noura-toolchains.rs
+      - .github/workflows/toolchains.yml
+  push:
+    tags: ['toolchains-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Downloads every part the source names, checks the SHA-256 hashes it
+  # states, and writes each part's size and BLAKE3 hash into the manifest.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check that the tag names the source's version and sits on main
+        if: github.event_name == 'push'
+        run: |
+          version="$(jq -r .version toolchains/source.json)"
+          if [ "$GITHUB_REF_NAME" != "toolchains-$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME doesn't match the source's version $version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tag must point to a commit on main."
+            exit 1
+          fi
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Build noura-toolchains
+        run: cargo build --locked -p orb-runtime --features manifest-tool --bin noura-toolchains
+      - name: Build the manifest
+        run: target/debug/noura-toolchains build toolchains/source.json manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: toolchain-manifest
+          path: manifest.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # Signs the manifest with a throwaway key and runs the live test, which
+  # installs this platform's toolchains from it, starts each, and opens a
+  # page in headless Chrome.
+  try:
+    name: try (${{ matrix.os }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install rustup when the image lacks it
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            Invoke-WebRequest https://win.rustup.rs/aarch64 -OutFile "$env:RUNNER_TEMP\rustup-init.exe"
+            & "$env:RUNNER_TEMP\rustup-init.exe" -y --default-toolchain none --profile minimal
+            "$env:USERPROFILE\.cargo\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Keep Defender out of the build folders
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+      # Chrome's own sandbox needs user namespaces, and Chrome needs these
+      # libraries, which a desktop has.
+      - name: Prepare Linux for Chrome
+        if: runner.os == 'Linux'
+        run: |
+          scripts/install-sandbox-deps.sh
+          sudo apt-get install -y --no-install-recommends \
+            libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 \
+            libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 \
+            libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 \
+            libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: toolchain-manifest
+          path: ${{ runner.temp }}/manifest
+      - name: Sign the manifest with a throwaway key
+        shell: bash
+        run: |
+          cargo build --locked -p orb-runtime --features manifest-tool --bin noura-toolchains
+          tool=target/debug/noura-toolchains
+          folder="$RUNNER_TEMP/manifest"
+          "$tool" keygen "$folder"
+          NOURA_TOOLCHAIN_MANIFEST_KEY="$(cat "$folder/manifest.key")" \
+            "$tool" sign "$folder/manifest.json" "$folder/manifest.json.minisig"
+          rm "$folder/manifest.key"
+      - name: Start this platform's toolchains
+        run: 'cargo test --locked -p orb-runtime --test it toolchains::each_platform_starts_its_tools -- --ignored --nocapture'
+        env:
+          NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
+
+  # Signs with the manifest key in the `release` environment, which waits
+  # for a maintainer, checks the signature under the key the app carries,
+  # and publishes to the `toolchain-manifest` release.
+  sign:
+    needs: [build, try]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Build noura-toolchains
+        run: cargo build --locked -p orb-runtime --features manifest-tool --bin noura-toolchains
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: toolchain-manifest
+      - name: Sign the manifest
+        env:
+          NOURA_TOOLCHAIN_MANIFEST_KEY: ${{ secrets.NOURA_TOOLCHAIN_MANIFEST_KEY }}
+          NOURA_TOOLCHAIN_MANIFEST_KEY_PASSWORD: ${{ secrets.NOURA_TOOLCHAIN_MANIFEST_KEY_PASSWORD }}
+        run: target/debug/noura-toolchains sign manifest.json manifest.json.minisig
+      - name: Check the signature under the app's key
+        run: target/debug/noura-toolchains verify manifest.json manifest.json.minisig
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="$(jq -r .version manifest.json)"
+          cp manifest.json "manifest-$version.json"
+          cp manifest.json.minisig "manifest-$version.json.minisig"
+          if ! gh release view toolchain-manifest > /dev/null 2>&1; then
+            gh release create toolchain-manifest --prerelease --latest=false \
+              --title "Toolchain manifest" \
+              --notes "The signed manifest of the toolchains Noura downloads. docs/releasing.md explains it."
+          fi
+          gh release upload toolchain-manifest --clobber \
+            manifest.json manifest.json.minisig \
+            "manifest-$version.json" "manifest-$version.json.minisig"
