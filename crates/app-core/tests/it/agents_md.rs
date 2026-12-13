@@ -305,6 +305,10 @@ fn instructions_ignore_reads() {
     });
     let mut app = app_with(&fixture, provider.clone());
     app.send_to_orb(MEETINGS, "Read the rules.").unwrap();
+    // A read outside the Orb's reads asks first, and you say no.
+    let prompt = ai::tool_prompt(&mut app);
+    assert_eq!(prompt.call, "call_1");
+    app.answer_ai_tool(&prompt, false);
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
 
     let asked = provider.requests();
@@ -312,5 +316,6 @@ fn instructions_ignore_reads() {
     // instructions still load.
     assert_eq!(loaded(&asked[0]), ["AGENTS.md"]);
     let refused = ai::tool_result(&mut app, &fixture.root, "call_1");
-    assert_eq!(refused["error"]["code"], "tool-failed", "{refused}");
+    assert_eq!(refused["denied"], true, "{refused}");
+    assert!(refused.get("body").is_none(), "{refused}");
 }

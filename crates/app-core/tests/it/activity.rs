@@ -106,7 +106,8 @@ pub(crate) fn record(root: &Path, run: &str) -> orb::OrbRun {
 /// `Notes/Plan.md`, create the task Buy seeds through the Tasks plugin and
 /// delete `Notes/Old.md`, with Ask before the AI changes your workspace
 /// off. The echo tool stands in for tools that write notes: what the test
-/// changes while it runs counts as its call's change.
+/// changes while it runs counts as its call's change. Its calls still ask,
+/// and the test allows each.
 pub(crate) fn run_with_four_changes() -> Option<Changed> {
     let fixture = Fixture::new(&[
         (
@@ -222,6 +223,12 @@ pub(crate) fn run_with_four_changes() -> Option<Changed> {
             ),
         ],
     );
+    // The echo tool's plugin doesn't say what its tool may do, so each of
+    // its calls asks; you allow each one.
+    for _ in 0..3 {
+        let prompt = ai::tool_prompt(&mut app);
+        app.answer_ai_tool(&prompt, true);
+    }
     ai::wait_until(&mut app, "the answer goes on", |_| {
         provider.requests().len() == 2
     });
