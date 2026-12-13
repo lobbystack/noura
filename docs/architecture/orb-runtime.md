@@ -62,7 +62,8 @@ A sandboxed command can't read or write the clipboard or send input to other win
 Every command gets the same environment, sandboxed or not:
 
 - **`PATH`**: the policy's own entries, the system folders, then the entries of Noura's own `PATH` that lie inside a folder the policy allows
-- **`HOME`, `NOURA_SCRATCH` and the temporary folder**: the run's folders, which a start request can't override
+- **`HOME`, `NOURA_SCRATCH` and the temporary folder**: the run's folders, which a start request can't override. On Windows, ProcessContainer points `TEMP` and `TMP` at the AppContainer's own temporary folder, which it creates inside `.home`
+- **`PSModulePath`** on Windows: the entries of Noura's own that lie inside a folder the policy allows
 - **Locale and time zone**: `LANG`, `LC_ALL`, `LC_CTYPE` and `TZ` when Noura has them, and on Windows the system variables programs need, such as `SystemRoot` and `PATHEXT`
 
 No other variable of Noura's process reaches a command.
@@ -138,4 +139,5 @@ The policy tests (`sandbox::policy`), the limits tests (`sandbox::limits`) and t
 
 - Seatbelt lets a command list the names in any folder and read `/etc`. The policy denies the credential folders above outright; the list grows as tests find more.
 - On Windows, the runtime adds a process to its memory job right after the process starts, so a child it starts in the first moments can escape the memory cap. `mxc-sdk`'s own job still ends it at `terminate`.
-- On Windows, the runtime builds one command line from `argv` with the C runtime's quoting rules. `cmd.exe` parses `.bat` and `.cmd` files with other rules, so ticket 23 runs commands through PowerShell.
+- On Windows, the runtime builds one command line from `argv` with the C runtime's quoting rules. `cmd.exe` parses its command line with other rules, so ticket 23 runs commands through PowerShell.
+- Inside ProcessContainer, Windows PowerShell 5.1 autoloads no module, so a cmdlet such as `Join-Path` isn't found until a script runs `Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility`. PowerShell 7 (`pwsh`) autoloads as usual. Ticket 23 needs one of the two.

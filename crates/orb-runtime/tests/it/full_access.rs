@@ -47,7 +47,20 @@ fn commands_run_without_the_sandbox() {
         let full_2 = orb_runtime::full_access(support::policy(&app_data_2));
         let sandboxed = run(&sandbox, report.clone());
         assert!(sandboxed.exit.success(), "{sandboxed:?}");
-        assert_eq!(sandboxed.stdout, run(&full_2, report).stdout);
+        let full_report = run(&full_2, report);
+        let sandboxed: Vec<&str> = sandboxed.stdout.lines().map(str::trim).collect();
+        let full: Vec<&str> = full_report.stdout.lines().map(str::trim).collect();
+        assert_eq!(sandboxed.len(), full.len());
+        for (index, (inside, outside)) in sandboxed.iter().zip(&full).enumerate() {
+            if index == 3 && cfg!(windows) {
+                // ProcessContainer points TEMP at the AppContainer's own
+                // temporary folder, which lies in the scratch folder too.
+                let scratch = sandbox.policy().folders().scratch().display().to_string();
+                assert!(inside.starts_with(&scratch), "{inside}");
+            } else {
+                assert_eq!(inside, outside, "line {index}");
+            }
+        }
     }
 }
 
