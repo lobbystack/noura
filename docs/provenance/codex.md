@@ -13,7 +13,7 @@ The Orb runtime guesses whether the sandbox refused a failed command with Codex'
 
 | Source | Destination | Changes |
 |---|---|---|
-| `codex-rs/sandboxing/src/denial.rs`: `is_likely_sandbox_denied` and `is_likely_executor_managed_sandbox_denied`, with their seven denial keywords and the exit codes 2, 126 and 127 | `crates/orb-runtime/src/denial.rs` | Takes the exit code, the signal, and whether the output named a denial, instead of Codex's `ExecToolCallOutput`. The runtime scans each output chunk as it arrives rather than the whole output at the end. Seccomp's SIGSYS counts on Linux as a signal or as exit code 159. Applies to every sandbox backend rather than per Codex sandbox type. |
+| `codex-rs/sandboxing/src/denial.rs`: `is_likely_sandbox_denied` and `is_likely_executor_managed_sandbox_denied`, with their seven denial keywords and the exit codes 2, 126 and 127 | `crates/orb-runtime/src/denial.rs` | Takes the exit code, the signal, and whether the output named a denial, instead of Codex's `ExecToolCallOutput`. The runtime scans each output chunk as it arrives rather than the whole output at the end. Seccomp's SIGSYS counts on Linux as a signal or as exit code 159. Applies to every sandbox backend rather than per Codex sandbox type. Adds Windows's "access is denied" and `UnauthorizedAccessException` to the keywords. |
 
 ## Not taken
 

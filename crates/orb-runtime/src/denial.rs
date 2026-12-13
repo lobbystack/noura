@@ -4,11 +4,13 @@
 //! `is_likely_executor_managed_sandbox_denied` (`openai/codex` at
 //! `55a27cd7`, `codex-rs/sandboxing/src/denial.rs`), Copyright 2025 OpenAI,
 //! under the Apache License, Version 2.0. Noura changed it to take an exit
-//! code, a signal and a flag in place of Codex's output type, and to apply
-//! to every sandbox backend. See `docs/provenance/codex.md`.
+//! code, a signal and a flag in place of Codex's output type, to apply to
+//! every sandbox backend, and to know Windows's wording. See
+//! `docs/provenance/codex.md`.
 
-/// Words in a command's output that suggest a denial. Codex's list.
-const KEYWORDS: [&str; 7] = [
+/// Words in a command's output that suggest a denial: Codex's list, and
+/// the two ways Windows says it.
+const KEYWORDS: [&str; 9] = [
     "operation not permitted",
     "permission denied",
     "read-only file system",
@@ -16,6 +18,8 @@ const KEYWORDS: [&str; 7] = [
     "sandbox",
     "landlock",
     "failed to write file",
+    "access is denied",
+    "unauthorizedaccessexception",
 ];
 
 /// Exit codes that mean a usage error or a missing program, not a denial.

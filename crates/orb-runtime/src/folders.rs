@@ -41,13 +41,12 @@ impl RunFolders {
             std::fs::create_dir_all(&folder)
                 .map_err(RuntimeError::io("couldn't create the run's folders"))?;
         }
-        // Seatbelt and bubblewrap match real paths, so a symlinked app data
-        // folder (macOS's /var is /private/var) must be resolved first. On
-        // Windows, canonicalize returns a \\?\ path that ProcessContainer's
-        // grants don't take, so the path stays as given.
-        #[cfg(unix)]
-        let root = std::fs::canonicalize(&root)
-            .map_err(RuntimeError::io("couldn't resolve the run's folder"))?;
+        // The sandboxes match real paths, so the folder is resolved first:
+        // macOS's /var is /private/var, and a Windows path can hold short
+        // 8.3 names such as RUNNER~1 that ProcessContainer's grants don't
+        // match.
+        let root =
+            real_path(&root).map_err(RuntimeError::io("couldn't resolve the run's folder"))?;
         let scratch = root.join("scratch");
         Ok(Self {
             run_id: run_id.to_owned(),
@@ -82,6 +81,26 @@ impl RunFolders {
     pub fn tmp(&self) -> &Path {
         &self.tmp
     }
+}
+
+/// The path with symlinks and short names resolved. On Windows,
+/// `canonicalize` returns a `\\?\` path, which ProcessContainer's grants
+/// don't take, so the prefix goes when the path fits without it.
+pub(crate) fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    let real = std::fs::canonicalize(path)?;
+    #[cfg(windows)]
+    {
+        let text = real.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return Ok(PathBuf::from(format!(r"\\{rest}")));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return Ok(PathBuf::from(rest));
+        }
+    }
+    Ok(real)
 }
 
 fn valid_run_id(run_id: &str) -> bool {

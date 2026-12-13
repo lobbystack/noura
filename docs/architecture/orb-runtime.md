@@ -57,6 +57,8 @@ A run ID holds 1 to 64 ASCII letters, digits, `-` or `_`, so it can't name a fol
 
 Each backend reads its own system folders: `/usr`, `/bin`, `/System` and `/Library` on macOS, `/usr`, `/bin`, `/lib` and `/etc` on Linux, and `C:\Windows` and the Program Files folders on Windows. The policy adds the application folders that exist outside those: `/Applications`, `/opt/homebrew`, `/usr/local`, `/opt/local` and `/nix` on macOS, and `/usr/local`, `/opt` and `/nix` on Linux. On macOS it also denies `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.netrc`, `~/Library/Keychains` and `~/Library/Cookies` outright, because Seatbelt lets a command list folder names it can't read.
 
+A sandboxed command can't read or write the clipboard or send input to other windows. On Windows it may make Win32k system calls, because `git.exe` and PowerShell load `user32.dll` and fail to start without them; ProcessContainer still keeps its windows apart from yours.
+
 Every command gets the same environment, sandboxed or not:
 
 - **`PATH`**: the policy's own entries, the system folders, then the entries of Noura's own `PATH` that lie inside a folder the policy allows

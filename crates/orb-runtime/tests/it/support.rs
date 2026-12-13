@@ -23,12 +23,17 @@ pub fn app_data() -> AppData {
     AppData { _dir: dir, path }
 }
 
+/// The path as the runtime resolves its own: symlinks and Windows short
+/// names resolved, without the `\\?\` prefix.
 pub fn real(path: &Path) -> PathBuf {
+    let real = std::fs::canonicalize(path).expect("the path resolves");
     if cfg!(windows) {
-        path.to_path_buf()
-    } else {
-        std::fs::canonicalize(path).expect("the path resolves")
+        let text = real.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
     }
+    real
 }
 
 pub fn policy(app_data: &AppData) -> Policy {
