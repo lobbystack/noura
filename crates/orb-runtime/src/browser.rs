@@ -74,6 +74,8 @@ const REFUSED_METHODS: &[&str] = &[
     "Network.setCookies",
     "Network.getAllCookies",
     "Network.clearBrowserCookies",
+    // Loads any URL, files included, outside the page.
+    "Network.loadNetworkResource",
     "Page.stopScreencast",
     "Page.startScreencast",
     "Page.screencastFrameAck",
