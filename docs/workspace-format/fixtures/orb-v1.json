@@ -473,6 +473,12 @@
         "resumed": 0,
         "step": 0,
         "executor": null,
+        "budgets": 1,
+        "limit": null,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "seconds": 0,
+        "denials": 0,
         "undo": null
       }
     },
