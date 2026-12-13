@@ -1478,11 +1478,15 @@ trash 30 days after it started. Fails with `revision-conflict` as
 #### <a id="workspace_tools"></a>`workspace-tools: func`
 
 The tools that the plugins on in this workspace register under their
-`tools` capability, then Noura's note tools, for a request to offer
-the model. Each is named `<plugin>__<tool>`, such as `tasks__create`.
+`tools` capability, then Noura's own, for a request to offer the
+model. Each is named `<plugin>__<tool>`, such as `tasks__create`.
 The note tools, `noura__search_notes`, `noura__list_notes` and
-`noura__read`, search, list and read the workspace's notes. They only
-read, so `run-tools` runs their calls without the prompt.
+`noura__read`, search, list and read the workspace's notes, and only
+read, so their calls never ask. `noura__write` and `noura__edit`
+create, replace or edit a Markdown or text file, `noura__plan`
+rewrites the chat's plan, and `noura__ask` asks you a question and
+ends the run waiting for your answer: the next message you `send` to
+the chat answers it, in the same run.
 
 ##### Return values
 

@@ -1,0 +1,154 @@
+{
+  "description": "What a run's file tools write: a chat's Plan.md, exact text edits, the paths no tool may write, and the type a frontmatter declares even when it is malformed. See v1.md, Plans and Files a run writes.",
+  "plans": [
+    {
+      "name": "items in order, done or not",
+      "items": [
+        { "text": "Find the invoices", "done": true },
+        { "text": "Sum them", "done": false }
+      ],
+      "file": "- [x] Find the invoices\n- [ ] Sum them\n",
+      "error": null
+    },
+    {
+      "name": "no items",
+      "items": [],
+      "file": "",
+      "error": null
+    },
+    {
+      "name": "an item's spaces at either end go",
+      "items": [{ "text": "  Book the room  ", "done": false }],
+      "file": "- [ ] Book the room\n",
+      "error": null
+    },
+    {
+      "name": "an empty item",
+      "items": [{ "text": "  ", "done": false }],
+      "file": null,
+      "error": "invalid_item"
+    },
+    {
+      "name": "an item with a line break",
+      "items": [{ "text": "One\nTwo", "done": false }],
+      "file": null,
+      "error": "invalid_item"
+    }
+  ],
+  "plan_reads": [
+    {
+      "name": "what Noura writes",
+      "file": "- [x] Find the invoices\n- [ ] Sum them\n",
+      "items": [
+        { "text": "Find the invoices", "done": true },
+        { "text": "Sum them", "done": false }
+      ]
+    },
+    {
+      "name": "your edits: other markers, a capital X, CRLF, other lines",
+      "file": "# Plan\r\n\r\n* [X] Find the invoices\r\n  + [ ] Sum them\r\nA note to self.\r\n- [?] Not an item\r\n- [ ]\r\n",
+      "items": [
+        { "text": "Find the invoices", "done": true },
+        { "text": "Sum them", "done": false }
+      ]
+    }
+  ],
+  "edits": [
+    {
+      "name": "one replacement",
+      "before": "Buy seeds.\nWater the beds.\n",
+      "edits": [{ "oldText": "Water the", "newText": "Mulch the" }],
+      "after": "Buy seeds.\nMulch the beds.\n",
+      "error": null
+    },
+    {
+      "name": "CRLF, the byte-order mark and the frontmatter stay",
+      "before": "\ufeff---\r\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8n\r\ntype: note\r\n---\r\nOne\r\nTwo\r\n",
+      "edits": [{ "oldText": "One\nTwo", "newText": "Uno\nDos" }],
+      "after": "\ufeff---\r\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8n\r\ntype: note\r\n---\r\nUno\r\nDos\r\n",
+      "error": null
+    },
+    {
+      "name": "several edits apply against the file as it was",
+      "before": "a b c",
+      "edits": [
+        { "oldText": "c", "newText": "3" },
+        { "oldText": "a", "newText": "1" }
+      ],
+      "after": "1 b 3",
+      "error": null
+    },
+    {
+      "name": "old text that appears nowhere",
+      "before": "a b",
+      "edits": [{ "oldText": "z", "newText": "y" }],
+      "after": null,
+      "error": { "code": "text_not_found", "edit": 0 }
+    },
+    {
+      "name": "old text that appears twice",
+      "before": "a b a",
+      "edits": [{ "oldText": "a", "newText": "c" }],
+      "after": null,
+      "error": { "code": "text_not_unique", "edit": 0, "count": 2 }
+    },
+    {
+      "name": "overlapping matches count",
+      "before": "aaa",
+      "edits": [{ "oldText": "aa", "newText": "b" }],
+      "after": null,
+      "error": { "code": "text_not_unique", "edit": 0, "count": 2 }
+    },
+    {
+      "name": "edits that overlap",
+      "before": "abc",
+      "edits": [
+        { "oldText": "ab", "newText": "x" },
+        { "oldText": "bc", "newText": "y" }
+      ],
+      "after": null,
+      "error": { "code": "edits_overlap", "edit": 1 }
+    },
+    {
+      "name": "empty old text",
+      "before": "abc",
+      "edits": [{ "oldText": "", "newText": "x" }],
+      "after": null,
+      "error": { "code": "empty_old_text", "edit": 0 }
+    }
+  ],
+  "refusals": [
+    { "path": "Notes/Plan.md", "reason": null },
+    { "path": "Notes/list.txt", "reason": null },
+    { "path": "Chats.md", "reason": null },
+    { "path": "", "reason": "invalid" },
+    { "path": "Notes/a\u0000b.md", "reason": "invalid" },
+    { "path": "Notes\\a.md", "reason": "invalid" },
+    { "path": "/etc/hosts.md", "reason": "absolute" },
+    { "path": "C:/Notes/a.md", "reason": "absolute" },
+    { "path": "Notes/../../a.md", "reason": "traversal" },
+    { "path": "./Notes/a.md", "reason": "traversal" },
+    { "path": ".agents/skills/pdf/SKILL.md", "reason": "hidden" },
+    { "path": ".noura/settings/noura.yaml", "reason": "hidden" },
+    { "path": ".git/config", "reason": "hidden" },
+    { "path": "Notes/.draft.md", "reason": "hidden" },
+    { "path": "node_modules/a.md", "reason": "reserved" },
+    { "path": "target/a.md", "reason": "reserved" },
+    { "path": "Chats/plan--5r8c/Plan.md", "reason": "chat" },
+    { "path": "chats/plan--5r8c/chat.md", "reason": "chat" },
+    { "path": "AGENTS.md", "reason": "agents_md" },
+    { "path": "Projects/Garden/agents.md", "reason": "agents_md" },
+    { "path": "Projects/AGENTS.override.md", "reason": "agents_md" },
+    { "path": "Notes/photo.png", "reason": "file_type" }
+  ],
+  "declared_types": [
+    { "name": "a valid Orb", "file": "---\nid: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\ntype: orb\n---\n", "type": "orb" },
+    { "name": "a malformed Orb", "file": "---\ntype: orb\ntools: [unclosed\n---\n", "type": "orb" },
+    { "name": "quotes and a comment", "file": "---\ntype: 'chat-message' # a message\n---\n", "type": "chat-message" },
+    { "name": "CRLF and a byte-order mark", "file": "\ufeff---\r\ntype: orb-run\r\n---\r\n", "type": "orb-run" },
+    { "name": "frontmatter that never closes", "file": "---\ntype: orb\n", "type": "orb" },
+    { "name": "an indented type belongs to another property", "file": "---\nmeta:\n  type: orb\n---\n", "type": null },
+    { "name": "a type after the frontmatter", "file": "---\nid: x\n---\ntype: orb\n", "type": null },
+    { "name": "no frontmatter", "file": "type: orb\n", "type": null }
+  ]
+}

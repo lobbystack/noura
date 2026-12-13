@@ -157,6 +157,13 @@ pub(super) enum Settled {
     Denied,
     /// The tool, or Noura, failed before or while it ran.
     Failed { code: &'static str, message: String },
+    /// The tool refused the call, with what the model needs to try again,
+    /// such as a file's current revision.
+    Refused {
+        code: String,
+        message: String,
+        details: serde_json::Value,
+    },
     /// The plugin the run relied on was turned off.
     Disabled,
     /// A quit stopped the call, and Noura can't tell whether it ran, so it
@@ -186,6 +193,19 @@ impl Settled {
             Self::Denied => serde_json::json!({ "denied": true }),
             Self::Failed { code, message } => {
                 serde_json::json!({ "error": { "code": code, "message": message } })
+            }
+            Self::Refused {
+                code,
+                message,
+                details,
+            } => {
+                let mut error = serde_json::json!({ "code": code, "message": message });
+                if let (Some(error), Some(details)) = (error.as_object_mut(), details.as_object()) {
+                    for (key, value) in details {
+                        error.insert(key.clone(), value.clone());
+                    }
+                }
+                serde_json::json!({ "error": error })
             }
             Self::Disabled => serde_json::json!({
                 "error": {
@@ -222,6 +242,7 @@ impl Settled {
             }
             Self::Interrupted => (ChatMessageStatus::Interrupted, Some(INTERRUPTED.to_owned())),
             Self::Failed { code, .. } => (ChatMessageStatus::Failed, Some((*code).to_owned())),
+            Self::Refused { code, .. } => (ChatMessageStatus::Failed, Some(code.clone())),
             Self::Disabled => (
                 ChatMessageStatus::Interrupted,
                 Some(PLUGIN_DISABLED.to_owned()),

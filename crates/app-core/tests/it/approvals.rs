@@ -117,6 +117,18 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
     ),
     ("noura__web_search", Class::Read, ["runs"; 5]),
     ("noura__web_fetch", Class::Read, ["runs"; 5]),
+    (
+        "noura__write",
+        Class::Reversible,
+        ["runs", "asks", "runs", "runs", "runs"],
+    ),
+    (
+        "noura__edit",
+        Class::Reversible,
+        ["runs", "asks", "runs", "runs", "runs"],
+    ),
+    ("noura__plan", Class::Read, ["runs"; 5]),
+    ("noura__ask", Class::Read, ["runs"; 5]),
 ];
 
 #[test]

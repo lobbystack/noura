@@ -39,7 +39,11 @@ pub struct AiWaitingRun {
 /// The failure code a waiting run shows through the `ai` interface, which
 /// has no waiting run of its own.
 pub(crate) fn failure_code(limit: Limit) -> String {
-    format!("run_limit_{}", limit.as_str())
+    match limit {
+        // A question isn't a limit: Continue doesn't answer it.
+        Limit::Question => "orb_question".to_owned(),
+        limit => format!("run_limit_{}", limit.as_str()),
+    }
 }
 
 /// What ran out, in words, for a run with `budgets` budgets of `limits`.
@@ -61,6 +65,7 @@ pub(crate) fn limit_line(limit: Limit, limits: &Limits, budgets: u32) -> String 
             dollars(budgets.saturating_mul(limits.money.unwrap_or(0)))
         ),
         Limit::Denials => format!("You denied {} times", limits.denials),
+        Limit::Question => "Waiting for your answer".to_owned(),
     }
 }
 
@@ -88,7 +93,9 @@ impl Ai {
         orbs::runs(&engine, None)
             .unwrap_or_default()
             .into_iter()
-            .filter(|record| record.status == RunStatus::Waiting)
+            .filter(|record| {
+                record.status == RunStatus::Waiting && record.limit != Some(Limit::Question)
+            })
             .map(|record| {
                 let limit = record.limit.unwrap_or(Limit::Rounds);
                 AiWaitingRun {
@@ -108,13 +115,19 @@ impl Ai {
         let known = lock(&self.state)
             .runs
             .values()
-            .find(|run| run.chat == chat && run.waiting.is_some())
+            .find(|run| {
+                run.chat == chat && run.waiting.is_some_and(|limit| limit != Limit::Question)
+            })
             .map(|run| run.id.clone());
         known.or_else(|| {
             orbs::runs(engine, None)
                 .unwrap_or_default()
                 .into_iter()
-                .find(|record| record.chat_id == chat && record.status == RunStatus::Waiting)
+                .find(|record| {
+                    record.chat_id == chat
+                        && record.status == RunStatus::Waiting
+                        && record.limit != Some(Limit::Question)
+                })
                 .map(|record| record.id)
         })
     }
@@ -136,6 +149,11 @@ impl Ai {
             .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
         if record.status != RunStatus::Waiting {
             return Err(ServiceError::Failed("This run isn't waiting.".to_owned()));
+        }
+        if record.limit == Some(Limit::Question) {
+            return Err(ServiceError::Failed(
+                "This run waits for your answer to its question.".to_owned(),
+            ));
         }
         let (known, busy) = {
             let state = lock(&self.state);
@@ -212,7 +230,12 @@ impl Ai {
         {
             let mut state = lock(&self.state);
             for run in state.runs.values_mut() {
-                if run.chat == chat && run.waiting.take().is_some() {
+                if run.chat == chat
+                    && run
+                        .waiting
+                        .take_if(|limit| *limit != Limit::Question)
+                        .is_some()
+                {
                     run.status = AiRunStatus::Cancelled;
                     run.failure = None;
                 }
@@ -221,7 +244,11 @@ impl Ai {
         let waiting = orbs::runs(engine, None)
             .unwrap_or_default()
             .into_iter()
-            .filter(|record| record.chat_id == chat && record.status == RunStatus::Waiting);
+            .filter(|record| {
+                record.chat_id == chat
+                    && record.status == RunStatus::Waiting
+                    && record.limit != Some(Limit::Question)
+            });
         for record in waiting {
             if let Err(error) = orbs::update_record(
                 engine,

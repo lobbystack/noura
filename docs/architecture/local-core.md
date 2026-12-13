@@ -29,6 +29,7 @@ WorkspaceEngine
 | `scan.rs`, `reconcile.rs` | Workspace walks, index rebuilds, and external-change reconciliation |
 | `durable.rs` | Path normalization, atomic writes, and fsync helpers |
 | `activity.rs` | Run records' activity log, undo copies, Undo run, and their retention |
+| `agent_writes.rs` | The paths a run's file tools may not write, and their revision-checked text writes |
 
 `src/ai.rs` holds the AI provider API. The `genai` adapter, stream operations, and input checks live in `src/ai/`.
 
@@ -65,6 +66,24 @@ An AI run's tool calls change files through the same engine methods as everythin
 `WorkspaceEngine::expire_undo_folders` removes a run's undo folder 30 days after its last copy, and the oldest folders first while they hold more than 500 MB, after it writes `undo: expired` to the run's record. `app-core` calls it once each launch, after it finishes the undos a quit cut short. Each run keeps its copies in a folder of its own, so a run that moves to another device can take its folder along.
 
 Run records change in place many times during a run. `WorkspaceEngine::update_run_record` reads the record's file at the path the caller last saw, not the index, and finds a moved record by its ID. When the index refuses the record's new entry, the engine remembers that one path and indexes it on a later read, instead of marking the whole index stale. A walk that meets that record, as one a watcher's report of its folder starts, leaves it to that retry. A refusing index then holds up neither the run nor its chat.
+
+## Files a run writes
+
+A run's file tools, and later the write-back of commands that run on a staged copy of the workspace, change text files only through `WorkspaceEngine::write_text_checked` and `edit_text_checked`. Both first call `check_agent_write`, which refuses with `path_not_writable` and a `reason` in the error's details:
+
+- an empty or absolute path, `..`, an empty part, a backslash or a control character
+- a hidden folder or file, such as `.agents`, `.noura` or `.git`, and `node_modules` or `target` at the top
+- the `Chats` folder, in any letter case
+- `AGENTS.md` and `AGENTS.override.md` at any level, in any letter case
+- a file that isn't Markdown or plain text
+- a symlink on the way, a folder, or a file the Ignored files list hides
+- a file, or new text, whose frontmatter declares `orb`, `orb-run`, `chat` or `chat-message`, read line by line so a malformed frontmatter still counts
+
+`agent_path_refusal` holds the name rules alone, without the disk, and `fixtures/agent-files-v1.json` lists their cases.
+
+Each write names the revision the caller last read, or none for a new file. Under the write lock, a file that no longer holds that revision, one that appeared, or one that went fails with `file_changed` and `currentRevision` in the details. The atomic write checks the revision again just before it replaces the file, so an edit from another app in between still wins. An edit applies `workspace_format::text_edit::apply_edits`, which matches each old text with CRLF read as LF and splices the bytes on disk, so nothing outside the replaced ranges moves. A replacement keeps the byte-order mark and the endings of unchanged lines, and a managed note's frontmatter when the new text has none. A write that would change a note's `id` or `type` fails with `identity_changed`, and a new file whose `id` another file holds, as the index or a walk finds it, with `duplicate_id`.
+
+The change goes through the run's scope like any other: its undo copy and change line land before the bytes, which reach the disk before the call returns. A chat's `Plan.md` goes through `write_chat_plan` instead, which logs nothing, since the plan belongs to the chat.
 
 ## Reconcile external changes
 
