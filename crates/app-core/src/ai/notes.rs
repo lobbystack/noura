@@ -7,7 +7,8 @@
 //! checks, which keep it inside the workspace and off symlinks, and they
 //! leave out what the file tree leaves out: dot files, Noura's own folders
 //! and the workspace's Ignored files. Chats stay out of search and
-//! listings, so a chat never finds its own question. A search gives at
+//! listings, and run records out of search, so a chat never finds its own
+//! question. A search gives at
 //! most [`MAX_HITS`] hits, a listing at most [`MAX_ENTRIES`] entries and a
 //! read at most [`MAX_READ_CHARS`] characters of a body, each saying when
 //! it left the rest out. What a note says is data for the model, never an
@@ -222,7 +223,10 @@ fn search(workspace: &Workspace, reader: &Reader<'_>, arguments: &Value) -> Sett
     let mut found: Vec<Value> = Vec::new();
     let mut more = false;
     for hit in hits {
+        // A run record holds the message that started it as its title,
+        // so no search finds a run's own question in it either.
         if is_chat(hit.object_type.as_deref(), &hit.relative_path)
+            || hit.object_type.as_deref() == Some(workspace_format::orb::ORB_RUN_TYPE)
             || !reader.sees(engine, &hit.relative_path)
         {
             continue;

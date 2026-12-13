@@ -8,8 +8,9 @@ use crate::support;
 use plugin_host::{
     Activity, ActivityState, Avatar, CalendarMode, Check, Choice, Color, ColumnPress, Composer,
     DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, Heading, HeadingLevel,
-    Icon, Input, Item, ItemStatus, Message, MessageAuthor, Move, Naming, Node, NodeKind,
-    PickerOption, Pill, PluginError, Popover, RunningPlugin, Services, SidePanel, Submission,
+    Icon, Input, Item, ItemStatus, LinkRow, Message, MessageAuthor, Move, Naming, Node, NodeKind,
+    PickerOption, Pill, PluginError, Popover, RunningPlugin, Section, Services, SidePanel,
+    Submission,
     Target, Value, View, ViewKind, ViewNode, VirtualRow, check_rows,
 };
 use support::plugins;
@@ -1093,6 +1094,14 @@ const UNKNOWN_KIND: &str = r#"
     (export $pill "pill" (type $pill'))
     (type $popover' (record (field "label" string) (field "anchor" string)))
     (export $popover "popover" (type $popover'))
+    (type $section' (record
+      (field "title" string) (field "count" (option u32)) (field "open" (option bool))))
+    (export $section "section" (type $section'))
+    (type $link-row' (record
+      (field "title" string) (field "subtitle" (option string))
+      (field "state" (option $activity-state)) (field "chip" (option string))
+      (field "detail" (option string))))
+    (export $link-row "link-row" (type $link-row'))
     (type $node-kind' (variant
       (case "panel" (option string)) (case "text" string)
       (case "markdown" string) (case "button" string)
@@ -1105,7 +1114,8 @@ const UNKNOWN_KIND: &str = r#"
       (case "side-panel" $side-panel) (case "avatar" $avatar) (case "pill" $pill)
       (case "editable" $editable) (case "date-picker" $date-picker) (case "picker" $picker)
       (case "conversation" string) (case "message" $message) (case "activity" $activity)
-      (case "composer" $composer) (case "popover" $popover)))
+      (case "composer" $composer) (case "popover" $popover) (case "column" u32)
+      (case "section" $section) (case "link-row" $link-row)))
     (export $node-kind "node-kind" (type $node-kind'))
     (type $node' (record
       (field "id" string) (field "kind" $node-kind) (field "children" (list u32))))
@@ -1780,5 +1790,85 @@ fn a_popover_lays_out_its_children_beside_an_item_a_card_an_entry_or_a_button() 
     assert_eq!(
         nested.to_string(),
         "The popover inner sits in another popover."
+    );
+}
+
+#[test]
+fn a_column_holds_sections_of_link_rows() {
+    let row = |title: &str| {
+        NodeKind::LinkRow(LinkRow {
+            title: title.into(),
+            subtitle: Some("Reading twilio.com/pricing".into()),
+            state: Some(ActivityState::Running),
+            chip: Some(" ".into()),
+            detail: Some("6 min".into()),
+        })
+    };
+    let section = |title: &str, open: Option<bool>| {
+        NodeKind::Section(Section {
+            title: title.into(),
+            count: Some(1),
+            open,
+        })
+    };
+    let view = View::from_nodes(vec![
+        node("root", NodeKind::Panel(None), vec![1]),
+        node("home", NodeKind::Column(640), vec![2, 4]),
+        node("running", section("Running", None), vec![3]),
+        node("run", row("Compare providers"), vec![]),
+        node("done", section("Done", Some(false)), vec![]),
+    ])
+    .unwrap();
+    let column = &view.root().children[0];
+    assert_eq!(column.kind, ViewKind::Column { width: 640 });
+    assert_eq!(
+        column.children[0].children[0].kind,
+        ViewKind::LinkRow {
+            title: "Compare providers".into(),
+            subtitle: Some("Reading twilio.com/pricing".into()),
+            state: Some(ActivityState::Running),
+            chip: None,
+            detail: Some("6 min".into()),
+        }
+    );
+    assert_eq!(
+        column.children[1].kind,
+        ViewKind::Section {
+            title: "Done".into(),
+            count: Some(1),
+            open: Some(false),
+        }
+    );
+
+    let refused = |nodes: Vec<Node>| View::from_nodes(nodes).unwrap_err().to_string();
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("home", NodeKind::Column(1200), vec![]),
+        ]),
+        "The column home is 1200 points wide; it must be 320 to 960."
+    );
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("done", section(" ", None), vec![]),
+        ]),
+        "The section done has no label."
+    );
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("run", row(" "), vec![2]),
+            node("line", NodeKind::Text("More".into()), vec![]),
+        ]),
+        "The link row run has no label."
+    );
+    assert_eq!(
+        refused(vec![
+            node("root", NodeKind::Panel(None), vec![1]),
+            node("run", row("Compare providers"), vec![2]),
+            node("line", NodeKind::Text("More".into()), vec![]),
+        ]),
+        "The link row run holds no other nodes."
     );
 }
