@@ -203,16 +203,16 @@ impl WorkspaceEngine {
             OPERATION,
         )
         .inspect_err(|_| self.forget_own_write(relative))?;
-        let destination = self.root.join(relative);
         let parsed = markdown::parse_markdown(relative, &bytes);
-        let indexed = self
-            .index
-            .lock()
-            .map_err(|_| lock_error(OPERATION))
-            .and_then(|mut index| {
-                index.upsert_markdown(relative, &bytes, mtime_ns(&destination), &parsed)
-            });
-        self.index_outcome(indexed);
+        // The record keeps its path and its ID, so an index that can't
+        // follow is only behind on this file: it catches up on a later
+        // read, and other reads don't have to walk the workspace for it,
+        // as they would while the whole index is marked stale.
+        if self.index_file(relative, &bytes, &parsed).is_err() {
+            if let Ok(mut stale) = self.stale_records.lock() {
+                stale.insert(relative.to_owned());
+            }
+        }
         if let ParsedMarkdown::Managed(written) = parsed {
             object = written;
         }
@@ -223,6 +223,48 @@ impl WorkspaceEngine {
             serde_json::json!({"id": id, "type": orb::ORB_RUN_TYPE, "path": relative, "revision": revision}),
         );
         Ok(object)
+    }
+
+    /// Put the file at `relative`, which holds `bytes`, in the index.
+    fn index_file(&self, relative: &str, bytes: &[u8], parsed: &ParsedMarkdown) -> Result<()> {
+        let destination = self.root.join(relative);
+        self.index
+            .lock()
+            .map_err(|_| lock_error(OPERATION))
+            .and_then(|mut index| {
+                index.upsert_markdown(relative, bytes, mtime_ns(&destination), parsed)
+            })
+    }
+
+    /// The run records whose last write the index couldn't record.
+    pub(super) fn stale_record_paths(&self) -> HashSet<String> {
+        self.stale_records
+            .lock()
+            .map(|stale| stale.clone())
+            .unwrap_or_default()
+    }
+
+    /// Bring the index in line with the run records it couldn't follow,
+    /// as far as it lets: a record it still refuses waits for the next
+    /// read, and one that left its path waits for the next walk.
+    pub(super) fn reindex_stale_records(&self) {
+        let Ok(mut stale) = self.stale_records.lock() else {
+            return;
+        };
+        if stale.is_empty() {
+            return;
+        }
+        stale.retain(|relative| {
+            let Ok(path) = resolve_for_write(&self.root, relative, RESTORE) else {
+                return false;
+            };
+            let Ok(bytes) = std::fs::read(&path) else {
+                self.dirty.store(true, Ordering::SeqCst);
+                return false;
+            };
+            let parsed = markdown::parse_markdown(relative, &bytes);
+            self.index_file(relative, &bytes, &parsed).is_err()
+        });
     }
 
     /// Log the change of the file at `relative` from `before` to `after`,

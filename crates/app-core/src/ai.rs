@@ -207,9 +207,8 @@ struct Record {
     tool_calls: u32,
     /// How many answers its chat holds.
     steps: u32,
-    /// One line per tool call, for the record's body. A call that may have
-    /// changed something carries its idempotency key.
-    log: Vec<String>,
+    /// Where the record was when the run last wrote it.
+    path: Option<String>,
     /// Noura began writing how the run ended to its record.
     settling: bool,
     /// Its record says how it ended.

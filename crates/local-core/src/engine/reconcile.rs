@@ -181,6 +181,7 @@ impl WorkspaceEngine {
     /// first means the read sees the mark as that walk left it.
     pub(super) fn reconcile_if_needed(&self) -> Result<()> {
         let _changes = self.hold_changes();
+        self.reindex_stale_records();
         if !self.needs_reconcile() {
             self.recover_pending_chat_mutations()?;
         }
@@ -588,6 +589,7 @@ impl WorkspaceEngine {
             .lock()
             .map_err(|_| lock_error("watcher_poll"))?;
         let now = std::time::Instant::now();
+        let stale_records = self.stale_record_paths();
         for path in paths {
             let Ok(relative) = path.strip_prefix(&self.root) else {
                 continue;
@@ -664,13 +666,18 @@ impl WorkspaceEngine {
                 unrepresentable = true;
                 continue;
             };
-            reported.push(relative.clone());
             // A report of a path that still shows our recent write is our
             // own. One that went online-only meanwhile is outside, and
             // the check never reads it.
             if journal.reported(&relative, &path, now) {
+                // A run record the index refused to follow catches up on
+                // its own, without failing the poll for the rest.
+                if !stale_records.contains(&relative) {
+                    reported.push(relative);
+                }
                 continue;
             }
+            reported.push(relative.clone());
             external.push(relative);
         }
         drop(journal);

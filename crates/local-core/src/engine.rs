@@ -147,6 +147,8 @@ pub struct WorkspaceEngine {
     /// The run whose tool call each thread is running, whose changes the
     /// engine logs before it makes them.
     run_scopes: Mutex<HashMap<std::thread::ThreadId, activity::RunScope>>,
+    /// Run records whose last write the index couldn't record, by path.
+    stale_records: Mutex<HashSet<String>>,
     /// Test hook: the steps after which an undo stops, and those taken.
     #[cfg(any(test, feature = "test-hooks"))]
     undo_fault: Mutex<Option<(usize, usize)>>,
@@ -333,6 +335,7 @@ impl WorkspaceEngine {
             #[cfg(any(test, feature = "test-hooks"))]
             link_rewrite_hook: Mutex::new(None),
             run_scopes: Mutex::new(HashMap::new()),
+            stale_records: Mutex::new(HashSet::new()),
             #[cfg(any(test, feature = "test-hooks"))]
             undo_fault: Mutex::new(None),
             #[cfg(any(test, feature = "test-hooks"))]

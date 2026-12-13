@@ -508,11 +508,12 @@ impl Ai {
     }
 
     /// Take up the runs that a quit left `running`, from their last
-    /// checkpoint: each Orb run once, and only while the calls it left
-    /// can't have changed anything twice (see [`Ai::take_up`]). A plain
-    /// chat's run, or an Orb run Noura already took up once, becomes
-    /// `interrupted`: a plain chat answers again only when you press
-    /// Resume.
+    /// checkpoint, each once, and only while the calls it left can't have
+    /// changed anything twice (see [`Ai::take_up`]): an Orb's runs and a
+    /// plain chat's alike, so a run can carry on wherever it stopped. A
+    /// run Noura already took up once, or one it can't, such as one whose
+    /// Orb or provider went, becomes `interrupted`, and a plain chat
+    /// offers Resume.
     fn recover_orb_runs(self: &Arc<Self>, engine: &Arc<local_core::WorkspaceEngine>) {
         let Ok(records) = runs(engine, None) else {
             return;
@@ -529,11 +530,15 @@ impl Ai {
                 .map(|read| read.messages)
                 .unwrap_or_default();
             lock(&self.state).recovering.remove(&record.chat_id);
-            let orb = super::read(engine, &record.orb_id).ok();
+            let plain = record.orb_id == orb::DEFAULT_ORB_ID;
+            let orb = (!plain)
+                .then(|| super::read(engine, &record.orb_id).ok())
+                .flatten();
             // An Orb that waits for review takes up nothing.
-            let resumable = orb
-                .as_ref()
-                .is_some_and(|orb| self.orb_granted(engine, orb))
+            let resumable = (plain
+                || orb
+                    .as_ref()
+                    .is_some_and(|orb| self.orb_granted(engine, orb)))
                 && record.resumed == 0
                 && super::asked(&messages, &record.id);
             let interrupted = |ai: &Self| {
@@ -541,6 +546,7 @@ impl Ai {
                 if let Err(error) = update_record(
                     engine,
                     &record.id,
+                    Some(&record.relative_path),
                     &[
                         (
                             "status",
@@ -549,56 +555,68 @@ impl Ai {
                         ("error_code", Value::String(INTERRUPTED.to_owned())),
                         ("finished", Value::String(finished)),
                     ],
-                    None,
                 ) {
                     tracing::warn!(code = %error.code, "an interrupted run kept its record");
                 }
                 // Its messages read as the quit left them.
                 let _ = engine.recover_interrupted_chat(&record.chat_id);
             };
-            let Some(orb) = orb.filter(|_| resumable) else {
+            if !resumable {
                 interrupted(self);
                 continue;
+            }
+            let provider = match &orb {
+                Some(orb) => self.orb_provider(orb),
+                None => self.plain_provider(&messages, &record.id),
             };
-            let Ok(provider) = self.orb_provider(&orb) else {
+            let Ok(provider) = provider else {
                 interrupted(self);
                 continue;
             };
             if let Err(error) = update_record(
                 engine,
                 &record.id,
+                Some(&record.relative_path),
                 &[("resumed", Value::from(record.resumed + 1))],
-                None,
             ) {
-                tracing::warn!(code = %error.code, "an Orb run wasn't taken up");
+                tracing::warn!(code = %error.code, "a run wasn't taken up");
                 continue;
             }
-            let offered = self
-                .toolbox()
-                .map(|toolbox| toolbox.tools())
-                .unwrap_or_default();
-            let tools = super::allowed_tools(&orb.tools, &offered, self.web_ready());
-            let job = OrbJob {
-                orb_id: orb.id.clone(),
-                title: orb.title.clone(),
-                model: orb.model.clone(),
-                effort: orb.effort,
+            let saved = Record {
+                tool_calls: record.tool_calls,
+                steps: record.step,
+                path: Some(record.relative_path.clone()),
+                ..Record::default()
             };
-            self.add_orb_run(
-                &record.id,
-                (ORB_PLUGIN, &record.chat_id, &provider),
-                true,
-                tools,
-                job,
-                Record {
-                    tool_calls: record.tool_calls,
-                    steps: record.step,
-                    log: record.log.lines().map(str::to_owned).collect(),
-                    ..Record::default()
-                },
-            );
+            match orb {
+                Some(orb) => {
+                    let offered = self
+                        .toolbox()
+                        .map(|toolbox| toolbox.tools())
+                        .unwrap_or_default();
+                    let tools = super::allowed_tools(&orb.tools, &offered, self.web_ready());
+                    let job = OrbJob {
+                        orb_id: orb.id.clone(),
+                        title: orb.title.clone(),
+                        model: orb.model.clone(),
+                        effort: orb.effort,
+                    };
+                    self.add_orb_run(
+                        &record.id,
+                        (ORB_PLUGIN, &record.chat_id, &provider),
+                        true,
+                        tools,
+                        job,
+                        saved,
+                    );
+                }
+                None => {
+                    let tools = self.plain_tools().unwrap_or_default();
+                    self.add_plain_run(&record.id, &record.chat_id, &provider, tools, saved);
+                }
+            }
             if let Err(error) = self.take_up(engine, &record, &messages) {
-                tracing::warn!(code = %error.code, "an Orb run wasn't taken up");
+                tracing::warn!(code = %error.code, "a run wasn't taken up");
                 self.fail(&record.id, &error);
             }
             self.changed();

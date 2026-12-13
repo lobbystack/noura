@@ -288,8 +288,9 @@ impl RunState {
     /// The run `run` taken up after a quit: its thread holds `step`
     /// answers, and the last one asked for `calls`. At [`Event::Start`] a
     /// call whose key the record holds gets its result without running
-    /// again, one that only reads runs again, and any other ends the run
-    /// interrupted, since Noura can't tell whether it ran.
+    /// again, one that never started goes through its gate again, one
+    /// that only reads runs again, and any other ends the run interrupted,
+    /// since Noura can't tell whether it ran.
     pub(crate) fn resumed(
         run: &str,
         step: u32,
@@ -1001,6 +1002,23 @@ mod tests {
             [Effect::RunTool {
                 call: "call_1".to_owned(),
                 key: call_key("orb-run_1", 1, "call_1"),
+            }]
+        );
+
+        // One whose question the quit withdrew is asked again.
+        let (_, effects) = drive(
+            RunState::resumed(
+                "orb-run_1",
+                1,
+                LIMITS,
+                vec![(change("call_1", Gate::Asks), Found::NotStarted)],
+            ),
+            vec![Event::Start],
+        );
+        assert_eq!(
+            effects,
+            [Effect::AskApproval {
+                call: "call_1".to_owned(),
             }]
         );
 

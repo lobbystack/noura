@@ -1,10 +1,11 @@
 //! Seam 1 with a process stopped mid-stream: Noura quits or crashes while
 //! an answer streams in, or while a tool call waits for you. When it
-//! starts again, the answer reopens as interrupted and the chat offers to
-//! resume from your last message. A tool call reopens as completed only
-//! when the chat holds its result from the same run, with the same call ID
-//! and tool name, and otherwise as interrupted, and Noura never runs it
-//! again by itself.
+//! starts again, the answer it cut off reads as interrupted and Noura
+//! takes the run up from its last checkpoint by itself, as it does an
+//! Orb's: it asks the model again, or asks you again about a call that
+//! never started. A call whose own result the chat holds, from the same
+//! run, with the same call ID and tool name, is done and never runs
+//! again.
 //!
 //! The test runs a copy of this test binary as the process that stops:
 //! the ignored test `stops_mid_stream` chats on the same app data until
@@ -175,7 +176,7 @@ impl Stopped {
 }
 
 #[test]
-fn an_answer_a_crash_cut_off_reopens_as_interrupted_and_resumes_from_your_message() {
+fn an_answer_a_crash_cut_off_reads_as_interrupted_and_its_run_carries_on() {
     let Some(stopped) = Stopped::set_up(false) else {
         return;
     };
@@ -190,23 +191,18 @@ fn an_answer_a_crash_cut_off_reopens_as_interrupted_and_resumes_from_your_messag
     let provider = FakeProvider::new();
     let mut app = stopped.relaunch(&provider);
 
-    ai::wait_until(&mut app, "the answer reads as interrupted", |app| {
-        ai::lines(app).contains(&"Noura stopped before this answer finished.".to_owned())
-    });
-    let answer = stopped.messages("assistant").remove(0);
-    assert_eq!(
-        ai::frontmatter(&answer, "status").as_deref(),
-        Some("interrupted")
-    );
-    assert_eq!(ai::buttons(&app), ["Resume"]);
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(provider.requests().is_empty(), "nothing resumes by itself");
-
-    ai::press(&mut app, "resume");
+    // Noura takes the run up by itself: the cut-off answer stays as it
+    // was, and the model answers your message again.
     ai::wait_until(&mut app, "the request leaves", |_| {
         provider.requests().len() == 1
     });
     assert_eq!(provider.requests()[0].messages, ["user: Plan the garden"]);
+    let answers = stopped.messages("assistant");
+    assert_eq!(
+        ai::frontmatter(&answers[0], "status").as_deref(),
+        Some("interrupted"),
+        "{answers:?}"
+    );
     provider.say(0, "Plant garlic.");
     provider.finish(0);
     ai::wait_until(&mut app, "the answer ends", |app| {
@@ -215,12 +211,23 @@ fn an_answer_a_crash_cut_off_reopens_as_interrupted_and_resumes_from_your_messag
     assert_eq!(
         stopped.messages("user").len(),
         1,
-        "resuming writes no message of yours"
+        "taking the run up writes no message of yours"
+    );
+    // One run, taken up once, and done.
+    let records = run_records(&stopped.fixture.root);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        ai::frontmatter(&records[0], "status").as_deref(),
+        Some("succeeded")
+    );
+    assert_eq!(
+        ai::frontmatter(&records[0], "resumed").as_deref(),
+        Some("1")
     );
 }
 
 #[test]
-fn a_tool_call_reopens_as_completed_only_beside_its_own_result_and_never_runs_again() {
+fn a_call_that_never_started_asks_again_and_one_beside_its_own_result_never_runs_again() {
     let Some(stopped) = Stopped::set_up(true) else {
         return;
     };
@@ -229,8 +236,9 @@ fn a_tool_call_reopens_as_completed_only_beside_its_own_result_and_never_runs_ag
     assert_eq!(calls.len(), 3);
     assert!(stopped.messages("tool-result").is_empty());
     // As a crash just after Noura wrote a call's result leaves it: the
-    // first call's result names its run, its call and its tool, the
-    // second's names another tool, and the third's another run.
+    // first call's result names its run, its call and its tool. The
+    // second's names another tool and the third's another run, so neither
+    // is theirs.
     for (call, tool, run) in [
         ("call_1", "echoer__echo", None),
         ("call_2", "echoer__other", None),
@@ -246,10 +254,8 @@ fn a_tool_call_reopens_as_completed_only_beside_its_own_result_and_never_runs_ag
     let provider = FakeProvider::new();
     let mut app = stopped.relaunch(&provider);
 
-    ai::wait_until(&mut app, "the calls read as Noura left them", |app| {
-        ai::lines(app)
-            .contains(&"Noura stopped before this call finished and won't rerun it.".to_owned())
-    });
+    // The run carries on: the first call is done, and Noura asks again
+    // about the two that waited for you when it stopped.
     let status = |call: &str| {
         let text = stopped
             .messages("tool-call")
@@ -258,30 +264,45 @@ fn a_tool_call_reopens_as_completed_only_beside_its_own_result_and_never_runs_ag
             .unwrap();
         ai::frontmatter(&text, "status")
     };
+    for call in ["call_2", "call_3"] {
+        let prompt = ai::tool_prompt(&mut app);
+        assert_eq!(prompt.call, call);
+        app.answer_ai_tool(&prompt, false);
+    }
     assert_eq!(status("call_1").as_deref(), Some("completed"));
-    assert_eq!(status("call_2").as_deref(), Some("interrupted"));
-    assert_eq!(status("call_3").as_deref(), Some("interrupted"));
-    assert_eq!(app.ai_tool_prompt(), None, "Noura asks about nothing");
-    assert_eq!(ai::buttons(&app), ["Resume"]);
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(provider.requests().is_empty(), "nothing resumes by itself");
-    assert_eq!(stopped.messages("tool-result").len(), 3);
-
-    // The resumed request tells the model what already ran, so it doesn't
-    // ask for the first call again, and leaves out the calls without
-    // their own result.
-    ai::press(&mut app, "resume");
     ai::wait_until(&mut app, "the request leaves", |_| {
         provider.requests().len() == 1
     });
+    // The model learns the first call's result once, and that you said no
+    // to the other two; neither ran.
+    let request = provider.requests()[0].messages.clone();
+    assert_eq!(request[0], "user: Echo hi three times");
     assert_eq!(
-        provider.requests()[0].messages,
-        [
-            "user: Echo hi three times",
-            "assistant: call call_1 echoer__echo {\"text\":\"hi\"}",
-            "tool: result call_1 {\"text\":\"hi\"}",
-        ]
+        request
+            .iter()
+            .filter(|line| line.starts_with("tool: result call_1"))
+            .count(),
+        1,
+        "{request:?}"
     );
+    for call in ["call_2", "call_3"] {
+        assert!(
+            request
+                .iter()
+                .any(|line| line.starts_with(&format!("tool: result {call}"))
+                    && !line.contains("\"text\":\"hi\"")),
+            "{request:?}"
+        );
+    }
+}
+
+/// The run records of the workspace's chats, with their text.
+fn run_records(root: &Path) -> Vec<String> {
+    ai::chat_files(root)
+        .into_iter()
+        .filter(|(path, _)| path.contains("/Runs/"))
+        .map(|(_, text)| text)
+        .collect()
 }
 
 /// Write a completed result for the tool call `call`, a tool-call file's

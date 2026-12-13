@@ -940,6 +940,7 @@ impl Ai {
         );
         let now = self.system.now();
         let date = now.to_zoned(self.system.time_zone()).date().to_string();
+        let record_path = orb::run_path(&start.orb.relative_path, &date, &id);
         engine
             .create_object_checked_with_id(
                 &id,
@@ -947,7 +948,7 @@ impl Ai {
                     object_type: orb::ORB_RUN_TYPE.to_owned(),
                     title: String::new(),
                     body: String::new(),
-                    relative_path: Some(orb::run_path(&start.orb.relative_path, &date, &id)),
+                    relative_path: Some(record_path.clone()),
                     properties: record_properties(&[
                         ("orb_id", Value::String(start.orb.id.clone())),
                         ("chat_id", Value::String(chat.clone())),
@@ -993,7 +994,10 @@ impl Ai {
             false,
             tools,
             job,
-            Record::default(),
+            Record {
+                path: Some(record_path),
+                ..Record::default()
+            },
         );
         self.launch(&id, engine, Ask::Message(start.message));
         self.changed();
@@ -1599,35 +1603,19 @@ fn remember(engine: &WorkspaceEngine, orb: &Orb, line: &str) -> Result<String, S
     Err("The memory file kept changing, so Noura left it as it was.".to_owned())
 }
 
-/// Write `changes` and, when given, `log` as the body, to the run record
-/// `id`, reading it again when someone changed it meanwhile.
+/// Write `changes` to the run record `id`, last seen at `hint`. The write
+/// reads the record's file, not the index, so it lands while the index
+/// refuses writes, as chat writes do. Returns where the record is.
 pub(super) fn update_record(
     engine: &WorkspaceEngine,
     id: &str,
+    hint: Option<&str>,
     changes: &[(&str, Value)],
-    log: Option<String>,
-) -> Result<(), CoreError> {
-    let mut attempts = 0;
-    loop {
-        attempts += 1;
-        let current = engine.read_object(id)?;
-        let updated = engine.update_object_checked(
-            id,
-            ObjectPatch {
-                title: None,
-                body: log.clone(),
-                properties: record_properties(changes),
-                remove_properties: Vec::new(),
-                expected_revision: current.revision,
-            },
-            &orb::orb_registry(),
-        );
-        match updated {
-            Ok(_) => return Ok(()),
-            Err(error) if error.code == "revision_conflict" && attempts < 3 => {}
-            Err(error) => return Err(error),
-        }
-    }
+) -> Result<String, CoreError> {
+    let written = engine.update_run_record(id, hint, |record| {
+        record.properties.extend(record_properties(changes));
+    })?;
+    Ok(written.relative_path)
 }
 
 /// Rename the Orb `object` to `title`: its folder, when the folder is its
@@ -1712,13 +1700,13 @@ fn public_run(run: &OrbRun) -> AiOrbRun {
     }
 }
 
-/// The threads of the Orb runs a quit left `running` in the workspace,
+/// The chats of the runs a quit left `running` in the workspace,
 /// whose messages stay as the quit left them until Noura takes the runs up.
 pub(super) fn left_running(engine: &WorkspaceEngine) -> std::collections::HashSet<String> {
     runs(engine, None)
         .unwrap_or_default()
         .into_iter()
-        .filter(|run| run.status == RunStatus::Running && run.orb_id != orb::DEFAULT_ORB_ID)
+        .filter(|run| run.status == RunStatus::Running)
         .map(|run| run.chat_id)
         .collect()
 }

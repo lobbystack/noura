@@ -6,13 +6,15 @@
 //!
 //! Every effect ends with its bytes on disk before the next one starts:
 //! a request writes the answer, each of its calls and the run record's
-//! step, a tool call its result, and the end the record's status. In an
-//! Orb's run, which Noura takes up after a quit, a call that may change
-//! something writes a line with its idempotency key to the run record
-//! before it starts, `started`, and again once it returns, `completed` or
-//! `failed`, before its result. A run taken up later runs a call with no
-//! line, writes the result of one whose line says it ended, and ends
-//! interrupted at one that only started, so no call ever runs twice.
+//! step, a tool call its result, and the end the record's status. A call
+//! that may change something writes a line with its idempotency key to
+//! the run record before it starts, `started`, and again once it returns,
+//! `completed` or `failed`, before its result; while it runs, each file
+//! it changes lands in the record's activity log first (see
+//! `local_core`'s run scope). A run taken up after a quit, an Orb's or a
+//! plain chat's, runs a call with no line, writes the result of one whose
+//! line says it ended, and ends interrupted at one that only started, so
+//! no call ever runs twice.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -29,7 +31,10 @@ use local_core::{
 };
 use plugin_host::{AiRunStatus, AiToolCall, AiToolDefinition, KERNEL_PLUGIN_ID, ServiceError};
 use serde_json::Value;
-use workspace_format::orb::{self, RunStatus};
+use workspace_format::{
+    orb::{self, RunStatus},
+    run_log::{CallLine, LogLine, RunLog, STARTED},
+};
 
 use super::machine::{
     self, CallSpec, Effect, Ending, Event, Found, Gate, Limits, PLUGIN_DISABLED, Reach, RunState,
@@ -135,13 +140,14 @@ impl Ai {
             .to_zoned(self.system.time_zone())
             .date()
             .to_string();
+        let record = orb::run_path(&path, &date, id);
         engine.create_object_checked_with_id(
             id,
             local_core::CreateObjectInput {
                 object_type: orb::ORB_RUN_TYPE.to_owned(),
                 title: String::new(),
                 body: String::new(),
-                relative_path: Some(orb::run_path(&path, &date, id)),
+                relative_path: Some(record.clone()),
                 properties: orbs::record_properties(&[
                     ("orb_id", Value::String(orb::DEFAULT_ORB_ID.to_owned())),
                     ("chat_id", Value::String(chat.to_owned())),
@@ -156,9 +162,71 @@ impl Ai {
             &orb::orb_registry(),
         )?;
         if let Some(run) = lock(&self.state).runs.get_mut(id) {
-            run.record = Some(Record::default());
+            run.record = Some(Record {
+                path: Some(record),
+                ..Record::default()
+            });
         }
         Ok(())
+    }
+
+    /// Put the plain chat run `id`, which a quit left in `chat`, in the
+    /// service's runs to take up, asking `provider`, with what its
+    /// `record` holds.
+    pub(in crate::ai) fn add_plain_run(
+        &self,
+        id: &str,
+        chat: &str,
+        provider: &str,
+        tools: Vec<AiToolDefinition>,
+        record: Record,
+    ) {
+        let mut run = Run::new(id, orbs::ORB_PLUGIN, chat, provider, true, tools);
+        run.record = Some(record);
+        lock(&self.state).runs.insert(id.to_owned(), run);
+    }
+
+    /// The provider a plain chat's run `run`, which a quit left, asks
+    /// again: the one its last answer asked while you still have it on,
+    /// otherwise the default Orb's, otherwise your first.
+    pub(crate) fn plain_provider(
+        &self,
+        messages: &[ChatMessage],
+        run: &str,
+    ) -> Result<String, ServiceError> {
+        let asked = messages
+            .iter()
+            .rev()
+            .filter(|message| message.run_id == run && message.kind == ChatMessageKind::Assistant)
+            .find_map(|message| message.provider_id.clone());
+        let default = lock(&self.default_orb).current().provider.clone();
+        let providers = self.providers()?;
+        [asked, default]
+            .into_iter()
+            .flatten()
+            .find(|chosen| providers.iter().any(|provider| &provider.id == chosen))
+            .or_else(|| providers.first().map(|provider| provider.id.clone()))
+            .ok_or_else(|| ServiceError::NotFound("provider".to_owned()))
+    }
+
+    /// Where the run `id`'s record was last, when it has one.
+    fn record_path(&self, id: &str) -> Option<Option<String>> {
+        lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.record.as_ref())
+            .map(|record| record.path.clone())
+    }
+
+    /// Note where the run `id`'s record is now.
+    fn record_moved(&self, id: &str, path: String) {
+        if let Some(record) = lock(&self.state)
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.record.as_mut())
+        {
+            record.path = Some(path);
+        }
     }
 
     /// This device's ID for a run record's `executor`.
@@ -422,14 +490,13 @@ impl Ai {
 
     /// Write `step` to the run's record.
     fn checkpoint(&self, id: &str, engine: &WorkspaceEngine, step: u32) -> Result<(), CoreError> {
-        let has_record = lock(&self.state)
-            .runs
-            .get(id)
-            .is_some_and(|run| run.record.is_some());
-        if !has_record {
+        let Some(hint) = self.record_path(id) else {
             return Ok(());
-        }
-        orbs::update_record(engine, id, &[("step", Value::from(step))], None)
+        };
+        let path =
+            orbs::update_record(engine, id, hint.as_deref(), &[("step", Value::from(step))])?;
+        self.record_moved(id, path);
+        Ok(())
     }
 
     /// Ask whether the call `call` may run, unless an approval of yours
@@ -770,7 +837,6 @@ impl Ai {
         }
         run.tool_calls = calls;
         run.tool_messages = messages;
-        let durable = run.orb.is_some() && run.record.is_some();
         drop(state);
         local.answers += 1;
         if let Some(record) = lock(&self.state)
@@ -780,9 +846,9 @@ impl Ai {
         {
             record.steps = local.answers;
         }
-        // An Orb's run is taken up after a quit from its record's step: it
-        // tells a call that never started from one that may have.
-        if durable && let Err(error) = self.checkpoint(id, engine, local.answers) {
+        // A run is taken up after a quit from its record's step: it tells
+        // a call that never started from one that may have.
+        if let Err(error) = self.checkpoint(id, engine, local.answers) {
             tracing::warn!(code = %error.code, "a run record kept its old step");
         }
         Event::Answered(specs)
@@ -895,7 +961,8 @@ impl Ai {
                 let changes = info.reach == Reach::Changes;
                 if changes {
                     let _writing = lock(&writes);
-                    if let Err(error) = ai.log_call(&run, &engine, &info.call, STARTED, &key) {
+                    if let Err(error) = ai.log_call(&run, &engine, &info.call, STARTED, Some(&key))
+                    {
                         // Without the line, a run taken up later would run
                         // the call again: it doesn't run now.
                         let _ = sender.send(ai.write_failed(&run, &error));
@@ -904,6 +971,23 @@ impl Ai {
                     }
                 }
                 ai.gate(&info.call.name);
+                // Each file the call changes lands in the record's activity
+                // log, with a copy of what it replaced, before the change.
+                let scope = match ai.record_path(&run) {
+                    Some(hint) => engine.open_run_scope(&run, &key, hint.as_deref()).map(Some),
+                    None => Ok(None),
+                };
+                let scope = match scope {
+                    Ok(scope) => scope,
+                    // Without its record, a change couldn't be logged: a
+                    // call that may change something doesn't run.
+                    Err(error) if changes => {
+                        let _ = sender.send(ai.write_failed(&run, &error));
+                        let _ = sender.send(Event::ToolDone(info.call.id.clone()));
+                        return;
+                    }
+                    Err(_) => None,
+                };
                 let settled = match &info.target {
                     Some(target) => ai.run_call(&run, target, &info.call),
                     None => tools::Settled::Failed {
@@ -911,6 +995,7 @@ impl Ai {
                         message: "This chat offers no tool by this name.".to_owned(),
                     },
                 };
+                drop(scope);
                 if changes && ai.stops_in_tool(&stopped, RunStopPoint::AfterTool) {
                     return;
                 }
@@ -1009,16 +1094,10 @@ impl Ai {
             ChatMessageStatus::Cancelled => "cancelled",
             ChatMessageStatus::InProgress => "in progress",
         };
-        match key {
-            // The call's result in the chat still tells a run taken up
-            // later that it ran, so a line that didn't reach the record
-            // only warns.
-            Some(key) => {
-                if let Err(error) = self.log_call(id, engine, &info.call, ended, key) {
-                    tracing::warn!(code = %error.code, "a run record missed a call's key");
-                }
-            }
-            None => self.note_call(id, &info.call, ended),
+        // The call's result in the chat still tells a run taken up later
+        // that it ran, so a line that didn't reach the record only warns.
+        if let Err(error) = self.log_call(id, engine, &info.call, ended, key) {
+            tracing::warn!(code = %error.code, "a run record missed a call's line");
         }
         if self.stops_in_tool(stopped, RunStopPoint::BeforeResult) {
             return Ok(());
@@ -1035,59 +1114,50 @@ impl Ai {
         )
     }
 
-    /// Add a line for `call`, which ended as `ended`, to the run's record.
-    fn note_call(&self, id: &str, call: &AiToolCall, ended: &str) {
-        if let Some(record) = lock(&self.state)
-            .runs
-            .get_mut(id)
-            .and_then(|run| run.record.as_mut())
-        {
-            record.tool_calls += 1;
-            record.log.push(format!("- `{}` · {ended}", call.name));
-        }
-    }
-
-    /// Set the line of the call `call` whose key is `key` in the run's
-    /// record to `ended`: [`STARTED`] as it starts, then how it ended. An
-    /// Orb's run writes the record now, so the line is on disk before the
-    /// call runs or its result is written; a plain chat's run, which Noura
-    /// never takes up after a quit, keeps it for the record's last write.
+    /// Write the line of the call `call` to the run's record, `ended` as
+    /// it ended or [`STARTED`] as it starts. A call that may change
+    /// something names its `key`, and its line changes in place once it
+    /// ends; any other call adds its line once it ends. The line is on
+    /// disk before the call runs or its result is written.
     fn log_call(
         &self,
         id: &str,
         engine: &WorkspaceEngine,
         call: &AiToolCall,
         ended: &str,
-        key: &str,
+        key: Option<&str>,
     ) -> Result<(), CoreError> {
-        let written = {
-            let mut state = lock(&self.state);
-            let Some(run) = state.runs.get_mut(id) else {
-                return Ok(());
-            };
-            let durable = run.orb.is_some();
-            let Some(record) = run.record.as_mut() else {
-                return Ok(());
-            };
-            let line = format!("- `{}` · {ended} · key {key}", call.name);
-            match record.log.iter_mut().find(|known| known.ends_with(key)) {
-                Some(known) => *known = line,
-                None => {
-                    record.tool_calls += 1;
-                    record.log.push(line);
-                }
-            }
-            durable.then(|| (record.tool_calls, log_body(&record.log)))
-        };
-        let Some((count, body)) = written else {
+        let Some(hint) = self.record_path(id) else {
             return Ok(());
         };
-        orbs::update_record(
-            engine,
-            id,
-            &[("tool_calls", Value::from(count))],
-            Some(body),
-        )
+        let mut calls = 0;
+        let written = engine.update_run_record(id, hint.as_deref(), |record| {
+            let mut log = RunLog::parse(&record.body);
+            let line = CallLine {
+                tool: call.name.clone(),
+                ended: ended.to_owned(),
+                key: key.map(str::to_owned),
+            };
+            if key.is_some() {
+                log.set_call(line);
+            } else {
+                log.lines.push(LogLine::Call(line));
+            }
+            calls = u32::try_from(log.calls()).unwrap_or(u32::MAX);
+            record.body = log.serialize();
+            record
+                .properties
+                .insert("tool_calls".to_owned(), Value::from(calls));
+        })?;
+        if let Some(record) = lock(&self.state)
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.record.as_mut())
+        {
+            record.tool_calls = calls;
+            record.path = Some(written.relative_path);
+        }
+        Ok(())
     }
 
     /// Show the run as ended with `ending`, and write how it ended to its
@@ -1202,9 +1272,9 @@ impl Ai {
             ("step", Value::from(record.steps)),
             ("finished", Value::String(finished)),
         ];
-        if let Err(error) = orbs::update_record(&engine, id, &changes, Some(log_body(&record.log)))
-        {
-            tracing::warn!(code = %error.code, "a run record kept its old status");
+        match orbs::update_record(&engine, id, record.path.as_deref(), &changes) {
+            Ok(path) => self.record_moved(id, path),
+            Err(error) => tracing::warn!(code = %error.code, "a run record kept its old status"),
         }
         if let Some(record) = lock(&self.state)
             .runs
@@ -1258,6 +1328,8 @@ impl Ai {
             .max(u32::try_from(answers.len()).unwrap_or(u32::MAX));
         let (offered, names) = self.offered();
         let mut listed = Vec::new();
+        let log = RunLog::parse(&record.log);
+        let mut settled_ids = Vec::new();
         {
             let state = lock(&self.state);
             let Some(run) = state.runs.get(&record.id) else {
@@ -1304,17 +1376,22 @@ impl Ai {
             if let Some(ask) = ask {
                 asks.insert(call_id.clone(), ask);
             }
+            // A result counts only beside its own call: the same run, call
+            // ID and tool, as the chat's recovery reads it.
             let settled = messages.iter().any(|result| {
                 result.kind == ChatMessageKind::ToolResult
                     && result.run_id == record.id
                     && result.tool_call_id.as_deref() == Some(call_id.as_str())
+                    && result.tool_name.as_deref() == Some(info.call.name.as_str())
                     && result.status == ChatMessageStatus::Completed
             });
+            if settled && let Some(message) = &info.message {
+                settled_ids.push(message.clone());
+            }
             let key = orb::call_key(&record.id, step, &call_id);
-            let line = record.log.lines().find(|line| line.ends_with(&key));
-            let state = match line {
+            let state = match log.call(&key) {
                 _ if settled => Found::Settled,
-                Some(line) if line.contains(&format!(" · {STARTED} · ")) => Found::Unsettled,
+                Some(line) if line.ended == STARTED => Found::Unsettled,
                 Some(_) => Found::Recorded,
                 // The record took this step before any of its calls
                 // started, and a call that may change something notes
@@ -1326,8 +1403,38 @@ impl Ai {
             found.push((spec_of(&info), state));
             seeds.push(CallInfoSeed(info));
         }
+        // A call whose own result the chat holds reads as completed.
+        for message in messages.iter().filter(|message| {
+            message.run_id == record.id
+                && message.kind == ChatMessageKind::ToolCall
+                && message.status == ChatMessageStatus::InProgress
+                && settled_ids.contains(&message.id)
+        }) {
+            let read = engine.read_chat(&record.chat_id)?;
+            engine.finish_chat_tool_call(local_core::FinishChatToolCallInput {
+                chat_id: record.chat_id.clone(),
+                message_id: message.id.clone(),
+                content: message.content.clone(),
+                status: ChatMessageStatus::Completed,
+                error_code: None,
+                expected_chat_revision: read.chat.revision,
+                expected_message_revision: message.revision.clone(),
+            })?;
+        }
+        // The run shows the calls it takes up, and asks about them, as it
+        // did before the quit.
         if let Some(run) = lock(&self.state).runs.get_mut(&record.id) {
             run.asks = asks;
+            for CallInfoSeed(info) in &seeds {
+                if let Some(target) = &info.target {
+                    run.targets.insert(info.call.id.clone(), target.clone());
+                }
+                if let Some(message) = &info.message {
+                    run.tool_messages
+                        .insert(info.call.id.clone(), message.clone());
+                }
+                run.tool_calls.push(info.call.clone());
+            }
         }
         let denials = denials_in_a_row(&record.id, messages);
         let machine = RunState::resumed(&record.id, step, LIMITS, found).with_denials(denials);
@@ -1359,10 +1466,6 @@ const TICK: std::time::Duration = std::time::Duration::from_millis(50);
 /// How often a run that waits for your answer looks for an approval from
 /// another device.
 const APPROVAL_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
-
-/// The line of a call that may change something, from its start until it
-/// ends.
-const STARTED: &str = "started";
 
 /// The tool name of the chat's record of the `AGENTS.md` files a run
 /// loaded. No run offers it, and requests leave it out.
@@ -1455,13 +1558,4 @@ fn spec_of(info: &CallInfo) -> CallSpec {
             Some(_) => Gate::Runs,
         },
     }
-}
-
-/// A run record's body: one line per tool call.
-fn log_body(log: &[String]) -> String {
-    let mut body = log.join("\n");
-    if !body.is_empty() {
-        body.push('\n');
-    }
-    body
 }
