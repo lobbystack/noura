@@ -588,7 +588,7 @@ jobs:
           NOURA_SANDBOX_EXPECTED: sandboxed
       # The egress proxy's tests run sandboxed commands through the proxy.
       - name: Run the egress proxy's tests in the sandbox
-        run: cargo test -p local-core --locked --test it proxy::
+        run: 'cargo test -p local-core --locked --test it proxy::'
         env:
           NOURA_SANDBOX_EXPECTED: sandboxed
       - name: Check that a release build sends no telemetry
