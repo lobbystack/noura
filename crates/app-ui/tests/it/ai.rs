@@ -630,8 +630,17 @@ fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Optio
     })
 }
 
-const TOOL_PROMPT: &str = "Allow this tool call?";
+/// The approval sheet before a call to Tasks' create, as its title names
+/// the action.
+const TOOL_PROMPT: &str = "Use Tasks: create";
 
+/// The sheet before a call to Tasks' list.
+const LIST_PROMPT: &str = "Use Tasks: list";
+
+/// The approval sheet: its title is the action in the kernel's words,
+/// with the Orb and the run under it, then the call's arguments by
+/// field, the plugin and the tool, and the scope to allow it for. It
+/// opens on Deny, and Escape denies.
 #[test]
 fn noura_s_tool_prompt_names_the_tool_its_plugin_and_input_and_escape_denies() {
     let Some(mut tooled) = asking_for_a_tool() else {
@@ -640,20 +649,34 @@ fn noura_s_tool_prompt_names_the_tool_its_plugin_and_input_and_escape_denies() {
     let harness = &mut tooled.harness;
     let dialog = harness.get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT);
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-    // The prompt names the call as the chat does, and shows its input.
     // The tool's description, written for the model, stays out of it.
     let shown = texts(dialog.query_all(By::new().role(Role::Label)));
     assert_eq!(
         shown,
         [
             TOOL_PROMPT,
-            "create from Tasks",
-            "Input",
-            "{\n  \"title\": \"Water the tomatoes\"\n}",
+            "Noura · Add a task to water the tomatoes",
+            "title",
+            "Water the tomatoes",
+            "Tasks · create",
         ],
     );
+    let scopes = dialog.get_by_role_and_label(Role::RadioGroup, "Allow for");
+    let options: Vec<String> = scopes
+        .query_all(By::new().role(Role::RadioButton))
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    // A plain chat has no Orb file, so Always doesn't show.
+    assert_eq!(options, ["Once", "This run", "1 hour"]);
+    assert_eq!(
+        scopes
+            .get_by_role_and_label(Role::RadioButton, "Once")
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
     dialog.get_by_role_and_label(Role::Button, "Deny");
-    dialog.get_by_role_and_label(Role::Button, "Allow once");
+    dialog.get_by_role_and_label(Role::Button, "Allow");
     assert_eq!(focused(harness).as_deref(), Some("Deny"));
 
     press(harness, Key::Escape);
@@ -691,6 +714,107 @@ fn noura_s_tool_prompt_names_the_tool_its_plugin_and_input_and_escape_denies() {
             .exists()
     );
     assert_eq!(tooled.provider.requests.load(Ordering::SeqCst), 2);
+}
+
+/// The approval records in `workspace`, as text.
+fn approval_records(workspace: &std::path::Path) -> Vec<String> {
+    let mut records = Vec::new();
+    for run in std::fs::read_dir(workspace.join(".noura/approvals"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        for file in std::fs::read_dir(run.path()).into_iter().flatten().flatten() {
+            records.push(std::fs::read_to_string(file.path()).unwrap());
+        }
+    }
+    records
+}
+
+/// The timed scope reads 1 hour, and once picked its menu offers Today,
+/// which allows the call until midnight as a signed record.
+#[test]
+fn the_timed_scope_offers_today_from_its_menu() {
+    let Some(mut tooled) = asking_for_a_tool() else {
+        return;
+    };
+    let harness = &mut tooled.harness;
+    let radio = |harness: &Ui, label: &str| {
+        harness
+            .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .get_by_role_and_label(Role::RadioGroup, "Allow for")
+            .get_by_role_and_label(Role::RadioButton, label)
+            .accesskit_node()
+            .toggled()
+    };
+    harness
+        .get_by_role_and_label(Role::RadioButton, "1 hour")
+        .click();
+    settle(harness);
+    assert_eq!(radio(harness, "1 hour"), Some(egui::accesskit::Toggled::True));
+    harness
+        .get_by_role_and_label(Role::RadioButton, "1 hour")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Today")
+        .click();
+    settle(harness);
+    assert_eq!(radio(harness, "Today"), Some(egui::accesskit::Toggled::True));
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    harness
+        .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+        .get_by_role_and_label(Role::Button, "Allow")
+        .click();
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .is_none()
+            && all_labels(harness).contains(&"Done.".to_owned())
+    });
+    assert!(
+        tooled
+            .workspace
+            .join("Tasks/Water the tomatoes.md")
+            .exists()
+    );
+    let records = approval_records(&tooled.workspace);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(records[0].contains("\nscope: until "), "{}", records[0]);
+}
+
+/// A click outside the sheet denies the call.
+#[test]
+fn a_click_outside_the_sheet_denies() {
+    let Some(mut tooled) = asking_for_a_tool() else {
+        return;
+    };
+    let harness = &mut tooled.harness;
+    let sheet = harness
+        .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+        .rect();
+    let at = egui::pos2(sheet.center().x, (sheet.top() - 40.0).max(4.0));
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .is_none()
+            && all_labels(harness).contains(&"Done.".to_owned())
+    });
+    assert!(
+        !tooled
+            .workspace
+            .join("Tasks/Water the tomatoes.md")
+            .exists()
+    );
+    assert!(approval_records(&tooled.workspace).is_empty());
 }
 
 /// Wait until the chat shows the model's last answer, Done., with the
@@ -817,10 +941,11 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     let provider = Arc::new(ListsEachTime::default());
-    harness
-        .state_mut()
-        .app_mut()
-        .set_ai_client(provider.clone());
+    let app = harness.state_mut().app_mut();
+    app.set_ai_client(provider.clone());
+    // A read the build claims but you never approved counts as a change,
+    // which asks while the chat asks before changes.
+    app.set_ai_asks_before_changes(true).unwrap();
     settle(&mut harness);
     open_page(&mut harness, "AI");
     wait_until(&mut harness, |harness| {
@@ -832,18 +957,18 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
     send(&mut harness, "What's on my list?");
     wait_until(&mut harness, |harness| {
         harness
-            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .query_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
             .is_some()
     });
     let shown = texts(
         harness
-            .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+            .get_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
             .query_all(By::new().role(Role::Label)),
     );
-    assert_eq!(shown[1], "list from Tasks", "{shown:?}");
+    assert_eq!(shown.last().map(String::as_str), Some("Tasks · list"), "{shown:?}");
     harness
-        .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
-        .get_by_role_and_label(Role::Button, "Allow once")
+        .get_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
+        .get_by_role_and_label(Role::Button, "Allow")
         .click();
     wait_until(&mut harness, |harness| {
         all_labels(harness).contains(&"Done.".to_owned())
@@ -900,7 +1025,7 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
     wait_until(&mut harness, |harness| {
         assert!(
             harness
-                .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
+                .query_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
                 .is_none(),
             "Noura asks about nothing"
         );
@@ -913,10 +1038,10 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
     });
 }
 
-/// The AI plugin's page in Settings has the switch, on until you turn it
-/// off, and the choice reaches the app.
+/// The AI plugin's page in Settings has the switch, off until you turn it
+/// on, as plain chats start in Auto mode, and the choice reaches the app.
 #[test]
-fn the_ai_plugin_s_page_has_the_asking_switch_on_by_default() {
+fn the_ai_plugin_s_page_has_the_asking_switch_off_by_default() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     create_workspace(app_data.path(), &parent.path().join("Garden"));
@@ -937,13 +1062,13 @@ fn the_ai_plugin_s_page_has_the_asking_switch_on_by_default() {
             .accesskit_node()
             .toggled()
     };
-    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::True));
+    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::False));
     harness
         .get_by_role_and_label(Role::Switch, ASK_BEFORE_CHANGES)
         .click_accesskit();
     settle(&mut harness);
-    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::False));
-    assert!(!harness.state().app().ai_asks_before_changes());
+    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::True));
+    assert!(harness.state().app().ai_asks_before_changes());
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }
 
@@ -958,7 +1083,7 @@ fn tab_and_enter_allow_the_call_once() {
     assert_eq!(focused(harness).as_deref(), Some("Deny"));
 
     press(harness, Key::Tab);
-    assert_eq!(focused(harness).as_deref(), Some("Allow once"));
+    assert_eq!(focused(harness).as_deref(), Some("Allow"));
     press(harness, Key::Enter);
     wait_until(harness, |harness| {
         harness
@@ -1127,7 +1252,7 @@ fn a_long_input_scrolls_and_keeps_deny_and_allow_once_in_view() {
         "the whole input stays readable"
     );
     // The window is 700 points tall.
-    for button in ["Deny", "Allow once"] {
+    for button in ["Deny", "Allow"] {
         let rect = dialog.get_by_role_and_label(Role::Button, button).rect();
         assert!(rect.max.y <= 700.0, "{button} at {rect:?}");
     }

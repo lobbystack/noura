@@ -818,9 +818,9 @@ fn search_for(harness: &mut Ui, query: &str) {
 }
 
 /// Send `question` from the AI page's message box with the pointer, as a
-/// key would show the focus ring on the tool prompt's Deny, allow the
-/// task the AI asks to create, and wait until the chat shows the created
-/// task's row and the answer that names it, which says `due`.
+/// key would show a focus ring, and wait until the chat shows the task
+/// the AI created without asking, in Auto mode, and the answer that names
+/// it, which says `due`.
 fn ask(harness: &mut Ui, question: &str, due: &str) {
     open_rail_page(harness, "AI", Role::Form, MESSAGE);
     let field = || (Role::MultilineTextInput, MESSAGE);
@@ -833,15 +833,6 @@ fn ask(harness: &mut Ui, question: &str, due: &str) {
     harness
         .get_by_role_and_label(Role::Form, MESSAGE)
         .get_by_role_and_label(Role::Button, "Send")
-        .click();
-    wait_until(harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
-            .is_some()
-    });
-    harness
-        .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
-        .get_by_role_and_label(Role::Button, "Allow once")
         .click();
     wait_until(harness, |harness| {
         let done = harness
@@ -862,9 +853,6 @@ fn ask(harness: &mut Ui, question: &str, due: &str) {
 
 /// The chat's row for the call that created the task.
 const CREATED: &str = "create from Tasks";
-
-/// Noura's prompt before a tool call.
-const TOOL_PROMPT: &str = "Allow this tool call?";
 
 /// The AI page's message box.
 const MESSAGE: &str = "Message Noura";
