@@ -40,8 +40,8 @@ pub fn doing(tool: &str, arguments: &str) -> String {
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
     match tool {
-        "web_search" => "Searching the web".to_owned(),
-        "web_fetch" => match field("url") {
+        "noura__web_search" | "web_search" => "Searching the web".to_owned(),
+        "noura__web_fetch" | "web_fetch" => match field("url") {
             Some(url) => format!("Reading {}", page(&url)),
             None => "Reading a page".to_owned(),
         },
@@ -63,11 +63,11 @@ pub fn done(tool: &str, arguments: &str) -> String {
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
     match tool {
-        "web_search" => match field("query") {
+        "noura__web_search" | "web_search" => match field("query") {
             Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
             None => "Searched the web".to_owned(),
         },
-        "web_fetch" => match field("url") {
+        "noura__web_fetch" | "web_fetch" => match field("url") {
             Some(url) => format!("Opened {}", page(&url)),
             None => "Opened a page".to_owned(),
         },
@@ -138,12 +138,15 @@ mod tests {
     #[test]
     fn steps_read_from_the_tool_and_its_arguments() {
         let fetch = r#"{"url":"https://www.twilio.com/pricing/?ref=x"}"#;
-        assert_eq!(doing("web_fetch", fetch), "Reading twilio.com/pricing");
-        assert_eq!(done("web_fetch", fetch), "Opened twilio.com/pricing");
-        let search = r#"{"query":"Italian\nnumbers"}"#;
-        assert_eq!(doing("web_search", search), "Searching the web");
         assert_eq!(
-            done("web_search", search),
+            doing("noura__web_fetch", fetch),
+            "Reading twilio.com/pricing"
+        );
+        assert_eq!(done("noura__web_fetch", fetch), "Opened twilio.com/pricing");
+        let search = r#"{"query":"Italian\nnumbers"}"#;
+        assert_eq!(doing("noura__web_search", search), "Searching the web");
+        assert_eq!(
+            done("noura__web_search", search),
             "Searched the web for \u{201c}Italian numbers\u{201d}"
         );
         let read = r#"{"path":"Clients/Acme.md"}"#;

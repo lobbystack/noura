@@ -39,7 +39,9 @@ pub(super) fn column(ui: &mut Ui, node: &ViewNode, width: u32, kit: &mut Kit) {
             let room = ui.clip_rect().height();
             ui.add_space((room * 0.14).clamp(24.0, 140.0));
         }
+        let outer = std::mem::replace(&mut kit.in_column, true);
         children(ui, &node.children, kit);
+        kit.in_column = outer;
     });
 }
 
@@ -157,10 +159,17 @@ pub(super) fn section(
 }
 
 /// The mark before a row's title for how far it has come.
-fn mark(state: ActivityState, palette: &Palette) -> (icons::Icon, egui::Color32) {
+fn mark(
+    ctx: &egui::Context,
+    state: ActivityState,
+    palette: &Palette,
+) -> (icons::Icon, egui::Color32) {
     match state {
         ActivityState::Waiting => (icons::CIRCLE, palette.muted_foreground),
-        ActivityState::Running => (icons::SPINNER, palette.primary),
+        ActivityState::Running => (
+            icons::SPINNER,
+            crate::theme::plugin_color(ctx, app_core::PluginColor::Blue),
+        ),
         ActivityState::Done => (icons::DONE, palette.muted_foreground),
         ActivityState::Failed => (icons::FAILED, palette.destructive),
         ActivityState::Denied => (icons::CLOSE, palette.muted_foreground),
@@ -212,7 +221,7 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
             rect.center().y
         };
         if let Some(state) = parts.state {
-            let (icon, color) = mark(state, &palette);
+            let (icon, color) = mark(ui.ctx(), state, &palette);
             let square = Rect::from_center_size(pos2(left + 8.0, first_line), vec2(16.0, 16.0));
             icons::paint(painter, icon, square, color, false);
             left += 26.0;

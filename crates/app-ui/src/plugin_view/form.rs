@@ -213,7 +213,25 @@ fn segments(ui: &mut Ui, choices: &[Choice], chosen: Option<&str>) -> Option<Str
 /// opens a menu of the options, as a composer's model picker does. Each
 /// pick sends the input's new value.
 pub(super) fn picker(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
-    picker_at(ui, node, kit, egui::RectAlign::TOP_START);
+    picker_at(
+        ui,
+        node,
+        kit,
+        egui::RectAlign::TOP_START,
+        common::Variant::Ghost,
+    );
+}
+
+/// A choice input as a chip in a composer's row: a light pill that shows
+/// the chosen option and opens a menu of the options.
+pub(super) fn chip(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
+    picker_at(
+        ui,
+        node,
+        kit,
+        egui::RectAlign::TOP_START,
+        common::Variant::Secondary,
+    );
 }
 
 /// A choice input in a side panel, as a setting: its label at the start
@@ -232,12 +250,24 @@ pub(super) fn setting(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 .color(palette.muted_foreground),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            picker_at(ui, node, kit, egui::RectAlign::BOTTOM_END);
+            picker_at(
+                ui,
+                node,
+                kit,
+                egui::RectAlign::BOTTOM_END,
+                common::Variant::Ghost,
+            );
         });
     });
 }
 
-fn picker_at(ui: &mut Ui, node: &ViewNode, kit: &mut Kit, align: egui::RectAlign) {
+fn picker_at(
+    ui: &mut Ui,
+    node: &ViewNode,
+    kit: &mut Kit,
+    align: egui::RectAlign,
+    variant: common::Variant,
+) {
     let ViewKind::Input {
         label,
         value,
@@ -255,7 +285,7 @@ fn picker_at(ui: &mut Ui, node: &ViewNode, kit: &mut Kit, align: egui::RectAlign
     let shown = chosen.map_or(label.as_str(), |choice| choice.label.as_str());
     // The option's name, then a caret that says the button opens a menu.
     let button = common::Btn::new(shown)
-        .variant(common::Variant::Ghost)
+        .variant(variant)
         .size(common::Size::Sm);
     let width = button.measure(ui) + 16.0;
     let trigger = button.width(width).show(ui);

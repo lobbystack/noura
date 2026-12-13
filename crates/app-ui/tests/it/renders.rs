@@ -1166,3 +1166,192 @@ fn website_parts() {
         press_with(&mut harness, Modifiers::NONE, Key::Escape);
     }
 }
+
+/// A model for the Orbs Home renders: it reads a pricing page for a
+/// question about phone numbers and a client's note for the client list,
+/// and the test holds each call, so both runs stay under way.
+struct HomeAnswers;
+
+impl app_core::ai_client::AiStreamer for HomeAnswers {
+    fn stream(
+        &self,
+        request: app_core::ai_client::ResolvedAiStreamRequest,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = app_core::ai_client::Result<
+                        app_core::ai_client::AiProviderEventStream,
+                    >,
+                > + Send
+                + '_,
+        >,
+    > {
+        let asked = request
+            .messages
+            .iter()
+            .flat_map(|message| &message.content)
+            .any(|part| {
+                matches!(part, app_core::ai_client::AiContentPart::Text { text } if text.contains("Italian"))
+            });
+        let (name, arguments) = if asked {
+            (
+                "noura__web_fetch",
+                serde_json::json!({ "url": "https://www.twilio.com/pricing" }),
+            )
+        } else {
+            (
+                "noura__read",
+                serde_json::json!({ "path": "Clients/Acme.md" }),
+            )
+        };
+        let events = vec![Ok(app_core::ai_client::AiProviderStreamEvent::Completed {
+            usage: None,
+            stop_reason: None,
+            tool_calls: vec![app_core::ai_client::AiToolCall {
+                call_id: "call_1".into(),
+                name: name.into(),
+                arguments,
+            }],
+        })];
+        Box::pin(async move {
+            let stream: app_core::ai_client::AiProviderEventStream =
+                Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+/// A finished run's record, for Home's Done.
+fn done_record(id: &str, title: &str, quiet: bool) -> String {
+    let then = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(30);
+    let then = then.strftime("%Y-%m-%dT%H:%M:%SZ");
+    format!(
+        "---\nid: {id}\ntype: orb-run\norb_id: orb_00000000000000000000000000\n\
+         chat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\ntitle: {title}\nstarted_by: you\n\
+         status: succeeded\nquiet: {quiet}\nfinished: {then}\ncreated: {then}\nupdated: {then}\n---\n"
+    )
+}
+
+/// Write `message` in Home's box with the Orb `orb` picked, start the run
+/// and come back to Home.
+fn start_from_home(harness: &mut Ui, orb: &str, message: &str) {
+    let open_home = |harness: &mut Ui| {
+        harness
+            .get_by_role_and_label(Role::ListBox, "Home")
+            .get_by_role_and_label(Role::ListBoxOption, "Home")
+            .click();
+        settle(harness);
+    };
+    open_home(harness);
+    let form = |harness: &Ui| {
+        harness
+            .query_all(egui_kittest::kittest::By::new().role(Role::Form))
+            .filter_map(|form| form.accesskit_node().label())
+            .find(|label| label.starts_with("What should"))
+            .unwrap()
+    };
+    let label = form(harness);
+    harness
+        .get_by_role_and_label(Role::Form, &label)
+        .get_by_role_and_label(Role::ComboBox, "Orb")
+        .click();
+    settle(harness);
+    harness.get_by_role_and_label(Role::MenuItem, orb).click();
+    settle(harness);
+    let label = format!("What should {orb} do?");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, &label)
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, &label)
+        .focus();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, &label)
+        .type_text(message);
+    settle(harness);
+    press_with(harness, Modifiers::NONE, Key::Enter);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, &format!("Message {orb}"))
+            .is_some()
+    });
+    open_home(harness);
+}
+
+/// Orbs Home on its first run and once runs are under way, in light and
+/// dark, in a macOS window, to set beside the design's mockups.
+#[test]
+#[ignore = "draws Orbs Home to PNG files, which needs a GPU"]
+fn orbs_home_renders_in_light_and_dark() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        if stage.install(&[support::plugins::AI], true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        open_rail_page(&mut harness, "Orbs", Role::ListBox, "Home");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Home")
+            .get_by_role_and_label(Role::ListBoxOption, "Home")
+            .click();
+        settle(&mut harness);
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(&image, &format!("orbs-first-run-{}", theme_name(theme)));
+    }
+
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        if stage.install(&[support::plugins::AI], true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write("Clients/Acme.md", "# Acme\n\nAnna, anna@acme.co\n");
+        for (index, (title, quiet)) in [
+            ("Weekly client update", false),
+            ("Morning brief", true),
+            ("Draft the launch email", false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = format!("orb-run_01jd8x3k9q2m7v4c6b1n0p5r8{index}");
+            stage.write(
+                &format!("Chats/garden--5r8c0c/Runs/2026-12-12/{id}.md"),
+                &done_record(&id, title, quiet),
+            );
+        }
+        let stage = stage.on_launch(|app| {
+            app.set_ai_client(std::sync::Arc::new(HomeAnswers));
+            // Each call waits a while, so both runs stay under way.
+            app.set_ai_tool_gate(Some(std::sync::Arc::new(|_: &str| {
+                std::thread::sleep(Duration::from_secs(60));
+            })));
+        });
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        for orb in ["Research", "Weekly report", "Client mail", "Bookkeeping"] {
+            harness.state_mut().app_mut().create_orb(orb).unwrap();
+        }
+        open_rail_page(&mut harness, "Orbs", Role::ListBox, "Home");
+        start_from_home(&mut harness, "Client mail", "Tidy the client list");
+        start_from_home(&mut harness, "Noura", "Compare Italian number providers");
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Link, "Compare Italian number providers")
+                .is_some_and(|row| {
+                    row.accesskit_node()
+                        .description()
+                        .is_some_and(|said| said.starts_with("Reading"))
+                })
+        });
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(&image, &format!("orbs-home-{}", theme_name(theme)));
+    }
+}

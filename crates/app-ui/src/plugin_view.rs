@@ -187,6 +187,9 @@ struct Kit<'a> {
     /// The node being drawn sits in a popover, where a heading is its
     /// title.
     in_popover: bool,
+    /// The node being drawn sits in a column, whose page heading draws no
+    /// line across the page.
+    in_column: bool,
 }
 
 impl Kit<'_> {
@@ -363,6 +366,7 @@ fn draw(
         anchors: Vec::new(),
         popup_open: false,
         in_popover: false,
+        in_column: false,
     };
     let mut popovers = Vec::new();
     popover::find(view.root(), &mut popovers);

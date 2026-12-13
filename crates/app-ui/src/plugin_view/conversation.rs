@@ -579,7 +579,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                     } else {
                         for child in &node.children {
                             ui.push_id(&child.id, |ui| match &child.kind {
-                                ViewKind::Input { .. } => form::picker(ui, child, kit),
+                                ViewKind::Input { .. } => form::chip(ui, child, kit),
                                 ViewKind::Button { label } if !child.children.is_empty() => {
                                     super::menu::styled_button(
                                         ui,
