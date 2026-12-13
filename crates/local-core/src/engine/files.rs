@@ -510,9 +510,14 @@ impl WorkspaceEngine {
                 OPERATION,
             ));
         }
+        let logged = self.log_change(relative_path, None, Some(bytes))?;
         self.expect_own_write(relative_path, None);
         atomic_write_checked(&self.root, Path::new(relative_path), bytes, None, OPERATION)
-            .inspect_err(|_| self.forget_own_write(relative_path))?;
+            .map_err(|error| {
+                self.forget_own_write(relative_path);
+                self.unlog_change(logged);
+                error
+            })?;
         drop(guard);
         let created = normalized_relative_path(&self.root, &path, OPERATION)
             .unwrap_or_else(|_| relative_path.to_owned());

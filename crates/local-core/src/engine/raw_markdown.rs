@@ -221,6 +221,7 @@ impl WorkspaceEngine {
         let external_merged = merged_body != input.local_body;
         let next_bytes = compose_raw_bytes(&merged_body, &layout);
         let next_relative = PathBuf::from(&relative);
+        let logged = self.log_change(&relative, Some(&bytes), Some(&next_bytes))?;
         self.expect_own_write(&relative, Some(&markdown::revision(&next_bytes)));
         atomic_write_checked(
             &self.root,
@@ -229,7 +230,11 @@ impl WorkspaceEngine {
             Some(&current.revision),
             "raw_markdown_save",
         )
-        .inspect_err(|_| self.forget_own_write(&relative))?;
+        .map_err(|error| {
+            self.forget_own_write(&relative);
+            self.unlog_change(logged);
+            error
+        })?;
         self.reindex_raw_markdown(&relative, &next_bytes, "raw_markdown_save")?;
         self.emit(
             "file:changed",

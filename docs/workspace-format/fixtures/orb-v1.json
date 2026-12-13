@@ -44,7 +44,8 @@
         { "name": "resumed", "kind": "number", "default": 0 },
         { "name": "step", "kind": "number", "default": 0 },
         { "name": "executor", "kind": "string", "nullable": true },
-        { "name": "finished", "kind": "date", "nullable": true }
+        { "name": "finished", "kind": "date", "nullable": true },
+        { "name": "undo", "kind": { "enum": ["undoing", "undone", "expired"] }, "nullable": true }
       ]
     }
   },
@@ -434,7 +435,8 @@
         "quiet": false,
         "resumed": 0,
         "step": 0,
-        "executor": null
+        "executor": null,
+        "undo": null
       }
     },
     {
@@ -451,7 +453,8 @@
         "quiet": false,
         "resumed": 0,
         "step": 0,
-        "executor": null
+        "executor": null,
+        "undo": null
       }
     },
     {
@@ -475,7 +478,8 @@
         "quiet": false,
         "resumed": 0,
         "step": 4,
-        "executor": "01jd8x3k9q2m7v4c6b1n0p5r8d"
+        "executor": "01jd8x3k9q2m7v4c6b1n0p5r8d",
+        "undo": null
       }
     },
     {
@@ -491,6 +495,34 @@
       "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: paused\n---\n",
       "valid": false,
       "problem": { "property": "status", "code": "not_allowed" }
+    },
+    {
+      "name": "a run that changed files and was undone",
+      "path": "Chats/Garden--wxyz0a/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8f\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: succeeded\nerror_code: null\ntool_calls: 3\nquiet: false\nresumed: 0\nstep: 3\nexecutor: null\nfinished: 2026-11-21T12:01:00Z\nundo: undone\ncreated: 2026-11-21T12:00:00Z\nupdated: 2026-11-21T12:05:00Z\n---\n- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `Tasks/Buy seeds.md` · id task_01jd8x3k9q2m7v4c6b1n0p5r8a · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- `noura__edit` · completed · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\n- edited `Notes/Plan.md` · id note_01jd8x3k9q2m7v4c6b1n0p5r8e · from 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · to fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · undone\n- deleted `Notes/Old %60draft%60 100%25.md` · from fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · kept\n- `noura__read` · completed\n",
+      "valid": true,
+      "run": {
+        "orb_id": "orb_00000000000000000000000000",
+        "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "started_by": "you",
+        "status": "succeeded",
+        "tool_calls": 3,
+        "quiet": false,
+        "resumed": 0,
+        "step": 3,
+        "executor": null,
+        "undo": "undone"
+      }
+    },
+    {
+      "name": "an undo state outside the list",
+      "path": "Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8g.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8g\ntype: orb-run\norb_id: orb_00000000000000000000000000\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: succeeded\nundo: redone\n---\n",
+      "valid": false,
+      "problem": {
+        "property": "undo",
+        "code": "not_allowed"
+      }
     }
   ],
   "quiet": [
@@ -653,5 +685,185 @@
     { "granted": "api.github.com", "host": "api.github.com", "covers": true },
     { "granted": "api.github.com", "host": "*.api.github.com", "covers": false },
     { "granted": "github.com", "host": "api.github.com", "covers": false }
+  ],
+  "activity_logs": [
+    {
+      "name": "calls and the files they changed",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `Tasks/Buy seeds.md` · id task_01jd8x3k9q2m7v4c6b1n0p5r8a · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- `noura__edit` · completed · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\n- edited `Notes/Plan.md` · id note_01jd8x3k9q2m7v4c6b1n0p5r8e · from 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · to fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · undone\n- deleted `Notes/Old %60draft%60 100%25.md` · from fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · kept\n- `noura__read` · completed\n",
+      "malformed": false,
+      "calls": [
+        {
+          "tool": "tasks__create",
+          "ended": "completed",
+          "key": "534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966"
+        },
+        {
+          "tool": "noura__edit",
+          "ended": "completed",
+          "key": "b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6"
+        },
+        {
+          "tool": "noura__read",
+          "ended": "completed",
+          "key": null
+        }
+      ],
+      "changes": [
+        {
+          "kind": "created",
+          "path": "Tasks/Buy seeds.md",
+          "object": "task_01jd8x3k9q2m7v4c6b1n0p5r8a",
+          "before": null,
+          "after": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          "key": "534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966",
+          "state": "done"
+        },
+        {
+          "kind": "edited",
+          "path": "Notes/Plan.md",
+          "object": "note_01jd8x3k9q2m7v4c6b1n0p5r8e",
+          "before": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+          "after": "fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13",
+          "key": "b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6",
+          "state": "undone"
+        },
+        {
+          "kind": "deleted",
+          "path": "Notes/Old `draft` 100%.md",
+          "object": null,
+          "before": "fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13",
+          "after": null,
+          "key": "b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6",
+          "state": "kept"
+        }
+      ],
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `Tasks/Buy seeds.md` · id task_01jd8x3k9q2m7v4c6b1n0p5r8a · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- `noura__edit` · completed · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6\n- edited `Notes/Plan.md` · id note_01jd8x3k9q2m7v4c6b1n0p5r8e · from 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · to fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · undone\n- deleted `Notes/Old %60draft%60 100%25.md` · from fd61a03af4f77d870fc21e05e7e80678095c92d808cfb3b5c279ee04c74aca13 · key b1946ac92492d2347c6235b4d2611184c8a4f1f0c1f4b1e2f6f0a0e2d3c4b5a6 · kept\n- `noura__read` · completed\n"
+    },
+    {
+      "name": "blank lines and CRLF go",
+      "body": "- `tasks__create` · started · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\r\n\r\n- created `a.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\r\n",
+      "malformed": false,
+      "calls": [
+        {
+          "tool": "tasks__create",
+          "ended": "started",
+          "key": "534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966"
+        }
+      ],
+      "changes": [
+        {
+          "kind": "created",
+          "path": "a.md",
+          "object": null,
+          "before": null,
+          "after": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          "key": "534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966",
+          "state": "done"
+        }
+      ],
+      "serialized": "- `tasks__create` · started · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "a line of your own",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\nUndo this run, please.\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\nUndo this run, please.\n"
+    },
+    {
+      "name": "a new file with a revision before",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · to 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · to 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "an edit without a revision after",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- edited `a.md` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- edited `a.md` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "a deleted file with a revision after",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- deleted `a.md` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · to 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- deleted `a.md` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · to 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "a path that leaves the workspace",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `../outside.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `../outside.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "an absolute path",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `/etc/hosts` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `/etc/hosts` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "a path inside .noura",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- deleted `.noura/workspace.yaml` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- deleted `.noura/workspace.yaml` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "a lowercase escape",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a%6ab.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a%6ab.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "an escape a path doesn't need",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a%41.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a%41.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "fields out of order",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966 · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966 · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n"
+    },
+    {
+      "name": "a short revision",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · to 9f86d081884c7d65 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · to 9f86d081884c7d65 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "an uppercase key",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534F039E114C72319579FB8554F07BC0B6A0118A37B191312B69B54EF10E3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534F039E114C72319579FB8554F07BC0B6A0118A37B191312B69B54EF10E3966\n"
+    },
+    {
+      "name": "no key",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n"
+    },
+    {
+      "name": "an unknown state",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966 · redone\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966 · redone\n"
+    },
+    {
+      "name": "an unknown change",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- moved `a.md` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- moved `a.md` · from 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "an ID that isn't one",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · id note_1 · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md` · id note_1 · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    },
+    {
+      "name": "two spaces",
+      "body": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md`  · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n",
+      "malformed": true,
+      "serialized": "- `tasks__create` · completed · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n- created `a.md`  · to 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 · key 534f039e114c72319579fb8554f07bc0b6a0118a37b191312b69b54ef10e3966\n"
+    }
   ]
 }

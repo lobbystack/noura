@@ -106,7 +106,8 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"resumed","kind":"number","default":0},
   {"name":"step","kind":"number","default":0},
   {"name":"executor","kind":"string","nullable":true},
-  {"name":"finished","kind":"date","nullable":true}
+  {"name":"finished","kind":"date","nullable":true},
+  {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true}
 ]}"#;
 
 /// The schema of an Orb.
@@ -1134,8 +1135,41 @@ pub struct OrbRun {
     pub executor: Option<String>,
     pub started: Option<String>,
     pub finished: Option<String>,
-    /// One line per tool call the run made.
+    /// Where Undo run stands for it.
+    pub undo: Option<UndoState>,
+    /// Its activity log: one line per tool call it made and per file a
+    /// call changed, as [`crate::run_log`] reads it.
     pub log: String,
+}
+
+/// Where Undo run stands for a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UndoState {
+    /// An undo started and hasn't finished: Noura finishes it.
+    Undoing,
+    /// Undo run reversed the changes it could.
+    Undone,
+    /// The run's undo copies are gone, so it can't be undone.
+    Expired,
+}
+
+impl UndoState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Undoing => "undoing",
+            Self::Undone => "undone",
+            Self::Expired => "expired",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "undoing" => Self::Undoing,
+            "undone" => Self::Undone,
+            "expired" => Self::Expired,
+            _ => return None,
+        })
+    }
 }
 
 /// Read the run record `object` holds, or why it isn't one.
@@ -1196,6 +1230,9 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
         executor: optional_string(properties.get("executor")),
         started: object.created.clone(),
         finished: optional_string(properties.get("finished")),
+        undo: optional_string(properties.get("undo"))
+            .as_deref()
+            .and_then(UndoState::parse),
         log: object.body.clone(),
     })
 }
@@ -1560,6 +1597,7 @@ mod conformance {
                     "resumed": run.resumed,
                     "step": run.step,
                     "executor": run.executor,
+                    "undo": run.undo.map(UndoState::as_str),
                 });
                 assert_eq!(&actual, &case["run"], "{name}");
             } else {
@@ -1567,6 +1605,50 @@ mod conformance {
                 assert_eq!(problem.property, case["problem"]["property"], "{name}");
                 assert_eq!(problem.code, case["problem"]["code"], "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn each_activity_log_reads_and_writes_canonically() {
+        use crate::run_log::{ChangeState, LogLine, RunLog};
+        for case in cases(&fixture(), "activity_logs") {
+            let name = &case["name"];
+            let log = RunLog::parse(case["body"].as_str().unwrap());
+            assert_eq!(log.is_malformed(), case["malformed"] == true, "{name}");
+            assert_eq!(log.serialize(), case["serialized"], "{name}");
+            if case["malformed"] == true {
+                continue;
+            }
+            let calls: Vec<Value> = log
+                .lines
+                .iter()
+                .filter_map(|line| match line {
+                    LogLine::Call(call) => Some(serde_json::json!({
+                        "tool": call.tool, "ended": call.ended, "key": call.key,
+                    })),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(Value::from(calls), case["calls"], "{name}");
+            let changes: Vec<Value> = log
+                .changes()
+                .map(|change| {
+                    serde_json::json!({
+                        "kind": change.kind.as_str(),
+                        "path": change.path,
+                        "object": change.object,
+                        "before": change.before,
+                        "after": change.after,
+                        "key": change.key,
+                        "state": match change.state {
+                            ChangeState::Done => "done",
+                            ChangeState::Undone => "undone",
+                            ChangeState::Kept => "kept",
+                        },
+                    })
+                })
+                .collect();
+            assert_eq!(Value::from(changes), case["changes"], "{name}");
         }
     }
 

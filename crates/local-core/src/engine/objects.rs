@@ -627,10 +627,15 @@ impl WorkspaceEngine {
         let _guard = self.write_lock("object_delete")?;
         let bytes = read_downloaded(&source, &object.relative_path, "object_delete")?;
         check_revision(&bytes, expected_revision, "object_delete")?;
+        let logged = self.log_change(&object.relative_path, Some(&bytes), None)?;
         self.expect_own_write(&object.relative_path, None);
         let trash_path = self
             .discard(&source, &object.relative_path, "object_delete")
-            .inspect_err(|_| self.forget_own_write(&object.relative_path))?;
+            .map_err(|error| {
+                self.forget_own_write(&object.relative_path);
+                self.unlog_change(logged);
+                error
+            })?;
         let result = self
             .index
             .lock()
@@ -681,14 +686,17 @@ impl WorkspaceEngine {
         let relative = crate::path::validate_relative(&object.relative_path, operation)?;
         let destination = resolve_for_write(&self.root, &object.relative_path, operation)?;
         let _guard = self.write_lock(operation)?;
+        let mut replaced = None;
         let bytes = if let Some(expected) = expected {
             let current = read_downloaded(&destination, &object.relative_path, operation)?;
             check_revision(&current, expected, operation)?;
             // Only what changed gets new bytes: the rest of the file, its
             // byte-order mark and line endings stay as they are.
-            schemas
+            let bytes = schemas
                 .serialize_over(&current, &object)
-                .map_err(markdown::serialize_error)?
+                .map_err(markdown::serialize_error)?;
+            replaced = Some(current);
+            bytes
         } else if destination.exists() {
             return Err(CoreError::new(
                 "path_exists",
@@ -702,9 +710,16 @@ impl WorkspaceEngine {
                 .map_err(markdown::serialize_error)?
         };
         let revision = markdown::revision(&bytes);
+        let logged = self.log_change(&object.relative_path, replaced.as_deref(), Some(&bytes))?;
         self.expect_own_write(&object.relative_path, Some(&revision));
         atomic_write_checked(&self.root, &relative, &bytes, expected, operation)
-            .inspect_err(|_| self.forget_own_write(&object.relative_path))?;
+            .inspect_err(|_| {
+                self.forget_own_write(&object.relative_path);
+            })
+            .map_err(|error| {
+                self.unlog_change(logged);
+                error
+            })?;
         // The file names the object and the parser reads the body's line
         // breaks as LF. Index and return what the file now says, so a
         // client's next save starts from it instead of conflicting with it.

@@ -21,6 +21,7 @@ mod object_type;
 pub mod orb;
 pub mod plugin_settings;
 pub mod raw_text;
+pub mod run_log;
 pub mod skill;
 pub mod text_note;
 

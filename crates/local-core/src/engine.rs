@@ -26,6 +26,7 @@ use crate::{
     serialize_chat, serialize_chat_message, valid_object_id, valid_object_type, validate_retention,
 };
 
+mod activity;
 mod chat_journal;
 mod chats;
 mod consent;
@@ -56,6 +57,7 @@ use own_writes::OwnWrites;
 use raw_markdown::*;
 use scan::*;
 
+pub use activity::{RunScopeGuard, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chat_journal::ChatRecoveryPoint;
 pub use consent::ConsentFile;
@@ -142,6 +144,15 @@ pub struct WorkspaceEngine {
     /// Test hook: runs before each link rewrite writes its file.
     #[cfg(any(test, feature = "test-hooks"))]
     link_rewrite_hook: Mutex<Option<links::LinkRewriteHook>>,
+    /// The run whose tool call each thread is running, whose changes the
+    /// engine logs before it makes them.
+    run_scopes: Mutex<HashMap<std::thread::ThreadId, activity::RunScope>>,
+    /// Test hook: the steps after which an undo stops, and those taken.
+    #[cfg(any(test, feature = "test-hooks"))]
+    undo_fault: Mutex<Option<(usize, usize)>>,
+    /// Test hook: how many changes runs logged.
+    #[cfg(any(test, feature = "test-hooks"))]
+    run_changes_logged: AtomicU64,
 }
 
 impl WorkspaceEngine {
@@ -321,6 +332,11 @@ impl WorkspaceEngine {
             stale_links: Mutex::new(Default::default()),
             #[cfg(any(test, feature = "test-hooks"))]
             link_rewrite_hook: Mutex::new(None),
+            run_scopes: Mutex::new(HashMap::new()),
+            #[cfg(any(test, feature = "test-hooks"))]
+            undo_fault: Mutex::new(None),
+            #[cfg(any(test, feature = "test-hooks"))]
+            run_changes_logged: AtomicU64::new(0),
         };
         engine.recover_pending_chat_mutations()?;
         if rebuild {

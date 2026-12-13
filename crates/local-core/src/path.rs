@@ -14,6 +14,7 @@ fn may_use_internal_paths(operation: &str) -> bool {
             | "chat_expire"
             | "history_snapshot"
             | "sync"
+            | "run_undo"
     )
 }
 

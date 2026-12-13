@@ -1,0 +1,638 @@
+//! The activity log and per-run undo.
+//!
+//! A run's tool calls change the workspace through the engine like any
+//! other caller. While a [`RunScope`] is open on a thread, every file
+//! change that thread makes through the engine is logged first: the bytes
+//! the change replaces or deletes are copied to `.noura/undo/<run-id>/`,
+//! named by their revision, and a change line naming the path, the object,
+//! the revisions before and after and the call's key lands in the run's
+//! record. Only then does the change itself reach the disk. A change that
+//! can't be logged doesn't happen.
+//!
+//! [`WorkspaceEngine::undo_run`] reverses a run's changes, newest first,
+//! each one only while its file still holds what the run left there. A
+//! file that changed after the run keeps its bytes and its line says
+//! `kept`. The record says `undo: undoing` until the last line is settled,
+//! so an undo a quit cut short finishes the next time, and a line already
+//! settled is never reversed twice.
+//!
+//! Undo copies never leave this device as workspace files: sync, the
+//! scanners, plugins and the MCP server never reach `.noura`. Retention
+//! removes a run's folder 30 days after its last copy, or sooner, oldest
+//! first, once the folders pass 500 MB, and marks the run `undo: expired`.
+
+use std::{
+    thread::ThreadId,
+    time::{Duration, SystemTime},
+};
+
+use super::*;
+use workspace_format::{
+    orb::{self, UndoState},
+    run_log::{Change, ChangeKind, ChangeState, LogLine, RunLog},
+};
+
+/// The folder that holds each run's undo copies, one folder per run.
+pub const UNDO_FOLDER: &str = ".noura/undo";
+
+/// How long a run's undo copies stay after its last change.
+pub const UNDO_KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// How much the undo folders may hold before the oldest go.
+pub const UNDO_MAX_BYTES: u64 = 500 * 1024 * 1024;
+
+/// The operation every read and write under [`UNDO_FOLDER`] runs as: the
+/// only one, with Noura's other internal ones, that reaches it.
+const OPERATION: &str = "run_undo";
+
+/// The operation run records and the files an undo restores run as,
+/// which never reaches `.noura`.
+const RESTORE: &str = "run_undo_restore";
+
+/// A run's tool call, as the engine logs the changes it makes.
+#[derive(Debug, Clone)]
+pub(super) struct RunScope {
+    run: String,
+    key: String,
+    /// Where the run's record is, found when the scope opened.
+    record: String,
+}
+
+/// Keeps a [`RunScope`] open on this thread until it drops.
+pub struct RunScopeGuard<'a> {
+    engine: &'a WorkspaceEngine,
+    thread: ThreadId,
+}
+
+impl Drop for RunScopeGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut scopes) = self.engine.run_scopes.lock() {
+            scopes.remove(&self.thread);
+        }
+    }
+}
+
+/// What an undo did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UndoReport {
+    /// The files it put back as they were before the run, by path.
+    pub undone: Vec<String>,
+    /// The files that changed after the run and kept their bytes.
+    pub kept: Vec<String>,
+}
+
+/// A change line written before its change, to take back when the change
+/// itself fails.
+pub(super) struct LoggedChange {
+    record: String,
+    run: String,
+    line: String,
+}
+
+impl WorkspaceEngine {
+    /// Log every change this thread makes through the engine until the
+    /// guard drops as a change of the run `run`'s call whose idempotency
+    /// key is `key`. `record` is where the caller last saw the run's
+    /// record; a record that moved since is found by its ID.
+    pub fn open_run_scope(
+        &self,
+        run: &str,
+        key: &str,
+        record: Option<&str>,
+    ) -> Result<RunScopeGuard<'_>> {
+        let record = self.run_record_path(run, record)?;
+        let thread = std::thread::current().id();
+        self.run_scopes
+            .lock()
+            .map_err(|_| lock_error(OPERATION))?
+            .insert(
+                thread,
+                RunScope {
+                    run: run.to_owned(),
+                    key: key.to_owned(),
+                    record,
+                },
+            );
+        Ok(RunScopeGuard {
+            engine: self,
+            thread,
+        })
+    }
+
+    fn run_scope(&self) -> Option<RunScope> {
+        self.run_scopes
+            .lock()
+            .ok()?
+            .get(&std::thread::current().id())
+            .cloned()
+    }
+
+    /// Where the run record `id` is: at `hint` while that file holds it,
+    /// otherwise wherever the index finds it.
+    pub fn run_record_path(&self, id: &str, hint: Option<&str>) -> Result<String> {
+        if let Some(hint) = hint
+            && self.read_run_record_at(id, hint).is_ok()
+        {
+            return Ok(hint.to_owned());
+        }
+        Ok(self.read_canonical_object(id, OPERATION)?.0.relative_path)
+    }
+
+    /// The record `id` in the file at `relative`, with the file's bytes.
+    fn read_run_record_at(&self, id: &str, relative: &str) -> Result<(WorkspaceObject, Vec<u8>)> {
+        let path = resolve_for_write(&self.root, relative, RESTORE)?;
+        let bytes = read_downloaded(&path, relative, RESTORE)?;
+        match markdown::parse_markdown(relative, &bytes) {
+            ParsedMarkdown::Managed(object)
+                if object.id == id && object.object_type == orb::ORB_RUN_TYPE =>
+            {
+                Ok((object, bytes))
+            }
+            _ => Err(CoreError::new(
+                "run_record_not_found",
+                ErrorCategory::Validation,
+                "The file no longer holds the run's record",
+                OPERATION,
+            )),
+        }
+    }
+
+    /// Change the run record `id`, found at `hint` or by its ID, with
+    /// `edit`, and write it once its bytes are on disk. Unlike other
+    /// object writes this reads the file it changes, not the index, so it
+    /// works while the index refuses writes, as chat writes do: an index
+    /// that can't follow catches up on the next read. Returns the record
+    /// as written.
+    pub fn update_run_record(
+        &self,
+        id: &str,
+        hint: Option<&str>,
+        edit: impl FnOnce(&mut WorkspaceObject),
+    ) -> Result<WorkspaceObject> {
+        let relative = self.run_record_path(id, hint)?;
+        let _guard = self.write_lock(OPERATION)?;
+        self.update_run_record_locked(id, &relative, edit)
+    }
+
+    /// [`Self::update_run_record`] at `relative`, by a thread that holds
+    /// the write lock.
+    fn update_run_record_locked(
+        &self,
+        id: &str,
+        relative: &str,
+        edit: impl FnOnce(&mut WorkspaceObject),
+    ) -> Result<WorkspaceObject> {
+        let (mut object, current) = self.read_run_record_at(id, relative)?;
+        let before = object.clone();
+        edit(&mut object);
+        if object == before {
+            object.revision = markdown::revision(&current);
+            return Ok(object);
+        }
+        object.updated = Some(now_rfc3339());
+        let bytes = orb::orb_registry()
+            .serialize_over(&current, &object)
+            .map_err(markdown::serialize_error)?;
+        let revision = markdown::revision(&bytes);
+        self.expect_own_write(relative, Some(&revision));
+        atomic_write_checked(
+            &self.root,
+            Path::new(relative),
+            &bytes,
+            Some(&markdown::revision(&current)),
+            OPERATION,
+        )
+        .inspect_err(|_| self.forget_own_write(relative))?;
+        let destination = self.root.join(relative);
+        let parsed = markdown::parse_markdown(relative, &bytes);
+        let indexed = self
+            .index
+            .lock()
+            .map_err(|_| lock_error(OPERATION))
+            .and_then(|mut index| {
+                index.upsert_markdown(relative, &bytes, mtime_ns(&destination), &parsed)
+            });
+        self.index_outcome(indexed);
+        if let ParsedMarkdown::Managed(written) = parsed {
+            object = written;
+        }
+        object.revision = revision.clone();
+        self.emit(
+            "object:updated",
+            EventSource::Application,
+            serde_json::json!({"id": id, "type": orb::ORB_RUN_TYPE, "path": relative, "revision": revision}),
+        );
+        Ok(object)
+    }
+
+    /// Log the change of the file at `relative` from `before` to `after`,
+    /// either of which may be missing, when this thread works for a run:
+    /// copy `before` to the run's undo folder and add the change's line to
+    /// its record. Called under the write lock, before the change. Returns
+    /// the line, for [`Self::unlog_change`] when the change fails.
+    pub(super) fn log_change(
+        &self,
+        relative: &str,
+        before: Option<&[u8]>,
+        after: Option<&[u8]>,
+    ) -> Result<Option<LoggedChange>> {
+        let Some(scope) = self.run_scope() else {
+            return Ok(None);
+        };
+        let relative = relative.replace('\\', "/");
+        // The run's own record, and Noura's own folder, aren't the run's
+        // changes.
+        if relative == scope.record || !workspace_format::run_log::valid_change_path(&relative) {
+            return Ok(None);
+        }
+        let kind = match (before, after) {
+            (None, Some(_)) => ChangeKind::Created,
+            (Some(_), Some(_)) => ChangeKind::Edited,
+            (Some(_), None) => ChangeKind::Deleted,
+            (None, None) => return Ok(None),
+        };
+        let object =
+            [after, before]
+                .into_iter()
+                .flatten()
+                .find_map(|bytes| match markdown::parse_markdown(&relative, bytes) {
+                    ParsedMarkdown::Managed(object) => Some(object.id),
+                    _ => None,
+                });
+        let folder = self.undo_folder(&scope.run)?;
+        create_folders(&folder, OPERATION)?;
+        let before_revision = before.map(markdown::revision);
+        if let (Some(bytes), Some(revision)) = (before, &before_revision) {
+            self.write_undo_copy(&scope.run, revision, bytes)?;
+        }
+        let change = Change {
+            kind,
+            path: relative,
+            object,
+            before: before_revision,
+            after: after.map(markdown::revision),
+            key: scope.key.clone(),
+            state: ChangeState::Done,
+        };
+        let line = change.to_line();
+        self.update_run_record_locked(&scope.run, &scope.record, |record| {
+            let mut log = RunLog::parse(&record.body);
+            log.lines.push(LogLine::Change(change));
+            record.body = log.serialize();
+        })?;
+        #[cfg(any(test, feature = "test-hooks"))]
+        self.run_change_logged();
+        Ok(Some(LoggedChange {
+            record: scope.record,
+            run: scope.run,
+            line,
+        }))
+    }
+
+    /// Take back the line of a change that didn't happen. The line only
+    /// says more than happened, which undo finds harmless, so a failure
+    /// here only warns.
+    pub(super) fn unlog_change(&self, logged: Option<LoggedChange>) {
+        let Some(logged) = logged else {
+            return;
+        };
+        let taken = self.update_run_record_locked(&logged.run, &logged.record, |record| {
+            let mut log = RunLog::parse(&record.body);
+            if let Some(at) = log.lines.iter().rposition(|line| match line {
+                LogLine::Change(change) => change.to_line() == logged.line,
+                _ => false,
+            }) {
+                log.lines.remove(at);
+            }
+            record.body = log.serialize();
+        });
+        if let Err(error) = taken {
+            tracing::warn!(code = %error.code, "a run record kept the line of a change that failed");
+        }
+    }
+
+    /// The undo folder of the run `run`, inside the workspace.
+    fn undo_folder(&self, run: &str) -> Result<PathBuf> {
+        if !valid_object_id(run, orb::ORB_RUN_TYPE) {
+            return Err(CoreError::validation(
+                "invalid_object_id",
+                "The run ID is invalid",
+                OPERATION,
+            ));
+        }
+        resolve_for_write(&self.root, &format!("{UNDO_FOLDER}/{run}"), OPERATION)
+    }
+
+    /// Whether this device holds the run `run`'s undo copies.
+    pub fn has_undo_folder(&self, run: &str) -> bool {
+        self.undo_folder(run).is_ok_and(|folder| folder.is_dir())
+    }
+
+    /// Keep `bytes`, whose revision is `revision`, in the run's undo
+    /// folder, once.
+    fn write_undo_copy(&self, run: &str, revision: &str, bytes: &[u8]) -> Result<()> {
+        let relative = format!("{UNDO_FOLDER}/{run}/{revision}");
+        let path = resolve_for_write(&self.root, &relative, OPERATION)?;
+        if std::fs::read(&path).is_ok_and(|kept| markdown::revision(&kept) == revision) {
+            return Ok(());
+        }
+        atomic_write_checked(&self.root, Path::new(&relative), bytes, None, OPERATION)
+    }
+
+    /// The bytes the run's undo folder keeps for `revision`, when they are
+    /// there and whole.
+    fn undo_copy(&self, run: &str, revision: &str) -> Option<Vec<u8>> {
+        let relative = format!("{UNDO_FOLDER}/{run}/{revision}");
+        let path = resolve_for_write(&self.root, &relative, OPERATION).ok()?;
+        let bytes = std::fs::read(path).ok()?;
+        (markdown::revision(&bytes) == revision).then_some(bytes)
+    }
+
+    /// Reverse the changes of the run `id`, whose record is at `hint` or
+    /// found by its ID, newest first. A change is reversed only while its
+    /// file holds what the run left there; a file that changed since stays
+    /// as it is and its line says `kept`. Each settled line reaches the
+    /// record before the next change, so an undo that stops halfway
+    /// finishes when called again, and one that finished changes nothing.
+    ///
+    /// Fails with `run_running` while the run runs, `run_log_malformed`
+    /// when a line of its record breaks the format, and `run_undo_expired`
+    /// when this device no longer holds its undo copies.
+    pub fn undo_run(&self, id: &str, hint: Option<&str>) -> Result<UndoReport> {
+        let relative = self.run_record_path(id, hint)?;
+        let (record, _) = self.read_run_record_at(id, &relative)?;
+        let run = orb::read_orb_run(&record).map_err(|problem| {
+            CoreError::new(
+                "run_record_invalid",
+                ErrorCategory::Parse,
+                format!("The run record is invalid: {problem}"),
+                OPERATION,
+            )
+        })?;
+        let log = RunLog::parse(&run.log);
+        if log.is_malformed() {
+            return Err(CoreError::new(
+                "run_log_malformed",
+                ErrorCategory::Parse,
+                "This run's record has lines Noura can't read, so it can't be undone",
+                OPERATION,
+            ));
+        }
+        let changes: Vec<Change> = log.changes().cloned().collect();
+        let mut report = UndoReport::default();
+        for change in &changes {
+            match change.state {
+                ChangeState::Undone => report.undone.push(change.path.clone()),
+                ChangeState::Kept => report.kept.push(change.path.clone()),
+                ChangeState::Done => {}
+            }
+        }
+        let open = changes
+            .iter()
+            .any(|change| change.state == ChangeState::Done);
+        if !open && run.undo != Some(UndoState::Undoing) {
+            return Ok(report);
+        }
+        if run.status == orb::RunStatus::Running {
+            return Err(CoreError::new(
+                "run_running",
+                ErrorCategory::Conflict,
+                "The run is still running",
+                OPERATION,
+            ));
+        }
+        if run.undo == Some(UndoState::Expired) || !self.has_undo_folder(id) {
+            return Err(CoreError::new(
+                "run_undo_expired",
+                ErrorCategory::Validation,
+                "This device no longer keeps what this run changed",
+                OPERATION,
+            ));
+        }
+        if run.undo != Some(UndoState::Undoing) {
+            self.update_run_record(id, Some(&relative), |record| {
+                set_undo(record, Some(UndoState::Undoing));
+            })?;
+            self.undo_step()?;
+        }
+        for (index, change) in changes.iter().enumerate().rev() {
+            if change.state != ChangeState::Done {
+                continue;
+            }
+            let settled = self.reverse(id, change)?;
+            self.undo_step()?;
+            self.update_run_record(id, Some(&relative), |record| {
+                let mut log = RunLog::parse(&record.body);
+                if let Some(LogLine::Change(line)) = log
+                    .lines
+                    .iter_mut()
+                    .filter(|line| matches!(line, LogLine::Change(_)))
+                    .nth(index)
+                    && line == change
+                {
+                    line.state = settled;
+                }
+                record.body = log.serialize();
+            })?;
+            match settled {
+                ChangeState::Kept => report.kept.insert(0, change.path.clone()),
+                _ => report.undone.insert(0, change.path.clone()),
+            }
+            self.undo_step()?;
+        }
+        self.update_run_record(id, Some(&relative), |record| {
+            set_undo(record, Some(UndoState::Undone));
+        })?;
+        Ok(report)
+    }
+
+    /// Reverse `change` of the run `run` when its file still holds what
+    /// the run left there, and say how the change settled.
+    fn reverse(&self, run: &str, change: &Change) -> Result<ChangeState> {
+        let relative = change.path.as_str();
+        let path = resolve_for_write(&self.root, relative, RESTORE)?;
+        let guard = self.write_lock(OPERATION)?;
+        let current = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => Some(markdown::revision(&read_downloaded(
+                &path, relative, OPERATION,
+            )?)),
+            Ok(_) => return Ok(ChangeState::Kept),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(CoreError::io(error, OPERATION, Some(relative))),
+        };
+        // Already as it was: reversed by an undo a quit cut short, or the
+        // change never happened.
+        if current == change.before {
+            return Ok(ChangeState::Undone);
+        }
+        if current != change.after {
+            return Ok(ChangeState::Kept);
+        }
+        match &change.before {
+            None => {
+                self.expect_own_write(relative, None);
+                self.discard(&path, relative, OPERATION)
+                    .inspect_err(|_| self.forget_own_write(relative))?;
+            }
+            Some(before) => {
+                let Some(bytes) = self.undo_copy(run, before) else {
+                    return Err(CoreError::new(
+                        "run_undo_expired",
+                        ErrorCategory::Validation,
+                        "This device no longer keeps what this run changed",
+                        OPERATION,
+                    ));
+                };
+                // A deleted object that came back elsewhere, as from the
+                // trash, keeps its place.
+                if change.after.is_none()
+                    && let Some(object) = &change.object
+                    && self
+                        .get_object(object)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|found| found.relative_path != relative)
+                {
+                    return Ok(ChangeState::Kept);
+                }
+                self.expect_own_write(relative, Some(before));
+                atomic_write_checked(
+                    &self.root,
+                    Path::new(relative),
+                    &bytes,
+                    change.after.as_deref(),
+                    OPERATION,
+                )
+                .inspect_err(|_| self.forget_own_write(relative))?;
+            }
+        }
+        drop(guard);
+        self.reconcile_after_change(OPERATION, Some(&[relative.to_owned()]));
+        self.announce_own_change(&[relative]);
+        Ok(ChangeState::Undone)
+    }
+
+    /// Remove the undo folders past [`UNDO_KEPT_FOR`] at `now`, then the
+    /// oldest until the rest hold at most [`UNDO_MAX_BYTES`], and mark each
+    /// of their runs `undo: expired` first. Returns the runs whose folders
+    /// went.
+    pub fn expire_undo_folders(&self, now: SystemTime) -> Result<Vec<String>> {
+        self.expire_undo_folders_within(now, UNDO_KEPT_FOR, UNDO_MAX_BYTES)
+    }
+
+    /// [`Self::expire_undo_folders`] with other limits, for tests.
+    pub fn expire_undo_folders_within(
+        &self,
+        now: SystemTime,
+        kept_for: Duration,
+        max_bytes: u64,
+    ) -> Result<Vec<String>> {
+        let root = resolve_for_write(&self.root, UNDO_FOLDER, OPERATION)?;
+        let entries = match std::fs::read_dir(&root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(CoreError::io(error, OPERATION, Some(UNDO_FOLDER))),
+        };
+        // Each run's folder, with when it last changed and its size.
+        let mut folders = Vec::new();
+        for entry in entries.flatten() {
+            let Some(run) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if !metadata.is_dir() || !valid_object_id(&run, orb::ORB_RUN_TYPE) {
+                continue;
+            }
+            let (mut newest, mut size) = (metadata.modified().unwrap_or(UNIX_EPOCH), 0u64);
+            for file in std::fs::read_dir(entry.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                if let Ok(metadata) = file.metadata() {
+                    size += metadata.len();
+                    newest = newest.max(metadata.modified().unwrap_or(UNIX_EPOCH));
+                }
+            }
+            folders.push((newest, run, size));
+        }
+        folders.sort();
+        let mut total: u64 = folders.iter().map(|(_, _, size)| size).sum();
+        let mut expired = Vec::new();
+        for (newest, run, size) in folders {
+            let old = now.duration_since(newest).is_ok_and(|age| age > kept_for);
+            if !old && total <= max_bytes {
+                continue;
+            }
+            total = total.saturating_sub(size);
+            let marked = self.update_run_record(&run, None, |record| {
+                set_undo(record, Some(UndoState::Expired));
+            });
+            if let Err(error) = marked
+                && error.code != "object_not_found"
+            {
+                tracing::warn!(code = %error.code, "a run's undo copies stayed");
+                continue;
+            }
+            let folder = self.undo_folder(&run)?;
+            std::fs::remove_dir_all(&folder)
+                .map_err(|error| CoreError::io(error, OPERATION, folder.to_str()))?;
+            sync_parent(&folder, OPERATION)?;
+            expired.push(run);
+        }
+        Ok(expired)
+    }
+
+    /// Fail an undo after a set number of its steps, as a quit would stop
+    /// it: each step that changes a file or the record counts.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn stop_undo_after(&self, steps: Option<usize>) {
+        if let Ok(mut fault) = self.undo_fault.lock() {
+            *fault = steps.map(|steps| (steps, 0));
+        }
+    }
+
+    /// Count one step of an undo, and stop it when a test asked.
+    fn undo_step(&self) -> Result<()> {
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Ok(mut fault) = self.undo_fault.lock()
+            && let Some((limit, taken)) = fault.as_mut()
+        {
+            *taken += 1;
+            if *taken >= *limit {
+                *fault = None;
+                return Err(CoreError::new(
+                    "run_undo_stopped",
+                    ErrorCategory::Transient,
+                    "The undo stopped",
+                    OPERATION,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// How many changes runs logged, for tests that check each landed
+    /// before its tool answered.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn run_changes_logged(&self) -> u64 {
+        self.run_changes_logged.load(Ordering::SeqCst)
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    fn run_change_logged(&self) {
+        self.run_changes_logged.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// Set a run record's `undo`.
+fn set_undo(record: &mut WorkspaceObject, undo: Option<UndoState>) {
+    record.properties.insert(
+        "undo".to_owned(),
+        undo.map_or(serde_json::Value::Null, |undo| {
+            serde_json::Value::String(undo.as_str().to_owned())
+        }),
+    );
+}
