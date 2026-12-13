@@ -539,14 +539,15 @@ pub fn listening_ports(pids: &[u32]) -> Vec<u16> {
             for line in text.lines().skip(1) {
                 let fields: Vec<&str> = line.split_whitespace().collect();
                 // st 0A is LISTEN; field 9 is the inode.
-                if fields.len() > 9 && fields[3] == "0A" && inodes.contains(fields[9]) {
-                    if let Some(port) = fields[1]
+                if fields.len() > 9
+                    && fields[3] == "0A"
+                    && inodes.contains(fields[9])
+                    && let Some(port) = fields[1]
                         .rsplit(':')
                         .next()
                         .and_then(|hex| u16::from_str_radix(hex, 16).ok())
-                    {
-                        ports.push(port);
-                    }
+                {
+                    ports.push(port);
                 }
             }
         }
