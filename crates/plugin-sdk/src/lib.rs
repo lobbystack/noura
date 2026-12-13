@@ -174,7 +174,7 @@ pub mod navigation {
 ///
 /// let home = ai::home().unwrap();
 /// for row in &home.running {
-///     let _ = (&row.title, &row.step, &row.place.name);
+///     let _ = (&row.title, &row.step, row.place.as_ref().map(|place| &place.name));
 /// }
 /// let here = &home.places[0];
 /// let run = ai::start_run("orb_00000000000000000000000000", "Tidy my inbox", &here.id).unwrap();

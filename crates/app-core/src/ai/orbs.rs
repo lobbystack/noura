@@ -961,7 +961,10 @@ impl Ai {
                     properties: record_properties(&[
                         ("orb_id", Value::String(start.orb.id.clone())),
                         ("chat_id", Value::String(chat.clone())),
-                        ("title", start.title.clone().map_or(Value::Null, Value::String)),
+                        (
+                            "title",
+                            start.title.clone().map_or(Value::Null, Value::String),
+                        ),
                         (
                             "started_by",
                             Value::String(start.started_by.as_str().to_owned()),

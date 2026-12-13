@@ -49,7 +49,10 @@ pub fn open_orb<S: Busy>(harness: &mut Harness<'static, S>, orb: &str) {
     wait_until(harness, |harness| {
         harness
             .query_by_role_and_label(Role::ListBox, "Orbs")
-            .is_some_and(|list| list.query_by_role_and_label(Role::ListBoxOption, orb).is_some())
+            .is_some_and(|list| {
+                list.query_by_role_and_label(Role::ListBoxOption, orb)
+                    .is_some()
+            })
     });
     harness
         .get_by_role_and_label(Role::ListBox, "Orbs")

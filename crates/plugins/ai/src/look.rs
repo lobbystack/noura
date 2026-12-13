@@ -244,8 +244,14 @@ mod tests {
     #[test]
     fn a_running_run_reads_as_how_long_it_has_run() {
         let now = "2026-11-21T12:00:00Z";
-        assert_eq!(lasted("2026-11-21T11:59:50Z", now).as_deref(), Some("1 min"));
-        assert_eq!(lasted("2026-11-21T11:39:00Z", now).as_deref(), Some("21 min"));
+        assert_eq!(
+            lasted("2026-11-21T11:59:50Z", now).as_deref(),
+            Some("1 min")
+        );
+        assert_eq!(
+            lasted("2026-11-21T11:39:00Z", now).as_deref(),
+            Some("21 min")
+        );
         assert_eq!(lasted("2026-11-21T09:00:00Z", now).as_deref(), Some("3 h"));
         assert_eq!(lasted("2026-11-19T12:00:00Z", now).as_deref(), Some("2 d"));
     }

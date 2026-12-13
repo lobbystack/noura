@@ -701,8 +701,7 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                             .first()
                             .filter(|menu| matches!(menu.kind, ViewKind::Menu { .. }));
                         let Some(menu) = menu else {
-                            let item =
-                                crate::common::menu_item(ui, None, label, None, false, true);
+                            let item = crate::common::menu_item(ui, None, label, None, false, true);
                             if item.clicked() {
                                 events.push(PluginEvent::Pressed(child.id.clone()));
                                 ui.close();

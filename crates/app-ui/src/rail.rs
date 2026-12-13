@@ -123,11 +123,7 @@ fn paint_count(painter: &egui::Painter, rect: Rect, count: u32) {
     } else {
         count.to_string()
     };
-    let galley = painter.layout_no_wrap(
-        text,
-        FontId::proportional(10.0),
-        Color32::WHITE,
-    );
+    let galley = painter.layout_no_wrap(text, FontId::proportional(10.0), Color32::WHITE);
     let width = (galley.size().x + 8.0).max(16.0);
     let badge = Rect::from_center_size(
         pos2(rect.right() - 7.0, rect.top() + 7.0),

@@ -10,8 +10,7 @@ use plugin_host::{
     DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, Heading, HeadingLevel,
     Icon, Input, Item, ItemStatus, LinkRow, Message, MessageAuthor, Move, Naming, Node, NodeKind,
     PickerOption, Pill, PluginError, Popover, RunningPlugin, Section, Services, SidePanel,
-    Submission,
-    Target, Value, View, ViewKind, ViewNode, VirtualRow, check_rows,
+    Submission, Target, Value, View, ViewKind, ViewNode, VirtualRow, check_rows,
 };
 use support::plugins;
 

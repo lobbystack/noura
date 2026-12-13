@@ -7,6 +7,7 @@ use egui::{Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2, vec2};
 
 use super::{Kit, children};
 use crate::{
+    common::NodeBounds,
     icons,
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, radius},
 };
@@ -32,7 +33,7 @@ pub(super) fn column(ui: &mut Ui, node: &ViewNode, width: u32, kit: &mut Kit) {
         .max_rect(rect)
         .layout(egui::Layout::top_down(egui::Align::Min))
         .accessibility_role(Role::Group);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         ui.set_width(width);
         if leads_with_avatar {
             let room = ui.clip_rect().height();
@@ -55,16 +56,16 @@ pub(super) fn section(
     let builder = UiBuilder::new()
         .accessibility_role(Role::Heading)
         .accessibility_label(title);
-    ui.scope_builder(builder, |ui| {
+    ui.bounded_scope(builder, |ui| {
         let heading_id = ui.unique_id();
         ui.ctx().accesskit_node_builder(heading_id, |builder| {
             builder.set_level(1);
         });
         let title_font = font(ui.ctx(), BODY_SIZE + 2.0, Weight::Medium);
         let count_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
-        let title_galley = ui
-            .painter()
-            .layout_no_wrap(title.to_owned(), title_font, palette.foreground);
+        let title_galley =
+            ui.painter()
+                .layout_no_wrap(title.to_owned(), title_font, palette.foreground);
         let count_galley = count.map(|count| {
             ui.painter()
                 .layout_no_wrap(count.to_string(), count_font, palette.muted_foreground)
@@ -148,7 +149,7 @@ pub(super) fn section(
         let builder = UiBuilder::new()
             .accessibility_role(Role::Group)
             .accessibility_label(title);
-        ui.scope_builder(builder, |ui| {
+        ui.bounded_scope(builder, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             children(ui, &node.children, kit);
         });
@@ -245,9 +246,11 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
             right = chip_rect.left() - 12.0;
         }
         let room = (right - left).max(24.0);
-        let title = egui::WidgetText::from(
-            egui::RichText::new(parts.title).font(font(ui.ctx(), BODY_SIZE + 1.0, Weight::Regular)),
-        )
+        let title = egui::WidgetText::from(egui::RichText::new(parts.title).font(font(
+            ui.ctx(),
+            BODY_SIZE + 1.0,
+            Weight::Regular,
+        )))
         .into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
@@ -260,9 +263,11 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
             palette.foreground,
         );
         if let Some(subtitle) = parts.subtitle {
-            let galley = egui::WidgetText::from(
-                egui::RichText::new(subtitle).font(font(ui.ctx(), BODY_SIZE, Weight::Regular)),
-            )
+            let galley = egui::WidgetText::from(egui::RichText::new(subtitle).font(font(
+                ui.ctx(),
+                BODY_SIZE,
+                Weight::Regular,
+            )))
             .into_galley(
                 ui,
                 Some(egui::TextWrapMode::Truncate),

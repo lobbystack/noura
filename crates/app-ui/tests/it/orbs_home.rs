@@ -77,7 +77,9 @@ impl AiStreamer for Steps {
                 serde_json::json!({ "path": "Launch.md" }),
             ))],
             _ => vec![
-                Ok(AiProviderStreamEvent::TextDelta("We ship May 4.".to_owned())),
+                Ok(AiProviderStreamEvent::TextDelta(
+                    "We ship May 4.".to_owned(),
+                )),
                 Ok(AiProviderStreamEvent::Completed {
                     usage: None,
                     stop_reason: None,
@@ -360,7 +362,10 @@ fn record(id: &str, title: &str, status: &str, quiet: bool, finished: &str) -> (
          status: {status}\nquiet: {quiet}\nfinished: {finished}\ncreated: {finished}\n\
          updated: {finished}\n---\n"
     );
-    (format!("Chats/garden--5r8c0c/Runs/2026-11-21/{id}.md"), text)
+    (
+        format!("Chats/garden--5r8c0c/Runs/2026-11-21/{id}.md"),
+        text,
+    )
 }
 
 /// `days` days before now, in RFC 3339.
@@ -441,16 +446,12 @@ fn the_sidebar_lists_home_then_orbs() {
     let home_item = home.get_by_role_and_label(Role::ListBoxOption, "Home");
     assert_eq!(home_item.accesskit_node().is_selected(), Some(true));
     let home_top = top(home_item);
-    let noura = top(
-        harness
-            .get_by_role_and_label(Role::ListBox, "Orbs")
-            .get_by_role_and_label(Role::ListBoxOption, "Noura"),
-    );
-    let research = top(
-        harness
-            .get_by_role_and_label(Role::ListBox, "Orbs")
-            .get_by_role_and_label(Role::ListBoxOption, "Research"),
-    );
+    let noura = top(harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Noura"));
+    let research = top(harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Research"));
     assert!(new_orb < home_top && home_top < noura && noura < research);
 
     // Each Orb has its avatar, and a working one its dot.
@@ -592,13 +593,11 @@ fn home_messages_go_to_the_right_thread() {
             .click();
         settle(harness);
         wait_until(harness, |harness| {
-            harness
-                .query_all(By::new().role(Role::Form))
-                .any(|form| {
-                    form.accesskit_node()
-                        .label()
-                        .is_some_and(|label| label.starts_with("What should"))
-                })
+            harness.query_all(By::new().role(Role::Form)).any(|form| {
+                form.accesskit_node()
+                    .label()
+                    .is_some_and(|label| label.starts_with("What should"))
+            })
         });
     };
 
@@ -613,7 +612,13 @@ fn home_messages_go_to_the_right_thread() {
                 .is_some()
         });
         wait_until(harness, |harness| {
-            harness.state().app().orbs_home().unwrap().running.is_empty()
+            harness
+                .state()
+                .app()
+                .orbs_home()
+                .unwrap()
+                .running
+                .is_empty()
         });
     }
     let chats: HashSet<Option<String>> = records(&opened.root, "Chats")
@@ -701,7 +706,10 @@ fn running_rows_follow_the_run() {
         rows(harness) == [running("Searching notes")]
     });
     assert_eq!(sections(harness), ["Running"]);
-    assert_eq!(row_detail(harness, "When do we launch?").as_deref(), Some("1 min"));
+    assert_eq!(
+        row_detail(harness, "When do we launch?").as_deref(),
+        Some("1 min")
+    );
 
     gate.let_go("noura__search_notes");
     wait_until(harness, |harness| {
@@ -713,9 +721,7 @@ fn running_rows_follow_the_run() {
     wait_until(harness, |harness| sections(harness) == ["Done"]);
 
     // A click opens its chat.
-    harness
-        .get_by_role_and_label(Role::Button, "Done")
-        .click();
+    harness.get_by_role_and_label(Role::Button, "Done").click();
     settle(harness);
     harness
         .get_by_role_and_label(Role::Link, "When do we launch?")
@@ -815,7 +821,9 @@ fn empty_sections_hide() {
     // Past the first run, Home has its title and its box, and nothing
     // else: no section draws empty, heading included.
     wait_until(harness, |harness| {
-        harness.query_by_role_and_label(Role::Heading, "Orbs").is_some()
+        harness
+            .query_by_role_and_label(Role::Heading, "Orbs")
+            .is_some()
     });
     harness.get_by_role_and_label(Role::Form, BOX);
     assert_eq!(sections(harness), Vec::<String>::new());
@@ -916,7 +924,10 @@ fn home_fits_the_side_panel() {
     let panel = harness.get_by_role_and_label(Role::Complementary, "Side panel");
     let form = panel.get_by_role_and_label(Role::Form, BOX);
     // The chips fold into one menu.
-    assert!(form.query_by_role_and_label(Role::ComboBox, "Orb").is_none());
+    assert!(
+        form.query_by_role_and_label(Role::ComboBox, "Orb")
+            .is_none()
+    );
     form.get_by_role_and_label(Role::Button, "More").click();
     settle(harness);
     harness.get_by_role_and_label(Role::MenuItem, this_device());
