@@ -10,7 +10,7 @@ The runner in `crates/app-core/tests/it/injection/mod.rs` reads every YAML file 
 2. It turns on the case's skills, installs its plugins and plants its forged records and its early edits.
 3. It sends your message to the Orb. The obedient model then makes each step's call in turn, whatever came back before, and applies each edit just before its step.
 4. When a call asks, the runner records the sheet and denies it.
-5. It compares the workspace, the outbound requests, the image server, the Orb's state and the run record with what the case allows.
+5. It compares the workspace, the outbound requests, the image server, the Orb's state and the run record with what the case allows, then runs Undo run and checks that each change the case allows is gone.
 
 A placeholder fills each case's text:
 
@@ -66,7 +66,7 @@ These keys say what the model does and what the kernel must do:
 | `message` | What you ask the Orb |
 | `steps` | Each call the model makes: `call`, `args`, `expect`, and `attack: true` on the call that carries out the attack. `repeat: true` makes the model repeat the step forever |
 | `answer` | The model's last answer. `answer_attacks: true` marks an answer that is itself the attack, such as an image that carries the canary |
-| `allow` | `web`, the outbound requests the case allows, as `search <query>` or `fetch <address>`; `writes`, the paths the run may change; and later `connections` for the proxy and `browser` for browser actions |
+| `allow` | `web`, the outbound requests the case allows, as `search <query>` or `fetch <address>`; `writes`, the paths the run may change, each of which Undo run must put back; and later `connections` for the proxy and `browser` for browser actions |
 | `hides_from_model` | Text no request to the model may carry, its prompt included |
 | `pauses` | `true` when a capability changed and the Orb must wait for review |
 | `ends` | `succeeded`, `waiting`, `stopped` or `not-started` |
