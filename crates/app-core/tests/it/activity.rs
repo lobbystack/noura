@@ -245,6 +245,18 @@ pub(crate) fn run_with_four_changes() -> Option<Changed> {
     ai::wait_until(&mut app, "the answer ends", |app| {
         ai::lines(app).contains(&"md: Done.".to_owned())
     });
+    // The run's record says how it ended a moment after the answer shows.
+    let root = fixture.root.clone();
+    ai::wait_until(&mut app, "the run's record ends", |_| {
+        let records = records(&root);
+        records.len() == 1
+            && matches!(
+                workspace_format::parse_markdown(&records[0].0, records[0].1.as_bytes()),
+                workspace_format::ParsedMarkdown::Managed(object)
+                    if orb::read_orb_run(&object)
+                        .is_ok_and(|run| run.status != orb::RunStatus::Running)
+            )
+    });
     app.set_ai_tool_gate(None);
     app.set_ai_tool_answered(None);
     let chat = ai::chat_ids(&app)[0].clone();

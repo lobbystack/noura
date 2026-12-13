@@ -586,9 +586,13 @@ impl Stage {
     /// Marks a write-back as started, on disk, so the next launch finishes
     /// it after a quit ([`Stage::interrupted`]).
     pub fn begin_write_back(&self) -> Result<(), RuntimeError> {
-        let marker = self.run.join(WRITING_BACK);
-        std::fs::write(&marker, b"")
-            .and_then(|()| std::fs::File::open(&marker)?.sync_all())
+        // Windows syncs only a file opened for writing.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(self.run.join(WRITING_BACK))
+            .and_then(|marker| marker.sync_all())
             .and_then(|()| record::sync_folder(&self.run))
             .map_err(RuntimeError::io("couldn't mark the write-back"))
     }
