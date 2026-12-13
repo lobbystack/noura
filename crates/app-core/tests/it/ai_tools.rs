@@ -2,11 +2,13 @@
 //! itself, writes each to the chat, and carries its result back to the
 //! model in the same run, written to the chat before the next request
 //! leaves. A plain chat offers the tools that plugins on in the workspace
-//! register, such as the Tasks plugin's, and Noura's note tools. A call to a tool that may change the workspace
-//! waits for Noura's prompt: it runs only once you allow it, and a denial,
-//! Stop or another workspace keeps it from running. A tool its manifest
-//! lists as read-only, and that you approved as one, never asks, and with
-//! Ask before the AI changes your workspace off no call asks.
+//! register, such as the Tasks plugin's, and Noura's note tools. While a
+//! chat asks before changes, a call to a tool that may change the
+//! workspace waits for Noura's prompt: it runs only once you allow it, and
+//! a denial, Stop or another workspace keeps it from running. A tool its
+//! manifest lists as read-only, and that you approved as one, never asks.
+//! A plain chat starts in Auto mode, where such changes run without a
+//! prompt.
 
 use crate::support;
 use std::{sync::Arc, time::Duration};
@@ -258,6 +260,9 @@ impl Tooled {
         let id = app
             .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
             .unwrap();
+        // These tests watch the prompt, which a plain chat shows before a
+        // change while it asks before changes.
+        app.set_ai_asks_before_changes(true).unwrap();
         support::settle(&mut app);
         Some(Self {
             app,
@@ -268,7 +273,8 @@ impl Tooled {
         })
     }
 
-    /// [`Tooled::new`] with Ask before the AI changes your workspace off.
+    /// [`Tooled::new`] in Auto mode, as a plain chat starts: it asks
+    /// before no change.
     fn without_asking() -> Option<Self> {
         let mut tooled = Self::new()?;
         tooled.app.set_ai_asks_before_changes(false).unwrap();
@@ -388,11 +394,20 @@ fn with_asking_off_the_model_creates_and_completes_a_real_task_without_a_prompt(
 }
 
 #[test]
-fn by_default_a_read_only_tool_runs_without_a_prompt_and_a_write_asks() {
+fn a_plain_chat_starts_in_auto_mode() {
+    let fixture = Fixture::new(&[]);
+    let app = fixture.app_with(FakeSystem::new());
+    // Auto: a change you can undo, such as a new task, runs without a
+    // prompt, as the test with asking off shows.
+    assert!(!app.ai_asks_before_changes());
+}
+
+#[test]
+fn asking_before_changes_runs_a_read_only_tool_without_a_prompt_and_a_write_asks() {
     let Some(mut tooled) = Tooled::new() else {
         return;
     };
-    assert!(tooled.app.ai_asks_before_changes(), "on by default");
+    assert!(tooled.app.ai_asks_before_changes());
     tooled.send("What's on my list?", 0);
     tooled.call(0, "call_1", "tasks__list", serde_json::json!({}));
     let listed = tooled.result("call_1");

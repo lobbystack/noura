@@ -233,8 +233,11 @@ fn an_event_starts_its_orbs_once_per_object_but_never_from_an_orbs_own_tool_call
     };
     plugins::install_and_enable(&mut app, probe.path(), "probe");
 
-    // Triage's tool call emits the event: Meetings stays still.
+    // Triage's tool call emits the event, once you allow it, since the
+    // probe says nothing of what its tool does: Meetings stays still.
     app.send_to_orb(TRIAGE, "Go.").unwrap();
+    let prompt = support::ai::tool_prompt(&mut app);
+    app.answer_ai_tool(&prompt, true);
     orbs::wait_for_runs(&mut app, TRIAGE, 1);
     check(&mut app);
     let triage = orbs::runs(&app, TRIAGE);

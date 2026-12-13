@@ -77,6 +77,8 @@ fn a_tool_result_a_crash_cut_between_its_two_files_completes_on_the_next_read() 
     let id = app
         .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
         .unwrap();
+    // The chat asks before changes, so the crash can come as you answer.
+    app.set_ai_asks_before_changes(true).unwrap();
     support::settle(&mut app);
     ai::send(&mut app, "Add a task to water the tomatoes", &id);
     ai::wait_until(&mut app, "the request leaves", |_| {

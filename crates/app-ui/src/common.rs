@@ -646,6 +646,17 @@ pub(crate) fn segmented_with_icons<T: Clone + PartialEq>(
     options: &[(T, &str, Option<Icon>)],
     chosen: &mut T,
 ) -> bool {
+    segmented_responses(ui, options, chosen).0
+}
+
+/// [`segmented_with_icons`], with each option's response, so a caller can
+/// open a menu from one, in the options' order.
+pub(crate) fn segmented_responses<T: Clone + PartialEq>(
+    ui: &mut Ui,
+    options: &[(T, &str, Option<Icon>)],
+    chosen: &mut T,
+) -> (bool, Vec<Response>) {
+    let mut responses = Vec::with_capacity(options.len());
     let palette = Palette::of(ui.ctx());
     let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
     let mut picked = None;
@@ -715,19 +726,21 @@ pub(crate) fn segmented_with_icons<T: Clone + PartialEq>(
             if response.clicked() && !selected {
                 picked = Some(value.clone());
             }
+            responses.push(response);
             if index != last {
                 // Overlap the next border with this one.
                 ui.add_space(-1.0);
             }
         }
     });
-    match picked {
+    let changed = match picked {
         Some(value) => {
             *chosen = value;
             true
         }
         None => false,
-    }
+    };
+    (changed, responses)
 }
 
 /// A Settings field's label: 14 px medium.

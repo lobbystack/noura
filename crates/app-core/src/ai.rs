@@ -847,10 +847,7 @@ impl Ai {
     /// once, or not. An answer about a call the prompt no longer asks
     /// about changes nothing.
     pub(crate) fn answer_tool(&self, run: &str, call: &str, allow: bool) {
-        let scope = allow.then_some(ApprovalScope::Once);
-        if let Err(error) = self.answer_approval(run, call, scope) {
-            tracing::warn!(code = %error.code, "an approval wasn't kept");
-        }
+        let _ = self.answer_approval(run, call, allow.then_some(ApprovalScope::Once));
     }
 
     /// Answer the approval of the call `call` of the run `run`: allow it
@@ -879,6 +876,9 @@ impl Ai {
         let mut kept = Ok(());
         if let (Some(scope), Some(ask)) = (scope, &ask) {
             kept = self.keep_approval(ask, scope);
+            if let Err(error) = &kept {
+                tracing::warn!(code = %error.code, "an approval wasn't kept");
+            }
             self.note_approved(run, &ask.reason);
         }
         if self.answered(run, call) {

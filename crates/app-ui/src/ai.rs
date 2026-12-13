@@ -5,7 +5,7 @@
 //! Plugins draw none of them, so no plugin can allow its own tool calls
 //! or read a key.
 
-use app_core::{AiProviderInput, AiProviderRow, App, ChatGptStatus};
+use app_core::{AiProviderInput, AiProviderRow, App, ChatGptStatus, approvals::ApprovalScope};
 use egui::{Frame, Id, Margin, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 use zeroize::Zeroizing;
 
@@ -600,20 +600,26 @@ pub(crate) fn asking(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
     }
 }
 
-/// What the tool prompt remembers between frames.
+/// What the approval sheet remembers between frames.
 #[derive(Default)]
 pub(crate) struct ToolPromptView {
-    /// The run and the call the prompt asked about last frame.
+    /// The run and the call the sheet asked about last frame.
     asking: Option<(String, String)>,
+    /// The scope picked, Once until you pick another.
+    scope: Option<ApprovalScope>,
+    /// What the timed segment reads: 1 hour, or Today from its menu.
+    timed: Option<ApprovalScope>,
 }
 
-/// The tallest the tool prompt draws a call's input before it scrolls.
+/// The tallest the sheet draws a call's arguments before they scroll.
 const TOOL_INPUT_HEIGHT: f32 = 240.0;
 
-/// The prompt that asks whether a tool call the model wants may run, for
-/// a tool that may change the workspace while the asking switch is on. It
-/// names the tool, its plugin and its input, starts on Deny, and Escape
-/// or a click outside it counts as Deny.
+/// The approval sheet (ADR 0009): a kernel dialog that asks before a tool
+/// call runs. Its title is the action in the kernel's words, with the Orb
+/// and the run under it, then the call's full arguments, the plugin and
+/// the tool, and the scope to allow it for: Once, This run, 1 hour (with
+/// Today in its menu) and, when the Orb's file can hold what it asks for,
+/// Always. It opens on Deny, and Escape or a click outside it denies.
 pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView) {
     let Some(prompt) = app.ai_tool_prompt() else {
         view.asking = None;
@@ -621,53 +627,148 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
     };
     let asking = (prompt.run.clone(), prompt.call.clone());
     let opened = view.asking.as_ref() != Some(&asking);
+    if opened {
+        view.scope = Some(ApprovalScope::Once);
+        view.timed = Some(ApprovalScope::Hour);
+    }
     view.asking = Some(asking);
-    let title = "Allow this tool call?";
+    let title = prompt.title.clone();
     let mut answer = None;
     let modal = crate::common::dialog(ui.ctx(), Id::unique("ai-tool")).show(ui.ctx(), |ui| {
         let builder = UiBuilder::new()
             .accessibility_role(Role::AlertDialog)
-            .accessibility_label(title);
+            .accessibility_label(&title);
         ui.bounded_scope(builder, |ui| {
             ui.set_width(440.0);
-            crate::common::dialog_title(ui, title);
-            ui.add_space(4.0);
-            // The call's name as the chat shows it. The tool's description
-            // is written for the model, not for you.
-            ui.label(format!("{} from {}", prompt.tool, prompt.plugin_name));
+            crate::common::dialog_title(ui, &title);
+            let under = if prompt.run_title.trim().is_empty() {
+                prompt.orb.clone()
+            } else {
+                format!("{} · {}", prompt.orb, prompt.run_title)
+            };
+            crate::common::muted(ui, &under);
+            ui.add_space(12.0);
+            arguments(ui, &prompt);
             ui.add_space(8.0);
-            ui.label("Input");
-            // A long input scrolls, so Deny and Allow once stay in view.
-            egui::ScrollArea::vertical()
-                .id_salt("ai-tool-input")
-                .max_height(TOOL_INPUT_HEIGHT)
-                .show(ui, |ui| {
-                    ui.add(egui::Label::new(RichText::new(&prompt.input).monospace()).wrap())
-                        .accessible_name("Input");
-                });
+            crate::common::muted(ui, &format!("{} · {}", prompt.plugin_name, prompt.tool));
+            ui.add_space(12.0);
+            scope_control(ui, &prompt, view);
             let pressed = crate::common::dialog_footer(
                 ui,
                 vec![
                     Btn::new("Deny"),
-                    Btn::new("Allow once").variant(Variant::Default),
+                    Btn::new("Allow").variant(Variant::Default),
                 ],
             );
             if opened {
                 pressed[0].request_focus();
             }
             if pressed[0].clicked() {
-                answer = Some(false);
+                answer = Some(None);
             }
             if pressed[1].clicked() {
-                answer = Some(true);
+                answer = Some(Some(view.scope.unwrap_or(ApprovalScope::Once)));
             }
         });
     });
     if answer.is_none() && crate::common::clicked_outside(&modal) {
-        answer = Some(false);
+        answer = Some(None);
     }
-    if let Some(allow) = answer {
-        app.answer_ai_tool(&prompt, allow);
+    if let Some(scope) = answer {
+        // The call runs or stops as you answered either way; app-core logs
+        // an approval it couldn't keep for later calls.
+        let _ = app.answer_ai_approval(&prompt, scope);
+    }
+}
+
+/// The call's full arguments: one field each, by the names the tool's
+/// schema gives them, or the arguments as JSON when it names none.
+fn arguments(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
+    egui::ScrollArea::vertical()
+        .id_salt("ai-tool-input")
+        .max_height(TOOL_INPUT_HEIGHT)
+        .show(ui, |ui| {
+            if prompt.fields.is_empty() {
+                ui.add(egui::Label::new(RichText::new(&prompt.input).monospace()).wrap())
+                    .accessible_name(&prompt.input);
+                return;
+            }
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for (index, (name, value)) in prompt.fields.iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(6.0);
+                }
+                crate::common::muted(ui, name);
+                ui.add(egui::Label::new(value).wrap())
+                    .accessible_name(format!("{name}: {value}"));
+            }
+        });
+}
+
+/// The scope control: a radio group named "Allow for", whose timed
+/// segment opens a menu with 1 hour and Today once it's picked.
+fn scope_control(ui: &mut Ui, prompt: &app_core::AiToolPrompt, view: &mut ToolPromptView) {
+    let timed = view.timed.unwrap_or(ApprovalScope::Hour);
+    let mut options: Vec<(ApprovalScope, &str, Option<crate::icons::Icon>)> = Vec::new();
+    for scope in &prompt.scopes {
+        match scope {
+            ApprovalScope::Hour => {
+                options.push((timed, timed.label(), Some(crate::icons::CARET_DOWN)));
+            }
+            ApprovalScope::Today => {}
+            other => options.push((*other, other.label(), None)),
+        }
+    }
+    let mut chosen = view.scope.unwrap_or(ApprovalScope::Once);
+    // The timed segment stands for whichever time you picked last.
+    if matches!(chosen, ApprovalScope::Hour | ApprovalScope::Today) {
+        chosen = timed;
+    }
+    let was = chosen;
+    let builder = UiBuilder::new()
+        .accessibility_role(Role::RadioGroup)
+        .accessibility_label("Allow for");
+    let responses = ui
+        .bounded_scope(builder, |ui| {
+            crate::common::segmented_responses(ui, &options, &mut chosen).1
+        })
+        .inner;
+    view.scope = Some(chosen);
+    let Some(index) = options
+        .iter()
+        .position(|(scope, _, _)| matches!(scope, ApprovalScope::Hour | ApprovalScope::Today))
+    else {
+        return;
+    };
+    let segment = &responses[index];
+    ui.ctx().accesskit_node_builder(segment.id, |node| {
+        node.set_has_popup(egui::accesskit::HasPopup::Menu);
+    });
+    let mut picked = None;
+    // A click on the timed segment once it's picked opens its menu.
+    let open = segment.clicked() && matches!(was, ApprovalScope::Hour | ApprovalScope::Today);
+    egui::Popup::from_response(segment)
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
+        .frame(crate::common::menu_frame(ui.ctx()))
+        .align(egui::RectAlign::BOTTOM_START)
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_width(140.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for scope in [ApprovalScope::Hour, ApprovalScope::Today] {
+                if crate::common::menu_item(ui, None, scope.label(), None, scope == timed, true)
+                    .clicked()
+                {
+                    picked = Some(scope);
+                    ui.close();
+                }
+            }
+        });
+    if let Some(scope) = picked {
+        view.timed = Some(scope);
+        view.scope = Some(scope);
     }
 }
 

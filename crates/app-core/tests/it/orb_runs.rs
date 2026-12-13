@@ -179,6 +179,10 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
 
     app.send_to_orb(MEETINGS, "Remember that Ada prefers Fridays.")
         .unwrap();
+    // The note outside its reads asks first, and you deny it.
+    let prompt = support::ai::tool_prompt(&mut app);
+    assert_eq!(prompt.title, "Read Notes/Secret.md");
+    app.answer_ai_tool(&prompt, false);
     let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
 
     assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded, "{runs:?}");
@@ -196,7 +200,7 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
     let read = support::ai::tool_result(&mut app, &fixture.root, "call_2");
     assert_eq!(read["body"], "Tomatoes by the wall.\n", "{read}");
     let refused = support::ai::tool_result(&mut app, &fixture.root, "call_3");
-    assert_eq!(refused["error"]["code"], "tool-failed", "{refused}");
+    assert_eq!(refused["denied"], true, "{refused}");
     assert!(!refused.to_string().contains("safe"), "{refused}");
 }
 
@@ -549,6 +553,9 @@ fn a_plugin_reaches_orbs_through_the_ai_interface() {
     );
     let sent = press(&mut app, &format!("ai:send-to-orb:{MEETINGS}:Echo hi"));
     assert!(sent[0].starts_with("hello ai run orb-run_"), "{sent:?}");
+    // The probe's tool says nothing of what it does, so it asks.
+    let prompt = support::ai::tool_prompt(&mut app);
+    app.answer_ai_tool(&prompt, true);
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
     // The probe records a tool call the page draws only at the next poll,
     // as the run's call can, so the press below finds it undrawn.

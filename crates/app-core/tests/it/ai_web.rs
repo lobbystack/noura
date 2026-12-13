@@ -125,6 +125,31 @@ impl Searching {
         self.requests(index + 2);
     }
 
+    /// End request `index`'s answer with a call to `tool` that asks, as a
+    /// page read after a search does: check that the sheet names `action`,
+    /// allow it once, and wait for the next request.
+    fn call_and_allow(
+        &mut self,
+        index: usize,
+        call_id: &str,
+        tool: &str,
+        arguments: Value,
+        action: &str,
+    ) {
+        self.provider.call_tools(
+            index,
+            vec![AiToolCall {
+                call_id: call_id.into(),
+                name: tool.into(),
+                arguments,
+            }],
+        );
+        let prompt = ai::tool_prompt(&mut self.app);
+        assert_eq!(prompt.title, action);
+        self.app.answer_ai_tool(&prompt, true);
+        self.requests(index + 2);
+    }
+
     /// The last result request `index` carried for the call `call_id`, as
     /// JSON.
     fn result(&self, index: usize, call_id: &str) -> Value {
@@ -212,11 +237,14 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
     );
     assert_eq!(chat.provider.requests()[1].tools, ai::chat_tools(&[]));
 
-    chat.call(
+    // The address came from a search result, so reading it asks once the
+    // run read untrusted content.
+    chat.call_and_allow(
         1,
         "call_2",
         "noura__web_fetch",
         json!({ "url": "https://garden.example.com/tomatoes" }),
+        "Open garden.example.com/tomatoes",
     );
     assert_eq!(
         chat.web.calls()[1],
@@ -375,12 +403,14 @@ fn a_search_goes_to_the_chats_own_provider_when_it_searches_itself() {
 
 /// The model sees the workspace's tools beside the web tools in every
 /// request, and one answer may call both: Noura runs every call, web
-/// calls without a prompt and a workspace change once you allow it.
+/// calls without a prompt and, while the chat asks before changes, a
+/// workspace change once you allow it.
 #[test]
 fn one_answer_mixes_web_and_workspace_tools_and_only_the_change_asks() {
     let Some(mut chat) = Searching::with(READY, true) else {
         return;
     };
+    chat.app.set_ai_asks_before_changes(true).unwrap();
     let offered = |chat: &Searching, index: usize| {
         let tools = chat.provider.requests()[index].tools.clone();
         for name in [
@@ -897,12 +927,14 @@ fn the_live_web_client_answers_a_chat_through_the_request_boundary() {
     }
     assert_eq!(pool.current(), Some(KeylessService::Parallel));
 
-    // A page read goes to its own host.
-    chat.call(
+    // A page read goes to its own host, once you allow it: its address
+    // came from the search.
+    chat.call_and_allow(
         1,
         "call_2",
         "noura__web_fetch",
         json!({ "url": "https://garden.example.com/tomatoes" }),
+        "Open garden.example.com/tomatoes",
     );
     let page = chat.result(2, "call_2");
     assert!(page.to_string().contains("Stake them early."), "{page}");

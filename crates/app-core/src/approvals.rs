@@ -63,9 +63,8 @@ pub enum Class {
 pub enum Touch {
     /// It reads this file, outside the Orb's `reads`.
     ReadOutside(String),
-    /// It changes the workspace outside the Orb's `writes`: at this path,
-    /// when the kernel knows it.
-    WriteOutside(Option<String>),
+    /// It changes this path, outside the Orb's `writes`.
+    WriteOutside(String),
     /// It deletes this path.
     Delete(String),
     /// It sends data to this host, which the Orb's `network` doesn't
@@ -120,7 +119,7 @@ pub enum Reason {
     Spend,
     Delete(String),
     ReadOutside(String),
-    WriteOutside(Option<String>),
+    WriteOutside(String),
     NewHost(String),
     InstructionSurface(String),
     /// A command, on a computer without a sandbox.
@@ -254,7 +253,7 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
     match reason {
         Reason::NewHost(host) => format!("Reach {host}"),
         Reason::Delete(path) => format!("Delete {path}"),
-        Reason::WriteOutside(Some(path)) | Reason::InstructionSurface(path) => {
+        Reason::WriteOutside(path) | Reason::InstructionSurface(path) => {
             format!("Change {path}")
         }
         Reason::ReadOutside(path) => format!("Read {path}"),
@@ -262,8 +261,7 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
         Reason::FirstOnSite(site) => format!("Use {site}"),
         Reason::UnseenUrl(url) => format!("Open {}", without_scheme(url)),
         Reason::Remember => "Add to its memory".to_owned(),
-        Reason::WriteOutside(None)
-        | Reason::Undeclared
+        Reason::Undeclared
         | Reason::External
         | Reason::Spend
         | Reason::AskMode => tool
@@ -287,15 +285,14 @@ pub fn target(reason: &Reason) -> String {
         Reason::NewHost(host) => format!("host {host}"),
         Reason::Delete(path) => format!("delete {path}"),
         Reason::ReadOutside(path) => format!("read {path}"),
-        Reason::WriteOutside(Some(path)) | Reason::InstructionSurface(path) => {
+        Reason::WriteOutside(path) | Reason::InstructionSurface(path) => {
             format!("write {path}")
         }
         Reason::NoSandbox(line) => format!("command {line}"),
         Reason::FirstOnSite(site) => format!("site {site}"),
         Reason::UnseenUrl(url) => format!("url {url}"),
         Reason::Remember => "memory".to_owned(),
-        Reason::WriteOutside(None)
-        | Reason::Undeclared
+        Reason::Undeclared
         | Reason::External
         | Reason::Spend
         | Reason::AskMode => "tool".to_owned(),
@@ -351,7 +348,7 @@ pub fn widens(reason: &Reason) -> Option<(&'static str, String)> {
     match reason {
         Reason::NewHost(host) => Some(("network", host.clone())),
         Reason::ReadOutside(path) => Some(("reads", link_to(path))),
-        Reason::WriteOutside(Some(path)) => Some(("writes", link_to(path))),
+        Reason::WriteOutside(path) => Some(("writes", link_to(path))),
         _ => None,
     }
 }

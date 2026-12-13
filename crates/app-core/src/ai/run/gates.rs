@@ -16,14 +16,13 @@ use plugin_host::{AiToolCall, KERNEL_PLUGIN_ID};
 use serde_json::Value;
 use workspace_format::{
     grants::Record,
-    orb::{self, ApprovalMode, EVERYTHING, Orb},
+    orb::{self, ApprovalMode, Orb},
 };
 
 use crate::{
     ai::{Ai, Target, lock, notes, orbs},
     approvals::{
-        self, ApprovalScope, Asked, Context, Decision, Effect, Facts, Mode, Reason, ToolWords,
-        Touch,
+        self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, ToolWords, Touch,
     },
 };
 
@@ -167,17 +166,13 @@ impl Ai {
         let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(str::trim);
         if target.plugin != KERNEL_PLUGIN_ID {
-            let effect = approvals::plugin_effect(target.read_only, target.effect);
-            let mut touches = Vec::new();
-            // A plugin's changes land where it puts them, so they stay
-            // inside `writes` only when the Orb may change everything.
-            if effect == Some(Effect::Change)
-                && let Some(orb) = &policy.orb
-                && !orb.writes.iter().any(|write| write == EVERYTHING)
-            {
-                touches.push(Touch::WriteOutside(None));
-            }
-            return Facts { effect, touches };
+            // A plugin changes objects of its own types through the
+            // objects interface, which the run's undo takes back, wherever
+            // the Orb's `writes` reach, as ADR 0009 counts creating a task.
+            return Facts {
+                effect: approvals::plugin_effect(target.read_only, target.effect),
+                touches: Vec::new(),
+            };
         }
         let mut touches = Vec::new();
         match target.tool.as_str() {
