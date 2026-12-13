@@ -192,7 +192,7 @@ fn declining_in_the_browser_says_so_and_sets_nothing_up() {
     assert!(!status.signed_in);
     assert_eq!(
         status.problem.as_deref(),
-        Some("You declined in ChatGPT, so Noura isn't using your plan.")
+        Some("ChatGPT didn't share a plan, so sign in with ChatGPT Plus or Pro.")
     );
     assert!(app.ai_providers().is_empty());
 }
@@ -252,7 +252,7 @@ fn a_failed_sign_in_keeps_its_client_for_the_next_one() {
     assert!(!status.signed_in);
     assert_eq!(
         status.problem.as_deref(),
-        Some("The ChatGPT sign-in didn't finish, so try again.")
+        Some("ChatGPT refused the sign-in, so check that you have ChatGPT Plus or Pro.")
     );
     assert!(app.ai_providers().iter().all(|row| row.id != "chatgpt"));
     assert_eq!(kept_client(&fixture).as_deref(), Some(CLIENT));
@@ -263,6 +263,33 @@ fn a_failed_sign_in_keeps_its_client_for_the_next_one() {
     plugins::wait_until(&mut app, "the second sign-in finishes", |app| {
         app.chatgpt_status().signed_in
     });
+}
+
+/// A sign-in whose grant lacks the plan scope, as OpenAI returns for a
+/// plan it doesn't share, says which plans work and sets nothing up.
+#[test]
+fn a_sign_in_without_the_plan_scope_names_the_plans_that_work() {
+    let fake = FakeOpenAi::start();
+    fake.state().scope = "openid profile email offline_access".into();
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    app.set_chatgpt_endpoints(fake.endpoints.clone());
+    let url = start_sign_in(&mut app, &system, &fake.endpoints.issuer.clone());
+    let page = fake.browse(&url);
+    assert!(page.body.contains(Page::Failed.heading()), "{}", page.body);
+    plugins::wait_until(&mut app, "the sign-in ends", |app| {
+        !app.chatgpt_status().waiting
+    });
+    let status = app.chatgpt_status();
+    assert!(!status.signed_in);
+    assert_eq!(
+        status.problem.as_deref(),
+        Some(
+            "This ChatGPT account can't share its plan, so sign in with Plus or Pro or use an API key."
+        )
+    );
+    assert!(app.ai_providers().iter().all(|row| row.id != "chatgpt"));
 }
 
 #[test]

@@ -1397,6 +1397,16 @@ fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
     settle(&mut harness);
     let openai = (Role::Group, "OpenAI");
     click_in(&mut harness, openai, Role::Button, "OpenAI");
+    // Settings says which plans OpenAI shares before you sign in.
+    let plans = texts(
+        harness
+            .get_by_role_and_label(Role::Group, "ChatGPT plan")
+            .query_all(By::new().role(Role::Label)),
+    );
+    assert!(
+        plans.contains(&"Needs ChatGPT Plus or Pro.".to_owned()),
+        "{plans:?}"
+    );
     click_in(&mut harness, openai, Role::Button, "Continue with ChatGPT");
 
     let browse = format!("browse {}", fake.endpoints.issuer);
@@ -1442,6 +1452,10 @@ fn continue_with_chatgpt_uses_your_plan_and_sign_out_ends_it() {
     let shown = texts(plan.query_all(By::new().role(Role::Label)));
     assert!(
         shown.contains(&"Using ChatGPT plan".to_owned()),
+        "{shown:?}"
+    );
+    assert!(
+        !shown.contains(&"Needs ChatGPT Plus or Pro.".to_owned()),
         "{shown:?}"
     );
     assert!(

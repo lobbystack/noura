@@ -24,6 +24,11 @@ const MODELS_PATIENCE: Duration = Duration::from_secs(10);
 /// Where you review and limit what Noura uses of your ChatGPT plan.
 pub const CHATGPT_USAGE_URL: &str = MANAGE_USAGE_URL;
 
+/// The plans OpenAI lets apps use, as Settings says under Continue with
+/// ChatGPT. OpenAI's Sign in with ChatGPT documentation names ChatGPT
+/// Plus and Pro, and its consent page turns other plans away.
+pub const CHATGPT_PLANS_NEEDED: &str = "Needs ChatGPT Plus or Pro.";
+
 /// How Continue with ChatGPT stands, for Settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChatGptStatus {
@@ -254,12 +259,20 @@ impl Ai {
 fn sign_in_error(error: local_core::CoreError) -> AppError {
     tracing::warn!(code = %error.code, "ChatGPT sign-in didn't finish");
     let message = match error.code.as_str() {
-        "chatgpt_sign_in_declined" => "You declined in ChatGPT, so Noura isn't using your plan.",
+        // OpenAI's consent page offers only Cancel to a plan it doesn't
+        // share, so a decline most often means the plan.
+        "chatgpt_sign_in_declined" => {
+            "ChatGPT didn't share a plan, so sign in with ChatGPT Plus or Pro."
+        }
+        // A free plan's sign-in ended this way against OpenAI's service.
+        "chatgpt_code_refused" => {
+            "ChatGPT refused the sign-in, so check that you have ChatGPT Plus or Pro."
+        }
         "chatgpt_sign_in_timed_out" => {
             "The sign-in timed out, so choose Continue with ChatGPT again."
         }
         "chatgpt_plan_not_granted" => {
-            "This ChatGPT account can't share its plan with Noura, so use an API key instead."
+            "This ChatGPT account can't share its plan, so sign in with Plus or Pro or use an API key."
         }
         "chatgpt_account_mismatch" => {
             "That's a different ChatGPT account, so sign in with the one you used before."

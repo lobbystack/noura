@@ -85,7 +85,7 @@ pub use ai::skills::SkillRow;
 pub use ai::{
     AI_KEY_PROVIDERS, AiProviderChoice, AiProviderInput, AiProviderRow, AiToolPrompt,
     DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WebSearchRow,
-    chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
+    chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
     run::budgets::AiWaitingRun,
 };
 #[cfg(feature = "test-hooks")]
