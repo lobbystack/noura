@@ -1,6 +1,8 @@
 //! The models an Orb can ask, and how hard each reasons: the efforts a
 //! model takes, the one it uses when none is chosen, and what a request
-//! sends the provider for an effort.
+//! sends the provider for an effort. Also how many tokens each model
+//! reads at most, its context window, which decides when a run's chat
+//! needs a summary.
 //!
 //! The efforts follow each provider's documentation as of November 2026.
 //! Anthropic: Claude 4.6 and later take `output_config.effort` with
@@ -23,6 +25,70 @@ const ANTHROPIC_MODELS: [&str; 4] = [
     "claude-sonnet-5-5",
     "claude-haiku-5-5",
 ];
+
+/// The context window Noura counts on for a model it doesn't know and
+/// whose provider reports none, in tokens.
+pub(crate) const FALLBACK_WINDOW: u32 = 8_192;
+
+/// The context window of each model Noura offers or suggests by name, by
+/// provider kind, in tokens, as each provider's model pages said on
+/// 2026-12-12. OpenAI's other kinds read OpenAI's entries.
+const WINDOWS: [(&str, &str, u32); 10] = [
+    ("anthropic", "claude-fable-5-2", 1_000_000),
+    ("anthropic", "claude-opus-5-5", 1_000_000),
+    ("anthropic", "claude-sonnet-5-5", 1_000_000),
+    ("anthropic", "claude-haiku-5-5", 1_000_000),
+    ("openai", "gpt-6-luna", 1_050_000),
+    ("gemini", "gemini-4-hydrogen", 1_000_000),
+    ("groq", "openai/gpt-oss-120b", 131_072),
+    ("together", "openai/gpt-oss-120b", 131_072),
+    ("deepseek", "deepseek-flash", 1_000_000),
+    ("cohere", "command-a-03-2025", 256_000),
+];
+
+/// The context window of the model `model` of a provider of `kind`:
+/// the one you `set` for the provider, then the one Noura knows for the
+/// model, then the one the provider `reported`, then
+/// [`FALLBACK_WINDOW`].
+pub(crate) fn context_window(
+    kind: &str,
+    model: &str,
+    set: Option<u32>,
+    reported: Option<u32>,
+) -> u32 {
+    set.filter(|window| *window > 0)
+        .or_else(|| known_window(kind, model))
+        .or(reported.filter(|window| *window > 0))
+        .unwrap_or(FALLBACK_WINDOW)
+}
+
+/// The context window Noura knows for the model `model` of a provider of
+/// `kind`: from [`WINDOWS`], or for another Claude model from its
+/// generation.
+fn known_window(kind: &str, model: &str) -> Option<u32> {
+    let kind = match kind {
+        "openai_resp" | "chatgpt" => "openai",
+        kind => kind,
+    };
+    if let Some((_, _, window)) = WINDOWS
+        .iter()
+        .find(|(known_kind, known, _)| *known_kind == kind && *known == model)
+    {
+        return Some(*window);
+    }
+    if kind != "anthropic" {
+        return None;
+    }
+    // Claude Opus and Sonnet 4.6 and later read 1M tokens; the other
+    // Claude 4 models and Claude Sonnet 3.7 read 200K.
+    let claude = Claude::parse(model)?;
+    Some(match (claude.family, claude.version) {
+        (_, (major, _)) if major >= 5 => 1_000_000,
+        (Family::Opus | Family::Sonnet, version) if version >= (4, 6) => 1_000_000,
+        (_, (4, _)) | (Family::Sonnet, (3, 7)) => 200_000,
+        _ => return None,
+    })
+}
 
 const OFF_TO_HIGH: &[AiEffort] = &[
     AiEffort::Off,
@@ -436,6 +502,60 @@ mod tests {
             (vec![Low, High], Some(High))
         );
         assert_eq!(offered("gemini", "gemini-2.0-flash").0, []);
+    }
+
+    #[test]
+    fn every_catalog_model_has_a_window() {
+        for id in ANTHROPIC_MODELS {
+            assert!(known_window("anthropic", id).is_some(), "{id}");
+        }
+        // Each provider's suggested model, but OpenRouter's, which picks a
+        // model per request, and those whose window no page confirmed.
+        for (kind, model) in crate::ai::AI_KEY_PROVIDERS {
+            if matches!(kind, "open_router" | "xai" | "fireworks") {
+                continue;
+            }
+            assert!(known_window(kind, model).is_some(), "{kind} {model}");
+        }
+        for (kind, model, window) in WINDOWS {
+            assert_eq!(context_window(kind, model, None, None), window);
+        }
+        assert_eq!(known_window("chatgpt", "gpt-6-luna"), Some(1_050_000));
+        assert_eq!(
+            known_window("anthropic", "claude-opus-4-8"),
+            Some(1_000_000)
+        );
+        assert_eq!(
+            known_window("anthropic", "claude-sonnet-4-5-20250929"),
+            Some(200_000)
+        );
+    }
+
+    #[test]
+    fn unknown_models_fall_back() {
+        // Your setting for the provider comes first.
+        assert_eq!(
+            context_window("anthropic", "claude-opus-5-5", Some(32_000), None),
+            32_000
+        );
+        // A model Noura doesn't know takes what its provider reports.
+        assert_eq!(
+            context_window("ollama", "llama3", None, Some(131_072)),
+            131_072
+        );
+        assert_eq!(
+            context_window("ollama", "llama3", None, None),
+            FALLBACK_WINDOW
+        );
+        assert_eq!(
+            context_window("anthropic", "my-proxy-model", None, None),
+            FALLBACK_WINDOW
+        );
+        // What the provider reports never overrides what Noura knows.
+        assert_eq!(
+            context_window("anthropic", "claude-haiku-5-5", None, Some(4_096)),
+            1_000_000
+        );
     }
 
     #[test]

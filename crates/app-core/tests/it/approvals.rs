@@ -733,5 +733,13 @@ fn three_denials_stop_the_run() {
     assert_eq!(records.len(), 1);
     let file = &records[0].1;
     assert!(file.contains("status: waiting\n"), "{file}");
-    assert!(file.contains("error_code: orb_denied\n"), "{file}");
+    assert!(file.contains("limit: denials\n"), "{file}");
+    assert!(file.contains("error_code: null\n"), "{file}");
+    // Continue lets it go on, and the count of denials starts again.
+    let waiting = app.ai_waiting_runs();
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0].line, "You denied 3 times");
+    app.continue_ai_run(&waiting[0].run).unwrap();
+    ai::tool_prompt(&mut app);
+    assert_eq!(provider.orb_requests().len(), 4, "the fourth request left");
 }

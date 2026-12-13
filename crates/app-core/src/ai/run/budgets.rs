@@ -1,0 +1,263 @@
+//! A run's budgets on this device: the words for the budget a run reached,
+//! the runs that wait for you, Continue, and the waiting run that a new
+//! message to its chat cancels.
+//!
+//! A run that reached a budget ends `waiting` with every call settled. Its
+//! record says which budget it reached and what it spent, so Continue
+//! works after a quit too: it adds one budget to the record, marks it
+//! running and takes the run up from its files, as Noura takes up a run a
+//! quit stopped.
+
+use std::sync::Arc;
+
+use local_core::WorkspaceEngine;
+use plugin_host::{AiRun, AiRunStatus, ServiceError};
+use serde_json::Value;
+use workspace_format::orb::{self, RunStatus, StartedBy};
+
+use super::machine::{Limit, Limits};
+use crate::ai::{Ai, Record, lock, orbs, service_error};
+
+/// A run that reached one of its budgets and waits for you to let it
+/// continue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiWaitingRun {
+    /// The run's ID.
+    pub run: String,
+    /// The Orb it runs for: the default Orb's ID for a plain chat.
+    pub orb: String,
+    /// The chat or thread its messages are in.
+    pub chat: String,
+    /// The budget it reached.
+    pub limit: Limit,
+    /// What ran out, in words, such as "Took 50 steps".
+    pub line: String,
+    /// When it stopped, as RFC 3339.
+    pub since: Option<String>,
+}
+
+/// The failure code a waiting run shows through the `ai` interface, which
+/// has no waiting run of its own.
+pub(crate) fn failure_code(limit: Limit) -> String {
+    format!("run_limit_{}", limit.as_str())
+}
+
+/// What ran out, in words, for a run with `budgets` budgets of `limits`.
+pub(crate) fn limit_line(limit: Limit, limits: &Limits, budgets: u32) -> String {
+    let budgets = u64::from(budgets.max(1));
+    match limit {
+        Limit::Rounds => format!("Took {} steps", budgets * u64::from(limits.rounds)),
+        Limit::Time => {
+            let minutes = budgets * limits.millis / 60_000;
+            match minutes / 60 {
+                1 if minutes.is_multiple_of(60) => "Ran for 1 hour".to_owned(),
+                hours if minutes.is_multiple_of(60) => format!("Ran for {hours} hours"),
+                _ => format!("Ran for {minutes} minutes"),
+            }
+        }
+        Limit::Tokens => "Used its tokens".to_owned(),
+        Limit::Money => format!(
+            "Spent {}",
+            dollars(budgets.saturating_mul(limits.money.unwrap_or(0)))
+        ),
+        Limit::Denials => format!("You denied {} times", limits.denials),
+    }
+}
+
+/// `micros` millionths of a dollar, as `$5` or `$5.25`.
+fn dollars(micros: u64) -> String {
+    let cents = micros / 10_000;
+    if cents.is_multiple_of(100) {
+        format!("${}", cents / 100)
+    } else {
+        format!("${}.{:02}", cents / 100, cents % 100)
+    }
+}
+
+/// One budget of the run `record`.
+pub(crate) fn limits_of(record: &orb::OrbRun) -> Limits {
+    Limits::run(record.started_by != StartedBy::You)
+}
+
+impl Ai {
+    /// The runs of the open workspace that wait for you, newest first.
+    pub(crate) fn waiting_runs(&self) -> Vec<AiWaitingRun> {
+        let Ok(engine) = self.engine() else {
+            return Vec::new();
+        };
+        orbs::runs(&engine, None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|record| record.status == RunStatus::Waiting)
+            .map(|record| {
+                let limit = record.limit.unwrap_or(Limit::Rounds);
+                AiWaitingRun {
+                    line: limit_line(limit, &limits_of(&record), record.budgets),
+                    run: record.id,
+                    orb: record.orb_id,
+                    chat: record.chat_id,
+                    limit,
+                    since: record.finished,
+                }
+            })
+            .collect()
+    }
+
+    /// The run that waits in `chat`, if one does.
+    pub(crate) fn waiting_in(&self, engine: &WorkspaceEngine, chat: &str) -> Option<String> {
+        let known = lock(&self.state)
+            .runs
+            .values()
+            .find(|run| run.chat == chat && run.waiting.is_some())
+            .map(|run| run.id.clone());
+        known.or_else(|| {
+            orbs::runs(engine, None)
+                .unwrap_or_default()
+                .into_iter()
+                .find(|record| record.chat_id == chat && record.status == RunStatus::Waiting)
+                .map(|record| record.id)
+        })
+    }
+
+    /// Let the waiting run `id` continue with one more budget, for the
+    /// plugin `plugin`. A plain chat's run that Noura no longer holds asks
+    /// `provider`, or the provider of its last answer.
+    pub(crate) fn continue_run(
+        self: &Arc<Self>,
+        plugin: &str,
+        id: &str,
+        provider: Option<&str>,
+    ) -> Result<AiRun, ServiceError> {
+        let engine = self.engine()?;
+        let mut record = engine
+            .read_object(id)
+            .ok()
+            .and_then(|object| orb::read_orb_run(&object).ok())
+            .ok_or_else(|| ServiceError::NotFound(id.to_owned()))?;
+        if record.status != RunStatus::Waiting {
+            return Err(ServiceError::Failed("This run isn't waiting.".to_owned()));
+        }
+        let (known, busy) = {
+            let state = lock(&self.state);
+            (
+                state.runs.contains_key(id),
+                state
+                    .runs
+                    .values()
+                    .any(|run| run.chat == record.chat_id && run.live()),
+            )
+        };
+        if busy {
+            return Err(ServiceError::Failed(
+                "This chat is still answering your last message.".to_owned(),
+            ));
+        }
+        if !known {
+            self.restore_run(plugin, &engine, &record, provider)?;
+        }
+        record.budgets = record.budgets.max(1) + 1;
+        record.denials = 0;
+        record.limit = None;
+        record.status = RunStatus::Running;
+        orbs::update_record(
+            &engine,
+            id,
+            Some(&record.relative_path),
+            &[
+                (
+                    "status",
+                    Value::String(RunStatus::Running.as_str().to_owned()),
+                ),
+                ("limit", Value::Null),
+                ("budgets", Value::from(record.budgets)),
+                ("denials", Value::from(0)),
+                ("finished", Value::Null),
+            ],
+        )
+        .map_err(service_error)?;
+        {
+            let mut state = lock(&self.state);
+            if let Some(run) = state.runs.get_mut(id) {
+                run.status = AiRunStatus::Streaming;
+                run.failure = None;
+                run.waiting = None;
+                run.interrupted = false;
+                run.stop_requested = false;
+                run.resumed = true;
+                run.text.clear();
+                run.message = None;
+                run.tool_calls.clear();
+                run.asking = None;
+                run.usage = super::machine::Usage::default();
+                run.limits = limits_of(&record);
+                run.record = Some(Record::of(&record));
+            }
+        }
+        let messages = engine
+            .read_chat(&record.chat_id)
+            .map(|read| read.messages)
+            .map_err(service_error)?;
+        if let Err(error) = self.take_up(&engine, &record, &messages, true) {
+            tracing::warn!(code = %error.code, "a waiting run didn't continue");
+            self.fail(id, &error);
+        }
+        self.changed();
+        self.redraw_run(id);
+        self.read_run(id)
+    }
+
+    /// A new message went to `chat`: a run that waited there won't
+    /// continue, so it ends cancelled.
+    pub(crate) fn cancel_waiting(&self, engine: &WorkspaceEngine, chat: &str) {
+        {
+            let mut state = lock(&self.state);
+            for run in state.runs.values_mut() {
+                if run.chat == chat && run.waiting.take().is_some() {
+                    run.status = AiRunStatus::Cancelled;
+                    run.failure = None;
+                }
+            }
+        }
+        let waiting = orbs::runs(engine, None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|record| record.chat_id == chat && record.status == RunStatus::Waiting);
+        for record in waiting {
+            if let Err(error) = orbs::update_record(
+                engine,
+                &record.id,
+                Some(&record.relative_path),
+                &[(
+                    "status",
+                    Value::String(RunStatus::Cancelled.as_str().to_owned()),
+                )],
+            ) {
+                tracing::warn!(code = %error.code, "a waiting run kept its status");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_limit_says_what_ran_out() {
+        let you = Limits::run(false);
+        let triggered = Limits::run(true);
+        assert_eq!(limit_line(Limit::Rounds, &you, 1), "Took 50 steps");
+        assert_eq!(limit_line(Limit::Rounds, &you, 2), "Took 100 steps");
+        assert_eq!(limit_line(Limit::Time, &you, 1), "Ran for 30 minutes");
+        assert_eq!(limit_line(Limit::Time, &you, 2), "Ran for 1 hour");
+        assert_eq!(limit_line(Limit::Time, &triggered, 1), "Ran for 2 hours");
+        assert_eq!(limit_line(Limit::Tokens, &you, 1), "Used its tokens");
+        assert_eq!(limit_line(Limit::Denials, &you, 3), "You denied 3 times");
+        let capped = Limits {
+            money: Some(5_250_000),
+            ..you
+        };
+        assert_eq!(limit_line(Limit::Money, &capped, 1), "Spent $5.25");
+        assert_eq!(limit_line(Limit::Money, &capped, 2), "Spent $10.50");
+    }
+}

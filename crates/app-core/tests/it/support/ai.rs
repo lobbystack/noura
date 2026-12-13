@@ -799,34 +799,3 @@ pub fn chat_once(app: &mut App, provider: &FakeProvider, id: &str, text: &str, a
         lines(app).contains(&shown) && buttons(app).is_empty()
     });
 }
-
-/// Give the provider `id` a context window that leaves `room` tokens for
-/// a chat's messages after the prompt the last request of `provider`
-/// started with and the eighth Noura keeps for the answer, as Noura
-/// estimates them, so a test of summaries doesn't depend on the prompt's
-/// size.
-pub fn set_window_beyond_prompt(app: &mut App, provider: &FakeProvider, id: &str, room: u32) {
-    let last = provider.requests().pop().expect("a request went out");
-    let prompt: u64 = last
-        .system
-        .iter()
-        .take(2)
-        .map(|text| app_core::estimate_tokens(text))
-        .sum();
-    let row = app
-        .ai_providers()
-        .into_iter()
-        .find(|row| row.id == id)
-        .expect("the provider is set up");
-    app.save_ai_provider(AiProviderInput {
-        id: Some(row.id),
-        name: row.name,
-        kind: row.kind,
-        model: row.model,
-        endpoint: row.endpoint,
-        enabled: row.enabled,
-        key: None,
-        context_window: Some((room + u32::try_from(prompt).unwrap()) * 8 / 7),
-    })
-    .unwrap();
-}

@@ -40,18 +40,26 @@
 //! [`Effect::RunTool`]: the tool answers once it has something to say,
 //! with a handle the model passes back to a later call to wait for more.
 //!
-//! Budgets (ticket 03) join [`Limits`] and are checked in [`advance`]
-//! before each effect; approval classes (ticket 08) arrive as each call's
-//! [`Gate`]; the activity log (ticket 09) is where a driver records each
-//! changing call's key.
+//! Each run has budgets, [`Limits`], and [`advance`] checks them before
+//! each effect. A run that spent one ends [`Ending::Waiting`], with nothing
+//! failed, and Continue takes it up again from its files with one more
+//! budget of each kind ([`Spent::budgets`]). Answers, tokens and money are
+//! what a request spends, so they stop a run before its next request; the
+//! calls an answer already asked for still run. Time and denials stop it
+//! before any effect, and the calls that haven't started get a result that
+//! says so. The machine reads no clock: the driver tells it the time with
+//! [`Event::Tick`], and the tokens each answer used with [`Event::Used`].
+//! Time that a question waits for you doesn't count.
+//!
+//! Approval classes (ticket 08) arrive as each call's [`Gate`]; the
+//! activity log (ticket 09) is where a driver records each changing call's
+//! key.
 
+pub(crate) use workspace_format::orb::Limit;
 use workspace_format::orb::call_key;
 
 /// The most calls that only read that run at once.
 pub(crate) const PARALLEL_READS: usize = 4;
-
-/// The error code of a run that asked for tools more times than its limit.
-pub(crate) const ROUND_LIMIT: &str = "orb_round_limit";
 
 /// The error code of a run a quit stopped in a way Noura can't take up.
 pub(crate) const INTERRUPTED: &str = "orb_interrupted";
@@ -59,16 +67,96 @@ pub(crate) const INTERRUPTED: &str = "orb_interrupted";
 /// The error code of a run whose plugin went.
 pub(crate) const PLUGIN_DISABLED: &str = "plugin-disabled";
 
-/// The code of a run that waits after you denied
-/// [`crate::approvals::DENIALS`] calls in a row.
-pub(crate) const DENIED: &str = "orb_denied";
+/// The model's answers in one budget.
+pub(crate) const ROUNDS: u32 = 50;
 
-/// The limits a run stops at.
+/// The minutes one budget of a run you started lasts.
+pub(crate) const MINUTES: u64 = 30;
+
+/// The minutes one budget of a run a trigger started lasts.
+pub(crate) const TRIGGERED_MINUTES: u64 = 120;
+
+/// The tokens the model may read in one budget.
+pub(crate) const INPUT_TOKENS: u64 = 2_000_000;
+
+/// The tokens the model may write in one budget.
+pub(crate) const OUTPUT_TOKENS: u64 = 200_000;
+
+/// The calls you may deny in a row before the run waits.
+pub(crate) const DENIALS: u32 = crate::approvals::DENIALS;
+
+/// One budget of a run: what it may spend before it waits for you.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
-    /// The most answers that ask for tools. The answer after them that
-    /// asks again ends the run.
+    /// The model's answers.
     pub(crate) rounds: u32,
+    /// The time the run works, in milliseconds.
+    pub(crate) millis: u64,
+    pub(crate) input_tokens: u64,
+    pub(crate) output_tokens: u64,
+    /// What its tokens may cost, in millionths of a dollar, or none while
+    /// Noura doesn't know the model's prices.
+    pub(crate) money: Option<u64>,
+    /// The calls you may deny in a row. Continue doesn't add to it.
+    pub(crate) denials: u32,
+}
+
+impl Limits {
+    /// The budget of a run, which a trigger started or you did.
+    pub(crate) const fn run(triggered: bool) -> Self {
+        let minutes = if triggered {
+            TRIGGERED_MINUTES
+        } else {
+            MINUTES
+        };
+        Self {
+            rounds: ROUNDS,
+            millis: minutes * 60 * 1000,
+            input_tokens: INPUT_TOKENS,
+            output_tokens: OUTPUT_TOKENS,
+            money: None,
+            denials: DENIALS,
+        }
+    }
+}
+
+/// What a run spent so far, and how many budgets it has. Its answers are
+/// its step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Spent {
+    /// One, and one more each time you let the run continue.
+    pub(crate) budgets: u32,
+    pub(crate) input_tokens: u64,
+    pub(crate) output_tokens: u64,
+    /// In millionths of a dollar, while the model's prices are known.
+    pub(crate) cost: u64,
+    /// The time the run worked, without the time a question waited for
+    /// you.
+    pub(crate) millis: u64,
+    /// The calls you denied in a row.
+    pub(crate) denials: u32,
+}
+
+impl Default for Spent {
+    fn default() -> Self {
+        Self {
+            budgets: 1,
+            input_tokens: 0,
+            output_tokens: 0,
+            cost: 0,
+            millis: 0,
+            denials: 0,
+        }
+    }
+}
+
+/// What one request used, as the provider counted it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Usage {
+    pub(crate) input_tokens: u64,
+    pub(crate) output_tokens: u64,
+    /// In millionths of a dollar, when the model's prices are known.
+    pub(crate) cost: Option<u64>,
 }
 
 /// What a tool call may touch beyond what it returns, which decides what
@@ -130,6 +218,8 @@ pub(crate) enum Unrun {
     Disabled,
     /// A quit stopped it and Noura can't tell whether it ran.
     Interrupted,
+    /// The run reached one of its budgets before the call started.
+    Limit,
     /// It ran before a quit, as its key says, and only its result is
     /// missing.
     Finished,
@@ -144,11 +234,10 @@ pub(crate) enum Ending {
     Cancelled,
     /// It failed, with this code.
     Failed(String),
-    /// It stopped to wait for you, with this code, as after you denied
-    /// three calls in a row.
-    Waiting(String),
     /// A plugin it relied on went, or a quit stopped it, with this code.
     Interrupted(String),
+    /// It reached this budget, and waits for you to let it continue.
+    Waiting(Limit),
 }
 
 /// What happened, for the machine.
@@ -183,6 +272,11 @@ pub(crate) enum Event {
         )
     )]
     Release,
+    /// The driver's clock reads this many milliseconds. Only the time
+    /// between two ticks counts, so any steady origin works.
+    Tick(u64),
+    /// The last request used this much.
+    Used(Usage),
 }
 
 /// What the driver does next, in order.
@@ -250,6 +344,9 @@ pub(crate) struct RunState {
     /// How many answers the run has had.
     step: u32,
     limits: Limits,
+    spent: Spent,
+    /// The last [`Event::Tick`]'s reading.
+    clock: Option<u64>,
     phase: Phase,
     /// The last answer's calls.
     calls: Vec<Call>,
@@ -271,6 +368,8 @@ impl RunState {
             run: run.to_owned(),
             step: 0,
             limits,
+            spent: Spent::default(),
+            clock: None,
             phase: Phase::Idle,
             calls: Vec::new(),
             stopping: None,
@@ -280,25 +379,30 @@ impl RunState {
         }
     }
 
-    /// The run, after you denied `denials` of its calls in a row.
-    pub(crate) fn with_denials(self, denials: u32) -> Self {
-        Self { denials, ..self }
+    /// The run, after you denied `denials` of its calls in a row, as its
+    /// chat says.
+    pub(crate) fn with_denials(mut self, denials: u32) -> Self {
+        self.spent.denials = denials;
+        self
     }
 
-    /// The run `run` taken up after a quit: its thread holds `step`
-    /// answers, and the last one asked for `calls`. At [`Event::Start`] a
-    /// call whose key the record holds gets its result without running
-    /// again, one that never started goes through its gate again, one
-    /// that only reads runs again, and any other ends the run interrupted,
-    /// since Noura can't tell whether it ran.
+    /// The run `run` taken up after a quit, or when you let it continue:
+    /// its thread holds `step` answers, its record says it `spent` so much,
+    /// and the last answer asked for `calls`. At [`Event::Start`] a call
+    /// whose key the record holds gets its result without running again,
+    /// one that never started goes through its gate again, one that only
+    /// reads runs again, and any other ends the run interrupted, since
+    /// Noura can't tell whether it ran.
     pub(crate) fn resumed(
         run: &str,
         step: u32,
         limits: Limits,
+        spent: Spent,
         calls: Vec<(CallSpec, Found)>,
     ) -> Self {
         Self {
             step,
+            spent,
             found: calls,
             ..Self::new(run, limits)
         }
@@ -307,6 +411,56 @@ impl RunState {
     /// How many answers the run has had.
     pub(crate) fn step(&self) -> u32 {
         self.step
+    }
+
+    /// What the run spent so far.
+    pub(crate) fn spent(&self) -> Spent {
+        self.spent
+    }
+
+    /// The budget the run spent, if it spent one. Answers, tokens and money
+    /// count only `before_request`: they are what a request spends.
+    fn spent_out(&self, before_request: bool) -> Option<Limit> {
+        let budgets = u64::from(self.spent.budgets.max(1));
+        let limits = &self.limits;
+        if self.spent.denials >= limits.denials {
+            return Some(Limit::Denials);
+        }
+        if self.spent.millis >= budgets.saturating_mul(limits.millis) {
+            return Some(Limit::Time);
+        }
+        if !before_request {
+            return None;
+        }
+        if u64::from(self.step) >= budgets.saturating_mul(u64::from(limits.rounds)) {
+            return Some(Limit::Rounds);
+        }
+        if self.spent.input_tokens >= budgets.saturating_mul(limits.input_tokens)
+            || self.spent.output_tokens >= budgets.saturating_mul(limits.output_tokens)
+        {
+            return Some(Limit::Tokens);
+        }
+        if limits
+            .money
+            .is_some_and(|cap| self.spent.cost >= budgets.saturating_mul(cap))
+        {
+            return Some(Limit::Money);
+        }
+        None
+    }
+
+    /// Whether the run only waits for your answer: a call asks, and none
+    /// runs.
+    fn only_asking(&self) -> bool {
+        self.phase == Phase::Calling
+            && self
+                .calls
+                .iter()
+                .any(|call| call.state == CallState::Asking)
+            && !self
+                .calls
+                .iter()
+                .any(|call| call.state == CallState::Running)
     }
 
     /// Whether the run ended.
@@ -353,7 +507,7 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
                 && found.state == CallState::Asking
             {
                 found.state = CallState::Allowed;
-                state.denials = 0;
+                state.spent.denials = 0;
                 pump(&mut state, &mut effects);
             }
         }
@@ -363,16 +517,16 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
                 && found.state == CallState::Asking
             {
                 found.state = CallState::Done;
+                state.spent.denials += 1;
                 effects.push(Effect::Settle {
                     call,
                     key,
                     why: Unrun::Denied,
                 });
-                state.denials += 1;
                 // Denials in a row end the run waiting for you, as a
                 // model that keeps asking for what you refuse won't stop.
-                if state.denials >= crate::approvals::DENIALS {
-                    stop(&mut state, Ending::Waiting(DENIED.to_owned()), &mut effects);
+                if state.spent.denials >= state.limits.denials {
+                    stop(&mut state, Ending::Waiting(Limit::Denials), &mut effects);
                 } else {
                     pump(&mut state, &mut effects);
                 }
@@ -383,7 +537,8 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
                 && found.state == CallState::Running
             {
                 found.state = CallState::Done;
-                state.denials = 0;
+                // A call that ran breaks a run of denials.
+                state.spent.denials = 0;
                 pump(&mut state, &mut effects);
             }
         }
@@ -399,6 +554,21 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
             if state.phase == Phase::Idle {
                 release(&mut state, &mut effects);
             }
+        }
+        Event::Tick(now) => {
+            if let Some(last) = state.clock
+                && now > last
+                && !state.only_asking()
+            {
+                state.spent.millis = state.spent.millis.saturating_add(now - last);
+            }
+            state.clock = Some(now);
+        }
+        Event::Used(usage) => {
+            let spent = &mut state.spent;
+            spent.input_tokens = spent.input_tokens.saturating_add(usage.input_tokens);
+            spent.output_tokens = spent.output_tokens.saturating_add(usage.output_tokens);
+            spent.cost = spent.cost.saturating_add(usage.cost.unwrap_or(0));
         }
     }
     (state, effects)
@@ -468,6 +638,10 @@ fn request(state: &mut RunState, effects: &mut Vec<Effect>) {
         release(state, effects);
         return;
     }
+    if let Some(limit) = state.spent_out(true) {
+        end(state, Ending::Waiting(limit), effects);
+        return;
+    }
     state.phase = Phase::Answering;
     state.calls.clear();
     effects.push(Effect::Request { step: state.step });
@@ -498,10 +672,6 @@ fn answered(state: &mut RunState, calls: Vec<CallSpec>, effects: &mut Vec<Effect
     // run up.
     if state.releasing {
         release(state, effects);
-        return;
-    }
-    if state.step > state.limits.rounds {
-        stop(state, Ending::Failed(ROUND_LIMIT.to_owned()), effects);
         return;
     }
     pump(state, effects);
@@ -555,6 +725,13 @@ fn pump(state: &mut RunState, effects: &mut Vec<Effect>) {
         if read_only && running_reads >= PARALLEL_READS {
             break;
         }
+        // Time and denials stop a run before any call starts.
+        if call.spec.gate != Gate::Missing
+            && let Some(limit) = state.spent_out(false)
+        {
+            stop(state, Ending::Waiting(limit), effects);
+            return;
+        }
         let call = &mut state.calls[index];
         let id = call.spec.id.clone();
         let key = call.key.clone();
@@ -606,6 +783,9 @@ fn stop(state: &mut RunState, ending: Ending, effects: &mut Vec<Effect>) {
             effects.push(Effect::Cancel);
             let why = match &ending {
                 Ending::Interrupted(code) if code == PLUGIN_DISABLED => Unrun::Disabled,
+                // The calls left after your third denial read as denied too.
+                Ending::Waiting(Limit::Denials) => Unrun::Denied,
+                Ending::Waiting(_) => Unrun::Limit,
                 _ => Unrun::Denied,
             };
             for call in &mut state.calls {
@@ -644,7 +824,7 @@ fn end(state: &mut RunState, ending: Ending, effects: &mut Vec<Effect>) {
 mod tests {
     use super::*;
 
-    const LIMITS: Limits = Limits { rounds: 16 };
+    const LIMITS: Limits = Limits::run(false);
 
     fn read(id: &str) -> CallSpec {
         CallSpec {
@@ -911,25 +1091,238 @@ mod tests {
         );
     }
 
+    fn limits(change: impl FnOnce(&mut Limits)) -> Limits {
+        let mut limits = LIMITS;
+        change(&mut limits);
+        limits
+    }
+
+    fn asks(id: &str) -> CallSpec {
+        change(id, Gate::Asks)
+    }
+
+    fn requests(effects: &[Effect]) -> usize {
+        effects
+            .iter()
+            .filter(|effect| matches!(effect, Effect::Request { .. }))
+            .count()
+    }
+
     #[test]
-    fn the_answer_past_the_round_limit_ends_the_run() {
-        let limits = Limits { rounds: 2 };
+    fn a_run_waits_once_it_had_its_answers() {
+        let limits = limits(|limits| limits.rounds = 2);
         let mut events = vec![Event::Start];
         for _ in 0..3 {
             events.push(Event::Answered(vec![read("call_1")]));
             events.push(Event::ToolDone("call_1".to_owned()));
         }
         let (state, effects) = drive(RunState::new("orb-run_1", limits), events);
-        let ran = effects
-            .iter()
-            .filter(|effect| matches!(effect, Effect::RunTool { .. }))
-            .count();
-        assert_eq!(ran, 2);
+        // The second answer's call ran; no third request left.
+        assert_eq!(requests(&effects), 2);
         assert_eq!(
             effects.last(),
-            Some(&Effect::End(Ending::Failed(ROUND_LIMIT.to_owned())))
+            Some(&Effect::End(Ending::Waiting(Limit::Rounds)))
         );
-        assert_eq!(state.step, 3);
+        assert_eq!(state.step, 2);
+        assert!(state.ended());
+    }
+
+    #[test]
+    fn a_run_waits_once_its_time_ran_out() {
+        let limits = limits(|limits| limits.millis = 60_000);
+        let (state, effects) = drive(
+            RunState::new("orb-run_1", limits),
+            vec![
+                Event::Tick(1_000),
+                Event::Start,
+                Event::Tick(11_000),
+                Event::Answered(vec![change("call_1", Gate::Runs), read("call_2")]),
+            ],
+        );
+        assert_eq!(effects.last(), Some(&run_tool(&state, "call_1")));
+        let (state, effects) = drive(
+            state,
+            vec![Event::Tick(71_000), Event::ToolDone("call_1".to_owned())],
+        );
+        // call_2 never starts.
+        assert_eq!(
+            effects,
+            [
+                Effect::Cancel,
+                Effect::Settle {
+                    call: "call_2".to_owned(),
+                    key: state.key("call_2"),
+                    why: Unrun::Limit,
+                },
+                Effect::End(Ending::Waiting(Limit::Time)),
+            ]
+        );
+        assert_eq!(state.spent().millis, 70_000);
+    }
+
+    #[test]
+    fn time_a_question_waits_for_you_doesnt_count() {
+        let limits = limits(|limits| limits.millis = 60_000);
+        let (state, effects) = drive(
+            RunState::new("orb-run_1", limits),
+            vec![
+                Event::Tick(0),
+                Event::Start,
+                Event::Tick(10_000),
+                Event::Answered(vec![asks("call_1")]),
+                // You answer an hour later.
+                Event::Tick(3_610_000),
+                Event::Approved("call_1".to_owned()),
+            ],
+        );
+        assert_eq!(effects.last(), Some(&run_tool(&state, "call_1")));
+        assert_eq!(state.spent().millis, 10_000);
+    }
+
+    #[test]
+    fn a_run_waits_once_it_used_its_tokens() {
+        let (state, effects) = drive(
+            RunState::new("orb-run_1", LIMITS),
+            vec![
+                Event::Start,
+                Event::Used(Usage {
+                    input_tokens: INPUT_TOKENS,
+                    output_tokens: 10,
+                    cost: None,
+                }),
+                Event::Answered(vec![read("call_1")]),
+            ],
+        );
+        // The answer's call still runs: it spends no tokens.
+        assert_eq!(effects.last(), Some(&run_tool(&state, "call_1")));
+        let (_, effects) = drive(state, vec![Event::ToolDone("call_1".to_owned())]);
+        assert_eq!(effects, [Effect::End(Ending::Waiting(Limit::Tokens))]);
+
+        let (_, effects) = drive(
+            RunState::new("orb-run_2", LIMITS),
+            vec![
+                Event::Start,
+                Event::Used(Usage {
+                    input_tokens: 10,
+                    output_tokens: OUTPUT_TOKENS,
+                    cost: None,
+                }),
+                Event::Answered(vec![read("call_1")]),
+                Event::ToolDone("call_1".to_owned()),
+            ],
+        );
+        assert_eq!(
+            effects.last(),
+            Some(&Effect::End(Ending::Waiting(Limit::Tokens)))
+        );
+    }
+
+    #[test]
+    fn a_run_waits_once_it_spent_its_money_and_only_with_a_cap() {
+        let spend = |limits: Limits| {
+            drive(
+                RunState::new("orb-run_1", limits),
+                vec![
+                    Event::Start,
+                    Event::Used(Usage {
+                        input_tokens: 10,
+                        output_tokens: 10,
+                        cost: Some(5_000_000),
+                    }),
+                    Event::Answered(vec![read("call_1")]),
+                    Event::ToolDone("call_1".to_owned()),
+                ],
+            )
+            .1
+        };
+        assert_eq!(
+            spend(limits(|limits| limits.money = Some(5_000_000))).last(),
+            Some(&Effect::End(Ending::Waiting(Limit::Money)))
+        );
+        // Without prices, money sets no cap.
+        assert_eq!(spend(LIMITS).last(), Some(&Effect::Request { step: 1 }));
+    }
+
+    #[test]
+    fn a_run_waits_after_three_denials_in_a_row() {
+        let (state, _) = drive(
+            RunState::new("orb-run_1", LIMITS),
+            vec![
+                Event::Start,
+                Event::Answered(vec![
+                    asks("call_1"),
+                    asks("call_2"),
+                    asks("call_3"),
+                    asks("call_4"),
+                ]),
+                Event::Denied("call_1".to_owned()),
+                Event::Denied("call_2".to_owned()),
+            ],
+        );
+        let (state, effects) = drive(state, vec![Event::Denied("call_3".to_owned())]);
+        assert_eq!(
+            effects,
+            [
+                Effect::Settle {
+                    call: "call_3".to_owned(),
+                    key: state.key("call_3"),
+                    why: Unrun::Denied,
+                },
+                Effect::Cancel,
+                Effect::Settle {
+                    call: "call_4".to_owned(),
+                    key: state.key("call_4"),
+                    why: Unrun::Denied,
+                },
+                Effect::End(Ending::Waiting(Limit::Denials)),
+            ]
+        );
+
+        // An allowed call breaks the run of denials.
+        let (_, effects) = drive(
+            RunState::new("orb-run_2", LIMITS),
+            vec![
+                Event::Start,
+                Event::Answered(vec![
+                    asks("call_1"),
+                    asks("call_2"),
+                    asks("call_3"),
+                    asks("call_4"),
+                ]),
+                Event::Denied("call_1".to_owned()),
+                Event::Denied("call_2".to_owned()),
+                Event::Approved("call_3".to_owned()),
+                Event::ToolDone("call_3".to_owned()),
+                Event::Denied("call_4".to_owned()),
+            ],
+        );
+        assert_eq!(effects.last(), Some(&Effect::Request { step: 1 }));
+    }
+
+    #[test]
+    fn continue_grants_another_budget_of_each_kind() {
+        let limits = limits(|limits| limits.rounds = 2);
+        // The run waited at its second answer; Continue takes it up with
+        // two budgets.
+        let spent = Spent {
+            budgets: 2,
+            ..Spent::default()
+        };
+        let mut events = vec![Event::Start];
+        for _ in 0..3 {
+            events.push(Event::Answered(vec![read("call_1")]));
+            events.push(Event::ToolDone("call_1".to_owned()));
+        }
+        let (state, effects) = drive(
+            RunState::resumed("orb-run_1", 2, limits, spent, Vec::new()),
+            events,
+        );
+        assert_eq!(requests(&effects), 2, "two more answers");
+        assert_eq!(
+            effects.last(),
+            Some(&Effect::End(Ending::Waiting(Limit::Rounds)))
+        );
+        assert_eq!(state.step, 4);
     }
 
     #[test]
@@ -940,6 +1333,7 @@ mod tests {
             "orb-run_1",
             2,
             LIMITS,
+            Spent::default(),
             vec![
                 (read("call_1"), Found::Settled),
                 (read("call_2"), Found::Unsettled),
@@ -958,7 +1352,7 @@ mod tests {
 
         // A run a quit stopped between answers asks again.
         let (_, effects) = drive(
-            RunState::resumed("orb-run_1", 3, LIMITS, Vec::new()),
+            RunState::resumed("orb-run_1", 3, LIMITS, Spent::default(), Vec::new()),
             vec![Event::Start],
         );
         assert_eq!(effects, [Effect::Request { step: 3 }]);
@@ -971,6 +1365,7 @@ mod tests {
                 "orb-run_1",
                 1,
                 LIMITS,
+                Spent::default(),
                 vec![(change("call_1", Gate::Runs), Found::Recorded)],
             ),
             vec![Event::Start],
@@ -993,6 +1388,7 @@ mod tests {
                 "orb-run_1",
                 1,
                 LIMITS,
+                Spent::default(),
                 vec![(change("call_1", Gate::Runs), Found::NotStarted)],
             ),
             vec![Event::Start],
@@ -1011,6 +1407,7 @@ mod tests {
                 "orb-run_1",
                 1,
                 LIMITS,
+                Spent::default(),
                 vec![(change("call_1", Gate::Asks), Found::NotStarted)],
             ),
             vec![Event::Start],
@@ -1027,6 +1424,7 @@ mod tests {
                 "orb-run_1",
                 1,
                 LIMITS,
+                Spent::default(),
                 vec![
                     (read("call_1"), Found::Unsettled),
                     (change("call_2", Gate::Runs), Found::Unsettled),
@@ -1105,7 +1503,7 @@ mod tests {
         }));
         assert_eq!(
             effects.last(),
-            Some(&Effect::End(Ending::Waiting(DENIED.to_owned())))
+            Some(&Effect::End(Ending::Waiting(Limit::Denials)))
         );
 
         // A call that runs between them breaks the row.
@@ -1129,6 +1527,7 @@ mod tests {
                 "orb-run_1",
                 1,
                 LIMITS,
+                Spent::default(),
                 vec![(change("call_1", Gate::Asks), Found::NotStarted)],
             ),
             vec![Event::Start],

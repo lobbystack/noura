@@ -1,22 +1,13 @@
 //! What a provider request carries after the prompt ([`super::prompt`]):
 //! a chat's messages, with a context summary in place of the messages it
 //! covers, and the images tool results carry. Also the size of a request
-//! in tokens, which decides when a chat needs a summary, and the request
-//! that asks for one.
+//! in tokens, which decides when a chat needs a summary
+//! ([`super::compact`]).
 
 use local_core::{
     AiContentPart, AiTransportMessage, ChatMessage, ChatMessageKind, ChatMessageStatus,
 };
 use plugin_host::AiToolDefinition;
-
-/// The heading of the summary that stands in for a chat's earlier
-/// messages.
-const SUMMARY_HEADING: &str = "## Summary of the earlier conversation";
-
-/// What the request for a summary asks after the messages it covers.
-const SUMMARY_REQUEST: &str = "Summarize our conversation so far, so that you can continue it \
-from your summary alone. Keep the facts, the decisions, the open questions, and anything I asked \
-you to remember. Answer with the summary only.";
 
 /// Characters per token in the estimate of a request's size.
 const CHARS_PER_TOKEN: usize = 4;
@@ -29,7 +20,8 @@ const TOKENS_PER_MESSAGE: usize = 4;
 /// prompt's messages, then the chat's messages oldest first.
 ///
 /// The newest context summary stands in for the messages up to the one it
-/// names. After your last message, only the messages of `run` count, and
+/// names, as a message of yours. When it covers your last message, that
+/// message goes before it as it is. After your last message, only the messages of `run` count, and
 /// the tool calls and results of the runs before it, so a resumed run
 /// answers that message again and knows what already ran. A tool call goes
 /// only with its result, and a result only with its call: the same run,
@@ -44,49 +36,41 @@ pub(super) fn request(
     let mut transport = prompt.to_vec();
     let (summary, rest) = summarized(messages);
     if let Some(summary) = summary {
-        transport.push(text("system", &format!("{SUMMARY_HEADING}\n{summary}")));
+        let covered = &messages[..messages.len() - rest.len()];
+        if let Some(last) = covered
+            .iter()
+            .rfind(|message| message.kind == ChatMessageKind::User)
+            .filter(|_| {
+                !rest
+                    .iter()
+                    .any(|message| message.kind == ChatMessageKind::User)
+            })
+            .filter(|message| {
+                message.status != ChatMessageStatus::Failed && !message.content.is_empty()
+            })
+        {
+            transport.push(text("user", &last.content));
+        }
+        transport.push(summary_message(summary));
     }
     transport.extend(conversation(rest, answering, Some(run)));
     transport
 }
 
-/// The messages a summary would cover: those before your last message,
-/// after the newest summary. Returns the ID of the last of them, which the
-/// summary names, and the request that asks for the summary. None when
-/// nothing before your last message is left to summarize, as when a
-/// summary written after that message covers them all already.
-pub(super) fn summary_request(
-    prompt: &[AiTransportMessage],
-    messages: &[ChatMessage],
-) -> Option<(String, Vec<AiTransportMessage>)> {
-    let last_user = messages
-        .iter()
-        .rposition(|message| message.kind == ChatMessageKind::User)?;
-    let through = messages[..last_user].last()?.id.clone();
-    // The newest summary may come after your last message, as when an
-    // earlier step of the same answer wrote it.
-    let (summary, rest) = summarized(messages);
-    let start = messages.len() - rest.len();
-    let earlier = rest
-        .get(..last_user.saturating_sub(start))
-        .unwrap_or_default();
-    let covered = conversation(earlier, "", None);
-    if covered.is_empty() {
-        return None;
+/// A context summary as a request carries it: a message of yours that
+/// starts with Codex's summary prefix.
+pub(super) fn summary_message(summary: &str) -> AiTransportMessage {
+    if summary.starts_with(super::compact::SUMMARY_PREFIX) {
+        text("user", summary)
+    } else {
+        text("user", &super::compact::summary_text(summary))
     }
-    let mut transport = prompt.to_vec();
-    if let Some(summary) = summary {
-        transport.push(text("system", &format!("{SUMMARY_HEADING}\n{summary}")));
-    }
-    transport.extend(covered);
-    transport.push(text("user", SUMMARY_REQUEST));
-    Some((through, transport))
 }
 
 /// The newest completed summary's text, and the messages after the one it
 /// names. Without one, or when the message it names isn't in the chat,
 /// every message.
-fn summarized(messages: &[ChatMessage]) -> (Option<&str>, &[ChatMessage]) {
+pub(super) fn summarized(messages: &[ChatMessage]) -> (Option<&str>, &[ChatMessage]) {
     let found = messages.iter().rev().find_map(|summary| {
         if summary.kind != ChatMessageKind::ContextSummary
             || summary.status != ChatMessageStatus::Completed
@@ -106,7 +90,7 @@ fn summarized(messages: &[ChatMessage]) -> (Option<&str>, &[ChatMessage]) {
 
 /// `messages` as the provider reads them, by the rules [`request`] lists.
 /// With `run`, only that run's messages count after your last message.
-fn conversation(
+pub(super) fn conversation(
     messages: &[ChatMessage],
     answering: &str,
     run: Option<&str>,
@@ -550,47 +534,6 @@ mod tests {
     }
 
     #[test]
-    fn a_summary_written_after_your_last_message_leaves_nothing_more_to_summarize() {
-        let mut summary = message("s", "run_2", ChatMessageKind::ContextSummary, "We planned.");
-        summary.summarizes_through_message_id = Some("a".to_owned());
-        let mut call = message("c", "run_2", ChatMessageKind::ToolCall, "{}");
-        call.tool_call_id = Some("call_1".to_owned());
-        let mut result = message("r", "run_2", ChatMessageKind::ToolResult, "{}");
-        result.tool_call_id = Some("call_1".to_owned());
-        let mut messages = vec![
-            message("u", "run_1", ChatMessageKind::User, "Plan"),
-            message("a", "run_1", ChatMessageKind::Assistant, "Planned"),
-            message("v", "run_2", ChatMessageKind::User, "Next"),
-            summary,
-            call,
-            result,
-        ];
-
-        assert_eq!(
-            summary_request(&[text("system", "Be kind.")], &messages),
-            None
-        );
-
-        // Your next message leaves more to cover after the summary.
-        messages.push(message("w", "run_2", ChatMessageKind::Assistant, "Done"));
-        messages.push(message("x", "run_3", ChatMessageKind::User, "And then?"));
-        let (through, asked) = summary_request(&[text("system", "Be kind.")], &messages).unwrap();
-        assert_eq!(through, "w");
-        assert_eq!(
-            lines(&asked),
-            [
-                "system: Be kind.".to_owned(),
-                "system: ## Summary of the earlier conversation\nWe planned.".to_owned(),
-                "user: Next".to_owned(),
-                "assistant: call call_1".to_owned(),
-                "tool: result call_1".to_owned(),
-                "assistant: Done".to_owned(),
-                format!("user: {SUMMARY_REQUEST}"),
-            ]
-        );
-    }
-
-    #[test]
     fn a_summary_stands_in_for_the_messages_it_covers() {
         let mut summary = message("s", "run_2", ChatMessageKind::ContextSummary, "We planned.");
         summary.summarizes_through_message_id = Some("a".to_owned());
@@ -609,41 +552,51 @@ mod tests {
                 "run_2"
             )),
             [
-                "system: Be kind.",
-                "system: ## Summary of the earlier conversation\nWe planned.",
-                "user: Next"
+                "system: Be kind.".to_owned(),
+                format!(
+                    "user: {}\nWe planned.",
+                    super::super::compact::SUMMARY_PREFIX
+                ),
+                "user: Next".to_owned(),
             ]
-        );
-        assert_eq!(
-            summary_request(&[text("system", "Be kind.")], &messages),
-            None
         );
     }
 
     #[test]
-    fn a_summary_covers_what_comes_before_your_last_message() {
+    fn a_summary_of_your_last_message_comes_after_it() {
+        let tool = |id: &str, kind: ChatMessageKind, call: &str| {
+            let mut message = message(id, "run_1", kind, "{}");
+            message.tool_call_id = Some(call.to_owned());
+            message
+        };
+        let summary_text = super::super::compact::summary_text("We read the first page.");
+        let mut summary = message("s", "run_1", ChatMessageKind::ContextSummary, &summary_text);
+        summary.summarizes_through_message_id = Some("r0".to_owned());
         let messages = [
-            message("u", "run_1", ChatMessageKind::User, "Plan"),
-            message("a", "run_1", ChatMessageKind::Assistant, "Planned"),
-            message("v", "run_2", ChatMessageKind::User, "Next"),
+            message("u", "run_1", ChatMessageKind::User, "Read both pages"),
+            tool("c0", ChatMessageKind::ToolCall, "call_0"),
+            tool("r0", ChatMessageKind::ToolResult, "call_0"),
+            message("a", "run_1", ChatMessageKind::Assistant, ""),
+            tool("c", ChatMessageKind::ToolCall, "call_1"),
+            tool("r", ChatMessageKind::ToolResult, "call_1"),
+            summary,
         ];
 
-        let (through, asked) = summary_request(&[text("system", "Be kind.")], &messages).unwrap();
-
-        assert_eq!(through, "a");
+        // The summary names the first read: the newest answer stays.
         assert_eq!(
-            lines(&asked),
+            lines(&request(
+                &[text("system", "Be kind.")],
+                &messages,
+                "",
+                "run_1"
+            )),
             [
                 "system: Be kind.".to_owned(),
-                "user: Plan".to_owned(),
-                "assistant: Planned".to_owned(),
-                format!("user: {SUMMARY_REQUEST}"),
+                "user: Read both pages".to_owned(),
+                format!("user: {summary_text}"),
+                "assistant: call call_1".to_owned(),
+                "tool: result call_1".to_owned(),
             ]
-        );
-        assert_eq!(
-            summary_request(&[text("system", "Be kind.")], &messages[2..]),
-            None,
-            "nothing comes before the first message"
         );
     }
 

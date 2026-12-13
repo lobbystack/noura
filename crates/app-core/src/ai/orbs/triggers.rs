@@ -30,7 +30,7 @@ use serde_json::Value;
 use workspace_format::orb::{self, StartedBy, Trigger};
 
 use super::{INTERRUPTED, Listed, ORB_PLUGIN, OrbJob, Start, list, runs, update_record};
-use crate::ai::{Ai, Record, lock, service_error};
+use crate::ai::{Ai, Record, lock, run::machine::Limits, service_error};
 use crate::store::JsonStore;
 
 /// How often the runner checks the triggers while Noura is open.
@@ -582,12 +582,7 @@ impl Ai {
                 tracing::warn!(code = %error.code, "a run wasn't taken up");
                 continue;
             }
-            let saved = Record {
-                tool_calls: record.tool_calls,
-                steps: record.step,
-                path: Some(record.relative_path.clone()),
-                ..Record::default()
-            };
+            let saved = Record::of(&record);
             match orb {
                 Some(orb) => {
                     let offered = self
@@ -615,7 +610,10 @@ impl Ai {
                     self.add_plain_run(&record.id, &record.chat_id, &provider, tools, saved);
                 }
             }
-            if let Err(error) = self.take_up(engine, &record, &messages) {
+            if let Some(run) = lock(&self.state).runs.get_mut(&record.id) {
+                run.limits = Limits::run(record.started_by != StartedBy::You);
+            }
+            if let Err(error) = self.take_up(engine, &record, &messages, false) {
                 tracing::warn!(code = %error.code, "a run wasn't taken up");
                 self.fail(&record.id, &error);
             }

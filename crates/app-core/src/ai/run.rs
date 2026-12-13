@@ -4,6 +4,7 @@
 //! this device: requests to the provider, tool calls, questions for you,
 //! checkpoints and the run record.
 
+pub(crate) mod budgets;
 pub(crate) mod driver;
 pub(crate) mod gates;
 pub(crate) mod machine;

@@ -86,6 +86,7 @@ pub use ai::{
     AI_KEY_PROVIDERS, AiProviderChoice, AiProviderInput, AiProviderRow, AiToolPrompt,
     DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WebSearchRow,
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
+    run::budgets::AiWaitingRun,
 };
 #[cfg(feature = "test-hooks")]
 pub use ai::{AiRunStop, AiToolGate, estimate_tokens, trigger_run_id};
@@ -140,6 +141,7 @@ pub use speech_kernel::{
     GlobalShortcut, MenuBarItems, NoNotifier, NoPaste, NotificationChosen, Notifier, SpeechDevices,
     SystemNotification,
 };
+pub use workspace_format::orb::Limit as AiRunLimit;
 
 /// What a client passes to [`App::set_ai_client`] talks to providers in
 /// these terms. Noura uses `genai`'s client unless a client sets another,

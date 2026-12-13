@@ -1573,3 +1573,99 @@ fn the_chat_names_the_agents_md_files_a_run_loaded_in_one_closed_row() {
     harness.get_by_role_and_label(Role::Button, "Stop").click();
     settle(&mut harness);
 }
+
+/// A provider that asks to list the notes in answer to its first 52
+/// requests, then says Done.
+#[derive(Default)]
+struct ListsOnAndOn {
+    requests: AtomicUsize,
+}
+
+impl AiStreamer for ListsOnAndOn {
+    fn stream(
+        &self,
+        _request: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<AiProviderEventStream>> + Send + '_>> {
+        let index = self.requests.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            let events = if index < 52 {
+                vec![Ok(AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: vec![AiToolCall {
+                        call_id: format!("call_{index}"),
+                        name: "noura__list_notes".into(),
+                        arguments: serde_json::json!({}),
+                    }],
+                })]
+            } else {
+                vec![
+                    Ok(AiProviderStreamEvent::TextDelta("Done.".into())),
+                    Ok(AiProviderStreamEvent::Completed {
+                        usage: None,
+                        stop_reason: None,
+                        tool_calls: Vec::new(),
+                    }),
+                ]
+            };
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events));
+            Ok(stream)
+        })
+    }
+}
+
+/// Step frames until `done` holds, for up to three minutes, then settle:
+/// fifty rounds write their files slowly on some runners.
+fn wait_long(harness: &mut Ui, done: impl Fn(&Ui) -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
+    while !done(harness) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the window never got there: {:?}",
+            all_labels(harness)
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        harness.step();
+    }
+    settle(harness);
+}
+
+#[test]
+fn continue_lets_a_run_that_reached_its_limit_go_on() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let provider = Arc::new(ListsOnAndOn::default());
+    opened
+        .harness
+        .state_mut()
+        .app_mut()
+        .set_ai_client(provider.clone());
+    let harness = &mut opened.harness;
+
+    send(harness, "List my notes until I stop you.");
+    wait_long(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Continue")
+            .is_some()
+    });
+    assert_eq!(provider.requests.load(Ordering::SeqCst), 50);
+    assert!(
+        all_labels(harness).contains(&"Took 50 steps".to_owned()),
+        "{:?}",
+        all_labels(harness)
+    );
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    harness
+        .get_by_role_and_label(Role::Button, "Continue")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"Done.".to_owned())
+            && harness
+                .query_by_role_and_label(Role::Button, "Continue")
+                .is_none()
+    });
+    assert_eq!(provider.requests.load(Ordering::SeqCst), 53);
+}

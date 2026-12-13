@@ -37,18 +37,14 @@ use workspace_format::{
 };
 
 use super::machine::{
-    self, CallSpec, Effect, Ending, Event, Found, Gate, Limits, PLUGIN_DISABLED, Reach, RunState,
+    self, CallSpec, Effect, Ending, Event, Found, Gate, PLUGIN_DISABLED, Reach, RunState, Spent,
     Unrun,
 };
 use crate::ai::{
-    Ai, Answer, CANCELLED, Ended, Record, Run, Target, error_code, failure_of, finish_answer,
-    history, incomplete, lock, models, notes, orbs, plugin_disabled, provider_missing, tools,
-    write_result,
+    Ai, Answer, CANCELLED, Ended, Record, Run, Target, compact, error_code, failure_of,
+    finish_answer, history, incomplete, lock, models, notes, orbs, plugin_disabled,
+    provider_missing, tools, write_result,
 };
-
-/// The limits every run stops at until ticket 03's budgets arrive: as many
-/// answers that ask for tools as an Orb took before.
-pub(crate) const LIMITS: Limits = Limits { rounds: 16 };
 
 /// What the run's thread knows of one of the last answer's calls.
 #[derive(Clone)]
@@ -250,15 +246,15 @@ impl Ai {
         resumed: Option<(RunState, Vec<CallInfoSeed>)>,
     ) {
         let (sender, receiver) = mpsc::channel();
-        let chat = {
+        let (chat, limits) = {
             let mut state = lock(&self.state);
             let Some(run) = state.runs.get_mut(id) else {
                 return;
             };
             run.events = Some(sender.clone());
-            run.chat.clone()
+            (run.chat.clone(), run.limits)
         };
-        let (machine, seeds) = resumed.unwrap_or_else(|| (RunState::new(id, LIMITS), Vec::new()));
+        let (machine, seeds) = resumed.unwrap_or_else(|| (RunState::new(id, limits), Vec::new()));
         let mut local = Local {
             chat,
             calls: HashMap::new(),
@@ -308,11 +304,20 @@ impl Ai {
             if matches!(event, Event::ToolDone(_)) && self.stops_here(id, &mut local) {
                 return;
             }
-            let (next, effects) = machine::advance(machine, event);
+            // The machine counts the time between events, and what each
+            // request used.
+            let (ticked, _) = machine::advance(machine, Event::Tick(self.clock()));
+            let (next, effects) = machine::advance(ticked, event);
             machine = next;
+            self.note_spent(id, machine.spent());
             for effect in effects {
                 let counts = !matches!(effect, Effect::RunTool { .. });
-                if let Some(event) = self.carry_out(id, engine, &mut local, effect) {
+                let request = matches!(effect, Effect::Request { .. });
+                let event = self.carry_out(id, engine, &mut local, effect);
+                if request {
+                    events.push_back(Event::Used(self.take_usage(id)));
+                }
+                if let Some(event) = event {
                     events.push_back(event);
                 }
                 if counts && self.stops_here(id, &mut local) {
@@ -323,6 +328,31 @@ impl Ai {
                 return;
             }
         }
+    }
+
+    /// The time on the system's clock, in milliseconds.
+    fn clock(&self) -> u64 {
+        u64::try_from(self.system.now().as_millisecond()).unwrap_or(0)
+    }
+
+    /// Keep what the run spent beside its record, which writes it.
+    fn note_spent(&self, id: &str, spent: Spent) {
+        if let Some(record) = lock(&self.state)
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.record.as_mut())
+        {
+            record.spent = spent;
+        }
+    }
+
+    /// What the run's requests used since the machine last heard.
+    fn take_usage(&self, id: &str) -> machine::Usage {
+        lock(&self.state)
+            .runs
+            .get_mut(id)
+            .map(|run| std::mem::take(&mut run.usage))
+            .unwrap_or_default()
     }
 
     /// The run's next event, or none once nothing can send one, or once a
@@ -472,7 +502,7 @@ impl Ai {
                 // The record stays running, at its step, for the device
                 // that takes the run up; this one lets it go.
                 let _writing = lock(&local.writes);
-                if let Err(error) = self.checkpoint(id, engine, step) {
+                if let Err(error) = self.checkpoint(id, engine, step, None) {
                     tracing::warn!(code = %error.code, "a released run kept its old step");
                 }
                 lock(&self.state).runs.remove(id);
@@ -491,13 +521,38 @@ impl Ai {
         Event::Failed(error_code(error))
     }
 
-    /// Write `step` to the run's record.
-    fn checkpoint(&self, id: &str, engine: &WorkspaceEngine, step: u32) -> Result<(), CoreError> {
+    /// Write `step` to the run's record, with what the run spent: as its
+    /// machine counted it, plus `usage` the machine hasn't heard of yet.
+    fn checkpoint(
+        &self,
+        id: &str,
+        engine: &WorkspaceEngine,
+        step: u32,
+        usage: Option<machine::Usage>,
+    ) -> Result<(), CoreError> {
         let Some(hint) = self.record_path(id) else {
             return Ok(());
         };
-        let path =
-            orbs::update_record(engine, id, hint.as_deref(), &[("step", Value::from(step))])?;
+        let mut spent = lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.record.as_ref().map(|record| record.spent))
+            .unwrap_or_default();
+        if let Some(usage) = usage {
+            spent.input_tokens += usage.input_tokens;
+            spent.output_tokens += usage.output_tokens;
+        }
+        let path = orbs::update_record(
+            engine,
+            id,
+            hint.as_deref(),
+            &[
+                ("step", Value::from(step)),
+                ("input_tokens", Value::from(spent.input_tokens)),
+                ("output_tokens", Value::from(spent.output_tokens)),
+                ("seconds", Value::from(spent.millis / 1000)),
+            ],
+        )?;
         self.record_moved(id, path);
         Ok(())
     }
@@ -657,12 +712,20 @@ impl Ai {
             .run_prompt(id, engine, &provider.model)
             .0
             .messages(tools);
+        // The older part of the chat becomes a summary while the request
+        // doesn't fit, in the middle of a turn too.
+        let limit = compact::limit(Self::window(provider));
+        let offered = history::tools(tools);
         let mut request = self.request(id, engine, &prompt, &answer.message)?;
-        if self.too_long(&answer.chat, provider, &request) {
-            if let Some(ended) = self.summarize(id, engine, provider, &prompt, &answer.chat)? {
-                return Ok(ended);
+        for _ in 0..compact::MAX_PASSES {
+            if !self.too_long(&answer.chat, &request, &offered, limit) {
+                break;
             }
-            request = self.request(id, engine, &prompt, &answer.message)?;
+            match self.summarize(id, engine, provider, &prompt, limit)? {
+                Ok(true) => request = self.request(id, engine, &prompt, &answer.message)?,
+                Ok(false) => break,
+                Err(ended) => return Ok(ended),
+            }
         }
         let request = history::attach_images(
             request,
@@ -683,7 +746,7 @@ impl Ai {
             id,
             provider,
             (request, reasoning, Some(cache_after)),
-            Some(history::tools(tools)),
+            Some(offered),
         )?
         else {
             return Ok(Ended::Cancelled);
@@ -840,6 +903,7 @@ impl Ai {
         }
         run.tool_calls = calls;
         run.tool_messages = messages;
+        let usage = run.usage;
         drop(state);
         local.answers += 1;
         if let Some(record) = lock(&self.state)
@@ -851,7 +915,7 @@ impl Ai {
         }
         // A run is taken up after a quit from its record's step: it tells
         // a call that never started from one that may have.
-        if let Err(error) = self.checkpoint(id, engine, local.answers) {
+        if let Err(error) = self.checkpoint(id, engine, local.answers, Some(usage)) {
             tracing::warn!(code = %error.code, "a run record kept its old step");
         }
         Event::Answered(specs)
@@ -1191,6 +1255,18 @@ impl Ai {
             run.asking = None;
             run.stop_requested = false;
             match ending {
+                Ending::Waiting(limit) => {
+                    // The `ai` interface has no waiting run: it reads as
+                    // interrupted, with a failure that says which budget
+                    // it reached.
+                    run.status = AiRunStatus::Interrupted;
+                    run.waiting = Some(*limit);
+                    let budgets = run.record.as_ref().map_or(1, |record| record.spent.budgets);
+                    run.failure = Some(plugin_host::AiFailure {
+                        code: super::budgets::failure_code(*limit),
+                        message: super::budgets::limit_line(*limit, &run.limits, budgets),
+                    });
+                }
                 Ending::Completed => run.status = AiRunStatus::Completed,
                 Ending::Cancelled => run.status = AiRunStatus::Cancelled,
                 Ending::Failed(code) => {
@@ -1206,14 +1282,6 @@ impl Ai {
                             "ai_run",
                         )));
                     }
-                }
-                Ending::Waiting(code) => {
-                    run.status = AiRunStatus::Interrupted;
-                    run.failure = Some(failure_of(&CoreError::validation(
-                        code,
-                        "You denied 3 times",
-                        "ai_run",
-                    )));
                 }
                 Ending::Interrupted(code) => {
                     run.status = AiRunStatus::Interrupted;
@@ -1246,18 +1314,15 @@ impl Ai {
             let Some(run) = state.runs.get_mut(id) else {
                 return;
             };
-            let waits = run
-                .failure
-                .as_ref()
-                .is_some_and(|failure| failure.code == machine::DENIED);
             let ended = match run.status {
                 AiRunStatus::Completed => RunStatus::Succeeded,
                 AiRunStatus::Failed => RunStatus::Failed,
                 AiRunStatus::Cancelled => RunStatus::Cancelled,
-                AiRunStatus::Interrupted if waits => RunStatus::Waiting,
+                AiRunStatus::Interrupted if run.waiting.is_some() => RunStatus::Waiting,
                 AiRunStatus::Interrupted => RunStatus::Interrupted,
                 AiRunStatus::Streaming | AiRunStatus::WaitingForApproval => return,
             };
+            let limit = run.waiting;
             let text = run.text.clone();
             let orb = run.orb.is_some();
             let failure = run.failure.as_ref().map(|failure| failure.code.clone());
@@ -1268,16 +1333,18 @@ impl Ai {
                 return;
             }
             record.settling = true;
-            (ended, text, orb, failure, record.clone())
+            (ended, text, orb, failure, record.clone(), limit)
         };
-        let (ended, text, orb, failure, record) = settled;
+        let (ended, text, orb, failure, record, limit) = settled;
+        let spent = record.spent;
         let quiet = orb && ended == RunStatus::Succeeded && orb::is_quiet(&text);
         let Ok(engine) = self.engine() else {
             return;
         };
         let finished = self.system.now().to_string();
         let error_code = match ended {
-            RunStatus::Failed | RunStatus::Interrupted | RunStatus::Waiting => {
+            // A waiting run's `limit` says why it stopped.
+            RunStatus::Failed | RunStatus::Interrupted => {
                 Some(failure.unwrap_or_else(|| "ai_request_failed".to_owned()))
             }
             _ => None,
@@ -1288,6 +1355,17 @@ impl Ai {
             ("tool_calls", Value::from(record.tool_calls)),
             ("quiet", Value::Bool(quiet)),
             ("step", Value::from(record.steps)),
+            ("budgets", Value::from(spent.budgets)),
+            (
+                "limit",
+                limit.map_or(Value::Null, |limit| {
+                    Value::String(limit.as_str().to_owned())
+                }),
+            ),
+            ("input_tokens", Value::from(spent.input_tokens)),
+            ("output_tokens", Value::from(spent.output_tokens)),
+            ("seconds", Value::from(spent.millis / 1000)),
+            ("denials", Value::from(spent.denials)),
             ("finished", Value::String(finished)),
         ];
         match orbs::update_record(&engine, id, record.path.as_deref(), &changes) {
@@ -1313,6 +1391,7 @@ impl Ai {
         engine: &Arc<WorkspaceEngine>,
         record: &orb::OrbRun,
         messages: &[ChatMessage],
+        continuing: bool,
     ) -> Result<(), CoreError> {
         // An answer the quit cut off stays as it was, interrupted.
         for message in messages.iter().filter(|message| {
@@ -1348,11 +1427,13 @@ impl Ai {
         let mut listed = Vec::new();
         let log = RunLog::parse(&record.log);
         let mut settled_ids = Vec::new();
+        let limits;
         {
             let state = lock(&self.state);
             let Some(run) = state.runs.get(&record.id) else {
                 return Ok(());
             };
+            limits = run.limits;
             let after = answers.last().map_or(messages.len(), |last| last + 1);
             for message in &messages[after.min(messages.len())..] {
                 if message.run_id != record.id
@@ -1454,8 +1535,15 @@ impl Ai {
                 run.tool_calls.push(info.call.clone());
             }
         }
-        let denials = denials_in_a_row(&record.id, messages);
-        let machine = RunState::resumed(&record.id, step, LIMITS, found).with_denials(denials);
+        // A run a quit stopped keeps its denials in a row, as its chat holds
+        // them; one you let continue starts counting again.
+        let denials = if continuing {
+            0
+        } else {
+            denials_in_a_row(&record.id, messages)
+        };
+        let machine = RunState::resumed(&record.id, step, limits, spent_of(record), found)
+            .with_denials(denials);
         self.drive(&record.id, engine.clone(), Some((machine, seeds)));
         Ok(())
     }
@@ -1502,6 +1590,31 @@ enum RunStopPoint {
 /// One call a resumed run's thread holds, for its driver.
 pub(crate) struct CallInfoSeed(CallInfo);
 
+/// What the run `record` spent, as its record says.
+pub(crate) fn spent_of(record: &orb::OrbRun) -> Spent {
+    Spent {
+        budgets: record.budgets.max(1),
+        input_tokens: record.input_tokens,
+        output_tokens: record.output_tokens,
+        cost: 0,
+        millis: record.seconds.saturating_mul(1000),
+        denials: record.denials,
+    }
+}
+
+impl Record {
+    /// What the run `record` holds so far, to take it up.
+    pub(crate) fn of(record: &orb::OrbRun) -> Self {
+        Self {
+            tool_calls: record.tool_calls,
+            steps: record.step,
+            path: Some(record.relative_path.clone()),
+            spent: spent_of(record),
+            ..Self::default()
+        }
+    }
+}
+
 /// The result a call gets without running, for `why`.
 fn unrun(why: Unrun) -> tools::Settled {
     match why {
@@ -1512,6 +1625,7 @@ fn unrun(why: Unrun) -> tools::Settled {
         },
         Unrun::Disabled => tools::Settled::Disabled,
         Unrun::Interrupted => tools::Settled::Interrupted,
+        Unrun::Limit => tools::Settled::Held,
         Unrun::Finished => tools::Settled::Finished,
     }
 }

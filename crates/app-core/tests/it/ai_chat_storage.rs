@@ -661,8 +661,13 @@ fn a_chat_moved_elsewhere_keeps_its_messages_and_takes_new_ones_there() {
 
     chat_once(&mut app, &provider, &id, "And when?", "In October.");
     // Two messages and the chat, then your message, its answer and the
-    // run's record beside them.
-    let moved = list(&fixture.root.join("Archive/garden"));
+    // run's record beside them. The record's last write can still be under
+    // way as the answer shows.
+    let folder = fixture.root.join("Archive/garden");
+    ai::wait_until(&mut app, "the run's record is written", |_| {
+        list(&folder).len() == 6
+    });
+    let moved = list(&folder);
     assert_eq!(moved.len(), 6, "{moved:?}");
     assert!(
         moved.iter().any(|path| Path::new(path)

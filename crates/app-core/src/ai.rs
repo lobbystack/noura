@@ -47,6 +47,7 @@ mod activity;
 mod agents_md;
 mod asking;
 pub(crate) mod chatgpt;
+mod compact;
 mod complete;
 mod history;
 pub(crate) mod models;
@@ -108,9 +109,9 @@ use crate::{
 /// The title a chat has until its first message names it.
 pub const NEW_CHAT_TITLE: &str = "New chat";
 
-/// The context window Noura counts on for a provider whose window you
-/// didn't set, in tokens.
-pub const DEFAULT_CONTEXT_WINDOW: u32 = 8_192;
+/// The context window Noura counts on for a model it doesn't know, when
+/// you didn't set the provider's window, in tokens.
+pub const DEFAULT_CONTEXT_WINDOW: u32 = models::FALLBACK_WINDOW;
 
 /// The longest title a chat's first message gives it, in characters.
 const TITLE_CHARS: usize = 64;
@@ -143,7 +144,8 @@ pub struct AiProviderRow {
     /// Whether its key is in the credential store.
     pub has_key: bool,
     /// How many tokens its model reads at most, when you set it. Without
-    /// it, Noura counts on [`DEFAULT_CONTEXT_WINDOW`].
+    /// it, Noura counts on the model's own window when it knows the model,
+    /// and on [`DEFAULT_CONTEXT_WINDOW`] otherwise.
     pub context_window: Option<u32>,
 }
 
@@ -160,8 +162,9 @@ pub struct AiProviderInput {
     /// A new key, which goes to the credential store. None keeps the key
     /// the provider has.
     pub key: Option<String>,
-    /// How many tokens its model reads at most, or none for
-    /// [`DEFAULT_CONTEXT_WINDOW`].
+    /// How many tokens its model reads at most, or none for the model's
+    /// own window, or [`DEFAULT_CONTEXT_WINDOW`] for a model Noura doesn't
+    /// know.
     pub context_window: Option<u32>,
 }
 
@@ -214,6 +217,8 @@ struct Record {
     settling: bool,
     /// Its record says how it ended.
     settled: bool,
+    /// What the run spent, as its machine last counted it.
+    spent: run::machine::Spent,
 }
 
 /// A run: one message of yours and the answers and tool calls it led to,
@@ -277,6 +282,12 @@ struct Run {
     /// The folder a plain chat's run works in, from the note you had
     /// open, or none for the workspace's top.
     folder: Option<String>,
+    /// One budget of the run.
+    limits: run::machine::Limits,
+    /// The budget it reached, while it waits for you to let it continue.
+    waiting: Option<run::machine::Limit>,
+    /// What the requests since the machine last heard used.
+    usage: run::machine::Usage,
 }
 
 impl Run {
@@ -317,6 +328,9 @@ impl Run {
             prompt: None,
             images: HashMap::new(),
             folder: None,
+            limits: run::machine::Limits::run(false),
+            waiting: None,
+            usage: run::machine::Usage::default(),
         }
     }
 
@@ -1090,6 +1104,13 @@ impl Ai {
     ) -> Result<AiRun, ServiceError> {
         let engine = self.engine()?;
         check_tools(&tools)?;
+        // A run that reached one of its budgets continues, in a plain chat
+        // or an Orb's thread.
+        if !lock(&self.state).new_chats.contains(chat)
+            && let Some(waiting) = self.waiting_in(&engine, chat)
+        {
+            return self.continue_run(plugin, &waiting, Some(provider));
+        }
         let nothing = || {
             ServiceError::Failed("This chat has no message of yours to answer again.".to_owned())
         };
@@ -1154,6 +1175,9 @@ impl Ai {
             });
             state.runs.insert(id.clone(), run);
         }
+        // A new message moves the chat on: a run that waited in it won't
+        // continue.
+        self.cancel_waiting(&engine, chat);
         self.launch(&id, &engine, ask);
         self.read_run(&id)
     }
@@ -1252,6 +1276,21 @@ impl Ai {
         prompt: &[AiTransportMessage],
         answering: &str,
     ) -> Result<Vec<AiTransportMessage>, CoreError> {
+        let (_, messages) = self.run_messages(id, engine)?;
+        let mut request = history::request(prompt, &messages, answering, id);
+        if let Some(run) = lock(&self.state).runs.get(id) {
+            history::add_thoughts(&mut request, &run.thoughts);
+        }
+        Ok(request)
+    }
+
+    /// The chat's messages for the run `id`, with the messages of yours it
+    /// wrote even when the index doesn't list them yet.
+    fn run_messages(
+        &self,
+        id: &str,
+        engine: &WorkspaceEngine,
+    ) -> Result<(String, Vec<ChatMessage>), CoreError> {
         let (chat, written) = match lock(&self.state).runs.get(id) {
             Some(run) => (run.chat.clone(), run.written.clone()),
             None => return Err(cancelled()),
@@ -1262,69 +1301,83 @@ impl Ai {
                 read.messages.push(mine);
             }
         }
-        let mut request = history::request(prompt, &read.messages, answering, id);
-        if let Some(run) = lock(&self.state).runs.get(id) {
-            history::add_thoughts(&mut request, &run.thoughts);
-        }
-        Ok(request)
+        Ok((chat, read.messages))
     }
 
-    /// Whether `request` no longer fits the context window of `provider`,
-    /// with an eighth of the window left for the answer.
+    /// The context window of `provider`'s model: the one you set, the
+    /// model's own, or [`DEFAULT_CONTEXT_WINDOW`].
+    fn window(provider: &AiProviderConfig) -> u32 {
+        models::context_window(
+            &provider.kind,
+            &provider.model,
+            provider.context_window,
+            None,
+        )
+    }
+
+    /// Whether `request`, offering `tools`, holds more than `limit` tokens.
     fn too_long(
         &self,
         chat: &str,
-        provider: &AiProviderConfig,
         request: &[AiTransportMessage],
+        tools: &[local_core::AiToolDefinition],
+        limit: u64,
     ) -> bool {
-        let window = u64::from(provider.context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW));
         let counted = lock(&self.state).counted.get(chat).copied();
-        history::estimate(request, counted) + window / 8 > window
+        // The provider's count holds the tools already.
+        let tools = if counted.is_some() {
+            0
+        } else {
+            compact::tool_tokens(tools)
+        };
+        history::estimate(request, counted) + tools > limit
     }
 
-    /// Ask the provider to summarize the chat's messages before your last
-    /// one, and write the summary to the chat as a context summary that
-    /// names the last message it covers. Returns how the run ended when
-    /// the summary didn't come, as when you pressed Stop.
+    /// Ask the provider to summarize the older part of the run's chat, so
+    /// that its next request fits in `limit` tokens, and write the summary
+    /// to the chat as a context summary that names the last message it
+    /// covers. Returns whether it wrote one, or how the run ended when the
+    /// summary didn't come, as when you pressed Stop.
     fn summarize(
         &self,
         id: &str,
         engine: &WorkspaceEngine,
         provider: &AiProviderConfig,
         prompt: &[AiTransportMessage],
-        chat: &str,
-    ) -> Result<Option<Ended>, CoreError> {
-        let read = engine.read_chat(chat)?;
-        let Some((through, request)) = history::summary_request(prompt, &read.messages) else {
-            return Ok(None);
+        limit: u64,
+    ) -> Result<Result<bool, Ended>, CoreError> {
+        let (chat, messages) = self.run_messages(id, engine)?;
+        let Some(plan) = compact::plan(prompt, &messages, limit, compact::keep(limit)) else {
+            return Ok(Ok(false));
         };
-        let Some(frames) = self.open_stream(id, provider, (request, None, Some(0)), None)? else {
-            return Ok(Some(Ended::Cancelled));
+        let Some(frames) = self.open_stream(id, provider, (plan.request, None, Some(0)), None)?
+        else {
+            return Ok(Err(Ended::Cancelled));
         };
         let mut summary = String::new();
         let ended = self.take(
             id,
-            chat,
+            &chat,
             frames,
             None,
             |delta| summary.push_str(delta),
             |_| {},
         );
         if !matches!(ended, Ended::Completed) {
-            return Ok(Some(ended));
+            return Ok(Err(ended));
         }
         if summary.trim().is_empty() {
-            return Ok(None);
+            return Ok(Ok(false));
         }
         let mut attempts = 0;
         loop {
             attempts += 1;
-            let read = engine.read_chat(chat)?;
+            let read = engine.read_chat(&chat)?;
             let appended = engine.append_chat_context_summary(AppendChatContextSummaryInput {
-                chat_id: chat.to_owned(),
+                chat_id: chat.clone(),
                 run_id: id.to_owned(),
-                summarizes_through_message_id: through.clone(),
-                content: summary.trim().to_owned(),
+                summarizes_through_message_id: plan.through.clone(),
+                content: compact::summary_text(&summary),
                 expected_chat_revision: read.chat.revision,
             });
             match appended {
@@ -1335,8 +1388,8 @@ impl Ai {
             }
         }
         // The provider's count was of the longer chat.
-        lock(&self.state).counted.remove(chat);
-        Ok(None)
+        lock(&self.state).counted.remove(&chat);
+        Ok(Ok(true))
     }
 
     /// Start a stream of `messages` to `provider` for the run `id`, asking
@@ -1428,6 +1481,19 @@ impl Ai {
                         && let Some(run) = lock(&self.state).runs.get_mut(id)
                     {
                         run.thoughts.push(std::mem::take(&mut thoughts));
+                    }
+                    // Every request counts against the run's budget, a
+                    // summary's too.
+                    if let Some(usage) = &summary.usage
+                        && let Some(run) = lock(&self.state).runs.get_mut(id)
+                    {
+                        let count = |tokens: Option<i32>| {
+                            tokens
+                                .and_then(|tokens| u64::try_from(tokens).ok())
+                                .unwrap_or(0)
+                        };
+                        run.usage.input_tokens += count(usage.prompt_tokens);
+                        run.usage.output_tokens += count(usage.completion_tokens);
                     }
                     let tokens = summary
                         .usage
@@ -2183,9 +2249,6 @@ fn failure_of(error: &CoreError) -> AiFailure {
         "provider_plan_limit" => "The ChatGPT plan has no usage left for Noura.",
         "provider_signed_out" => "Noura is signed out of ChatGPT. Sign in again in AI settings.",
         PLUGIN_DISABLED => "You turned off a plugin this answer relied on.",
-        run::machine::ROUND_LIMIT => {
-            "The model asked for tools too many times, so Noura stopped it."
-        }
         run::machine::INTERRUPTED => "Noura stopped before this answer finished.",
         _ => match error.category {
             local_core::ErrorCategory::Provider | local_core::ErrorCategory::Transient => {

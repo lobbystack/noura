@@ -14,6 +14,7 @@ use local_core::AiToolCall;
 use support::{
     FakeSystem, Fixture,
     ai::{self, FakeProvider},
+    counting::SUMMARY_PREFIX,
     plugins, tasks,
 };
 
@@ -558,13 +559,18 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     let Some(_chat) = ai::with_ai(&mut app, &provider) else {
         return;
     };
-    let id = app
-        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
-        .unwrap();
+    let mut input = ai::provider("Local", "ollama", "llama3", None);
+    input.context_window = Some(30_000);
+    let id = app.save_ai_provider(input).unwrap();
     support::settle(&mut app);
     let root = fixture.root.clone();
-    ai::chat_once(&mut app, &provider, &id, &"a".repeat(100), &"b".repeat(200));
-    ai::set_window_beyond_prompt(&mut app, &provider, &id, 150);
+    ai::chat_once(
+        &mut app,
+        &provider,
+        &id,
+        &"a".repeat(400),
+        &"b".repeat(40_000),
+    );
     let chat = ai::chat_ids(&app)[0].clone();
     let failed = |app: &App| {
         ai::buttons(app).is_empty()
@@ -575,7 +581,7 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
 
     // The next message no longer fits, and Noura asks for a summary. The
     // index refuses to record the summary, which reaches the disk.
-    let long = "c".repeat(400);
+    let long = "c".repeat(20_000);
     ai::send(&mut app, &long, &id);
     ai::wait_until(&mut app, "the summary is asked for", |_| {
         provider.requests().len() == 2
@@ -586,7 +592,7 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     ai::wait_until(&mut app, "the summary is on disk", |_| {
         of_kind(&root, "context-summary")
             .iter()
-            .any(|text| ai::body(text).trim() == SUMMARY)
+            .any(|text| ai::body(text).trim() == format!("{SUMMARY_PREFIX}\n{SUMMARY}"))
     });
     // Noura can't read the chat again until the index takes writes, so
     // the answer fails before its request leaves.
@@ -607,10 +613,12 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     });
     let answering = provider.requests()[2].clone();
     assert_eq!(
-        answering.system[2],
-        format!("## Summary of the earlier conversation\n{SUMMARY}")
+        answering.messages,
+        [
+            format!("user: {SUMMARY_PREFIX}\n{SUMMARY}"),
+            format!("user: {long}")
+        ]
     );
-    assert_eq!(answering.messages, [format!("user: {long}")]);
 
     // The model calls a tool. While Noura asks, the index stops taking
     // writes again, and the result Noura writes once you allow the call

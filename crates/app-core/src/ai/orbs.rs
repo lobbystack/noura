@@ -40,7 +40,7 @@ use workspace_format::{
     orb::{self, Effort, Orb, OrbProblem, OrbRun, RunStatus, StartedBy, ToolPattern},
 };
 
-use super::{Ai, Ask, Record, Run, lock, notes, service_error, tools};
+use super::{Ai, Ask, Record, Run, lock, notes, run::machine::Limits, service_error, tools};
 use crate::PluginTool;
 use crate::grants::Pause;
 
@@ -988,6 +988,9 @@ impl Ai {
             model: start.orb.model.clone(),
             effort: start.orb.effort,
         };
+        // A new message moves the thread on: a run that waited in it
+        // won't continue.
+        self.cancel_waiting(engine, &chat);
         self.add_orb_run(
             &id,
             (&start.plugin, &chat, &provider),
@@ -999,6 +1002,9 @@ impl Ai {
                 ..Record::default()
             },
         );
+        if let Some(run) = lock(&self.state).runs.get_mut(&id) {
+            run.limits = Limits::run(start.started_by != StartedBy::You);
+        }
         self.launch(&id, engine, Ask::Message(start.message));
         self.changed();
         self.read_run(id.as_str())
@@ -1020,6 +1026,65 @@ impl Ai {
         run.orb = Some(job);
         run.record = Some(record);
         state.runs.insert(id.to_owned(), run);
+    }
+
+    /// Hold the run `record` again, which Noura no longer holds, for the
+    /// plugin `plugin`: an Orb's run with its Orb's provider and tools, a
+    /// plain chat's with `provider`, the provider of its last answer, or
+    /// your first.
+    pub(crate) fn restore_run(
+        &self,
+        plugin: &str,
+        engine: &WorkspaceEngine,
+        record: &OrbRun,
+        provider: Option<&str>,
+    ) -> Result<(), ServiceError> {
+        if record.orb_id == orb::DEFAULT_ORB_ID {
+            let enabled = self.providers()?;
+            let last = engine
+                .read_chat(&record.chat_id)
+                .map_err(service_error)?
+                .messages
+                .into_iter()
+                .rev()
+                .find(|message| message.run_id == record.id && message.provider_id.is_some())
+                .and_then(|message| message.provider_id);
+            let provider = [provider.map(str::to_owned), last]
+                .into_iter()
+                .flatten()
+                .find(|id| enabled.iter().any(|known| &known.id == id))
+                .or_else(|| enabled.first().map(|known| known.id.clone()))
+                .ok_or_else(|| {
+                    ServiceError::Failed("Add an AI provider in Settings first.".to_owned())
+                })?;
+            let tools = self.plain_tools()?;
+            let mut run = Run::new(&record.id, plugin, &record.chat_id, &provider, true, tools);
+            run.record = Some(Record::of(record));
+            lock(&self.state).runs.insert(record.id.clone(), run);
+            return Ok(());
+        }
+        let orb = read(engine, &record.orb_id)?;
+        let provider = self.orb_provider(&orb)?;
+        let offered = self
+            .toolbox()
+            .map(|toolbox| toolbox.tools())
+            .unwrap_or_default();
+        let tools = allowed_tools(&orb.tools, &offered, self.web_ready());
+        let job = OrbJob {
+            orb_id: orb.id.clone(),
+            title: orb.title.clone(),
+            model: orb.model.clone(),
+            effort: orb.effort,
+        };
+        self.add_orb_run(
+            &record.id,
+            (plugin, &record.chat_id, &provider),
+            true,
+            tools,
+            job,
+            Record::of(record),
+        );
+        Ok(())
     }
 
     /// The provider an Orb's runs use: the one its file names when it is

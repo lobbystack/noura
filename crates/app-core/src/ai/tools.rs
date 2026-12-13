@@ -165,6 +165,9 @@ pub(super) enum Settled {
     /// The call ran before a quit, as its key in the run record says, and
     /// its answer was lost.
     Finished,
+    /// The run reached one of its budgets before the call started, so it
+    /// didn't run.
+    Held,
 }
 
 /// The error code a tool call records when it couldn't run.
@@ -172,6 +175,7 @@ pub(super) const PLUGIN_DISABLED: &str = "plugin-disabled";
 pub(super) const TOOL_FAILED: &str = "tool-failed";
 pub(super) const TOOL_NOT_FOUND: &str = "tool-not-found";
 pub(super) const INTERRUPTED: &str = "orb_interrupted";
+pub(super) const RUN_LIMIT: &str = "run_limit";
 
 impl Settled {
     /// The result's content, as JSON text for the model.
@@ -195,6 +199,12 @@ impl Settled {
                     "message": "Noura stopped before this call finished and won't run it again.",
                 }
             }),
+            Self::Held => serde_json::json!({
+                "error": {
+                    "code": RUN_LIMIT,
+                    "message": "The run reached its limit before this call ran. Call it again if you still need it.",
+                }
+            }),
             Self::Finished => serde_json::json!({
                 "done": true,
                 "note": "This call finished before Noura stopped, and its answer was lost.",
@@ -207,7 +217,7 @@ impl Settled {
     pub(super) fn status(&self) -> (local_core::ChatMessageStatus, Option<String>) {
         use local_core::ChatMessageStatus;
         match self {
-            Self::Answered(_) | Self::Denied | Self::Finished => {
+            Self::Answered(_) | Self::Denied | Self::Finished | Self::Held => {
                 (ChatMessageStatus::Completed, None)
             }
             Self::Interrupted => (ChatMessageStatus::Interrupted, Some(INTERRUPTED.to_owned())),

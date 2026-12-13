@@ -171,6 +171,31 @@ impl App {
         saved
     }
 
+    /// The runs that reached one of their budgets and wait for you to let
+    /// them continue, newest first.
+    pub fn ai_waiting_runs(&self) -> Vec<crate::AiWaitingRun> {
+        self.session.ai.waiting_runs()
+    }
+
+    /// Let the waiting run `run` continue with one more budget of each
+    /// kind. It goes on in its chat, from where it stopped.
+    pub fn continue_ai_run(&mut self, run: &str) -> Result<(), AppError> {
+        let continued = self
+            .session
+            .ai
+            .continue_run(crate::ai::orbs::ORB_PLUGIN, run, None)
+            .map(|_| ())
+            .map_err(|error| {
+                let message = match error {
+                    plugin_host::ServiceError::Failed(message) => message,
+                    _ => "This run can't continue anymore.".to_owned(),
+                };
+                AppError::new("ai_run_not_continued", message)
+            });
+        self.ai_changed();
+        continued
+    }
+
     /// The tool call waiting for your answer, if one is: the model asked to
     /// run a plugin's tool with this input.
     pub fn ai_tool_prompt(&self) -> Option<AiToolPrompt> {

@@ -12,8 +12,18 @@ use local_core::AiToolCall;
 use support::{
     FakeSystem, Fixture,
     ai::{self, FakeProvider},
+    counting::{SUMMARY_PREFIX, SUMMARY_PROMPT},
     plugins,
 };
+
+/// A window that leaves 15,000 tokens for a request, half of it kept as
+/// it is when Noura summarizes.
+const WINDOW: u32 = 30_000;
+
+/// A summary as a request carries it.
+fn summarized(summary: &str) -> String {
+    format!("user: {SUMMARY_PREFIX}\n{summary}")
+}
 
 /// The first words of Noura's prompt.
 const INSTRUCTIONS: &str = "<identity>\nYou are Noura, ";
@@ -107,17 +117,15 @@ fn a_missing_or_unreadable_agents_md_leaves_noura_s_instructions_alone() {
 
 #[test]
 fn a_chat_that_outgrows_the_context_window_sends_a_summary_in_place_of_its_earlier_messages() {
-    let Some(mut chatting) = Chatting::new(&[], None) else {
+    let Some(mut chatting) = Chatting::new(&[], Some(WINDOW)) else {
         return;
     };
-    let first = "a".repeat(100);
-    let answer = "b".repeat(200);
+    let first = "a".repeat(400);
+    let answer = "b".repeat(40_000);
     chatting.chat_once(&first, &answer);
     assert_eq!(chatting.provider.requests().len(), 1, "the chat still fits");
-    let provider = chatting.provider.clone();
-    ai::set_window_beyond_prompt(&mut chatting.app, &provider, &chatting.id, 150);
 
-    let long = "c".repeat(400);
+    let long = "c".repeat(20_000);
     ai::send(&mut chatting.app, &long, &chatting.id);
     let provider = chatting.provider.clone();
     ai::wait_until(&mut chatting.app, "the summary is asked for", |_| {
@@ -127,7 +135,7 @@ fn a_chat_that_outgrows_the_context_window_sends_a_summary_in_place_of_its_earli
     assert_eq!(asked.messages.len(), 3, "{:?}", asked.messages);
     assert_eq!(asked.messages[0], format!("user: {first}"));
     assert_eq!(asked.messages[1], format!("assistant: {answer}"));
-    assert!(asked.messages[2].starts_with("user: Summarize our conversation so far"));
+    assert!(asked.messages[2].starts_with(&format!("user: {SUMMARY_PROMPT}")));
     assert!(asked.tools.is_empty());
     provider.say(1, "You asked about a, and I answered b.");
     provider.finish(1);
@@ -136,12 +144,17 @@ fn a_chat_that_outgrows_the_context_window_sends_a_summary_in_place_of_its_earli
         provider.requests().len() == 3
     });
     let answering = provider.requests()[2].clone();
+    // The prompt's messages, and no summary among them.
+    let prompt = provider.requests()[0].system.len();
+    assert_eq!(answering.system.len(), prompt);
     assert!(answering.system[0].starts_with(INSTRUCTIONS));
     assert_eq!(
-        answering.system[2],
-        "## Summary of the earlier conversation\nYou asked about a, and I answered b."
+        answering.messages,
+        [
+            summarized("You asked about a, and I answered b."),
+            format!("user: {long}")
+        ]
     );
-    assert_eq!(answering.messages, [format!("user: {long}")]);
     let files = ai::message_files(&chatting.fixture.root);
     let summary = files
         .iter()
@@ -168,10 +181,11 @@ fn a_chat_that_outgrows_the_context_window_sends_a_summary_in_place_of_its_earli
     // Later requests keep the summary in place of what it covers.
     chatting.chat_once("d", "e");
     let later = provider.requests()[3].clone();
-    assert_eq!(later.system.len(), 3);
+    assert_eq!(later.system.len(), prompt);
     assert_eq!(
         later.messages,
         [
+            summarized("You asked about a, and I answered b."),
             format!("user: {long}"),
             "assistant: Noted.".to_owned(),
             "user: d".to_owned()
@@ -195,15 +209,20 @@ fn a_tool_round_after_a_summary_asks_for_no_second_summary() {
     let Some(_chat) = ai::with_ai(&mut app, &provider) else {
         return;
     };
-    let id = app
-        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
-        .unwrap();
+    let mut input = ai::provider("Local", "ollama", "llama3", None);
+    input.context_window = Some(WINDOW);
+    let id = app.save_ai_provider(input).unwrap();
     support::settle(&mut app);
-    ai::chat_once(&mut app, &provider, &id, &"a".repeat(100), &"b".repeat(200));
-    ai::set_window_beyond_prompt(&mut app, &provider, &id, 150);
+    ai::chat_once(
+        &mut app,
+        &provider,
+        &id,
+        &"a".repeat(400),
+        &"b".repeat(40_000),
+    );
 
-    // A message that doesn't fit even after the summary.
-    let long = "c".repeat(1200);
+    // A message that fits only once the earlier messages are summarized.
+    let long = "c".repeat(20_000);
     ai::send(&mut app, &long, &id);
     ai::wait_until(&mut app, "the summary is asked for", |_| {
         provider.requests().len() == 2
@@ -230,12 +249,13 @@ fn a_tool_round_after_a_summary_asks_for_no_second_summary() {
     });
     let next = provider.requests()[3].clone();
     assert_eq!(
-        next.system[2],
-        "## Summary of the earlier conversation\nYou asked about a, and I answered b."
+        next.messages[0],
+        summarized("You asked about a, and I answered b.")
     );
-    assert_eq!(next.messages[0], format!("user: {long}"));
+    assert_eq!(next.messages[1], format!("user: {long}"));
+    assert!(next.messages[2].starts_with("assistant: call call_1"));
     assert!(
-        next.messages[2].starts_with("tool: result call_1"),
+        next.messages[3].starts_with("tool: result call_1"),
         "{:?}",
         next.messages
     );

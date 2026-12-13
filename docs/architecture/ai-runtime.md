@@ -86,11 +86,11 @@ When a run starts, each valid skill that is on adds one line to the skills secti
 
 ### Sections and caching
 
-The first five sections go in one system message and the last two in a second. With every tool of the plugins that ship with Noura on, identity, tools and rules come to about 500 tokens. The newest context summary follows as a third system message, then the conversation. When a request carries tool results that hold an image, the images follow those results in a user message of their own; a model that doesn't take images, by the list in `crates/app-core/src/ai/models.rs`, gets a short note in their place.
+The first five sections go in one system message and the last two in a second. With every tool of the plugins that ship with Noura on, identity, tools and rules come to about 500 tokens. The newest context summary follows as a message of yours that starts with Codex's summary prefix, then the conversation. When a request carries tool results that hold an image, the images follow those results in a user message of their own; a model that doesn't take images, by the list in `crates/app-core/src/ai/models.rs`, gets a short note in their place.
 
 Noura reads the `AGENTS.md` files, the skills, the Orb's instructions and its memory once, at the run's first request, and keeps them for the rest of the run. A line the Orb remembers shows in its next run, not in the rest of the run that remembered it.
 
-The first system message stays the same byte for byte within a run, and across runs until the tools, the `AGENTS.md` files or the skills change. A request to a provider that takes a cache mark, such as Anthropic, carries one, on that message; OpenAI and Gemini cache a stable prefix without one. When a chat grows past the provider's context window, Noura writes a summary message and sends that in place of the older messages.
+The first system message stays the same byte for byte within a run, and across runs until the tools, the `AGENTS.md` files or the skills change. A request to a provider that takes a cache mark, such as Anthropic, carries one, on that message; OpenAI and Gemini cache a stable prefix without one. When a chat grows past the model's context window, Noura writes a summary message and sends that in place of the older messages, as [Compaction](#compaction) describes.
 
 Plugins add tools, not instructions. A plugin with the `tools` capability offers tools with JSON Schema inputs, and the model sees each one as `<plugin>__<tool>`. Noura picks a run's tools: a plain chat offers every plugin tool, the note tools and, while web search works, `noura__web_search` and `noura__web_fetch`, picked again before each request; an Orb offers the tools its file lists. The tools a plugin names in its request don't reach the model. Turning a plugin off interrupts the runs it started or that offer its tools, with the code `plugin-disabled`.
 
@@ -104,13 +104,49 @@ Every answer, in a plain chat or an Orb's thread, is a run, and one loop drives 
 - **Settle**: write a call's result without running it, such as `{"denied":true}`
 - **Cancel** and **End**: stop the stream, and write how the run ended to its record
 
+The driver tells the machine the time before each event, and the tokens each request used after it, so the machine can check the run's [budgets](#budgets).
+
 Each effect's bytes reach disk before the next effect starts, so the files alone tell where a run stands. Each call carries the idempotency key `BLAKE3(run ID, step, call ID)`, as the workspace format's [run records](../workspace-format/v1.md#run-records) define it.
 
-Calls that only read run side by side, up to 4 at a time: the note tools, the web tools and read-only plugin tools. A call that may change something waits for the calls before it and holds back the calls after it, so changes happen in the model's order. A run stops after 16 answers that ask for tools: the next one's calls are denied, and the run fails with `orb_round_limit`.
+Calls that only read run side by side, up to 4 at a time: the note tools, the web tools and read-only plugin tools. A call that may change something waits for the calls before it and holds back the calls after it, so changes happen in the model's order.
 
 A run started by a trigger takes its ID from the trigger key, so two devices that fire the same key write the same run record. A run record names the device that ran it in `executor` while the workspace syncs.
 
 The machine also stops a run at a step boundary without ending it, once the calls in flight finish, for a later version that moves a run to another device. The device that takes it up builds its state from the chat and the record.
+
+## Budgets
+
+Every run, a plain chat's too, has one budget of each kind when it starts (ADR 0010):
+
+| Budget | One budget | Checked |
+|---|---|---|
+| Answers (`rounds`) | 50 | Before each request |
+| Time (`time`) | 30 minutes, 2 hours for a run a trigger started | Before each request and each call |
+| Tokens (`tokens`) | 2,000,000 read and 200,000 written, summaries included | Before each request |
+| Money (`money`) | None until Noura knows the model's prices | Before each request |
+| Denials (`denials`) | 3 calls you deny in a row | At your third denial |
+
+`run/machine.rs` checks them before it returns an effect. Answers, tokens and money are what a request spends, so the calls an answer already asked for still run, and the run stops before its next request. Time stops it before any call starts, and each call that hasn't started gets a `run_limit` result that tells the model it didn't run. Your third denial in a row stops it at once, and the calls left get `{"denied":true}`.
+
+Time counts only while the run works: the minutes a question waits for you don't count. A call you allow, or one that runs, ends a run of denials.
+
+A run that reaches a budget ends `waiting`, with nothing failed. Its record says which budget it reached in `limit`, and what it spent so far, as [run records](../workspace-format/v1.md#run-records) describe. The `ai` interface has no waiting status, so the run reads there as `interrupted`, with the failure code `run_limit_<budget>` and what ran out as its message, such as "Took 50 steps". The AI plugin shows that line and Continue.
+
+Continue adds one budget of each kind to the run's record, marks it running, and takes the same run up from its files, after a quit too. The AI plugin's Continue calls `resume`: when the chat holds a waiting run, `resume` continues it, in a plain chat or an Orb's thread, instead of starting a new run. `App::ai_waiting_runs` lists the waiting runs of the workspace, and `App::continue_ai_run` continues one, for a list the kernel draws.
+
+Noura never continues a waiting run by itself, and a quit leaves it waiting. A new message to the chat cancels a run that waited there.
+
+## Compaction
+
+Before each request, Noura checks whether the request fits the model's context window. It counts four characters a token and four tokens a message, the tools the request offers included, or starts from the provider's count of the chat's last request. A request may hold the window minus a reserve of 16,384 tokens for the answer, or half the window for a window under 32,000 tokens.
+
+When a request doesn't fit, Noura turns the older part of the chat into one summary, in the middle of a turn too. `crates/app-core/src/ai/compact.rs` keeps the newest messages, up to 20,000 tokens or half of what a request may hold, as they are. It cuts before one of your messages or one of the model's answers, so an answer's tool calls stay with their results.
+
+The summary request holds the prompt, the summary before it, the messages it covers and Codex's compaction prompt. When that request wouldn't fit, Noura covers fewer messages, and cuts long messages to a quarter of the limit when even the oldest part is too long. It summarizes again until the request fits, up to 8 times, and asks for no summary when your last message alone is too long.
+
+The summary is a context-summary message in the chat that starts with Codex's summary prefix and names the last message it covers. Every original message stays in the chat's files. A request sends the summary as a message of yours in place of the messages it covers. When it covers your last message, that message goes first, as it is. The prompt and the prefix come from `openai/codex` under Apache-2.0, as `docs/provenance/codex.md` records.
+
+Each model's context window comes from `crates/app-core/src/ai/models.rs`: the window you set for the provider in Settings, then the window Noura knows for the model, then a window the provider reports, then 8,192 tokens. Noura knows the windows of the models it suggests by name and of Claude's models by generation. No provider reports a window to Noura yet.
 
 ## Approval classes, modes and scopes
 
@@ -135,7 +171,7 @@ A run that read a web page or a web search's results is tainted: after that, `no
 
 An Orb's `approval` field picks Auto or Ask, and new Orbs start in Auto. The default Orb has no file, so this device keeps its mode in `ai/chats.json` in the app data, Auto unless you turn on Ask before the AI changes your workspace. With `full_access: true`, nothing asks except a call that may spend money.
 
-When a call asks, the run waits and the approval sheet shows it: the action in the kernel's words, such as "Read Notes/Budget.md" or "Use Tasks: create", the Orb and the run, the call's arguments by field, the plugin and the tool, and the scopes. The sheet starts on Deny, and Escape or a click outside denies. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting` with `orb_denied`. Stopping the run or opening another workspace denies the calls still waiting.
+When a call asks, the run waits and the approval sheet shows it: the action in the kernel's words, such as "Read Notes/Budget.md" or "Use Tasks: create", the Orb and the run, the call's arguments by field, the plugin and the tool, and the scopes. The sheet starts on Deny, and Escape or a click outside denies. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting`, as [Budgets](#budgets) describes. Stopping the run or opening another workspace denies the calls still waiting.
 
 Each scope you allow becomes a record that sync carries ([Grants](../workspace-format/v1.md#grants)):
 
@@ -164,7 +200,7 @@ An Orb is a named agent in the workspace: `Orbs/<name>/<name>.md`, its `Memory.m
 
 - **Noura's tools**: the note tools search, list and read notes inside the Orb's `reads`, `noura__remember` adds a line to its memory file, and `noura__web_search` and `noura__web_fetch` reach the web through the limits below. An Orb gets each one only when its file lists it.
 - **Model and effort**: an Orb's file may name a model of its provider and how hard it reasons, `off` to `high`. `crates/app-core/src/ai/models.rs` lists the models the Model menu offers and maps each effort to the provider's parameter, such as Anthropic's `output_config.effort` with adaptive thinking or OpenAI's `reasoning_effort`, and sends none to a model that takes none. A model that reasons only when asked, such as Claude Opus 4.8, answers its tool calls without reasoning, so a run resumed after a quit never needs reasoning blocks it no longer has. The default Orb's provider, model and effort live in `ai/default-orb.json` in the app data, and its plain chats ask with them.
-- **Run records**: Noura writes a run's record before its first message, its step after each answer, a line for each tool call before it runs and again once it returns, a line for each file a call changes, and its status when it ends. One run at a time works per Orb. A plain chat's runs get records too, beside the chat, written the same way as the run goes.
+- **Run records**: Noura writes a run's record before its first message, its step, tokens and time after each answer, a line for each tool call before it runs and again once it returns, a line for each file a call changes, and its status and what it spent when it ends. One run at a time works per Orb. A plain chat's runs get records too, beside the chat, written the same way as the run goes.
 - **Triggers**: a thread checks them every 30 seconds while a workspace is open, and at once when a plugin emits an event. A schedule catches up once on the last time it missed. An event starts each Orb once per object revision. A trigger key in each record keeps a firing from running twice, and triggers start at most 20 runs per Orb an hour.
 - **Loops**: an event that a plugin emits during an Orb's tool call starts no Orb.
 - **A while away**: after 7 days without you on this device, Noura holds every Orb's triggers until you answer whether to keep them running. The time you were last active and the hold live in `ai/orbs.json` in the app data.
