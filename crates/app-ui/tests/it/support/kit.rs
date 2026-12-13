@@ -8,7 +8,7 @@ use egui_kittest::{
     kittest::{By, NodeT, Queryable},
 };
 
-use super::{Busy, FakePicker, create_workspace, harness, plugins, settle};
+use super::{Busy, FakePicker, create_workspace, harness, plugins, settle, wait_until};
 
 pub type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -38,6 +38,22 @@ pub fn open_page<S: Busy>(harness: &mut Harness<'static, S>, title: &str) {
     harness
         .get_by_role_and_label(Role::Navigation, "Pages")
         .get_by_role_and_label(Role::Link, title)
+        .click();
+    settle(harness);
+}
+
+/// Open the Orbs page, then the thread of the Orb `orb` from its
+/// sidebar, past Home.
+pub fn open_orb<S: Busy>(harness: &mut Harness<'static, S>, orb: &str) {
+    open_page(harness, "Orbs");
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::ListBox, "Orbs")
+            .is_some_and(|list| list.query_by_role_and_label(Role::ListBoxOption, orb).is_some())
+    });
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, orb)
         .click();
     settle(harness);
 }

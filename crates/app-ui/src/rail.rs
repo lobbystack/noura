@@ -185,11 +185,14 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
                 if is_current {
                     node.set_aria_current(AriaCurrent::Page);
                 }
-                if let Some(count) = count {
-                    node.set_description(count.to_string());
-                }
             });
             let response = response.on_hover_text(title);
+            // Screen readers read the count after the page's name.
+            if let Some(count) = count {
+                ui.ctx().accesskit_node_builder(id, |node| {
+                    node.set_description(count.to_string());
+                });
+            }
 
             // A page opens in a new tab with Cmd-click (Ctrl-click on
             // Windows and Linux), a middle-click or its menu.

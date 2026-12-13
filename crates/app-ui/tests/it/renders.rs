@@ -822,7 +822,7 @@ fn search_for(harness: &mut Ui, query: &str) {
 /// the AI created without asking, in Auto mode, and the answer that names
 /// it, which says `due`.
 fn ask(harness: &mut Ui, question: &str, due: &str) {
-    open_rail_page(harness, "AI", Role::Form, MESSAGE);
+    open_rail_page(harness, "Orbs", Role::Form, MESSAGE);
     let field = || (Role::MultilineTextInput, MESSAGE);
     harness.get_by_role_and_label(field().0, field().1).focus();
     settle(harness);
