@@ -281,7 +281,10 @@ impl Process {
                 Ok(Some(raw)) => break raw,
                 Ok(None) => {}
                 Err(error) => {
+                    // Without a way to watch it, the command can't keep
+                    // running.
                     tracing::warn!(%error, "couldn't check whether a command exited");
+                    let _ = lock(&self.child).kill();
                     break RawExit {
                         code: None,
                         signal: None,

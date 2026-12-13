@@ -11,7 +11,7 @@ fn builds_route_no_telemetry() {
     if let Some(sandbox) = crate::support::sandbox(crate::support::policy(&app_data)) {
         let finished = crate::support::run(
             &sandbox,
-            crate::support::shell("echo sandboxed", "echo sandboxed"),
+            crate::support::shell("echo sandboxed", "'sandboxed'"),
         );
         assert!(finished.exit.success(), "{finished:?}");
     }

@@ -18,7 +18,10 @@ fn commands_run_without_the_sandbox() {
         &full,
         shell(
             &format!("echo landed > '{}'", target.display()),
-            &format!("echo landed> \"{}\"", target.display()),
+            &format!(
+                "Set-Content -LiteralPath '{}' -Value landed",
+                target.display()
+            ),
         ),
     );
     assert!(finished.exit.success(), "{finished:?}");
@@ -27,7 +30,7 @@ fn commands_run_without_the_sandbox() {
     // The same folders and environment as the sandbox.
     let report = shell(
         "printf '%s\\n' \"$PWD\" \"$HOME\" \"$NOURA_SCRATCH\" \"$TMPDIR\" \"$PATH\"",
-        "cd& echo %HOME%& echo %NOURA_SCRATCH%& echo %TEMP%& echo %PATH%",
+        "(Get-Location).Path; $env:HOME; $env:NOURA_SCRATCH; $env:TEMP; $env:PATH",
     );
     let full_report = run(&full, report.clone());
     assert!(full_report.exit.success(), "{full_report:?}");
@@ -55,7 +58,7 @@ fn the_runs_own_variables_win() {
     let full = orb_runtime::full_access(support::policy(&app_data));
     let mut request = orb_runtime::StartRequest::new(shell(
         "printf '%s %s' \"$HOME\" \"$EXTRA\"",
-        "echo %HOME% %EXTRA%",
+        "\"$env:HOME $env:EXTRA\"",
     ));
     request.env = vec![
         ("HOME".into(), "/elsewhere".into()),

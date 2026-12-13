@@ -22,7 +22,8 @@ fn reads_resume_after_a_sequence() {
     each_mode(|sandbox| {
         let argv = shell(
             "echo one; echo two >&2; sleep 0.2; echo three; sleep 0.2; echo four >&2",
-            "echo one& echo two 1>&2& ping -n 2 127.0.0.1 >nul& echo three& ping -n 2 127.0.0.1 >nul& echo four 1>&2",
+            "[Console]::Out.WriteLine('one'); [Console]::Error.WriteLine('two'); Start-Sleep -Milliseconds 300; \
+             [Console]::Out.WriteLine('three'); Start-Sleep -Milliseconds 300; [Console]::Error.WriteLine('four')",
         );
         let id = sandbox.start(StartRequest::new(argv)).expect("starts");
         let all = finish(sandbox, id, Duration::from_secs(60)).chunks;
@@ -240,7 +241,7 @@ fn assert_stopped(beat: &std::path::Path) {
 
 fn scratch_of(sandbox: &dyn Sandbox) -> std::path::PathBuf {
     // Both modes run in the same run's folders; ask the command.
-    let argv = shell("printf %s \"$NOURA_SCRATCH\"", "echo %NOURA_SCRATCH%");
+    let argv = shell("printf %s \"$NOURA_SCRATCH\"", "$env:NOURA_SCRATCH");
     let finished = support::run(sandbox, argv);
     std::path::PathBuf::from(finished.stdout.trim())
 }

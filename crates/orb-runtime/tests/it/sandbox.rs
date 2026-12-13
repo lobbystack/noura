@@ -22,7 +22,7 @@ mod policy {
             &sandbox,
             shell(
                 "echo hello > \"$NOURA_SCRATCH/out.txt\"",
-                "echo hello> \"%NOURA_SCRATCH%\\out.txt\"",
+                "Set-Content -LiteralPath (Join-Path $env:NOURA_SCRATCH out.txt) -Value hello",
             ),
         );
         assert!(finished.exit.success(), "{finished:?}");
@@ -42,7 +42,10 @@ mod policy {
             &sandbox,
             shell(
                 &format!("echo escaped > '{}'", target.display()),
-                &format!("echo escaped> \"{}\"", target.display()),
+                &format!(
+                    "Set-Content -LiteralPath '{}' -Value escaped",
+                    target.display()
+                ),
             ),
         );
         assert!(!finished.exit.success(), "{finished:?}");
@@ -195,12 +198,7 @@ mod policy {
 
     fn read_command(file: &std::path::Path) -> Vec<String> {
         if cfg!(windows) {
-            vec![
-                "cmd".into(),
-                "/d".into(),
-                "/c".into(),
-                format!("type \"{}\"", file.display()),
-            ]
+            powershell(&format!("Get-Content -LiteralPath '{}'", file.display()))
         } else {
             vec!["cat".into(), file.display().to_string()]
         }
@@ -237,7 +235,7 @@ mod limits {
     }
 
     fn check_time_limit(sandbox: &dyn Sandbox) {
-        let argv = shell("while :; do :; done", "for /L %i in (0,0,1) do @rem");
+        let argv = shell("while :; do :; done", "while ($true) { }");
         let started = Instant::now();
         let id = sandbox.start(StartRequest::new(argv)).unwrap();
         let exit = finish(sandbox, id, Duration::from_secs(30)).exit;

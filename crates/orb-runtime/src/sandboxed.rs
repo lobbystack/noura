@@ -99,7 +99,7 @@ pub(crate) fn container_request(
         command: command_line(&program, &plan.args, plan.limits.memory),
         filesystem: Some(filesystem),
         network: Some(network_policy(policy)),
-        ui: Some(UiPolicy::default()),
+        ui: Some(ui_policy()),
         timeout_ms: Some(u32::try_from(timeout_ms).unwrap_or(u32::MAX)),
         containment: Containment::Process,
         container_name: None,
@@ -107,6 +107,16 @@ pub(crate) fn container_request(
         environment: Some(plan.env.clone()),
         inherit_default_environment: Some(false),
     })
+}
+
+/// No clipboard and no input injection. On Windows, commands may make
+/// Win32k system calls: `git.exe` and PowerShell load `user32.dll`, and
+/// without Win32k they fail to start with STATUS_DLL_INIT_FAILED.
+fn ui_policy() -> UiPolicy {
+    UiPolicy {
+        disable: !cfg!(windows),
+        ..UiPolicy::default()
+    }
 }
 
 /// Outbound traffic is denied except to the egress proxy, and nothing can

@@ -124,10 +124,12 @@ pub fn run(sandbox: &dyn Sandbox, argv: Vec<String>) -> Finished {
     finish(sandbox, id, Duration::from_secs(120))
 }
 
-/// A shell command: `/bin/sh -c` on Unix, `cmd /d /c` on Windows.
+/// A shell command: `/bin/sh -c` on Unix, a PowerShell script that stops
+/// at the first error on Windows. PowerShell parses its command line with
+/// the C runtime's rules, which the runtime quotes for; `cmd.exe` doesn't.
 pub fn shell(unix: &str, windows: &str) -> Vec<String> {
     if cfg!(windows) {
-        vec!["cmd".into(), "/d".into(), "/c".into(), windows.into()]
+        powershell(windows)
     } else {
         vec!["/bin/sh".into(), "-c".into(), unix.into()]
     }
@@ -140,7 +142,7 @@ pub fn powershell(script: &str) -> Vec<String> {
         "-NoProfile".into(),
         "-NonInteractive".into(),
         "-Command".into(),
-        script.into(),
+        format!("$ErrorActionPreference = 'Stop'; {script}"),
     ]
 }
 
