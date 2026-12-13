@@ -12,6 +12,7 @@ members = [
     "crates/live-tests",
     "crates/local-core",
     "crates/mcp-server",
+    "crates/orb-runtime",
     "crates/plugin-host",
     "crates/plugin-host/test-plugins/kit",
     "crates/plugin-host/test-plugins/misbehave",

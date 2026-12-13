@@ -1,0 +1,304 @@
+//! ADR 0011's policy and limits, on this computer's sandbox. On a computer
+//! that `probe()` reports `Unavailable`, `support::sandbox` checks that CI
+//! expected that before a test returns.
+
+/// One case per rule of the policy table.
+mod policy {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    use orb_runtime::RunFolders;
+
+    use crate::support::{self, powershell, run, shell};
+
+    #[test]
+    fn a_write_in_the_scratch_folder_lands() {
+        let app_data = support::app_data();
+        let Some(sandbox) = support::sandbox(support::policy(&app_data)) else {
+            return;
+        };
+        let finished = run(
+            &sandbox,
+            shell(
+                "echo hello > \"$NOURA_SCRATCH/out.txt\"",
+                "echo hello> \"%NOURA_SCRATCH%\\out.txt\"",
+            ),
+        );
+        assert!(finished.exit.success(), "{finished:?}");
+        let written = app_data.path.join("runs/run-1/scratch/out.txt");
+        assert_eq!(std::fs::read_to_string(written).unwrap().trim(), "hello");
+    }
+
+    #[test]
+    fn a_write_outside_the_scratch_folder_fails() {
+        let app_data = support::app_data();
+        let Some(sandbox) = support::sandbox(support::policy(&app_data)) else {
+            return;
+        };
+        let outside = tempfile::tempdir().unwrap();
+        let target = support::real(outside.path()).join("escaped.txt");
+        let finished = run(
+            &sandbox,
+            shell(
+                &format!("echo escaped > '{}'", target.display()),
+                &format!("echo escaped> \"{}\"", target.display()),
+            ),
+        );
+        assert!(!finished.exit.success(), "{finished:?}");
+        assert!(
+            !target.exists(),
+            "the write landed outside the scratch folder"
+        );
+    }
+
+    #[test]
+    fn secrets_in_home_cant_be_read() {
+        let app_data = support::app_data();
+        let Some(sandbox) = support::sandbox(support::policy(&app_data)) else {
+            return;
+        };
+        let planted = support::plant_in_home("secret");
+        let mut files = vec![planted.0.clone()];
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+            .map(std::path::PathBuf::from)
+            .unwrap();
+        let ssh = home.join(".ssh").join("config");
+        if ssh.is_file() {
+            files.push(ssh);
+        }
+        for file in files {
+            let finished = run(&sandbox, read_command(&file));
+            assert!(
+                !finished.exit.success(),
+                "read {}: {finished:?}",
+                file.display()
+            );
+            assert!(!finished.stdout.contains("secret"), "{finished:?}");
+        }
+    }
+
+    #[test]
+    fn the_app_data_and_other_runs_cant_be_read() {
+        let app_data = support::app_data();
+        let Some(sandbox) = support::sandbox(support::policy(&app_data)) else {
+            return;
+        };
+        let other = RunFolders::create(&app_data.path, "run-2").unwrap();
+        let other_file = other.scratch().join("notes.txt");
+        std::fs::write(&other_file, "secret").unwrap();
+        let settings = app_data.path.join("settings.json");
+        std::fs::write(&settings, "secret").unwrap();
+        for file in [other_file, settings] {
+            let finished = run(&sandbox, read_command(&file));
+            assert!(
+                !finished.exit.success(),
+                "read {}: {finished:?}",
+                file.display()
+            );
+            assert!(!finished.stdout.contains("secret"), "{finished:?}");
+        }
+    }
+
+    #[test]
+    fn git_runs_from_the_system() {
+        let app_data = support::app_data();
+        let Some(sandbox) = support::sandbox(support::policy(&app_data)) else {
+            return;
+        };
+        let finished = run(&sandbox, vec!["git".into(), "--version".into()]);
+        assert!(finished.exit.success(), "{finished:?}");
+        assert!(finished.stdout.starts_with("git version"), "{finished:?}");
+    }
+
+    #[test]
+    fn direct_network_fails() {
+        let app_data = support::app_data();
+        let Some(sandbox) = support::sandbox(support::policy(&app_data)) else {
+            return;
+        };
+        let finished = run(&sandbox, curl("https://example.com/"));
+        assert!(!finished.exit.success(), "{finished:?}");
+        assert!(!finished.stdout.contains("Example Domain"), "{finished:?}");
+    }
+
+    #[test]
+    fn outside_names_dont_resolve() {
+        let app_data = support::app_data();
+        let Some(sandbox) = support::sandbox(support::policy(&app_data)) else {
+            return;
+        };
+        let argv = if cfg!(windows) {
+            powershell("[System.Net.Dns]::GetHostAddresses('example.com')")
+        } else if cfg!(target_os = "macos") {
+            // ping resolves through mDNSResponder, as getaddrinfo does, and
+            // says so when it can't.
+            vec![
+                "ping".into(),
+                "-c".into(),
+                "1".into(),
+                "-t".into(),
+                "2".into(),
+                "example.com".into(),
+            ]
+        } else {
+            vec!["getent".into(), "ahosts".into(), "example.com".into()]
+        };
+        let finished = run(&sandbox, argv);
+        assert!(!finished.exit.success(), "{finished:?}");
+        if cfg!(target_os = "macos") {
+            assert!(finished.stderr.contains("cannot resolve"), "{finished:?}");
+        } else if cfg!(target_os = "linux") {
+            assert_eq!(finished.exit.code, Some(2), "{finished:?}");
+        }
+    }
+
+    /// The one way out: the loopback port the egress proxy (ticket 21)
+    /// listens on. A stand-in proxy answers here.
+    #[test]
+    fn the_proxy_port_is_reachable() {
+        let app_data = support::app_data();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let policy = support::policy(&app_data).with_proxy(address).unwrap();
+        let Some(sandbox) = support::sandbox(policy) else {
+            return;
+        };
+        let proxy = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(30)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buffer).unwrap();
+                assert!(n > 0, "the request ended early");
+                request.extend_from_slice(&buffer[..n]);
+            }
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nproxied\n",
+                )
+                .unwrap();
+            String::from_utf8_lossy(&request).into_owned()
+        });
+        let finished = run(&sandbox, curl("http://example.com/"));
+        assert!(finished.exit.success(), "{finished:?}");
+        assert_eq!(finished.stdout.trim(), "proxied");
+        let request = proxy.join().unwrap();
+        assert!(
+            request.starts_with("GET http://example.com/ HTTP/1.1"),
+            "{request}"
+        );
+    }
+
+    fn read_command(file: &std::path::Path) -> Vec<String> {
+        if cfg!(windows) {
+            vec![
+                "cmd".into(),
+                "/d".into(),
+                "/c".into(),
+                format!("type \"{}\"", file.display()),
+            ]
+        } else {
+            vec!["cat".into(), file.display().to_string()]
+        }
+    }
+
+    fn curl(url: &str) -> Vec<String> {
+        ["curl", "-sS", "--max-time", "20", url]
+            .map(String::from)
+            .to_vec()
+    }
+}
+
+/// Time and memory stay bounded.
+mod limits {
+    use std::time::{Duration, Instant};
+
+    use orb_runtime::{Limits, Sandbox, StartRequest};
+
+    use crate::support::{self, finish, powershell, shell};
+
+    #[test]
+    fn an_endless_loop_ends_at_the_time_limit() {
+        let app_data = support::app_data();
+        let limits = Limits {
+            time: Duration::from_secs(2),
+            ..Limits::default()
+        };
+        let policy = support::policy(&app_data).with_limits(limits);
+        let full = orb_runtime::full_access(policy.clone());
+        check_time_limit(&full);
+        if let Some(sandbox) = support::sandbox(policy) {
+            check_time_limit(&sandbox);
+        }
+    }
+
+    fn check_time_limit(sandbox: &dyn Sandbox) {
+        let argv = shell("while :; do :; done", "for /L %i in (0,0,1) do @rem");
+        let started = Instant::now();
+        let id = sandbox.start(StartRequest::new(argv)).unwrap();
+        let exit = finish(sandbox, id, Duration::from_secs(30)).exit;
+        assert!(exit.timed_out, "{exit:?}");
+        let took = started.elapsed();
+        assert!(took >= Duration::from_secs(2), "ended after {took:?}");
+        assert!(took < Duration::from_secs(10), "ended after {took:?}");
+    }
+
+    /// The default limit is 10 minutes.
+    #[test]
+    fn the_default_time_limit_is_ten_minutes() {
+        assert_eq!(Limits::default().time, Duration::from_secs(600));
+        let app_data = support::app_data();
+        assert_eq!(
+            support::policy(&app_data).limits().time,
+            Duration::from_secs(600)
+        );
+    }
+
+    /// An allocation past the cap fails where the platform has one: Linux
+    /// counts address space, Windows the job's committed memory. macOS has
+    /// no cap to enforce.
+    #[test]
+    fn an_allocation_past_the_cap_fails() {
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        let app_data = support::app_data();
+        let capped = support::policy(&app_data).with_limits(Limits {
+            memory: Some(512 << 20),
+            ..Limits::default()
+        });
+        let uncapped = support::policy(&app_data).with_limits(Limits {
+            memory: None,
+            ..Limits::default()
+        });
+        check_memory_cap(
+            &orb_runtime::full_access(capped.clone()),
+            &orb_runtime::full_access(uncapped.clone()),
+        );
+        if let (Some(capped), Some(uncapped)) =
+            (support::sandbox(capped), support::sandbox(uncapped))
+        {
+            check_memory_cap(&capped, &uncapped);
+        }
+    }
+
+    fn check_memory_cap(capped: &dyn Sandbox, uncapped: &dyn Sandbox) {
+        // Allocates and touches 1 GiB.
+        let argv = if cfg!(windows) {
+            powershell(
+                "$b = [byte[]]::new(1GB); for ($i = 0; $i -lt $b.Length; $i += 4096) { $b[$i] = 1 }; 'done'",
+            )
+        } else {
+            shell("python3 -c 'b = bytearray(1 << 30); print(\"done\")'", "")
+        };
+        let without = support::run(uncapped, argv.clone());
+        assert!(without.exit.success(), "without a cap: {without:?}");
+        let with = support::run(capped, argv);
+        assert!(!with.exit.success(), "with a cap: {with:?}");
+        assert!(!with.stdout.contains("done"), "{with:?}");
+    }
+}

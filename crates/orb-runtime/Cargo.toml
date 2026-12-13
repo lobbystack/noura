@@ -1,0 +1,27 @@
+[package]
+name = "orb-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Runs an Orb's commands in an operating system sandbox, or without one under Full access."
+publish = false
+
+[dependencies]
+# Microsoft Execution Containers: Seatbelt on macOS, bubblewrap on Linux and
+# ProcessContainer on Windows behind one request type (ADR 0011). MIT.
+# Pinned, because a release can change what a sandbox allows. Windows
+# builds need MXC_TELEMETRY_COMPONENT_PATH set and empty, which
+# .cargo/config.toml does and build.rs checks.
+mxc-sdk = "=1.2.0"
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile.workspace = true

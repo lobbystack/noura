@@ -1,0 +1,8 @@
+# Settings for every Cargo command run in this repository.
+
+[env]
+# Builds mxc-sdk without its Windows telemetry routing. Left unset, a Windows
+# release build links Microsoft's signed component and sends four Required
+# diagnostic events through the operating system (ADR 0011). orb-runtime's
+# build script fails a Windows build that doesn't see this empty value.
+MXC_TELEMETRY_COMPONENT_PATH = { value = "", force = true }
