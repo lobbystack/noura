@@ -62,7 +62,7 @@ pub(crate) mod skills;
 mod tools;
 mod web;
 
-pub use catalog::{AiCatalogProvider, ai_provider_catalog};
+pub use catalog::{AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
 pub use web::WebSearchRow;
 
 /// The size of `text` in tokens, as Noura estimates a request's size
@@ -90,12 +90,12 @@ use std::{
 };
 
 use local_core::{
-    AI_PROVIDER_KINDS, AiFoundation, AiModelRef, AiProviderConfig, AiStreamEvent, AiStreamFrame,
-    AiStreamInput, AiStreamer, AiTransportMessage, AppendChatContextSummaryInput,
-    AppendChatToolResultInput, AppendChatUserMessageInput, BeginChatAssistantInput,
-    ChangeChatRetentionInput, Chat, ChatMessage, ChatMessageKind, ChatMessageStatus, ChatRead,
-    ChatRetention, CoreError, CreateChatInput, FinishChatAssistantInput, FinishChatToolCallInput,
-    GenAiStreamer, RenameChatInput, WorkspaceEngine,
+    AiFoundation, AiModelRef, AiProviderConfig, AiStreamEvent, AiStreamFrame, AiStreamInput,
+    AiStreamer, AiTransportMessage, AppendChatContextSummaryInput, AppendChatToolResultInput,
+    AppendChatUserMessageInput, BeginChatAssistantInput, ChangeChatRetentionInput, Chat,
+    ChatMessage, ChatMessageKind, ChatMessageStatus, ChatRead, ChatRetention, CoreError,
+    CreateChatInput, FinishChatAssistantInput, FinishChatToolCallInput, GenAiStreamer,
+    RenameChatInput, WorkspaceEngine,
 };
 use plugin_host::{
     AiChat, AiChats, AiFailure, AiMessage, AiMessageKind, AiMessageStatus, AiProvider, AiRequest,
@@ -140,7 +140,7 @@ type Executor = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub struct AiProviderRow {
     pub id: String,
     pub name: String,
-    /// One of [`AI_PROVIDER_KINDS`], such as `openai`.
+    /// One of [`local_core::AI_PROVIDER_KINDS`], such as `openai`.
     pub kind: String,
     pub model: String,
     /// The address Noura sends requests to, when not the kind's own.
@@ -152,6 +152,31 @@ pub struct AiProviderRow {
     /// it, Noura counts on the model's own window when it knows the model,
     /// and on [`DEFAULT_CONTEXT_WINDOW`] otherwise.
     pub context_window: Option<u32>,
+    /// The IDs of the models you chose to show.
+    /// [`App::ai_provider_models`](crate::App::ai_provider_models) lists
+    /// every model with whether the pickers show it.
+    pub shown_models: Vec<String>,
+    /// The IDs of the models you chose to hide.
+    pub hidden_models: Vec<String>,
+}
+
+/// One model a provider offers, as Settings lists it to turn on or off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiProviderModel {
+    /// The ID requests name it by, such as `kimi-k3.1-pro`.
+    pub id: String,
+    /// Its name, such as `Kimi K3.1 Pro`, or its ID when Noura doesn't
+    /// know it.
+    pub name: String,
+    /// Its context window in tokens, when the catalog knows it.
+    pub context_window: Option<u32>,
+    /// Whether the plugins' model pickers offer it: as you chose, or
+    /// until you choose, when it is the newest of its family released in
+    /// the last six months, or has no release date.
+    pub enabled: bool,
+    /// Whether it is the provider's own model, which stays on so a picker
+    /// always has one.
+    pub default: bool,
 }
 
 /// A provider to add or change in Settings.
@@ -171,6 +196,12 @@ pub struct AiProviderInput {
     /// own window, or [`DEFAULT_CONTEXT_WINDOW`] for a model Noura doesn't
     /// know.
     pub context_window: Option<u32>,
+    /// The IDs of the models you chose to show, or none to keep the
+    /// provider's choices.
+    pub shown_models: Option<Vec<String>>,
+    /// The IDs of the models you chose to hide, or none to keep the
+    /// provider's choices.
+    pub hidden_models: Option<Vec<String>>,
 }
 
 impl std::fmt::Debug for AiProviderInput {
@@ -185,6 +216,8 @@ impl std::fmt::Debug for AiProviderInput {
             .field("enabled", &self.enabled)
             .field("key", &self.key.as_ref().map(|_| "<hidden>"))
             .field("context_window", &self.context_window)
+            .field("shown_models", &self.shown_models)
+            .field("hidden_models", &self.hidden_models)
             .finish()
     }
 }
@@ -768,8 +801,101 @@ impl Ai {
                 enabled: provider.enabled,
                 has_key: provider.credential_ref.is_some(),
                 context_window: provider.context_window,
+                shown_models: provider.shown_models,
+                hidden_models: provider.hidden_models,
             })
             .collect()
+    }
+
+    /// The models the provider `id` offers, its own first, with whether
+    /// each is on, or none when there is no such provider.
+    pub(crate) fn provider_models(&self, id: &str) -> Vec<AiProviderModel> {
+        let Ok(store) = self.store() else {
+            return Vec::new();
+        };
+        let providers = store.list_providers().unwrap_or_default();
+        let Some(provider) = providers.iter().find(|provider| provider.id == id) else {
+            return Vec::new();
+        };
+        models::offered(provider, self.system.now())
+            .into_iter()
+            .map(|model| AiProviderModel {
+                enabled: model.shown,
+                default: model.id == provider.model,
+                id: model.id,
+                name: model.name,
+                context_window: model.context_window,
+            })
+            .collect()
+    }
+
+    /// Show or hide the model `model` of the provider `id` in the plugins'
+    /// model pickers. The provider's own model always shows.
+    pub(crate) fn set_model_enabled(
+        &self,
+        id: &str,
+        model: &str,
+        enabled: bool,
+    ) -> Result<(), AppError> {
+        self.set_models_enabled(id, &[model], enabled)
+    }
+
+    /// Show or hide the models `ids` of the provider `id` at once, with one
+    /// write. The choice is kept even where Noura would choose the same,
+    /// so a later catalog doesn't change it. Hiding passes over the
+    /// provider's own model, which always shows; hiding only that model
+    /// fails.
+    pub(crate) fn set_models_enabled(
+        &self,
+        id: &str,
+        ids: &[&str],
+        enabled: bool,
+    ) -> Result<(), AppError> {
+        let store = self.store()?;
+        let providers = store.list_providers().map_err(settings_error)?;
+        let Some(mut provider) = providers.into_iter().find(|provider| provider.id == id) else {
+            return Err(AppError::new(
+                "provider_not_found",
+                "That provider isn't set up anymore.",
+            ));
+        };
+        let offered = models::offered(&provider, self.system.now());
+        if ids
+            .iter()
+            .any(|model| !offered.iter().any(|offered| offered.id == *model))
+        {
+            return Err(AppError::new(
+                "model_not_found",
+                "The provider doesn't offer that model.",
+            ));
+        }
+        if !enabled && !ids.is_empty() && ids.iter().all(|model| *model == provider.model) {
+            return Err(AppError::new(
+                "model_required",
+                "Choose another model for the provider before you hide this one.",
+            ));
+        }
+        let before = (
+            provider.shown_models.clone(),
+            provider.hidden_models.clone(),
+        );
+        for model in ids.iter().filter(|model| **model != provider.model) {
+            let (to, from) = if enabled {
+                (&mut provider.shown_models, &mut provider.hidden_models)
+            } else {
+                (&mut provider.hidden_models, &mut provider.shown_models)
+            };
+            from.retain(|chosen| chosen != model);
+            if !to.iter().any(|chosen| chosen == model) {
+                to.push((*model).to_owned());
+            }
+        }
+        if (&provider.shown_models, &provider.hidden_models) == (&before.0, &before.1) {
+            return Ok(());
+        }
+        store.save_provider(provider).map_err(settings_error)?;
+        self.changed();
+        Ok(())
     }
 
     /// Add or change a provider, and keep its new key in the credential
@@ -795,15 +921,38 @@ impl Ai {
                 "Give the context window as a number of tokens above zero.",
             ));
         }
+        let model = input.model.trim().to_owned();
+        // Each model is chosen once, hiding wins over showing, and the
+        // provider's own model always shows.
+        let chosen = |input: Option<Vec<String>>, saved: fn(&AiProviderConfig) -> &Vec<String>| {
+            let ids = input.unwrap_or_else(|| {
+                current
+                    .map(|current| saved(current).clone())
+                    .unwrap_or_default()
+            });
+            let mut unique: Vec<String> = Vec::new();
+            for id in ids {
+                let id = id.trim();
+                if id != model && !unique.iter().any(|seen| seen == id) {
+                    unique.push(id.to_owned());
+                }
+            }
+            unique
+        };
+        let hidden_models = chosen(input.hidden_models, |saved| &saved.hidden_models);
+        let mut shown_models = chosen(input.shown_models, |saved| &saved.shown_models);
+        shown_models.retain(|id| !hidden_models.contains(id));
         let provider = AiProviderConfig {
             id: id.clone(),
             kind: input.kind.trim().to_owned(),
             display_name: if name.is_empty() { id.clone() } else { name },
-            model: input.model.trim().to_owned(),
+            model,
             endpoint,
             credential_ref: current.and_then(|current| current.credential_ref.clone()),
             enabled: input.enabled,
             context_window: input.context_window,
+            shown_models,
+            hidden_models,
         };
         store.save_provider(provider).map_err(settings_error)?;
         if let Some(key) = input.key.filter(|key| !key.trim().is_empty()) {
@@ -1320,10 +1469,12 @@ impl Ai {
     }
 
     /// The context window of `provider`'s model: the one you set, the
-    /// model's own, or [`DEFAULT_CONTEXT_WINDOW`].
+    /// model's own as Noura or the models.dev catalog knows it, or
+    /// [`DEFAULT_CONTEXT_WINDOW`].
     fn window(provider: &AiProviderConfig) -> u32 {
         models::context_window(
             &provider.kind,
+            provider.endpoint.as_deref(),
             &provider.model,
             provider.context_window,
             None,
@@ -1622,9 +1773,20 @@ impl Ai {
             .collect())
     }
 
-    /// The models of the providers you turned on, each one's own first.
+    /// The models you left on of the providers you turned on, provider
+    /// by provider in the order [`Self::providers`] lists them, each one's
+    /// own first.
     pub(crate) fn models(&self) -> Result<Vec<plugin_host::AiModel>, ServiceError> {
-        Ok(models::models(&self.providers()?))
+        let store = self
+            .store()
+            .map_err(|error| ServiceError::Failed(error.message))?;
+        let providers: Vec<AiProviderConfig> = store
+            .list_providers()
+            .map_err(service_error)?
+            .into_iter()
+            .filter(|provider| provider.enabled)
+            .collect();
+        Ok(models::models(&providers, self.system.now()))
     }
 
     fn chats(&self) -> Result<Vec<AiChat>, ServiceError> {
@@ -2446,7 +2608,7 @@ fn uuid_v4() -> String {
 /// The kinds of provider Noura offers, each with the name Settings shows.
 #[cfg(feature = "test-hooks")]
 pub(crate) fn provider_kinds() -> &'static [(&'static str, &'static str)] {
-    &AI_PROVIDER_KINDS
+    &local_core::AI_PROVIDER_KINDS
 }
 
 /// One provider Settings lists to connect with a key: an entry of
@@ -2589,6 +2751,8 @@ mod tests {
             credential_ref: None,
             enabled: true,
             context_window: None,
+            shown_models: Vec::new(),
+            hidden_models: Vec::new(),
         };
         assert_eq!(new_provider_id("My OpenAI", &[]), "my-openai");
         assert_eq!(

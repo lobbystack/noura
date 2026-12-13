@@ -144,6 +144,10 @@ pub(super) fn validate_model(model: &str, operation: &str) -> Result<()> {
     Ok(())
 }
 
+/// The most models one provider's settings can list as shown, and as
+/// hidden.
+pub(super) const MAX_MODEL_CHOICES: usize = 4096;
+
 pub(super) fn validate_provider(provider: &AiProviderConfig, operation: &str) -> Result<()> {
     if provider.id.is_empty()
         || provider.id.len() > 128
@@ -157,6 +161,18 @@ pub(super) fn validate_provider(provider: &AiProviderConfig, operation: &str) ->
             "Provider ID and model are required",
             operation,
         ));
+    }
+    for models in [&provider.shown_models, &provider.hidden_models] {
+        if models.len() > MAX_MODEL_CHOICES {
+            return Err(CoreError::validation(
+                "model_invalid",
+                "Too many models are chosen",
+                operation,
+            ));
+        }
+        for model in models {
+            validate_model(model, operation)?;
+        }
     }
     if provider.kind != chatgpt::CHATGPT_KIND && !is_provider_kind(&provider.kind) {
         return Err(CoreError::validation(
@@ -294,6 +310,8 @@ mod retirement_tests {
             credential_ref: None,
             enabled: true,
             context_window: None,
+            shown_models: Vec::new(),
+            hidden_models: Vec::new(),
         }
     }
 

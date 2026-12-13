@@ -29,9 +29,10 @@ fi
 jq '
   # Providers genai connects to natively, with the name Settings shows and
   # the model a new connection uses. Each pinned model was checked against
-  # the model or deprecation pages of its provider on 2026-11-27, and none is
-  # one local-core lists in RETIRED_MODELS. A null model takes the default
-  # below.
+  # the model or deprecation pages of its provider on 2026-11-27, or for
+  # Together AI on 2026-12-13, and none is one local-core lists in
+  # RETIRED_MODELS. A pinned model must be one models.dev lists, or the
+  # script stops. A null model takes the default below.
   def natives: {
     "openai":       {kind: "openai",      name: "OpenAI",        model: "gpt-6-luna"},
     "anthropic":    {kind: "anthropic",   name: "Anthropic",     model: "claude-sonnet-5-5"},
@@ -39,7 +40,7 @@ jq '
     "groq":         {kind: "groq",        name: "Groq",          model: "openai/gpt-oss-120b"},
     "deepseek":     {kind: "deepseek",    name: "DeepSeek",      model: "deepseek-flash"},
     "xai":          {kind: "xai",         name: "xAI",           model: "grok-4.3"},
-    "togetherai":   {kind: "together",    name: "Together AI",   model: "openai/gpt-oss-120b"},
+    "togetherai":   {kind: "together",    name: "Together AI",   model: "deepseek-ai/DeepSeek-V4.1-Flash"},
     "fireworks-ai": {kind: "fireworks",   name: "Fireworks AI",  model: "accounts/fireworks/models/deepseek-v4p1-flash"},
     "cohere":       {kind: "cohere",      name: "Cohere",        model: "command-a-03-2025"},
     "openrouter":   {kind: "open_router", name: "OpenRouter",    model: "openrouter/auto"},
@@ -74,6 +75,29 @@ jq '
 
   def slash: if endswith("/") then . else . + "/" end;
 
+  # One model as the catalog keeps it: its ID, name, context window,
+  # whether it calls tools, its family and its release date, which
+  # Settings uses to choose the models it shows at first.
+  def entry_model:
+    .id as $model_id
+    | {id: .id, name: ((.name // .id) | sub(" *\\(latest\\)"; "") | if . == "" then $model_id else . end)}
+    + (context(.) as $c | if $c then {contextWindow: $c} else {} end)
+    + (if .tool_call == true then {toolCall: true} else {} end)
+    + (if (.family | type) == "string" and .family != "" then {family: .family} else {} end)
+    + (if (.release_date | type) == "string"
+          and (.release_date | test("^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"))
+       then {releaseDate: .release_date} else {} end);
+
+  # The text models that are not deprecated, by name, and the default
+  # model `$default` even when models.dev lists it as deprecated or not at
+  # all.
+  def entry_models($default):
+    [.models | to_entries[] | .value + {id: .key}
+     | select(text_out and .status != "deprecated" and .id != $default.id)
+     | entry_model]
+    + [$default | entry_model]
+    | sort_by((.name | ascii_downcase), .id);
+
   to_entries
   | map(
       .key as $id | .value as $p
@@ -93,7 +117,10 @@ jq '
       | if $m.excluded then {id: $id, excluded: $m.excluded}
         else
           ($p | default_model) as $default
-          | (if $m.model then ($p.models[$m.model] // {}) + {id: $m.model} else $default end) as $model
+          | (if $m.model == null then $default
+             elif $p.models[$m.model] then $p.models[$m.model] + {id: $m.model}
+             else error("models.dev no longer lists \($m.model), the model pinned for \($id)")
+             end) as $model
           | if $model == null then {id: $id, excluded: "no text model"}
             else {
               id: $id,
@@ -102,7 +129,8 @@ jq '
               endpoint: $m.endpoint,
               model: $model.id,
               contextWindow: context($model),
-              featured: ($m.featured // false)
+              featured: ($m.featured // false),
+              models: ($p | entry_models($model))
             } end
         end
     )
@@ -125,5 +153,16 @@ jq -r '
 ' "$work/mapped.json" "$work/deduped.json" >&2
 
 mkdir -p "$(dirname "$out")"
-jq '.kept | sort_by((.name | ascii_downcase), .id)' "$work/deduped.json" > "$out"
+# Indented like `jq .`, but with each model on one line, so the file
+# stays small and a model's change is a one-line diff.
+jq -r '
+  def field: "    \(.key | tojson): \(.value | tojson)";
+  def provider:
+    ([to_entries[] | select(.key != "models") | field]
+     + ["    \"models\": [\n"
+        + ([.models[] | "      " + tojson] | join(",\n"))
+        + "\n    ]"])
+    | "  {\n" + join(",\n") + "\n  }";
+  "[\n" + ([.kept | sort_by((.name | ascii_downcase), .id)[] | provider] | join(",\n")) + "\n]"
+' "$work/deduped.json" > "$out"
 echo "Wrote $(jq length "$out") providers to ${out#"$repo/"}." >&2

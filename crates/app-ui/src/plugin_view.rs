@@ -19,6 +19,7 @@ mod conversation;
 mod drag;
 mod edit;
 mod form;
+mod grouped_picker;
 mod heading;
 mod menu;
 mod popover;
@@ -635,6 +636,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             options,
             chosen,
         } => edit::picker(ui, node, label, (options, chosen.as_deref()), kit),
+        ViewKind::GroupedPicker { .. } => grouped_picker::grouped_picker(ui, node, kit),
         // Their list, table, board or menu draws them, and the view draws
         // its popovers over the rest.
         ViewKind::Popover { .. }

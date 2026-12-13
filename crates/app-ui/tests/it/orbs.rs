@@ -5,13 +5,20 @@
 //! Orb this device's app data. A new Orb asks nothing and is granted; one
 //! that someone else widened waits for review, and Review then Approve in
 //! the kernel's sheet lets it run. The panel's Activity list shows the
-//! Orb's runs newest first, with what started each and how it ended.
+//! Orb's runs newest first, with what started each and how it ended. The
+//! Model picker lists the models asked last, then each provider's models
+//! under its name.
 
 use crate::support;
-use std::path::PathBuf;
+use std::{future::Future, path::PathBuf, pin::Pin};
 
-use app_core::{AiEffort, Platform};
-use egui::{Key, accesskit::Role};
+use app_core::{
+    AiEffort, Platform,
+    ai_client::{
+        AiProviderEventStream, AiProviderStreamEvent, AiStreamer, ResolvedAiStreamRequest,
+    },
+};
+use egui::{Event, Key, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
@@ -49,6 +56,8 @@ fn opened() -> Option<Opened> {
             enabled: true,
             key: key.map(Into::into),
             context_window: None,
+            shown_models: None,
+            hidden_models: None,
         };
     app.save_ai_provider(provider("Local", "ollama", "llama3", None))
         .unwrap();
@@ -99,6 +108,67 @@ fn expanded(harness: &Ui, name: &str) -> Option<bool> {
         .accesskit_node()
         .data()
         .is_expanded()
+}
+
+/// Open the Model picker of the panel `panel`, find `model` by typing its
+/// name, and pick it from the section of `provider`.
+fn pick_model(harness: &mut Ui, panel: &str, provider: &str, model: &str) {
+    harness
+        .get_by_role_and_label(Role::Complementary, panel)
+        .get_by_role_and_label(Role::ComboBox, "Model")
+        .click();
+    settle(harness);
+    harness
+        .input_mut()
+        .events
+        .push(Event::Text(model.to_owned()));
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::ListBox, "Model")
+        .get_by_role_and_label(Role::Group, provider)
+        .get_by_role_and_label(Role::ListBoxOption, model)
+        .click();
+    settle(harness);
+}
+
+/// The sections the open Model picker shows, each its heading and the
+/// models in view under it.
+fn model_sections(harness: &Ui) -> Vec<(String, Vec<String>)> {
+    harness
+        .get_by_role_and_label(Role::ListBox, "Model")
+        .get_all_by_role(Role::Group)
+        .map(|group| {
+            let models = group
+                .get_all_by_role(Role::ListBoxOption)
+                .filter_map(|option| option.accesskit_node().label())
+                .collect();
+            (group.accesskit_node().label().unwrap_or_default(), models)
+        })
+        .collect()
+}
+
+/// A provider that answers every message with `Noted.`
+pub(crate) struct Answering;
+
+impl AiStreamer for Answering {
+    fn stream(
+        &self,
+        _request: ResolvedAiStreamRequest,
+    ) -> Pin<Box<dyn Future<Output = app_core::ai_client::Result<AiProviderEventStream>> + Send + '_>>
+    {
+        Box::pin(async {
+            let events = [
+                AiProviderStreamEvent::TextDelta("Noted.".to_owned()),
+                AiProviderStreamEvent::Completed {
+                    usage: None,
+                    stop_reason: None,
+                    tool_calls: Vec::new(),
+                },
+            ];
+            let stream: AiProviderEventStream = Box::pin(futures::stream::iter(events.map(Ok)));
+            Ok(stream)
+        })
+    }
 }
 
 /// Pick `option` from the panel's menu `menu`.
@@ -234,7 +304,7 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
             .is_some()
     });
 
-    pick(harness, "Model", "Claude Opus 5.5");
+    pick_model(harness, "Meetings", "Claude", "Claude Opus 5.5");
     wait_until(harness, |_| {
         orb_file(&opened.root, "Meetings").contains("model: claude-opus-5-5")
     });
@@ -300,7 +370,7 @@ fn the_panels_model_and_effort_menus_write_the_orbs_file() {
     let harness = &mut opened.harness;
 
     // A model that takes no effort drops it, and its menu goes.
-    pick(harness, "Model", "llama3");
+    pick_model(harness, "Meetings", "Local", "llama3");
     wait_until(harness, |_| {
         orb_file(&opened.root, "Meetings").contains("effort: null")
     });
@@ -526,4 +596,85 @@ fn the_activity_list_shows_runs_newest_first_with_what_started_each_and_how_it_e
         assert!(detail.starts_with(status), "{shown:?}");
     }
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+}
+
+#[test]
+fn the_model_picker_lists_recent_models_then_each_providers_under_its_name() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    harness
+        .state_mut()
+        .app_mut()
+        .set_ai_client(std::sync::Arc::new(Answering));
+    // A chat with the default Orb, which asks Local's own model.
+    let form = harness.get_by_role_and_label(Role::Form, "Message Noura");
+    form.get_by_role_and_label(Role::MultilineTextInput, "Message Noura")
+        .focus();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message Noura")
+        .type_text("Plan the beds");
+    settle(harness);
+    press(harness, Key::Enter);
+    wait_until(harness, |harness| {
+        harness
+            .query_all(By::new().role(Role::Label))
+            .any(|label| label.accesskit_node().value().as_deref() == Some("Noted."))
+    });
+
+    harness.get_by_role_and_label(Role::Button, "Noura").click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Complementary, "Noura")
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::Complementary, "Noura")
+        .get_by_role_and_label(Role::ComboBox, "Model")
+        .click();
+    settle(harness);
+
+    // Recent names each model's provider; then each provider's models
+    // follow under its name, in the order Settings lists them.
+    let sections = model_sections(harness);
+    let headings: Vec<&str> = sections
+        .iter()
+        .map(|(heading, _)| heading.as_str())
+        .collect();
+    assert_eq!(headings, ["Recent", "Local", "Claude"]);
+    assert_eq!(sections[0].1, ["llama3"]);
+    assert_eq!(sections[1].1, ["llama3"]);
+    assert!(!sections[2].1.is_empty());
+    let listbox = harness.get_by_role_and_label(Role::ListBox, "Model");
+    let recent = listbox
+        .get_by_role_and_label(Role::Group, "Recent")
+        .get_by_role_and_label(Role::ListBoxOption, "llama3");
+    assert_eq!(
+        recent.accesskit_node().description().as_deref(),
+        Some("Local")
+    );
+    assert_eq!(recent.accesskit_node().is_selected(), Some(true));
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    // Typing a provider's name keeps its section.
+    harness
+        .input_mut()
+        .events
+        .push(Event::Text("claude".to_owned()));
+    settle(harness);
+    let sections = model_sections(harness);
+    assert_eq!(sections[0].0, "Claude");
+    assert!(
+        sections[0].1.contains(&"Claude Opus 5.5".to_owned()),
+        "{sections:?}"
+    );
+    press(harness, Key::Escape);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Model")
+            .is_none()
+    );
 }

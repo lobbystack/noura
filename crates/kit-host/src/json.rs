@@ -202,6 +202,34 @@ fn kind(kind: &ViewKind) -> Value {
                 "chosen": chosen,
             }),
         ),
+        ViewKind::GroupedPicker {
+            label,
+            search,
+            sections,
+            chosen,
+        } => tagged(
+            "grouped-picker",
+            json!({
+                "label": label,
+                "search": search,
+                "sections": sections
+                    .iter()
+                    .map(|section| json!({
+                        "heading": section.heading,
+                        "options": section
+                            .options
+                            .iter()
+                            .map(|option| json!({
+                                "id": option.id,
+                                "label": option.label,
+                                "detail": option.detail,
+                            }))
+                            .collect::<Vec<_>>(),
+                    }))
+                    .collect::<Vec<_>>(),
+                "chosen": chosen,
+            }),
+        ),
         ViewKind::Conversation { label } => tagged("conversation", json!(label)),
         ViewKind::Message {
             author,

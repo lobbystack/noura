@@ -35,6 +35,33 @@ pub struct AiCatalogProvider {
     /// Whether Settings lists it first: the providers genai connects to
     /// natively.
     pub featured: bool,
+    /// The provider's models that output text and aren't deprecated,
+    /// sorted by name. [`Self::model`] is always one of them.
+    pub models: Vec<AiCatalogModel>,
+}
+
+/// One model of a catalog provider.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiCatalogModel {
+    /// The ID requests name it by, such as `kimi-k3.1-pro`.
+    pub id: String,
+    /// Its name, such as `Kimi K3.1 Pro`, or its ID when models.dev
+    /// doesn't list it.
+    pub name: String,
+    /// Its context window in tokens, when the catalog knows it.
+    #[serde(default)]
+    pub context_window: Option<u32>,
+    /// Whether models.dev says it calls tools.
+    #[serde(default)]
+    pub tool_call: bool,
+    /// The family models.dev groups it in, such as `kimi-pro`.
+    #[serde(default)]
+    pub family: Option<String>,
+    /// The day it came out as `YYYY-MM-DD`, or the month as `YYYY-MM`,
+    /// when models.dev says.
+    #[serde(default)]
+    pub release_date: Option<String>,
 }
 
 static CATALOG: LazyLock<Vec<AiCatalogProvider>> = LazyLock::new(|| {
@@ -44,6 +71,17 @@ static CATALOG: LazyLock<Vec<AiCatalogProvider>> = LazyLock::new(|| {
 /// Every provider in the catalog, sorted by name.
 pub fn ai_provider_catalog() -> &'static [AiCatalogProvider] {
     &CATALOG
+}
+
+/// The catalog entry a saved provider of `kind` at `endpoint` matches, if
+/// one does. No two entries share a kind and address.
+pub(crate) fn catalog_entry(
+    kind: &str,
+    endpoint: Option<&str>,
+) -> Option<&'static AiCatalogProvider> {
+    ai_provider_catalog()
+        .iter()
+        .find(|entry| entry.kind == kind && entry.endpoint.as_deref() == endpoint)
 }
 
 #[cfg(test)]
@@ -137,6 +175,45 @@ mod tests {
     }
 
     #[test]
+    fn every_default_model_is_one_of_its_providers_models() {
+        for provider in ai_provider_catalog() {
+            assert!(
+                provider
+                    .models
+                    .iter()
+                    .any(|model| model.id == provider.model),
+                "{}: {}",
+                provider.id,
+                provider.model
+            );
+        }
+    }
+
+    #[test]
+    fn model_ids_are_unique_within_a_provider() {
+        for provider in ai_provider_catalog() {
+            let mut seen = HashSet::new();
+            for model in &provider.models {
+                assert!(seen.insert(&model.id), "{}: {}", provider.id, model.id);
+                assert!(!model.id.trim().is_empty(), "{}", provider.id);
+                assert!(
+                    !model.name.trim().is_empty(),
+                    "{}: {}",
+                    provider.id,
+                    model.id
+                );
+                assert_ne!(
+                    model.context_window,
+                    Some(0),
+                    "{}: {}",
+                    provider.id,
+                    model.id
+                );
+            }
+        }
+    }
+
+    #[test]
     fn neuralwatt_is_offered() {
         let neuralwatt = ai_provider_catalog()
             .iter()
@@ -148,5 +225,12 @@ mod tests {
             neuralwatt.endpoint.as_deref(),
             Some("https://api.neuralwatt.com/v1/")
         );
+        let kimi = neuralwatt
+            .models
+            .iter()
+            .find(|model| model.id == "kimi-k3.1-pro")
+            .unwrap();
+        assert_eq!(kimi.name, "Kimi K3.1 Pro");
+        assert!(neuralwatt.models.len() > 1);
     }
 }

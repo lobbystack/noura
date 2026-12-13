@@ -4,8 +4,8 @@
 
 use super::{App, Change};
 use crate::{
-    AiProviderChoice, AiProviderInput, AiProviderRow, AiQuestion, AiToolPrompt, AppError,
-    ChatGptStatus,
+    AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow, AiQuestion, AiToolPrompt,
+    AppError, ChatGptStatus,
     ai::{chatgpt::CHATGPT_USAGE_URL, provider_choices},
 };
 
@@ -32,8 +32,7 @@ impl App {
     /// Connect the provider with catalog ID `id`, one of
     /// [`Self::ai_provider_choices`], with `key`: the key goes to this
     /// computer's credential store, and a provider you hadn't set up gets
-    /// the catalog's kind, address, model and context window, and turns
-    /// on. A provider you had keeps its settings. Returns its ID.
+    /// the catalog's kind, address and model, and turns on. A provider you had keeps its settings. Returns its ID.
     pub fn connect_ai_provider(&mut self, id: &str, key: &str) -> Result<String, AppError> {
         let Some(choice) = self
             .ai_provider_choices()
@@ -66,6 +65,8 @@ impl App {
                 enabled: row.enabled,
                 key: Some(key.to_owned()),
                 context_window: row.context_window,
+                shown_models: Some(row.shown_models.clone()),
+                hidden_models: Some(row.hidden_models.clone()),
             },
             None => AiProviderInput {
                 id: None,
@@ -75,7 +76,11 @@ impl App {
                 endpoint: choice.endpoint.map(str::to_owned),
                 enabled: true,
                 key: Some(key.to_owned()),
-                context_window: choice.context_window,
+                // Noura reads each model's window from the catalog, so
+                // another model of the provider reads its own.
+                context_window: None,
+                shown_models: None,
+                hidden_models: None,
             },
         };
         self.save_ai_provider(input)
@@ -125,6 +130,54 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn set_chatgpt_endpoints(&mut self, endpoints: crate::ChatGptEndpoints) {
         self.session.ai.set_chatgpt_endpoints(endpoints);
+    }
+
+    /// The models the provider `id` offers, with whether the pickers show
+    /// each: its
+    /// own model first, then, for a provider from the catalog, the
+    /// catalog's other models by name. A provider the catalog doesn't
+    /// list offers its own model, and an Anthropic one also Anthropic's
+    /// current models. Empty when there is no such provider.
+    pub fn ai_provider_models(&self, id: &str) -> Vec<AiProviderModel> {
+        self.session.ai.provider_models(id)
+    }
+
+    /// Show (`enabled`) or hide the model `model` of the provider
+    /// `provider` in the plugins' model pickers. Until you choose, a
+    /// catalog provider shows the newest model of each family released in
+    /// the last six months and every model without a release date, as
+    /// OpenCode does; any other provider shows every model it offers. The
+    /// choice is kept even where it matches that rule, so a later catalog
+    /// doesn't change it. The provider's own model always shows, so a
+    /// picker always has one: choose another with
+    /// [`Self::save_ai_provider`] before you hide it.
+    pub fn set_ai_model_enabled(
+        &mut self,
+        provider: &str,
+        model: &str,
+        enabled: bool,
+    ) -> Result<(), AppError> {
+        let changed = self.session.ai.set_model_enabled(provider, model, enabled);
+        self.ai_changed();
+        changed
+    }
+
+    /// Show or hide the models `models` of the provider `provider` at
+    /// once, as Turn all on and Turn all off do, by the rules of
+    /// [`Self::set_ai_model_enabled`]. Hiding them passes over the
+    /// provider's own model, which always shows.
+    pub fn set_ai_models_enabled(
+        &mut self,
+        provider: &str,
+        models: &[&str],
+        enabled: bool,
+    ) -> Result<(), AppError> {
+        let changed = self
+            .session
+            .ai
+            .set_models_enabled(provider, models, enabled);
+        self.ai_changed();
+        changed
     }
 
     /// Why Noura can't read its AI provider settings on this computer, if
