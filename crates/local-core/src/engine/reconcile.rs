@@ -387,6 +387,14 @@ impl WorkspaceEngine {
         removed: Vec<String>,
         source: EventSource,
     ) -> Result<()> {
+        // A run record the index refused to follow catches up on its own
+        // (see `reindex_stale_records`), so a walk that meets it, as a
+        // watcher's report of its folder starts, doesn't fail for it.
+        let stale_records = self.stale_record_paths();
+        let mut changed = changed;
+        if !stale_records.is_empty() {
+            changed.retain(|(path, ..)| !stale_records.contains(path));
+        }
         if changed.is_empty() && removed.is_empty() {
             return Ok(());
         }
@@ -589,7 +597,6 @@ impl WorkspaceEngine {
             .lock()
             .map_err(|_| lock_error("watcher_poll"))?;
         let now = std::time::Instant::now();
-        let stale_records = self.stale_record_paths();
         for path in paths {
             let Ok(relative) = path.strip_prefix(&self.root) else {
                 continue;
@@ -669,15 +676,10 @@ impl WorkspaceEngine {
             // A report of a path that still shows our recent write is our
             // own. One that went online-only meanwhile is outside, and
             // the check never reads it.
+            reported.push(relative.clone());
             if journal.reported(&relative, &path, now) {
-                // A run record the index refused to follow catches up on
-                // its own, without failing the poll for the rest.
-                if !stale_records.contains(&relative) {
-                    reported.push(relative);
-                }
                 continue;
             }
-            reported.push(relative.clone());
             external.push(relative);
         }
         drop(journal);

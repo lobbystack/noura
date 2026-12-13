@@ -692,3 +692,56 @@ fn undo_folders_stay_private() {
             .is_err()
     );
 }
+
+#[test]
+fn a_record_the_index_refuses_holds_up_no_other_read() {
+    let workspace = Workspace::new();
+    let plan = note(&workspace, "Notes/Plan.md", "Plant garlic.\n");
+    start_run(&workspace, RUN);
+    let connection = refuse_index_writes(&workspace);
+    // The run writes its call's line twice while the index refuses.
+    for ended in ["started", "completed"] {
+        workspace
+            .engine
+            .update_run_record(RUN, Some(&record_path(RUN)), |record| {
+                let mut log = RunLog::parse(&record.body);
+                log.set_call(workspace_format::run_log::CallLine {
+                    tool: "tasks__create".into(),
+                    ended: ended.into(),
+                    key: Some(KEY.into()),
+                });
+                record.body = log.serialize();
+            })
+            .unwrap();
+    }
+    // A watcher reports the record and its folder, as Windows reports a
+    // folder whose file changed: the poll and the reads after it still
+    // work, since only the record waits for the index.
+    workspace.engine.inject_watch_event(vec![
+        workspace.path(&record_path(RUN)),
+        workspace.path("Chats/Garden/Runs/2026-11-21"),
+        workspace.path("Chats/Garden/Runs"),
+    ]);
+    workspace
+        .engine
+        .poll_watcher(Duration::from_millis(200))
+        .unwrap();
+    assert_eq!(workspace.engine.list_objects("note").unwrap().len(), 1);
+    assert!(workspace.engine.read_object(&plan).is_ok());
+    assert!(workspace.engine.read_raw_markdown("Notes/Plan.md").is_ok());
+    let run = record(&workspace, RUN);
+    assert_eq!(
+        RunLog::parse(&run.log).call(KEY).unwrap().ended,
+        "completed"
+    );
+
+    // Once the index takes writes, the next read catches the record up.
+    connection
+        .execute_batch("DROP TRIGGER refuse_insert; DROP TRIGGER refuse_update;")
+        .unwrap();
+    let listed = workspace.engine.list_objects(orb::ORB_RUN_TYPE).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].body, run.log);
+    let indexed = workspace.engine.get_object(RUN).unwrap().unwrap();
+    assert_eq!(indexed.body, run.log);
+}

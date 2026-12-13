@@ -64,7 +64,7 @@ An AI run's tool calls change files through the same engine methods as everythin
 
 `WorkspaceEngine::expire_undo_folders` removes a run's undo folder 30 days after its last copy, and the oldest folders first while they hold more than 500 MB, after it writes `undo: expired` to the run's record. `app-core` calls it once each launch, after it finishes the undos a quit cut short. Each run keeps its copies in a folder of its own, so a run that moves to another device can take its folder along.
 
-Run records change in place many times during a run. `WorkspaceEngine::update_run_record` reads the record's file at the path the caller last saw, not the index, and finds a moved record by its ID. When the index refuses the record's new entry, the engine remembers that one path and indexes it on a later read, instead of marking the whole index stale, and the watcher's report of that write doesn't fail its poll. A refusing index then holds up neither the run nor its chat.
+Run records change in place many times during a run. `WorkspaceEngine::update_run_record` reads the record's file at the path the caller last saw, not the index, and finds a moved record by its ID. When the index refuses the record's new entry, the engine remembers that one path and indexes it on a later read, instead of marking the whole index stale. A walk that meets that record, as one a watcher's report of its folder starts, leaves it to that retry. A refusing index then holds up neither the run nor its chat.
 
 ## Reconcile external changes
 
