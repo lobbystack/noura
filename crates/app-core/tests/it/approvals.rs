@@ -178,7 +178,11 @@ fn classes() {
         effect: Some(Effect::Spend),
         touches: Vec::new(),
     };
-    assert_eq!(columns(&spend), ["asks"; 5], "spending asks even with Full access");
+    assert_eq!(
+        columns(&spend),
+        ["asks"; 5],
+        "spending asks even with Full access"
+    );
     for effect in [Some(Effect::External), None] {
         let facts = Facts {
             effect,
@@ -262,9 +266,7 @@ const SECRET: &str = "Notes/Secret.md";
 fn fixture(lines: &str) -> Fixture {
     let file = orbs::orb_file(
         MEETINGS,
-        &format!(
-            "tools:\n- noura__*\n- tasks__create\nreads:\n- '[[Garden]]'\n{lines}"
-        ),
+        &format!("tools:\n- noura__*\n- tasks__create\nreads:\n- '[[Garden]]'\n{lines}"),
         "You keep notes.\n",
         "2026-11-01T10:00:00Z",
     );
@@ -377,7 +379,10 @@ fn auto_and_ask() {
     assert_eq!(prompt.title, "Use Tasks: create");
     assert_eq!(prompt.orb, "Meetings");
     assert_eq!(prompt.plugin_name, "Tasks");
-    assert_eq!(prompt.fields, [("title".to_owned(), "Water the tomatoes".to_owned())]);
+    assert_eq!(
+        prompt.fields,
+        [("title".to_owned(), "Water the tomatoes".to_owned())]
+    );
     assert!(!fixture.exists("Tasks/Water the tomatoes.md"));
     app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
         .unwrap();
@@ -602,8 +607,14 @@ async fn an_approval_from_another_device() {
         laptop.state.path(),
         &*laptop.secrets,
     );
-    grants::sign_call_approval(&a.engine, &workspace, subject(&asked), Scope::Once, &on_laptop)
-        .unwrap();
+    grants::sign_call_approval(
+        &a.engine,
+        &workspace,
+        subject(&asked),
+        Scope::Once,
+        &on_laptop,
+    )
+    .unwrap();
     sync_a.round(&mut service, 0).await.expect("a round");
     sync_b
         .round(&mut desktop.service, 0)
@@ -621,12 +632,9 @@ async fn an_approval_from_another_device() {
         .read_consent_records(&approval_folder(&asked.run))
         .unwrap();
     assert_eq!(files.len(), 1);
-    let record = grants::verified_call_approval(
-        &files[0],
-        std::slice::from_ref(&workspace),
-        &on_desktop,
-    )
-    .expect("the desktop honours the laptop's approval");
+    let record =
+        grants::verified_call_approval(&files[0], std::slice::from_ref(&workspace), &on_desktop)
+            .expect("the desktop honours the laptop's approval");
     let now = "2026-11-16T14:00:00Z".parse().unwrap();
     assert!(approvals::approves(&record, &asked, now));
     // It approves that call only.

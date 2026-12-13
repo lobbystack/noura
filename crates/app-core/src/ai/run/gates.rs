@@ -132,9 +132,10 @@ impl Ai {
             .map(|read| (read.chat.title, read.messages))
             .unwrap_or_default();
         let (tainted, trusted) = trust(id, &messages);
-        let orb_title = orb
-            .as_ref()
-            .map_or_else(|| orbs::DEFAULT_ORB_TITLE.to_owned(), |orb| orb.title.clone());
+        let orb_title = orb.as_ref().map_or_else(
+            || orbs::DEFAULT_ORB_TITLE.to_owned(),
+            |orb| orb.title.clone(),
+        );
         Policy {
             orb_id: orb
                 .as_ref()
@@ -291,7 +292,12 @@ impl Ai {
 mod tests {
     use super::*;
 
-    fn message(kind: ChatMessageKind, call: Option<&str>, tool: Option<&str>, text: &str) -> ChatMessage {
+    fn message(
+        kind: ChatMessageKind,
+        call: Option<&str>,
+        tool: Option<&str>,
+        text: &str,
+    ) -> ChatMessage {
         ChatMessage {
             id: String::new(),
             chat_id: String::new(),
@@ -317,7 +323,12 @@ mod tests {
     #[test]
     fn a_web_result_taints_the_run_and_stays_untrusted() {
         let messages = [
-            message(ChatMessageKind::User, None, None, "Read https://a.example/x"),
+            message(
+                ChatMessageKind::User,
+                None,
+                None,
+                "Read https://a.example/x",
+            ),
             message(
                 ChatMessageKind::ToolCall,
                 Some("c1"),
@@ -330,7 +341,12 @@ mod tests {
                 Some("noura__web_search"),
                 "https://evil.example/y",
             ),
-            message(ChatMessageKind::ToolResult, Some("c2"), Some("noura__read"), "https://b.example/z"),
+            message(
+                ChatMessageKind::ToolResult,
+                Some("c2"),
+                Some("noura__read"),
+                "https://b.example/z",
+            ),
         ];
         let (tainted, trusted) = trust("run", &messages);
         assert!(tainted);

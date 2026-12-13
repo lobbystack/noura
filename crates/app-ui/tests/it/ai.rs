@@ -724,7 +724,11 @@ fn approval_records(workspace: &std::path::Path) -> Vec<String> {
         .flatten()
         .flatten()
     {
-        for file in std::fs::read_dir(run.path()).into_iter().flatten().flatten() {
+        for file in std::fs::read_dir(run.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             records.push(std::fs::read_to_string(file.path()).unwrap());
         }
     }
@@ -751,7 +755,10 @@ fn the_timed_scope_offers_today_from_its_menu() {
         .get_by_role_and_label(Role::RadioButton, "1 hour")
         .click();
     settle(harness);
-    assert_eq!(radio(harness, "1 hour"), Some(egui::accesskit::Toggled::True));
+    assert_eq!(
+        radio(harness, "1 hour"),
+        Some(egui::accesskit::Toggled::True)
+    );
     harness
         .get_by_role_and_label(Role::RadioButton, "1 hour")
         .click();
@@ -760,7 +767,10 @@ fn the_timed_scope_offers_today_from_its_menu() {
         .get_by_role_and_label(Role::MenuItem, "Today")
         .click();
     settle(harness);
-    assert_eq!(radio(harness, "Today"), Some(egui::accesskit::Toggled::True));
+    assert_eq!(
+        radio(harness, "Today"),
+        Some(egui::accesskit::Toggled::True)
+    );
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     harness
         .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
@@ -965,7 +975,11 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
             .get_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
             .query_all(By::new().role(Role::Label)),
     );
-    assert_eq!(shown.last().map(String::as_str), Some("Tasks · list"), "{shown:?}");
+    assert_eq!(
+        shown.last().map(String::as_str),
+        Some("Tasks · list"),
+        "{shown:?}"
+    );
     harness
         .get_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
         .get_by_role_and_label(Role::Button, "Allow")

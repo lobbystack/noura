@@ -1,6 +1,6 @@
 //! An Orb's runs: you write to an Orb and it answers in its one thread,
-//! with its instructions and memory, running the tools its file lists
-//! without asking. Each run leaves a record. A run Noura's quit cut off
+//! with its instructions and memory, running the tools its file lists,
+//! reads and changes you can undo without asking in Auto mode. Each run leaves a record. A run Noura's quit cut off
 //! answers again once at the next launch, and one a quit stopped during a
 //! tool call ends as interrupted without running the call again. Plugins
 //! reach all of it through the `ai` interface.

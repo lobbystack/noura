@@ -4,14 +4,30 @@ The `tools` interface is what a plugin offers the AI assistants that reach Noura
 
 ## Functions
 
-- `tools()`: the tools the plugin offers. Each has a name of lowercase letters, digits, hyphens and underscores, unique within the plugin, a description for the assistant, and a JSON Schema, as JSON text, that the arguments must match.
+- `tools()`: the tools the plugin offers. Each has a name of lowercase letters, digits, hyphens and underscores, unique within the plugin, a description for the assistant, a JSON Schema, as JSON text, that the arguments must match, and an optional `effect` that says what the tool does beyond answering.
 - `callTool(name, args)`: run a tool with arguments, as JSON text. Noura checks them against the tool's schema before the plugin sees them. Return the answer, or throw a string that says why the tool failed. Both go back to the assistant.
+
+## Say what each tool does
+
+Each tool's `effect` decides when a run asks you before it calls the tool. Noura puts every call in one of three classes, and an Orb's approval mode picks which of them ask:
+
+| `effect` | Class | Auto | Ask |
+|---|---|---|---|
+| `read`, for a tool you approved as read-only | Read | Runs | Runs |
+| `change`, or `read` for a tool you didn't approve as read-only | Reversible change | Runs | Asks |
+| `external` | Consequential | Asks | Asks |
+| `spend` | Consequential | Asks | Asks |
+| none | Consequential | Asks | Asks |
+
+Use `change` for a tool that only changes the workspace through [`objects`](objects.md), since a run's undo can take those changes back. Use `external` for a tool that sends something past the workspace, such as a message, or does something a run's undo can't take back. Use `spend` for a tool that may charge a card or an account. An Orb with Full access runs every call without asking, except a `spend` call, which still asks.
+
+The words on an approval come from Noura, never from the model: "Use File count: count_files" for a tool that asks.
 
 ## Read-only tools
 
-List the tools that only read the workspace under `read-only` in the `tools` capability. The install dialog names them, and once you approve the plugin, a chat runs them without asking. Noura asks you before each call to any other tool, and treats a tool the list leaves out as one that changes the workspace. You can turn the question off in the AI plugin's settings with Ask before the AI changes your workspace.
+List the tools that only read the workspace under `read-only` in the `tools` capability, and give them the `read` effect. The install dialog names them, and once you approve the plugin, a run calls them without asking in either mode. A tool that declares `read` without your approval counts as a change.
 
-You approve each read-only tool like a network host, and you can revoke one in Settings > Plugins, after which its calls ask too. An update that adds a tool to the list waits for your approval, while one that removes a tool doesn't. Noura still checks each call a read-only tool makes against the capabilities you approved.
+You approve each read-only tool like a network host, and you can revoke one in Settings > Plugins, after which it counts as a change. An update that adds a tool to the list waits for your approval, while one that removes a tool doesn't. Noura still checks each call a read-only tool makes against the capabilities you approved.
 
 ## Example
 
@@ -33,7 +49,7 @@ read-only = ["count_files"]
 name = "workspace-read"
 ```
 
-The schema makes `folder` optional, so the tool counts the whole workspace when the assistant leaves it out:
+The schema makes `folder` optional, so the tool counts the whole workspace when the assistant leaves it out. The tool declares the `read` effect:
 
 ```ts
 import type { ToolsExports } from '@noura/plugin-types/0.1.0';
@@ -54,6 +70,7 @@ export const tools: ToolsExports = {
 					},
 				},
 			}),
+			effect: 'read',
 		},
 	],
 

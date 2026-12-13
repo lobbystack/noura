@@ -71,21 +71,21 @@ Noura sends a web call only when a model's answer asked for that exact query or 
 
 **Shipped.** An Orb runs on your device with the tools its file lists, and the [AI runtime](../architecture/ai-runtime.md) describes the rules:
 
-- **Default Orb**: plain chats ask before each tool call that may change the workspace, unless you turn asking off. Read-only tools and web calls run without asking.
-- **Orbs**: run the tools their file lists without asking, web tools included, while a grant from your account allows what the file asks for.
+- **Approval classes**: Noura puts each call in a class from what its tool declares and what the call touches. Reads run. Changes you can undo run in Auto mode and ask in Ask mode. Deleting, reading or writing outside the granted folders, sending data to a new host, writing an instruction file, a tool that declares no effect and spending money always ask, and the sheet shows the full arguments. An Orb with Full access asks only before spending money. Plain chats and new Orbs start in Auto mode.
+- **Tainted runs**: after a run reads a web page or a search's results, it asks before it writes to its memory and before it opens an address that appeared nowhere you or a trusted tool wrote.
+- **Approvals**: when you allow a call, a device of your account signs a record of it, for the one call, the run, an hour or today. Always widens the Orb's file and signs its grant instead. After 3 denials in a row the run stops and waits for you.
+- **Orbs**: run the tools their file lists, within those classes, while a grant from your account allows what the file asks for.
 - **Grants**: the Orb's file declares what it may do, and one of your devices signs a grant that records those capabilities. Every device that runs the Orb checks the signature against the devices of your account in the chain it verified, and keeps the newest grant it accepted, so a deleted or restored grant revives nothing. When the file asks for more than the grant allows, the Orb waits for review and runs nothing until you approve. Your device signs without asking when you create an Orb or change it in Noura, and once for the Orbs a workspace held before grants. Edits to its instructions or memory, and narrowing it, never pause it. Stop All Orbs revokes every grant.
 - **One loop**: Noura runs every call of every run itself, never a plugin, and stops a run after 16 answers that ask for tools.
 - **Records**: every run writes a record and every call lands in the Orb's thread.
 - **Limits**: triggers start at most 20 runs per Orb an hour. An event that a plugin emits during an Orb's tool call starts no Orb. After 7 days without you, Noura holds every Orb's triggers until you answer.
 - **Reads**: an Orb's read tool sees only what its `reads` allow, and never dot files, Noura's folders or ignored files.
 
-Three limits apply today. An Orb with web tools and access to private notes can send their content to a public host if hostile text steers its model. Anyone who can edit the workspace, another member through sync included, can change an Orb's instructions, and the Orb runs with them within its grant. A plugin that holds the `ai` capability can change an Orb through the `ai` interface outside a run, and your device signs that change as yours; only the AI plugin that ships with Noura holds it today.
+Three limits apply today. A run that hasn't read untrusted content yet can still put private notes into a web search or a page address it gives itself, if hostile text in your own notes steers its model. Anyone who can edit the workspace, another member through sync included, can change an Orb's instructions, and the Orb runs with them within its grant. A plugin that holds the `ai` capability can change an Orb through the `ai` interface outside a run, and your device signs that change as yours; only the AI plugin that ships with Noura holds it today.
 
-**Planned.** The planned design closes the first limit and bounds the second:
+**Planned.** The planned design narrows the first limit and bounds the second:
 
-- **Approval classes**: reads and changes you can undo run without asking. Sending data to a new host, deleting, spending money, reaching outside the granted folders and writing to instruction files always ask, and the dialog shows the full arguments.
-- **Tainted runs**: a run that read web pages or other untrusted content asks before it sends data out or writes to its memory or instructions.
-- **Budgets**: every run stops at limits on rounds, time and tokens, and after 3 denials in a row. One command stops every Orb.
+- **Budgets**: every run stops at limits on rounds, time and tokens. One command stops every Orb.
 - **Undo**: each run's changes land in an activity log with one-click undo.
 
 ## MCP server for other apps
@@ -143,7 +143,7 @@ A server can still withhold service, show different clients different subsets of
 
 These limits apply to the current release:
 
-- **Prompt injection**: no model reliably refuses hostile instructions. Today's limits are the tool lists, `reads`, the web checks, the hourly cap and the run records. The planned grants, approval classes and sandbox add fences that don't depend on the model.
+- **Prompt injection**: no model reliably refuses hostile instructions. Today's limits are the tool lists, `reads`, grants, the approval classes, tainted runs, the web checks, the hourly cap and the run records. The planned sandbox adds a fence that doesn't depend on the model.
 - **Local symlink races**: mutation paths reject symlinks and check the destination before writing, but another process could swap a parent folder in between. PDF reads close this window by opening each path component relative to an open folder with `NOFOLLOW`.
 - **Sync keys on Linux**: the Secret Service has no item that stays on one machine, so a copy of your home folder carries your device's sync keys. Treat such a copy like the device and remove the device from your account if the copy leaves your hands.
 - **Served web code**: the sync server serves the pages for share links and invitations. A modified page could read a share link's keys. The desktop app handles invitations without the browser.

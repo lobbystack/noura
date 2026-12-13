@@ -839,7 +839,7 @@ impl Ai {
             .iter()
             .filter_map(|id| prompt_of(state.runs.get(id)?))
             .collect();
-        prompts.sort_by(|left, right| right.since.cmp(&left.since));
+        prompts.sort_by_key(|prompt| std::cmp::Reverse(prompt.since));
         prompts
     }
 

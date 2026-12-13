@@ -371,11 +371,7 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
                 // Denials in a row end the run waiting for you, as a
                 // model that keeps asking for what you refuse won't stop.
                 if state.denials >= crate::approvals::DENIALS {
-                    stop(
-                        &mut state,
-                        Ending::Waiting(DENIED.to_owned()),
-                        &mut effects,
-                    );
+                    stop(&mut state, Ending::Waiting(DENIED.to_owned()), &mut effects);
                 } else {
                     pump(&mut state, &mut effects);
                 }

@@ -74,7 +74,7 @@ Every answer, in a plain chat or an Orb's thread, is a run, and one loop drives 
 
 - **Request**: ask the model, then write the answer, each tool call it asked for and the run record's `step`
 - **Run tool**: run one call and write its result
-- **Ask approval**: wait for your answer to the tool prompt
+- **Ask approval**: wait for your answer on the approval sheet, or for an approval another device signed
 - **Settle**: write a call's result without running it, such as `{"denied":true}`
 - **Cancel** and **End**: stop the stream, and write how the run ended to its record
 
@@ -86,11 +86,41 @@ A run started by a trigger takes its ID from the trigger key, so two devices tha
 
 The machine also stops a run at a step boundary without ending it, once the calls in flight finish, for a later version that moves a run to another device. The device that takes it up builds its state from the chat and the record.
 
-## Tool approval
+## Approval classes, modes and scopes
 
-A plain chat belongs to the default Orb. A call to a read-only tool runs without asking, as do web calls: Noura's note tools, or a plugin tool its manifest lists under `read-only` that you approved as one with the plugin, as [Capabilities](plugin-runtime.md#capabilities) describes. You approve each other call once, as it comes, unless you turned off Ask before the AI changes your workspace. The prompt shows the tool, its plugin and its input, and it starts on Deny. Closing it, stopping the run or opening another workspace denies the calls still waiting, and a denied call returns `{"denied":true}` to the model.
+Noura decides whether a call asks you first, in `app-core`, from what the tool declares and what the call touches, never from the model's words (ADR 0009). `crates/app-core/src/approvals.rs` holds the rule as plain functions, and `ai/run/gates.rs` gathers each call's facts before the call becomes a `Gate` in the step machine. Every call falls into one of three classes:
 
-An Orb runs its tools without asking (ADR 0007). Its file lists the tools it may run, and the model sees no others. When the model asks for calls, the loop runs each one, writes its result to the Orb's thread and asks the model again, whether you wrote to the Orb or a trigger started the run. Your authorization is a grant that one of your devices signs (ADR 0009, [Grants](../workspace-format/v1.md#grants)). Before each run, and before a trigger fires, `app-core` checks that the Orb's file asks for no more than a grant from your account allows; otherwise the Orb waits for review and runs nothing. Plugins can't write Orb files, so no model tool can widen it.
+| Class | Calls | Auto | Ask | Full access |
+|---|---|---|---|---|
+| Read | The note tools, the web tools, and a plugin tool that declares `read` and that you approved as read-only | Runs | Runs | Runs |
+| Reversible change | `noura__remember`, a plugin tool that declares `change`, and later a sandboxed command | Runs | Asks | Runs |
+| Consequential | A plugin tool that declares `external`, `spend` or no effect, and any call that touches something on the list below | Asks | Asks | Runs, except spending money, which asks |
+
+A call is consequential, whatever its tool declares, when it:
+
+- deletes a file
+- reads outside the Orb's `reads` or writes outside its `writes`
+- sends data to a host the Orb's `network` doesn't list
+- writes an instruction surface: an Orb's file, its memory, an `AGENTS.md` or a skill
+- runs a command on a computer where `orb_runtime::probe()` reports no sandbox
+- takes the Orb's first action on a site in its browser
+
+A run that read a web page or a web search's results is tainted: after that, `noura__remember` and a fetch of an address that appeared nowhere in your messages or a trusted tool's result ask too. Noura works out the taint from the run's chat, so a run taken up after a quit keeps it.
+
+An Orb's `approval` field picks Auto or Ask, and new Orbs start in Auto. The default Orb has no file, so this device keeps its mode in `ai/chats.json` in the app data, Auto unless you turn on Ask before the AI changes your workspace. With `full_access: true`, nothing asks except a call that may spend money.
+
+When a call asks, the run waits and the approval sheet shows it: the action in the kernel's words, such as "Read Notes/Budget.md" or "Use Tasks: create", the Orb and the run, the call's arguments by field, the plugin and the tool, and the scopes. The sheet starts on Deny, and Escape or a click outside denies. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting` with `orb_denied`. Stopping the run or opening another workspace denies the calls still waiting.
+
+Each scope you allow becomes a record that sync carries ([Grants](../workspace-format/v1.md#grants)):
+
+- **Once**: a call approval for this call, bound to a hash of its arguments
+- **This run**: every call of the same tool to the same target until the run ends
+- **1 hour** and **Today**: the same, for any run of the Orb, until an hour on or until midnight where you are
+- **Always**: Noura signs a grant that covers the host or path, then adds it to the Orb's `network`, `reads` or `writes`, so the Orb never waits for review over it
+
+A run that waits looks for a matching approval every half second, so an approval signed on another of your devices lets it go on. When a run ends, Noura removes its Once and This run records and any timed record whose time passed.
+
+An Orb's file lists the tools it may run, and the model sees no others. Your consent to the file is a grant that one of your devices signs (ADR 0009, [Grants](../workspace-format/v1.md#grants)). Before each run, and before a trigger fires, `app-core` checks that the Orb's file asks for no more than a grant from your account allows; otherwise the Orb waits for review and runs nothing. Plugins can't write Orb files, so no model tool can widen it.
 
 ## Note tools
 
@@ -100,7 +130,7 @@ Every chat offers Noura's three note tools beside the plugins' tools, and an Orb
 - `noura__list_notes` lists the folders and Markdown files directly inside one folder, up to 200 entries, plus `more`.
 - `noura__read` reads one Markdown file by its title, a link or its path. It returns the title, path, properties and body. A body longer than 40,000 characters ends with `[Noura cut the rest.]`, and `truncated` is true. It also reads a PNG, JPEG, GIF or WebP file of up to 3.75 MB: the result names the image's path and type, and Noura adds the image to the next request, read once per run.
 
-`local-core` checks each path before Noura opens it. It refuses absolute paths, `..`, reserved folders and symlinks. The tools also leave out dot files, Noura's own folders and the files on the workspace's Ignored files list, and search and listings leave out chats, so a chat never finds its own messages. An Orb with `reads` sees only the files they allow. The tools write nothing, and a note's text reaches the model as a tool result, which Noura's instructions treat as data.
+`local-core` checks each path before Noura opens it. It refuses absolute paths, `..`, reserved folders and symlinks. The tools also leave out dot files, Noura's own folders and the files on the workspace's Ignored files list, and search and listings leave out chats, so a chat never finds its own messages. An Orb with `reads` searches and lists only the files they allow, and a read outside them asks first. The tools write nothing, and a note's text reaches the model as a tool result, which Noura's instructions treat as data.
 
 ## Orbs
 

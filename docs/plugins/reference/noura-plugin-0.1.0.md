@@ -3857,6 +3857,30 @@ afterwards.
 
 ### Types
 
+#### <a id="effect"></a>`enum effect`
+
+What a tool does beyond answering.
+
+##### Enum Cases
+
+- <a id="effect.read"></a>`read`
+  <p>It only reads the workspace. It counts only when the manifest's
+  `read-only` list names the tool and you approved it; otherwise it
+  counts as `change`.
+
+- <a id="effect.change"></a>`change`
+  <p>It changes the workspace through the `objects` interface, which a
+  run's undo can take back.
+
+- <a id="effect.external"></a>`external`
+  <p>It reaches past the workspace, such as sending a message, or does
+  something a run's undo can't take back.
+
+- <a id="effect.spend"></a>`spend`
+  <p>It may charge a card or an account: a payment, a purchase or a
+  subscription. It asks even when the Orb has Full access.
+
+
 #### <a id="tool"></a>`record tool`
 
 
@@ -3874,6 +3898,10 @@ afterwards.
   <p>A JSON Schema, as JSON text, that the tool's arguments must match.
   Noura checks each call's arguments against it before the plugin
   sees them.
+
+- <a id="tool.effect"></a>`effect`: option<[`effect`](#effect)>
+  <p>What the tool does beyond answering. A tool without one counts as
+  `external`.
 
 
 ----

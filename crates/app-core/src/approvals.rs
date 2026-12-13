@@ -163,7 +163,10 @@ pub fn kernel_effect(tool: &str) -> Option<Effect> {
 /// What a plugin's tool counts as declaring: a read only when you
 /// approved it as one with its plugin, and a read it claims otherwise as
 /// a change.
-pub fn plugin_effect(approved_read_only: bool, effect: Option<plugin_host::ToolEffect>) -> Option<Effect> {
+pub fn plugin_effect(
+    approved_read_only: bool,
+    effect: Option<plugin_host::ToolEffect>,
+) -> Option<Effect> {
     use plugin_host::ToolEffect;
     if approved_read_only {
         return Some(Effect::Read);
@@ -261,10 +264,7 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
         Reason::FirstOnSite(site) => format!("Use {site}"),
         Reason::UnseenUrl(url) => format!("Open {}", without_scheme(url)),
         Reason::Remember => "Add to its memory".to_owned(),
-        Reason::Undeclared
-        | Reason::External
-        | Reason::Spend
-        | Reason::AskMode => tool
+        Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => tool
             .ask
             .clone()
             .unwrap_or_else(|| format!("Use {}: {}", tool.plugin_name, tool.tool)),
@@ -292,10 +292,9 @@ pub fn target(reason: &Reason) -> String {
         Reason::FirstOnSite(site) => format!("site {site}"),
         Reason::UnseenUrl(url) => format!("url {url}"),
         Reason::Remember => "memory".to_owned(),
-        Reason::Undeclared
-        | Reason::External
-        | Reason::Spend
-        | Reason::AskMode => "tool".to_owned(),
+        Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => {
+            "tool".to_owned()
+        }
     }
 }
 
