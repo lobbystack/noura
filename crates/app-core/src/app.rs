@@ -56,6 +56,7 @@ mod plugins;
 mod preferences;
 mod settings;
 mod side_files;
+mod skills;
 mod speech;
 mod view;
 mod viewers;

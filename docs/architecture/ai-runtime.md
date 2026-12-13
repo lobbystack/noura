@@ -76,6 +76,12 @@ The files go into the prompt root first, up to 32 KiB in all. The files nearest 
 
 Before the run's first answer, its chat gets a record of the files: a completed `noura__instructions` call and its result, `{"loaded":[{"path":…, "cut":true}],"dropped":[…]}`, with `global` for the file in app data. Requests leave the record out, and no run offers the tool. The AI plugin shows it as one closed row, "Read AGENTS.md, Clients/AGENTS.md", which opens on the files Noura cut or left out.
 
+### Skills
+
+Each folder in `.agents/skills` with a valid `SKILL.md` is a skill (`crates/app-core/src/ai/skills.rs`, [the workspace format](../workspace-format/v1.md#skills)). Settings > Orbs lists each one with its name, description, short hash and an on or off switch, and its name opens its `SKILL.md` in this computer's app for Markdown. A new skill starts off. The kernel keeps the switches in `.noura/settings/noura.yaml`, which syncs with the workspace and which no plugin, model tool or MCP client can write.
+
+When a run starts, each valid skill that is on adds one line to the skills section, in name order, after Codex's catalog wording: `- <name>: <description> (file: .agents/skills/<name>/SKILL.md)`. The model reads a skill's files with `noura__read`, which reads any text file of a skill that is on, whatever an Orb's `reads` say, while the listing and search tools still skip dot folders. Editing a skill never pauses an Orb; the list marks it Changed. Skill scripts don't run in phase 1.
+
 ### Sections and caching
 
 The first five sections go in one system message and the last two in a second. With every tool of the plugins that ship with Noura on, identity, tools and rules come to about 500 tokens. The newest context summary follows as a third system message, then the conversation. When a request carries tool results that hold an image, the images follow those results in a user message of their own; a model that doesn't take images, by the list in `crates/app-core/src/ai/models.rs`, gets a short note in their place.

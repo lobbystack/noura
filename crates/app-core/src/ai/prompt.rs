@@ -398,7 +398,7 @@ impl super::Ai {
         let prompt = std::sync::Arc::new(Prompt {
             orb: job.as_ref().map(|job| job.title.clone()),
             project: super::agents_md::load(engine, Some(&self.app_data), &folder),
-            skills: Vec::new(),
+            skills: super::skills::turned_on(engine),
             orb_part: job.as_ref().and_then(|job| self.orb_part(engine, job)),
             environment: Environment {
                 date: today,

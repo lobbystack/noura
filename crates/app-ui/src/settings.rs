@@ -48,6 +48,8 @@ pub(crate) struct SettingsView {
     members: crate::members::MembersView,
     /// The Ignored files section.
     ignored: crate::ignored_files::IgnoredFilesView,
+    /// The Orbs section.
+    orbs: crate::orbs_settings::OrbsSettingsView,
 }
 
 /// The icon a section shows in the list: the kernel's sections have the
@@ -60,7 +62,7 @@ fn section_icon(id: &str) -> Icon {
         settings_section::SPEECH => icons::BROADCAST,
         settings_section::SYNC_ACCOUNT => icons::USER_CIRCLE,
         settings_section::WORKSPACE => icons::FOLDER_SIMPLE,
-        settings_section::AI => icons::AI,
+        settings_section::AI | settings_section::ORBS => icons::AI,
         settings_section::AI_TOOLS => icons::PLUGS_CONNECTED,
         settings_section::SYNC => icons::ARROWS_CLOCKWISE,
         settings_section::ABOUT => icons::INFO,
@@ -334,6 +336,7 @@ fn content(
         settings_section::SHORTCUTS => crate::shortcuts::page(ui, app),
         settings_section::SPEECH => crate::speech::settings(ui, app, &mut view.speech),
         settings_section::WORKSPACE => workspace(ui, app, view),
+        settings_section::ORBS => crate::orbs_settings::section(ui, app, &mut view.orbs),
         settings_section::PLUGINS => {
             let mut pages = crate::plugins::PluginPages {
                 pass,

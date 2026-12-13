@@ -53,6 +53,7 @@ mod notes;
 pub(crate) mod orbs;
 pub mod prompt;
 pub(crate) mod run;
+pub(crate) mod skills;
 mod tools;
 mod web;
 

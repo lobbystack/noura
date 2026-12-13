@@ -1,0 +1,244 @@
+{
+  "description": "Agent Skills in .agents/skills: which SKILL.md files make a skill, the hash over a skill's files, and the skills list in .noura/settings/noura.yaml. See v1.md, Skills.",
+  "skills": [
+    {
+      "name": "a valid skill",
+      "folder": "pdf-forms",
+      "file": "---\nname: pdf-forms\ndescription: Fill PDF forms from notes.\n---\nRead the form first.\n",
+      "skill": {
+        "name": "pdf-forms",
+        "description": "Fill PDF forms from notes."
+      },
+      "error": null
+    },
+    {
+      "name": "other keys are allowed",
+      "folder": "brand-voice",
+      "file": "---\nname: brand-voice\ndescription: >\n  Write in the studio's voice\n  for client emails.\nlicense: MIT\nmetadata:\n  author: Ana\n---\nBody.\n",
+      "skill": {
+        "name": "brand-voice",
+        "description": "Write in the studio's voice for client emails."
+      },
+      "error": null
+    },
+    {
+      "name": "CRLF and a byte-order mark",
+      "folder": "notes-2",
+      "file": "﻿---\r\nname: notes-2\r\ndescription: Two.\r\n---\r\nBody.\r\n",
+      "skill": {
+        "name": "notes-2",
+        "description": "Two."
+      },
+      "error": null
+    },
+    {
+      "name": "a name of 64 characters",
+      "folder": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "file": "---\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndescription: Long name.\n---\n",
+      "skill": {
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "description": "Long name."
+      },
+      "error": null
+    },
+    {
+      "name": "a description of 1,024 characters",
+      "folder": "wordy",
+      "file": "---\nname: wordy\ndescription: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n---\n",
+      "skill": {
+        "name": "wordy",
+        "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "error": null
+    },
+    {
+      "name": "no frontmatter",
+      "folder": "plain",
+      "file": "# Plain\n\nNo frontmatter.\n",
+      "error": "frontmatter: missing"
+    },
+    {
+      "name": "frontmatter that isn't a mapping",
+      "folder": "list",
+      "file": "---\n- name\n---\n",
+      "error": "frontmatter: invalid"
+    },
+    {
+      "name": "frontmatter that isn't YAML",
+      "folder": "broken",
+      "file": "---\nname: [broken\n---\n",
+      "error": "frontmatter: invalid"
+    },
+    {
+      "name": "no name",
+      "folder": "nameless",
+      "file": "---\ndescription: No name.\n---\n",
+      "error": "name: missing"
+    },
+    {
+      "name": "a name with capitals",
+      "folder": "PDF-forms",
+      "file": "---\nname: PDF-forms\ndescription: Capitals.\n---\n",
+      "error": "name: invalid"
+    },
+    {
+      "name": "a name with an underscore",
+      "folder": "pdf_forms",
+      "file": "---\nname: pdf_forms\ndescription: Underscore.\n---\n",
+      "error": "name: invalid"
+    },
+    {
+      "name": "a name of 65 characters",
+      "folder": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "file": "---\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndescription: Too long.\n---\n",
+      "error": "name: invalid"
+    },
+    {
+      "name": "a name that isn't text",
+      "folder": "123",
+      "file": "---\nname: 123\ndescription: A number.\n---\n",
+      "error": "name: invalid"
+    },
+    {
+      "name": "a name that doesn't match its folder",
+      "folder": "pdf-forms",
+      "file": "---\nname: forms\ndescription: Another folder.\n---\n",
+      "error": "name: folder_mismatch"
+    },
+    {
+      "name": "no description",
+      "folder": "quiet",
+      "file": "---\nname: quiet\n---\n",
+      "error": "description: missing"
+    },
+    {
+      "name": "an empty description",
+      "folder": "quiet",
+      "file": "---\nname: quiet\ndescription: '  '\n---\n",
+      "error": "description: invalid"
+    },
+    {
+      "name": "a description that isn't text",
+      "folder": "quiet",
+      "file": "---\nname: quiet\ndescription:\n  - one\n---\n",
+      "error": "description: invalid"
+    },
+    {
+      "name": "a description of 1,025 characters",
+      "folder": "wordy",
+      "file": "---\nname: wordy\ndescription: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n---\n",
+      "error": "description: invalid"
+    }
+  ],
+  "hashes": [
+    {
+      "name": "one file",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "---\nname: pdf-forms\ndescription: Fill PDF forms from notes.\n---\nRead the form first.\n"
+        }
+      ],
+      "hash": "bafa403ea215f2ec746011e3b0649cd60ad43cbaa67a4edcc6bb56b2489ecde7",
+      "short": "bafa 403e"
+    },
+    {
+      "name": "files in folders, listed out of order",
+      "files": [
+        {
+          "path": "scripts/total.py",
+          "text": "print(1)\n"
+        },
+        {
+          "path": "SKILL.md",
+          "text": "---\nname: invoice-format\ndescription: Lay out invoices the way the accountant asks.\n---\nUse the template.\n"
+        },
+        {
+          "path": "references/template.md",
+          "text": "# Invoice\n"
+        }
+      ],
+      "hash": "85f545d746050f712604a3a254c4c9b00f970c45f83f7dd3037127e06a78b427",
+      "short": "85f5 45d7"
+    }
+  ],
+  "lists": [
+    {
+      "name": "no list",
+      "yaml": "{}\n",
+      "states": {}
+    },
+    {
+      "name": "skills on and off",
+      "yaml": "skills:\n  brand-voice:\n    hash: bafa403ea215f2ec746011e3b0649cd60ad43cbaa67a4edcc6bb56b2489ecde7\n    on: true\n  pdf-forms:\n    on: false\n",
+      "states": {
+        "brand-voice": {
+          "on": true,
+          "hash": "bafa403ea215f2ec746011e3b0649cd60ad43cbaa67a4edcc6bb56b2489ecde7"
+        },
+        "pdf-forms": {
+          "on": false,
+          "hash": null
+        }
+      }
+    },
+    {
+      "name": "entries Noura can't read count as off or stay out",
+      "yaml": "skills:\n  Bad_Name:\n    on: true\n  notes:\n    on: 'yes'\n    hash: short\n  plain: true\n",
+      "states": {
+        "notes": {
+          "on": false,
+          "hash": null
+        }
+      }
+    }
+  ],
+  "writes": [
+    {
+      "name": "turning a skill on in an empty file",
+      "before": "{}\n",
+      "skill": "pdf-forms",
+      "on": true,
+      "hash": "85f545d746050f712604a3a254c4c9b00f970c45f83f7dd3037127e06a78b427",
+      "after": "skills:\n  pdf-forms:\n    hash: 85f545d746050f712604a3a254c4c9b00f970c45f83f7dd3037127e06a78b427\n    on: true\n"
+    },
+    {
+      "name": "turning a skill off keeps the other keys",
+      "before": "other: 1\nskills:\n  pdf-forms:\n    hash: 85f545d746050f712604a3a254c4c9b00f970c45f83f7dd3037127e06a78b427\n    note: kept\n    on: true\n",
+      "skill": "pdf-forms",
+      "on": false,
+      "hash": null,
+      "after": "other: 1\nskills:\n  pdf-forms:\n    note: kept\n    on: false\n"
+    }
+  ],
+  "paths": [
+    {
+      "path": ".agents/skills",
+      "skills_folder": true
+    },
+    {
+      "path": ".agents/skills/pdf-forms/SKILL.md",
+      "skills_folder": true
+    },
+    {
+      "path": ".Agents/Skills/pdf-forms/SKILL.md",
+      "skills_folder": true
+    },
+    {
+      "path": "./.agents/skills/x.md",
+      "skills_folder": true
+    },
+    {
+      "path": ".agents/skillset/x.md",
+      "skills_folder": false
+    },
+    {
+      "path": ".agents/AGENTS.md",
+      "skills_folder": false
+    },
+    {
+      "path": "Notes/.agents/skills/x.md",
+      "skills_folder": false
+    }
+  ]
+}

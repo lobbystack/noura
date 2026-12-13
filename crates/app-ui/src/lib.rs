@@ -23,6 +23,7 @@ mod members;
 mod note;
 mod note_images;
 mod note_links;
+mod orbs_settings;
 mod palette;
 mod pdf_view;
 mod plugin_view;

@@ -119,6 +119,10 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
 pub(super) struct Reader<'a> {
     pub(super) from: Option<&'a str>,
     pub(super) may_read: &'a dyn Fn(&str) -> bool,
+    /// The skills on for the run, by name, whose files the reader reads
+    /// though they sit in `.agents/skills`, whatever its `reads` say:
+    /// they are instructions, not data.
+    pub(super) skills: &'a [String],
 }
 
 impl Reader<'_> {
@@ -324,9 +328,12 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
                 }
             }
         }
-        (None, Some(path)) => path.to_owned(),
+        (None, Some(path)) => path.trim_start_matches("./").to_owned(),
         _ => return failed(tools::TOOL_FAILED, "Name what to read: a link or a path."),
     };
+    if super::skills::skill_of(&path, reader.skills) {
+        return read_skill_file(engine, &path);
+    }
     let image = image_type(&path);
     if !is_markdown(&path) && image.is_none() {
         return failed(
@@ -436,4 +443,30 @@ fn read_image(engine: &WorkspaceEngine, path: &str, media_type: &str) -> Settled
             "No image in the workspace has that path.",
         ),
     }
+}
+
+/// The most bytes of a skill's file `noura__read` reads.
+const MAX_SKILL_FILE_BYTES: u64 = 1024 * 1024;
+
+/// A file of a skill that is on, as text: its path and body, cut to
+/// [`MAX_READ_CHARS`] characters.
+fn read_skill_file(engine: &WorkspaceEngine, path: &str) -> Settled {
+    let bytes = match engine.read_file_bytes(path, MAX_SKILL_FILE_BYTES) {
+        Ok(bytes) => bytes,
+        Err(error) if error.code == "file_not_found" => {
+            return failed(tools::TOOL_NOT_FOUND, "The skill has no file at that path.");
+        }
+        Err(_) => return failed(tools::TOOL_FAILED, "Noura couldn't read that file."),
+    };
+    let Ok(body) = String::from_utf8(bytes) else {
+        return failed(tools::TOOL_FAILED, "That file isn't text.");
+    };
+    Settled::Answered(
+        json!({
+            "path": path,
+            "body": cut(&body, MAX_READ_CHARS),
+            "truncated": body.chars().count() > MAX_READ_CHARS,
+        })
+        .to_string(),
+    )
 }

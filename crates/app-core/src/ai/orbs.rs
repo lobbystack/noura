@@ -1038,11 +1038,25 @@ impl Ai {
         if is_web_tool(tool) {
             return self.web_tool_call(run, tool, &arguments);
         }
-        let orb_id = lock(&self.state)
-            .runs
-            .get(run)
-            .and_then(|known| known.orb.as_ref())
-            .map(|job| job.orb_id.clone());
+        let (orb_id, skills) = lock(&self.state).runs.get(run).map_or_else(
+            || (None, Vec::new()),
+            |known| {
+                (
+                    known.orb.as_ref().map(|job| job.orb_id.clone()),
+                    known
+                        .prompt
+                        .as_ref()
+                        .map(|prompt| {
+                            prompt
+                                .skills
+                                .iter()
+                                .map(|skill| skill.name.clone())
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                )
+            },
+        );
         let Some(orb_id) = orb_id else {
             // A plain chat's run offers the note tools, over every file
             // the file tree shows, beside the web tools.
@@ -1055,6 +1069,7 @@ impl Ai {
             let reader = notes::Reader {
                 from: None,
                 may_read: &|_| true,
+                skills: &skills,
             };
             return notes::call(&workspace, &reader, tool, &arguments);
         };
@@ -1066,6 +1081,7 @@ impl Ai {
             let reader = notes::Reader {
                 from: Some(&orb.relative_path),
                 may_read: &reads,
+                skills: &skills,
             };
             return notes::call(&workspace, &reader, tool, &arguments);
         }

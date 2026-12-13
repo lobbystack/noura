@@ -1,0 +1,192 @@
+//! Agent Skills from `.agents/skills` (ADR 0009): the Skills list and
+//! which skills reach a run's prompt.
+//!
+//! Each folder in `.agents/skills` holding a valid `SKILL.md` is a skill.
+//! A skill starts off. You turn it on in Settings > Orbs, and the kernel
+//! keeps that in the workspace's settings, `.noura/settings/noura.yaml`,
+//! with the hash its files had then. A skill whose files change stays on,
+//! and the list marks it Changed until you turn it on again. Each skill on
+//! adds one line to the skills section of a run's prompt, and the model
+//! reads its files with `noura__read` when it uses it. Skill scripts don't
+//! run in phase 1.
+
+use local_core::{CoreError, SyncedExpect, WorkspaceEngine};
+use serde_json::{Map, Value};
+use workspace_format::skill::{
+    self, KERNEL_SETTINGS_ID, SKILL_FILE, SKILLS_FOLDER, SkillState, parse_skill, skill_hash,
+};
+
+use super::prompt::SkillLine;
+
+/// One skill in the Skills list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillRow {
+    /// Its folder's name, which a valid skill's `name` matches.
+    pub name: String,
+    /// What it does, from its `SKILL.md`, when the file is valid.
+    pub description: Option<String>,
+    /// Why it isn't a skill, such as `description: invalid`, when it
+    /// isn't. Such a skill never reaches a prompt.
+    pub problem: Option<String>,
+    /// Its `SKILL.md`, as a workspace path.
+    pub path: String,
+    /// The BLAKE3 hash over its files, when Noura could read them.
+    pub hash: Option<String>,
+    /// The hash's first eight hex digits, as `a41f 09c2`.
+    pub short_hash: Option<String>,
+    /// You turned it on.
+    pub on: bool,
+    /// It's on, and its files changed since you turned it on.
+    pub changed: bool,
+}
+
+/// The kernel's settings in the workspace, and the revision they were
+/// read at, or none when the file doesn't exist.
+fn read_settings(
+    engine: &WorkspaceEngine,
+) -> Result<(Map<String, Value>, SyncedExpect), CoreError> {
+    match engine.read_plugin_settings(KERNEL_SETTINGS_ID)? {
+        Some(file) => {
+            let settings = workspace_format::parse_plugin_settings(&file.bytes).map_err(|_| {
+                CoreError::validation(
+                    "settings_invalid",
+                    "Noura can't read its settings in .noura/settings/noura.yaml",
+                    "skills",
+                )
+            })?;
+            Ok((settings, SyncedExpect::Revision(file.revision)))
+        }
+        None => Ok((Map::new(), SyncedExpect::Absent)),
+    }
+}
+
+/// The skills in the workspace, by name.
+pub(crate) fn rows(engine: &WorkspaceEngine) -> Result<Vec<SkillRow>, CoreError> {
+    let states = match read_settings(engine) {
+        Ok((settings, _)) => skill::skill_states(&settings),
+        Err(error) => {
+            // Every skill reads as off until the file is fixed.
+            tracing::warn!(code = %error.code, "the skills list can't be read");
+            Default::default()
+        }
+    };
+    let mut rows = Vec::new();
+    for name in engine.list_skill_folders()? {
+        let path = format!("{SKILLS_FOLDER}/{name}/{SKILL_FILE}");
+        let state = states.get(&name).cloned().unwrap_or(SkillState {
+            on: false,
+            hash: None,
+        });
+        let mut row = SkillRow {
+            name: name.clone(),
+            description: None,
+            problem: None,
+            path,
+            hash: None,
+            short_hash: None,
+            on: state.on,
+            changed: false,
+        };
+        match engine.read_skill_files(&name) {
+            Err(error) => {
+                tracing::info!(code = %error.code, "a skill's files can't be read");
+                row.problem = Some(match error.code.as_str() {
+                    "skill_name_invalid" => "name: invalid".to_owned(),
+                    "symlink_escape" => "files: symlink".to_owned(),
+                    "skill_too_large" => "files: too_large".to_owned(),
+                    _ => "files: unreadable".to_owned(),
+                });
+            }
+            Ok(files) => {
+                let hash = skill_hash(
+                    files
+                        .iter()
+                        .map(|(path, bytes)| (path.as_str(), bytes.as_slice())),
+                );
+                row.short_hash = Some(skill::short_hash(&hash));
+                row.changed = state.on && state.hash.as_deref() != Some(hash.as_str());
+                row.hash = Some(hash);
+                let file = files
+                    .iter()
+                    .find(|(path, _)| path == SKILL_FILE)
+                    .map(|(_, bytes)| bytes.as_slice());
+                match file.map(|bytes| parse_skill(&name, bytes)) {
+                    Some(Ok(meta)) => row.description = Some(meta.description),
+                    Some(Err(problem)) => row.problem = Some(problem.to_string()),
+                    None => row.problem = Some("frontmatter: missing".to_owned()),
+                }
+            }
+        }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+/// The skills a run's prompt lists: the valid ones you turned on, by
+/// name.
+pub(crate) fn turned_on(engine: &WorkspaceEngine) -> Vec<SkillLine> {
+    match rows(engine) {
+        Ok(rows) => rows
+            .into_iter()
+            .filter(|row| row.on && row.problem.is_none())
+            .filter_map(|row| {
+                Some(SkillLine {
+                    description: row.description?,
+                    name: row.name,
+                    path: row.path,
+                })
+            })
+            .collect(),
+        Err(error) => {
+            tracing::warn!(code = %error.code, "the skills can't be listed, so runs go without them");
+            Vec::new()
+        }
+    }
+}
+
+/// Turn the skill `name` on or off. Turning it on records its files' hash
+/// as they are now, which clears Changed. Only a valid skill turns on.
+/// The write fails with `revision_conflict` when the settings changed
+/// since Noura read them, as after a change from sync.
+pub(crate) fn set_on(engine: &WorkspaceEngine, name: &str, on: bool) -> Result<(), CoreError> {
+    let row = rows(engine)?
+        .into_iter()
+        .find(|row| row.name == name)
+        .ok_or_else(|| {
+            CoreError::validation("skill_not_found", "No skill has that name", "skills")
+        })?;
+    if on && row.problem.is_some() {
+        return Err(CoreError::validation(
+            "skill_invalid",
+            "Fix the skill's SKILL.md before you turn it on",
+            "skills",
+        ));
+    }
+    let (settings, expected) = read_settings(engine)?;
+    let state = SkillState {
+        on,
+        hash: if on { row.hash } else { None },
+    };
+    let written = skill::with_skill_state(&settings, name, &state);
+    let bytes = workspace_format::serialize_plugin_settings(&written).map_err(|_| {
+        CoreError::validation(
+            "settings_invalid",
+            "The skills list can't be written",
+            "skills",
+        )
+    })?;
+    engine.write_plugin_settings(KERNEL_SETTINGS_ID, &bytes, &expected)?;
+    Ok(())
+}
+
+/// Whether `path` is a file of one of the skills in `on`, by name, which
+/// `noura__read` may read though it sits in a dot folder.
+pub(crate) fn skill_of(path: &str, on: &[String]) -> bool {
+    let Some(rest) = path.strip_prefix(&format!("{SKILLS_FOLDER}/")) else {
+        return false;
+    };
+    let Some((name, file)) = rest.split_once('/') else {
+        return false;
+    };
+    !file.is_empty() && on.iter().any(|known| known == name)
+}

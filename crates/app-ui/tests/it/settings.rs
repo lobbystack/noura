@@ -146,6 +146,7 @@ fn the_rail_s_settings_button_opens_settings_with_its_sections_by_group() {
                 "Workspace".to_owned(),
                 vec![
                     "Workspace".to_owned(),
+                    "Orbs".to_owned(),
                     "Plugins".to_owned(),
                     "Sync".to_owned(),
                 ]
@@ -212,6 +213,7 @@ fn every_section_and_control_carries_a_label() {
         "Keyboard shortcuts",
         "Account",
         "Workspace",
+        "Orbs",
         "Plugins",
         "Sync",
         "About Noura",

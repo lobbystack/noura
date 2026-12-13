@@ -114,6 +114,7 @@ mod search_tags;
 mod settings;
 mod share_dialog;
 mod side_files;
+mod skills;
 mod speech;
 mod storage_matrix;
 mod sync;

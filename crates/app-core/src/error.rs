@@ -114,6 +114,9 @@ impl AppError {
             "empty_path" | "absolute_path" | "unsafe_path" => {
                 "Noura only changes files inside this workspace.".to_owned()
             }
+            "reserved_path" if workspace_format::skill::is_in_skills_folder(path) => {
+                "Skills in .agents/skills change only in your own editor.".to_owned()
+            }
             "reserved_path" => "Noura doesn't keep files in .noura, .git, node_modules or \
                  target at the top of the workspace."
                 .to_owned(),

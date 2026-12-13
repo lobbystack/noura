@@ -367,6 +367,113 @@ impl WorkspaceEngine {
         })
     }
 
+    /// The folders in `.agents/skills`, by name, sorted. A symlink, a file
+    /// and a name that isn't UTF-8 stay out; no folder means no skills.
+    pub fn list_skill_folders(&self) -> Result<Vec<String>> {
+        let operation = "skills_list";
+        let folder = resolve_for_write(
+            &self.root,
+            workspace_format::skill::SKILLS_FOLDER,
+            operation,
+        )?;
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(CoreError::io(error, operation, None)),
+        };
+        if std::fs::symlink_metadata(&folder).is_ok_and(|metadata| !metadata.is_dir()) {
+            return Ok(Vec::new());
+        }
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        names.sort();
+        Ok(names)
+    }
+
+    /// Every file of the skill in `.agents/skills/<name>`, as its path in
+    /// the skill's folder, with `/` between folders, and its bytes, in
+    /// byte order of the paths. Files that operating systems leave, such
+    /// as `.DS_Store`, stay out. A symlink anywhere in the folder fails
+    /// with `symlink_escape`, and a skill past 500 files or 20 MiB with
+    /// `skill_too_large`.
+    pub fn read_skill_files(&self, name: &str) -> Result<Vec<(String, Vec<u8>)>> {
+        const MAX_FILES: usize = 500;
+        const MAX_BYTES: u64 = 20 * 1024 * 1024;
+        let operation = "skill_read";
+        if !workspace_format::skill::valid_skill_name(name) {
+            return Err(CoreError::validation(
+                "skill_name_invalid",
+                "A skill's folder name uses lowercase letters, digits and hyphens",
+                operation,
+            ));
+        }
+        let relative = format!("{}/{name}", workspace_format::skill::SKILLS_FOLDER);
+        let root = resolve_for_write(&self.root, &relative, operation)?;
+        let too_large = || {
+            CoreError::validation(
+                "skill_too_large",
+                "The skill holds more files than Noura reads",
+                operation,
+            )
+        };
+        let mut files = Vec::new();
+        let mut total = 0u64;
+        let mut folders = vec![(root, String::new())];
+        while let Some((folder, prefix)) = folders.pop() {
+            let entries = std::fs::read_dir(&folder)
+                .map_err(|error| CoreError::io(error, operation, Some(&relative)))?;
+            for entry in entries {
+                let entry =
+                    entry.map_err(|error| CoreError::io(error, operation, Some(&relative)))?;
+                let kind = entry
+                    .file_type()
+                    .map_err(|error| CoreError::io(error, operation, Some(&relative)))?;
+                let Ok(file_name) = entry.file_name().into_string() else {
+                    return Err(CoreError::validation(
+                        "unsupported_path",
+                        "A file in the skill has a name that isn't UTF-8",
+                        operation,
+                    ));
+                };
+                if matches!(
+                    file_name.as_str(),
+                    ".DS_Store" | "Thumbs.db" | "desktop.ini"
+                ) {
+                    continue;
+                }
+                let path = format!("{prefix}{file_name}");
+                if kind.is_symlink() {
+                    return Err(CoreError::validation(
+                        "symlink_escape",
+                        "A skill never holds a symlink",
+                        operation,
+                    ));
+                }
+                if kind.is_dir() {
+                    folders.push((entry.path(), format!("{path}/")));
+                    continue;
+                }
+                if !kind.is_file() {
+                    continue;
+                }
+                ensure_downloaded(&entry.path(), &path, operation)?;
+                let bytes = std::fs::read(entry.path())
+                    .map_err(|error| CoreError::io(error, operation, Some(&relative)))?;
+                total += bytes.len() as u64;
+                files.push((path, bytes));
+                if files.len() > MAX_FILES || total > MAX_BYTES {
+                    return Err(too_large());
+                }
+            }
+        }
+        files.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));
+        Ok(files)
+    }
+
     /// The size in bytes and the modification time of the file at
     /// `relative_path`, after the checks [`Self::read_file`] makes, without
     /// reading it. A viewer compares them with an earlier answer to tell

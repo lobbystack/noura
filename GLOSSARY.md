@@ -40,6 +40,8 @@ Noura is a local-first workspace for humans and AI. Your work lives in ordinary 
 
 **Default Orb**: The Orb without a file that plain chats belong to. It asks before each tool call that may change the workspace, unless you turn asking off. _Avoid_: main chat, Noura agent
 
+**Skill**: A folder in `.agents/skills` whose `SKILL.md` names and describes instructions an Orb follows when a task matches, the format other AI tools share. It reaches a run only after you turn it on in Settings > Orbs. _Avoid_: plugin, recipe, prompt
+
 **Effort**: How hard an Orb's model reasons before it answers: Off, Low, Medium or High. Noura sends it in each provider's own terms. _Avoid_: thinking budget, reasoning level
 
 ### Speech

@@ -21,6 +21,7 @@ mod object_type;
 pub mod orb;
 pub mod plugin_settings;
 pub mod raw_text;
+pub mod skill;
 pub mod text_note;
 
 pub use object_type::{
@@ -133,6 +134,8 @@ pub fn revision(bytes: &[u8]) -> String {
 
 /// Validates the path policy shared by native and browser managed-object moves.
 /// Filesystem-specific checks such as symlink traversal remain with the adapter.
+/// The skills folder is reserved too: skills are instructions you write, so
+/// no plugin, model tool or MCP client creates or moves a file there.
 pub fn validate_managed_object_path(path: &str) -> Result<(), ManagedObjectPathError> {
     if path.is_empty() {
         return Err(ManagedObjectPathError::Empty);
@@ -153,6 +156,9 @@ pub fn validate_managed_object_path(path: &str) -> Result<(), ManagedObjectPathE
         {
             return Err(ManagedObjectPathError::Reserved);
         }
+    }
+    if skill::is_in_skills_folder(path) {
+        return Err(ManagedObjectPathError::Reserved);
     }
     if value.extension().and_then(|value| value.to_str()) != Some("md") {
         return Err(ManagedObjectPathError::UnsupportedExtension);
@@ -1216,6 +1222,17 @@ mod tests {
             validate_managed_object_path(".noura/note.md"),
             Err(ManagedObjectPathError::Reserved)
         );
+        for skill in [
+            ".agents/skills/pdf-forms/SKILL.md",
+            ".Agents/Skills/notes.md",
+        ] {
+            assert_eq!(
+                validate_managed_object_path(skill),
+                Err(ManagedObjectPathError::Reserved),
+                "{skill}"
+            );
+        }
+        assert_eq!(validate_managed_object_path(".agents/notes.md"), Ok(()));
         assert_eq!(
             validate_managed_object_path("notes/note.txt"),
             Err(ManagedObjectPathError::UnsupportedExtension)
