@@ -578,3 +578,141 @@ fn a_trigger_key_gives_one_run_id() {
         workspace_format::orb::trigger_run_id(&key)
     );
 }
+
+/// A plain chat with the Tasks plugin and the AI plugin on, and Ask before
+/// the AI changes your workspace off, so its calls run without asking.
+struct PlainChat {
+    app: App,
+    provider: Arc<FakeProvider>,
+    id: String,
+    fixture: Fixture,
+    _plugins: (plugins::PluginFolder, plugins::PluginFolder),
+}
+
+impl PlainChat {
+    fn new() -> Option<Self> {
+        let fixture = Fixture::new(&[]);
+        let mut app = fixture.app_with(FakeSystem::new());
+        let component = plugins::built("tasks_plugin")?;
+        let tasks =
+            plugins::PluginFolder::new(support::tasks::MANIFEST, "tasks_plugin.wasm", &component);
+        plugins::install_and_enable(&mut app, tasks.path(), "tasks");
+        let provider = FakeProvider::new();
+        let chat = ai::with_ai(&mut app, &provider)?;
+        let id = app
+            .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+            .unwrap();
+        app.set_ai_asks_before_changes(false).unwrap();
+        support::settle(&mut app);
+        Some(Self {
+            app,
+            provider,
+            id,
+            fixture,
+            _plugins: (tasks, chat),
+        })
+    }
+
+    /// Close the app and launch it again on the same app data, talking to
+    /// a new provider.
+    fn relaunch(&mut self) {
+        self.app.close_window();
+        self.provider = FakeProvider::new();
+        let mut app = self.fixture.app_with(FakeSystem::new());
+        app.set_ai_client(self.provider.clone());
+        drop(std::mem::replace(&mut self.app, app));
+    }
+
+    fn tasks(&self) -> usize {
+        std::fs::read_dir(self.fixture.root.join("Tasks"))
+            .into_iter()
+            .flatten()
+            .count()
+    }
+
+    fn record(&self) -> String {
+        let records = records(&self.fixture.root, "Chats");
+        assert_eq!(records.len(), 1, "{records:?}");
+        records[0].1.clone()
+    }
+}
+
+#[test]
+fn a_plain_chat_run_carries_on_after_a_quit_without_repeating_a_call() {
+    for stop in [AiRunStop::AfterTool, AiRunStop::BeforeResult] {
+        let Some(mut chat) = PlainChat::new() else {
+            return;
+        };
+        chat.app.stop_ai_runs_at(Some(stop));
+        ai::send(&mut chat.app, "Add a task", &chat.id);
+        let provider = chat.provider.clone();
+        ai::wait_until(&mut chat.app, "the request leaves", |_| {
+            provider.requests().len() == 1
+        });
+        provider.call_tools(
+            0,
+            vec![AiToolCall {
+                call_id: "call_1".into(),
+                name: "tasks__create".into(),
+                arguments: json!({ "title": "Buy seeds" }),
+            }],
+        );
+        wait_for_stop(&mut chat.app);
+        // The call's line and its change reached the record while the run
+        // ran: `started` until the call returned, then how it ended.
+        assert_eq!(chat.tasks(), 1, "{stop:?}");
+        let record = chat.record();
+        let ended = match stop {
+            AiRunStop::AfterTool => "started",
+            _ => "completed",
+        };
+        assert!(
+            record.contains(&format!("- `tasks__create` · {ended} · key ")),
+            "{stop:?}: {record}"
+        );
+        assert!(
+            record.contains("- created `Tasks/Buy seeds.md`"),
+            "{record}"
+        );
+        assert!(results_of(&chat.fixture.root, "tasks__create").is_empty());
+
+        chat.relaunch();
+        chat.app.check_orbs();
+        let root = chat.fixture.root.clone();
+        let done = |status: &str| {
+            let root = root.clone();
+            let status = status.to_owned();
+            move |_: &App| {
+                records(&root, "Chats").first().is_some_and(|(_, text)| {
+                    ai::frontmatter(text, "status").as_deref() == Some(status.as_str())
+                })
+            }
+        };
+        match stop {
+            // It may have run: the run ends interrupted, and nothing asks
+            // the model again.
+            AiRunStop::AfterTool => {
+                ai::wait_until(
+                    &mut chat.app,
+                    "the run ends interrupted",
+                    done("interrupted"),
+                );
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(chat.provider.requests().is_empty());
+            }
+            // It ran and said so: its result reaches the chat without a
+            // second run, and the model answers.
+            _ => {
+                let provider = chat.provider.clone();
+                ai::wait_until(&mut chat.app, "the model is asked again", |_| {
+                    provider.requests().len() == 1
+                });
+                assert_eq!(results_of(&chat.fixture.root, "tasks__create").len(), 1);
+                provider.say(0, "Added.");
+                provider.finish(0);
+                ai::wait_until(&mut chat.app, "the run succeeds", done("succeeded"));
+            }
+        }
+        assert_eq!(chat.tasks(), 1, "{stop:?}: the call never ran twice");
+    }
+}

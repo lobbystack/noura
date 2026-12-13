@@ -633,6 +633,18 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     });
     ai::wait_until(&mut app, "the answer fails", failed);
     assert_eq!(provider.requests().len(), 3, "no request follows");
+    // The run's record took the call's line too, with its key, though the
+    // index couldn't record it.
+    let record = ai::chat_files(&root)
+        .into_iter()
+        .filter(|(path, _)| path.contains("/Runs/"))
+        .map(|(_, text)| text)
+        .find(|text| text.contains("echoer__echo"))
+        .unwrap();
+    assert!(
+        record.contains("- `echoer__echo` · completed · key "),
+        "{record}"
+    );
 
     // Then the call reads as completed beside its result.
     take_index_writes(&connection);
