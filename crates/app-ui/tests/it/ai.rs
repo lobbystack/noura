@@ -874,6 +874,68 @@ fn with_asking_off_a_write_tool_runs_without_a_prompt_and_shows_what_it_did() {
     );
 }
 
+#[test]
+fn undo_run_shows_under_a_run_that_changed_files_and_reverses_it() {
+    let arguments = serde_json::json!({ "title": "Water the tomatoes" });
+    let Some(mut tooled) = calling("tasks__create", arguments, false) else {
+        return;
+    };
+    ran_without_a_prompt(&mut tooled.harness, "create from Tasks");
+    let task = tooled.workspace.join("Tasks/Water the tomatoes.md");
+    assert!(task.exists());
+    let harness = &mut tooled.harness;
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Undo run")
+            .is_some()
+    });
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    harness
+        .get_by_role_and_label(Role::Button, "Undo run")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        all_labels(harness).contains(&"Undone".to_owned())
+            && harness
+                .query_by_role_and_label(Role::Button, "Undo run")
+                .is_none()
+    });
+    assert!(!task.exists());
+}
+
+#[test]
+fn an_undo_names_the_files_that_changed_after_the_run() {
+    let arguments = serde_json::json!({ "title": "Water the tomatoes" });
+    let Some(mut tooled) = calling("tasks__create", arguments, false) else {
+        return;
+    };
+    ran_without_a_prompt(&mut tooled.harness, "create from Tasks");
+    let harness = &mut tooled.harness;
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "Undo run")
+            .is_some()
+    });
+    // You change the task in another app after the run.
+    let task = tooled.workspace.join("Tasks/Water the tomatoes.md");
+    let mut text = std::fs::read_to_string(&task).unwrap();
+    text.push_str("Twice a week.\n");
+    std::fs::write(&task, &text).unwrap();
+
+    let harness = &mut tooled.harness;
+    harness
+        .get_by_role_and_label(Role::Button, "Undo run")
+        .click();
+    settle(harness);
+    wait_until(harness, |harness| {
+        all_labels(harness)
+            .contains(&"Kept Tasks/Water the tomatoes.md: it changed after the run.".to_owned())
+    });
+    assert!(all_labels(harness).contains(&"Undone".to_owned()));
+    assert_eq!(std::fs::read_to_string(&task).unwrap(), text);
+}
+
 /// A provider that asks to list the tasks in answer to each message, and
 /// says Done. once it has the list.
 #[derive(Default)]

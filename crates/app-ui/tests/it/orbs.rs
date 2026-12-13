@@ -4,7 +4,8 @@
 //! panel's Model and Effort menus write the Orb's file, or for the default
 //! Orb this device's app data. A new Orb asks nothing and is granted; one
 //! that someone else widened waits for review, and Review then Approve in
-//! the kernel's sheet lets it run.
+//! the kernel's sheet lets it run. The panel's Activity list shows the
+//! Orb's runs newest first, with what started each and how it ended.
 
 use crate::support;
 use std::path::PathBuf;
@@ -434,4 +435,95 @@ fn an_orb_another_account_widened_waits_until_review_and_approve() {
     });
     // Yours, theirs, and the one Approve signed.
     assert_eq!(grant_files(&opened.root, &created.id), 3);
+}
+
+/// A run record of the Orb `orb` started by `started_by` at `created`,
+/// ended as `status`.
+fn run_record(orb: &str, run: &str, started_by: &str, status: &str, created: &str) -> String {
+    format!(
+        "---\nid: {run}\ntype: orb-run\norb_id: {orb}\n\
+         chat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: {started_by}\n\
+         status: {status}\ncreated: {created}\nupdated: {created}\n---\n"
+    )
+}
+
+#[test]
+fn the_activity_list_shows_runs_newest_first_with_what_started_each_and_how_it_ended() {
+    let Some(mut opened) = opened() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let meetings = harness
+        .state_mut()
+        .app_mut()
+        .create_orb("Meetings")
+        .unwrap();
+    let runs = opened.root.join("Orbs/Meetings/Runs/2026-12-12");
+    std::fs::create_dir_all(&runs).unwrap();
+    for (run, started_by, status, created) in [
+        (
+            "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8a",
+            "schedule",
+            "succeeded",
+            "2026-12-12T08:30:00Z",
+        ),
+        (
+            "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b",
+            "you",
+            "failed",
+            "2026-12-12T10:00:00Z",
+        ),
+        (
+            "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8d",
+            "event",
+            "interrupted",
+            "2026-12-12T09:00:00Z",
+        ),
+    ] {
+        std::fs::write(
+            runs.join(format!("{run}.md")),
+            run_record(&meetings.id, run, started_by, status, created),
+        )
+        .unwrap();
+    }
+    let harness = &mut opened.harness;
+    // Its last run failed, and the sidebar says so after its name.
+    wait_until(harness, |harness| {
+        orbs(harness) == ["Noura", "Meetings, Failed"]
+    });
+    harness
+        .get_by_role_and_label(Role::ListBox, "Orbs")
+        .get_by_role_and_label(Role::ListBoxOption, "Meetings, Failed")
+        .click();
+    settle(harness);
+    if expanded(harness, "Meetings") == Some(false) {
+        harness
+            .get_by_role_and_label(Role::Button, "Meetings")
+            .click();
+        settle(harness);
+    }
+    let shown = |harness: &Ui| -> Vec<(String, String)> {
+        harness
+            .query_by_role_and_label(Role::ListBox, "Runs")
+            .map(|list| {
+                list.query_all(By::new().role(Role::ListBoxOption))
+                    .map(|node| {
+                        let node = node.accesskit_node();
+                        (
+                            node.label().unwrap_or_default(),
+                            node.description().unwrap_or_default(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    wait_until(harness, |harness| shown(harness).len() == 3);
+    let shown = shown(harness);
+    let started: Vec<&str> = shown.iter().map(|(label, _)| label.as_str()).collect();
+    assert_eq!(started, ["You", "Event", "Schedule"], "{shown:?}");
+    for ((_, detail), status) in shown.iter().zip(["Failed", "Stopped", "Done"]) {
+        assert!(detail.starts_with(status), "{shown:?}");
+    }
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
 }

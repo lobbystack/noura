@@ -1,14 +1,18 @@
 //! The Orbs page: the open Orb's thread as a conversation under the pill
 //! with its name, which opens its side panel. Your messages and its
 //! answers, the answer streaming in, the tool calls and web searches as
-//! quiet rows, Resume, and the box for the next message with Stop. Noura
-//! runs every answer and its tool calls; the page only draws them.
+//! quiet rows, Undo run under each run that changed files, Resume, and
+//! the box for the next message with Stop. Noura runs every answer and
+//! its tool calls, and reverses a run's changes; the page only draws them.
 
 use std::collections::BTreeMap;
 
 use plugin_sdk::{
     ActivityState, Event, MessageAuthor, Node, View,
-    ai::{self, Chat, Message, MessageKind, MessageStatus, Orb, OrbState, Request, Run, RunStatus},
+    ai::{
+        self, Chat, ChatRun, Message, MessageKind, MessageStatus, Orb, OrbState, Request, Run,
+        RunStatus,
+    },
     navigation::{self, SettingsSection},
 };
 
@@ -22,6 +26,8 @@ const CONVERSATION: &str = "conversation";
 /// The message box. A press of its stop button names it too.
 const COMPOSER: &str = "composer";
 const RESUME: &str = "resume";
+/// Undo run, before the run's ID.
+const UNDO_RUN: &str = "undo-run:";
 
 /// The Orb the page shows: the one you picked while it's still there, or
 /// the default Orb, which `orbs` lists first.
@@ -99,10 +105,27 @@ fn current_run(state: &State, orb: &Orb) -> Option<Run> {
     let sent = run_key(state, orb)
         .and_then(|key| state.runs.get(&key))
         .and_then(|id| ai::read_run(id).ok());
-    if orb.id == look::DEFAULT_ORB
-        || orb.state != OrbState::Working
-        || sent.as_ref().is_some_and(busy)
-    {
+    if sent.as_ref().is_some_and(busy) {
+        return sent;
+    }
+    if orb.id == look::DEFAULT_ORB {
+        // A run Noura took up after a quit works in the chat though the
+        // page didn't send it.
+        let taken = state
+            .chat
+            .as_ref()
+            .filter(|_| !state.new_chat)
+            .and_then(|chat| ai::chat_runs(chat).ok())
+            .and_then(|runs| {
+                runs.into_iter()
+                    .rev()
+                    .find(|run| run.status == ai::OrbRunStatus::Running)
+            })
+            .and_then(|run| ai::read_run(&run.id).ok())
+            .filter(busy);
+        return taken.or(sent);
+    }
+    if orb.state != OrbState::Working {
         return sent;
     }
     ai::orb_runs(&orb.id, 1)
@@ -165,10 +188,14 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
     {
         view.text(talk, "chat-problem", problem);
     }
+    let runs = chat
+        .as_ref()
+        .and_then(|chat| ai::chat_runs(&chat.id).ok())
+        .unwrap_or_default();
     draw_messages(
         &mut view,
         talk,
-        &messages,
+        (&messages, &runs),
         run.as_ref(),
         &orb.title,
         &providers,
@@ -263,7 +290,7 @@ fn stopped_before_answering(messages: &[Message]) -> bool {
 fn draw_messages(
     view: &mut View,
     talk: u32,
-    messages: &[Message],
+    (messages, runs): (&[Message], &[ChatRun]),
     run: Option<&Run>,
     who: &str,
     providers: &[ai::Provider],
@@ -316,6 +343,36 @@ fn draw_messages(
             }
             _ => draw_message(view, talk, message, run, who, providers),
         }
+        for changed in runs
+            .iter()
+            .filter(|changed| changed.last_message.as_deref() == Some(message.id.as_str()))
+        {
+            draw_changes(view, talk, changed);
+        }
+    }
+}
+
+/// Undo run under a run that changed files, or what its undo left.
+fn draw_changes(view: &mut View, talk: u32, changed: &ChatRun) {
+    if changed.changes == 0 {
+        return;
+    }
+    if changed.can_undo {
+        view.button(talk, &format!("{UNDO_RUN}{}", changed.id), "Undo run");
+    } else if changed.undone {
+        view.text(talk, &format!("undone-{}", changed.id), "Undone");
+    }
+    if changed.undone && !changed.kept.is_empty() {
+        let (files, pronoun) = match changed.kept.as_slice() {
+            [one] => (one.clone(), "it"),
+            [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "they"),
+            [] => return,
+        };
+        view.text(
+            talk,
+            &format!("kept-{}", changed.id),
+            &format!("Kept {files}: {pronoun} changed after the run."),
+        );
     }
 }
 
@@ -656,6 +713,11 @@ pub(crate) fn handle(state: &mut State, event: Event) {
         // The message box's stop button.
         Event::Pressed(node) if node == COMPOSER => stop(state),
         Event::Pressed(node) if node == RESUME => resume(state),
+        Event::Pressed(node) if node.starts_with(UNDO_RUN) => {
+            state.notice = ai::undo_run(&node[UNDO_RUN.len()..])
+                .err()
+                .map(|error| reason(&error));
+        }
         Event::Submitted(submission) if submission.node == COMPOSER => {
             let message = submission
                 .fields
