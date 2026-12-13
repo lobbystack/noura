@@ -49,6 +49,22 @@ pub const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
 /// The largest download the browser keeps.
 pub const MAX_DOWNLOAD: u64 = 500 * 1024 * 1024;
 
+/// Flags that keep Chrome away from the system's credential store, so
+/// you never see a keychain prompt from an Orb's browser. Chrome then
+/// encrypts the profile's cookies with a fixed key, as Playwright's do,
+/// and the profile folder's owner-only permissions protect them. On macOS
+/// the keychain would ask for access from a browser you never see; on
+/// Linux the secret service may be missing or locked. Windows keeps
+/// DPAPI, which never asks. Tests that start Chrome themselves pass these
+/// too.
+pub const CREDENTIAL_STORE_ARGS: &[&str] = if cfg!(target_os = "macos") {
+    &["--use-mock-keychain"]
+} else if cfg!(target_os = "linux") {
+    &["--password-store=basic"]
+} else {
+    &[]
+};
+
 /// How long a form submission's cookies count as its result.
 const SUBMIT_WINDOW: Duration = Duration::from_secs(60);
 
@@ -251,7 +267,8 @@ struct Inner {
     /// of their local storage.
     origins: Mutex<BTreeSet<String>>,
     downloads: Mutex<HashMap<String, DownloadEntry>>,
-    /// Targets the controller opened for itself, never listed as tabs.
+    /// Targets the controller opened for itself, and their sessions,
+    /// never listed as tabs.
     internal: Mutex<std::collections::HashSet<String>>,
 }
 
@@ -342,7 +359,9 @@ impl OrbBrowser {
         if !crate::folders::valid_id(&config.orb_id) {
             return Err(BrowserError::InvalidOrbId(config.orb_id.clone()));
         }
-        let folder = config.app_data.join("orbs").join(&config.orb_id);
+        let orbs = config.app_data.join("orbs");
+        create_private_dir(&orbs)?;
+        let folder = orbs.join(&config.orb_id);
         create_private_dir(&folder)?;
         let lock = std::fs::OpenOptions::new()
             .create(true)
@@ -355,6 +374,7 @@ impl OrbBrowser {
         }
         let profile = folder.join("browser");
         create_private_dir(&profile)?;
+        tighten(&profile);
         let now = config.clock.now();
         let inner = Arc::new(Inner {
             profile,
@@ -840,30 +860,17 @@ impl Inner {
             }
             return Ok(());
         }
-        let mut spare = pages.into_iter();
+        // Each tab opens fresh. Chrome's startup tab may still be loading
+        // its first page, which can cut short a load sent to it, so it
+        // closes once the others exist.
         for (tab, url) in urls {
             let url = match urls::check_open(&url, session.workspace.as_deref()) {
                 Ok(url) => url,
                 Err(_) => "about:blank".to_owned(),
             };
-            if let Some((target, _)) = spare.next() {
-                self.set_target(tab, &target);
-                if self.attach(session, tab).await.is_ok() {
-                    self.navigate_session(session, tab, &url).await.ok();
-                    continue;
-                }
-                // That target went; the tab opens a new one.
-            }
-            let created = session
-                .cdp
-                .call("Target.createTarget", json!({"url": url}), None)
-                .await
-                .map_err(BrowserError::cdp("Target.createTarget"))?;
-            let target = created["targetId"].as_str().unwrap_or_default().to_owned();
-            self.set_target(tab, &target);
-            self.attach(session, tab).await?;
+            self.open_target(session, tab, &url).await?;
         }
-        for (target, _) in spare {
+        for (target, _) in pages {
             let _ = session
                 .cdp
                 .call("Target.closeTarget", json!({"targetId": target}), None)
@@ -884,6 +891,30 @@ impl Inner {
             _ => {
                 self.active.send_replace(first);
             }
+        }
+        Ok(())
+    }
+
+    /// Opens a blank page for `tab`, attaches with the `file://` guard on,
+    /// and only then loads `url`, so not even the first load escapes the
+    /// guard. A load that fails leaves the tab open on Chrome's error page.
+    async fn open_target(&self, session: &Session, tab: TabId, url: &str) -> Result<()> {
+        let created = session
+            .cdp
+            .call("Target.createTarget", json!({"url": "about:blank"}), None)
+            .await
+            .map_err(BrowserError::cdp("Target.createTarget"))?;
+        let target = created["targetId"].as_str().unwrap_or_default().to_owned();
+        self.set_target(tab, &target);
+        self.attach(session, tab).await?;
+        if url != "about:blank" {
+            match self.navigate_session(session, tab, url).await {
+                Err(BrowserError::LoadFailed { .. }) | Ok(()) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if let Some(entry) = self.tabs.lock().expect("tabs").get_mut(tab) {
+            entry.url = url.to_owned();
         }
         Ok(())
     }
@@ -954,26 +985,36 @@ impl Inner {
 
     async fn open_tab(&self, session: &Session, url: &str) -> Result<TabId> {
         let url = self.check(url, session)?;
+        // The blank tab Chrome started with gives its number to the first
+        // tab opened, and closes.
         let pristine = {
             let tabs = self.tabs.lock().expect("tabs");
             match tabs.list.as_slice() {
-                [only] if only.pristine && only.url == "about:blank" => Some(only.id),
+                [only] if only.pristine && only.url == "about:blank" => {
+                    Some((only.id, only.target.clone()))
+                }
                 _ => None,
             }
         };
-        if let Some(tab) = pristine {
-            self.navigate_session(session, tab, &url).await?;
-            self.activate(session, tab).await?;
-            return Ok(tab);
+        let tab = match &pristine {
+            Some((tab, _)) => *tab,
+            None => self.tabs.lock().expect("tabs").add(None, url.clone()),
+        };
+        if let Some(entry) = self.tabs.lock().expect("tabs").get_mut(tab) {
+            entry.pristine = false;
         }
-        let created = session
-            .cdp
-            .call("Target.createTarget", json!({"url": url}), None)
-            .await
-            .map_err(BrowserError::cdp("Target.createTarget"))?;
-        let target = created["targetId"].as_str().unwrap_or_default().to_owned();
-        let tab = self.tabs.lock().expect("tabs").add(Some(target), url);
-        self.attach(session, tab).await?;
+        if let Err(error) = self.open_target(session, tab, &url).await {
+            if pristine.is_none() {
+                self.forget_tab(tab);
+            }
+            return Err(error);
+        }
+        if let Some((_, Some(old))) = pristine {
+            let _ = session
+                .cdp
+                .call("Target.closeTarget", json!({"targetId": old}), None)
+                .await;
+        }
         self.activate(session, tab).await?;
         let _ = self.events.send(BrowserEvent::Tabs);
         Ok(tab)
@@ -1000,7 +1041,12 @@ impl Inner {
             .call("Page.navigate", json!({"url": url}), Some(&id))
             .await
             .map_err(BrowserError::cdp("Page.navigate"))?;
-        if let Some(error) = result["errorText"].as_str().filter(|text| !text.is_empty()) {
+        // Another load replaced this one: a download, or Chrome falling
+        // back to http after trying https. The tab is wherever that went.
+        if let Some(error) = result["errorText"]
+            .as_str()
+            .filter(|text| !text.is_empty() && *text != "net::ERR_ABORTED")
+        {
             return Err(BrowserError::LoadFailed {
                 url: url.to_owned(),
                 error: error.to_owned(),
@@ -1271,18 +1317,11 @@ async fn handle_event(inner: &Arc<Inner>, cdp: &Arc<Cdp>, generation: u64, event
             }
         }
         "Fetch.requestPaused" => {
-            // Only the tabs' own requests: the controller's storage page
-            // answers its own.
+            // The controller's storage page answers its own requests.
             let Some(session) = event.session.clone() else {
                 return;
             };
-            if inner
-                .tabs
-                .lock()
-                .expect("tabs")
-                .by_session(&session)
-                .is_none()
-            {
+            if inner.internal.lock().expect("internal").contains(&session) {
                 return;
             }
             let request = params["requestId"].as_str().unwrap_or_default().to_owned();
@@ -1528,6 +1567,41 @@ fn unique_path(folder: &Path, name: &str) -> PathBuf {
         .expect("a free name")
 }
 
+/// Makes an existing profile owner-only, as Chrome now creates it: a
+/// profile from an older build, or one a copy left wider. Best effort;
+/// the folders above it are owner-only either way.
+fn tighten(profile: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut pending = vec![profile.to_owned()];
+        while let Some(folder) = pending.pop() {
+            let Ok(entries) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                // Chrome's singleton lock and socket are symlinks; their
+                // targets aren't the profile's.
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                let mode = if kind.is_dir() {
+                    pending.push(entry.path());
+                    0o700
+                } else if kind.is_file() {
+                    0o600
+                } else {
+                    continue;
+                };
+                let _ =
+                    std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(mode));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = profile;
+}
+
 fn create_private_dir(folder: &Path) -> Result<()> {
     std::fs::create_dir_all(folder)
         .map_err(BrowserError::io("couldn't create the browser's folder"))?;
@@ -1580,6 +1654,20 @@ mod tests {
         assert!(args.contains(&"--proxy-server=http://127.0.0.1:4100".to_owned()));
         assert!(args.contains(&"--proxy-bypass-list=<-loopback>".to_owned()));
         assert!(args.iter().any(|arg| arg.starts_with("--user-data-dir=")));
+        // No keychain or secret-service prompt, ever.
+        if cfg!(target_os = "macos") {
+            assert!(args.contains(&"--use-mock-keychain".to_owned()));
+        }
+        if cfg!(target_os = "linux") {
+            assert!(args.contains(&"--password-store=basic".to_owned()));
+        }
+        if cfg!(windows) {
+            assert!(
+                !args
+                    .iter()
+                    .any(|arg| arg.contains("mock-keychain") || arg.contains("password-store"))
+            );
+        }
         for arg in &args {
             assert!(!arg.starts_with("--remote-debugging-port"), "{arg}");
             assert!(!arg.starts_with("--remote-debugging-address"), "{arg}");

@@ -43,17 +43,11 @@ impl Launch {
             "--disable-default-apps".to_owned(),
             format!("--window-size={},{}", self.window.0, self.window.1),
         ];
-        // The profile's cookies are protected by the app data folder's
-        // permissions, as Playwright's are: the macOS keychain would ask
-        // you for access from a browser you never see, and Linux's secret
-        // service may be missing or locked on a runner. Windows keeps
-        // DPAPI, which never asks.
-        if cfg!(target_os = "macos") {
-            args.push("--use-mock-keychain".to_owned());
-        }
-        if cfg!(target_os = "linux") {
-            args.push("--password-store=basic".to_owned());
-        }
+        args.extend(
+            super::CREDENTIAL_STORE_ARGS
+                .iter()
+                .map(|&arg| arg.to_owned()),
+        );
         // The first tab opens blank rather than on chrome://newtab.
         args.push("about:blank".to_owned());
         args
@@ -143,10 +137,13 @@ fn spawn_platform(executable: &Path, args: &[String]) -> io::Result<(ChromeProce
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    // SAFETY: only async-signal-safe calls (setpgid, fcntl, dup2) between
-    // fork and exec.
+    // SAFETY: only async-signal-safe calls (umask, setpgid, fcntl, dup2)
+    // between fork and exec.
     unsafe {
         command.pre_exec(move || {
+            // Chrome creates its profile owner-only: folders 0700, files
+            // 0600.
+            libc::umask(0o077);
             if libc::setpgid(0, 0) != 0 {
                 return Err(io::Error::last_os_error());
             }

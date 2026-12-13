@@ -235,14 +235,23 @@ The controller starts Chrome with these flags and no others:
 | `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` | WebRTC otherwise sends UDP around the proxy |
 | `--no-first-run`, `--no-default-browser-check`, `--disable-default-apps` | No first-run pages |
 | `--window-size=1280,800` | The viewport the live view shows |
-| `--use-mock-keychain` (macOS), `--password-store=basic` (Linux) | The keychain would ask you for access from a browser you never see, and a runner may have no secret service |
+| `--use-mock-keychain` (macOS), `--password-store=basic` (Linux) | You never see a keychain or secret service prompt from an Orb's browser; see [Keeping the profile private](#keeping-the-profile-private) |
 | `about:blank` | The first tab opens blank |
 
 On macOS and Linux, Chrome reads commands on file descriptor 3 and writes on 4, and leads a process group of its own, so stopping it ends every helper. On Windows, the two pipes are handles that `--remote-debugging-io-pipes` names, inherited through a handle list that holds only the pipes and `NUL`, so no other process the app starts at the same moment inherits them. Chrome runs in a job object assigned at creation and on a private desktop. That spawner comes from agent-browser ([provenance](../provenance/agent-browser.md)).
 
-Chrome on macOS and Linux keeps cookies under a fixed key with those flags, so the profile folder's permissions protect them, as with Playwright. Windows keeps DPAPI.
-
 The CDP client is the controller's own: two threads read and write NUL-ended JSON messages, and commands for a tab carry its flat `sessionId`. It types the 30 or so methods it sends by hand rather than through `chromiumoxide_cdp`, a 650 KB generated crate.
+
+### Keeping the profile private
+
+Chrome normally encrypts a profile's cookies with a key it keeps in the system's credential store: the keychain on macOS, the secret service on Linux, DPAPI on Windows. On macOS the first read pops up "Google Chrome for Testing wants to use your confidential information stored in Chromium Safe Storage in your keychain", from a browser you never see; on Linux the secret service may be locked or missing, as on a runner. So on those two systems the controller starts Chrome with `--use-mock-keychain` or `--password-store=basic`, as Playwright does. You never see a prompt, and Chrome never touches your keychain or secret service. `browser::CREDENTIAL_STORE_ARGS` holds these flags, and every test that starts Chrome itself passes them too. Windows keeps DPAPI, which never asks.
+
+The trade-off: with those flags, Chrome encrypts cookies with a fixed key that every Chromium build knows, so anyone who can read the profile folder can read its cookies. The folder's permissions protect them instead:
+
+- **macOS and Linux**: `orbs/`, `orbs/<orb-id>/` and the profile are owner-only (`0700`). Chrome starts with a `umask` of `077`, so every folder it creates is `0700` and every file `0600`. Opening a browser tightens an existing profile to the same modes.
+- **Windows**: the app data folder sits in your user profile, whose inherited ACL grants SYSTEM, the Administrators group and you, and no broad group such as Everyone or Users. The profile inherits it.
+
+The profile never lives in the workspace. An exported `StorageState` is a credential too; ticket 30 encrypts it before a run moves. `browser::profile_stays_private` checks the flags, the modes of every folder and file Chrome wrote, and on Windows that no broad group appears in the profile's ACL.
 
 ### Tabs
 

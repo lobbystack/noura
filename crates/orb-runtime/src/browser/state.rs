@@ -362,6 +362,7 @@ impl<'a> StoragePage<'a> {
             .as_str()
             .unwrap_or_default()
             .to_owned();
+        inner.internal.lock().expect("internal").insert(id.clone());
         let wanted = id.clone();
         let mut paused = session.cdp.subscribe(move |event: &Event| {
             event.method == "Fetch.requestPaused"

@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use orb_runtime::browser::{
-    Blocked, BrowserError, BrowserEvent, Control, Input, LiveOptions, Note, OrbBrowser, Reload,
-    StorageState,
+    Blocked, BrowserError, BrowserEvent, CREDENTIAL_STORE_ARGS, Control, Input, LiveOptions, Note,
+    OrbBrowser, Reload, StorageState,
 };
 use serde_json::Value;
 
@@ -95,12 +95,14 @@ async fn no_debugging_port() {
         crate::support::real(&chrome),
         "Chrome runs from the toolchain cache"
     );
-    for flag in [
+    let expected = [
         "--remote-debugging-pipe".to_owned(),
         "--headless".to_owned(),
         format!("--proxy-server={}", h.pass.proxy_url()),
         format!("--user-data-dir={}", h.browser.profile().display()),
-    ] {
+    ];
+    let store = CREDENTIAL_STORE_ARGS.iter().map(|&arg| arg.to_owned());
+    for flag in expected.into_iter().chain(store) {
         assert!(args.contains(&flag), "{flag} missing from {args:?}");
     }
     assert!(
@@ -124,8 +126,9 @@ async fn no_debugging_port() {
             "--remote-debugging-port=0",
             "--no-first-run",
             &format!("--user-data-dir={}", profile.path().display()),
-            "about:blank",
         ])
+        .args(CREDENTIAL_STORE_ARGS)
+        .arg("about:blank")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -927,6 +930,84 @@ async fn blocked_addresses() {
             .await,
         Err(BrowserError::Refused(_))
     ));
+}
+
+/// Chrome never asks for the keychain: on macOS and Linux it runs with
+/// the flags that keep it out, and the profile it writes, cookies
+/// included, stays readable by you alone. On Windows the app data's
+/// inherited ACL leaves out every broad group.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Chrome for Testing; the toolchains workflow runs it"]
+async fn profile_stays_private() {
+    let shop = shop();
+    let h = harness().await;
+    h.host("shop.test", SHOP, &shop);
+    let tab = h.browser.open_tab("http://shop.test/login").await.unwrap();
+    wait_until(&h.browser, tab, "document.title === 'login'").await;
+    eval(&h.browser, tab, "document.forms[0].submit()").await;
+    wait_until(&h.browser, tab, "document.title === 'account'").await;
+    h.browser
+        .navigate(tab, "http://shop.test/prefs")
+        .await
+        .unwrap();
+    wait_until(&h.browser, tab, "document.title === 'saved'").await;
+    let (_, args) = command_line(h.browser.chrome_pid().unwrap());
+    for flag in CREDENTIAL_STORE_ARGS {
+        assert!(
+            args.iter().any(|arg| arg == flag),
+            "{flag} missing from {args:?}"
+        );
+    }
+    // Closing writes the cookies and local storage to disk.
+    h.browser.close().await;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let orb = h.browser.profile().parent().unwrap().to_owned();
+        let mode =
+            |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(orb.parent().unwrap()), 0o700, "orbs/");
+        assert_eq!(mode(&orb), 0o700, "orbs/<orb-id>");
+        let mut files = 0;
+        let mut pending = vec![h.browser.profile().to_owned()];
+        while let Some(folder) = pending.pop() {
+            assert_eq!(mode(&folder) & 0o077, 0, "{}", folder.display());
+            for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+                let kind = entry.file_type().unwrap();
+                if kind.is_dir() {
+                    pending.push(entry.path());
+                } else if kind.is_file() {
+                    files += 1;
+                    assert_eq!(
+                        mode(&entry.path()) & 0o077,
+                        0,
+                        "{} is readable by others",
+                        entry.path().display()
+                    );
+                }
+            }
+        }
+        assert!(files > 10, "Chrome wrote its profile: {files} files");
+        assert!(
+            ["Default/Cookies", "Default/Network/Cookies"]
+                .iter()
+                .any(|cookies| h.browser.profile().join(cookies).is_file()),
+            "the cookie store is on disk"
+        );
+    }
+    #[cfg(windows)]
+    {
+        let output = std::process::Command::new("icacls")
+            .arg(h.browser.profile())
+            .output()
+            .unwrap();
+        let acl = String::from_utf8_lossy(&output.stdout).to_lowercase();
+        println!("{acl}");
+        for broad in ["everyone", "builtin\\users", "authenticated users"] {
+            assert!(!acl.contains(broad), "{broad} can read the profile: {acl}");
+        }
+    }
 }
 
 /// A real public page through the system's own network. Run by hand:

@@ -386,6 +386,7 @@ async fn each_platform_starts_its_tools() {
         assert!(printed.contains(&toolchain.version), "{tool}: {printed}");
     }
     let chrome = run.ensure(Tool::Chrome).await.unwrap();
+    // The browser controller's flags keep Chrome out of the keychain.
     let page = std::process::Command::new(&chrome.executable)
         .args([
             "--headless",
@@ -395,9 +396,9 @@ async fn each_platform_starts_its_tools() {
                 "--user-data-dir={}",
                 app_data.path().join("chrome-profile").display()
             ),
-            "--dump-dom",
-            "data:text/html,<p>noura-headless</p>",
         ])
+        .args(orb_runtime::browser::CREDENTIAL_STORE_ARGS)
+        .args(["--dump-dom", "data:text/html,<p>noura-headless</p>"])
         .output()
         .unwrap();
     let dom = String::from_utf8_lossy(&page.stdout);
