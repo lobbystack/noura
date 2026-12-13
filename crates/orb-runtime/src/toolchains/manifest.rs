@@ -457,6 +457,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_manifest_key_this_build_carries_parses() {
+        let key = crate::toolchains::MANIFEST_PUBLIC_KEY.expect("a manifest key");
+        assert!(key.starts_with("RW"), "{key}");
+        assert!(parse_public_key(key).is_ok(), "{key}");
+    }
+
+    #[test]
     fn versions_compare_by_number() {
         use std::cmp::Ordering;
         assert_eq!(
