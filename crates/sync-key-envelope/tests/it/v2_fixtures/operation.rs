@@ -370,8 +370,9 @@ pub fn fixture() -> Fixture {
     f.case(json!({"kind": "path", "name": "4097_bytes", "path": to_hex("a".repeat(4097).as_bytes()), "expect": false}));
 
     // A file payload's path: the rules above, except that a file directly
-    // in `.noura/settings` passes. A text-mode note's path takes the rules
-    // above alone.
+    // in `.noura/settings` passes, and so does a file one folder down in
+    // `.noura/grants` or `.noura/approvals`. A text-mode note's path takes
+    // the rules above alone.
     for (path, valid) in [
         ("Notes/Plan.md", true),
         (".noura/settings/calendar.yaml", true),
@@ -389,6 +390,47 @@ pub fn fixture() -> Fixture {
         (".NOURA/settings/calendar.yaml", false),
         (".noura/workspace.yaml", false),
         (".noura/sync/state", false),
+        (
+            ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-48ab3b125beb5bdb50f6e73fd04d4bac.yaml",
+            true,
+        ),
+        (
+            ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-48ab3b125beb5bdb50f6e73fd04d4bac (2).yaml",
+            true,
+        ),
+        (
+            ".noura/approvals/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z/toolu_01.yaml",
+            true,
+        ),
+        (
+            ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/.DS_Store",
+            false,
+        ),
+        (
+            ".noura/grants/.orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-a.yaml",
+            false,
+        ),
+        (".noura/grants/1-a.yaml", false),
+        (".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x", false),
+        (".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/", false),
+        (
+            ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/a/1-a.yaml",
+            false,
+        ),
+        (
+            ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/../../workspace.yaml",
+            false,
+        ),
+        (".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/CON", false),
+        (
+            ".noura/Grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/1-a.yaml",
+            false,
+        ),
+        (
+            ".noura/approvals/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z/a:b.yaml",
+            false,
+        ),
+        (".noura/leases/orb_01jd8x3k9q2m7v4c6b1n0p5r8x.yaml", false),
         ("Notes/.noura/settings/calendar.yaml", true),
     ] {
         f.case(json!({
