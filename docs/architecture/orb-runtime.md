@@ -217,7 +217,6 @@ A run hands the browser what it needs with `use_run(BrowserRun)`:
 - **`chrome`**: the executable from `RunToolchains::ensure(Tool::Chrome)`
 - **`proxy_url`**: the URL of the run's browser pass, `ProxyRun::open_browser()`
 - **`scratch`**: the run's scratch folder; downloads go to `downloads/` inside it
-- **`workspace`**: the folder `file://` pages may come from, or `None` for no files
 
 Chrome starts on the first call that needs it. A run with another proxy closes it, and the next call starts it with the new run's pass and reopens the tabs.
 
@@ -261,9 +260,11 @@ The model's calls are `tabs`, `open_tab`, `navigate`, `close_tab`, `switch_tab`,
 
 ### Addresses the browser opens
 
-`open_tab` and `navigate` take `http`, `https`, `about:blank`, and `file://` paths inside the run's workspace after symlinks resolve. They refuse anything else with `blocked_url`: Chrome's own pages (`chrome://`, `devtools://`, extensions), `view-source:`, `javascript:` and `data:`.
+`open_tab` and `navigate` take `http`, `https` and `about:blank`. They refuse anything else with `blocked_url`: files, Chrome's own pages (`chrome://`, `devtools://`, extensions), `view-source:`, `javascript:` and `data:`. The model reads workspace files with its file tools, not the browser.
 
-Pages can reach other addresses on their own. When a tab lands on one of Chrome's own pages or on a file outside the workspace, the controller sends it back to `about:blank` and leaves a `Blocked` note. Each tab's `file://` requests pass through `Fetch`, which fails any file outside the workspace, so a workspace page can't frame or load one.
+Chrome itself keeps web pages from opening files or its own pages. If a tab lands on one anyway, the controller sends it back to `about:blank` and leaves a `Blocked` note.
+
+The runtime research proposed `file://` pages from the workspace, with `Fetch` interception on each tab failing any other file. On Windows Server 2025 a navigation to a workspace file under that interception never finished, so files stay out. A later ticket that wants workspace pages in the browser can serve them under a made-up `https` origin that the controller answers with `Fetch.fulfillRequest`, reading each file itself.
 
 ### Downloads
 

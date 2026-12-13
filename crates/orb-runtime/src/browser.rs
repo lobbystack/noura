@@ -229,9 +229,6 @@ pub struct BrowserRun {
     pub proxy_url: String,
     /// The run's scratch folder; downloads land in `downloads/` inside it.
     pub scratch: PathBuf,
-    /// The folder `file://` pages may come from. `None` refuses every
-    /// file.
-    pub workspace: Option<PathBuf>,
 }
 
 impl BrowserRun {
@@ -277,7 +274,6 @@ struct Session {
     process: ChromeProcess,
     proxy_url: String,
     downloads: Mutex<PathBuf>,
-    workspace: Option<PathBuf>,
 }
 
 impl Session {
@@ -408,12 +404,10 @@ impl OrbBrowser {
     /// proxy, it closes, and the next call starts it with this one and
     /// reopens the tabs.
     pub async fn use_run(&self, run: BrowserRun) -> Result<()> {
-        let previous = self.inner.run.lock().expect("run").replace(run.clone());
+        self.inner.run.lock().expect("run").replace(run.clone());
         let session = self.inner.current.borrow().clone();
         if let Some(session) = session {
-            if session.proxy_url != run.proxy_url
-                || previous.as_ref().map(|p| &p.workspace) != Some(&run.workspace)
-            {
+            if session.proxy_url != run.proxy_url {
                 self.inner.close_session(None).await;
             } else {
                 self.inner.set_downloads(&session, &run).await?;
@@ -657,14 +651,6 @@ impl Inner {
             .collect()
     }
 
-    fn workspace(&self) -> Option<PathBuf> {
-        self.run
-            .lock()
-            .expect("run")
-            .as_ref()
-            .and_then(|run| run.workspace.clone())
-    }
-
     /// Waits while you have control, then makes sure Chrome runs.
     async fn for_orb(self: &Arc<Self>) -> Result<Arc<Session>> {
         let mut control = self.control.subscribe();
@@ -749,7 +735,6 @@ impl Inner {
             process,
             proxy_url: run.proxy_url.clone(),
             downloads: Mutex::new(run.downloads()),
-            workspace: run.workspace.clone(),
         });
         let ready = session
             .cdp
@@ -864,7 +849,7 @@ impl Inner {
         // its first page, which can cut short a load sent to it, so it
         // closes once the others exist.
         for (tab, url) in urls {
-            let url = match urls::check_open(&url, session.workspace.as_deref()) {
+            let url = match urls::check_open(&url) {
                 Ok(url) => url,
                 Err(_) => "about:blank".to_owned(),
             };
@@ -895,9 +880,9 @@ impl Inner {
         Ok(())
     }
 
-    /// Opens a blank page for `tab`, attaches with the `file://` guard on,
-    /// and only then loads `url`, so not even the first load escapes the
-    /// guard. A load that fails leaves the tab open on Chrome's error page.
+    /// Opens a blank page for `tab`, attaches, and only then loads `url`,
+    /// so the controller sees the first load's events too. A load that
+    /// fails leaves the tab open on Chrome's error page.
     async fn open_target(&self, session: &Session, tab: TabId, url: &str) -> Result<()> {
         let created = session
             .cdp
@@ -926,9 +911,8 @@ impl Inner {
         }
     }
 
-    /// Attaches to a tab's page and turns on what the controller watches:
-    /// page and network events, and `file://` requests, which pass only
-    /// inside the workspace.
+    /// Attaches to a tab's page and turns on the page and network events
+    /// the controller watches.
     async fn attach(&self, session: &Session, tab: TabId) -> Result<String> {
         let target = self
             .tabs
@@ -950,14 +934,7 @@ impl Inner {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        for (method, params) in [
-            ("Page.enable", json!({})),
-            ("Network.enable", json!({})),
-            (
-                "Fetch.enable",
-                json!({"patterns": [{"urlPattern": "file:*"}]}),
-            ),
-        ] {
+        for (method, params) in [("Page.enable", json!({})), ("Network.enable", json!({}))] {
             session
                 .cdp
                 .call(method, params, Some(&id))
@@ -984,7 +961,7 @@ impl Inner {
     }
 
     async fn open_tab(&self, session: &Session, url: &str) -> Result<TabId> {
-        let url = self.check(url, session)?;
+        let url = self.check(url)?;
         // The blank tab Chrome started with gives its number to the first
         // tab opened, and closes.
         let pristine = {
@@ -1020,17 +997,15 @@ impl Inner {
         Ok(tab)
     }
 
-    fn check(&self, url: &str, session: &Session) -> Result<String> {
-        urls::check_open(url, session.workspace.as_deref()).map_err(|reason| {
-            BrowserError::Blocked {
-                url: url.to_owned(),
-                reason,
-            }
+    fn check(&self, url: &str) -> Result<String> {
+        urls::check_open(url).map_err(|reason| BrowserError::Blocked {
+            url: url.to_owned(),
+            reason,
         })
     }
 
     async fn navigate(&self, session: &Session, tab: TabId, url: &str) -> Result<()> {
-        let url = self.check(url, session)?;
+        let url = self.check(url)?;
         self.navigate_session(session, tab, &url).await
     }
 
@@ -1281,8 +1256,7 @@ async fn handle_event(inner: &Arc<Inner>, cdp: &Arc<Cdp>, generation: u64, event
                     .expect("origins")
                     .insert(parsed.origin().ascii_serialization());
             }
-            let workspace = inner.workspace();
-            if let Err(reason) = urls::page_allowed(&url, workspace.as_deref()) {
+            if let Err(reason) = urls::page_allowed(&url) {
                 inner.note(Note::Blocked {
                     url: url.clone(),
                     reason,
@@ -1315,32 +1289,6 @@ async fn handle_event(inner: &Arc<Inner>, cdp: &Arc<Cdp>, generation: u64, event
             {
                 entry.session = None;
             }
-        }
-        "Fetch.requestPaused" => {
-            // The controller's storage page answers its own requests.
-            let Some(session) = event.session.clone() else {
-                return;
-            };
-            if inner.internal.lock().expect("internal").contains(&session) {
-                return;
-            }
-            let request = params["requestId"].as_str().unwrap_or_default().to_owned();
-            let url = params["request"]["url"].as_str().unwrap_or_default();
-            let workspace = inner.workspace();
-            let allowed =
-                url::Url::parse(url).is_ok_and(|url| urls::file_inside(&url, workspace.as_deref()));
-            let cdp = cdp.clone();
-            tokio::spawn(async move {
-                let (method, params) = if allowed {
-                    ("Fetch.continueRequest", json!({"requestId": request}))
-                } else {
-                    (
-                        "Fetch.failRequest",
-                        json!({"requestId": request, "errorReason": "AccessDenied"}),
-                    )
-                };
-                let _ = cdp.call(method, params, Some(&session)).await;
-            });
         }
         "Network.requestWillBeSent" => {
             let Some(session) = &event.session else {

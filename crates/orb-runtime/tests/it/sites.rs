@@ -353,7 +353,6 @@ pub struct Harness {
 pub struct Options {
     pub orb_id: &'static str,
     pub config: Box<dyn FnOnce(&mut BrowserConfig)>,
-    pub workspace: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -361,7 +360,6 @@ impl Default for Options {
         Self {
             orb_id: "orb-a",
             config: Box::new(|_| {}),
-            workspace: None,
         }
     }
 }
@@ -390,7 +388,6 @@ impl Harness {
                 chrome: chrome(),
                 proxy_url: pass.proxy_url(),
                 scratch: folders.scratch().to_owned(),
-                workspace: options.workspace,
             })
             .await
             .unwrap();
@@ -429,9 +426,10 @@ pub async fn eval(
     result["result"]["value"].clone()
 }
 
-/// Polls `expression` until it returns `true`, for up to 20 seconds.
+/// Polls `expression` until it returns `true`, for up to 60 seconds:
+/// Chrome under emulation on a busy Windows on Arm runner is slow.
 pub async fn wait_until(browser: &OrbBrowser, tab: orb_runtime::browser::TabId, expression: &str) {
-    for _ in 0..200 {
+    for _ in 0..600 {
         if eval(browser, tab, expression).await == serde_json::Value::Bool(true) {
             return;
         }

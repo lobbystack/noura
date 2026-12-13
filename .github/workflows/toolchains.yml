@@ -125,9 +125,11 @@ jobs:
         run: 'cargo test --locked -p orb-runtime --test it toolchains::each_platform_starts_its_tools -- --ignored --nocapture'
         env:
           NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
-      # live_public_page reaches the internet and runs only by hand.
+      # live_public_page reaches the internet and runs only by hand. One
+      # test at a time: Chrome under emulation on Windows on Arm is slow
+      # enough that two at once miss their timeouts.
       - name: Run the browser controller's tests
-        run: 'cargo test --locked -p orb-runtime --test it browser:: -- --ignored --nocapture --skip browser::live_public_page --test-threads=2'
+        run: 'cargo test --locked -p orb-runtime --test it browser:: -- --ignored --nocapture --skip browser::live_public_page --test-threads=1'
         env:
           NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
           NOURA_BROWSER_TEST_CACHE: ${{ runner.temp }}/browser-cache

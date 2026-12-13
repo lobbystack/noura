@@ -675,7 +675,6 @@ async fn downloads() {
         Options {
             orb_id: "orb-small",
             config: Box::new(|config| config.max_download = 1024 * 1024),
-            ..Options::default()
         },
     )
     .await;
@@ -829,33 +828,18 @@ async fn closes_when_idle() {
     wait_until(&h.browser, tab, "document.title === 'page'").await;
 }
 
-/// The controller opens web pages and workspace files only: Chrome's own
-/// pages and files outside the workspace stay shut, whether asked for or
-/// reached from a page.
+/// The controller opens web pages only: Chrome's own pages, files and
+/// other schemes stay shut, and the model's raw calls can't navigate or
+/// reach the browser around it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs Chrome for Testing; the toolchains workflow runs it"]
 async fn blocked_addresses() {
-    let workspace = tempfile::tempdir().unwrap();
-    let workspace_path = crate::support::real(workspace.path());
-    let outside = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(outside.path(), "outside-secret").unwrap();
-    let outside_url = url::Url::from_file_path(crate::support::real(outside.path())).unwrap();
-    std::fs::write(workspace_path.join("note.txt"), "inside-text").unwrap();
-    std::fs::write(
-        workspace_path.join("page.html"),
-        format!(
-            "<title>workspace</title><iframe id=f src='{outside_url}'></iframe><a id=out href='{outside_url}'>out</a>"
-        ),
-    )
-    .unwrap();
-    let h = Harness::start(
-        Arc::new(FakeNet::default()),
-        Options {
-            workspace: Some(workspace_path.clone()),
-            ..Options::default()
-        },
-    )
-    .await;
+    let site = simple_site();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), "file-secret").unwrap();
+    let file_url = url::Url::from_file_path(crate::support::real(file.path())).unwrap();
+    let h = harness().await;
+    h.host("site.test", SITE, &site);
 
     for (url, reason) in [
         ("chrome://version", Blocked::Scheme),
@@ -865,71 +849,48 @@ async fn blocked_addresses() {
         ),
         ("view-source:http://site.test/", Blocked::Scheme),
         ("javascript:alert(1)", Blocked::Scheme),
-        (outside_url.as_str(), Blocked::OutsideWorkspace),
+        ("data:text/html,hi", Blocked::Scheme),
+        (file_url.as_str(), Blocked::File),
     ] {
         match h.browser.open_tab(url).await {
             Err(BrowserError::Blocked { reason: got, .. }) => assert_eq!(got, reason, "{url}"),
             other => panic!("{url}: {other:?}"),
         }
     }
-
-    let page = url::Url::from_file_path(workspace_path.join("page.html")).unwrap();
-    let tab = h.browser.open_tab(page.as_str()).await.unwrap();
-    wait_until(&h.browser, tab, "document.title === 'workspace'").await;
-    // The frame from outside the workspace loads nothing.
+    let tab = h.browser.open_tab("http://site.test/").await.unwrap();
+    wait_until(&h.browser, tab, "document.title === 'home'").await;
+    assert!(matches!(
+        h.browser.navigate(tab, file_url.as_str()).await,
+        Err(BrowserError::Blocked {
+            reason: Blocked::File,
+            ..
+        })
+    ));
+    // A page can't send itself to a file or to Chrome's own pages either.
+    eval(&h.browser, tab, &format!("location.href = '{file_url}'")).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let framed = eval(
-        &h.browser,
-        tab,
-        "(() => { try { return document.getElementById('f').contentDocument.body.innerText } catch (e) { return 'unreadable' } })()",
-    )
-    .await;
-    assert_ne!(framed, "outside-secret");
-    // Following a link out of the workspace lands on about:blank.
-    eval(&h.browser, tab, "document.getElementById('out').click()").await;
-    let notes = wait_for_note(&h.browser, |note| matches!(note, Note::Blocked { .. })).await;
-    assert!(
-        notes.iter().any(|note| matches!(
-            note,
-            Note::Blocked {
-                reason: Blocked::OutsideWorkspace,
-                ..
-            }
-        )),
-        "{notes:?}"
-    );
-    wait_until(&h.browser, tab, "location.href === 'about:blank'").await;
-    let text = h
-        .browser
-        .open_tab(
-            url::Url::from_file_path(workspace_path.join("note.txt"))
-                .unwrap()
-                .as_str(),
-        )
-        .await
-        .unwrap();
-    wait_until(
-        &h.browser,
-        text,
-        "document.body.innerText.includes('inside-text')",
-    )
-    .await;
-    assert!(matches!(
-        h.browser
-            .call(text, "Target.createTarget", serde_json::json!({}))
-            .await,
-        Err(BrowserError::Refused(_))
-    ));
-    assert!(matches!(
-        h.browser
-            .call(
-                text,
-                "Page.navigate",
-                serde_json::json!({"url": "chrome://version"})
-            )
-            .await,
-        Err(BrowserError::Refused(_))
-    ));
+    assert_eq!(eval(&h.browser, tab, "document.title").await, "home");
+    for (method, params) in [
+        (
+            "Target.createTarget",
+            serde_json::json!({"url": "chrome://version"}),
+        ),
+        (
+            "Page.navigate",
+            serde_json::json!({"url": "chrome://version"}),
+        ),
+        ("Browser.close", serde_json::json!({})),
+        ("Storage.getCookies", serde_json::json!({})),
+        ("Network.loadNetworkResource", serde_json::json!({})),
+    ] {
+        assert!(
+            matches!(
+                h.browser.call(tab, method, params).await,
+                Err(BrowserError::Refused(_))
+            ),
+            "{method}"
+        );
+    }
 }
 
 /// Chrome never asks for the keychain: on macOS and Linux it runs with
@@ -1032,7 +993,6 @@ async fn live_public_page() {
             chrome: crate::sites::chrome(),
             proxy_url: pass.proxy_url(),
             scratch: folders.scratch().to_owned(),
-            workspace: None,
         })
         .await
         .unwrap();
