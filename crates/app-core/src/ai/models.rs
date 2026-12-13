@@ -128,6 +128,27 @@ pub(crate) fn reasoning(
     })
 }
 
+/// Whether the model `model` of a provider of `kind` takes images in a
+/// request. Noura says yes only for the models it knows do: every Claude
+/// and Gemini model, OpenAI's GPT-4o, GPT-4.1, GPT-5 and o-series models
+/// past o1-mini, and Grok 4. Any other model gets a note in place of an
+/// image.
+pub(crate) fn takes_images(kind: &str, model: &str) -> bool {
+    let model = model.rsplit('/').next().unwrap_or(model);
+    match kind {
+        "anthropic" => model.starts_with("claude-"),
+        "gemini" => model.starts_with("gemini-"),
+        "openai" | "openai_resp" | "chatgpt" => {
+            ["gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4"]
+                .iter()
+                .any(|prefix| model.starts_with(prefix))
+                || (model.starts_with("o1") && !model.starts_with("o1-mini"))
+        }
+        "xai" => model.starts_with("grok-4"),
+        _ => false,
+    }
+}
+
 /// The efforts the model `model` of a provider of `kind` takes, or none
 /// when Noura can't set how hard it reasons.
 pub(crate) fn efforts_of(kind: &str, model: &str) -> Option<Efforts> {

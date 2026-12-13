@@ -81,11 +81,22 @@ fn an_orb_runs_the_tools_it_lists_without_asking_and_records_each_call() {
     assert_eq!(asked.len(), 2);
     // Only the tools the file lists, though Tasks offers four.
     assert_eq!(asked[0].tools, ["tasks__create"]);
-    assert!(asked[0].system[0].starts_with("You are Meetings, an Orb"));
-    assert!(asked[0].system[0].contains("## Your instructions\nYou turn meetings"));
-    assert!(asked[0].system[0].contains(&format!(
-        "## Your memory: {MEMORY_FILE}\n- Ada owns the deck."
-    )));
+    assert!(
+        orbs::section(&asked[0], "identity")
+            .unwrap()
+            .starts_with("You are Meetings, an Orb")
+    );
+    let orb = orbs::section(&asked[0], "orb").unwrap();
+    assert!(
+        orb.contains("<instructions path=\"Orbs/Meetings/Meetings.md\">\nYou turn meetings"),
+        "{orb}"
+    );
+    assert!(
+        orb.contains(&format!(
+            "<memory path=\"{MEMORY_FILE}\">\n- Ada owns the deck."
+        )),
+        "{orb}"
+    );
     assert_eq!(
         asked[1].messages,
         [
@@ -179,8 +190,8 @@ fn an_orb_remembers_and_reads_only_what_its_reads_allow() {
     );
     let asked = provider.requests();
     assert!(
-        asked[1].system[0].contains("- Ada prefers Fridays."),
-        "memory is read again"
+        !asked[1].system[1].contains("- Ada prefers Fridays."),
+        "memory loads once per run"
     );
     let read = support::ai::tool_result(&mut app, &fixture.root, "call_2");
     assert_eq!(read["body"], "Tomatoes by the wall.\n", "{read}");

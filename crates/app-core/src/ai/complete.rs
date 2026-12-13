@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use local_core::{AiModelRef, AiStreamEvent, AiStreamInput};
 use plugin_host::{AiCompletion, AiCompletionRequest, AiFailure};
 
-use super::history::{BASE_INSTRUCTIONS, text};
+use super::history::text;
+use super::prompt::COMPLETION_INSTRUCTIONS;
 use super::{Ai, failure_of, lock, uuid_v4};
 
 /// How long a completion may take before Noura gives up on it.
@@ -41,7 +42,7 @@ impl Ai {
                 .find(|provider| provider.enabled)
                 .ok_or_else(|| failure("no_provider", "Add an AI provider in Settings first."))?,
         };
-        let mut instructions = BASE_INSTRUCTIONS.to_owned();
+        let mut instructions = COMPLETION_INSTRUCTIONS.to_owned();
         if let Some(more) = request
             .instructions
             .as_deref()
@@ -65,6 +66,7 @@ impl Ai {
             messages: vec![text("system", &instructions), text("user", &request.prompt)],
             tools: None,
             reasoning: None,
+            cache_after: None,
         };
         let client = lock(&self.client).clone();
         let mut frames = {

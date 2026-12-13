@@ -1,6 +1,6 @@
-//! Seam 1: what each request carries besides the chat. Noura's
-//! instructions come first, followed by the body of the workspace's root
-//! AGENTS.md when it has one, and a chat that no longer fits the
+//! Seam 1: what each request carries besides the chat. Noura's prompt
+//! comes first, with the body of the workspace's root AGENTS.md in its
+//! project instructions when it has one, and a chat that no longer fits the
 //! provider's context window gets a context summary that later requests
 //! send in place of the messages it covers.
 
@@ -15,8 +15,8 @@ use support::{
     plugins,
 };
 
-/// The first words of Noura's instructions.
-const INSTRUCTIONS: &str = "You are Noura, the local-first workspace assistant.";
+/// The first words of Noura's prompt.
+const INSTRUCTIONS: &str = "<identity>\nYou are Noura, ";
 
 /// A workspace holding `files` with the AI plugin on and the provider
 /// Local allowed, which reads `window` tokens at most. The app comes
@@ -55,7 +55,7 @@ impl Chatting {
 }
 
 #[test]
-fn each_request_sends_noura_s_instructions_then_the_workspace_s_agents_md() {
+fn each_run_sends_noura_s_prompt_with_the_workspace_s_agents_md() {
     let Some(mut chatting) = Chatting::new(
         &[("AGENTS.md", b"Keep tasks short.\nWrite in French.\n")],
         None,
@@ -66,21 +66,24 @@ fn each_request_sends_noura_s_instructions_then_the_workspace_s_agents_md() {
     chatting.chat_once("Plan the garden", "Plant garlic.");
 
     let system = chatting.provider.requests()[0].system.clone();
-    assert_eq!(system.len(), 1, "{system:?}");
+    assert_eq!(system.len(), 2, "{system:?}");
     assert!(system[0].starts_with(INSTRUCTIONS), "{system:?}");
     assert!(
         system[0].ends_with(
-            "\n\n## Workspace instructions: AGENTS.md\nKeep tasks short.\nWrite in French."
+            "\n\n<project_instructions path=\"AGENTS.md\">\nKeep tasks short.\nWrite in \
+             French.\n</project_instructions>"
         ),
         "{system:?}"
     );
 
-    // Each request reads the file again.
+    // Each run reads the file again.
     std::fs::write(chatting.fixture.root.join("AGENTS.md"), "Be brief.\n").unwrap();
     chatting.chat_once("And then?", "Water it.");
     let system = chatting.provider.requests()[1].system.clone();
     assert!(
-        system[0].ends_with("\n\n## Workspace instructions: AGENTS.md\nBe brief."),
+        system[0].ends_with(
+            "\n\n<project_instructions path=\"AGENTS.md\">\nBe brief.\n</project_instructions>"
+        ),
         "{system:?}"
     );
 }
@@ -92,9 +95,9 @@ fn a_missing_or_unreadable_agents_md_leaves_noura_s_instructions_alone() {
     };
     chatting.chat_once("Plan the garden", "Plant garlic.");
     let alone = chatting.provider.requests()[0].system.clone();
-    assert_eq!(alone.len(), 1);
+    assert_eq!(alone.len(), 2);
     assert!(alone[0].starts_with(INSTRUCTIONS));
-    assert!(!alone[0].contains("Workspace instructions"), "{alone:?}");
+    assert!(!alone[0].contains("<project_instructions"), "{alone:?}");
 
     // Bytes that aren't UTF-8 can't be read as Markdown.
     std::fs::write(chatting.fixture.root.join("AGENTS.md"), [0xff, 0xfe, 0x00]).unwrap();
@@ -104,13 +107,15 @@ fn a_missing_or_unreadable_agents_md_leaves_noura_s_instructions_alone() {
 
 #[test]
 fn a_chat_that_outgrows_the_context_window_sends_a_summary_in_place_of_its_earlier_messages() {
-    let Some(mut chatting) = Chatting::new(&[], Some(300)) else {
+    let Some(mut chatting) = Chatting::new(&[], None) else {
         return;
     };
     let first = "a".repeat(100);
     let answer = "b".repeat(200);
     chatting.chat_once(&first, &answer);
     assert_eq!(chatting.provider.requests().len(), 1, "the chat still fits");
+    let provider = chatting.provider.clone();
+    ai::set_window_beyond_prompt(&mut chatting.app, &provider, &chatting.id, 150);
 
     let long = "c".repeat(400);
     ai::send(&mut chatting.app, &long, &chatting.id);
@@ -133,7 +138,7 @@ fn a_chat_that_outgrows_the_context_window_sends_a_summary_in_place_of_its_earli
     let answering = provider.requests()[2].clone();
     assert!(answering.system[0].starts_with(INSTRUCTIONS));
     assert_eq!(
-        answering.system[1],
+        answering.system[2],
         "## Summary of the earlier conversation\nYou asked about a, and I answered b."
     );
     assert_eq!(answering.messages, [format!("user: {long}")]);
@@ -163,7 +168,7 @@ fn a_chat_that_outgrows_the_context_window_sends_a_summary_in_place_of_its_earli
     // Later requests keep the summary in place of what it covers.
     chatting.chat_once("d", "e");
     let later = provider.requests()[3].clone();
-    assert_eq!(later.system.len(), 2);
+    assert_eq!(later.system.len(), 3);
     assert_eq!(
         later.messages,
         [
@@ -190,11 +195,12 @@ fn a_tool_round_after_a_summary_asks_for_no_second_summary() {
     let Some(_chat) = ai::with_ai(&mut app, &provider) else {
         return;
     };
-    let mut input = ai::provider("Local", "ollama", "llama3", None);
-    input.context_window = Some(300);
-    let id = app.save_ai_provider(input).unwrap();
+    let id = app
+        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+        .unwrap();
     support::settle(&mut app);
     ai::chat_once(&mut app, &provider, &id, &"a".repeat(100), &"b".repeat(200));
+    ai::set_window_beyond_prompt(&mut app, &provider, &id, 150);
 
     // A message that doesn't fit even after the summary.
     let long = "c".repeat(1200);
@@ -224,7 +230,7 @@ fn a_tool_round_after_a_summary_asks_for_no_second_summary() {
     });
     let next = provider.requests()[3].clone();
     assert_eq!(
-        next.system[1],
+        next.system[2],
         "## Summary of the earlier conversation\nYou asked about a, and I answered b."
     );
     assert_eq!(next.messages[0], format!("user: {long}"));

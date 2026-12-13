@@ -95,6 +95,7 @@ mod plugins_off;
 mod preferences;
 mod project_board;
 mod projects;
+mod prompt;
 mod quick_open;
 mod rail;
 mod recovery;

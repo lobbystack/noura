@@ -27,11 +27,7 @@ impl AiStreamer for GenAiStreamer {
                 request.credential.as_deref(),
                 "ai_stream",
             )?;
-            let messages = request
-                .messages
-                .into_iter()
-                .map(|message| message_from_parts(message, &kind, "ai_stream"))
-                .collect::<Result<Vec<_>>>()?;
+            let messages = chat_messages(request.messages, request.cache_after, &kind)?;
             let tools: Vec<Tool> = request
                 .tools
                 .into_iter()
@@ -96,6 +92,29 @@ impl AiStreamer for GenAiStreamer {
             Ok(stream)
         })
     }
+}
+
+/// The `genai` messages for `messages`, to a provider of `kind`, with a
+/// cache mark on the message at `cache_after`. Anthropic writes it as
+/// that block's `cache_control`; providers that cache a stable prefix by
+/// themselves, as OpenAI and Gemini do, ignore it.
+pub(super) fn chat_messages(
+    messages: Vec<AiTransportMessage>,
+    cache_after: Option<usize>,
+    kind: &str,
+) -> Result<Vec<ChatMessage>> {
+    messages
+        .into_iter()
+        .enumerate()
+        .map(|(index, message)| {
+            let message = message_from_parts(message, kind, "ai_stream")?;
+            Ok(if cache_after == Some(index) {
+                message.with_options(genai::chat::CacheControl::Ephemeral)
+            } else {
+                message
+            })
+        })
+        .collect()
 }
 
 /// Whether a request to `provider` goes nowhere without a key: a hosted
@@ -284,6 +303,9 @@ fn message_from_parts(
                 parts
             }
             AiContentPart::Text { text } => vec![ContentPart::Text(text)],
+            AiContentPart::Image { media_type, data } => vec![ContentPart::Binary(
+                genai::chat::Binary::from_base64(media_type, data, None),
+            )],
             AiContentPart::ToolResult {
                 call_id,
                 name,

@@ -222,6 +222,7 @@ pub(crate) fn stream(ai: &AiFoundation, messages: Vec<AiTransportMessage>) -> Ai
         messages,
         tools: Some(vec![add_task()]),
         reasoning: None,
+        cache_after: None,
     })
     .unwrap()
 }
@@ -481,6 +482,85 @@ async fn an_anthropic_provider_streams_an_answer_and_a_tool_call() {
     assert_eq!(heard.body["stream"], true);
     assert_eq!(heard.body["system"], "Be brief.");
     assert_eq!(heard.body["tools"][0]["name"], "add_task");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn anthropic_gets_one_cache_mark_and_the_images_of_a_user_message() {
+    let answer = vec![
+        json!({
+            "type": "message_start",
+            "message": {
+                "id": "msg_1", "type": "message", "role": "assistant", "model": "test-model",
+                "content": [], "stop_reason": null,
+                "usage": { "input_tokens": 11, "output_tokens": 0 },
+            },
+        }),
+        json!({ "type": "content_block_start", "index": 0,
+                "content_block": { "type": "text", "text": "" } }),
+        json!({ "type": "content_block_delta", "index": 0,
+                "delta": { "type": "text_delta", "text": "A garden." } }),
+        json!({ "type": "content_block_stop", "index": 0 }),
+        json!({ "type": "message_delta",
+                "delta": { "stop_reason": "end_turn", "stop_sequence": null },
+                "usage": { "output_tokens": 3 } }),
+        json!({ "type": "message_stop" }),
+    ];
+    let provider = LocalProvider::start(Answer::Events(answer)).await;
+    let settings = settings("anthropic", &provider.endpoint);
+    let mut input = AiStreamInput {
+        operation_id: OPERATION.into(),
+        model: AiModelRef {
+            provider_id: "local".into(),
+            model: "test-model".into(),
+        },
+        messages: vec![
+            text("system", "<identity>\nYou are Noura.\n</identity>"),
+            text("system", "<environment>\nToday: 2026-11-16\n</environment>"),
+            AiTransportMessage {
+                role: "user".into(),
+                content: vec![
+                    AiContentPart::Text {
+                        text: "What's in it?".into(),
+                    },
+                    AiContentPart::Image {
+                        media_type: "image/png".into(),
+                        data: "iVBORw0KGgo=".into(),
+                    },
+                ],
+            },
+        ],
+        tools: None,
+        reasoning: None,
+        cache_after: Some(0),
+    };
+    let events = events(settings.ai.start_stream(input.clone()).unwrap()).await;
+    assert_eq!(answer_text(&events), "A garden.");
+
+    let (heard, _) = provider.heard().await;
+    let body = &heard.body;
+    assert_eq!(
+        body.to_string().matches("\"cache_control\"").count(),
+        1,
+        "{body}"
+    );
+    assert_eq!(
+        body["system"][0]["cache_control"]["type"], "ephemeral",
+        "{body}"
+    );
+    assert_eq!(body["system"][1].get("cache_control"), None, "{body}");
+    let image = &body["messages"][0]["content"][1];
+    assert_eq!(image["type"], "image", "{body}");
+    assert_eq!(image["source"]["media_type"], "image/png");
+    assert_eq!(image["source"]["data"], "iVBORw0KGgo=");
+
+    // An image of a type no provider takes never leaves.
+    input.cache_after = None;
+    let AiContentPart::Image { media_type, .. } = &mut input.messages[2].content[1] else {
+        unreachable!();
+    };
+    *media_type = "image/tiff".into();
+    let refused = settings.ai.start_stream(input).err().expect("refused");
+    assert_eq!(refused.code, "message_content_invalid");
 }
 
 #[tokio::test(flavor = "multi_thread")]

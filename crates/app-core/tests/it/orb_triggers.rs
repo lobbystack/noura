@@ -212,7 +212,7 @@ fn an_event_starts_its_orbs_once_per_object_but_never_from_an_orbs_own_tool_call
     ));
     let fixture = fixture_with(&files);
     let provider = Scripted::new(|request| {
-        let triage = request.system[0].starts_with("You are Triage");
+        let triage = request.system[0].contains("You are Triage");
         if triage && !orbs::has_result(request) {
             Reply::Call("probe__emit".to_owned(), serde_json::json!({}))
         } else {
@@ -268,7 +268,7 @@ fn an_event_starts_its_orbs_once_per_object_but_never_from_an_orbs_own_tool_call
     let opening = provider
         .requests()
         .into_iter()
-        .find(|request| request.system[0].starts_with("You are Meetings"))
+        .find(|request| request.system[0].contains("You are Meetings"))
         .unwrap()
         .messages[0]
         .clone();

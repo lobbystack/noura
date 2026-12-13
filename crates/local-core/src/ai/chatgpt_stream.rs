@@ -107,6 +107,16 @@ pub(super) fn request_body(request: &ResolvedAiStreamRequest) -> Value {
                     "role": "user",
                     "content": [{ "type": "input_text", "text": text }],
                 })),
+                ("user", AiContentPart::Image { media_type, data }) => {
+                    input.push(serde_json::json!({
+                        "type": "message",
+                        "role": "user",
+                        "content": [{
+                            "type": "input_image",
+                            "image_url": format!("data:{media_type};base64,{data}"),
+                        }],
+                    }));
+                }
                 ("assistant", AiContentPart::Text { text }) if !text.is_empty() => {
                     input.push(serde_json::json!({
                         "type": "message",

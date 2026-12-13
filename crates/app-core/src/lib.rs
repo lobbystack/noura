@@ -78,13 +78,14 @@ mod workspace;
 mod writes;
 
 pub use agent::AgentWorkspace;
+pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::{
     AI_KEY_PROVIDERS, AiProviderChoice, AiProviderInput, AiProviderRow, AiToolPrompt,
     DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WebSearchRow,
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
 };
 #[cfg(feature = "test-hooks")]
-pub use ai::{AiRunStop, AiToolGate, trigger_run_id};
+pub use ai::{AiRunStop, AiToolGate, estimate_tokens, trigger_run_id};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,

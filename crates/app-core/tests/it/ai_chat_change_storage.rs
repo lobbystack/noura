@@ -556,12 +556,13 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     let Some(_chat) = ai::with_ai(&mut app, &provider) else {
         return;
     };
-    let mut input = ai::provider("Local", "ollama", "llama3", None);
-    input.context_window = Some(300);
-    let id = app.save_ai_provider(input).unwrap();
+    let id = app
+        .save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+        .unwrap();
     support::settle(&mut app);
     let root = fixture.root.clone();
     ai::chat_once(&mut app, &provider, &id, &"a".repeat(100), &"b".repeat(200));
+    ai::set_window_beyond_prompt(&mut app, &provider, &id, 150);
     let chat = ai::chat_ids(&app)[0].clone();
     let failed = |app: &App| {
         ai::buttons(app).is_empty()
@@ -604,7 +605,7 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     });
     let answering = provider.requests()[2].clone();
     assert_eq!(
-        answering.system[1],
+        answering.system[2],
         format!("## Summary of the earlier conversation\n{SUMMARY}")
     );
     assert_eq!(answering.messages, [format!("user: {long}")]);

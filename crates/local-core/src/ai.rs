@@ -107,7 +107,18 @@ pub enum AiContentPart {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         call_id: Option<String>,
     },
+    /// An image, in a user message, such as one a tool returned. Only a
+    /// model that takes images gets one.
+    Image {
+        /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+        media_type: String,
+        /// The image's bytes in standard base64.
+        data: String,
+    },
 }
+
+/// The image types a request may carry.
+pub const AI_IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -162,6 +173,12 @@ pub struct AiStreamInput {
     /// How hard the model reasons, or none for the provider's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<AiReasoning>,
+    /// The index of the message the provider's prompt cache may end
+    /// after: the messages up to it stay the same from one request to the
+    /// next. A provider that takes a cache mark, such as Anthropic, gets
+    /// one there; the others cache a stable prefix by themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_after: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -241,6 +258,9 @@ pub struct ResolvedAiStreamRequest {
     pub messages: Vec<AiTransportMessage>,
     pub tools: Vec<AiToolDefinition>,
     pub reasoning: Option<AiReasoning>,
+    /// The message the prompt cache may end after, as
+    /// [`AiStreamInput::cache_after`] says.
+    pub cache_after: Option<usize>,
 }
 
 pub type AiProviderEventStream = Pin<Box<dyn Stream<Item = Result<AiProviderStreamEvent>> + Send>>;
@@ -642,12 +662,16 @@ impl AiFoundation {
             .start(input.operation_id.clone(), provider.id.clone())?;
         let (sender, receiver) = mpsc::channel(STREAM_BUFFER_CAPACITY);
         let model = input.model;
+        let cache_after = input
+            .cache_after
+            .filter(|index| *index < input.messages.len());
         let request = ResolvedAiStreamRequest {
             provider,
             credential,
             messages: input.messages,
             tools: input.tools.unwrap_or_default(),
             reasoning: input.reasoning,
+            cache_after,
         };
         if plan {
             let streamer = Arc::new(PlanStreamer {
@@ -1116,6 +1140,7 @@ mod tests {
                 input_schema: serde_json::json!({"type": "object", "properties": {"path": {"type": "string"}}}),
             }]),
             reasoning: None,
+            cache_after: None,
         }
     }
 

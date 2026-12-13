@@ -50,11 +50,20 @@ mod history;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod orbs;
+pub mod prompt;
 pub(crate) mod run;
 mod tools;
 mod web;
 
 pub use web::WebSearchRow;
+
+/// The size of `text` in tokens, as Noura estimates a request's size
+/// before the provider counts it, for tests that hold the prompt to its
+/// budget.
+#[cfg(feature = "test-hooks")]
+pub fn estimate_tokens(text: &str) -> u64 {
+    history::estimate(&[history::text("system", text)], None)
+}
 #[cfg(feature = "test-hooks")]
 pub use {
     run::driver::{RunStop as AiRunStop, ToolGate as AiToolGate},
@@ -250,6 +259,10 @@ struct Run {
     thoughts: Vec<history::Thoughts>,
     /// Where its driver hears Stop, your answers and a plugin that went.
     events: Option<std::sync::mpsc::Sender<run::machine::Event>>,
+    /// What its requests start with, read at its first request.
+    prompt: Option<Arc<prompt::Prompt>>,
+    /// The images its tool results carry, by call ID, read once.
+    images: HashMap<String, Option<(String, String)>>,
 }
 
 impl Run {
@@ -285,6 +298,8 @@ impl Run {
             record: None,
             thoughts: Vec::new(),
             events: None,
+            prompt: None,
+            images: HashMap::new(),
         }
     }
 
@@ -1089,7 +1104,7 @@ impl Ai {
         &self,
         id: &str,
         engine: &WorkspaceEngine,
-        instructions: &str,
+        prompt: &[AiTransportMessage],
         answering: &str,
     ) -> Result<Vec<AiTransportMessage>, CoreError> {
         let (chat, written) = match lock(&self.state).runs.get(id) {
@@ -1102,7 +1117,7 @@ impl Ai {
                 read.messages.push(mine);
             }
         }
-        let mut request = history::request(instructions, &read.messages, answering, id);
+        let mut request = history::request(prompt, &read.messages, answering, id);
         if let Some(run) = lock(&self.state).runs.get(id) {
             history::add_thoughts(&mut request, &run.thoughts);
         }
@@ -1131,15 +1146,14 @@ impl Ai {
         id: &str,
         engine: &WorkspaceEngine,
         provider: &AiProviderConfig,
-        instructions: &str,
+        prompt: &[AiTransportMessage],
         chat: &str,
     ) -> Result<Option<Ended>, CoreError> {
         let read = engine.read_chat(chat)?;
-        let Some((through, request)) = history::summary_request(instructions, &read.messages)
-        else {
+        let Some((through, request)) = history::summary_request(prompt, &read.messages) else {
             return Ok(None);
         };
-        let Some(frames) = self.open_stream(id, provider, (request, None), None)? else {
+        let Some(frames) = self.open_stream(id, provider, (request, None, Some(0)), None)? else {
             return Ok(Some(Ended::Cancelled));
         };
         let mut summary = String::new();
@@ -1188,7 +1202,11 @@ impl Ai {
         &self,
         id: &str,
         provider: &AiProviderConfig,
-        (messages, reasoning): (Vec<AiTransportMessage>, Option<local_core::AiReasoning>),
+        (messages, reasoning, cache_after): (
+            Vec<AiTransportMessage>,
+            Option<local_core::AiReasoning>,
+            Option<usize>,
+        ),
         tools: Option<Vec<local_core::AiToolDefinition>>,
     ) -> Result<Option<tokio::sync::mpsc::Receiver<AiStreamFrame>>, CoreError> {
         if !lock(&self.state).runs.contains_key(id) {
@@ -1205,6 +1223,7 @@ impl Ai {
             messages,
             tools,
             reasoning,
+            cache_after,
         };
         let client = lock(&self.client).clone();
         let store = self.store().map_err(|_| no_workspace_core())?;

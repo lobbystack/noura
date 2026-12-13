@@ -521,6 +521,13 @@ fn a_recording_becomes_a_transcript_a_summary_below_your_notes_and_tasks() {
     assert_eq!(asked.len(), 2, "{asked:?}");
     assert!(asked[0].system.contains("meeting summaries in English"));
     assert!(asked[0].system.contains("# Format Requirements"));
+    // The Summary goes with the completion prompt, not the agent's rules.
+    assert!(
+        asked[0].system.starts_with("You do one task for Noura"),
+        "{}",
+        asked[0].system
+    );
+    assert!(!asked[0].system.contains("<rules>"));
     assert!(asked[0].user.contains("# Meeting Notes\n\nAgenda"));
     assert!(asked[0].user.contains("Me: "));
     assert!(asked[0].user.contains("Others: "));

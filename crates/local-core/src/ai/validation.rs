@@ -67,6 +67,10 @@ pub(super) fn validate_transport_messages(
                         validate_tool_identifier(name, "tool names", operation)?;
                     }
                 }
+                AiContentPart::Image { media_type, data }
+                    if message.role == "user"
+                        && AI_IMAGE_TYPES.contains(&media_type.as_str())
+                        && !data.is_empty() => {}
                 _ => return Err(invalid_message_content(operation)),
             }
         }

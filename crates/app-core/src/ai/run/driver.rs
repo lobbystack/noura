@@ -519,23 +519,19 @@ impl Ai {
         answer: &mut Answer,
         tools: &[AiToolDefinition],
     ) -> Result<Ended, CoreError> {
-        let job = lock(&self.state)
-            .runs
-            .get(id)
-            .and_then(|run| run.orb.clone());
-        let instructions = match &job {
-            Some(job) => self.orb_instructions(engine, job),
-            None => history::instructions(engine),
-        };
-        let mut request = self.request(id, engine, &instructions, &answer.message)?;
+        let (prompt, cache_after) = self.run_prompt(id, engine, &provider.model).messages(tools);
+        let mut request = self.request(id, engine, &prompt, &answer.message)?;
         if self.too_long(&answer.chat, provider, &request) {
-            if let Some(ended) =
-                self.summarize(id, engine, provider, &instructions, &answer.chat)?
-            {
+            if let Some(ended) = self.summarize(id, engine, provider, &prompt, &answer.chat)? {
                 return Ok(ended);
             }
-            request = self.request(id, engine, &instructions, &answer.message)?;
+            request = self.request(id, engine, &prompt, &answer.message)?;
         }
+        let request = history::attach_images(
+            request,
+            |call, name, content| self.run_image(id, engine, call, name, content),
+            models::takes_images(&provider.kind, &provider.model),
+        );
         let characters = history::characters(&request);
         let answers_tools = request.last().is_some_and(|message| message.role == "tool");
         let reasoning = answer.effort.and_then(|effort| {
@@ -549,7 +545,7 @@ impl Ai {
         let Some(frames) = self.open_stream(
             id,
             provider,
-            (request, reasoning),
+            (request, reasoning, Some(cache_after)),
             Some(history::tools(tools)),
         )?
         else {

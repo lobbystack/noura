@@ -61,6 +61,7 @@ fn ask(ai: &AiFoundation, operation: &str) -> local_core::AiStreamOperation {
             input_schema: json!({ "type": "object", "properties": { "title": { "type": "string" } } }),
         }]),
         reasoning: None,
+        cache_after: None,
     })
     .unwrap()
 }
@@ -206,6 +207,7 @@ async fn you_sign_in_with_chatgpt_and_requests_use_your_plan() {
             ],
             tools: None,
             reasoning: None,
+            cache_after: None,
         })
         .unwrap();
     super::ai_provider::events(follow_up).await;

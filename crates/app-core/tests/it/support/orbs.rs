@@ -105,12 +105,24 @@ impl Scripted {
     }
 }
 
-/// Whether `request` is an Orb's: Noura's Orb instructions come first.
+/// Whether `request` is an Orb's: its identity names an Orb.
 pub fn is_orb(request: &Request) -> bool {
     request
         .system
         .first()
-        .is_some_and(|text| text.contains(", an Orb: a personal agent"))
+        .is_some_and(|text| text.contains(", an Orb: "))
+}
+
+/// The text of the section `tag` of `request`'s prompt, such as
+/// `identity`, without its tags.
+pub fn section(request: &Request, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>\n");
+    let close = format!("\n</{tag}>");
+    request.system.iter().find_map(|text| {
+        let start = text.find(&open)? + open.len();
+        let end = start + text[start..].find(&close)?;
+        Some(text[start..end].to_owned())
+    })
 }
 
 /// Whether `request` carries a tool result.
@@ -155,6 +167,7 @@ impl AiStreamer for Scripted {
                 .collect(),
             tools: request.tools.iter().map(|tool| tool.name.clone()).collect(),
             reasoning: request.reasoning,
+            cache_after: request.cache_after,
         };
         let reply = (self.answer)(&recorded);
         self.requests.lock().unwrap().push(recorded);

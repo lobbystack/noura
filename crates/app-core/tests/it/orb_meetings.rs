@@ -238,9 +238,9 @@ fn a_finished_transcription_starts_the_meetings_orb_which_creates_tasks_without_
     let asked = provider.orb_requests();
     assert_eq!(asked.len(), 2, "{asked:?}");
     assert_eq!(asked[0].tools, ["tasks__create"]);
-    let system_text = &asked[0].system[0];
+    let system_text = &asked[0].system.join("\n");
     assert!(
-        system_text.starts_with("You are Meetings, an Orb"),
+        system_text.starts_with("<identity>\nYou are Meetings, an Orb"),
         "{system_text}"
     );
     assert!(system_text.contains("Create a task for each commitment."));

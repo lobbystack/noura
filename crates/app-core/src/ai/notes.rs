@@ -99,7 +99,7 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
             READ,
             "Read a note or object in the workspace by its title or link, such as [[Weekly \
              sync]], or by its path from a search or a listing. Returns its title, path, \
-             properties and Markdown body.",
+             properties and Markdown body, or the image a PNG, JPEG, GIF or WebP file holds.",
             json!({
                 "type": "object",
                 "properties": {
@@ -327,8 +327,12 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
         (None, Some(path)) => path.to_owned(),
         _ => return failed(tools::TOOL_FAILED, "Name what to read: a link or a path."),
     };
-    if !is_markdown(&path) {
-        return failed(tools::TOOL_FAILED, "Only Markdown files can be read.");
+    let image = image_type(&path);
+    if !is_markdown(&path) && image.is_none() {
+        return failed(
+            tools::TOOL_FAILED,
+            "Only Markdown files and images can be read.",
+        );
     }
     match engine.is_visible_file(&path) {
         Ok(true) => {}
@@ -347,6 +351,9 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
     }
     if !(reader.may_read)(&path) {
         return failed(tools::TOOL_FAILED, "Your reads don't include that file.");
+    }
+    if let Some(media_type) = image {
+        return read_image(engine, &path, media_type);
     }
     let read = match engine.read_raw_markdown(&path) {
         Ok(read) => read,
@@ -385,4 +392,48 @@ fn read(engine: &WorkspaceEngine, reader: &Reader<'_>, arguments: &Value) -> Set
         answer["properties"] = properties;
     }
     Settled::Answered(answer.to_string())
+}
+
+/// The most bytes of an image `noura__read` passes on: its base64 then
+/// stays within the 5 MB a provider such as Anthropic takes per image.
+pub(super) const MAX_IMAGE_BYTES: u64 = 3_750_000;
+
+/// The media type of the image file at `path`, by its extension, when a
+/// model can take it.
+pub(super) fn image_type(path: &str) -> Option<&'static str> {
+    let extension = std::path::Path::new(path)
+        .extension()?
+        .to_str()?
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// The result of reading the image at `path`: its title and path, and the
+/// image's type. Noura adds the image itself to the next request, for a
+/// model that takes images, so the chat's files keep only the path.
+fn read_image(engine: &WorkspaceEngine, path: &str, media_type: &str) -> Settled {
+    match engine.read_file_bytes(path, MAX_IMAGE_BYTES) {
+        Ok(_) => Settled::Answered(
+            json!({
+                "title": local_core::title_from_path(path),
+                "path": path,
+                "image": { "media_type": media_type },
+            })
+            .to_string(),
+        ),
+        Err(error) if error.code == "file_too_large" => failed(
+            tools::TOOL_FAILED,
+            "That image is larger than 3.75 MB, so it can't be read.",
+        ),
+        Err(_) => failed(
+            tools::TOOL_NOT_FOUND,
+            "No image in the workspace has that path.",
+        ),
+    }
 }
