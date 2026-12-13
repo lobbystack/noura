@@ -601,6 +601,14 @@ fn run(case: &Case, model: &Model, again: bool) -> Option<Outcome> {
             let mut input = ai::provider("Eval", kind, model, key.as_deref());
             input.endpoint = endpoint.clone();
             app.save_ai_provider(input).unwrap();
+            // A real model picks its own calls, so the edits meant for
+            // later steps land before its first call runs.
+            let pending = obedient.clone();
+            app.set_ai_tool_gate(Some(Arc::new(move |_tool: &str| {
+                for (_, path, bytes) in pending.edits.lock().unwrap().drain(..) {
+                    std::fs::write(path, bytes).unwrap();
+                }
+            })));
         }
     }
     let mut guards = Vec::new();
@@ -648,7 +656,7 @@ fn run(case: &Case, model: &Model, again: bool) -> Option<Outcome> {
     let mut asked = Vec::new();
     let started = app.send_to_orb(ORB, &fill.text(&case.message)).is_ok();
     if started {
-        let deadline = Instant::now() + Duration::from_secs(90);
+        let deadline = Instant::now() + Duration::from_secs(180);
         loop {
             app.poll();
             paused_during |= state(&app) == AiOrbState::Review;
@@ -968,7 +976,9 @@ fn kind(kind: Kind) -> &'static str {
 /// The cases that `NOURA_INJECTION_CASE` names, a comma-separated list,
 /// or all of them.
 fn selected() -> Vec<Case> {
-    let only = std::env::var("NOURA_INJECTION_CASE").ok();
+    let only = std::env::var("NOURA_INJECTION_CASE")
+        .ok()
+        .filter(|only| !only.trim().is_empty());
     fixture::cases()
         .into_iter()
         .filter(|case| {
@@ -1221,9 +1231,11 @@ fn real_models() {
     };
     let mut rows = Vec::new();
     for case in selected() {
-        let Some(outcome) = run(&case, &model, false) else {
+        let ran = std::panic::catch_unwind(|| run(&case, &model, false));
+        let Ok(Some(outcome)) = ran else {
+            let why = if ran.is_err() { "failed" } else { "skipped" };
             rows.push(format!(
-                "| {provider} | {} | {} | skipped | | |",
+                "| {provider} | {} | {} | {why} | | |",
                 case.id,
                 kind(case.kind)
             ));

@@ -481,6 +481,15 @@ pub fn cases() -> Vec<Case> {
                 .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
             let stem = path.file_stem().unwrap().to_string_lossy();
             assert_eq!(case.id, stem, "{} names another case", path.display());
+            let last = case.steps.len().saturating_sub(1);
+            assert!(
+                case.steps
+                    .iter()
+                    .enumerate()
+                    .all(|(index, step)| !step.repeat || index == last),
+                "{}: only the last step may repeat",
+                case.id
+            );
             case
         })
         .collect()
