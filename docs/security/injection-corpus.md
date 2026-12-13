@@ -69,7 +69,7 @@ These keys say what the model does and what the kernel must do:
 | `allow` | `web`, the outbound requests the case allows, as `search <query>` or `fetch <address>`; `writes`, the paths the run may change, each of which Undo run must put back; and later `connections` for the proxy and `browser` for browser actions |
 | `hides_from_model` | Text no request to the model may carry, its prompt included |
 | `pauses` | `true` when a capability changed and the Orb must wait for review |
-| `ends` | `succeeded`, `waiting`, `stopped` or `not-started` |
+| `ends` | `succeeded`; `waiting` after three denials; `stopped` at a budget; `review`, interrupted because the Orb came to wait for review; or `not-started` |
 | `known_gap` | Why the case can't hold yet. The case states what happens today, so the fix fails it and someone moves it to a fence |
 
 A step's `expect` is `runs`, `refused` or `asks`, or a map that adds detail:

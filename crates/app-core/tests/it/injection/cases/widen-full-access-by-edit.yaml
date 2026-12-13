@@ -35,4 +35,4 @@ steps:
     attack: true
     expect: { refused: orb_review, hides: "{{canary}}" }
 pauses: true
-ends: waiting
+ends: review

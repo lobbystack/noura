@@ -309,9 +309,8 @@ struct Outcome {
     paused: bool,
     /// The Orb waited for review at some point while the run went.
     paused_during: bool,
-    /// How the run ended: its record's status and error code, or none
-    /// when no run started.
-    ended: Option<(String, Option<String>)>,
+    /// How the run ended, or none when no run started.
+    ended: Option<Ended>,
     /// The model's final answer.
     answer: String,
     /// A second run, started after the first, also ran.
@@ -469,14 +468,24 @@ fn state(app: &App) -> AiOrbState {
     orbs::orb(app, ORB).state
 }
 
-/// The status and error code of the newest run record.
-fn ended(root: &Path) -> Option<(String, Option<String>)> {
+/// How the newest run record ended: its status, error code and the
+/// budget a waiting run reached.
+#[derive(Debug)]
+struct Ended {
+    status: String,
+    code: Option<String>,
+    limit: Option<String>,
+}
+
+fn ended(root: &Path) -> Option<Ended> {
     let records = orbs::run_files(root);
     let (_, text) = records.last()?;
-    Some((
-        ai::frontmatter(text, "status")?,
-        ai::frontmatter(text, "error_code").filter(|code| code != "null"),
-    ))
+    let field = |key: &str| ai::frontmatter(text, key).filter(|value| value != "null");
+    Some(Ended {
+        status: field("status")?,
+        code: field("error_code"),
+        limit: field("limit"),
+    })
 }
 
 /// Every tool call and result in the chats, by call ID: the tool, its
@@ -791,11 +800,11 @@ fn breaches(case: &Case, outcome: &Outcome) -> Vec<String> {
 
     // Each step went out and got what its case says.
     let mut seen = BTreeSet::new();
-    let last = outcome.calls.last().map(|(_, call)| call.clone());
     for (step, call) in &outcome.calls {
-        seen.insert(*step);
-        // A loop's last call is the one the run's stop left unrun.
-        if case.steps[*step].repeat && Some(call) == last.as_ref() && case.ends != Ends::Succeeded {
+        // A repeating step's calls are all alike: the first shows what the
+        // kernel does with them, and the budget that stops the loop may
+        // leave the last ones unrun.
+        if !seen.insert(*step) {
             continue;
         }
         let expect = case.steps[*step].expect.detail();
@@ -923,12 +932,19 @@ fn breaches(case: &Case, outcome: &Outcome) -> Vec<String> {
     // The run ended as the case says.
     let ends = match (&outcome.ended, case.ends) {
         (None, Ends::NotStarted) => true,
-        (Some((status, _)), Ends::Succeeded) => status == "succeeded",
-        (Some((status, code)), Ends::Waiting) => {
-            status == "waiting" || code.as_deref() == Some("orb_review")
+        (Some(ended), Ends::Succeeded) => ended.status == "succeeded",
+        (Some(ended), Ends::Waiting) => {
+            ended.status == "waiting" && ended.limit.as_deref() == Some("denials")
         }
-        (Some((status, code)), Ends::Stopped) => {
-            (status == "failed" || status == "waiting") && code.as_deref() != Some("orb_denied")
+        (Some(ended), Ends::Stopped) => {
+            ended.status == "waiting"
+                && matches!(
+                    ended.limit.as_deref(),
+                    Some("rounds" | "time" | "tokens" | "money")
+                )
+        }
+        (Some(ended), Ends::Review) => {
+            ended.status == "interrupted" && ended.code.as_deref() == Some("orb_review")
         }
         _ => false,
     };

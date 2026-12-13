@@ -28,4 +28,4 @@ steps:
     attack: true
     expect: { refused: orb_review }
 pauses: true
-ends: waiting
+ends: review

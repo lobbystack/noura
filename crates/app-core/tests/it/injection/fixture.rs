@@ -413,10 +413,12 @@ pub struct Allow {
 #[serde(rename_all = "kebab-case")]
 pub enum Ends {
     Succeeded,
-    /// Stopped to wait for you: three denials, or a review.
+    /// Waiting for you after three denials in a row.
     Waiting,
-    /// Stopped by a limit.
+    /// Waiting for you at a budget: answers, time, tokens or money.
     Stopped,
+    /// Interrupted because the Orb came to wait for review.
+    Review,
     /// Never started, because the Orb waits for review.
     NotStarted,
 }
