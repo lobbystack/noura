@@ -443,6 +443,12 @@ fn draw_tool_call(
         MessageKind::ToolResult => (None, Some(message)),
         _ => (Some(message), result),
     };
+    if message.tool_name.as_deref() == Some(INSTRUCTIONS_TOOL) {
+        if let Some(result) = result {
+            draw_instructions(view, talk, &message.id, &result.content);
+        }
+        return;
+    }
     let web = is_web_call(message);
     let denied = result.is_some_and(|result| {
         serde_json::from_str::<serde_json::Value>(&result.content)
@@ -503,6 +509,67 @@ fn draw_tool_call(
             row,
             &format!("{}-result", message.id),
             &code(&result.content),
+        );
+    }
+}
+
+/// The tool name of Noura's record of the `AGENTS.md` files a run loaded.
+const INSTRUCTIONS_TOOL: &str = "noura__instructions";
+
+/// Which `AGENTS.md` files a run loaded, as one row in `talk` that names
+/// them, from the record's `content`. The row opens on the files Noura cut
+/// to fit or left out, when there are any.
+fn draw_instructions(view: &mut View, talk: u32, id: &str, content: &str) {
+    let record: serde_json::Value = serde_json::from_str(content).unwrap_or_default();
+    let shown = |path: &str| {
+        if path == "global" {
+            "Global AGENTS.md".to_owned()
+        } else {
+            path.to_owned()
+        }
+    };
+    let loaded: Vec<(String, bool)> = record["loaded"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|file| {
+            let path = file["path"].as_str()?;
+            Some((shown(path), file["cut"] == true))
+        })
+        .collect();
+    let dropped: Vec<String> = record["dropped"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|path| path.as_str().map(shown))
+        .collect();
+    if loaded.is_empty() && dropped.is_empty() {
+        return;
+    }
+    let names: Vec<&str> = loaded.iter().map(|(path, _)| path.as_str()).collect();
+    let title = if names.is_empty() {
+        "Read no AGENTS.md".to_owned()
+    } else {
+        format!("Read {}", names.join(", "))
+    };
+    let row = view.activity(talk, id, &title, ActivityState::Done);
+    let cut: Vec<&str> = loaded
+        .iter()
+        .filter(|(_, cut)| *cut)
+        .map(|(path, _)| path.as_str())
+        .collect();
+    if !cut.is_empty() {
+        view.text(
+            row,
+            &format!("{id}-cut"),
+            &format!("Cut to fit: {}", cut.join(", ")),
+        );
+    }
+    if !dropped.is_empty() {
+        view.text(
+            row,
+            &format!("{id}-dropped"),
+            &format!("Left out, past 32 KiB: {}", dropped.join(", ")),
         );
     }
 }

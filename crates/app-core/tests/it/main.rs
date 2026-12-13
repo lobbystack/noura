@@ -8,6 +8,7 @@ mod account_chains;
 mod account_screen;
 mod agent;
 mod agent_plugins;
+mod agents_md;
 mod ai_chat;
 mod ai_chat_change_storage;
 mod ai_chat_context;

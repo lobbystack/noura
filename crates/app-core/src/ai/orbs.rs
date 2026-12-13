@@ -969,6 +969,25 @@ impl Ai {
             .ok_or_else(|| ServiceError::Failed("Add an AI provider in Settings first.".to_owned()))
     }
 
+    /// The folder an Orb's run works in, whose `AGENTS.md` files it
+    /// loads: the folder of the object its first `reads` link leads to,
+    /// or the workspace's top.
+    pub(super) fn orb_folder(&self, engine: &WorkspaceEngine, job: &OrbJob) -> String {
+        let Ok(orb) = read(engine, &job.orb_id) else {
+            return String::new();
+        };
+        orb.reads
+            .first()
+            .and_then(|link| {
+                engine
+                    .resolve_link(Some(&orb.relative_path), link)
+                    .ok()
+                    .flatten()
+            })
+            .map(|target| orb::orb_home(&target).to_owned())
+            .unwrap_or_default()
+    }
+
     /// The Orb's part of its run's prompt: its instructions and its
     /// memory, each with the file it came from, read when the run starts.
     pub(super) fn orb_part(

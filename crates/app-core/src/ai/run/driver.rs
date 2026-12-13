@@ -458,6 +458,12 @@ impl Ai {
             if let Some(model) = model {
                 provider.model = model;
             }
+            // The prompt's files load before the answer begins, so the
+            // chat shows them above it.
+            let (prompt, fresh) = self.run_prompt(id, engine, &provider.model);
+            if fresh {
+                self.note_instructions(id, engine, &chat, &prompt.project)?;
+            }
             let read = engine.read_chat(&chat)?;
             let begun = engine.begin_chat_assistant(BeginChatAssistantInput {
                 chat_id: chat.clone(),
@@ -519,7 +525,10 @@ impl Ai {
         answer: &mut Answer,
         tools: &[AiToolDefinition],
     ) -> Result<Ended, CoreError> {
-        let (prompt, cache_after) = self.run_prompt(id, engine, &provider.model).messages(tools);
+        let (prompt, cache_after) = self
+            .run_prompt(id, engine, &provider.model)
+            .0
+            .messages(tools);
         let mut request = self.request(id, engine, &prompt, &answer.message)?;
         if self.too_long(&answer.chat, provider, &request) {
             if let Some(ended) = self.summarize(id, engine, provider, &prompt, &answer.chat)? {
@@ -692,6 +701,63 @@ impl Ai {
             tracing::warn!(code = %error.code, "a run record kept its old step");
         }
         Event::Answered(specs)
+    }
+
+    /// Write which `AGENTS.md` files the run `id` loaded to its chat, as
+    /// a completed call of [`INSTRUCTIONS_TOOL`] and its result, so the
+    /// chat can show them. Nothing goes to the chat when the run loaded
+    /// none, or when the chat already holds the run's list, as for a run
+    /// Noura took up after a quit. Requests leave the pair out.
+    fn note_instructions(
+        &self,
+        id: &str,
+        engine: &WorkspaceEngine,
+        chat: &str,
+        loaded: &crate::ai::agents_md::Loaded,
+    ) -> Result<(), CoreError> {
+        if loaded.is_empty() {
+            return Ok(());
+        }
+        let read = engine.read_chat(chat)?;
+        if read.messages.iter().any(|message| {
+            message.run_id == id && message.tool_name.as_deref() == Some(INSTRUCTIONS_TOOL)
+        }) {
+            return Ok(());
+        }
+        let files: Vec<Value> = loaded
+            .files
+            .iter()
+            .map(|file| {
+                let mut shown = serde_json::json!({ "path": file.path });
+                if loaded.cut.contains(&file.path) {
+                    shown["cut"] = Value::Bool(true);
+                }
+                shown
+            })
+            .collect();
+        let call = AiToolCall {
+            id: INSTRUCTIONS_CALL.to_owned(),
+            name: INSTRUCTIONS_TOOL.to_owned(),
+            arguments: "{}".to_owned(),
+        };
+        let begun = engine.begin_chat_tool_call(BeginChatToolCallInput {
+            chat_id: chat.to_owned(),
+            run_id: id.to_owned(),
+            tool_call_id: call.id.clone(),
+            tool_name: call.name.clone(),
+            content: call.arguments.clone(),
+            expected_chat_revision: read.chat.revision,
+        })?;
+        write_result(
+            engine,
+            id,
+            chat,
+            &call,
+            Some(&begun.value.id),
+            &serde_json::json!({ "loaded": files, "dropped": loaded.dropped }).to_string(),
+            ChatMessageStatus::Completed,
+            None,
+        )
     }
 
     /// The tools of the plugins running in the open workspace, and each
@@ -1097,7 +1163,10 @@ impl Ai {
             };
             let after = answers.last().map_or(messages.len(), |last| last + 1);
             for message in &messages[after.min(messages.len())..] {
-                if message.run_id != record.id || message.kind != ChatMessageKind::ToolCall {
+                if message.run_id != record.id
+                    || message.kind != ChatMessageKind::ToolCall
+                    || message.tool_name.as_deref() == Some(INSTRUCTIONS_TOOL)
+                {
                     continue;
                 }
                 let Some(call_id) = message.tool_call_id.clone() else {
@@ -1147,6 +1216,13 @@ impl Ai {
 /// The line of a call that may change something, from its start until it
 /// ends.
 const STARTED: &str = "started";
+
+/// The tool name of the chat's record of the `AGENTS.md` files a run
+/// loaded. No run offers it, and requests leave it out.
+pub(crate) const INSTRUCTIONS_TOOL: &str = "noura__instructions";
+
+/// The call ID of that record.
+const INSTRUCTIONS_CALL: &str = "instructions";
 
 /// The points of a tool call where a test may stop its run.
 #[derive(Clone, Copy)]

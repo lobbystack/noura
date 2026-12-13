@@ -240,6 +240,14 @@ impl App {
                 }
             }
         };
+        // A chat this event sends works in the folder of the note this
+        // window shows.
+        let note = self
+            .active_tab()
+            .and_then(|tab| tab.file())
+            .filter(|file| crate::files::is_markdown(&file.relative_path))
+            .map(|file| file.relative_path.clone());
+        self.session.ai.set_focus(note);
         self.session.plugins().send(PluginInput::Event {
             at,
             event,

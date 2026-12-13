@@ -316,6 +316,57 @@ impl WorkspaceEngine {
         std::fs::read(&path).map_err(|error| CoreError::io(error, operation, Some(relative_path)))
     }
 
+    /// The text of the instructions file at `relative_path`, such as an
+    /// `AGENTS.md`, for a run's prompt, or `None` when no file is there.
+    /// The path must stay inside the workspace, out of the folders Noura
+    /// keeps to itself and off links, at every level: a symlink fails
+    /// with `symlink_escape`. A file larger than `max_bytes` fails with
+    /// `file_too_large`, one that isn't UTF-8 with `not_utf8`, and one
+    /// that lives only in the cloud with `file_not_downloaded`.
+    pub fn read_instructions_file(
+        &self,
+        relative_path: &str,
+        max_bytes: u64,
+    ) -> Result<Option<String>> {
+        let operation = "instructions_read";
+        let path = resolve_for_write(&self.root, relative_path, operation)?;
+        let metadata = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                ensure_downloaded(&path, relative_path, operation)?;
+                return Ok(None);
+            }
+            Err(error) => return Err(CoreError::io(error, operation, Some(relative_path))),
+        };
+        if metadata.file_type().is_symlink() {
+            return Err(CoreError::validation(
+                "symlink_escape",
+                "Instructions are never read through a symlink",
+                operation,
+            ));
+        }
+        if !metadata.is_file() {
+            return Ok(None);
+        }
+        ensure_downloaded(&path, relative_path, operation)?;
+        if metadata.len() > max_bytes {
+            return Err(CoreError::validation(
+                "file_too_large",
+                "The instructions file is larger than Noura reads",
+                operation,
+            ));
+        }
+        let bytes = std::fs::read(&path)
+            .map_err(|error| CoreError::io(error, operation, Some(relative_path)))?;
+        String::from_utf8(bytes).map(Some).map_err(|_| {
+            CoreError::validation(
+                "not_utf8",
+                "The instructions file isn't UTF-8 text",
+                operation,
+            )
+        })
+    }
+
     /// The size in bytes and the modification time of the file at
     /// `relative_path`, after the checks [`Self::read_file`] makes, without
     /// reading it. A viewer compares them with an earlier answer to tell

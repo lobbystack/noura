@@ -43,6 +43,7 @@
     reason = "the run steps pass local-core's structured CoreError along, as local-core does"
 )]
 
+mod agents_md;
 mod asking;
 pub(crate) mod chatgpt;
 mod complete;
@@ -72,7 +73,7 @@ pub use {
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicU64, Ordering},
@@ -263,6 +264,9 @@ struct Run {
     prompt: Option<Arc<prompt::Prompt>>,
     /// The images its tool results carry, by call ID, read once.
     images: HashMap<String, Option<(String, String)>>,
+    /// The folder a plain chat's run works in, from the note you had
+    /// open, or none for the workspace's top.
+    folder: Option<String>,
 }
 
 impl Run {
@@ -300,6 +304,7 @@ impl Run {
             events: None,
             prompt: None,
             images: HashMap::new(),
+            folder: None,
         }
     }
 
@@ -409,6 +414,11 @@ pub(crate) struct Ai {
     /// Says this device's ID in the open workspace's sync, which run
     /// records name as their executor, or none while it doesn't sync.
     executor: Mutex<Option<Executor>>,
+    /// This device's app data folder, which holds the global `AGENTS.md`.
+    app_data: PathBuf,
+    /// The note open in the window that last sent a plugin an event, whose
+    /// folder a plain chat's run works in.
+    focus: Mutex<Option<String>>,
     /// What tests hook into the runs.
     #[cfg(feature = "test-hooks")]
     hooks: Mutex<run::driver::RunHooks>,
@@ -490,9 +500,17 @@ impl Ai {
             orb_review: Mutex::new(None),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
             executor: Mutex::new(None),
+            app_data: app_data.to_owned(),
+            focus: Mutex::new(None),
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
         })
+    }
+
+    /// The note open in the window that sends plugins their next events,
+    /// by its workspace path, or none.
+    pub(crate) fn set_focus(&self, note: Option<String>) {
+        *lock(&self.focus) = note;
     }
 
     pub(crate) fn set_wake(&self, wake: Wake) {
@@ -1006,7 +1024,7 @@ impl Ai {
                     "This chat is still answering your last message.".to_owned(),
                 ));
             }
-            let run = Run::new(
+            let mut run = Run::new(
                 &id,
                 plugin,
                 chat,
@@ -1014,6 +1032,13 @@ impl Ai {
                 matches!(ask, Ask::Resume),
                 tools,
             );
+            // A plain chat works in the folder of the note you had open
+            // when you sent it.
+            run.folder = lock(&self.focus).as_deref().map(|note| {
+                note.rsplit_once('/')
+                    .map_or("", |(folder, _)| folder)
+                    .to_owned()
+            });
             state.runs.insert(id.clone(), run);
         }
         self.launch(&id, &engine, ask);

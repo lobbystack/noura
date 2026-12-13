@@ -1327,3 +1327,48 @@ fn transcription_holds_the_ai_settings_while_the_ai_plugin_is_gone() {
             .is_none()
     );
 }
+
+#[test]
+fn the_chat_names_the_agents_md_files_a_run_loaded_in_one_closed_row() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let workspace = parent.path().join("Garden");
+    create_workspace(app_data.path(), &workspace);
+    // Past 32 KiB, so Noura cuts it to fit.
+    std::fs::write(workspace.join("AGENTS.md"), "Keep it short. ".repeat(3_000)).unwrap();
+    std::fs::write(app_data.path().join("AGENTS.md"), "Sign as Ana.\n").unwrap();
+    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
+        return;
+    }
+    set_up_provider(app_data.path());
+    let system = FakeSystem::new(Platform::current());
+    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
+    let provider = Arc::new(Waiting::default());
+    harness
+        .state_mut()
+        .app_mut()
+        .set_ai_client(provider.clone());
+    settle(&mut harness);
+    open_page(&mut harness, "AI");
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Form, MESSAGE)
+            .is_some()
+    });
+
+    send(&mut harness, "Plan the garden");
+    let row = "Read Global AGENTS.md, AGENTS.md";
+    wait_until(&mut harness, |harness| {
+        harness.query_by_role_and_label(Role::Button, row).is_some()
+    });
+    let node = harness.get_by_role_and_label(Role::Button, row);
+    assert_eq!(node.accesskit_node().data().is_expanded(), Some(false));
+    assert!(!all_labels(&harness).contains(&"Cut to fit: AGENTS.md".to_owned()));
+
+    harness.get_by_role_and_label(Role::Button, row).click();
+    settle(&mut harness);
+    assert!(all_labels(&harness).contains(&"Cut to fit: AGENTS.md".to_owned()));
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    harness.get_by_role_and_label(Role::Button, "Stop").click();
+    settle(&mut harness);
+}

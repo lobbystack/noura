@@ -117,6 +117,8 @@ fn conversation(
     let counts = |index: usize, message: &ChatMessage| {
         message.id != answering
             && message.kind != ChatMessageKind::ContextSummary
+            // The chat's record of the files the prompt already holds.
+            && message.tool_name.as_deref() != Some(super::run::driver::INSTRUCTIONS_TOOL)
             && (run.is_none_or(|run| message.run_id == run)
                 || last_user.is_none_or(|last| index <= last)
                 || matches!(

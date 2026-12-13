@@ -130,7 +130,8 @@ pub(crate) struct OrbPart {
 pub(crate) struct Prompt {
     /// The Orb's name, or none for Noura, the default Orb.
     pub(crate) orb: Option<String>,
-    pub(crate) project: Vec<ProjectFile>,
+    /// The `AGENTS.md` files the run loaded, and those it cut or left out.
+    pub(crate) project: super::agents_md::Loaded,
     pub(crate) skills: Vec<SkillLine>,
     pub(crate) orb_part: Option<OrbPart>,
     pub(crate) environment: Environment,
@@ -160,7 +161,7 @@ impl Prompt {
             tagged("tools", &tools_section(tools)),
             tagged("rules", &rules_section()),
         ];
-        for file in &self.project {
+        for file in &self.project.files {
             fixed.push(format!(
                 "<project_instructions path=\"{}\">\n{}\n</project_instructions>",
                 attribute(&file.path),
@@ -363,28 +364,30 @@ pub(crate) fn image_message(
     })
 }
 
-/// The workspace file whose body is the project's instructions.
-const AGENTS_FILE: &str = "AGENTS.md";
-
 impl super::Ai {
     /// The prompt of the run `id`, read at its first request and kept for
     /// the rest of the run, so the memory, the `AGENTS.md` files and the
-    /// skills it read at the start hold until it ends.
+    /// skills it read at the start hold until it ends. Also whether this
+    /// call read it.
     pub(super) fn run_prompt(
         &self,
         id: &str,
         engine: &local_core::WorkspaceEngine,
         model: &str,
-    ) -> std::sync::Arc<Prompt> {
-        let job = {
+    ) -> (std::sync::Arc<Prompt>, bool) {
+        let (job, folder) = {
             let state = super::lock(&self.state);
             match state.runs.get(id) {
                 Some(run) => match &run.prompt {
-                    Some(prompt) => return prompt.clone(),
-                    None => run.orb.clone(),
+                    Some(prompt) => return (prompt.clone(), false),
+                    None => (run.orb.clone(), run.folder.clone()),
                 },
-                None => None,
+                None => (None, None),
             }
+        };
+        let folder = match &job {
+            Some(job) => self.orb_folder(engine, job),
+            None => folder.unwrap_or_default(),
         };
         let today = self
             .system
@@ -394,7 +397,7 @@ impl super::Ai {
             .to_string();
         let prompt = std::sync::Arc::new(Prompt {
             orb: job.as_ref().map(|job| job.title.clone()),
-            project: self.project_files(engine),
+            project: super::agents_md::load(engine, Some(&self.app_data), &folder),
             skills: Vec::new(),
             orb_part: job.as_ref().and_then(|job| self.orb_part(engine, job)),
             environment: Environment {
@@ -404,14 +407,14 @@ impl super::Ai {
                     .map(|workspace| workspace.name())
                     .unwrap_or_default(),
                 model: model.to_owned(),
-                folder: None,
+                folder: Some(folder).filter(|folder| !folder.is_empty()),
                 extra: Vec::new(),
             },
         });
         if let Some(run) = super::lock(&self.state).runs.get_mut(id) {
             run.prompt = Some(prompt.clone());
         }
-        prompt
+        (prompt, true)
     }
 
     /// The image a tool result of the run `id` carries: a `noura__read`
@@ -454,24 +457,6 @@ impl super::Ai {
             run.images.insert(call.to_owned(), image.clone());
         }
         image
-    }
-
-    /// The workspace's `AGENTS.md`, when it holds something. A missing,
-    /// empty or unreadable file leaves the section out.
-    fn project_files(&self, engine: &local_core::WorkspaceEngine) -> Vec<ProjectFile> {
-        match engine.read_raw_markdown(AGENTS_FILE) {
-            Ok(read) if !read.body.trim().is_empty() => vec![ProjectFile {
-                path: AGENTS_FILE.to_owned(),
-                text: read.body.trim().to_owned(),
-            }],
-            Ok(_) => Vec::new(),
-            Err(error) => {
-                if error.code != "raw_markdown_missing" {
-                    tracing::info!(code = %error.code, "AGENTS.md can't be read, so runs go without it");
-                }
-                Vec::new()
-            }
-        }
     }
 }
 
