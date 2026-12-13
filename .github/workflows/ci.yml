@@ -552,9 +552,9 @@ jobs:
       - run: scripts/check-orb-runtime-deps.sh
 
   # orb-runtime's command sandbox on Windows 11, the only hosted Windows
-  # image with ProcessContainer: its tests in a debug build, then its
-  # telemetry test in a release build while the runner records mxc-sdk's
-  # ETW events and its own packets.
+  # image with ProcessContainer: its tests and the egress proxy's in a
+  # debug build, then its telemetry test in a release build while the
+  # runner records mxc-sdk's ETW events and its own packets.
   orb-runtime-windows-11:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -584,6 +584,11 @@ jobs:
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
       - name: Run orb-runtime's tests in the sandbox
         run: cargo test -p orb-runtime --locked
+        env:
+          NOURA_SANDBOX_EXPECTED: sandboxed
+      # The egress proxy's tests run sandboxed commands through the proxy.
+      - name: Run the egress proxy's tests in the sandbox
+        run: cargo test -p local-core --locked --test it proxy::
         env:
           NOURA_SANDBOX_EXPECTED: sandboxed
       - name: Check that a release build sends no telemetry

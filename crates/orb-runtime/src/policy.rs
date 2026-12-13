@@ -8,7 +8,8 @@
 //! | Everything else | Denied |
 //!
 //! Network goes only to the egress proxy on a loopback port, when one is
-//! set. Ticket 21 adds the proxy; until then commands have no network.
+//! set, with each command's own token (`StartRequest::proxy_token`).
+//! Without a proxy, commands have no network.
 //!
 //! The same policy gives Full access its folders and environment, without
 //! the sandbox.
@@ -93,7 +94,8 @@ impl Policy {
     }
 
     /// Lets commands reach the egress proxy at `address`, which must be on
-    /// loopback. Full access ignores it.
+    /// loopback: `local_core::egress_proxy::EgressProxy::address`. Full
+    /// access ignores it.
     pub fn with_proxy(mut self, address: SocketAddr) -> Result<Self, RuntimeError> {
         if !address.ip().is_loopback() {
             return Err(RuntimeError::ProxyNotLoopback);

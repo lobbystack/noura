@@ -8,7 +8,7 @@ mod policy {
     use std::net::TcpListener;
     use std::time::Duration;
 
-    use orb_runtime::RunFolders;
+    use orb_runtime::{RunFolders, Sandbox};
 
     use crate::support::{self, powershell, run, shell};
 
@@ -169,7 +169,8 @@ mod policy {
     }
 
     /// The one way out: the loopback port the egress proxy (ticket 21)
-    /// listens on. A stand-in proxy answers here.
+    /// listens on, with the command's own token. A stand-in proxy answers
+    /// here.
     #[test]
     fn the_proxy_port_is_reachable() {
         let app_data = support::app_data();
@@ -198,7 +199,14 @@ mod policy {
                 .unwrap();
             String::from_utf8_lossy(&request).into_owned()
         });
-        let finished = run(&sandbox, curl("http://example.com/"));
+        let id = sandbox
+            .start(orb_runtime::StartRequest {
+                argv: curl("http://example.com/"),
+                proxy_token: Some("token-123_abc".into()),
+                ..orb_runtime::StartRequest::default()
+            })
+            .unwrap();
+        let finished = support::finish(&sandbox, id, Duration::from_secs(120));
         assert!(finished.exit.success(), "{finished:?}");
         assert_eq!(finished.stdout.trim(), "proxied");
         let request = proxy.join().unwrap();
@@ -206,6 +214,33 @@ mod policy {
             request.starts_with("GET http://example.com/ HTTP/1.1"),
             "{request}"
         );
+        // base64("noura:token-123_abc")
+        assert!(
+            request.contains("Proxy-Authorization: Basic bm91cmE6dG9rZW4tMTIzX2FiYw=="),
+            "{request}"
+        );
+    }
+
+    /// A token that doesn't fit in a URL as it is never starts a command.
+    #[test]
+    fn a_malformed_proxy_token_is_refused() {
+        let app_data = support::app_data();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let policy = support::policy(&app_data)
+            .with_proxy(listener.local_addr().unwrap())
+            .unwrap();
+        let sandbox = orb_runtime::full_access(policy);
+        for token in ["", "a@b", "a:b", "a/b", &"a".repeat(129)] {
+            let started = sandbox.start(orb_runtime::StartRequest {
+                argv: curl("http://example.com/"),
+                proxy_token: Some(token.to_owned()),
+                ..orb_runtime::StartRequest::default()
+            });
+            assert!(
+                matches!(started, Err(orb_runtime::RuntimeError::InvalidProxyToken)),
+                "{token:?}"
+            );
+        }
     }
 
     /// The read command works on a file in the scratch folder, so a failed

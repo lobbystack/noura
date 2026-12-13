@@ -117,12 +117,14 @@ A server can still withhold service, show different clients different subsets of
 
 ## Code sandbox and egress proxy
 
-**Planned.** Orbs will run Python, JavaScript and shell commands so they can work with data and files:
+**Planned.** Orbs will run commands, such as Python, Node and shell scripts or installed programs, so they can work with data and files (ADR 0011). `crates/orb-runtime` and the egress proxy exist; ticket 23 lets runs use them:
 
-- **WebAssembly sandbox by default**: code runs in WebAssembly with no sockets and no view of your disk beyond the folders the Orb may read
+- **Operating system sandbox by default**: each command runs in `mxc-sdk`'s sandbox, under macOS Seatbelt, Linux bubblewrap or Windows process containers. It writes only its run's scratch folder and a staged copy of the Orb's folders, reads installed programs, and can't read your home folder or Noura's app data. Where no sandbox exists, each command asks first. Full access, a per-Orb switch that needs a signed grant, runs commands without the sandbox or the proxy.
 - **Copy-on-write**: code writes to a copy; Noura applies each change through the same revision-checked writes as the app, sends deletes to the trash, and keeps an undo per run
-- **Operating system sandbox**: native programs run only in an Orb you allow, under macOS Seatbelt, Linux bubblewrap or Windows process containers
-- **Egress proxy**: every request from code goes through one proxy on your device that allows only granted hosts, refuses private addresses, and adds credentials on the device, so code never sees a key and can't use an allowed service with someone else's key
+- **Egress proxy**: every connection a sandboxed command or an Orb's browser opens goes through one proxy on your device, in `local-core`. A command reaches only the hosts in the Orb's `network` field, the hosts you allowed during the run, and the package indexes PyPI and npm; any other host fails at once and Noura asks you about it. The browser reaches public hosts.
+- **Addresses**: the proxy resolves a name only after the host passes, refuses loopback, private, link-local, carrier-grade NAT and cloud metadata addresses on every resolved address and every redirect, and connects to the address it checked. Inside a tunnel it sees only the host and port, so a server that hosts many sites could serve one the run never allowed.
+- **Proxy tokens**: each command gets its own token, which works only while the command runs and carries only its own run's grants. The proxy tells the runtime which commands reached the network, so their output counts as untrusted. Each run holds at most 256 open connections. [Orb runtime architecture](../architecture/orb-runtime.md#the-egress-proxy) has the details.
+- **Credentials on the device**: the proxy will add an allowed service's key to requests for that service's host, so code never sees the key and can't use the service with someone else's key. Connectors bring the first such key.
 - **Skills**: skills from `.agents/skills` reach an Orb only after you turn them on, and their scripts run only in the sandbox
 
 ## MCP connectors

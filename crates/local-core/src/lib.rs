@@ -10,6 +10,7 @@ mod device_keychain;
 #[cfg(any(test, feature = "durability-probe"))]
 pub mod durability_probe;
 mod durable_settings;
+pub mod egress_proxy;
 mod engine;
 mod error;
 mod index;

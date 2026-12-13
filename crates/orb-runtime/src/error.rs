@@ -24,6 +24,10 @@ pub enum RuntimeError {
     /// The proxy must listen on a loopback address.
     #[error("the egress proxy must listen on loopback")]
     ProxyNotLoopback,
+    /// A proxy token holds 1 to 128 ASCII letters, digits, `-` or `_`, so
+    /// it fits in a URL as it is.
+    #[error("the egress proxy token is not valid")]
+    InvalidProxyToken,
     /// A path the sandbox policy needs isn't valid Unicode, which the
     /// sandbox's request format requires.
     #[error("the path {0:?} isn't valid Unicode")]

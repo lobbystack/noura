@@ -248,11 +248,7 @@ pub fn validate_redirect_target(
 
 /// Reject a DNS answer before a provider connects, including on every redirect hop.
 pub fn validate_resolved_address(address: IpAddr, operation: &str) -> Result<()> {
-    let unsafe_address = match address {
-        IpAddr::V4(address) => ipv4_is_local_or_private(address),
-        IpAddr::V6(address) => ipv6_is_local_or_private(address),
-    };
-    if unsafe_address {
+    if address_is_local_or_private(address) {
         return Err(CoreError::validation(
             "web_url_unsafe_host",
             "Web access does not permit local or private network hosts",
@@ -387,7 +383,7 @@ fn validate_https_url(url: Url, operation: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn host_is_local_or_private(host: Host<&str>) -> bool {
+pub(crate) fn host_is_local_or_private(host: Host<&str>) -> bool {
     match host {
         Host::Domain(domain) => {
             let domain = domain.trim_end_matches('.');
@@ -399,6 +395,15 @@ fn host_is_local_or_private(host: Host<&str>) -> bool {
         }
         Host::Ipv4(address) => ipv4_is_local_or_private(address),
         Host::Ipv6(address) => ipv6_is_local_or_private(address),
+    }
+}
+
+/// Whether `address` is loopback, private, link-local, carrier-grade NAT,
+/// cloud metadata, multicast, reserved, or carries such an IPv4 address.
+pub(crate) fn address_is_local_or_private(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(address) => ipv4_is_local_or_private(address),
+        IpAddr::V6(address) => ipv6_is_local_or_private(address),
     }
 }
 

@@ -1,6 +1,6 @@
 # Orb runtime architecture
 
-`crates/orb-runtime` runs an Orb's commands, one process at a time, in an operating system sandbox, or without one when the Orb has Full access (ADR 0011). This page describes the crate's interface, the folders each run gets, the policy a sandboxed command runs under, and how the runtime decides whether this computer can sandbox commands at all. The crate depends on no UI crate and not on `app-core`; the `noura__run` tool in `app-core` calls it (ticket 23).
+`crates/orb-runtime` runs an Orb's commands, one process at a time, in an operating system sandbox, or without one when the Orb has Full access (ADR 0011). This page describes the crate's interface, the folders each run gets, the policy a sandboxed command runs under, the egress proxy in `local-core` that commands reach the network through, and how the runtime decides whether this computer can sandbox commands at all. The crate depends on no UI crate and not on `app-core`; the `noura__run` tool in `app-core` calls it (ticket 23).
 
 ```text
 crates/app-core       noura__run: approvals, labels, output for the model
@@ -70,7 +70,9 @@ No other variable of Noura's process reaches a command.
 
 ## Network
 
-A sandboxed command can open no connection except to the egress proxy, a loopback port that `Policy::with_proxy` names and ticket 21 fills in. Without a proxy, a command has no network, and a host name doesn't resolve either, so a command can't leak data through DNS queries. `mxc-sdk` sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` for the command.
+A sandboxed command can open no connection except to the egress proxy, a loopback port that `Policy::with_proxy` names. Without a proxy, a command has no network, and a host name doesn't resolve either, so a command can't leak data through DNS queries. `mxc-sdk` sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` for the command, and clears `NO_PROXY`.
+
+Each start request passes the command's own proxy token in `proxy_token`. The sandbox writes it into the proxy URL as `http://noura:<token>@127.0.0.1:<port>`, and curl, pip, npm and Git send it as `Proxy-Authorization: Basic`. A token holds 1 to 128 ASCII letters, digits, `-` or `_`; the runtime refuses any other with `InvalidProxyToken`. A command started without a token reaches the proxy, which refuses each of its requests.
 
 Each backend reaches the proxy its own way:
 
@@ -79,6 +81,73 @@ Each backend reaches the proxy its own way:
 - **ProcessContainer**: needs loopback ingress allowed for a proxy without a package identity, as Noura's is, and the Windows Filtering Platform limits outbound traffic to the proxy's port
 
 Full access skips the proxy.
+
+## The egress proxy
+
+`local_core::egress_proxy` runs the proxy that every sandboxed command and each Orb's browser reach the network through (ADR 0011). It listens on `127.0.0.1` at a free port and takes two kinds of request, one per client connection:
+
+- **`CONNECT host:port`**: a tunnel. The proxy sees the host and port, and nothing inside, so HTTPS stays end to end.
+- **An absolute `http://` URL**: the proxy sends the request on in origin form, with the target's own `Host`, `Connection: close`, and no proxy or hop-by-hop headers. It forwards a body of known length and refuses a chunked request body.
+
+Anything else gets a `501`.
+
+### Runs and passes
+
+Ticket 23 opens a `ProxyRun` for each run, with the Orb's `network` field and a callback for hosts to ask about. The run hands out passes:
+
+- **`open_command()`**: one pass per command, in command mode
+- **`open_browser()`**: one pass for the run's browser, in browser mode
+
+A pass holds a token of 64 random hexadecimal digits, which the command sends as the password in `Proxy-Authorization: Basic`. The proxy looks the token up by its BLAKE3 hash. Dropping the pass revokes its token and closes its open connections, and dropping the run does the same for each of its passes. A request with no token, an unknown one or a revoked one gets a `407`. A token carries only its own run's grants, so one run's command can't reach the hosts another run allowed.
+
+### Which hosts pass
+
+The proxy decides on the host before it resolves anything:
+
+| Mode | A host passes when |
+|---|---|
+| Command | The Orb's `network` field lists it, an approval during the run allowed it (`ProxyRun::allow`), or it's a package index |
+| Browser | It's a public name or a public address |
+
+A `network` entry `*.example.com` covers every name under `example.com`, as the workspace format defines the field. The package indexes start as `pypi.org`, `files.pythonhosted.org` and `registry.npmjs.org`. `EgressProxy::set_package_indexes` replaces them with the list the toolchain manifest names (ticket 24).
+
+In command mode, a host that doesn't pass fails at once with a `403`, and the run's callback hears the host and port once per host and run. Ticket 23 turns that into an approval request; once you allow the host, the model runs the command again. The proxy never resolves a refused name, so a refused request sends no DNS query.
+
+### Addresses the proxy refuses
+
+In both modes, the proxy refuses a host when it's a local name (`localhost`, `*.localhost`, `*.local` or a name without a dot) or an address in a local range. It then resolves an allowed name and refuses the request if any answer is in one. A name that resolves to a public and a private address fails, since the next lookup could pick either. The ranges are web access's own: loopback, private, link-local (which holds the cloud metadata address `169.254.169.254`), carrier-grade NAT, unique local IPv6, multicast, reserved, and IPv6 addresses that carry one of these IPv4 addresses. The proxy connects to the address it checked and never resolves the name again.
+
+A redirect reaches the proxy as a new request, so each hop gets the same checks: a public page that redirects to `http://10.0.0.1/` fails at the second request.
+
+### What the runtime learns
+
+Each pass records the hosts its holder tried, each once, with the refusal when there was one, up to 256 entries. `ProxyPass::network_use()` returns the record, and `reached_network()` says whether the command sent anything through the proxy, a refused attempt included. Ticket 23 labels the command's output untrusted when it did.
+
+A refused request gets a status and a reason, in the status line and the body:
+
+| Refusal | Status | When |
+|---|---|---|
+| `NotGranted` | 403 | Command mode, and the run hasn't allowed the host |
+| `LocalAddress` | 403 | A local name, or an address in a local range |
+| `TooManyTunnels` | 503 | The run already holds its limit of open connections |
+| `Unresolved` | 502 | The name didn't resolve within 10 seconds |
+| `Unreachable` | 502 | No resolved address accepted a connection within 30 seconds |
+| `Unsupported` | 501 | Neither `CONNECT` nor a plain `http://` request the proxy forwards |
+
+Python shows the reason of a refused tunnel; curl shows only its status. Ticket 23 adds the record's refusals to the command's result, so the model sees the reason either way.
+
+### Connection limits
+
+Each run holds at most 256 open connections, tunnels and plain requests together. A connection that carries no bytes for 5 minutes closes. A client gets 30 seconds to send its request head, which may hold 16 KiB, and the proxy keeps at most 512 connections waiting for one.
+
+### Credentials on the host
+
+`InjectedCredentials` lets the proxy add headers, such as an API key, to plain HTTP requests for a given host, in place of any header of the same name the client sent. Nothing adds any yet: tunnels hide their headers, and connectors bring the first use in phase 3.
+
+### Known limits of the proxy
+
+- **Domain fronting**: inside a tunnel, a client can send a TLS server name or a `Host` header other than the host it named in `CONNECT`. A server that hosts several sites, as a CDN does, could then serve a site the run never allowed. Cloudflare and Amazon CloudFront refuse such requests, and the proxy can't see inside a tunnel without decrypting it.
+- **System trust on macOS**: Seatbelt keeps commands from reaching `trustd`, the service that checks certificates against the system's trust settings, because `trustd` fetches certificate addresses outside the proxy. Programs that verify certificates through it fail. macOS's own `curl` fails for roots missing from `/etc/ssl/cert.pem`, and pip 24.2 and later fail unless run with `--use-deprecated=legacy-certs`. Programs with their own roots, such as Node and npm, work.
 
 ## Limits
 
@@ -132,6 +201,8 @@ The policy tests (`sandbox::policy`), the limits tests (`sandbox::limits`) and t
 | `ubuntu-latest`, with `scripts/install-sandbox-deps.sh` | bubblewrap | Run |
 | `windows-11-arm` (Windows 11 25H2) | ProcessContainer | Run, in the `orb-runtime-windows-11` job |
 | `windows-latest` (Windows Server 2025) | None | `probe()` must report `Unavailable` |
+
+The egress proxy's tests, `local-core`'s `proxy::` module, run on the same runners. They run `curl`, and pip and npm where installed, in the sandbox through the proxy, against a fake resolver and local servers. On Windows Server, without a sandbox, `curl` runs directly with the same proxy URL. An ignored test, `proxy::live_package_indexes`, reaches the real PyPI, npm and `example.com` when you run it by hand.
 
 `scripts/check-orb-runtime-deps.sh` checks, on every target, that the crate depends on no UI crate and not on `app-core`.
 

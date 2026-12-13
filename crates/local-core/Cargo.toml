@@ -26,6 +26,7 @@ genai.workspace = true
 ignore.workspace = true
 html2text.workspace = true
 html5ever.workspace = true
+httparse.workspace = true
 jiff.workspace = true
 keyring.workspace = true
 notify.workspace = true
@@ -48,6 +49,8 @@ workspace-format = { version = "0.4.8", path = "../workspace-format" }
 [dev-dependencies]
 # The sync file tests record which folders a write syncs.
 local-core = { path = ".", features = ["durability-probe", "test-hooks"] }
+# The egress proxy's tests run commands in the runtime's sandbox.
+orb-runtime = { version = "0.4.8", path = "../orb-runtime" }
 tempfile.workspace = true
 
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]

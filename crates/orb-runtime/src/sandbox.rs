@@ -54,6 +54,13 @@ pub struct StartRequest {
     pub stdin: Stdin,
     /// Overrides the policy's time limit for this command.
     pub timeout: Option<Duration>,
+    /// This command's own token for the egress proxy, from its proxy pass
+    /// (`local_core::egress_proxy::ProxyRun::open_command`). The sandbox
+    /// puts it in the proxy URL it gives the command, so the proxy knows
+    /// which command and run each request comes from. Without it, the
+    /// proxy refuses the command's requests. Ignored without a proxy in
+    /// the policy and under Full access.
+    pub proxy_token: Option<String>,
 }
 
 impl StartRequest {
