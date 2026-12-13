@@ -645,6 +645,12 @@ Codex's license follows.
     See the License for the specific language governing permissions and
     limitations under the License.
 
+## Vercel agent-browser (the Windows Chrome spawner)
+
+`crates/orb-runtime/src/browser/windows.rs` adapts `cli/src/native/cdp/windows_process.rs` from https://github.com/vercel-labs/agent-browser at commit `8e9f220d` under the Apache License, Version 2.0. The file names its source and says that Noura changed it, and [the agent-browser provenance record](docs/provenance/agent-browser.md) lists the changes. agent-browser has no `NOTICE` file. Its license, the Apache License 2.0 printed in full under OpenAI Codex above, carries this copyright line:
+
+Copyright 2025 Vercel Inc.
+
 ## BSL-1.0 crates (Windows clipboard)
 
 eframe reaches the Windows clipboard through arboard, which uses `clipboard-win` 5.4.1 and `error-code` 3.4.0 by Douman (https://github.com/DoumanAsh). Noura uses both unmodified, pinned in Cargo.lock. Both use the Boost Software License 1.0:

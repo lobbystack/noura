@@ -1,6 +1,6 @@
 # Orb runtime architecture
 
-`crates/orb-runtime` runs an Orb's commands, one process at a time, in an operating system sandbox, or without one when the Orb has Full access (ADR 0011). This page describes the crate's interface, the folders each run gets, the policy a sandboxed command runs under, the egress proxy in `local-core` that commands reach the network through, and how the runtime decides whether this computer can sandbox commands at all. The crate depends on no UI crate and not on `app-core`; the `noura__run` tool in `app-core` calls it (ticket 23).
+`crates/orb-runtime` runs an Orb's commands, one process at a time, in an operating system sandbox, or without one when the Orb has Full access (ADR 0011). It also runs each Orb's browser. This page describes the crate's interface, the folders each run gets, the policy a sandboxed command runs under, the egress proxy in `local-core` that commands and the browser reach the network through, the toolchains, the browser controller, and how the runtime decides whether this computer can sandbox commands at all. The crate depends on no UI crate and not on `app-core`; the `noura__run` tool in `app-core` calls it (ticket 23).
 
 ```text
 crates/app-core       noura__run: approvals, labels, output for the model
@@ -204,6 +204,92 @@ Each `ensure` records the time in `toolchains/<id>.used`. `collect_garbage()` re
 
 On Windows 11, Smart App Control lets only signed or reputable code load. A Python package with an unsigned native extension fails to import while it's on. `smart_app_control::state()` reads whether it's on, and `smart_app_control::explain(output, state)` returns a reason for a command whose output shows Windows' application control error, so ticket 23 can put that reason in the command's result instead of a bare `ImportError`.
 
+## The browser
+
+`orb_runtime::browser` runs each Orb's browser (ADR 0011): Chrome for Testing from the toolchain cache, headless, with a profile of its own and Chrome's own sandbox on. Chrome runs outside the command sandbox. The controller decides nothing about approvals; ticket 27's tools, the browser pane, run blobs and the relay call it.
+
+### One browser per Orb
+
+`OrbBrowser::open(config)` opens an Orb's browser on this device. Its profile lives in `<app data>/orbs/<orb-id>/browser`, a folder only you can open on macOS and Linux, and a lock file beside it keeps a second Noura process from opening the same browser. An Orb ID follows the run ID's rules.
+
+A run hands the browser what it needs with `use_run(BrowserRun)`:
+
+- **`chrome`**: the executable from `RunToolchains::ensure(Tool::Chrome)`
+- **`proxy_url`**: the URL of the run's browser pass, `ProxyRun::open_browser()`
+- **`scratch`**: the run's scratch folder; downloads go to `downloads/` inside it
+- **`workspace`**: the folder `file://` pages may come from, or `None` for no files
+
+Chrome starts on the first call that needs it. A run with another proxy closes it, and the next call starts it with the new run's pass and reopens the tabs.
+
+### How Chrome starts
+
+The controller starts Chrome with these flags and no others:
+
+| Flag | Why |
+|---|---|
+| `--headless` | Full Chrome in its headless mode, on every device |
+| `--remote-debugging-pipe` | CDP over two pipes; no debugging port exists |
+| `--user-data-dir=<profile>` | The Orb's own profile |
+| `--proxy-server=<pass>` | Every request goes through the egress proxy in browser mode |
+| `--proxy-bypass-list=<-loopback>` | Chrome otherwise sends loopback addresses around the proxy |
+| `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` | WebRTC otherwise sends UDP around the proxy |
+| `--no-first-run`, `--no-default-browser-check`, `--disable-default-apps` | No first-run pages |
+| `--window-size=1280,800` | The viewport the live view shows |
+| `--use-mock-keychain` (macOS), `--password-store=basic` (Linux) | The keychain would ask you for access from a browser you never see, and a runner may have no secret service |
+| `about:blank` | The first tab opens blank |
+
+On macOS and Linux, Chrome reads commands on file descriptor 3 and writes on 4, and leads a process group of its own, so stopping it ends every helper. On Windows, the two pipes are handles that `--remote-debugging-io-pipes` names, inherited through a handle list that holds only the pipes and `NUL`, so no other process the app starts at the same moment inherits them. Chrome runs in a job object assigned at creation and on a private desktop. That spawner comes from agent-browser ([provenance](../provenance/agent-browser.md)).
+
+Chrome on macOS and Linux keeps cookies under a fixed key with those flags, so the profile folder's permissions protect them, as with Playwright. Windows keeps DPAPI.
+
+The CDP client is the controller's own: two threads read and write NUL-ended JSON messages, and commands for a tab carry its flat `sessionId`. It types the 30 or so methods it sends by hand rather than through `chromiumoxide_cdp`, a 650 KB generated crate.
+
+### Tabs
+
+The controller lists tabs by number. A number stays the same when Chrome restarts and the tab reopens, so the model's references survive a crash. The first `open_tab` uses the blank tab Chrome opened with; later ones open beside it. Tabs a page opens itself join the list with a `TabOpened` note. `open_addresses()` returns the addresses without starting Chrome, for a move.
+
+The model's calls are `tabs`, `open_tab`, `navigate`, `close_tab`, `switch_tab`, `active_tab`, `input`, and `call`, which sends a CDP command to one tab for ticket 27's tools. `call` refuses the `Browser`, `Target`, `Storage`, `Fetch`, `Security`, `SystemInfo` and `Tethering` domains, `Page.navigate`, the screencast commands and the cookie commands of `Network`, since the controller's own calls cover them.
+
+### Addresses the browser opens
+
+`open_tab` and `navigate` take `http`, `https`, `about:blank`, and `file://` paths inside the run's workspace after symlinks resolve. They refuse anything else with `blocked_url`: Chrome's own pages (`chrome://`, `devtools://`, extensions), `view-source:`, `javascript:` and `data:`.
+
+Pages can reach other addresses on their own. When a tab lands on one of Chrome's own pages or on a file outside the workspace, the controller sends it back to `about:blank` and leaves a `Blocked` note. Each tab's `file://` requests pass through `Fetch`, which fails any file outside the workspace, so a workspace page can't frame or load one.
+
+### Downloads
+
+`Browser.setDownloadBehavior` saves downloads into `$NOURA_SCRATCH/downloads` under a temporary name. Once one finishes, the controller renames it to the name Chrome suggests, adding ` (2)` and up instead of replacing a file, and leaves a `DownloadFinished` note with the path and size. A download that declares more than 500 MB, or streams past it, is cancelled at once with a `DownloadCancelled` note that gives the reason.
+
+### The live view and taking over
+
+`live_view(options)` streams the active tab with `Page.startScreencast`. It follows tab switches and restarts, and stops when the `LiveView` drops. Chrome sends a frame only when the page paints and waits for each acknowledgment, so the controller paces the stream by acknowledging no faster than `max_fps`. Each `Frame` holds the JPEG, the viewport size in CSS pixels, the address, who has control, and the Orb's cursor, which is where the model's last mouse event went.
+
+`take_over()` gives you control and returns a `Takeover`. Its `input` sends your mouse, wheel, key and text events to the active tab with `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent` and `Input.insertText`. While it exists, the model's calls wait; dropping it, as Done does, hands control back. A second `take_over` fails with `already_taken_over`. Input events use CSS pixels, so the pane maps a point in the image by the ratio of the viewport width to the image width.
+
+### Sign-ins
+
+`export_state()` returns a `StorageState` in Playwright's format with the open tabs added: every cookie through `Storage.getCookies`, HttpOnly and session cookies included, and the local storage of each origin a tab visited or a cookie names, up to 200 origins. Chrome reads an origin's local storage only from a page of that origin, so the controller opens a tab of its own, loads the origin there and answers the request itself through `Fetch` with an empty page. No server hears it. Service workers are bypassed.
+
+`import_state(state)` closes Chrome, deletes the profile, starts Chrome on a fresh one, sets the cookies with `Storage.setCookies`, writes each origin's local storage the same way, and then reopens the tabs, so the pages find both. A host-only cookie is set by URL, which keeps it host-only.
+
+A `StorageState` is a credential. Its `Debug` output shows counts only; keep it out of workspace files, logs and SQLite, and encrypt it before it leaves the device (ticket 30).
+
+When a tab submits a form (any `POST`) and a response within the next 60 seconds sets a cookie, before the tab loads another page, the controller sends `BrowserEvent::CookiesChanged` with the tab's host. Ticket 30 exports again then.
+
+### Crashes and idle time
+
+When Chrome stops on its own, the controller sends `BrowserEvent::Crashed`. The run's next call starts Chrome with the same profile, reopens the tabs under the same numbers, and leaves a `Reloaded { reason: Crashed }` note for the model: anything typed into a page is gone.
+
+Chrome closes once nothing used it for 5 minutes, on the clock in `BrowserConfig`, which tests replace. While you hold control it stays open. The next call starts it again and leaves a `Reloaded { reason: Idle }` note. Closing ends every Chrome process, and the controller kills what's left after 10 seconds.
+
+### Notes and events
+
+`take_notes()` drains what the model should hear with its next browser result: reloads, finished and cancelled downloads, blocked addresses and tabs pages opened. `events()` streams `BrowserEvent`s for the pane, the relay and run blobs: `Started`, `Closed`, `Crashed`, `CookiesChanged`, `Download`, `Control` and `Tabs`.
+
+### Memory
+
+On a MacBook with Apple silicon, Chrome 159 with one simple page uses about 233 MB of physical footprint across 8 to 10 processes, as macOS's `footprint` tool counts it. Summed resident memory reads about 600 to 850 MB because the processes share pages. ADR 0011's budget of 0.5 to 1 GB per active Orb browser holds.
+
 ## Limits
 
 Each command runs for 10 minutes at most, unless the start request sets its own time. At the limit, the runtime terminates it as `terminate` does and reports `timed_out`. `mxc-sdk` has its own timeout 30 seconds later, as a backstop.
@@ -260,6 +346,8 @@ The policy tests (`sandbox::policy`), the limits tests (`sandbox::limits`) and t
 The egress proxy's tests, `local-core`'s `proxy::` module, run on the same runners. They run `curl`, and pip and npm where installed, in the sandbox through the proxy, against a fake resolver and local servers. On Windows Server, without a sandbox, `curl` runs directly with the same proxy URL. An ignored test, `proxy::live_package_indexes`, reaches the real PyPI, npm and `example.com` when you run it by hand.
 
 The toolchain tests, `manifest::` and `toolchains::`, sign fixture manifests with test keys and serve fixture archives from a local server. The `Toolchains` workflow runs the ignored `toolchains::each_platform_starts_its_tools` on `macos-latest`, `ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest` and `windows-11-arm`, with the real manifest signed by a throwaway key: each platform's Chrome, Python, uv and Node start from the cache and print their versions, and Chrome opens a page headless.
+
+The browser tests, `browser::`, drive Chrome for Testing against fixture sites on loopback through the real egress proxy in browser mode, with a fake resolver that gives each fixture a made-up public address. They're ignored in the main suite because they need Chrome from a signed manifest. The `Toolchains` workflow runs them with `--ignored` on the same five runners, after `each_platform_starts_its_tools`, with the manifest in `NOURA_TOOLCHAIN_TEST_MANIFEST`. To run them locally, build and sign a manifest for your platform as that workflow does, point `NOURA_TOOLCHAIN_TEST_MANIFEST` at its folder and `NOURA_BROWSER_TEST_CACHE` at a folder that keeps Chrome between runs. `browser::live_public_page` opens `https://example.com` through the system's network, and you run it by hand.
 
 `scripts/check-orb-runtime-deps.sh` checks, on every target, that the crate depends on no UI crate and not on `app-core`.
 

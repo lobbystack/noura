@@ -1,8 +1,9 @@
 name: Toolchains
 
 # Builds the toolchain manifest from toolchains/source.json, checks on each
-# platform that the pinned Chrome, Python, uv and Node start, and signs and
-# publishes it for a `toolchains-<version>` tag once a maintainer approves.
+# platform that the pinned Chrome, Python, uv and Node start, runs the
+# browser controller's tests against that Chrome, and signs and publishes
+# the manifest for a `toolchains-<version>` tag once a maintainer approves.
 # docs/releasing.md describes the steps.
 on:
   pull_request:
@@ -11,6 +12,12 @@ on:
       - crates/orb-runtime/src/toolchains.rs
       - crates/orb-runtime/src/toolchains/**
       - crates/orb-runtime/src/bin/noura-toolchains.rs
+      - crates/orb-runtime/src/browser.rs
+      - crates/orb-runtime/src/browser/**
+      - crates/orb-runtime/tests/it/browser.rs
+      - crates/orb-runtime/tests/it/sites.rs
+      - crates/local-core/src/egress_proxy.rs
+      - crates/local-core/src/egress_proxy/**
       - .github/workflows/toolchains.yml
   push:
     tags: ['toolchains-*']
@@ -60,7 +67,8 @@ jobs:
 
   # Signs the manifest with a throwaway key and runs the live test, which
   # installs this platform's toolchains from it, starts each, and opens a
-  # page in headless Chrome.
+  # page in headless Chrome. Then the browser controller's tests drive that
+  # Chrome against fixture sites on loopback through the egress proxy.
   try:
     name: try (${{ matrix.os }})
     needs: build
@@ -117,6 +125,12 @@ jobs:
         run: 'cargo test --locked -p orb-runtime --test it toolchains::each_platform_starts_its_tools -- --ignored --nocapture'
         env:
           NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
+      # live_public_page reaches the internet and runs only by hand.
+      - name: Run the browser controller's tests
+        run: 'cargo test --locked -p orb-runtime --test it browser:: -- --ignored --nocapture --skip browser::live_public_page --test-threads=2'
+        env:
+          NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
+          NOURA_BROWSER_TEST_CACHE: ${{ runner.temp }}/browser-cache
 
   # Signs with the manifest key in the `release` environment, which waits
   # for a maintainer, checks the signature under the key the app carries,

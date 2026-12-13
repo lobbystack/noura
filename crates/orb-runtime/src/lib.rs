@@ -4,11 +4,13 @@
 //! [`Policy`]. A [`Sandbox`] runs the run's commands one process at a time:
 //! [`sandboxed`] puts each in `mxc-sdk`'s sandbox, and [`full_access`] runs
 //! it without one, with the same folders and environment. [`probe`] says
-//! whether this computer can sandbox commands at all.
+//! whether this computer can sandbox commands at all. [`browser`] runs
+//! each Orb's Chrome for Testing.
 //!
 //! The crate depends on no UI crate and not on `app-core`; `app-core`
 //! serves its commands to Orbs as the `noura__run` tool.
 
+pub mod browser;
 mod denial;
 mod error;
 mod executor;

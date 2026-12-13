@@ -103,6 +103,12 @@ pub(crate) fn real_path(path: &Path) -> std::io::Result<PathBuf> {
     Ok(real)
 }
 
+/// Whether an ID can name a folder: 1 to 64 ASCII letters, digits, `-`
+/// or `_`. Run IDs and Orb IDs follow it.
+pub(crate) fn valid_id(id: &str) -> bool {
+    valid_run_id(id)
+}
+
 fn valid_run_id(run_id: &str) -> bool {
     !run_id.is_empty()
         && run_id.len() <= MAX_RUN_ID_LEN
