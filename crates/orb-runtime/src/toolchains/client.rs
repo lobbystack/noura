@@ -450,7 +450,9 @@ impl ToolchainClient {
                     toolchain.executable
                 ));
             }
-            fs::rename(&staging, root.join(id)).map_err(|error| error.to_string())
+            rename_folder(&staging, &root.join(id))
+                .await
+                .map_err(|error| error.to_string())
         }
         .await;
         if result.is_err() {
@@ -683,6 +685,27 @@ fn enable_site_packages(folder: &Path, site: &str) -> io::Result<()> {
     text.push_str(&site.replace('/', "\\"));
     text.push_str("\nimport site\n");
     fs::write(&pth, text)
+}
+
+/// Renames a freshly unpacked folder. On Windows a virus scanner can hold
+/// a new file for a moment, which fails the rename with access denied, so
+/// the rename tries again for up to 5 seconds.
+async fn rename_folder(from: &Path, to: &Path) -> io::Result<()> {
+    let mut wait = Duration::from_millis(50);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match fs::rename(from, to) {
+            Err(error)
+                if cfg!(windows)
+                    && error.kind() == io::ErrorKind::PermissionDenied
+                    && std::time::Instant::now() < deadline =>
+            {
+                tokio::time::sleep(wait).await;
+                wait = (wait * 2).min(Duration::from_millis(500));
+            }
+            result => return result,
+        }
+    }
 }
 
 fn lock_file(path: &Path) -> io::Result<fs::File> {
