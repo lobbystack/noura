@@ -1224,6 +1224,32 @@ A run of an Orb, as its record holds it.
   <p>It found nothing to report: its last answer was `HEARTBEAT_OK`.
 
 
+#### <a id="chat_run"></a>`record chat-run`
+
+A run in a chat or an Orb's thread, as its record holds it, with the
+files it changed.
+
+##### Record Fields
+
+- <a id="chat_run.id"></a>`id`: `string`
+- <a id="chat_run.status"></a>`status`: [`orb-run-status`](#orb_run_status)
+- <a id="chat_run.last_message"></a>`last-message`: option<`string`>
+  <p>The run's last message in the chat, under which the chat shows it.
+
+- <a id="chat_run.changes"></a>`changes`: `u32`
+  <p>How many times it created, edited or deleted a file.
+
+- <a id="chat_run.can_undo"></a>`can-undo`: `bool`
+  <p>`undo-run` can reverse its changes on this device now.
+
+- <a id="chat_run.undone"></a>`undone`: `bool`
+  <p>`undo-run` reversed them.
+
+- <a id="chat_run.kept"></a>`kept`: list<`string`>
+  <p>The files `undo-run` left as they were because they changed after
+  the run, by path.
+
+
 #### <a id="orb_changes"></a>`record orb-changes`
 
 What `update-orb` changes. A field left none stays as it is.
@@ -1621,6 +1647,34 @@ The Orb's runs, the newest first, at most `limit` of them.
 ##### Return values
 
 - <a id="orb_runs.0"></a> result<list<[`orb-run`](#orb_run)>, [`error`](#error)>
+
+#### <a id="chat_runs"></a>`chat-runs: func`
+
+The runs in the chat or thread `chat`, the oldest first.
+
+##### Params
+
+- <a id="chat_runs.chat"></a>`chat`: `string`
+
+##### Return values
+
+- <a id="chat_runs.0"></a> result<list<[`chat-run`](#chat_run)>, [`error`](#error)>
+
+#### <a id="undo_run"></a>`undo-run: func`
+
+Reverse the files the run changed, the newest change first. A file
+that changed after the run stays as it is and shows in `kept`.
+Undoing a run again changes nothing. Fails while the run runs, when a
+line of its record breaks the format, and once this device no longer
+keeps what it changed.
+
+##### Params
+
+- <a id="undo_run.run"></a>`run`: `string`
+
+##### Return values
+
+- <a id="undo_run.0"></a> result<[`chat-run`](#chat_run), [`error`](#error)>
 
 #### <a id="send_to_orb"></a>`send-to-orb: func`
 

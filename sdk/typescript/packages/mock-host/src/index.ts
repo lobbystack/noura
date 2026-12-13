@@ -862,6 +862,15 @@ export class MockHost {
 					}
 					return [];
 				},
+				// A chat here never sends a message, so no run changed a file.
+				chatRuns: (chat: string) => {
+					ai();
+					if (!this.startedChats.has(chat)) {
+						notFound(chat);
+					}
+					return [];
+				},
+				undoRun: (id: string) => (ai(), notFound(id)),
 				sendToOrb: (id: string) => (ai(), notFound(id)),
 				runOrb: (id: string) => (ai(), notFound(id)),
 				updateOrb: (id: string) => (ai(), notFound(id)),

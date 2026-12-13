@@ -691,6 +691,24 @@ interface ai {
     quiet: bool,
   }
 
+  // A run in a chat or an Orb's thread, as its record holds it, with the
+  // files it changed.
+  record chat-run {
+    id: string,
+    status: orb-run-status,
+    // The run's last message in the chat, under which the chat shows it.
+    last-message: option<string>,
+    // How many times it created, edited or deleted a file.
+    changes: u32,
+    // `undo-run` can reverse its changes on this device now.
+    can-undo: bool,
+    // `undo-run` reversed them.
+    undone: bool,
+    // The files `undo-run` left as they were because they changed after
+    // the run, by path.
+    kept: list<string>,
+  }
+
   // What `update-orb` changes. A field left none stays as it is.
   record orb-changes {
     // A new name, which renames the Orb's folder and file.
@@ -727,6 +745,16 @@ interface ai {
 
   // The Orb's runs, the newest first, at most `limit` of them.
   orb-runs: func(id: string, limit: u32) -> result<list<orb-run>, error>;
+
+  // The runs in the chat or thread `chat`, the oldest first.
+  chat-runs: func(chat: string) -> result<list<chat-run>, error>;
+
+  // Reverse the files the run changed, the newest change first. A file
+  // that changed after the run stays as it is and shows in `kept`.
+  // Undoing a run again changes nothing. Fails while the run runs, when a
+  // line of its record breaks the format, and once this device no longer
+  // keeps what it changed.
+  undo-run: func(run: string) -> result<chat-run, error>;
 
   // Send `message` to the Orb in its thread, with its instructions and its
   // memory, from its provider. The model may call the Orb's tools, and
