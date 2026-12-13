@@ -178,7 +178,7 @@ fn stdin_reaches_the_command() {
 fn heartbeat(ignore_sigterm: bool) -> Vec<String> {
     if cfg!(windows) {
         powershell(
-            "$c = '$i = 0; while ($true) { $i++; Set-Content -LiteralPath (Join-Path $env:NOURA_SCRATCH beat) -Value $i; Start-Sleep -Milliseconds 100 }'; \
+            "$c = 'Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility; $i = 0; while ($true) { $i++; Set-Content -LiteralPath (Join-Path $env:NOURA_SCRATCH beat) -Value $i; Start-Sleep -Milliseconds 100 }'; \
              $b = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($c)); \
              Start-Process -NoNewWindow -FilePath powershell.exe -ArgumentList '-NoProfile','-EncodedCommand',$b; \
              [Console]::Out.WriteLine('started'); Start-Sleep -Seconds 300",

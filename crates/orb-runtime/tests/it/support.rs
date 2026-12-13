@@ -140,14 +140,19 @@ pub fn shell(unix: &str, windows: &str) -> Vec<String> {
     }
 }
 
-/// A PowerShell command on Windows.
+/// A Windows PowerShell command that stops at the first error. Windows
+/// PowerShell 5.1 finds no module by autoloading inside ProcessContainer,
+/// so the script imports the two it uses; PowerShell 7 doesn't need this.
 pub fn powershell(script: &str) -> Vec<String> {
     vec![
         "powershell".into(),
         "-NoProfile".into(),
         "-NonInteractive".into(),
         "-Command".into(),
-        format!("$ErrorActionPreference = 'Stop'; {script}"),
+        format!(
+            "$ErrorActionPreference = 'Stop'; \
+             Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility; {script}"
+        ),
     ]
 }
 

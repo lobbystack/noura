@@ -172,6 +172,15 @@ impl Policy {
         set("NOURA_SCRATCH", text(folders.scratch()));
         if cfg!(windows) {
             set("PSModulePath", self.powershell_modules());
+            set("USERPROFILE", text(folders.home()));
+            set(
+                "APPDATA",
+                text(&folders.home().join("AppData").join("Roaming")),
+            );
+            set(
+                "LOCALAPPDATA",
+                text(&folders.home().join("AppData").join("Local")),
+            );
             set("TEMP", text(folders.tmp()));
             set("TMP", text(folders.tmp()));
         } else {
@@ -240,13 +249,6 @@ const INHERITED: &[&str] = &[
     "CommonProgramFiles",
     "CommonProgramFiles(x86)",
     "ProgramData",
-    // ProcessContainer derives the command's AppContainer folders from the
-    // profile. Pointed into the scratch folder, they broke PowerShell's
-    // module autoloading, so commands keep your profile's paths, which the
-    // sandbox can't read.
-    "USERPROFILE",
-    "APPDATA",
-    "LOCALAPPDATA",
 ];
 
 /// Windows variable names ignore case.

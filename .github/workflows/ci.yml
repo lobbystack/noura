@@ -582,10 +582,6 @@ jobs:
       - name: Keep Defender out of the build folders
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
-      - name: Diagnose PowerShell in the sandbox
-        run: cargo test -p orb-runtime --locked --test it diagnose_powershell -- --ignored --nocapture
-        env:
-          NOURA_SANDBOX_EXPECTED: sandboxed
       - name: Run orb-runtime's tests in the sandbox
         run: cargo test -p orb-runtime --locked
         env:
