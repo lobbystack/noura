@@ -129,7 +129,7 @@ The policy tests (`sandbox::policy`), the limits tests (`sandbox::limits`) and t
 |---|---|---|
 | `macos-latest` | Seatbelt | Run |
 | `ubuntu-latest`, with `scripts/install-sandbox-deps.sh` | bubblewrap | Run |
-| `windows-11-arm` | ProcessContainer | Run, in the `orb-runtime-windows-11` job |
+| `windows-11-arm` (Windows 11 25H2) | ProcessContainer | Run, in the `orb-runtime-windows-11` job |
 | `windows-latest` (Windows Server 2025) | None | `probe()` must report `Unavailable` |
 
 `scripts/check-orb-runtime-deps.sh` checks, on every target, that the crate depends on no UI crate and not on `app-core`.

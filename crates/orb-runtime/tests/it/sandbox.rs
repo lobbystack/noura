@@ -348,24 +348,17 @@ fn diagnose_powershell() {
             script.to_string(),
         ]
     };
-    let nested = "& powershell -NoProfile -NonInteractive -Command 'Join-Path a b'";
-    let mut runs = vec![
-        cmd("dir %NOURA_SCRATCH%"),
-        cmd("dir C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules"),
-        cmd("dir C:\\Windows\\System32\\drivers\\etc"),
+    let runs = vec![
         cmd("set"),
-        ps(
-            "[System.IO.Directory]::GetDirectories('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules').Length",
-        ),
-        ps("[System.IO.Directory]::GetFileSystemEntries($env:NOURA_SCRATCH).Length"),
-        ps(&format!("'baseline'; {nested}")),
+        ps("Join-Path a b"),
+        vec![
+            "pwsh".to_string(),
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-Command".into(),
+            "Join-Path a b".into(),
+        ],
     ];
-    for name in ["LOCALAPPDATA", "APPDATA", "TEMP", "USERPROFILE", "HOME"] {
-        runs.push(ps(&format!("'{name}'; $env:{name} = 'C:\\nope'; {nested}")));
-    }
-    runs.push(ps(&format!(
-        "'all'; $env:TEMP = 'C:\\nope'; $env:TMP = 'C:\\nope'; $env:LOCALAPPDATA = 'C:\\nope'; $env:APPDATA = 'C:\\nope'; $env:USERPROFILE = 'C:\\nope'; $env:HOME = 'C:\\nope'; {nested}"
-    )));
     for argv in runs {
         let finished = crate::support::run(&sandbox, argv.clone());
         println!(
