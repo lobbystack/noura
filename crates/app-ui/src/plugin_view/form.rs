@@ -209,21 +209,9 @@ fn segments(ui: &mut Ui, choices: &[Choice], chosen: Option<&str>) -> Option<Str
     common::segmented(ui, &options, &mut picked).then(|| picked.unwrap_or_default().to_owned())
 }
 
-/// A choice input as a small button that shows the chosen option and
-/// opens a menu of the options, as a composer's model picker does. Each
-/// pick sends the input's new value.
-pub(super) fn picker(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
-    picker_at(
-        ui,
-        node,
-        kit,
-        egui::RectAlign::TOP_START,
-        common::Variant::Ghost,
-    );
-}
-
 /// A choice input as a chip in a composer's row: a light pill that shows
-/// the chosen option and opens a menu of the options.
+/// the chosen option and opens a menu of the options. Each pick sends the
+/// input's new value.
 pub(super) fn chip(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     picker_at(
         ui,
