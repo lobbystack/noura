@@ -291,8 +291,16 @@ impl WorkspaceEngine {
         let orbs = self.stage_orbs(scope)?;
         let changes = stage.diff().map_err(runtime_error)?;
         let mut report = WriteBack::default();
-        let mut refused_folders = Vec::new();
+        let mut refused_folders: Vec<String> = Vec::new();
         for change in changes {
+            // A refused folder goes whole, and the result names only the
+            // folder, not each file a command left in it.
+            if refused_folders
+                .iter()
+                .any(|folder| inside(change.path(), folder))
+            {
+                continue;
+            }
             match change {
                 StagedChange::Refused { path, shown, why } => {
                     stage.remove(&path).map_err(runtime_error)?;

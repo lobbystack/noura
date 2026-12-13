@@ -549,6 +549,7 @@ impl Stage {
             });
         }
         match source {
+            None if !self.record.state.files.contains_key(relative) => {}
             None => ops.push(Op::Drop {
                 path: relative.to_owned(),
             }),
