@@ -36,7 +36,7 @@ const THUMBNAILS_WIDTH: f32 = THUMBNAIL_WIDTH + 32.0;
 const LINE_SCROLL: f32 = 40.0;
 
 /// How long a PDF opens or unlocks before its tab says so.
-const SHOW_WAITING_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
+pub const SHOW_WAITING_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// How much of the view Page Up, Page Down and Space scroll.
 const PAGE_SCROLL: f32 = 0.9;

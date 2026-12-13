@@ -177,20 +177,20 @@ fn a_file_another_app_creates_appears_in_the_tree_marked_as_from_outside() {
 }
 
 /// Wait on `changes`, polling `app` after each change, until `done` holds
-/// for its view state. Returns the changes heard.
+/// for its view state and the changes heard.
 fn wait_for(
     app: &mut App,
     changes: &Receiver<Change>,
     what: &str,
-    done: impl Fn(&App) -> bool,
-) -> Vec<Change> {
+    done: impl Fn(&App, &[Change]) -> bool,
+) {
     let deadline = Instant::now() + PATIENCE;
     let mut seen = Vec::new();
     loop {
         app.poll();
         seen.extend(changes.try_iter());
-        if done(app) {
-            return seen;
+        if done(app, &seen) {
+            return;
         }
         let left = deadline.saturating_duration_since(Instant::now());
         assert!(!left.is_zero(), "timed out waiting until {what}");
@@ -216,13 +216,17 @@ fn every_window_shows_outside_changes_after_the_first_window_goes() {
     live.wait_until("the first window shows the new file", |app| {
         rows(app) == ["Existing.md", "Fresh.md"]
     });
-    let heard = wait_for(
+    // The session shows a listing a moment before it tells the windows
+    // who made it, so a window can show the row first.
+    wait_for(
         &mut second,
         &changes,
-        "the second window shows the new file",
-        |app| rows(app) == ["Existing.md", "Fresh.md"],
+        "the second window shows the new file and hears it came from outside",
+        |app, heard| {
+            rows(app) == ["Existing.md", "Fresh.md"]
+                && heard.contains(&Change::Files(Origin::Outside))
+        },
     );
-    assert!(heard.contains(&Change::Files(Origin::Outside)), "{heard:?}");
 
     let Live {
         app: first,
@@ -233,13 +237,15 @@ fn every_window_shows_outside_changes_after_the_first_window_goes() {
     } = live;
     drop(first);
     write(&folder, "Later.md", "# Later\n");
-    let heard = wait_for(
+    wait_for(
         &mut second,
         &changes,
-        "the second window shows the later file",
-        |app| rows(app) == ["Existing.md", "Fresh.md", "Later.md"],
+        "the second window shows the later file and hears it came from outside",
+        |app, heard| {
+            rows(app) == ["Existing.md", "Fresh.md", "Later.md"]
+                && heard.contains(&Change::Files(Origin::Outside))
+        },
     );
-    assert!(heard.contains(&Change::Files(Origin::Outside)), "{heard:?}");
 }
 
 /// Another app's change reaches the tree while you name a new folder, and

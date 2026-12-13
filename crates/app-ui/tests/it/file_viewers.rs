@@ -224,13 +224,23 @@ fn a_pdf_goes_from_the_click_to_its_page_without_saying_its_opening() {
         .get_by_role_and_label(Role::TreeItem, "text.pdf")
         .click();
     // Frame by frame from the click: the tab stays blank while the PDF
-    // opens, then shows page 1 white, then drawn, and never says it's
-    // opening or shows a spinner.
+    // opens, then shows page 1 white, then drawn. It says it's opening, with
+    // a spinner, only once the PDF took longer than a moment, as on a slow
+    // machine.
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         harness.step();
-        assert!(harness.query_by_label("Opening the PDF\u{2026}").is_none());
-        assert!(harness.query_by_role(Role::ProgressIndicator).is_none());
+        let opening_for = harness
+            .state()
+            .app()
+            .tabs()
+            .last()
+            .and_then(|tab| harness.state().app().pdf(tab.id()))
+            .and_then(|pdf| pdf.waiting_for());
+        if opening_for.is_none_or(|waited| waited < app_ui::PDF_WAITING_SHOWS_AFTER) {
+            assert!(harness.query_by_label("Opening the PDF\u{2026}").is_none());
+            assert!(harness.query_by_role(Role::ProgressIndicator).is_none());
+        }
         if shows_page(&harness, "Page 1 of 3") {
             break;
         }

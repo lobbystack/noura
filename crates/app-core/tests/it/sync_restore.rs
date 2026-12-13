@@ -10,7 +10,7 @@ use sync_protocol::records::{Access, Level, Role};
 use sync_support::{
     Desktop, LinkToRevoke, MemorySecrets, Pair, Restores, Server, approve, approve_new,
     downloaded_folder, new_desktop_in, pair, pair_of_accounts_on, pair_of_accounts_with, pair_on,
-    reconnect, reset_devices, rounds, send,
+    past_generation, reconnect, reset_devices, rounds, send,
 };
 
 const NO_WAIT: std::time::Duration = std::time::Duration::ZERO;
@@ -1248,9 +1248,9 @@ async fn two_restores_in_a_row_end_like_one() {
     assert!(pair.sync_a.status().restored.is_some());
     link.revoked_again(&mut pair).await;
 
-    // The second, from an older backup, reaches the device mid-rewind. The
-    // generation takes the clock's seconds.
-    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    // The second, from an older backup, reaches the device mid-rewind,
+    // under a later generation than the first.
+    past_generation(first.store.restore_generation()).await;
     let second = pair.server.put_back(&older, true).await;
     reconnect(&mut pair, &second.base).await;
     rounds(&mut pair).await;
@@ -2064,13 +2064,7 @@ where
     let alerted = pair.sync_a.restore_alert().expect("an alert");
     link.revoked_again(&mut pair).await;
 
-    // A restore takes the clock's seconds as its generation, or one more
-    // than the copy's when that is higher. Both copies hold the old
-    // server's generation, so the first restore can run a second ahead of
-    // the clock: wait until the clock passes it.
-    while sync_server::restore::unix_now() <= alerted {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
+    past_generation(alerted).await;
     let second = pair.server.restored(&older, None).await;
     reconnect(&mut pair, &second.base).await;
     pair.a.write("Stopped.md", b"# Stays here\n");
@@ -2403,7 +2397,7 @@ async fn two_restores_on_postgres_end_like_one() {
     rounds(&mut pair).await;
     link.revoked_again(&mut pair).await;
     assert_eq!(pair.a.files(), files);
-    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    past_generation(first.store.restore_generation()).await;
     let second = pair.server.fail_over(&older, true).await;
     reconnect(&mut pair, &second.base).await;
     rounds(&mut pair).await;

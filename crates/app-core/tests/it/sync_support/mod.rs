@@ -2019,6 +2019,19 @@ impl LinkToRevoke {
     }
 }
 
+/// Waits until the clock's seconds pass `generation`. A restore takes the
+/// clock's seconds as its generation, or one more than its copy's when that
+/// is higher, so a restore from a copy of the first server can run a second
+/// ahead of the clock. A second restore from such a copy takes a later
+/// generation only once the clock passed the first one's. A real restore
+/// into the same data folder or database starts above the generation it
+/// replaces, so the server's generations rise each time anyway.
+pub async fn past_generation(generation: u64) {
+    while sync_server::restore::unix_now() <= generation {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
 /// Both devices through the proxy, which now reaches `base`.
 pub async fn reconnect<B: Backend>(pair: &mut Pair<B>, base: &str) {
     pair.proxy.retarget(base);

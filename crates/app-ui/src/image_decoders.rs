@@ -285,6 +285,8 @@ fn draw_svg(
     std::thread::spawn(move || {
         let mut size_hint = size_hint;
         loop {
+            #[cfg(test)]
+            let _held = tests::DRAWING.read();
             // A malformed SVG must not leave its address drawing forever.
             let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 rasterize_svg(&bytes, size_hint, system_fonts())
@@ -1324,6 +1326,10 @@ mod tests {
 
     use super::*;
 
+    /// Holds every SVG drawing thread before it draws while a test writes
+    /// it, so the test sees what stands in for a drawing under way.
+    pub(super) static DRAWING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
     /// A red square, 8 pixels on a side.
     const RED_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>"#;
 
@@ -1678,7 +1684,9 @@ mod tests {
         wait_for(&ctx, address, SizeHint::default(), |_| true);
 
         // While twice the size draws, the drawing at the first size stands
-        // in for it, and egui's texture holds it.
+        // in for it, and egui's texture holds it. The drawing waits until
+        // the test looked.
+        let held = DRAWING.write();
         let twice = SizeHint::Scale(2.0.into());
         let texture_size =
             |ctx: &Context| match ctx.try_load_texture(address, TextureOptions::LINEAR, twice) {
@@ -1690,6 +1698,7 @@ mod tests {
                 _ => None,
             };
         assert_eq!(texture_size(&ctx), Some([8, 8]));
+        drop(held);
         let image = wait_for(&ctx, address, twice, |image| image.size != [8, 8]);
         assert_eq!(image.size, [16, 16]);
         // Once it's drawn, egui's texture holds the new drawing.

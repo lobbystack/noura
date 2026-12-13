@@ -58,6 +58,7 @@ pub use common::{take_title_bar_double_click, take_window_menu_request};
 /// Finds misspelled words for the notes, such as the system's spell
 /// checker.
 pub use editor_egui::SpellChecker;
+pub use pdf_view::SHOW_WAITING_AFTER as PDF_WAITING_SHOWS_AFTER;
 pub use rail::{WindowButtons, window_buttons};
 pub use window_controls::{WindowControl, WindowControls};
 
