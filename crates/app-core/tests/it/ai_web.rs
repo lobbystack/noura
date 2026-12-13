@@ -443,7 +443,12 @@ fn a_model_that_gives_each_turns_calls_the_same_ids_gets_each_answered() {
     chat.send("Find a tomato guide");
     chat.requests(1);
 
-    chat.call(0, "call#web_search#0", "noura__web_search", search("tomato care"));
+    chat.call(
+        0,
+        "call#web_search#0",
+        "noura__web_search",
+        search("tomato care"),
+    );
     assert!(chat.result(1, "call#web_search#0")["results"].is_array());
     chat.call(
         1,
