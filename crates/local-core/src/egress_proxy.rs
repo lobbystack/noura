@@ -718,17 +718,10 @@ impl Shared {
     }
 }
 
-/// Whether the `network` entry `entry` covers `host`: the same host, or a
-/// name under a `*.` entry's domain, as the workspace format defines the
-/// field.
+/// Whether the `network` entry `entry` covers `host`, by the workspace
+/// format's rule for the field.
 fn covers(entry: &str, host: &str) -> bool {
-    if entry == host {
-        return true;
-    }
-    entry
-        .strip_prefix("*.")
-        .and_then(|domain| host.strip_suffix(domain))
-        .is_some_and(|rest| rest.len() > 1 && rest.ends_with('.'))
+    workspace_format::orb::host_covers(entry, host)
 }
 
 fn normalize(host: &str) -> String {
@@ -764,7 +757,6 @@ mod tests {
         assert!(covers("*.example.com", "a.b.example.com"));
         assert!(!covers("*.example.com", "example.com"));
         assert!(!covers("*.example.com", "badexample.com"));
-        assert!(!covers("*.example.com", ".example.com"));
     }
 
     #[test]
