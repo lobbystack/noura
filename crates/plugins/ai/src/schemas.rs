@@ -76,5 +76,6 @@ pub(crate) const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"resumed","kind":"number","default":0},
   {"name":"step","kind":"number","default":0},
   {"name":"executor","kind":"string","nullable":true},
-  {"name":"finished","kind":"date","nullable":true}
+  {"name":"finished","kind":"date","nullable":true},
+  {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true}
 ]}"#;

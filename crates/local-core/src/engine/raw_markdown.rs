@@ -230,10 +230,9 @@ impl WorkspaceEngine {
             Some(&current.revision),
             "raw_markdown_save",
         )
-        .map_err(|error| {
+        .inspect_err(|_| {
             self.forget_own_write(&relative);
             self.unlog_change(logged);
-            error
         })?;
         self.reindex_raw_markdown(&relative, &next_bytes, "raw_markdown_save")?;
         self.emit(

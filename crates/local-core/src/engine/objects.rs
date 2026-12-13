@@ -631,10 +631,9 @@ impl WorkspaceEngine {
         self.expect_own_write(&object.relative_path, None);
         let trash_path = self
             .discard(&source, &object.relative_path, "object_delete")
-            .map_err(|error| {
+            .inspect_err(|_| {
                 self.forget_own_write(&object.relative_path);
                 self.unlog_change(logged);
-                error
             })?;
         let result = self
             .index
@@ -712,14 +711,12 @@ impl WorkspaceEngine {
         let revision = markdown::revision(&bytes);
         let logged = self.log_change(&object.relative_path, replaced.as_deref(), Some(&bytes))?;
         self.expect_own_write(&object.relative_path, Some(&revision));
-        atomic_write_checked(&self.root, &relative, &bytes, expected, operation)
-            .inspect_err(|_| {
+        atomic_write_checked(&self.root, &relative, &bytes, expected, operation).inspect_err(
+            |_| {
                 self.forget_own_write(&object.relative_path);
-            })
-            .map_err(|error| {
                 self.unlog_change(logged);
-                error
-            })?;
+            },
+        )?;
         // The file names the object and the parser reads the body's line
         // breaks as LF. Index and return what the file now says, so a
         // client's next save starts from it instead of conflicting with it.

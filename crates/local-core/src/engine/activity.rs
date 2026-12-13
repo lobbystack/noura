@@ -208,10 +208,10 @@ impl WorkspaceEngine {
         // follow is only behind on this file: it catches up on a later
         // read, and other reads don't have to walk the workspace for it,
         // as they would while the whole index is marked stale.
-        if self.index_file(relative, &bytes, &parsed).is_err() {
-            if let Ok(mut stale) = self.stale_records.lock() {
-                stale.insert(relative.to_owned());
-            }
+        if self.index_file(relative, &bytes, &parsed).is_err()
+            && let Ok(mut stale) = self.stale_records.lock()
+        {
+            stale.insert(relative.to_owned());
         }
         if let ParsedMarkdown::Managed(written) = parsed {
             object = written;
