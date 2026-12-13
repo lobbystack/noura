@@ -987,8 +987,7 @@ A message you wrote in a chat, for a provider to answer.
 
 - <a id="run_status.waiting_for_approval"></a>`waiting-for-approval`
   <p>Noura holds the run's tool calls after `run-tools`: it runs them,
-  and asks you first about each one that may change the workspace
-  while you have Noura ask.
+  and asks you first about each one whose class asks.
 
 - <a id="run_status.interrupted"></a>`interrupted`
   <p>A plugin the run relied on was turned off: the plugin that sent it,
@@ -1509,15 +1508,14 @@ up by itself.
 
 Run the tool calls of a completed run that name workspace tools, one
 at a time, then stream the model's next answer into the same run.
-Meanwhile the run is `waiting-for-approval`. A call to one of Noura's
-note tools, or to a tool that its plugin's manifest lists under
-`read-only` and you approved as one, runs right away. For any other
-call, Noura asks you first, in a prompt of its own that names
-the tool, its plugin and its input, and runs the call only if you
-allow that one call, unless you turned off Ask before the AI changes
-your workspace in the AI plugin's settings. Each call's result goes to the chat after the
-call: the tool's answer, `{"denied":true}` when you deny the call or
-close the prompt, or an `error` object. Stop, or opening another
+Meanwhile the run is `waiting-for-approval`. Each call runs or asks
+by its class, as the `tools` interface describes: a read runs right
+away, a change you can undo runs unless you turned on Ask before the
+AI changes your workspace, and any other call asks first. Noura asks
+on an approval sheet of its own that names the action, the tool, its
+plugin and its arguments. Each call's result goes to the chat after
+the call: the tool's answer, `{"denied":true}` when you deny the call
+or close the sheet, or an `error` object. Stop, or opening another
 workspace, denies the calls still waiting and ends the run. The next
 request offers the tools the run offered whose plugins are still on.
 
