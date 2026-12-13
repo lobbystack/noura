@@ -459,14 +459,21 @@ pub fn process_tree(root: u32) -> Vec<u32> {
     while index < tree.len() {
         let parent = tree[index];
         for (pid, process) in system.processes() {
-            if process.parent().map(|p| p.as_u32()) == Some(parent) && !tree.contains(&pid.as_u32())
+            if process.thread_kind().is_none()
+                && process.parent().map(|p| p.as_u32()) == Some(parent)
+                && !tree.contains(&pid.as_u32())
             {
                 tree.push(pid.as_u32());
             }
         }
         index += 1;
     }
-    tree.retain(|pid| system.process(sysinfo::Pid::from_u32(*pid)).is_some());
+    // Linux lists each thread as a task; only processes count.
+    tree.retain(|pid| {
+        system
+            .process(sysinfo::Pid::from_u32(*pid))
+            .is_some_and(|process| process.thread_kind().is_none())
+    });
     tree
 }
 

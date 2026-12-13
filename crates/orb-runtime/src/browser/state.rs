@@ -145,7 +145,7 @@ pub(super) async fn export(inner: &Arc<Inner>, session: &Session) -> Result<Stor
 
     let mut origins = Vec::new();
     if !candidates.is_empty() {
-        let page = StoragePage::open(session).await?;
+        let page = StoragePage::open(inner, session).await?;
         let result = async {
             for origin in candidates.iter().take(MAX_STORAGE_ORIGINS) {
                 if !page.visit(origin).await {
@@ -223,7 +223,7 @@ pub(super) async fn import(inner: &Arc<Inner>, state: &StorageState) -> Result<(
         .filter(|origin| !origin.local_storage.is_empty())
         .collect();
     if !with_items.is_empty() {
-        let page = StoragePage::open(&session).await?;
+        let page = StoragePage::open(inner, &session).await?;
         let result = async {
             for origin in with_items {
                 if !page.visit(&origin.origin).await {
@@ -337,13 +337,18 @@ struct StoragePage<'a> {
 }
 
 impl<'a> StoragePage<'a> {
-    async fn open(session: &'a Session) -> Result<Self> {
+    async fn open(inner: &Inner, session: &'a Session) -> Result<Self> {
         let created = session
             .cdp
             .call("Target.createTarget", json!({"url": "about:blank"}), None)
             .await
             .map_err(BrowserError::cdp("Target.createTarget"))?;
         let target = created["targetId"].as_str().unwrap_or_default().to_owned();
+        inner
+            .internal
+            .lock()
+            .expect("internal")
+            .insert(target.clone());
         let attached = session
             .cdp
             .call(
@@ -456,13 +461,23 @@ impl<'a> StoragePage<'a> {
         location["result"]["value"].as_str() == Some(origin)
     }
 
+    /// Closes the tab and waits until Chrome has let it go, so a listing
+    /// right after doesn't include it.
     async fn close(self) {
         self.answering.abort();
-        let _ = self
+        let target = self.target.clone();
+        let mut destroyed = self.session.cdp.subscribe(move |event: &Event| {
+            event.method == "Target.targetDestroyed"
+                && event.params["targetId"].as_str() == Some(target.as_str())
+        });
+        let closed = self
             .session
             .cdp
             .call("Target.closeTarget", json!({"targetId": self.target}), None)
             .await;
+        if closed.is_ok() {
+            let _ = tokio::time::timeout(Duration::from_secs(5), destroyed.recv()).await;
+        }
     }
 }
 

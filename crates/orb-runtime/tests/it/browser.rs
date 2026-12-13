@@ -459,7 +459,12 @@ async fn live_view_and_takeover() {
         .unwrap();
     assert_eq!(&first.jpeg[..2], &[0xff, 0xd8], "a JPEG");
     assert_eq!(first.tab, tab);
-    assert_eq!(first.viewport_width, 1280.0);
+    // Windows keeps room for a scrollbar.
+    assert!(
+        (1200.0..=1280.0).contains(&first.viewport_width),
+        "{}",
+        first.viewport_width
+    );
     assert!(first.address.ends_with("/live"), "{}", first.address);
     let window = Duration::from_secs(4);
     let started = std::time::Instant::now();

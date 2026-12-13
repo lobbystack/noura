@@ -251,6 +251,8 @@ struct Inner {
     /// of their local storage.
     origins: Mutex<BTreeSet<String>>,
     downloads: Mutex<HashMap<String, DownloadEntry>>,
+    /// Targets the controller opened for itself, never listed as tabs.
+    internal: Mutex<std::collections::HashSet<String>>,
 }
 
 struct Session {
@@ -370,6 +372,7 @@ impl OrbBrowser {
             reload: Mutex::new(None),
             origins: Mutex::new(BTreeSet::new()),
             downloads: Mutex::new(HashMap::new()),
+            internal: Mutex::new(std::collections::HashSet::new()),
             config,
         });
         tokio::spawn(idle_loop(Arc::downgrade(&inner)));
@@ -794,11 +797,17 @@ impl Inner {
             .call("Target.getTargets", json!({}), None)
             .await
             .map_err(BrowserError::cdp("Target.getTargets"))?;
+        let internal = self.internal.lock().expect("internal").clone();
         let pages: Vec<(String, String)> = targets["targetInfos"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|info| info["type"] == "page")
+            .filter(|info| {
+                info["targetId"]
+                    .as_str()
+                    .is_some_and(|target| !internal.contains(target))
+            })
             .map(|info| {
                 (
                     info["targetId"].as_str().unwrap_or_default().to_owned(),
@@ -816,7 +825,11 @@ impl Inner {
                     }
                     tab
                 };
-                self.attach(session, tab).await?;
+                // A target can go between the listing and the attach.
+                if self.attach(session, tab).await.is_err() {
+                    self.forget_tab(tab);
+                    continue;
+                }
                 self.active.send_if_modified(|active| {
                     let first = active.is_none();
                     if first {
@@ -833,20 +846,20 @@ impl Inner {
                 Ok(url) => url,
                 Err(_) => "about:blank".to_owned(),
             };
-            let target = match spare.next() {
-                Some((target, _)) => {
-                    self.set_target(tab, &target);
-                    self.attach(session, tab).await?;
+            if let Some((target, _)) = spare.next() {
+                self.set_target(tab, &target);
+                if self.attach(session, tab).await.is_ok() {
                     self.navigate_session(session, tab, &url).await.ok();
                     continue;
                 }
-                None => session
-                    .cdp
-                    .call("Target.createTarget", json!({"url": url}), None)
-                    .await
-                    .map_err(BrowserError::cdp("Target.createTarget"))?,
-            };
-            let target = target["targetId"].as_str().unwrap_or_default().to_owned();
+                // That target went; the tab opens a new one.
+            }
+            let created = session
+                .cdp
+                .call("Target.createTarget", json!({"url": url}), None)
+                .await
+                .map_err(BrowserError::cdp("Target.createTarget"))?;
+            let target = created["targetId"].as_str().unwrap_or_default().to_owned();
             self.set_target(tab, &target);
             self.attach(session, tab).await?;
         }
@@ -1230,15 +1243,8 @@ async fn handle_event(inner: &Arc<Inner>, cdp: &Arc<Cdp>, generation: u64, event
                 });
                 if let Some(session) = session {
                     let cdp = cdp.clone();
-                    tokio::spawn(async move {
-                        let _ = cdp
-                            .call(
-                                "Page.navigate",
-                                json!({"url": "about:blank"}),
-                                Some(&session),
-                            )
-                            .await;
-                    });
+                    let target = target.to_owned();
+                    tokio::spawn(leave_blocked_page(cdp, session, target));
                 }
                 if let Some(entry) = inner.tabs.lock().expect("tabs").get_mut(tab) {
                     entry.url = "about:blank".into();
@@ -1396,6 +1402,34 @@ async fn handle_event(inner: &Arc<Inner>, cdp: &Arc<Cdp>, generation: u64, event
         }
         "Browser.downloadProgress" => download_progress(inner, cdp, params),
         _ => {}
+    }
+}
+
+/// Sends a tab on a blocked address to `about:blank`. A load that was
+/// still failing can commit its error page after the first try, so the
+/// controller checks and tries again.
+async fn leave_blocked_page(cdp: Arc<Cdp>, session: String, target: String) {
+    for _ in 0..5 {
+        let _ = cdp
+            .call("Page.stopLoading", json!({}), Some(&session))
+            .await;
+        let _ = cdp
+            .call(
+                "Page.navigate",
+                json!({"url": "about:blank"}),
+                Some(&session),
+            )
+            .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let Ok(info) = cdp
+            .call("Target.getTargetInfo", json!({"targetId": target}), None)
+            .await
+        else {
+            return;
+        };
+        if info["targetInfo"]["url"] == "about:blank" {
+            return;
+        }
     }
 }
 
