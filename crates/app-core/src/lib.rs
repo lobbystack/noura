@@ -48,6 +48,8 @@ mod notes;
 mod objects;
 mod operations;
 mod page_kind;
+#[cfg(feature = "test-hooks")]
+mod patience;
 mod pdf;
 mod pdf_embed;
 mod pdf_links;
@@ -163,6 +165,35 @@ pub mod ai_client {
     };
 }
 
+/// The skills of a workspace as a run sees them, for tests of several
+/// devices that share one through sync without an app each.
+#[cfg(feature = "test-hooks")]
+#[allow(
+    clippy::result_large_err,
+    reason = "CoreError is the engine's structured error, as in the functions these wrap"
+)]
+pub mod skills {
+    use local_core::{CoreError, WorkspaceEngine};
+
+    /// The skills a run's prompt lists in `engine`'s workspace, by name.
+    pub fn in_runs(engine: &WorkspaceEngine) -> Vec<String> {
+        crate::ai::skills::turned_on(engine)
+            .into_iter()
+            .map(|line| line.name)
+            .collect()
+    }
+
+    /// The Skills list of `engine`'s workspace.
+    pub fn rows(engine: &WorkspaceEngine) -> Result<Vec<crate::SkillRow>, CoreError> {
+        crate::ai::skills::rows(engine)
+    }
+
+    /// Turns the skill `name` on or off, as its switch does.
+    pub fn set_on(engine: &WorkspaceEngine, name: &str, on: bool) -> Result<(), CoreError> {
+        crate::ai::skills::set_on(engine, name, on)
+    }
+}
+
 /// What a client passes to [`App::set_web_client`] searches the web and
 /// reads pages in these terms. Noura uses the live web unless a client
 /// sets another, as tests do with a fake web provider.
@@ -191,6 +222,8 @@ pub mod note_save {
 pub use objects::ObjectRef;
 pub use operations::Imported;
 pub use page_kind::PageKind;
+#[cfg(feature = "test-hooks")]
+pub use patience::patience;
 pub use pdf::{
     EMBED_WIDTH, EmbedProblem, MAX_PDF_BYTES, MAX_THUMBNAILS, MAX_TILE_BYTES, PAGE_GAP, PdfArea,
     PdfHighlight, PdfJump, PdfMatch, PdfOutlineRow, PdfPicture, PdfSearch, PdfState, PdfTile,

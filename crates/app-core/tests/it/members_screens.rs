@@ -418,6 +418,14 @@ fn an_invited_request_reaches_a_closed_section_and_outlives_its_ten_minutes() {
         .commit;
 
     // Nobody answers for 10 minutes.
+    let posts = || {
+        proxy
+            .requests()
+            .iter()
+            .filter(|r| r.method == "POST" && r.path.starts_with("/v2/approval-requests"))
+            .count()
+    };
+    let posted = posts();
     server.store.clock().advance(Duration::from_secs(601));
     ben.move_request_clock(app_core::sync::joining::REQUEST_LIFE);
     let screen = wait(
@@ -463,4 +471,7 @@ fn an_invited_request_reaches_a_closed_section_and_outlives_its_ten_minutes() {
             )
         },
     );
+    // The fresh request counts its life on the clock that judges its
+    // lapse, so Ben posted it once and kept it until he joined.
+    assert_eq!(posts() - posted, 1);
 }

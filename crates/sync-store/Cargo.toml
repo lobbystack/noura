@@ -20,3 +20,5 @@ sync-key-envelope = { version = "0.4.8", path = "../sync-key-envelope" }
 sync-protocol = { version = "0.2.0", path = "../sync-protocol" }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "time", "macros"] }
+# Names a read held open long enough to hold up the write-ahead log.
+tracing.workspace = true

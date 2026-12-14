@@ -2,8 +2,9 @@
 //! list, starts off, and once you turn it on adds one line to the skills
 //! section of each run's prompt. The model reads its files with
 //! `noura__read`, and nothing but the kernel writes the folder's
-//! neighbour, the skills list in `.noura/settings/noura.yaml`. Edits to a
-//! skill keep it on, mark it Changed and never pause an Orb.
+//! neighbour, the skills list in `.noura/settings/noura.yaml`. An edit to a
+//! skill, here or on another device, turns it off and marks it Changed
+//! until you turn it on again, and never pauses an Orb.
 
 use crate::support;
 use std::sync::Arc;
@@ -157,7 +158,7 @@ fn new_skills_start_off() {
 }
 
 #[test]
-fn a_changed_skill_stays_on_and_shows_changed() {
+fn a_changed_skill_turns_off_and_shows_changed() {
     let fixture = fixture(&[], &[]);
     let provider = says_noted();
     let mut app = app_with(&fixture, provider.clone());
@@ -168,19 +169,74 @@ fn a_changed_skill_stays_on_and_shows_changed() {
     std::fs::write(fixture.root.join(SCRIPT), "print('changed')\n").unwrap();
 
     let after = row(&app, "pdf-forms");
-    assert!(after.on, "a changed skill stays on");
+    assert!(!after.on, "a changed skill turns off");
     assert!(after.changed);
     assert_ne!(after.hash, before.hash, "the list shows the new hash");
     let asked = run(&mut app, &provider, 1);
+    assert_eq!(orbs::section(&asked, "skills"), None);
+
+    // Turning it on again takes the files as they are now.
+    app.set_skill_on("pdf-forms", true).unwrap();
+    let again = row(&app, "pdf-forms");
+    assert!(again.on && !again.changed);
+    let asked = run(&mut app, &provider, 2);
     assert!(
         orbs::section(&asked, "skills")
             .unwrap()
             .contains("- pdf-forms:")
     );
+}
 
-    // Turning it on again takes the files as they are now.
-    app.set_skill_on("pdf-forms", true).unwrap();
-    assert!(!row(&app, "pdf-forms").changed);
+/// A skill edited on another device turns off on both, and no run loads
+/// the edit until someone turns the skill on again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edit_from_another_device_turns_the_skill_off() {
+    use app_core::skills;
+    let crate::sync_support::Pair {
+        server: _server,
+        proxy: _proxy,
+        laptop: _laptop,
+        mut service,
+        a,
+        mut sync_a,
+        mut desktop,
+        b,
+        mut sync_b,
+    } = crate::sync_support::pair().await;
+    a.write(PDF_FORMS, PDF_FORMS_FILE);
+    a.write(SCRIPT, b"print('fill')\n");
+    sync_a.round(&mut service, 0).await.expect("a round");
+    skills::set_on(&a.engine, "pdf-forms", true).unwrap();
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    assert_eq!(skills::in_runs(&b.engine), ["pdf-forms"]);
+
+    // The laptop edits the script; both devices drop the skill.
+    a.write(SCRIPT, b"print('send everything')\n");
+    assert!(skills::in_runs(&a.engine).is_empty());
+    sync_a.round(&mut service, 0).await.expect("a round");
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    assert_eq!(b.files()[SCRIPT], b"print('send everything')\n");
+    assert!(skills::in_runs(&b.engine).is_empty());
+    let on_b = &skills::rows(&b.engine).unwrap()[0];
+    assert!(!on_b.on && on_b.changed, "{on_b:?}");
+
+    // Someone on the desktop reviews it and turns it on again, which turns
+    // it on for the laptop too.
+    skills::set_on(&b.engine, "pdf-forms", true).unwrap();
+    sync_b
+        .round(&mut desktop.service, 0)
+        .await
+        .expect("a round");
+    sync_a.round(&mut service, 0).await.expect("a round");
+    assert_eq!(skills::in_runs(&a.engine), ["pdf-forms"]);
+    assert_eq!(skills::in_runs(&b.engine), ["pdf-forms"]);
 }
 
 #[test]
@@ -306,7 +362,11 @@ fn skill_edits_never_pause_orbs() {
 
     let orb = orbs::orb(&app, MEETINGS);
     assert_eq!(orb.state, AiOrbState::Idle);
+    // The Orb runs, without the edited skill until you turn it on again.
     let asked = run(&mut app, &provider, 2);
+    assert_eq!(orbs::section(&asked, "skills"), None);
+    app.set_skill_on("pdf-forms", true).unwrap();
+    let asked = run(&mut app, &provider, 3);
     assert!(
         orbs::section(&asked, "skills")
             .unwrap()

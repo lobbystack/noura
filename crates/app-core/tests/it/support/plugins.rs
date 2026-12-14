@@ -90,6 +90,27 @@ impl PluginFolder {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, bytes).unwrap();
     }
+
+    /// Put in a new build with a new manifest as one change: the component
+    /// goes in under a name the old manifest doesn't use, then the manifest
+    /// switches to it. Two writes to the files in use can reach the folder's
+    /// watcher apart, and the new component with the old manifest reads as
+    /// a build of its own.
+    pub fn replace_build(&self, component: &[u8], manifest: &str) {
+        let entry = "next_build.wasm";
+        self.write(entry, component);
+        let manifest: Vec<String> = manifest
+            .lines()
+            .map(|line| {
+                if line.starts_with("entry =") {
+                    format!("entry = \"{entry}\"")
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect();
+        self.write("plugin.toml", manifest.join("\n").as_bytes());
+    }
 }
 
 /// A plugin manifest with this ID, entry and capabilities, each written as
@@ -182,9 +203,10 @@ pub fn files_under(folder: &Path) -> Vec<String> {
     found
 }
 
-/// Poll the app until `done` holds, for up to 20 seconds.
+/// Poll the app until `done` holds, for up to two minutes on a fast
+/// machine.
 pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(120));
     loop {
         super::settle(app);
         if done(app) {

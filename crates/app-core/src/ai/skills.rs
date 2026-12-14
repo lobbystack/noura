@@ -4,8 +4,10 @@
 //! Each folder in `.agents/skills` holding a valid `SKILL.md` is a skill.
 //! A skill starts off. You turn it on in Settings > Orbs, and the kernel
 //! keeps that in the workspace's settings, `.noura/settings/noura.yaml`,
-//! with the hash its files had then. A skill whose files change stays on,
-//! and the list marks it Changed until you turn it on again. Each skill on
+//! with the hash its files had then. A skill whose files change, here, on
+//! another device or by another member, turns off and the list marks it
+//! Changed until you turn it on again, so no run uses a skill nobody
+//! reviewed. Sync carries the skills' folders (v1.md, Skills). Each skill on
 //! adds one line to the skills section of a run's prompt, and the model
 //! reads its files with `noura__read` when it uses it. Skill scripts don't
 //! run in phase 1.
@@ -34,9 +36,11 @@ pub struct SkillRow {
     pub hash: Option<String>,
     /// The hash's first eight hex digits, as `a41f 09c2`.
     pub short_hash: Option<String>,
-    /// You turned it on.
+    /// It's on: you turned it on, and its files still have the hash they
+    /// had then.
     pub on: bool,
-    /// It's on, and its files changed since you turned it on.
+    /// You turned it on and its files changed since, so it's off until you
+    /// turn it on again.
     pub changed: bool,
 }
 
@@ -84,7 +88,7 @@ pub(crate) fn rows(engine: &WorkspaceEngine) -> Result<Vec<SkillRow>, CoreError>
             path,
             hash: None,
             short_hash: None,
-            on: state.on,
+            on: false,
             changed: false,
         };
         match engine.read_skill_files(&name) {
@@ -104,7 +108,9 @@ pub(crate) fn rows(engine: &WorkspaceEngine) -> Result<Vec<SkillRow>, CoreError>
                         .map(|(path, bytes)| (path.as_str(), bytes.as_slice())),
                 );
                 row.short_hash = Some(skill::short_hash(&hash));
-                row.changed = state.on && state.hash.as_deref() != Some(hash.as_str());
+                let same = state.hash.as_deref() == Some(hash.as_str());
+                row.on = state.on && same;
+                row.changed = state.on && !same;
                 row.hash = Some(hash);
                 let file = files
                     .iter()

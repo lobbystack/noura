@@ -14,6 +14,42 @@ pub(super) fn reads_malformed(bytes: &[u8], parsed: &ParsedMarkdown) -> bool {
         || b"---\r\n".starts_with(text)
 }
 
+/// Whether `relative` is `.agents`, `.agents/skills` or a path inside it,
+/// where sync carries the skills' files.
+fn in_skills_tree(relative: &str) -> bool {
+    let folder = workspace_format::skill::SKILLS_FOLDER;
+    relative == ".agents"
+        || relative == folder
+        || relative
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// The files sync carries in the folder at `path`, whose workspace path is
+/// `relative`, with their paths on disk. Links aren't followed.
+fn skill_files_under(path: &Path, relative: &str) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    let mut folders = vec![(relative.to_owned(), path.to_owned())];
+    while let Some((folder, path)) = folders.pop() {
+        for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let inside = format!("{folder}/{name}");
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => folders.push((inside, entry.path())),
+                Ok(kind)
+                    if kind.is_file() && workspace_format::skill::is_synced_skill_file(&inside) =>
+                {
+                    found.push((inside, entry.path()));
+                }
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
 /// More object changes than this in one reconciliation go out as a single
 /// `objects:changed` event, so bulk edits cannot flood the event channel.
 pub(super) const OBJECT_EVENT_BATCH_LIMIT: usize = 32;
@@ -658,6 +694,28 @@ impl WorkspaceEngine {
                             settings.push(inside);
                         }
                     }
+                }
+                continue;
+            }
+            // Sync carries the skills in `.agents/skills`, outside the index
+            // too. A new folder there counts as every file in it changed,
+            // and a path that's gone may be a folder whose files went too.
+            if let Some(value) = relative
+                .to_str()
+                .map(|value| value.replace('\\', "/"))
+                .filter(|value| in_skills_tree(value))
+            {
+                if path.is_dir() {
+                    for (inside, file) in skill_files_under(&path, &value) {
+                        if !journal.reported(&inside, &file, now) {
+                            settings.push(inside);
+                        }
+                    }
+                } else if (workspace_format::skill::is_synced_skill_file(&value)
+                    || std::fs::symlink_metadata(&path).is_err())
+                    && !journal.reported(&value, &path, now)
+                {
+                    settings.push(value);
                 }
                 continue;
             }

@@ -1,5 +1,5 @@
 {
-  "description": "Agent Skills in .agents/skills: which SKILL.md files make a skill, the hash over a skill's files, and the skills list in .noura/settings/noura.yaml. See v1.md, Skills.",
+  "description": "Agent Skills in .agents/skills: which SKILL.md files make a skill, the hash over a skill's files, the skills list in .noura/settings/noura.yaml, and the files sync carries out of .agents/skills while every other dot folder stays skipped. See v1.md, Skills and Local metadata.",
   "skills": [
     {
       "name": "a valid skill",
@@ -240,5 +240,29 @@
       "path": "Notes/.agents/skills/x.md",
       "skills_folder": false
     }
+  ],
+  "synced": [
+    { "path": ".agents/skills/pdf-forms/SKILL.md", "synced": true },
+    { "path": ".agents/skills/pdf-forms/scripts/fill.py", "synced": true },
+    { "path": ".agents/skills/pdf-forms/.env.example", "synced": true },
+    { "path": ".agents/skills/pdf-forms/.cache/notes.md", "synced": true },
+    { "path": ".agents/skills/Bad_Name/SKILL.md", "synced": true },
+    { "path": ".agents/skills/pdf-forms/.DS_Store", "synced": false },
+    { "path": ".agents/skills/pdf-forms/scripts/Thumbs.db", "synced": false },
+    { "path": ".agents/skills/pdf-forms/desktop.ini", "synced": false },
+    { "path": ".agents/skills/README.md", "synced": false },
+    { "path": ".agents/skills/.hidden/SKILL.md", "synced": false },
+    { "path": ".agents/skills/pdf-forms", "synced": false },
+    { "path": ".agents/skills/pdf-forms/", "synced": false },
+    { "path": ".agents/skills//SKILL.md", "synced": false },
+    { "path": ".agents/skills", "synced": false },
+    { "path": ".Agents/Skills/pdf-forms/SKILL.md", "synced": false },
+    { "path": ".agents/Skills/pdf-forms/SKILL.md", "synced": false },
+    { "path": ".agents/skillset/pdf-forms/SKILL.md", "synced": false },
+    { "path": ".agents/other/notes.md", "synced": false },
+    { "path": ".agents/AGENTS.md", "synced": false },
+    { "path": ".vscode/settings.json", "synced": false },
+    { "path": ".obsidian/app.json", "synced": false },
+    { "path": "Notes/.agents/skills/pdf-forms/SKILL.md", "synced": false }
   ]
 }
