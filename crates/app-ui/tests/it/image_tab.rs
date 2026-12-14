@@ -5,11 +5,13 @@
 //! zoom the interface on any other tab.
 
 use crate::support::{
-    images::{Ui, drawn, png_at, svg, textures, window},
-    step_until,
+    FakeSystem,
+    images::{Ui, drawn, png_at, svg, textures, window, window_with},
+    settle, step_until,
 };
-use app_core::OpenAs;
-use egui::{Event, Key, Modifiers, Vec2, vec2};
+use app_core::{OpenAs, Platform};
+use egui::{Event, Key, Modifiers, Vec2, accesskit::Role, vec2};
+use egui_kittest::kittest::Queryable;
 
 const CMD: Modifiers = Modifiers::COMMAND;
 
@@ -177,4 +179,113 @@ fn the_image_tab_fits_then_zooms_and_scrolls_like_preview() {
     let kept = drawn(&harness, "map.png").unwrap();
     let pixels = kept.width() * harness.ctx.pixels_per_point();
     assert!((pixels - 2160.0).abs() < 1.5, "{kept:?} is {pixels} pixels");
+}
+
+/// The copies of an image `system` saw, as `copy image <width>x<height>`.
+fn image_copies(system: &FakeSystem) -> Vec<String> {
+    system
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("copy image "))
+        .collect()
+}
+
+/// Right-click the image `name` and choose `item` from its menu.
+fn choose(harness: &mut Ui, name: &str, item: &str) {
+    harness
+        .get_by_role_and_label(Role::Image, name)
+        .click_secondary();
+    settle(harness);
+    harness.get_by_role_and_label(Role::Button, item).click();
+    settle(harness);
+}
+
+/// The image's menu copies the image at its own size, copies its path and
+/// shows it in the file manager.
+#[test]
+fn the_image_s_menu_copies_it_copies_its_path_and_shows_it() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let system = FakeSystem::new(Platform::current());
+    let mut harness = window_with(
+        app_data.path(),
+        &parent.path().join("Garden"),
+        &[("plain.png", &png_at(300, 200, None))],
+        [1000.0, 700.0],
+        2.0,
+        system.clone(),
+    );
+    open_image(&mut harness, "plain.png", vec2(300.0, 200.0), [300, 200]);
+
+    harness
+        .get_by_role_and_label(Role::Image, "plain.png")
+        .click_secondary();
+    settle(&mut harness);
+    let reveal = Platform::current().reveal_label();
+    for item in ["Copy image", "Copy path", reveal] {
+        harness.get_by_role_and_label(Role::Button, item);
+    }
+    assert!(harness.unnamed_widgets().is_empty());
+    harness
+        .get_by_role_and_label(Role::Button, "Copy image")
+        .click();
+    // The clipboard gets the file's own pixels, not the screen's.
+    step_until(&mut harness, |_| !image_copies(&system).is_empty());
+    assert_eq!(image_copies(&system), ["copy image 300x200"]);
+
+    choose(&mut harness, "plain.png", "Copy path");
+    assert!(
+        system
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("copy ") && call.ends_with("plain.png")),
+        "{:?}",
+        system.calls()
+    );
+
+    choose(&mut harness, "plain.png", reveal);
+    assert!(
+        system.calls().iter().any(|call| {
+            (call.starts_with("reveal ") && call.ends_with("plain.png"))
+                || (call.starts_with("open ") && call.ends_with("Garden"))
+        }),
+        "{:?}",
+        system.calls()
+    );
+}
+
+/// Command-C copies the image once a click gives it the focus, and not
+/// before.
+#[test]
+fn command_c_copies_the_focused_image() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let system = FakeSystem::new(Platform::current());
+    let mut harness = window_with(
+        app_data.path(),
+        &parent.path().join("Garden"),
+        &[("plain.png", &png_at(300, 200, None))],
+        [1000.0, 700.0],
+        1.0,
+        system.clone(),
+    );
+    open_image(&mut harness, "plain.png", vec2(300.0, 200.0), [300, 200]);
+
+    // eframe turns Command-C (Ctrl-C) into a copy event.
+    harness.event(Event::Copy);
+    settle(&mut harness);
+    assert_eq!(image_copies(&system), Vec::<String>::new());
+
+    harness
+        .get_by_role_and_label(Role::Image, "plain.png")
+        .click();
+    settle(&mut harness);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Image, "plain.png")
+            .is_focused()
+    );
+    harness.event(Event::Copy);
+    step_until(&mut harness, |_| !image_copies(&system).is_empty());
+    assert_eq!(image_copies(&system), ["copy image 300x200"]);
 }

@@ -272,6 +272,11 @@ impl System for FakeSystem {
         self.record(format!("copy {text}"));
     }
 
+    fn copy_image(&self, image: &app_core::ClipboardImage) {
+        let [width, height] = image.size;
+        self.record(format!("copy image {width}x{height}"));
+    }
+
     fn open_url(&self, url: &str) -> io::Result<()> {
         self.record(format!("browse {url}"));
         Ok(())

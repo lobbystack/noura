@@ -296,6 +296,14 @@ impl App {
         }
     }
 
+    /// Put the image the tab `tab` shows on the clipboard, as its client
+    /// decoded it to `image`. A tab that shows no image copies nothing.
+    pub fn copy_image(&mut self, tab: TabId, image: &crate::ClipboardImage) {
+        if self.image(tab).is_some() {
+            self.system.copy_image(image);
+        }
+    }
+
     /// Read the PDF in `tab` again after it couldn't open, as its Try
     /// again does.
     pub fn retry_pdf(&mut self, tab: TabId) {

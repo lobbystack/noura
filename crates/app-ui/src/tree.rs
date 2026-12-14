@@ -1045,12 +1045,7 @@ fn draw_row(
     }
     let left = inner.left() + 8.0 + row.depth as f32 * INDENT;
     let center_y = rect.center().y;
-    let icon = match row.expanded {
-        Some(true) => icons::FOLDER_OPEN,
-        Some(false) => icons::FOLDER,
-        None if row.relative_path.to_ascii_lowercase().ends_with(".pdf") => icons::PDF,
-        None => icons::NOTE,
-    };
+    let icon = row_icon(row.expanded, &row.relative_path);
     let icon_rect = Rect::from_min_size(
         pos2(left, center_y - ICON_SMALL / 2.0),
         vec2(ICON_SMALL, ICON_SMALL),
@@ -1096,6 +1091,20 @@ fn draw_row(
 /// hasn't downloaded says so. On macOS a folder also says whether it is
 /// open: accesskit_macos 0.27 doesn't pass a row's expanded state or level
 /// to VoiceOver, while the Windows and Linux adapters do.
+/// A row's icon: a folder, open or closed; a PDF; an image; a note, text
+/// or code file, which opens in the editor; or another file, which opens
+/// in the system's app for it.
+fn row_icon(expanded: Option<bool>, relative_path: &str) -> icons::Icon {
+    match expanded {
+        Some(true) => icons::FOLDER_OPEN,
+        Some(false) => icons::FOLDER,
+        None if relative_path.to_ascii_lowercase().ends_with(".pdf") => icons::PDF,
+        None if app_core::is_image(relative_path) => icons::IMAGE,
+        None if app_core::opens_in_tab(relative_path) => icons::NOTE,
+        None => icons::FILE,
+    }
+}
+
 fn row_description(row: &TreeRow, drop_target: bool) -> Option<String> {
     let mut parts = Vec::new();
     if cfg!(target_os = "macos")
@@ -1110,4 +1119,26 @@ fn row_description(row: &TreeRow, drop_target: bool) -> Option<String> {
         parts.push(DROP_TARGET);
     }
     (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+
+    #[test]
+    fn each_kind_of_file_has_its_icon() {
+        for (expanded, path, icon) in [
+            (Some(true), "Design", icons::FOLDER_OPEN),
+            (Some(false), "Design", icons::FOLDER),
+            (None, "Design/Plan.md", icons::NOTE),
+            (None, "notes.txt", icons::NOTE),
+            (None, "Scans/Lease.PDF", icons::PDF),
+            (None, "Photos/Garden.png", icons::IMAGE),
+            (None, "Photos/Garden.JPEG", icons::IMAGE),
+            (None, "logo.svg", icons::IMAGE),
+            (None, "Archive.zip", icons::FILE),
+        ] {
+            assert_eq!(row_icon(expanded, path), icon, "{path}");
+        }
+    }
 }

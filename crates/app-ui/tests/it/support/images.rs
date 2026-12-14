@@ -74,11 +74,24 @@ pub fn window(
     size: [f32; 2],
     pixels_per_point: f32,
 ) -> Ui {
+    let system = FakeSystem::new(Platform::current());
+    window_with(app_data, folder, files, size, pixels_per_point, system)
+}
+
+/// [`window`] with the app on `system`, whose calls a test reads.
+pub fn window_with(
+    app_data: &Path,
+    folder: &Path,
+    files: &[(&str, &[u8])],
+    size: [f32; 2],
+    pixels_per_point: f32,
+    system: std::sync::Arc<FakeSystem>,
+) -> Ui {
     create_workspace(app_data, folder);
     for (name, bytes) in files {
         std::fs::write(folder.join(name), bytes).unwrap();
     }
-    let app = App::launch_with(app_data, FakeSystem::new(Platform::current()));
+    let app = App::launch_with(app_data, system);
     let ui = NouraUi::new(app, Box::new(FakePicker::default()));
     let mut harness = super::builder()
         .with_size(size)

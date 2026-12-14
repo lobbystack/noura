@@ -83,6 +83,12 @@ pub trait System: Send + Sync {
     /// Put `text` on the clipboard.
     fn copy_text(&self, text: &str);
 
+    /// Put `image` on the clipboard as an image, which other apps paste.
+    /// Without a clipboard that holds images, nothing happens.
+    fn copy_image(&self, image: &ClipboardImage) {
+        let _ = image;
+    }
+
     /// Open the web page at `url` in the default browser. Noura checks
     /// that `url` is an `http` or `https` link first.
     fn open_url(&self, url: &str) -> io::Result<()>;
@@ -131,6 +137,15 @@ pub trait System: Send + Sync {
     fn device_secrets(&self) -> crate::sync::Secrets {
         std::sync::Arc::new(local_core::DeviceKeychain)
     }
+}
+
+/// An image's pixels for the clipboard: `size` is its width and height
+/// in pixels, and `rgba` holds four bytes a pixel, row by row from the
+/// top, with straight (not premultiplied) alpha.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardImage {
+    pub size: [usize; 2],
+    pub rgba: Vec<u8>,
 }
 
 /// No operating system services: deleted items go to the workspace's trash
