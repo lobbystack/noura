@@ -36,14 +36,15 @@ pub use instance::trap_foreign_imports;
 pub use instance::{
     Activity, ActivityState, AiChat, AiChatRun, AiEffort, AiFailure, AiMessage, AiMessageKind,
     AiMessageStatus, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus, AiOrbStart,
-    AiOrbState, AiProvider, AiRequest, AiRetention, AiRun, AiRunStatus, AiToolCall,
-    AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, Avatar, Calendar, CalendarEntry,
-    CalendarMode, Check, Choice, Color, Column, ColumnPress, Command, Composer, DatePicker,
-    Editable, EditableStyle, EmptyState, Event, Field, Form, Heading, HeadingLevel, Icon,
-    InboxSection, Input, Item, ItemList, ItemStatus, MenuItem, Message, MessageAuthor, Move,
-    NameField, Naming, Node, NodeKind, ObjectType, Page, Picker, PickerOption, Pill, Placement,
-    PluginError, Popover, Registration, Services, SettingsSection, SidePanel, SortOrder,
-    Submission, Table, Target, Tool, ToolEffect, Value, VirtualList, VirtualRow,
+    AiOrbState, AiOrbsHome, AiPlace, AiProvider, AiRequest, AiRetention, AiRun, AiRunRow,
+    AiRunStatus, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, Avatar,
+    Calendar, CalendarEntry, CalendarMode, Check, Choice, Color, Column, ColumnPress, Command,
+    Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, Heading,
+    HeadingLevel, Icon, InboxSection, Input, Item, ItemList, ItemStatus, LinkRow, MenuItem,
+    Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind, ObjectType, Page, Picker,
+    PickerOption, Pill, Placement, PluginError, Popover, Registration, Section, Services,
+    SettingsSection, SidePanel, SortOrder, Submission, Table, Target, Tool, ToolEffect, Value,
+    VirtualList, VirtualRow,
 };
 pub use instance::{
     AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,

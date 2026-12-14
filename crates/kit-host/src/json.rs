@@ -238,6 +238,27 @@ fn kind(kind: &ViewKind) -> Value {
         ViewKind::Popover { label, anchor } => {
             tagged("popover", json!({ "label": label, "anchor": anchor }))
         }
+        ViewKind::Column { width } => tagged("column", json!(width)),
+        ViewKind::Section { title, count, open } => tagged(
+            "section",
+            json!({ "title": title, "count": count, "open": open }),
+        ),
+        ViewKind::LinkRow {
+            title,
+            subtitle,
+            state,
+            chip,
+            detail,
+        } => tagged(
+            "link-row",
+            json!({
+                "title": title,
+                "subtitle": subtitle,
+                "state": state.map(activity_state),
+                "chip": chip,
+                "detail": detail,
+            }),
+        ),
     }
 }
 

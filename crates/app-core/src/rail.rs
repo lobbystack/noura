@@ -4,6 +4,9 @@
 /// The rail page for workspace files, whose overview tab shows the Inbox.
 pub const FILES_PAGE: &str = "files";
 
+/// The AI plugin's page, Orbs.
+pub const ORBS_PAGE: &str = "plugin:ai:ai";
+
 /// The legacy rail's order of Noura's own pages, before you move any:
 /// Files, AI, Tasks, Calendar and Projects.
 const FIRST_PARTY_ORDER: [&str; 5] = [

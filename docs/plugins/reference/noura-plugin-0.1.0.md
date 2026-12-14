@@ -1384,6 +1384,90 @@ Why a completion failed.
   failure never holds the provider's own answer or a key.
 
 
+#### <a id="place"></a>`record place`
+
+Orbs Home: the runs under way and those that ended this week, and
+where a new run can start. Words in these records come from Noura, so
+every client shows the same ones.
+Where a run runs, or where a new one can start.
+
+##### Record Fields
+
+- <a id="place.id"></a>`id`: `string`
+  <p>Stable: `this-device` for this device.
+
+- <a id="place.name"></a>`name`: `string`
+  <p>Its name, such as `This Mac`, `This PC` or `This computer`.
+
+
+#### <a id="run_row"></a>`record run-row`
+
+A run, as a row of Orbs Home shows it.
+
+##### Record Fields
+
+- <a id="run_row.id"></a>`id`: `string`
+  <p>The run's ID, which `read-run` and `stop` take.
+
+- <a id="run_row.orb"></a>`orb`: `string`
+  <p>The Orb it runs for.
+
+- <a id="run_row.thread"></a>`thread`: `string`
+  <p>The chat its messages are in: the Orb's thread, or a plain chat of
+  the default Orb.
+
+- <a id="run_row.title"></a>`title`: `string`
+  <p>The first line of the message that started it, or the chat's or
+  the Orb's name.
+
+- <a id="run_row.status"></a>`status`: [`orb-run-status`](#orb_run_status)
+- <a id="run_row.status_label"></a>`status-label`: `string`
+  <p>How it stands or ended, in words: `Running`, `Waiting for you`,
+  `Done`, `Nothing new`, `Stopped` or `Failed`.
+
+- <a id="run_row.step"></a>`step`: option<`string`>
+  <p>What it does now, such as `Reading twilio.com/pricing`, or did last,
+  while it runs on this device.
+
+- <a id="run_row.place"></a>`place`: option<[`place`](#place)>
+  <p>Where it runs or ran, or none for another device Noura can't name
+  yet.
+
+- <a id="run_row.started"></a>`started`: `string`
+  <p>When it started and when it ended, in RFC 3339.
+
+- <a id="run_row.finished"></a>`finished`: option<`string`>
+- <a id="run_row.changed_files"></a>`changed-files`: `u32`
+  <p>How many files it created, changed or deleted.
+
+
+#### <a id="orbs_home"></a>`record orbs-home`
+
+What Orbs Home shows.
+
+##### Record Fields
+
+- <a id="orbs_home.first_run"></a>`first-run`: `bool`
+  <p>No run has started in the workspace yet, so Home shows the default
+  Orb, the message box and suggestions.
+
+- <a id="orbs_home.needs_provider"></a>`needs-provider`: `bool`
+  <p>No provider is set up, so a run can't start.
+
+- <a id="orbs_home.waiting"></a>`waiting`: `u32`
+  <p>How many things wait for you: approvals, questions and Orbs that
+  wait for review.
+
+- <a id="orbs_home.places"></a>`places`: list<[`place`](#place)>
+  <p>Where a run can start, this device first.
+
+- <a id="orbs_home.running"></a>`running`: list<[`run-row`](#run_row)>
+  <p>The runs under way, the newest first.
+
+- <a id="orbs_home.done"></a>`done`: list<[`run-row`](#run_row)>
+  <p>The runs that ended in the last seven days, the newest first.
+
+
 ----
 
 ### Functions
@@ -1852,6 +1936,42 @@ toward the call's deadline. Noura gives up after two minutes.
 ##### Return values
 
 - <a id="complete.0"></a> result<[`completion`](#completion), [`completion-error`](#completion_error)>
+
+#### <a id="home"></a>`home: func`
+
+What Orbs Home shows now.
+
+##### Return values
+
+- <a id="home.0"></a> result<[`orbs-home`](#orbs_home), [`error`](#error)>
+
+#### <a id="start_run"></a>`start-run: func`
+
+Start a run of the Orb `orb` at `place`, one `home` lists, with
+`message`: for the default Orb in a new plain chat, as a first message
+to `create-chat`'s chat would, and for any other Orb in its thread, as
+`send-to-orb` does. The run record names this device as the one that
+runs it. `read-run` follows the run, whose `chat` says where its
+messages go.
+
+##### Params
+
+- <a id="start_run.orb"></a>`orb`: `string`
+- <a id="start_run.message"></a>`message`: `string`
+- <a id="start_run.place"></a>`place`: `string`
+
+##### Return values
+
+- <a id="start_run.0"></a> result<[`run`](#run), [`error`](#error)>
+
+#### <a id="sign_in_with_chatgpt"></a>`sign-in-with-chatgpt: func`
+
+Open the browser on ChatGPT's sign-in, as Continue with ChatGPT does
+in Settings, so runs can use your ChatGPT plan once you sign in.
+
+##### Return values
+
+- <a id="sign_in_with_chatgpt.0"></a> result<_, [`error`](#error)>
 
 ## <a id="noura_plugin_speech_0_1_0"></a>Import interface noura:plugin/speech@0.1.0
 
@@ -3238,6 +3358,48 @@ draws the view without it.
   that node doesn't show, the popover floats at the top of the page.
 
 
+#### <a id="section"></a>`record section`
+
+A part of a page under its title, such as a list of runs.
+
+##### Record Fields
+
+- <a id="section.title"></a>`title`: `string`
+  <p>The section's title, which screen readers reach as a heading.
+
+- <a id="section.count"></a>`count`: option<`u32`>
+  <p>A number after the title, such as how many things the section
+  holds.
+
+- <a id="section.open"></a>`open`: option<`bool`>
+  <p>None for a section that always shows what it holds. Otherwise its
+  title is a button that opens and closes it, which sends `pressed`
+  naming the section, and its children show only while this is
+  true.
+
+
+#### <a id="link_row"></a>`record link-row`
+
+A row that opens something, as a link does, such as a run.
+
+##### Record Fields
+
+- <a id="link_row.title"></a>`title`: `string`
+- <a id="link_row.subtitle"></a>`subtitle`: option<`string`>
+  <p>A quieter line under the title, such as what a run does now.
+
+- <a id="link_row.state"></a>`state`: option<[`activity-state`](#activity_state)>
+  <p>A mark before the title that says how far it has come: a spinner
+  while it runs, a check once done. None for no mark.
+
+- <a id="link_row.chip"></a>`chip`: option<`string`>
+  <p>A small rounded label near the row's end, such as where a run
+  happens. Noura leaves it out where the row is narrow.
+
+- <a id="link_row.detail"></a>`detail`: option<`string`>
+  <p>Quiet text at the row's end, such as how long a run has taken.
+
+
 #### <a id="node_kind"></a>`variant node-kind`
 
 
@@ -3356,7 +3518,8 @@ draws the view without it.
   panel's go. Only the view's own panel holds one, as its last child.
 
 - <a id="node_kind.avatar"></a>`avatar`: [`avatar`](#avatar)
-  <p>A large avatar, centered, as at the top of a profile.
+  <p>A large avatar, centered, as at the top of a profile. A page's first
+  child, when a large avatar, stands in for the page's title.
 
 - <a id="node_kind.pill"></a>`pill`: [`pill`](#pill)
   <p>A pill button. A page's first child, when a pill, shows centered at
@@ -3401,11 +3564,28 @@ draws the view without it.
   composer, once the box holds more than spaces, with what it holds as
   a multiline value under the composer's own node ID, then the value
   of each choice input inside it. Shift-Enter starts a new line. The
-  box empties once it sends. It can't sit in a form.
+  box empties once it sends. Where the box is narrow, as in a side
+  panel, its choices and buttons fold into one menu. It can't sit in
+  a form.
 
 - <a id="node_kind.popover"></a>`popover`: [`popover`](#popover)
   <p>A box beside another node, floating over the page. It can't sit in
   another popover.
+
+- <a id="node_kind.column"></a>`column`: `u32`
+  <p>Lays out its children like a panel, in a column at most this many
+  points wide, from 320 to 960, in the middle of the page, as the
+  Inbox's.
+
+- <a id="node_kind.section"></a>`section`: [`section`](#section)
+  <p>A part of a page: its title, with its children under it, which go
+  where a panel's go.
+
+- <a id="node_kind.link_row"></a>`link-row`: [`link-row`](#link_row)
+  <p>A row that opens something. A click, or Enter while it has the
+  keyboard, sends `pressed` naming it. Screen readers read it as a
+  link named by its title, with its subtitle and chip as its
+  description.
 
 
 #### <a id="node"></a>`record node`
@@ -3424,9 +3604,8 @@ draws the view without it.
   columns, columns their cards, calendars their entries, menus their
   items, headings their buttons and choices, empty states their
   buttons, splits their two panels, side panels, conversations,
-  activities and popovers the nodes they lay out, and composers their
-  choices and
-  buttons; a row,
+  activities, popovers, columns and sections the nodes they lay out,
+  and composers their choices and buttons; a row,
   a card or a button may hold one menu, and an item one menu or one
   name field.
 

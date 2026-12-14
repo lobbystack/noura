@@ -49,8 +49,10 @@ mod asking;
 pub(crate) mod chatgpt;
 mod compact;
 mod complete;
+pub mod copy;
 mod files;
 mod history;
+pub(crate) mod home;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod orbs;
@@ -61,6 +63,7 @@ pub(crate) mod skills;
 mod tools;
 mod web;
 
+pub use home::{Location as RunLocation, OrbsHome, RunRow};
 pub use web::WebSearchRow;
 
 /// The size of `text` in tokens, as Noura estimates a request's size
@@ -81,7 +84,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
     },
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -293,6 +296,8 @@ struct Run {
     waiting: Option<run::machine::Limit>,
     /// What the requests since the machine last heard used.
     usage: run::machine::Usage,
+    /// What it does now, or did last, in Noura's words, for Orbs Home.
+    step: Option<String>,
 }
 
 impl Run {
@@ -337,6 +342,7 @@ impl Run {
             limits: run::machine::Limits::run(false),
             waiting: None,
             usage: run::machine::Usage::default(),
+            step: None,
         }
     }
 
@@ -453,6 +459,12 @@ pub(crate) struct Ai {
     /// The note open in the window that last sent a plugin an event, whose
     /// folder a plain chat's run works in.
     focus: Mutex<Option<String>>,
+    /// How many Orbs waited for review when the Orbs were last listed.
+    waiting_review: AtomicU32,
+    /// How many runs had reached a limit when Home last looked.
+    waiting_runs: AtomicU32,
+    /// Asks for permission to notify you when you start a run.
+    notifier: Mutex<Option<Arc<dyn crate::Notifier>>>,
     /// What tests hook into the runs.
     #[cfg(feature = "test-hooks")]
     hooks: Mutex<run::driver::RunHooks>,
@@ -536,6 +548,9 @@ impl Ai {
             executor: Mutex::new(None),
             app_data: app_data.to_owned(),
             focus: Mutex::new(None),
+            waiting_review: AtomicU32::new(0),
+            waiting_runs: AtomicU32::new(0),
+            notifier: Mutex::new(None),
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
         })
@@ -554,6 +569,11 @@ impl Ai {
     /// Learn this device's sync ID from `executor` when a run starts.
     pub(crate) fn set_executor(&self, executor: Executor) {
         *lock(&self.executor) = Some(executor);
+    }
+
+    /// Ask `notifier` for permission to notify you when you start a run.
+    pub(crate) fn set_notifier(&self, notifier: Arc<dyn crate::Notifier>) {
+        *lock(&self.notifier) = Some(notifier);
     }
 
     /// Reach the running plugins' tools through `toolbox`.
@@ -1204,11 +1224,13 @@ impl Ai {
             None => return,
         };
         let written = (|| {
+            let mut title = None;
             if let Ask::Message(message) = ask {
                 self.write_message(id, engine, &chat, &message)?;
+                title = Some(chat_title(&message));
             }
             if plain {
-                self.write_plain_record(id, engine, &chat)?;
+                self.write_plain_record(id, engine, &chat, title)?;
             }
             Ok::<_, CoreError>(())
         })();
@@ -2028,6 +2050,20 @@ impl AiChats for Access {
     fn review_orb(&self, id: &str) -> Result<(), ServiceError> {
         self.ai.review_orb(id)
     }
+
+    fn home(&self) -> Result<plugin_host::AiOrbsHome, ServiceError> {
+        self.ai.orbs_home().map(home::public_home)
+    }
+
+    fn start_run(&self, orb: &str, message: &str, place: &str) -> Result<AiRun, ServiceError> {
+        self.started("start-run");
+        self.ai.start_run(&self.plugin, orb, message, place)
+    }
+
+    fn sign_in_with_chatgpt(&self) -> Result<(), ServiceError> {
+        self.ai.sign_in_with_chatgpt();
+        Ok(())
+    }
 }
 
 impl Access {
@@ -2136,8 +2172,9 @@ fn answer_again(
     Ok(begun.value.id)
 }
 
-/// A chat's title from the first line of its first message.
-fn chat_title(message: &str) -> String {
+/// A chat's title from the first line of its first message, which also
+/// titles a run your message starts.
+pub(crate) fn chat_title(message: &str) -> String {
     let line = message.trim().lines().next().unwrap_or_default();
     let title: String = line
         .chars()

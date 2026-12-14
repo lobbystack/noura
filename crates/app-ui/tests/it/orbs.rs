@@ -15,7 +15,7 @@ use egui::{Key, accesskit::Role};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, open_page},
+    kit::{Ui, open_orb},
     plugins, press, settle, wait_until,
 };
 
@@ -61,7 +61,7 @@ fn opened() -> Option<Opened> {
         ))
         .unwrap();
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, "Message Noura")

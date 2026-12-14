@@ -633,7 +633,7 @@ fn the_ai_plugin_declares_the_chat_types_its_page_and_the_ai_capability() {
         .into_iter()
         .map(|page| (page.id, page.title))
         .collect();
-    assert_eq!(pages, [("ai".to_owned(), "AI".to_owned())]);
+    assert_eq!(pages, [("ai".to_owned(), "Orbs".to_owned())]);
 }
 
 /// Every chat and chat-message conformance fixture that the chat rules

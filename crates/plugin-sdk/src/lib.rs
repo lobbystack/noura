@@ -68,9 +68,10 @@ pub use noura::plugin::types::{Error, PropertyError};
 pub use noura::plugin::ui::{
     Activity, ActivityState, Avatar, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
     Column, ColumnPress, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
-    Form, Heading, HeadingLevel, Icon, Input, Item, ItemList, MenuItem, Message, MessageAuthor,
-    Move, NameField, Naming, Node, NodeKind, Picker, PickerOption, Pill, Popover, SidePanel,
-    SortOrder, Status, Submission, Table, Target, Value, VirtualList, VirtualRow,
+    Form, Heading, HeadingLevel, Icon, Input, Item, ItemList, LinkRow, MenuItem, Message,
+    MessageAuthor, Move, NameField, Naming, Node, NodeKind, Picker, PickerOption, Pill, Popover,
+    Section, SidePanel, SortOrder, Status, Submission, Table, Target, Value, VirtualList,
+    VirtualRow,
 };
 
 /// Reading the open workspace. Needs the `workspace-read` capability.
@@ -164,16 +165,31 @@ pub mod navigation {
 /// let (_orb, _thread, _messages) = ai::read_orb(&meetings.id).unwrap();
 /// let _history = ai::orb_runs(&meetings.id, 10).unwrap();
 /// ```
+///
+/// Orbs Home lists the runs under way and those that ended this week, and
+/// starts a run of any Orb at a place it lists:
+///
+/// ```no_run
+/// use plugin_sdk::ai;
+///
+/// let home = ai::home().unwrap();
+/// for row in &home.running {
+///     let _ = (&row.title, &row.step, row.place.as_ref().map(|place| &place.name));
+/// }
+/// let here = &home.places[0];
+/// let run = ai::start_run("orb_00000000000000000000000000", "Tidy my inbox", &here.id).unwrap();
+/// let _ = ai::read_run(&run.id).unwrap();
+/// ```
 pub mod ai {
     pub use crate::noura::plugin::ai::{
         Chat, ChatRun, Completion, CompletionError, CompletionRequest, Effort, Failure, Message,
         MessageKind, MessageStatus, Model, Orb, OrbChanges, OrbRun, OrbRunStatus, OrbStart,
-        OrbState, Provider, Request, Retention, Run, RunStatus, ToolCall, ToolDefinition,
-        ToolResult, WebError, WebPage, WebResult, answer_tools, chat_runs, chats, complete,
-        create_chat, create_orb, delete_orb, keep_orbs_running, models, orb_runs, orbs, orbs_held,
-        providers, read_chat, read_orb, read_run, rename_chat, resume, review_orb, run_orb,
-        run_tools, send, send_to_orb, set_orb_paused, set_retention, stop, undo_run, update_orb,
-        web_fetch, web_ready, web_search, workspace_tools,
+        OrbState, OrbsHome, Place, Provider, Request, Retention, Run, RunRow, RunStatus, ToolCall,
+        ToolDefinition, ToolResult, WebError, WebPage, WebResult, answer_tools, chat_runs, chats,
+        complete, create_chat, create_orb, delete_orb, home, keep_orbs_running, models, orb_runs,
+        orbs, orbs_held, providers, read_chat, read_orb, read_run, rename_chat, resume, review_orb,
+        run_orb, run_tools, send, send_to_orb, set_orb_paused, set_retention, sign_in_with_chatgpt,
+        start_run, stop, undo_run, update_orb, web_fetch, web_ready, web_search, workspace_tools,
     };
 }
 
@@ -665,6 +681,30 @@ macro_rules! export {
 /// view.choice_input(composer, "helper", "Helper", &[("sun", "Sun"), ("rain", "Rain")], Some("sun"));
 /// view.stop(composer, "Stop");
 /// assert_eq!(view.into_nodes().len(), 8);
+/// ```
+///
+/// A page that reads top to bottom sits in a column, in sections, and a
+/// link row opens what it names:
+///
+/// ```
+/// use plugin_sdk::{ActivityState, LinkRow, View};
+///
+/// let mut view = View::panel("root", Some("Garden"));
+/// let column = view.column(View::ROOT, "column", 640);
+/// let watering = view.section(column, "watering", "Watering", Some(1), None);
+/// view.link_row(
+///     watering,
+///     "beds",
+///     LinkRow {
+///         title: "Water the beds".into(),
+///         subtitle: Some("Filling the can".into()),
+///         state: Some(ActivityState::Running),
+///         chip: Some("Garden".into()),
+///         detail: Some("6 min".into()),
+///     },
+/// );
+/// view.section(column, "done", "Done", Some(4), Some(false));
+/// assert_eq!(view.into_nodes().len(), 5);
 /// ```
 #[derive(Debug, Clone)]
 pub struct View {
@@ -1335,6 +1375,40 @@ impl View {
     /// Add a menu to the item, row, card or button at `owner`.
     pub fn menu(&mut self, owner: u32, id: &str, label: &str) -> u32 {
         self.add(owner, id, NodeKind::Menu(label.to_owned()))
+    }
+
+    /// Add a column at most `width` points wide, from 320 to 960, in the
+    /// middle of the page, as the Inbox's, and return it, to add the
+    /// page's nodes to.
+    pub fn column(&mut self, parent: u32, id: &str, width: u32) -> u32 {
+        self.add(parent, id, NodeKind::Column(width))
+    }
+
+    /// Add a part of the page under `title`, with `count` after it, and
+    /// return it, to add what it holds to. With `open` set, the title is a
+    /// button that sends [`Event::Pressed`] naming the section, and what
+    /// it holds shows only while `open` is `Some(true)`.
+    pub fn section(
+        &mut self,
+        parent: u32,
+        id: &str,
+        title: &str,
+        count: Option<u32>,
+        open: Option<bool>,
+    ) -> u32 {
+        let section = Section {
+            title: title.to_owned(),
+            count,
+            open,
+        };
+        self.add(parent, id, NodeKind::Section(section))
+    }
+
+    /// Add a row that opens something, as a link does: `title` with
+    /// `subtitle` under it, a mark for `state` before it, and `chip` and
+    /// `detail` at its end. A click sends [`Event::Pressed`] with `id`.
+    pub fn link_row(&mut self, parent: u32, id: &str, row: LinkRow) -> u32 {
+        self.add(parent, id, NodeKind::LinkRow(row))
     }
 
     /// Add an item to the menu at `menu`. Choosing it sends
