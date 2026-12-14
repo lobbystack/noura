@@ -141,6 +141,10 @@ jobs:
           NOURA_BROWSER_TEST_CACHE: ${{ runner.temp }}/browser-cache
       # The kernel's rules for the browser tools hold the same on every
       # platform; the page tools' tests above cover each platform's Chrome.
+      # app-core links the speech crate's audio capture and its paste.
+      - name: Install what app-core's tests link
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get install -y --no-install-recommends libasound2-dev libpulse-dev libxdo-dev
       - name: Run the browser tools' tests
         if: matrix.os == 'macos-latest' || matrix.os == 'ubuntu-latest'
         run: 'cargo test --locked -p app-core --test it browser_tools:: -- --ignored --nocapture --test-threads=1'
