@@ -11,7 +11,7 @@
 
 use jiff::Timestamp;
 use plugin_host::{AiOrb, AiOrbState, Avatar, Color};
-use workspace_format::orb;
+use workspace_format::orb::{self, Limit};
 
 use super::{Ai, AiToolPrompt, orbs};
 
@@ -126,9 +126,9 @@ pub enum WaitingKind {
     Question { text: String, choices: Vec<String> },
     /// The Orb waits for review, for this reason.
     Review { reason: String },
-    /// The run reached a budget: what ran out, such as "Ran for 30
-    /// minutes".
-    Limit { line: String },
+    /// The run reached the budget `limit`: what ran out, such as "Ran for
+    /// 30 minutes".
+    Limit { limit: Limit, line: String },
 }
 
 impl WaitingItem {
@@ -163,7 +163,7 @@ impl WaitingItem {
                 parts.join(" \u{b7} ")
             }
             WaitingKind::Review { reason } => reason.clone(),
-            WaitingKind::Limit { line } => line.clone(),
+            WaitingKind::Limit { line, .. } => line.clone(),
         }
     }
 
@@ -263,7 +263,10 @@ impl Ai {
                     title,
                 }),
                 since: parsed(waiting.since.as_deref(), now),
-                kind: WaitingKind::Limit { line: waiting.line },
+                kind: WaitingKind::Limit {
+                    limit: waiting.limit,
+                    line: waiting.line,
+                },
             });
         }
         items.sort_by(|left, right| {

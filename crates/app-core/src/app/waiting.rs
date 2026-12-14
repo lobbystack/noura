@@ -109,7 +109,7 @@ impl App {
                 self.answer_ai_question(&run, choice)
             }
             (WaitingKind::Question { .. }, _) => {
-                self.open_ai_run(item, true);
+                self.open_ai_run(&item.orb.id, item.run.as_ref(), true);
                 Ok(())
             }
             (WaitingKind::Review { .. }, _) => self.review_orb(&item.orb.id),
@@ -120,19 +120,19 @@ impl App {
         }
     }
 
-    /// Open the Orbs page on the run `item` waits in, and with `reply`
-    /// get its message box ready for your words. The AI plugin hears
-    /// which run to show; Noura opens the page.
-    pub fn open_ai_run(&mut self, item: &WaitingItem, reply: bool) {
+    /// Open the Orbs page on the run `run` of the Orb `orb`, and with
+    /// `reply` get its message box ready for your words. The AI plugin
+    /// hears which run to show; Noura opens the page.
+    pub fn open_ai_run(&mut self, orb: &str, run: Option<&crate::RunRef>, reply: bool) {
         let page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
         self.open_page(&page, OpenAs::Kept);
-        let Some(run) = &item.run else {
+        let Some(run) = run else {
             return;
         };
         let event = plugin_host::KernelEvent::RunOpened(plugin_host::RunOpening {
             run: run.run.clone(),
             chat: run.chat.clone(),
-            orb: item.orb.id.clone(),
+            orb: orb.to_owned(),
         });
         self.session
             .plugins()

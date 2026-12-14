@@ -57,6 +57,7 @@ mod history;
 pub(crate) mod home;
 pub(crate) mod models;
 mod notes;
+pub(crate) mod notices;
 pub(crate) mod orbs;
 pub mod prompt;
 mod questions;
@@ -508,6 +509,11 @@ pub(crate) struct Ai {
     approval_sheet: Mutex<Option<(String, String)>>,
     /// A window you work in shows Waiting for you.
     waiting_on_screen: std::sync::atomic::AtomicBool,
+    /// What Orbs' notifications already told you.
+    notices: Mutex<notices::Sent>,
+    /// What you clicked in Orbs' notifications, oldest first, for the next
+    /// pass to open.
+    chosen_notices: Arc<Mutex<Vec<notices::NoticeTarget>>>,
     /// Continue with ChatGPT's sign-in under way, and what it left to say.
     chatgpt: Mutex<chatgpt::Flow>,
     /// Says this device's ID in the open workspace's sync, which run
@@ -618,6 +624,8 @@ impl Ai {
             orb_review: Mutex::new(None),
             approval_sheet: Mutex::new(None),
             waiting_on_screen: std::sync::atomic::AtomicBool::new(false),
+            notices: Mutex::new(notices::Sent::default()),
+            chosen_notices: Arc::new(Mutex::new(Vec::new())),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
             executor: Mutex::new(None),
             lease_sites: Mutex::new(None),

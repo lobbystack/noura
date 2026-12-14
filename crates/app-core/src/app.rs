@@ -49,6 +49,7 @@ mod layers;
 mod links;
 mod mcp;
 mod notes;
+mod notices;
 #[cfg(feature = "test-hooks")]
 mod orbs;
 mod palette;
@@ -67,6 +68,7 @@ pub use drops::DragOut;
 pub use file_actions::{Question, Rename};
 pub use ignored_files::IgnoredFiles;
 pub use notes::UnsavedPrompt;
+pub use notices::TrayMenu;
 pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };

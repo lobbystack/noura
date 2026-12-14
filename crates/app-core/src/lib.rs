@@ -87,6 +87,7 @@ pub use ai::commands::{
     CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,
     YIELD_AFTER as COMMAND_YIELD_AFTER,
 };
+pub use ai::notices::{NoticeTarget, OrbNotice};
 pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
@@ -106,7 +107,7 @@ pub use ai::{LeaseError, LeaseSite, LeaseTransport};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
-    Rename, Screen, SearchScope, UnsavedPrompt, WaitingAction,
+    Rename, Screen, SearchScope, TrayMenu, UnsavedPrompt, WaitingAction,
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
