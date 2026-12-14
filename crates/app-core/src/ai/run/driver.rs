@@ -1390,15 +1390,17 @@ impl Ai {
                 }
             }
         }
+        // Once and This run approvals end with the run, before its record
+        // says it ended: whoever reads the record then finds them gone, and
+        // a quit between the two leaves a run that asks again.
+        if let Ok(engine) = self.engine() {
+            self.grants
+                .tidy_call_approvals(&engine, id, self.system.now());
+        }
         self.settle_record(id);
         self.end_lease(id, ending);
         if matches!(ending, Ending::Waiting(machine::Limit::Question)) {
             self.note_question(id);
-        }
-        // Once and This run approvals end with the run.
-        if let Ok(engine) = self.engine() {
-            self.grants
-                .tidy_call_approvals(&engine, id, self.system.now());
         }
         self.changed();
         self.redraw_run(id);

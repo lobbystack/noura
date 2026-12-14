@@ -42,25 +42,42 @@ pub const WEB_TOOLS: [&str; 2] = ["noura__web_search", "noura__web_fetch"];
 /// Noura's command tools, which a plain chat offers last.
 pub const COMMAND_TOOLS: [&str; 2] = ["noura__run", "noura__run_poll"];
 
-/// Noura's own tools and the command tools, as a plain chat offers them
-/// while web search is off.
+/// The browser tools, which a plain chat offers after the command tools.
+pub const BROWSER_TOOLS: [&str; 11] = [
+    "noura__browser_open",
+    "noura__browser_snapshot",
+    "noura__browser_click",
+    "noura__browser_type",
+    "noura__browser_select",
+    "noura__browser_press",
+    "noura__browser_scroll",
+    "noura__browser_back",
+    "noura__browser_tabs",
+    "noura__browser_screenshot",
+    "noura__browser_upload",
+];
+
+/// Noura's own tools, the command tools and the browser tools, as a
+/// plain chat offers them while web search is off.
 pub fn chat_tools_offline() -> Vec<String> {
     NOTE_TOOLS
         .iter()
         .chain(COMMAND_TOOLS.iter())
+        .chain(BROWSER_TOOLS.iter())
         .map(|tool| (*tool).to_owned())
         .collect()
 }
 
-/// `plugin_tools`, then Noura's own tools, the web tools and the command
-/// tools, as a plain chat offers them while web search is on, as it is
-/// until you turn it off.
+/// `plugin_tools`, then Noura's own tools, the web tools, the command
+/// tools and the browser tools, as a plain chat offers them while web
+/// search is on, as it is until you turn it off.
 pub fn chat_tools(plugin_tools: &[&str]) -> Vec<String> {
     plugin_tools
         .iter()
         .chain(NOTE_TOOLS.iter())
         .chain(WEB_TOOLS.iter())
         .chain(COMMAND_TOOLS.iter())
+        .chain(BROWSER_TOOLS.iter())
         .map(|tool| (*tool).to_owned())
         .collect()
 }
