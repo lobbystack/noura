@@ -210,7 +210,7 @@ const en: ProductCopy = {
 			id: 'flow-ai',
 			kicker: '04 · Delegate',
 			title: 'Ask your AI provider to read notes and create tasks',
-			body: 'Chat inside the workspace using your own API key or local Ollama model. You approve edits before the AI writes, unless you allow them in plugin settings.',
+			body: 'Chat inside the workspace using your own API key, local Ollama models, or ChatGPT Plus or Pro. Web search needs no key and lists its sources in each answer.',
 			screen: 'ai',
 			alt: 'An AI chat in Noura turning open questions from a note into a scheduled task',
 		},
@@ -218,28 +218,30 @@ const en: ProductCopy = {
 	aiKicker: 'AI, Orbs & Voice',
 	aiHeading: ['Bring your own models.', 'Keep speech on your machine.'],
 	aiIntro:
-		'Connect ten cloud providers, local Ollama models, or ChatGPT Plus or Pro. Automate recurring checks with Orbs and run dictation and transcription with on-device speech models.',
+		'Connect keys for 300+ providers, local Ollama models, or ChatGPT Plus or Pro. Automate recurring checks with Orbs and run dictation and transcription with on-device speech models.',
 	aiCards: [
 		{
 			id: 'ai',
 			icon: MessageSquareIcon,
 			label: 'AI chat',
-			title: 'Ten providers, Ollama, or ChatGPT',
-			body: 'Use OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, four more providers, Ollama, or Continue with ChatGPT (Plus or Pro plan). Your API keys stay in your operating system credential store.',
+			title: '300+ providers, Ollama, or ChatGPT',
+			body: 'Use a key for any of 300+ providers, including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI and Mistral, run Ollama locally, or Continue with ChatGPT (Plus or Pro plan). Your API keys stay in your operating system credential store.',
 			facts: [
 				'Chat history saves as Markdown in your workspace folder.',
-				'Approve each file change before the AI writes.',
+				'New chats start in Auto; turn on Ask to confirm every change.',
+				'Web search needs no key and shows its sources.',
 			],
 		},
 		{
 			id: 'orbs',
 			icon: CpuIcon,
 			label: 'Orbs',
-			title: 'Scheduled agents stored as files',
-			body: 'Describe an Orb in a workspace file to run on a schedule, such as weekdays at 8:30, or after a meeting ends. Each file lists the exact tools that Orb may call.',
+			title: 'Orbs stored as files',
+			body: 'Describe an Orb in a workspace file, start it from Orbs Home with a question, or let it run on a schedule such as weekdays at 8:30 or after a meeting ends. Each file lists the exact tools that Orb may call.',
 			facts: [
 				'Inspect, edit, or version every Orb alongside your notes.',
 				'Workspace text goes to the AI provider you selected.',
+				'Undo run reverses the files a run changed.',
 			],
 		},
 		{
@@ -403,7 +405,7 @@ cargo run -p sync-server -- --help`,
 			items: [
 				{
 					name: 'Multi-provider chat',
-					detail: 'Ten cloud providers, Ollama, or ChatGPT Plus or Pro.',
+					detail: '300+ cloud providers, Ollama, or ChatGPT Plus or Pro.',
 					slug: 'ai',
 				},
 				{
@@ -575,7 +577,7 @@ const fr: ProductCopy = {
 			id: 'flow-ai',
 			kicker: '04 · Déléguer',
 			title: 'Demandez à votre IA de lire vos notes et créer des tâches',
-			body: 'Discutez dans l’espace avec votre propre clé API ou un modèle Ollama local. Vous approuvez chaque écriture avant que l’IA modifie un fichier, sauf réglage contraire dans les paramètres de l’extension.',
+			body: 'Discutez dans l’espace avec votre propre clé API, des modèles Ollama locaux ou ChatGPT Plus ou Pro. La recherche web ne demande aucune clé et cite ses sources dans chaque réponse.',
 			screen: 'ai',
 			alt: 'Clavardage IA dans Noura transformant des questions d’une note en tâche planifiée',
 		},
@@ -583,28 +585,30 @@ const fr: ProductCopy = {
 	aiKicker: 'IA, Orbs et voix',
 	aiHeading: ['Apportez vos modèles.', 'Gardez la voix sur votre appareil.'],
 	aiIntro:
-		'Connectez dix fournisseurs infonuagiques, des modèles Ollama locaux ou votre abonnement ChatGPT Plus ou Pro. Automatisez vos vérifications récurrentes avec des Orbs et transcrivez vos notes grâce à des modèles vocaux sur appareil.',
+		'Connectez vos clés pour plus de 300 fournisseurs, des modèles Ollama locaux ou votre abonnement ChatGPT Plus ou Pro. Automatisez vos vérifications récurrentes avec des Orbs et transcrivez vos notes grâce à des modèles vocaux sur appareil.',
 	aiCards: [
 		{
 			id: 'ai',
 			icon: MessageSquareIcon,
 			label: 'Clavardage IA',
-			title: 'Dix fournisseurs, Ollama ou ChatGPT',
-			body: 'Utilisez OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, quatre autres fournisseurs, Ollama ou Continuer avec ChatGPT (forfait Plus ou Pro). Vos clés API restent dans le trousseau du système.',
+			title: 'Plus de 300 fournisseurs, Ollama ou ChatGPT',
+			body: 'Utilisez une clé pour plus de 300 fournisseurs, dont OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI et Mistral, Ollama en local ou Continuer avec ChatGPT (forfait Plus ou Pro). Vos clés API restent dans le trousseau du système.',
 			facts: [
 				'L’historique des échanges s’enregistre en Markdown dans votre espace.',
-				'Approuvez chaque modification de fichier avant l’écriture.',
+				'Les nouveaux clavardages démarrent en mode Auto; activez Ask pour confirmer chaque modification.',
+				'La recherche web ne demande aucune clé et affiche ses sources.',
 			],
 		},
 		{
 			id: 'orbs',
 			icon: CpuIcon,
 			label: 'Orbs',
-			title: 'Des agents planifiés rangés en fichiers',
-			body: 'Décrivez un Orb dans un fichier de l’espace pour qu’il tourne selon un horaire, par exemple les matins de semaine à 8\u00a0h\u00a030, ou à la fin d’une réunion. Chaque fichier précise les outils autorisés.',
+			title: 'Des Orbs rangés en fichiers',
+			body: 'Décrivez un Orb dans un fichier de l’espace, lancez-le depuis l’accueil des Orbs avec une question, ou laissez-le tourner selon un horaire, par exemple les matins de semaine à 8\u00a0h\u00a030, ou à la fin d’une réunion. Chaque fichier précise les outils autorisés.',
 			facts: [
 				'Relisez, modifiez ou versionnez chaque Orb avec vos notes.',
 				'Le texte de l’espace est transmis au fournisseur que vous choisissez.',
+				'L’option Undo run rétablit les fichiers qu’une exécution a modifiés.',
 			],
 		},
 		{
@@ -775,7 +779,7 @@ cargo run -p sync-server -- --help`,
 			items: [
 				{
 					name: 'Clavardage multi-fournisseurs',
-					detail: 'Dix fournisseurs, Ollama ou ChatGPT Plus ou Pro.',
+					detail: 'Plus de 300 fournisseurs, Ollama ou ChatGPT Plus ou Pro.',
 					slug: 'ai',
 				},
 				{

@@ -140,19 +140,19 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		],
 		aiHeading: 'The AI writes your tasks into your folder.',
 		aiIntro:
-			'Ask about your notes, tasks, and projects, or tell the AI to add a task and move a due date. In chat, you approve every edit before it touches a file.',
+			'Ask about your notes, tasks, and projects, or tell the AI to add a task and move a due date. In Auto, Noura asks before deleting a file, stepping outside the task’s scope, or acting on a new site.',
 		aiCards: [
 			{
 				id: 'providers',
 				title: 'Bring your own AI',
-				body: 'Use keys from ten providers, run local models via Ollama, or sign in with ChatGPT Plus or Pro. Keys stay in your OS credential store.',
+				body: 'Use keys for 300+ providers, run local models via Ollama, or sign in with ChatGPT Plus or Pro. Web search needs no key, answers cite their sources, and keys stay in your OS credential store.',
 				href: '/product/ai/',
 				linkLabel: 'Explore AI',
 			},
 			{
 				id: 'orbs',
 				title: 'Orbs run on a schedule',
-				body: 'Describe an agent in a file to run on a schedule or after a meeting, limited to the workspace tools you list.',
+				body: 'Describe an agent in a file, start it from Orbs Home with a question, or let it run on a schedule or after a meeting, limited to the workspace tools you list.',
 				href: '/product/orbs/',
 				linkLabel: 'Explore Orbs',
 			},
@@ -231,7 +231,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'Can AI read my workspace?',
 				answer:
-					'In a chat, the AI reads your notes, tasks, and projects without asking and sends what it reads to the provider you chose. You approve each change first, unless you turn that off on the AI plugin’s page in Settings > Plugins. An Orb uses the tools its file lists without a prompt. AI tools you connect through MCP get no prompt when they read or edit your notes and tasks, so connect ones you trust.',
+					'In a chat, the AI reads your notes, tasks, and projects and sends what it reads to the provider you chose. New chats start in Auto: edits inside the task’s scope run, and Noura asks before deleting, stepping outside that scope, or acting on a new site. Turn on Ask before the AI changes your workspace on the AI plugin’s page in Settings > Plugins to confirm every change. An Orb can call only the tools its file lists. AI tools you connect through MCP get no prompt when they read or edit your notes and tasks, so connect ones you trust.',
 			},
 			{
 				question: 'Do I need an account?',
@@ -337,19 +337,19 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 		],
 		aiHeading: 'L’IA écrit vos tâches dans votre dossier.',
 		aiIntro:
-			'Interrogez vos notes, tâches et projets, ou demandez à l’IA d’ajouter une tâche et de déplacer une échéance. Dans le clavardage, vous approuvez chaque modification avant qu’elle ne touche un fichier.',
+			'Interrogez vos notes, tâches et projets, ou demandez à l’IA d’ajouter une tâche et de déplacer une échéance. En mode Auto, Noura demande avant de supprimer un fichier, de sortir du périmètre prévu ou d’agir sur un nouveau site.',
 		aiCards: [
 			{
 				id: 'providers',
 				title: 'Utilisez votre propre IA',
-				body: 'Branchez dix fournisseurs, exécutez des modèles locaux via Ollama ou utilisez votre forfait ChatGPT Plus ou Pro. Vos clés restent dans le trousseau du système.',
+				body: 'Branchez vos clés pour plus de 300 fournisseurs, exécutez des modèles locaux via Ollama ou utilisez votre forfait ChatGPT Plus ou Pro. La recherche web ne demande aucune clé et les réponses citent leurs sources; vos clés restent dans le trousseau du système.',
 				href: '/fr/product/ai/',
 				linkLabel: 'Explorer l’IA',
 			},
 			{
 				id: 'orbs',
 				title: 'Des Orbs sur horaire',
-				body: 'Décrivez un agent dans un fichier pour qu’il tourne selon un horaire ou après une réunion, limité aux outils listés.',
+				body: 'Décrivez un agent dans un fichier, lancez-le depuis l’accueil des Orbs avec une question, ou laissez-le tourner selon un horaire ou après une réunion, limité aux outils listés.',
 				href: '/fr/product/orbs/',
 				linkLabel: 'Explorer les Orbs',
 			},
@@ -428,7 +428,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				question: 'L’IA peut-elle lire mon espace?',
 				answer:
-					'Dans le clavardage, l’IA lit vos notes, tâches et projets pour répondre avec le fournisseur choisi et vous demande confirmation avant chaque modification. Un Orb utilise uniquement les outils listés dans son fichier. Les outils externes branchés via MCP agissent sans confirmation.',
+					'Dans le clavardage, l’IA lit vos notes, tâches et projets et envoie ce qu’elle lit au fournisseur que vous avez choisi. Les nouveaux clavardages démarrent en mode Auto : les modifications dans le périmètre de la tâche s’exécutent, et Noura demande avant de supprimer, de sortir de ce périmètre ou d’agir sur un nouveau site. Activez l’option Ask before the AI changes your workspace dans la page de l’extension IA (Paramètres > Extensions) pour confirmer chaque modification. Un Orb ne peut appeler que les outils listés dans son fichier. Les outils externes branchés via MCP agissent sans confirmation.',
 			},
 			{
 				question: 'Ai-je besoin d’un compte?',

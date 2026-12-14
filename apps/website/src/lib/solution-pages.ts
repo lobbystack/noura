@@ -257,7 +257,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Your choice of AI provider',
-				body: 'Keep inference completely local with Ollama, or paste your own key from ten cloud providers.',
+				body: 'Keep inference completely local with Ollama, or paste your own key for any of 300+ providers.',
 			},
 		],
 		stepsHeading: ['Start with your', 'existing notes folder.'],
@@ -553,7 +553,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			{
 				question: 'Can AI help turn a syllabus note into tasks?',
 				answer:
-					'Yes. Ask the AI chat to extract deadlines from a course note into Tasks, approving each creation.',
+					'Yes. Ask the AI chat to extract deadlines from a course note into Tasks. New chats start in Auto; turn on Ask to confirm each creation.',
 			},
 			{
 				question: 'Does search read inside Markdown notes?',
@@ -742,7 +742,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		category: 'Workflows',
 		heading: ['AI on your terms.', 'Keys stay in your keychain.'],
 		intro:
-			'Work with Ollama locally or bring your own API key from ten providers, or sign in with ChatGPT Plus or Pro. Keep credentials inside your OS credential store, automate with file-defined Orbs, and expose tasks via MCP.',
+			'Work with Ollama locally, bring your own API key for 300+ providers, or sign in with ChatGPT Plus or Pro. Keep credentials inside your OS credential store, automate with file-defined Orbs, and expose tasks via MCP.',
 		setupNote: 'AI & MCP setup',
 		plugins: ['AI', 'Tasks', 'Projects'],
 		syncSummary: 'Works fully offline with Ollama, or with any sync plan',
@@ -760,12 +760,12 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Point Noura at Ollama on your machine so notes and prompts never leave your hardware.',
 			},
 			{
-				title: 'Ten providers plus ChatGPT',
-				body: 'Choose OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, four others, or Continue with ChatGPT (Plus or Pro plan).',
+				title: '300+ providers plus ChatGPT',
+				body: 'Choose from 300+ providers, including OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek and xAI, or Continue with ChatGPT (Plus or Pro plan). Answers can search the web and cite their sources.',
 			},
 			{
 				title: 'File-defined Orbs',
-				body: 'Schedule agents in workspace files with an explicit allowlist of tools they may run.',
+				body: 'Start agents from Orbs Home or on a schedule, in workspace files with an explicit list of tools they may run.',
 			},
 			{
 				title: 'Shared-core MCP server',
@@ -780,7 +780,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Review tool approvals',
-				body: 'Keep per-change approval on while testing prompts, or configure allowed Orb tools.',
+				body: 'Turn on Ask to confirm every change while testing prompts, or stay in Auto and approve only the calls that ask.',
 			},
 			{
 				title: 'Connect trusted MCP tools',
@@ -794,7 +794,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Secrets never write to workspace files, SQLite tables, logs, or sync snapshots.',
 			},
 			{
-				value: '10+',
+				value: '300+',
 				title: 'Providers, Ollama, and ChatGPT',
 				body: 'Switch providers anytime without changing a single note or task file.',
 			},
@@ -1121,7 +1121,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Votre choix de modèle IA',
-				body: 'Gardez l’inférence sur votre machine avec Ollama ou branchez votre clé parmi dix fournisseurs.',
+				body: 'Gardez l’inférence sur votre machine avec Ollama ou branchez votre clé pour plus de 300 fournisseurs.',
 			},
 		],
 		stepsHeading: ['Partez de votre dossier', 'de notes existant.'],
@@ -1614,7 +1614,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		category: 'Usages',
 		heading: ['L’IA selon vos règles.', 'Clés gardées dans votre trousseau.'],
 		intro:
-			'Travaillez en local avec Ollama ou utilisez votre propre clé parmi dix fournisseurs, ou connectez-vous avec ChatGPT Plus ou Pro. Gardez vos clés dans le trousseau du système, automatisez avec des Orbs et ouvrez vos tâches via MCP.',
+			'Travaillez en local avec Ollama, utilisez votre propre clé pour plus de 300 fournisseurs, ou connectez-vous avec ChatGPT Plus ou Pro. Gardez vos clés dans le trousseau du système, automatisez avec des Orbs et ouvrez vos tâches via MCP.',
 		setupNote: 'Configuration IA et MCP',
 		plugins: ['IA', 'Tâches', 'Projets'],
 		syncSummary:
@@ -1633,12 +1633,12 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Branchez Ollama sur votre machine afin que notes et requêtes ne quittent jamais votre poste.',
 			},
 			{
-				title: 'Dix fournisseurs et ChatGPT',
-				body: 'Utilisez OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, quatre autres fournisseurs ou Continuer avec ChatGPT (forfait Plus ou Pro).',
+				title: 'Plus de 300 fournisseurs et ChatGPT',
+				body: 'Choisissez parmi plus de 300 fournisseurs, dont OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek et xAI, ou Continuer avec ChatGPT (forfait Plus ou Pro). Les réponses peuvent chercher sur le web et citer leurs sources.',
 			},
 			{
 				title: 'Orbs décrits en fichiers',
-				body: 'Planifiez des routines dans vos dossiers avec une liste exacte des outils autorisés.',
+				body: 'Lancez des agents depuis l’accueil des Orbs ou selon un horaire, dans des fichiers de l’espace avec une liste exacte des outils autorisés.',
 			},
 			{
 				title: 'Serveur MCP sur noyau partagé',
@@ -1653,7 +1653,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Régler les approbations',
-				body: 'Gardez la validation par écriture active ou ajustez les outils permis par chaque Orb.',
+				body: 'Activez Ask pour confirmer chaque changement pendant vos essais, ou restez en mode Auto et n’approuvez que les appels qui le demandent.',
 			},
 			{
 				title: 'Connecter des outils MCP fiables',
@@ -1667,7 +1667,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Aucun secret n’est jamais écrit dans vos fichiers, SQLite, journaux ou instantanés.',
 			},
 			{
-				value: '10+',
+				value: '300+',
 				title: 'Fournisseurs, Ollama et ChatGPT',
 				body: 'Changez de fournisseur à tout moment sans modifier une seule note.',
 			},

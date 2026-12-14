@@ -102,11 +102,11 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'Clear permissions at every step',
-				body: 'In chat, Noura asks for your approval before editing a file. Scheduled Orbs can only call the tools listed in their file, and provider keys stay in your operating system’s credential store.',
+				body: 'In chat, Noura asks before the AI deletes a file, steps outside the task’s scope, or acts on a new site; turn on Ask to confirm every change. Scheduled Orbs can only call the tools listed in their file, and provider keys stay in your operating system’s credential store.',
 			},
 			{
 				title: 'Your choice of models, or none at all',
-				body: 'Connect keys from ten cloud providers, run local models offline through Ollama, sign in with ChatGPT Plus or Pro, or turn AI off completely for sensitive folders.',
+				body: 'Connect keys for 300+ providers, run local models offline through Ollama, sign in with ChatGPT Plus or Pro, or turn AI off completely for sensitive folders.',
 			},
 		],
 		makerHeading: 'Independent and open by design',
@@ -188,11 +188,11 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'Des permissions claires à chaque étape',
-				body: 'Dans le clavardage, Noura demande votre accord avant de modifier un fichier. Les Orbs planifiés n’utilisent que les outils listés dans leur fichier, et vos clés restent dans le trousseau du système.',
+				body: 'Dans le clavardage, Noura demande avant que l’IA supprime un fichier, sorte du périmètre prévu ou agisse sur un nouveau site; activez le mode Ask pour confirmer chaque modification. Les Orbs planifiés n’utilisent que les outils listés dans leur fichier, et vos clés restent dans le trousseau du système.',
 			},
 			{
 				title: 'Le modèle de votre choix, ou aucune IA',
-				body: 'Branchez dix fournisseurs infonuagiques, exécutez des modèles locaux hors ligne avec Ollama, utilisez votre forfait ChatGPT Plus ou Pro, ou désactivez l’IA pour vos dossiers sensibles.',
+				body: 'Branchez vos clés pour plus de 300 fournisseurs, exécutez des modèles locaux hors ligne avec Ollama, utilisez votre forfait ChatGPT Plus ou Pro, ou désactivez l’IA pour vos dossiers sensibles.',
 			},
 		],
 		makerHeading: 'Indépendant et ouvert par conception',

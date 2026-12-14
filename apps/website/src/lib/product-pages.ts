@@ -505,14 +505,14 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		slug: 'ai',
 		name: 'AI chat',
 		shortSummary:
-			'Ten cloud providers, Ollama local models, or ChatGPT Plus or Pro.',
+			'300+ cloud providers, Ollama local models, or ChatGPT Plus or Pro.',
 		title: 'Local-First AI Chat for Your Workspace · Noura',
 		description:
-			'Chat with your notes, tasks, and projects using ten AI providers, local Ollama models, or ChatGPT Plus or Pro, with keys saved in your OS keychain.',
+			'Chat with your notes, tasks, and projects using 300+ AI providers, local Ollama models, or ChatGPT Plus or Pro, with keys saved in your OS keychain.',
 		category: 'AI & voice',
 		heading: ['Chat with your files.', 'Choose your provider.'],
 		intro:
-			'Ask questions across your notes, tasks, and projects, and let the AI create or update tasks in your folder. Connect ten cloud providers, run local models with Ollama, or sign in with ChatGPT Plus or Pro.',
+			'Ask questions across your notes, tasks, and projects, and let the AI create or update tasks in your folder. Connect keys for 300+ providers, run local models with Ollama, or sign in with ChatGPT Plus or Pro.',
 		visual: {
 			kind: 'screen',
 			file: 'ai',
@@ -520,16 +520,16 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		},
 		pillars: [
 			{
-				title: 'Ten providers plus Ollama and ChatGPT',
-				body: 'Paste an API key for OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, and four others, use Ollama locally, or choose Continue with ChatGPT (Plus or Pro plan).',
+				title: '300+ providers plus Ollama and ChatGPT',
+				body: 'Pick from 300+ providers, including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI and Mistral, use Ollama locally, or choose Continue with ChatGPT (Plus or Pro plan). Each provider lists its models with a switch for each.',
 			},
 			{
 				title: 'OS credential store security',
 				body: 'Provider API keys stay inside your operating system keychain or credential store, never inside workspace files, SQLite, or sync snapshots.',
 			},
 			{
-				title: 'Explicit write approvals',
-				body: 'By default, you approve every workspace change before the AI writes a file, or adjust approvals on the AI plugin settings page.',
+				title: 'Auto or Ask approvals',
+				body: 'New chats start in Auto: Noura asks before deleting a file, stepping outside the task’s scope, or acting on a new site. Turn on Ask before the AI changes your workspace on the AI plugin’s page to confirm every change.',
 			},
 		],
 		howHeading: ['Context from your folder,', 'control in your hands.'],
@@ -538,15 +538,15 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Connect a provider',
-				body: 'Open Plugins > AI, choose your provider or Ollama endpoint, and save your key in the OS credential store.',
+				body: 'Open Settings > Plugins > AI, choose your provider, Ollama, or Continue with ChatGPT, and save your key in the OS credential store.',
 			},
 			{
 				title: 'Ask across notes and tasks',
 				body: 'Ask what is due this week or turn open questions from a meeting note into scheduled tasks.',
 			},
 			{
-				title: 'Review proposed file changes',
-				body: 'Approve tool calls before edits touch your folder, and find saved chat transcripts in Markdown.',
+				title: 'Choose what needs approval',
+				body: 'Stay in Auto and approve only the calls that ask, or turn on Ask to confirm every change. An approval can last for one call, this run, an hour, or the day. Chat transcripts save as Markdown.',
 			},
 		],
 		darkHeading: ['Plain chat logs.', 'Clear permission boundaries.'],
@@ -556,13 +556,19 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			'In chat, the AI sends only what it reads to the provider you chose.',
 			'You can turn the AI plugin off completely per workspace.',
 			'Local models via Ollama keep inference on your computer.',
+			'Web search needs no key and lists the sources behind each answer.',
 		],
 		darkPart: 'ai-chat',
 		faqs: [
 			{
 				question: 'Which AI providers are supported?',
 				answer:
-					'OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, four additional providers, Ollama for local models, and Continue with ChatGPT (Plus or Pro plan).',
+					'Keys for 300+ providers through models.dev, including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Mistral, Cohere and OpenRouter, plus local models through Ollama, a server at an address you set, and Continue with ChatGPT (Plus or Pro plan).',
+			},
+			{
+				question: 'Does web search need an API key?',
+				answer:
+					'No. Noura searches through your provider when it offers search, or a keyless pool otherwise. Each answer lists the sources it used, and you can turn Web search off on the AI plugin’s page in Settings > Plugins.',
 			},
 			{
 				question: 'Where are API keys stored?',
@@ -572,7 +578,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Can the AI edit files without asking?',
 				answer:
-					'Only if you explicitly turn off approvals in Settings > Plugins for AI, or grant specific tools to an Orb file.',
+					'New chats start in Auto: edits inside the task’s scope run, and Noura asks before deleting, reaching outside that scope, or acting on a new site. Turn on Ask before the AI changes your workspace on the AI plugin’s page in Settings > Plugins to confirm every change.',
 			},
 		],
 		related: ['orbs', 'mcp', 'dictation'],
@@ -581,14 +587,14 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		slug: 'orbs',
 		name: 'Orbs',
 		shortSummary:
-			'File-defined agents triggered on a schedule or after meetings.',
+			'File-defined agents you start from Home, on a schedule, or after a meeting.',
 		title: 'Orbs: Scheduled AI Workspace Agents · Noura',
 		description:
-			'Define autonomous workspace agents in plain files that run on schedules or after meetings with explicit tool permissions.',
+			'Define workspace agents in plain files. Start any Orb from Orbs Home, or let it run on a schedule or after a meeting, with explicit tool permissions.',
 		category: 'AI & voice',
 		heading: ['Agents you define', 'in plain files.'],
 		intro:
-			'An Orb is an AI routine described in a workspace file. Schedule it to run weekdays at 8:30 or trigger it when a meeting finishes, with a declared list of the tools it may run.',
+			'An Orb is an AI routine described in a workspace file. Start one from Orbs Home with a question, schedule it for weekdays at 8:30, or trigger it when a meeting finishes, with a declared list of the tools it may run.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -596,12 +602,12 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Every Orb lives in your workspace folder, so you can read, edit, or track its instructions in Git.',
 			},
 			{
-				title: 'Schedules and triggers',
-				body: 'Run routines every weekday morning to summarize overdue tasks, or right after a meeting recording ends.',
+				title: 'Orbs Home, schedules and triggers',
+				body: 'Start any Orb from Home with a question, or let it run every weekday morning to summarize overdue tasks, or right after a meeting recording ends.',
 			},
 			{
 				title: 'Scoped tool allowlists',
-				body: 'Each Orb file declares the exact tools it can call without prompting, such as reading notes or creating tasks.',
+				body: 'Each Orb file declares the exact tools it may call, such as reading notes, writing files or creating tasks. Auto asks before anything outside the Orb’s scope.',
 			},
 		],
 		howHeading: ['Routines you can', 'audit in seconds.'],
@@ -613,21 +619,28 @@ const en: Record<ProductSlug, ProductDetailData> = {
 				body: 'Describe the goal, schedule or trigger, and allowed workspace tools inside an Orb file.',
 			},
 			{
-				title: 'Run on schedule or event',
-				body: 'Noura starts the Orb at the configured time or when a transcription session finishes.',
+				title: 'Run from Home, on schedule or on event',
+				body: 'Start the Orb from Orbs Home, at the configured time, or when a transcription session finishes.',
 			},
 			{
 				title: 'Inspect outputs in your workspace',
-				body: 'Review generated summaries, updated tasks, and run logs directly in your Markdown folder.',
+				body: 'Review generated summaries, updated tasks, and run logs in your Markdown folder. Undo run reverses the files a run changed.',
 			},
 		],
-		codeTitle: 'Example Orb schedule',
-		code: `schedule: weekdays at 08:30
-trigger: after meeting transcription
+		codeTitle: 'Example Orb file',
+		code: `---
+id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t
+type: orb
 tools:
-  - read_notes
-  - list_tasks
-  - create_task`,
+- tasks__list
+- tasks__create
+approval: auto
+triggers:
+- schedule 30 8 * * 1-5
+- event transcription.finished
+---
+Turn meetings into follow-ups. When a transcription ends,
+create a task for each commitment.`,
 		darkHeading: ['Automated checks', 'with explicit limits.'],
 		darkBody:
 			'An Orb uses only the tools listed in its file and sends context only to the AI provider configured on your machine.',
@@ -640,7 +653,7 @@ tools:
 			{
 				question: 'Do Orbs prompt before calling tools?',
 				answer:
-					'No. An Orb runs the tools explicitly listed in its file without asking each time, so keep its tool list scoped to what you want.',
+					'Only when a call is consequential. In Auto, reads and edits inside the Orb’s scope run, and Noura asks before deleting files, reaching outside the scope, or taking the first action on a site. Set the Orb to Ask to confirm every change.',
 			},
 			{
 				question: 'Can I run Orbs with a local Ollama model?',
@@ -1482,14 +1495,14 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		slug: 'ai',
 		name: 'Clavardage IA',
 		shortSummary:
-			'Dix fournisseurs, modèles Ollama locaux ou ChatGPT Plus ou Pro.',
+			'Plus de 300 fournisseurs, modèles Ollama locaux ou ChatGPT Plus ou Pro.',
 		title: 'Clavardage IA local pour votre espace · Noura',
 		description:
-			'Interrogez vos notes, tâches et projets avec OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, Ollama ou ChatGPT Plus ou Pro, clés protégées dans votre trousseau système.',
+			'Interrogez vos notes, tâches et projets avec plus de 300 fournisseurs d’IA, des modèles Ollama locaux ou ChatGPT Plus ou Pro, clés protégées dans votre trousseau système.',
 		category: 'IA et voix',
 		heading: ['Discutez avec vos fichiers.', 'Choisissez votre fournisseur.'],
 		intro:
-			'Posez des questions sur vos notes, tâches et projets, puis demandez à l’IA de créer ou modifier des tâches dans votre dossier. Branchez dix fournisseurs infonuagiques, Ollama en local ou votre compte ChatGPT Plus ou Pro.',
+			'Posez des questions sur vos notes, tâches et projets, puis demandez à l’IA de créer ou modifier des tâches dans votre dossier. Branchez vos clés pour plus de 300 fournisseurs infonuagiques, Ollama en local ou votre compte ChatGPT Plus ou Pro.',
 		visual: {
 			kind: 'screen',
 			file: 'ai',
@@ -1497,16 +1510,16 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		},
 		pillars: [
 			{
-				title: 'Dix fournisseurs, Ollama ou ChatGPT',
-				body: 'Collez une clé OpenAI, Anthropic, Google, Groq, DeepSeek, xAI et quatre autres, lancez Ollama en local ou choisissez Continuer avec ChatGPT (forfait Plus ou Pro).',
+				title: 'Plus de 300 fournisseurs, Ollama ou ChatGPT',
+				body: 'Collez une clé pour plus de 300 fournisseurs, dont OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI et Mistral, lancez Ollama en local ou choisissez Continuer avec ChatGPT (forfait Plus ou Pro). Chaque fournisseur liste ses modèles avec un interrupteur par modèle.',
 			},
 			{
 				title: 'Clés dans le trousseau système',
 				body: 'Vos clés API restent dans le trousseau du système d’exploitation, jamais dans les fichiers de l’espace, SQLite ou les instantanés.',
 			},
 			{
-				title: 'Approbation explicite des écritures',
-				body: 'Par défaut, vous approuvez chaque modification avant l’écriture, sauf si vous assouplissez ce réglage dans les paramètres de l’extension IA.',
+				title: 'Approbations Auto ou Ask',
+				body: 'Les nouveaux clavardages démarrent en mode Auto : Noura demande avant de supprimer un fichier, de sortir du périmètre prévu ou d’agir sur un nouveau site. Activez Ask before the AI changes your workspace dans la page de l’extension IA pour confirmer chaque modification.',
 			},
 		],
 		howHeading: ['Le contexte du dossier,', 'le contrôle entre vos mains.'],
@@ -1515,15 +1528,15 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		steps: [
 			{
 				title: 'Connecter un fournisseur',
-				body: 'Ouvrez Extensions > IA, sélectionnez votre fournisseur ou Ollama et enregistrez votre clé dans le trousseau système.',
+				body: 'Ouvrez Paramètres > Extensions > IA, choisissez votre fournisseur, Ollama ou ChatGPT, et enregistrez votre clé dans le trousseau système.',
 			},
 			{
 				title: 'Interroger notes et tâches',
 				body: 'Demandez ce qui arrive à échéance cette semaine ou transformez des points ouverts en tâches datées.',
 			},
 			{
-				title: 'Valider les modifications',
-				body: 'Approuvez chaque écriture avant modification sur disque et retrouvez l’historique en Markdown.',
+				title: 'Choisir ce qui demande une approbation',
+				body: 'Restez en mode Auto et approuvez seulement les appels qui le demandent, ou activez Ask pour confirmer chaque modification. Une approbation peut durer un appel, cette exécution, une heure ou la journée. L’historique des échanges reste en Markdown.',
 			},
 		],
 		darkHeading: ['Historique Markdown.', 'Permissions claires.'],
@@ -1533,23 +1546,29 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			'En clavardage, l’IA envoie ce qu’elle lit uniquement au fournisseur choisi.',
 			'Vous pouvez éteindre l’extension IA dans n’importe quel espace.',
 			'Les modèles Ollama gardent l’inférence sur votre ordinateur.',
+			'La recherche web ne demande aucune clé et cite les sources de chaque réponse.',
 		],
 		darkPart: 'ai-chat',
 		faqs: [
 			{
 				question: 'Quels fournisseurs d’IA sont pris en charge ?',
 				answer:
-					'OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, quatre autres fournisseurs, Ollama en local et Continuer avec ChatGPT (forfait Plus ou Pro).',
+					'Des clés pour plus de 300 fournisseurs, dont OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Mistral et Cohere, des modèles locaux avec Ollama, un serveur à l’adresse que vous choisissez, et Continuer avec ChatGPT (forfait Plus ou Pro).',
 			},
 			{
-				question: 'Où sont stockées mes clés API ?',
+				question: 'La recherche web demande-t-elle une clé API ?',
+				answer:
+					'Non. Noura cherche par le fournisseur choisi quand il offre la recherche, ou par un service sans clé sinon. Chaque réponse liste les sources utilisées, et vous pouvez éteindre la recherche web dans la page de l’extension IA.',
+			},
+			{
+				question: 'Où sont stockées mes clés API ?',
 				answer:
 					'Dans le trousseau de votre système d’exploitation, jamais dans vos notes, SQLite ni les journaux.',
 			},
 			{
 				question: 'L’IA peut-elle modifier des fichiers sans confirmation ?',
 				answer:
-					'Seulement si vous désactivez l’approbation dans Paramètres > Extensions pour l’IA, ou via les outils autorisés d’un Orb.',
+					'Les nouveaux clavardages démarrent en mode Auto : les modifications dans le périmètre de la tâche s’exécutent, et Noura demande avant de supprimer, de sortir de ce périmètre ou d’agir sur un nouveau site. Activez Ask dans la page de l’extension IA (Paramètres > Extensions) pour confirmer chaque modification.',
 			},
 		],
 		related: ['orbs', 'mcp', 'dictation'],
@@ -1558,14 +1577,14 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		slug: 'orbs',
 		name: 'Orbs',
 		shortSummary:
-			'Agents décrits par fichier, lancés selon horaire ou événement.',
+			'Agents décrits par fichier, lancés depuis l’accueil, selon horaire ou événement.',
 		title: 'Orbs : agents IA planifiés sur fichiers · Noura',
 		description:
-			'Définissez des agents automatisés dans de simples fichiers pour les exécuter selon un horaire ou après une réunion avec des outils explicites.',
+			'Définissez des agents dans de simples fichiers. Lancez-les depuis l’accueil des Orbs ou laissez-les tourner selon un horaire ou après une réunion, avec des outils explicites.',
 		category: 'IA et voix',
 		heading: ['Des agents décrits', 'dans de simples fichiers.'],
 		intro:
-			'Un Orb est une routine d’IA écrite dans un fichier de l’espace. Planifiez son lancement les matins de semaine à 8\u00a0h\u00a030 ou après une réunion, avec la liste exacte des outils autorisés.',
+			'Un Orb est une routine d’IA écrite dans un fichier de l’espace. Lancez-la depuis l’accueil des Orbs avec une question, planifiez son exécution les matins de semaine à 8\u00a0h\u00a030 ou déclenchez-la après une réunion, avec la liste exacte des outils autorisés.',
 		visual: { kind: 'part', name: 'ai-chat' },
 		pillars: [
 			{
@@ -1573,12 +1592,12 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Chaque Orb réside dans votre dossier de travail, prêt à être relu, édité ou suivi dans Git.',
 			},
 			{
-				title: 'Horaires et déclencheurs',
-				body: 'Lancez un bilan matinal les jours de semaine ou résumez automatiquement une réunion sitôt la transcription terminée.',
+				title: 'Accueil des Orbs, horaires et déclencheurs',
+				body: 'Lancez un Orb depuis l’accueil avec une question, un bilan matinal les jours de semaine ou après une réunion sitôt la transcription terminée.',
 			},
 			{
 				title: 'Outils explicitement listés',
-				body: 'Le fichier précise exactement quels outils cet Orb peut appeler sans demander de confirmation.',
+				body: 'Le fichier précise exactement quels outils cet Orb peut appeler, comme lire des notes, écrire des fichiers ou créer des tâches. Le mode Auto demande avant tout ce qui sort de son périmètre.',
 			},
 		],
 		howHeading: ['Des automatisations', 'lisibles en quelques secondes.'],
@@ -1590,21 +1609,28 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 				body: 'Précisez l’objectif, l’horaire ou le déclencheur et les outils de travail autorisés.',
 			},
 			{
-				title: 'Exécuter automatiquement',
-				body: 'Noura démarre l’Orb à l’heure prévue ou à la fin d’une séance de transcription.',
+				title: 'Lancer depuis l’accueil, selon l’horaire ou l’événement',
+				body: 'Lancez l’Orb depuis l’accueil des Orbs, à l’heure prévue ou à la fin d’une séance de transcription.',
 			},
 			{
 				title: 'Consulter le résultat',
-				body: 'Relisez résumés générés, tâches ajoutées et traces directement dans vos fichiers Markdown.',
+				body: 'Relisez résumés générés, tâches ajoutées et traces dans vos fichiers Markdown. Undo run rétablit les fichiers qu’une exécution a modifiés.',
 			},
 		],
-		codeTitle: 'Exemple de définition Orb',
-		code: `schedule: weekdays at 08:30
-trigger: after meeting transcription
+		codeTitle: 'Exemple de fichier Orb',
+		code: `---
+id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t
+type: orb
 tools:
-  - read_notes
-  - list_tasks
-  - create_task`,
+- tasks__list
+- tasks__create
+approval: auto
+triggers:
+- schedule 30 8 * * 1-5
+- event transcription.finished
+---
+Turn meetings into follow-ups. When a transcription ends,
+create a task for each commitment.`,
 		darkHeading: ['Vérifications automatiques,', 'limites précises.'],
 		darkBody:
 			'Un Orb n’utilise que les outils déclarés dans son fichier et communique uniquement avec le fournisseur IA configuré sur votre poste.',
@@ -1617,7 +1643,7 @@ tools:
 			{
 				question: 'Les Orbs demandent-ils une confirmation à chaque action ?',
 				answer:
-					'Non. Un Orb exécute sans confirmation les outils inscrits dans son fichier : limitez donc la liste à ce que vous souhaitez.',
+					'Seulement pour les appels conséquents. En mode Auto, les lectures et modifications dans le périmètre de l’Orb s’exécutent, et Noura demande avant de supprimer des fichiers, de sortir de ce périmètre ou d’agir d’abord sur un site. Passez l’Orb en mode Ask pour confirmer chaque changement.',
 			},
 			{
 				question: 'Puis-je utiliser Ollama avec un Orb ?',
