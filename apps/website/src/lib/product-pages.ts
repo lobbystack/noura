@@ -504,14 +504,15 @@ const en: Record<ProductSlug, ProductDetailData> = {
 	ai: {
 		slug: 'ai',
 		name: 'AI chat',
-		shortSummary: 'Ten cloud providers, Ollama local models, or ChatGPT.',
+		shortSummary:
+			'Ten cloud providers, Ollama local models, or ChatGPT Plus or Pro.',
 		title: 'Local-First AI Chat for Your Workspace · Noura',
 		description:
-			'Chat with your notes, tasks, and projects using ten AI providers, local Ollama models, or your ChatGPT plan, with keys saved in your OS keychain.',
+			'Chat with your notes, tasks, and projects using ten AI providers, local Ollama models, or ChatGPT Plus or Pro, with keys saved in your OS keychain.',
 		category: 'AI & voice',
 		heading: ['Chat with your files.', 'Choose your provider.'],
 		intro:
-			'Ask questions across your notes, tasks, and projects, and let the AI create or update tasks in your folder. Connect ten cloud providers, run local models with Ollama, or sign in with your ChatGPT plan.',
+			'Ask questions across your notes, tasks, and projects, and let the AI create or update tasks in your folder. Connect ten cloud providers, run local models with Ollama, or sign in with ChatGPT Plus or Pro.',
 		visual: {
 			kind: 'screen',
 			file: 'ai',
@@ -520,7 +521,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 		pillars: [
 			{
 				title: 'Ten providers plus Ollama and ChatGPT',
-				body: 'Paste an API key for OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, and four others, use Ollama locally, or choose Continue with ChatGPT.',
+				body: 'Paste an API key for OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, and four others, use Ollama locally, or choose Continue with ChatGPT (Plus or Pro plan).',
 			},
 			{
 				title: 'OS credential store security',
@@ -561,7 +562,7 @@ const en: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Which AI providers are supported?',
 				answer:
-					'OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, four additional providers, Ollama for local models, and Continue with ChatGPT.',
+					'OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, four additional providers, Ollama for local models, and Continue with ChatGPT (Plus or Pro plan).',
 			},
 			{
 				question: 'Where are API keys stored?',
@@ -1480,14 +1481,15 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 	ai: {
 		slug: 'ai',
 		name: 'Clavardage IA',
-		shortSummary: 'Dix fournisseurs, modèles Ollama locaux ou compte ChatGPT.',
+		shortSummary:
+			'Dix fournisseurs, modèles Ollama locaux ou ChatGPT Plus ou Pro.',
 		title: 'Clavardage IA local pour votre espace · Noura',
 		description:
-			'Interrogez vos notes, tâches et projets avec OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, Ollama ou ChatGPT, clés protégées dans votre trousseau système.',
+			'Interrogez vos notes, tâches et projets avec OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, Ollama ou ChatGPT Plus ou Pro, clés protégées dans votre trousseau système.',
 		category: 'IA et voix',
 		heading: ['Discutez avec vos fichiers.', 'Choisissez votre fournisseur.'],
 		intro:
-			'Posez des questions sur vos notes, tâches et projets, puis demandez à l’IA de créer ou modifier des tâches dans votre dossier. Branchez dix fournisseurs infonuagiques, Ollama en local ou votre compte ChatGPT.',
+			'Posez des questions sur vos notes, tâches et projets, puis demandez à l’IA de créer ou modifier des tâches dans votre dossier. Branchez dix fournisseurs infonuagiques, Ollama en local ou votre compte ChatGPT Plus ou Pro.',
 		visual: {
 			kind: 'screen',
 			file: 'ai',
@@ -1496,7 +1498,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 		pillars: [
 			{
 				title: 'Dix fournisseurs, Ollama ou ChatGPT',
-				body: 'Collez une clé OpenAI, Anthropic, Google, Groq, DeepSeek, xAI et quatre autres, lancez Ollama en local ou choisissez Continuer avec ChatGPT.',
+				body: 'Collez une clé OpenAI, Anthropic, Google, Groq, DeepSeek, xAI et quatre autres, lancez Ollama en local ou choisissez Continuer avec ChatGPT (forfait Plus ou Pro).',
 			},
 			{
 				title: 'Clés dans le trousseau système',
@@ -1537,7 +1539,7 @@ const fr: Record<ProductSlug, ProductDetailData> = {
 			{
 				question: 'Quels fournisseurs d’IA sont pris en charge ?',
 				answer:
-					'OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, quatre autres fournisseurs, Ollama en local et Continuer avec ChatGPT.',
+					'OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, quatre autres fournisseurs, Ollama en local et Continuer avec ChatGPT (forfait Plus ou Pro).',
 			},
 			{
 				question: 'Où sont stockées mes clés API ?',

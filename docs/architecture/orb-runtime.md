@@ -280,7 +280,7 @@ On Windows 11, Smart App Control lets only signed or reputable code load. A Pyth
 
 ## The browser
 
-`orb_runtime::browser` runs each Orb's browser (ADR 0011): Chrome for Testing from the toolchain cache, headless, with a profile of its own and Chrome's own sandbox on. Chrome runs outside the command sandbox. The controller decides nothing about approvals; ticket 27's tools, the browser pane, run blobs and the relay call it.
+`orb_runtime::browser` runs each Orb's browser (ADR 0011): Chrome for Testing from the toolchain cache, headless, with a profile of its own and Chrome's own sandbox on. Chrome runs outside the command sandbox. The controller decides nothing about approvals; the browser tools ([The page tools](#the-page-tools)), the browser pane, run blobs and the relay call it.
 
 ### One browser per Orb
 
@@ -349,7 +349,7 @@ The runtime research proposed `file://` pages from the workspace, with `Fetch` i
 
 `live_view(options)` streams the active tab with `Page.startScreencast`. It follows tab switches and restarts, and stops when the `LiveView` drops. Chrome sends a frame only when the page paints and waits for each acknowledgment, so the controller paces the stream by acknowledging no faster than `max_fps`. Each `Frame` holds the JPEG, the viewport size in CSS pixels, the address, who has control, and the Orb's cursor, which is where the model's last mouse event went.
 
-`take_over()` gives you control and returns a `Takeover`. Its `input` sends your mouse, wheel, key and text events to the active tab with `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent` and `Input.insertText`. While it exists, the model's calls wait; dropping it, as Done does, hands control back. A second `take_over` fails with `already_taken_over`. Input events use CSS pixels, so the pane maps a point in the image by the ratio of the viewport width to the image width.
+`take_over()` gives you control and returns a `Takeover`. The controller counts each time you hand control back, which a call waiting for you to sign in or pay watches. Its `input` sends your mouse, wheel, key and text events to the active tab with `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent` and `Input.insertText`. While it exists, the model's calls wait; dropping it, as Done does, hands control back. A second `take_over` fails with `already_taken_over`. Input events use CSS pixels, so the pane maps a point in the image by the ratio of the viewport width to the image width.
 
 ### Sign-ins
 
@@ -370,6 +370,19 @@ Chrome closes once nothing used it for 5 minutes, on the clock in `BrowserConfig
 ### Notes and events
 
 `take_notes()` drains what the model should hear with its next browser result: reloads, finished and cancelled downloads, blocked addresses and tabs pages opened. `events()` streams `BrowserEvent`s for the pane, the relay and run blobs: `Started`, `Closed`, `Crashed`, `CookiesChanged`, `Download`, `Control` and `Tabs`.
+
+### The page tools
+
+`browser::page` holds what the browser tools do in a tab, behind the `Pages` trait that `app-core` calls and tests replace with a fake. `PageTools` implements it over an `OrbBrowser`, through the same CDP session as the controller, and every call waits while you have control.
+
+- **Snapshots** come from `browser::snapshot`, adapted from agent-browser's `snapshot.rs` and its reference map in `element.rs` ([provenance](../provenance/agent-browser.md)). Before a snapshot, the page tools wait until the page loaded and stopped adding elements, for up to two seconds, so a table a script draws shows. A snapshot reads `Accessibility.getFullAXTree`, `DOM.getDocument` with `depth: -1` and `pierce: true` for each element's tag and attributes, and agent-browser's scan for elements a page made clickable without a role. It fails with `page_changing` when the page navigated meanwhile. It covers the top document; a frame's content stays out.
+- **References** bind to the tab, the loader of the document and the element's backend node. Before an action, the page tools check each of the three and the element's role and name through `Accessibility.getPartialAXTree`, then scroll the element into view and take the centre of its content box. A click whose point reaches another element fails with `not_actionable`.
+- **Actions** send input through the controller, so the pane shows the Orb's cursor. Typing focuses the field, selects what it holds and inserts the text with `Input.insertText`. A pick sets a `<select>`'s option and sends `input` and `change`. An upload calls `DOM.setFileInputFiles` on a file field with paths `app-core` checked. Back uses the tab's navigation history. After an action, the page tools wait half a second for a document request of the main frame, and when one comes, for the new document to load. A download the action started finishes into the notes within a minute, or the call returns without it.
+- **Sensitive fields** are inputs, text areas, lists and editable elements whose type, `autocomplete`, `data-sensitive` or `data-private`, name, ID, label or placeholder say they hold a password, a payment card's details or a one-time code. A snapshot leaves out their values and their children, and marks them hidden. `type` and `select` refuse them, and `press` refuses while the focus is in one, or in a frame, with `sensitive_field` or `frame_focused`.
+- **Screenshots** capture the viewport as PNG with `Page.captureScreenshot`, paint black the border box of each sensitive field and of each frame whose address is on another site, and cut the image to an element's box when the call names one.
+- **Sites**: `site_of(url)` gives a page's registrable domain by Mozilla's public suffix list, through the `psl` crate, or its host when it has none, such as an address.
+
+The page tools' tests, `pages::`, drive Chrome against fixture sites like the controller's tests, and the `Toolchains` workflow runs them with `browser::`.
 
 ### Memory
 
@@ -432,7 +445,7 @@ The egress proxy's tests, `local-core`'s `proxy::` module, run on the same runne
 
 The toolchain tests, `manifest::` and `toolchains::`, sign fixture manifests with test keys and serve fixture archives from a local server. The `Toolchains` workflow runs the ignored `toolchains::each_platform_starts_its_tools` on `macos-latest`, `ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest` and `windows-11-arm`, with the real manifest signed by a throwaway key: each platform's Chrome, Python, uv and Node start from the cache and print their versions, and Chrome opens a page headless.
 
-The browser tests, `browser::`, drive Chrome for Testing against fixture sites on loopback through the real egress proxy in browser mode, with a fake resolver that gives each fixture a made-up public address. They're ignored in the main suite because they need Chrome from a signed manifest. The `Toolchains` workflow runs them with `--ignored` on the same five runners, after `each_platform_starts_its_tools`, with the manifest in `NOURA_TOOLCHAIN_TEST_MANIFEST`. To run them locally, build and sign a manifest for your platform as that workflow does, point `NOURA_TOOLCHAIN_TEST_MANIFEST` at its folder and `NOURA_BROWSER_TEST_CACHE` at a folder that keeps Chrome between runs. `browser::live_public_page` opens `https://example.com` through the system's network, and you run it by hand.
+The browser tests, `browser::`, drive Chrome for Testing against fixture sites on loopback through the real egress proxy in browser mode, with a fake resolver that gives each fixture a made-up public address. They're ignored in the main suite because they need Chrome from a signed manifest. The `Toolchains` workflow runs them with `--ignored` on the same five runners, after `each_platform_starts_its_tools`, with the manifest in `NOURA_TOOLCHAIN_TEST_MANIFEST`. To run them locally, build and sign a manifest for your platform as that workflow does, point `NOURA_TOOLCHAIN_TEST_MANIFEST` at its folder and `NOURA_BROWSER_TEST_CACHE` at a folder that keeps Chrome between runs. `browser::live_public_page` opens `https://example.com` through the system's network, and you run it by hand. The page tools' tests, `pages::`, run the same way, with `--ignored`, in the same job on the same five runners, and `app-core`'s `browser_tools::` tests that need Chrome follow them on `macos-latest` and `ubuntu-latest`.
 
 `scripts/check-orb-runtime-deps.sh` checks, on every target, that the crate depends on no UI crate and not on `app-core`.
 

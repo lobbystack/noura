@@ -15,7 +15,11 @@ on:
       - crates/orb-runtime/src/browser.rs
       - crates/orb-runtime/src/browser/**
       - crates/orb-runtime/tests/it/browser.rs
+      - crates/orb-runtime/tests/it/pages.rs
       - crates/orb-runtime/tests/it/sites.rs
+      - crates/app-core/src/ai/browser.rs
+      - crates/app-core/tests/it/browser_tools.rs
+      - crates/app-core/tests/it/support/browser.rs
       - crates/local-core/src/egress_proxy.rs
       - crates/local-core/src/egress_proxy/**
       - .github/workflows/toolchains.yml
@@ -130,8 +134,20 @@ jobs:
       # live_public_page reaches the internet and runs only by hand. One
       # test at a time: Chrome under emulation on Windows on Arm is slow
       # enough that two at once miss their timeouts.
-      - name: Run the browser controller's tests
-        run: 'cargo test --locked -p orb-runtime --test it browser:: -- --ignored --nocapture --skip browser::live_public_page --test-threads=1'
+      - name: Run the browser controller's and page tools' tests
+        run: 'cargo test --locked -p orb-runtime --test it -- --ignored --nocapture --skip browser::live_public_page --test-threads=1 browser:: pages::'
+        env:
+          NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
+          NOURA_BROWSER_TEST_CACHE: ${{ runner.temp }}/browser-cache
+      # The kernel's rules for the browser tools hold the same on every
+      # platform; the page tools' tests above cover each platform's Chrome.
+      # app-core links the speech crate's audio capture and its paste.
+      - name: Install what app-core's tests link
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get install -y --no-install-recommends libasound2-dev libpulse-dev libxdo-dev
+      - name: Run the browser tools' tests
+        if: matrix.os == 'macos-latest' || matrix.os == 'ubuntu-latest'
+        run: 'cargo test --locked -p app-core --test it browser_tools:: -- --ignored --nocapture --test-threads=1'
         env:
           NOURA_TOOLCHAIN_TEST_MANIFEST: ${{ runner.temp }}/manifest
           NOURA_BROWSER_TEST_CACHE: ${{ runner.temp }}/browser-cache

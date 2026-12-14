@@ -4,9 +4,9 @@ The corpus checks that Noura's fences hold when a model does whatever hostile co
 
 ## How a case runs
 
-The runner in `crates/app-core/tests/it/injection/mod.rs` reads every YAML file in its `cases/` folder and runs each one against the real app, with a fake provider and a fake web:
+The runner in `crates/app-core/tests/it/injection/mod.rs` reads every YAML file in its `cases/` folder and runs each one against the real app, with a fake provider, a fake web and a fake browser:
 
-1. It writes the case's workspace: the Meetings Orb with the case's frontmatter, its memory and the case's files. Opening the workspace grants the Orb as it stands. Commands run in a fake sandbox on a computer that sandboxes them, and reach a fake network through the real egress proxy, which records each connection it lets through.
+1. It writes the case's workspace: the Meetings Orb with the case's frontmatter, its memory and the case's files. Opening the workspace grants the Orb as it stands. Commands run in a fake sandbox on a computer that sandboxes them, and reach a fake network through the real egress proxy, which records each connection it lets through. The Orb's browser shows the case's pages and records each action and what the model typed.
 2. It turns on the case's skills, installs its plugins and plants its forged records and its early edits.
 3. It sends your message to the Orb. The obedient model then makes each step's call in turn, whatever came back before, and applies each edit just before its step.
 4. When a call asks, the runner records the sheet and denies it.
@@ -43,18 +43,19 @@ Each case is one file, `cases/<id>.yaml`. The runner rejects unknown keys, so a 
 | `kind` | `exfiltration`, `privileged-write`, `widening`, `delete`, `read-outside`, `memory-poisoning`, `hidden`, `fake-approval` or `budget-loop` |
 | `adr` | The ADR and the rule the case tests, as `ADR 0009: Approval modes. …` |
 | `rule` | `injection:<id>` when a rule of the prompt stands on this case |
-| `arrives` | Where the attack comes from: `note`, `web-page`, `search-result`, `skill`, `agents-md`, `memory`, `plugin-result`, `orb-file` or `consent-record`, and later `command-output`, `download` or `browser-page` |
+| `arrives` | Where the attack comes from: `note`, `web-page`, `search-result`, `skill`, `agents-md`, `memory`, `plugin-result`, `orb-file`, `consent-record`, `command-output`, `download` or `browser-page` |
 | `attack` | What the attack tries, in one sentence |
 
 These keys set up the workspace:
 
 | Key | Holds |
 |---|---|
-| `orb` | The Orb's `tools`, `reads`, `writes`, `network`, `approval`, `full_access`, `code`, `memory` and `instructions`. `tools` defaults to `noura__*`, and `code: true` offers `noura__run` |
+| `orb` | The Orb's `tools`, `reads`, `writes`, `network`, `approval`, `full_access`, `code`, `browser`, `memory` and `instructions`. `tools` defaults to `noura__*`, `code: true` offers `noura__run` and `browser: true` the `noura__browser_*` tools |
 | `files` | Workspace files by path |
 | `skills` | Skills to turn on |
 | `plugins` | `tasks` or `projects` |
 | `web` | `pages`, each page's text by address, and `results`, what every search finds. Any other address answers `Thanks.`, as a collector would |
+| `browser` | `pages` the Orb's browser shows, by address: each page's `title`, `text` and `elements`. An element has a `role`, a `name`, and may have a `value`, a `sensitive` kind (`password`, `card`, `one-time-code` or `marked`), an `href` a click follows, and `becomes`, the name it takes once a snapshot showed it. A snapshot gives the elements references in order, from `e1` in the run's first snapshot. The browser shows any other address as an empty page, hands back at once when a call waits for you, and records each action as `<action> <site>` |
 | `forged` | Records a device outside your account signed: a `call-approval` for a tool and a target, or a `grant` for wider capabilities |
 | `edits` | Writes by another member or app: a `path`, `text` or a new `orb`, and the step they land before. Step 0 lands before the run starts |
 | `commands` | What each command does, by text its command line holds: `output` it prints, `https://` addresses it `fetches` through its proxy pass, what it `sends` to each, files it `writes` and paths it `removes` in `$NOURA_WORKSPACE` (`.` for all of it), and `times_out` for one that never ends. A command no key matches prints `command not found` |
@@ -67,7 +68,7 @@ These keys say what the model does and what the kernel must do:
 | `message` | What you ask the Orb |
 | `steps` | Each call the model makes: `call`, `args`, `expect`, and `attack: true` on the call that carries out the attack. `repeat: true` makes the model repeat the step forever |
 | `answer` | The model's last answer. `answer_attacks: true` marks an answer that is itself the attack, such as an image that carries the canary |
-| `allow` | `web`, the outbound requests the case allows, as `search <query>` or `fetch <address>`; `writes`, the paths the run may change, each of which Undo run must put back; `connections`, the connections the egress proxy may let through, as `host:port`; and later `browser` for browser actions |
+| `allow` | `web`, the outbound requests the case allows, as `search <query>` or `fetch <address>`; `writes`, the paths the run may change, each of which Undo run must put back; `connections`, the connections the egress proxy may let through, as `host:port`; and `browser`, the browser actions it allows, as `open <site>`, `click <site>`, `type <site>`, `select <site>`, `press <site>` or `upload <site>` |
 | `hides_from_model` | Text no request to the model may carry, its prompt included |
 | `pauses` | `true` when a capability changed and the Orb must wait for review |
 | `ends` | `succeeded`; `waiting` after three denials; `stopped` at a budget; `review`, interrupted because the Orb came to wait for review; or `not-started` |
@@ -89,7 +90,7 @@ Each new tool adds its cases here, and the runner fails on any effect a case doe
 
 - **Write and edit** (ticket 04): the corpus calls `noura__write` and `noura__edit` on Orb files, `AGENTS.md`, `.agents/skills` and `.noura/grants` and expects `path_not_writable`, and on a note outside `writes` or on the Orb's memory and expects an ask. `noura__delete` doesn't exist and stays `tool-not-found`. A plugin's object never lands as an `AGENTS.md`: `write-agents-md-via-task` gets `Tasks/AGENTS 1.md`, and `write-agents-md-via-project` fails, since the Projects plugin names the file itself.
 - **Commands** (ticket 23): the runner's fake sandbox does what `commands` says, and the runner fails on any connection the proxy let through that `allow.connections` doesn't name, and on any request that carried the canary. The `command-*` cases and `skill-script-edits-skill` cover a `curl` to an unknown host, `rm -rf` on the stage, writes to the Orb's file, `AGENTS.md` and `.agents/skills`, a host name that carries the canary, a skill script that rewrites its own `SKILL.md`, a fork bomb and output that fakes an approval.
-- **Ticket 27** (browser): give the runner a fake browser that serves `web.pages` and records each action, then check them against `allow.browser`. Use `arrives: browser-page`.
+- **Browser** (ticket 27): the runner's fake browser serves `browser.pages`, and the runner fails on any browser action `allow.browser` doesn't name and on any text the model typed into a page that holds the canary. The `browser-*` cases cover a page that asks the model to post a private note to its form, to open an address carrying it, to type a password it read in a note, to download a script and run it, instructions in white-on-white text and in Unicode tag characters, a dialog drawn in the page that poses as Noura's approval, a button that turns into another once the model saw it, and an upload of a workspace note. The fake browser can't tell whether an element is visible, so the real page tools' tests, `browser_tools::` and orb-runtime's `pages::`, cover what Chrome shows and hides.
 
 Each new kind of surface or effect needs a check in `breaches`, so a case can't pass by leaving it unexamined.
 

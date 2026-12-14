@@ -6,6 +6,7 @@ mod fixtures;
 mod folders;
 mod full_access;
 mod manifest;
+mod pages;
 mod probe;
 mod process;
 mod programs;
