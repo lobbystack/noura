@@ -469,6 +469,11 @@ fn smoke_report(checks: &str, updates: &Result<(), String>) -> String {
         Some(path) if !licenses::carries_font_license(&path) => {
             "missing Public Sans's license".to_owned()
         }
+        // The Public Suffix List's license travels with psl, which the
+        // binary compiles in.
+        Some(path) if !licenses::carries_suffix_list_license(&path) => {
+            "missing the Public Suffix List's license".to_owned()
+        }
         Some(path) => path.display().to_string(),
     };
     let updates = match updates {
