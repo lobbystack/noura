@@ -29,7 +29,7 @@ const LARGE: f32 = 36.0;
 const SIDE_MARGIN: f32 = SPACE_16;
 
 /// Paint `avatar` as a circle of `radius` around `center`.
-pub(super) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar) {
+pub(crate) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar) {
     let palette = Palette::of(ui.ctx());
     let base = avatar.color.map_or(palette.muted_foreground, |color| {
         crate::theme::plugin_color(ui.ctx(), color)

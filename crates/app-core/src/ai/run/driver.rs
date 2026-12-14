@@ -113,6 +113,9 @@ pub(crate) struct RunHooks {
     pub(crate) starts: HashMap<String, Vec<String>>,
     /// The runs a test stopped as a quit would.
     pub(crate) stopped: Vec<String>,
+    /// An approval sheet no run asked for, which shows until you answer
+    /// it.
+    pub(crate) shown: Option<crate::AiToolPrompt>,
 }
 
 impl Ai {

@@ -1,7 +1,7 @@
 //! The AI page, Noura's tool prompt and the AI providers section of
 //! Settings through AccessKit: an answer streaming in shows as Markdown,
 //! Stop ends it, a message goes out without a prompt, the tool prompt
-//! names the tool, its plugin and its input and starts on Deny, the
+//! names the action and the call's fields and starts on Deny, the
 //! provider form labels each field and hides the key, and each model's
 //! switch turns it on and off.
 
@@ -1003,42 +1003,28 @@ const TOOL_PROMPT: &str = "Create a task";
 const LIST_PROMPT: &str = "List tasks";
 
 /// The approval sheet: its title is the action in the kernel's words,
-/// with the Orb and the run under it, then the call's arguments by
-/// field, the plugin and the tool, and the scope to allow it for. It
-/// opens on Deny, and Escape denies.
+/// with the Orb and the run under it, then the call's fields by their
+/// labels. It opens on Deny, Escape denies, and the call shows as a row
+/// that says so.
 #[test]
-fn noura_s_tool_prompt_names_the_tool_its_plugin_and_input_and_escape_denies() {
+fn noura_s_tool_prompt_names_the_action_and_escape_denies() {
     let Some(mut tooled) = asking_for_a_tool() else {
         return;
     };
     let harness = &mut tooled.harness;
     let dialog = harness.get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT);
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-    // The tool's description, written for the model, stays out of it.
+    // The tool's description, written for the model, stays out of it, and
+    // so do its plugin's and its own names.
     let shown = texts(dialog.query_all(By::new().role(Role::Label)));
     assert_eq!(
         shown,
         [
             TOOL_PROMPT,
             "Noura · Add a task to water the tomatoes",
-            "title",
+            "Title",
             "Water the tomatoes",
-            "Tasks · create",
         ],
-    );
-    let scopes = dialog.get_by_role_and_label(Role::RadioGroup, "Allow for");
-    let options: Vec<String> = scopes
-        .query_all(By::new().role(Role::RadioButton))
-        .filter_map(|node| node.accesskit_node().label())
-        .collect();
-    // A plain chat has no Orb file, so Always doesn't show.
-    assert_eq!(options, ["Once", "This run", "1 hour"]);
-    assert_eq!(
-        scopes
-            .get_by_role_and_label(Role::RadioButton, "Once")
-            .accesskit_node()
-            .toggled(),
-        Some(egui::accesskit::Toggled::True)
     );
     dialog.get_by_role_and_label(Role::Button, "Deny");
     dialog.get_by_role_and_label(Role::Button, "Allow");
@@ -1098,64 +1084,6 @@ fn approval_records(workspace: &std::path::Path) -> Vec<String> {
         }
     }
     records
-}
-
-/// The timed scope reads 1 hour, and once picked its menu offers Today,
-/// which allows the call until midnight as a signed record.
-#[test]
-fn the_timed_scope_offers_today_from_its_menu() {
-    let Some(mut tooled) = asking_for_a_tool() else {
-        return;
-    };
-    let harness = &mut tooled.harness;
-    let radio = |harness: &Ui, label: &str| {
-        harness
-            .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
-            .get_by_role_and_label(Role::RadioGroup, "Allow for")
-            .get_by_role_and_label(Role::RadioButton, label)
-            .accesskit_node()
-            .toggled()
-    };
-    harness
-        .get_by_role_and_label(Role::RadioButton, "1 hour")
-        .click();
-    settle(harness);
-    assert_eq!(
-        radio(harness, "1 hour"),
-        Some(egui::accesskit::Toggled::True)
-    );
-    harness
-        .get_by_role_and_label(Role::RadioButton, "1 hour")
-        .click();
-    settle(harness);
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Today")
-        .click();
-    settle(harness);
-    assert_eq!(
-        radio(harness, "Today"),
-        Some(egui::accesskit::Toggled::True)
-    );
-    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-    harness
-        .get_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
-        .get_by_role_and_label(Role::Button, "Allow")
-        .click();
-    wait_until(harness, |harness| {
-        harness
-            .query_by_role_and_label(Role::AlertDialog, TOOL_PROMPT)
-            .is_none()
-            && all_labels(harness).contains(&"Done.".to_owned())
-    });
-    assert!(
-        tooled
-            .workspace
-            .join("Tasks/Water the tomatoes.md")
-            .exists()
-    );
-    let records = approval_records(&tooled.workspace);
-    assert_eq!(records.len(), 1, "{records:?}");
-    assert!(records[0].contains("\nscope: until "), "{}", records[0]);
 }
 
 /// A click outside the sheet denies the call.
@@ -1402,11 +1330,7 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
             .get_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
             .query_all(By::new().role(Role::Label)),
     );
-    assert_eq!(
-        shown.last().map(String::as_str),
-        Some("Tasks · list"),
-        "{shown:?}"
-    );
+    assert_eq!(shown, [LIST_PROMPT, "Noura · What's on my list?"]);
     harness
         .get_by_role_and_label(Role::AlertDialog, LIST_PROMPT)
         .get_by_role_and_label(Role::Button, "Allow")

@@ -58,6 +58,8 @@ pub struct RunRow {
     pub started: String,
     pub finished: Option<String>,
     pub changed_files: u32,
+    /// Undo run took back what it changed.
+    pub undone: bool,
 }
 
 /// What Orbs Home shows.
@@ -187,6 +189,7 @@ impl Ai {
             started: record.started.clone().unwrap_or_default(),
             finished: record.finished.clone(),
             changed_files: changed_files(record),
+            undone: record.undo == Some(orb::UndoState::Undone),
         }
     }
 
@@ -348,11 +351,17 @@ fn public_row(row: &RunRow) -> AiRunRow {
             RunStatus::Waiting | RunStatus::Interrupted => AiOrbRunStatus::Interrupted,
             RunStatus::Cancelled => AiOrbRunStatus::Cancelled,
         },
-        status_label: copy::run_status(row.status, row.quiet).to_owned(),
+        // An undone run says so in place of how it ended, and the files
+        // it changed are back as they were.
+        status_label: if row.undone {
+            copy::UNDONE.to_owned()
+        } else {
+            copy::run_status(row.status, row.quiet).to_owned()
+        },
         step: row.step.clone(),
         place: row.location.as_ref().map(public_place),
         started: row.started.clone(),
         finished: row.finished.clone(),
-        changed_files: row.changed_files,
+        changed_files: if row.undone { 0 } else { row.changed_files },
     }
 }

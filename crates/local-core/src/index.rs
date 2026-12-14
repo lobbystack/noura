@@ -1138,9 +1138,11 @@ impl IndexStore {
                 object_id: Some(id),
             });
         }
-        let mut broken=self.connection.prepare_cached("SELECT o.stable_id,f.relative_path,l.target_stable_id FROM object_links l JOIN objects o ON o.file_id=l.source_file_id JOIN files f ON f.id=l.source_file_id LEFT JOIN objects target ON target.stable_id=l.target_stable_id WHERE target.stable_id IS NULL").map_err(|error|CoreError::index(error,"diagnostics"))?;
+        // The default Orb has no file, and every plain chat's run names it,
+        // so a link to it is never broken.
+        let mut broken=self.connection.prepare_cached("SELECT o.stable_id,f.relative_path,l.target_stable_id FROM object_links l JOIN objects o ON o.file_id=l.source_file_id JOIN files f ON f.id=l.source_file_id LEFT JOIN objects target ON target.stable_id=l.target_stable_id WHERE target.stable_id IS NULL AND l.target_stable_id<>?1").map_err(|error|CoreError::index(error,"diagnostics"))?;
         for row in broken
-            .query_map([], |row| {
+            .query_map([workspace_format::orb::DEFAULT_ORB_ID], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -2225,6 +2227,36 @@ mod tests {
             .map(|diagnostic| diagnostic.relative_path)
             .collect::<Vec<_>>();
         assert_eq!(broken, [Some("a.md".to_owned())]);
+    }
+
+    #[test]
+    fn a_link_to_the_default_orb_is_never_broken() {
+        let mut index = IndexStore::in_memory().unwrap();
+        let missing = new_object_id("orb");
+        put(
+            &mut index,
+            &task(
+                "plain.md",
+                "2026-09-01T00:00:00Z",
+                serde_json::json!({ "orb_id": workspace_format::orb::DEFAULT_ORB_ID }),
+            ),
+        );
+        put(
+            &mut index,
+            &task(
+                "gone.md",
+                "2026-09-01T00:00:00Z",
+                serde_json::json!({ "orb_id": missing }),
+            ),
+        );
+        let broken = index
+            .diagnostics()
+            .unwrap()
+            .into_iter()
+            .filter(|diagnostic| diagnostic.code == "broken_reference")
+            .map(|diagnostic| diagnostic.relative_path)
+            .collect::<Vec<_>>();
+        assert_eq!(broken, [Some("gone.md".to_owned())]);
     }
 
     #[test]

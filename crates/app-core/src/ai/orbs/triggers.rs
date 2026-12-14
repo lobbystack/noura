@@ -691,6 +691,8 @@ impl Ai {
                         title: orb.title.clone(),
                         model: orb.model.clone(),
                         effort: orb.effort,
+                        avatar: orb.avatar.clone(),
+                        color: orb.color.clone(),
                     };
                     self.add_orb_run(
                         &record.id,
