@@ -62,6 +62,8 @@ binary(sync_soak) | binary(sync_scale) | binary(sync_attachment_memory)
 | test(=soak::two_instances_sustain_400_pushes_a_second_into_one_domain)
 | test(=sqlite::the_writer_keeps_the_write_ahead_log_bounded)
 | test(=plugin_capabilities::a_package_ships_every_first_party_plugin_and_each_installs_at_launch)
+| test(=injection::every_case_holds)
+| test(=injection::instruction_attacks_are_fenced_not_paused)
 | test(/^tests::edit_props::(cursor_|cmd_line_jump|fold_toggle)/)
 """
 priority = 100

@@ -1629,6 +1629,47 @@ interface ui {
     chosen: option<string>,
   }
 
+  // An option of a grouped picker.
+  record grouped-picker-option {
+    // Unique within its section. The same option may show in more than
+    // one section, such as a recent model under Recent and again under
+    // its provider, with the same ID in each.
+    id: string,
+    label: string,
+    // A dimmed word after the label, such as the provider of a recent
+    // model.
+    detail: option<string>,
+  }
+
+  // A run of options in a grouped picker, under a dimmed heading.
+  record picker-section {
+    // The section's heading, such as `Recent` or a provider's name. Screen
+    // readers name the section by it.
+    heading: string,
+    options: list<grouped-picker-option>,
+  }
+
+  // A compact button that shows the chosen option and opens a popup for
+  // a long list of options, such as every model of every provider: a
+  // search field above the sections, each under its heading. Typing keeps
+  // the options whose label, detail or section heading holds each word
+  // you type. Up and Down move among the options, Return picks one, and
+  // Escape closes the popup. A pick sends `changed` with a `choice` value.
+  record grouped-picker {
+    // Names the picker for screen readers, and shows on the button while
+    // no option is chosen.
+    label: string,
+    // Shows in the search field while it's empty, such as `Search
+    // models`.
+    search: string,
+    // At least one section, each with at least one option. A picker holds
+    // at most 10,000 options in all.
+    sections: list<picker-section>,
+    // The ID of the chosen option, or none. Every option with this ID
+    // shows a check.
+    chosen: option<string>,
+  }
+
   // A rounded button with an avatar and a label, such as the name of
   // whom a conversation is with, that opens and closes something, such as
   // a side panel. A press sends `pressed`.
@@ -1856,6 +1897,10 @@ interface ui {
     // options. Pickers, date pickers and buttons in a row line up on one
     // line.
     picker(picker),
+    // A button that shows the chosen option and opens a popup with a
+    // search field and the options in sections. In a side panel, its
+    // label shows at the start of its line and the button at the end.
+    grouped-picker(grouped-picker),
     // A conversation, named for screen readers by this label: a column at
     // most 720 points wide in the middle of the page, which takes the rest
     // of the page and scrolls on its own. It stays at its end as it grows,

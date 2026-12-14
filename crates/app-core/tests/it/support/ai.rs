@@ -306,6 +306,8 @@ pub fn provider(name: &str, kind: &str, model: &str, key: Option<&str>) -> AiPro
         enabled: true,
         key: key.map(str::to_owned),
         context_window: None,
+        shown_models: None,
+        hidden_models: None,
     }
 }
 
@@ -555,8 +557,10 @@ pub fn use_provider(app: &mut App, provider: &str) {
     let Some(panel) = side_panel(app) else {
         return;
     };
-    let Some(ViewKind::Input {
-        value: InputValue::Choice(Some(chosen)),
+    // The panel's Model control is a grouped picker; a pick sends the
+    // same `changed` event a choice input does.
+    let Some(ViewKind::GroupedPicker {
+        chosen: Some(chosen),
         ..
     }) = find(&panel, "orb-model").map(|node| node.kind.clone())
     else {

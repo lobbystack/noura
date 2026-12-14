@@ -190,7 +190,18 @@ impl Ai {
                     touches.push(Touch::ReadOutside(path));
                 }
             }
-            "remember" => touches.push(Touch::Memory),
+            "remember" => {
+                // A memory outside the Orb's folder is an instruction
+                // surface the sheet names. One the refusal list refuses
+                // fails without asking.
+                if let Some(orb) = &policy.orb
+                    && let Some(path) = orbs::memory_elsewhere(engine, orb)
+                    && engine.check_agent_write(&path).is_ok()
+                {
+                    touches.push(Touch::InstructionSurface(path));
+                }
+                touches.push(Touch::Memory);
+            }
             // A path the refusal list refuses fails without asking.
             "write" | "edit" => {
                 if let Some(path) = files::path_of(&arguments)

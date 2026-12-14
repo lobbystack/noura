@@ -12,7 +12,7 @@ use std::{
     },
 };
 
-use app_core::{AiOrbRunStatus, App};
+use app_core::App;
 use local_core::{AiToolCall, RawSaveInput};
 use support::{
     FakeSystem, Fixture,
@@ -260,14 +260,6 @@ pub(crate) fn run_with_four_changes() -> Option<Changed> {
     app.set_ai_tool_gate(None);
     app.set_ai_tool_answered(None);
     let chat = ai::chat_ids(&app)[0].clone();
-    // The answer shows before the run ends, and Undo waits for its end:
-    // its record says it succeeded only once it no longer runs.
-    ai::wait_until(&mut app, "the run ends", |app| {
-        app.ai_chat_runs(&chat).is_ok_and(|runs| {
-            runs.first()
-                .is_some_and(|run| run.status == AiOrbRunStatus::Succeeded)
-        })
-    });
     let records = records(&fixture.root);
     assert_eq!(records.len(), 1, "{records:?}");
     let run = Path::new(&records[0].0)

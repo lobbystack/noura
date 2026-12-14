@@ -256,9 +256,10 @@ fn the_models_list_each_providers_own_model_first() {
         listed,
         [
             (claude.as_str(), "claude-opus-5-5", "Claude Opus 5.5"),
+            // Then the catalog's other recent models, by name.
             (claude.as_str(), "claude-fable-5-2", "Claude Fable 5.2"),
-            (claude.as_str(), "claude-sonnet-5-5", "Claude Sonnet 5.5"),
             (claude.as_str(), "claude-haiku-5-5", "Claude Haiku 5.5"),
+            (claude.as_str(), "claude-sonnet-5-5", "Claude Sonnet 5.5"),
             (local.as_str(), "llama3", "llama3"),
         ]
     );

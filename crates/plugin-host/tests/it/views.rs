@@ -7,10 +7,11 @@
 use crate::support;
 use plugin_host::{
     Activity, ActivityState, Avatar, CalendarMode, Check, Choice, Color, ColumnPress, Composer,
-    DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, Heading, HeadingLevel,
-    Icon, Input, Item, ItemStatus, LinkRow, Message, MessageAuthor, Move, Naming, Node, NodeKind,
-    PickerOption, Pill, PluginError, Popover, RunningPlugin, Section, Services, SidePanel,
-    Submission, Target, Value, View, ViewKind, ViewNode, VirtualRow, check_rows,
+    DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, GroupedPicker,
+    GroupedPickerOption, Heading, HeadingLevel, Icon, Input, Item, ItemStatus, LinkRow, Message,
+    MessageAuthor, Move, Naming, Node, NodeKind, PickerOption, PickerSection, Pill, PluginError,
+    Popover, RunningPlugin, Section, Services, SidePanel, Submission, Target, Value, View,
+    ViewKind, ViewNode, VirtualRow, check_rows,
 };
 use support::plugins;
 
@@ -1072,6 +1073,16 @@ const UNKNOWN_KIND: &str = r#"
       (field "label" string) (field "options" (list $picker-option))
       (field "chosen" (option string))))
     (export $picker "picker" (type $picker'))
+    (type $grouped-picker-option' (record
+      (field "id" string) (field "label" string) (field "detail" (option string))))
+    (export $grouped-picker-option "grouped-picker-option" (type $grouped-picker-option'))
+    (type $picker-section' (record
+      (field "heading" string) (field "options" (list $grouped-picker-option))))
+    (export $picker-section "picker-section" (type $picker-section'))
+    (type $grouped-picker' (record
+      (field "label" string) (field "search" string) (field "sections" (list $picker-section))
+      (field "chosen" (option string))))
+    (export $grouped-picker "grouped-picker" (type $grouped-picker'))
     (type $message-author' (enum "you" "other"))
     (export $message-author "message-author" (type $message-author'))
     (type $message' (record
@@ -1112,6 +1123,7 @@ const UNKNOWN_KIND: &str = r#"
       (case "heading" $heading) (case "empty" $empty-state) (case "split" u32)
       (case "side-panel" $side-panel) (case "avatar" $avatar) (case "pill" $pill)
       (case "editable" $editable) (case "date-picker" $date-picker) (case "picker" $picker)
+      (case "grouped-picker" $grouped-picker)
       (case "conversation" string) (case "message" $message) (case "activity" $activity)
       (case "composer" $composer) (case "popover" $popover) (case "column" u32)
       (case "section" $section) (case "link-row" $link-row)))
@@ -1568,6 +1580,125 @@ fn unlabeled_or_malformed_editable_text_date_pickers_and_pickers_are_refused() {
     ])
     .expect_err("a picker with children");
     assert_eq!(parent.to_string(), "The picker leaf holds no other nodes.");
+}
+
+fn grouped_option(id: &str, label: &str, detail: Option<&str>) -> GroupedPickerOption {
+    GroupedPickerOption {
+        id: id.into(),
+        label: label.into(),
+        detail: detail.map(str::to_owned),
+    }
+}
+
+fn section(heading: &str, options: Vec<GroupedPickerOption>) -> PickerSection {
+    PickerSection {
+        heading: heading.into(),
+        options,
+    }
+}
+
+fn grouped(sections: Vec<PickerSection>, chosen: Option<&str>) -> NodeKind {
+    NodeKind::GroupedPicker(GroupedPicker {
+        label: "Model".into(),
+        search: "Search models".into(),
+        sections,
+        chosen: chosen.map(str::to_owned),
+    })
+}
+
+#[test]
+fn a_grouped_picker_becomes_its_view_kind_with_an_option_in_two_sections() {
+    let sections = vec![
+        section("Recent", vec![grouped_option("a/one", "One", Some("A"))]),
+        section(
+            "A",
+            vec![
+                grouped_option("a/one", "One", Some(" ")),
+                grouped_option("a/two", "Two", None),
+            ],
+        ),
+    ];
+    let view = holding(grouped(sections, Some("a/one"))).expect("the view is valid");
+    assert_eq!(
+        view.root().children[0].kind,
+        ViewKind::GroupedPicker {
+            label: "Model".into(),
+            search: "Search models".into(),
+            // A blank detail reads as none.
+            sections: vec![
+                section("Recent", vec![grouped_option("a/one", "One", Some("A"))]),
+                section(
+                    "A",
+                    vec![
+                        grouped_option("a/one", "One", None),
+                        grouped_option("a/two", "Two", None),
+                    ],
+                ),
+            ],
+            chosen: Some("a/one".into()),
+        }
+    );
+}
+
+#[test]
+fn malformed_grouped_pickers_are_refused() {
+    let refused = |leaf: NodeKind| holding(leaf).expect_err("refused").to_string();
+    let one = || vec![grouped_option("one", "One", None)];
+    assert_eq!(
+        refused(grouped(Vec::new(), None)),
+        "The grouped picker leaf has no sections."
+    );
+    assert_eq!(
+        refused(grouped(vec![section("A", Vec::new())], None)),
+        "The section A of the grouped picker leaf has no options."
+    );
+    assert_eq!(
+        refused(grouped(vec![section(" ", one())], None)),
+        "The grouped picker leaf has a section without a heading."
+    );
+    assert_eq!(
+        refused(grouped(vec![section("A", [one(), one()].concat())], None)),
+        "The section A of the grouped picker leaf has two options with the ID one."
+    );
+    assert_eq!(
+        refused(grouped(
+            vec![section("A", vec![grouped_option("one", "", None)])],
+            None
+        )),
+        "The option one of the grouped picker leaf has no label."
+    );
+    assert_eq!(
+        refused(grouped(
+            vec![section("A", vec![grouped_option(" ", "One", None)])],
+            None
+        )),
+        "The grouped picker leaf has an option without an ID."
+    );
+    assert_eq!(
+        refused(grouped(vec![section("A", one())], Some("two"))),
+        "The grouped picker leaf chooses two, which isn't one of its options."
+    );
+    let many = (0..=plugin_host::MAX_PICKER_OPTIONS)
+        .map(|index| grouped_option(&index.to_string(), "Option", None))
+        .collect();
+    assert_eq!(
+        refused(grouped(vec![section("A", many)], None)),
+        "The grouped picker leaf holds 10001 options; a grouped picker holds at most 10000."
+    );
+    let NodeKind::GroupedPicker(mut unlabeled) = grouped(vec![section("A", one())], None) else {
+        unreachable!();
+    };
+    unlabeled.label = " ".into();
+    assert_eq!(
+        refused(NodeKind::GroupedPicker(unlabeled.clone())),
+        "The grouped picker leaf has no label."
+    );
+    unlabeled.label = "Model".into();
+    unlabeled.search = String::new();
+    assert_eq!(
+        refused(NodeKind::GroupedPicker(unlabeled)),
+        "The grouped picker leaf has no search placeholder."
+    );
 }
 
 fn message(author: MessageAuthor, label: &str, text: &str) -> NodeKind {

@@ -70,10 +70,10 @@ pub(crate) use bindings::noura::plugin::types::Error as CallError;
 pub use bindings::noura::plugin::ui::{
     Activity, ActivityState, Avatar, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
     Column, ColumnPress, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
-    Form, Heading, HeadingLevel, Icon, Input, Item, ItemList, LinkRow, MenuItem, Message,
-    MessageAuthor, Move, NameField, Naming, Node, NodeKind, Picker, PickerOption, Pill, Popover,
-    Section, SidePanel, SortOrder, Status as ItemStatus, Submission, Table, Target, Value,
-    VirtualList, VirtualRow,
+    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, Icon, Input, Item, ItemList,
+    LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind, Picker,
+    PickerOption, PickerSection, Pill, Popover, Section, SidePanel, SortOrder,
+    Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
     ai, clock, command_calls, config, events, global_shortcuts, menu_bar, navigation, network,

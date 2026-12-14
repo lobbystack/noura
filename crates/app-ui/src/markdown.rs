@@ -41,6 +41,8 @@ enum Block {
         items: Vec<Vec<Block>>,
     },
     Rule,
+    /// A table's rows, its header first, each cell's text as runs.
+    Table(Vec<Vec<Vec<Run>>>),
 }
 
 /// A run of text with one style.
@@ -102,6 +104,7 @@ fn parse(markdown: &str) -> Vec<Block> {
 fn options() -> Options<'static> {
     let mut options = Options::default();
     options.extension.strikethrough = true;
+    options.extension.table = true;
     options
 }
 
@@ -119,6 +122,11 @@ fn block<'a>(node: &'a AstNode<'a>, depth: usize) -> Vec<Block> {
         NodeValue::CodeBlock(code) => vec![Block::Code(code.literal.trim_end().to_owned())],
         NodeValue::HtmlBlock(html) => vec![Block::Code(html.literal.trim_end().to_owned())],
         NodeValue::ThematicBreak => vec![Block::Rule],
+        NodeValue::Table(_) => vec![Block::Table(
+            node.children()
+                .map(|row| row.children().map(runs).collect())
+                .collect(),
+        )],
         NodeValue::BlockQuote | NodeValue::MultilineBlockQuote(_) | NodeValue::Alert(_)
             if depth < MAX_NESTING =>
         {
@@ -301,8 +309,44 @@ fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
         Block::Rule => {
             ui.separator();
         }
+        Block::Table(rows) => draw_table(ui, rows, &palette),
     }
     ui.add_space(4.0);
+}
+
+/// A table in a box as wide as its cells, its header row in the semibold
+/// weight. A table wider than the room scrolls sideways.
+fn draw_table(ui: &mut Ui, rows: &[Vec<Vec<Run>>], palette: &Palette) {
+    let semibold = crate::theme::font(ui.ctx(), BODY_SIZE, crate::theme::Weight::Semibold);
+    Frame::new()
+        .stroke(Stroke::new(1.0, palette.border))
+        .corner_radius(radius(0.6))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            egui::ScrollArea::horizontal()
+                .id_salt(ui.next_auto_id())
+                .auto_shrink([true, true])
+                .show(ui, |ui| {
+                    egui::Grid::new(ui.next_auto_id())
+                        .spacing(egui::vec2(24.0, 8.0))
+                        .show(ui, |ui| {
+                            for (index, row) in rows.iter().enumerate() {
+                                for cell in row {
+                                    let text: String =
+                                        cell.iter().map(|run| run.text.as_str()).collect();
+                                    let mut text = RichText::new(text.trim()).size(BODY_SIZE);
+                                    if index == 0 {
+                                        text = text.font(semibold.clone()).strong();
+                                    } else if !cell.is_empty() && cell.iter().all(|run| run.code) {
+                                        text = text.monospace();
+                                    }
+                                    ui.label(text);
+                                }
+                                ui.end_row();
+                            }
+                        });
+                });
+        });
 }
 
 fn draw_runs(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, clicked: &mut Option<String>) {
@@ -393,6 +437,11 @@ mod tests {
                     stack.extend(items.iter().rev().flat_map(|item| item.iter().rev()));
                 }
                 Block::Rule => {}
+                Block::Table(rows) => {
+                    for cell in rows.iter().flatten() {
+                        text.extend(cell.iter().map(|run| run.text.as_str()));
+                    }
+                }
             }
         }
         text
@@ -424,6 +473,23 @@ mod tests {
         assert!(drawn[1].contains("deep quote"), "{:?}", drawn[1]);
         assert!(drawn[2].contains("deep list"), "{:?}", drawn[2]);
         assert!(drawn[3].contains("link deep alt text"), "{:?}", drawn[3]);
+    }
+
+    #[test]
+    fn a_table_parses_into_rows_of_cells_with_its_header_first() {
+        let blocks = parse("| Plant | Pot |\n|---|---|\n| Thyme | 15 cm |\n");
+        let [Block::Table(rows)] = blocks.as_slice() else {
+            panic!("one table");
+        };
+        let cells: Vec<Vec<String>> = rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| cell.iter().map(|run| run.text.as_str()).collect())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(cells, [["Plant", "Pot"], ["Thyme", "15 cm"]]);
     }
 
     #[test]
