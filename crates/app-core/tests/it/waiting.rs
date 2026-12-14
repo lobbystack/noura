@@ -219,6 +219,8 @@ fn one_list_from_every_source() {
     ));
     assert_eq!(items[0].orb.name, "Meetings");
     assert_eq!(app.waiting_badge(), 4);
+    // Home and the rail count the same four.
+    assert_eq!(app.orbs_home().unwrap().waiting, 4);
 
     // Each ID comes from its record, so it stays across a restart.
     app.close_window();

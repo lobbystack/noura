@@ -1396,6 +1396,21 @@ fn orbs_waiting_and_sheets_render_in_light_and_dark() {
             .replace("network: []", "network:\n- api.stripe.com")
             .replace("full_access: false", "full_access: true");
         std::fs::write(&path, text).unwrap();
+        // Research's run waits on its question, as its record says.
+        let then = jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ");
+        let runs = folder.join("Chats/research--5r8c0c/Runs/2026-12-12");
+        std::fs::create_dir_all(&runs).unwrap();
+        std::fs::write(
+            runs.join("orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md"),
+            format!(
+                "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: {}\n\
+                 chat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\ntitle: Compare Italian number providers\n\
+                 started_by: you\nstatus: waiting\nlimit: question\nfinished: {then}\n\
+                 created: {then}\nupdated: {then}\n---\n",
+                ids["Research"]
+            ),
+        )
+        .unwrap();
         harness.state_mut().app_mut().rescan();
         settle(&mut harness);
         harness
