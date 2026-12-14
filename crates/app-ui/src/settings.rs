@@ -11,6 +11,7 @@ use egui::{
     TextEdit, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 
+use crate::theme::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin, margin_xy};
 use crate::{
     FolderPicker,
     common::{self, BoundedModal, Btn, NodeBounds, Size, Variant, description, field_label},
@@ -201,13 +202,13 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
     let palette = Palette::of(ui.ctx());
     let width = ui.available_width();
     ui.spacing_mut().item_spacing.y = 0.0;
-    ui.add_space(4.0);
+    ui.add_space(SPACE_4);
     ui.horizontal(|ui| {
         ui.set_height(24.0);
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         ui.label(RichText::new("Settings").font(font(ui.ctx(), BODY_SIZE, Weight::Semibold)));
     });
-    ui.add_space(16.0);
+    ui.add_space(SPACE_16);
     let mut query = settings.query.clone();
     let search = ui
         .add(
@@ -219,7 +220,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
     if search.changed() {
         app.set_settings_query(&query);
     }
-    ui.add_space(20.0);
+    ui.add_space(SPACE_24);
     let mut chosen = None;
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
@@ -235,7 +236,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                     let builder = UiBuilder::new().accessibility_role(Role::Status);
                     ui.bounded_scope(builder, |ui| {
                         ui.horizontal(|ui| {
-                            ui.add_space(8.0);
+                            ui.add_space(SPACE_8);
                             ui.label(
                                 RichText::new("No settings found.")
                                     .size(BODY_SIZE)
@@ -246,7 +247,7 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                 }
                 for (index, (group, sections)) in groups.into_iter().enumerate() {
                     if index > 0 {
-                        ui.add_space(24.0);
+                        ui.add_space(SPACE_24);
                     }
                     let builder = UiBuilder::new()
                         .accessibility_role(Role::Group)
@@ -254,17 +255,17 @@ fn nav(ui: &mut Ui, app: &mut App, settings: &Settings, opened: bool) {
                     ui.bounded_scope(builder, |ui| {
                         ui.horizontal(|ui| {
                             ui.set_height(16.0);
-                            ui.add_space(8.0);
+                            ui.add_space(SPACE_8);
                             ui.label(
                                 RichText::new(group.title())
                                     .size(SUPPORTING_SIZE)
                                     .color(palette.muted_foreground),
                             );
                         });
-                        ui.add_space(8.0);
+                        ui.add_space(SPACE_8);
                         for (index, section) in sections.into_iter().enumerate() {
                             if index > 0 {
-                                ui.add_space(4.0);
+                                ui.add_space(SPACE_4);
                             }
                             let selected = section.id == settings.section;
                             let variant = if selected {
@@ -318,14 +319,14 @@ fn content(
                 String::new()
             }
         });
-    ui.spacing_mut().item_spacing.y = 8.0;
+    ui.spacing_mut().item_spacing.y = SPACE_8;
     ui.label(crate::theme::text(
         ui.ctx(),
         title,
         crate::theme::LARGE_TITLE_SIZE,
         Weight::Semibold,
     ));
-    ui.add_space(24.0);
+    ui.add_space(SPACE_24);
     notice(ui, settings);
     if settings.section != settings_section::SYNC {
         view.members.refreshed = false;
@@ -373,7 +374,7 @@ fn notice(ui: &mut Ui, settings: &Settings) {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.8))
-            .inner_margin(Margin::symmetric(16, 12))
+            .inner_margin(margin_xy(SPACE_16, SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
@@ -386,7 +387,7 @@ fn notice(ui: &mut Ui, settings: &Settings) {
                 }
             });
     });
-    ui.add_space(16.0);
+    ui.add_space(SPACE_16);
 }
 
 /// A titled group of controls inside a card or page.
@@ -395,7 +396,7 @@ fn field(ui: &mut Ui, title: &str, role: Role, add: impl FnOnce(&mut Ui)) {
         .accessibility_role(role)
         .accessibility_label(title);
     ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = 10.0;
+        ui.spacing_mut().item_spacing.y = SPACE_8;
         field_label(ui, title);
         add(ui);
     });
@@ -416,7 +417,7 @@ fn switch_field(
         let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
         ui.vertical(|ui| {
             ui.set_width(width);
-            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.spacing_mut().item_spacing.y = SPACE_4;
             field_label(ui, title);
             if let Some(detail) = detail {
                 description(ui, detail);
@@ -609,7 +610,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width((ui.available_width() - 90.0).max(120.0));
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
                     field_label(ui, "MCP configuration");
                     description(ui, "Paste into your assistant\u{2019}s MCP settings.");
                 });
@@ -628,7 +629,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                         .fill(palette.muted)
                         .stroke(Stroke::new(1.0, palette.border))
                         .corner_radius(radius(0.8))
-                        .inner_margin(Margin::same(14))
+                        .inner_margin(margin(SPACE_16))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.add(
@@ -650,7 +651,7 @@ fn ai_tools(ui: &mut Ui, app: &mut App) {
                 }
             }
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
+                ui.spacing_mut().item_spacing.x = SPACE_12;
                 let testing = setup.test == McpTest::Testing;
                 let configured = setup.configuration.is_ok();
                 test = Btn::new("Test connection")
@@ -730,8 +731,8 @@ fn about(ui: &mut Ui, app: &mut App) {
                 .clicked();
         });
     });
-    ui.add_space(24.0);
-    ui.spacing_mut().item_spacing.y = 10.0;
+    ui.add_space(SPACE_24);
+    ui.spacing_mut().item_spacing.y = SPACE_8;
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label("Links");

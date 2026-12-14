@@ -10,6 +10,7 @@ use egui::{RichText, Ui, UiBuilder, accesskit::Role};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
 use crate::theme::Palette;
+use crate::theme::SPACE_8;
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
     Btn::new(label)
@@ -81,7 +82,7 @@ fn set_up_again(ui: &mut Ui, busy: bool, actions: &mut Vec<FolderSyncAction>) {
             "It closes on the server for every member. Their files stay on their computers.",
         );
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = SPACE_8;
             if primary_button(ui, "Close it and set up again", !busy).clicked() {
                 actions.push(FolderSyncAction::SetUpAgain);
                 ui.data_mut(|data| data.remove_temp::<bool>(id));
@@ -123,7 +124,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             });
         }
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = SPACE_8;
             if notice.reset_devices && primary_button(ui, "Reset devices", !screen.busy).clicked() {
                 actions.push(FolderSyncAction::ResetDevices);
             }
@@ -217,7 +218,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     None => description(ui, "Not synced yet"),
                 };
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
                     if paused {
                         if btn(ui, "Resume sync", Variant::Default, true) {
                             actions.push(FolderSyncAction::Resume);
@@ -242,7 +243,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 for conflict in &screen.conflicts {
                     ui.label(format!("{} has two versions. Keep:", conflict.path));
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
                         for branch in &conflict.branches {
                             if btn(ui, &branch.label, Variant::Outline, true) {
                                 actions.push(FolderSyncAction::Choose {
@@ -286,7 +287,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     for held in &screen.held {
                         ui.label(format!("{} differs from the synced version:", held.path));
                         ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.spacing_mut().item_spacing.x = SPACE_8;
                             for (label, choice) in [
                                 ("Keep the synced version", HeldChoice::KeepLive),
                                 ("Keep this computer's version", HeldChoice::KeepMine),
@@ -344,7 +345,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     for archived in &screen.archived {
                         ui.label(&archived.path);
                         ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.spacing_mut().item_spacing.x = SPACE_8;
                             if btn(ui, "Save as a copy", Variant::Outline, true) {
                                 actions.push(FolderSyncAction::RestoreArchived(archived.index));
                             }
@@ -363,7 +364,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                         for path in &screen.deleted_away {
                             ui.label(path);
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
+                                ui.spacing_mut().item_spacing.x = SPACE_8;
                                 if btn(ui, "Delete", Variant::Destructive, true) {
                                     actions
                                         .push(FolderSyncAction::ConfirmDeletedAway(path.clone()));

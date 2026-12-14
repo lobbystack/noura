@@ -3,8 +3,9 @@
 //! draws it.
 
 use app_core::App;
-use egui::{Frame, Key, Margin, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
+use egui::{Frame, Key, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 
+use crate::theme::{SPACE_6, SPACE_8, SPACE_12, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size},
     icons,
@@ -30,12 +31,12 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
     let palette = Palette::of(ui.ctx());
     let mut removed = None;
     if !list.patterns.is_empty() {
-        ui.spacing_mut().item_spacing.y = 10.0;
+        ui.spacing_mut().item_spacing.y = SPACE_8;
         for pattern in &list.patterns {
             Frame::new()
                 .stroke(Stroke::new(1.0, palette.border))
                 .corner_radius(pill())
-                .inner_margin(Margin::symmetric(14, 8))
+                .inner_margin(margin_xy(SPACE_12, SPACE_8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -53,7 +54,7 @@ pub(crate) fn page(ui: &mut Ui, app: &mut App, view: &mut IgnoredFilesView) {
                     });
                 });
         }
-        ui.add_space(6.0);
+        ui.add_space(SPACE_6); // half-step: the list to the field under it
     }
     let mut add = false;
     ui.horizontal(|ui| {

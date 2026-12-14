@@ -2,12 +2,13 @@
 //! once an update is ready.
 
 use egui::{
-    Align2, Area, Frame, Id, Margin, Order, RichText, Spinner, Stroke, Ui, UiBuilder, Widget,
+    Align2, Area, Frame, Id, Order, RichText, Spinner, Stroke, Ui, UiBuilder, Widget,
     accesskit::Role,
 };
 
 use app_core::{App, UpdateStatus};
 
+use crate::theme::{SPACE_12, margin};
 use crate::{
     common::{Btn, NodeBounds, Variant, description, primary_button},
     theme::{Palette, radius},
@@ -37,7 +38,7 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
-            .inner_margin(Margin::same(12))
+            .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(format!("Version {ready} is ready")).strong());
@@ -122,7 +123,7 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App) {
             ui.bounded_scope(builder, |ui| {
                 Frame::popup(ui.style())
                     .fill(palette.popover)
-                    .inner_margin(Margin::same(12))
+                    .inner_margin(margin(SPACE_12))
                     .show(ui, |ui| {
                         ui.set_max_width(320.0);
                         ui.label(RichText::new(format!("Noura {version} is ready")).strong());

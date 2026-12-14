@@ -13,6 +13,7 @@ use egui::{
     containers::scroll_area::ScrollBarVisibility, pos2, vec2,
 };
 
+use crate::theme::{SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_24, margin};
 use crate::{
     NouraUi,
     common::{self, Btn, NodeBounds, Size, Variant, muted},
@@ -24,7 +25,8 @@ use crate::{
 
 const TAB_MIN_WIDTH: f32 = 96.0;
 const TAB_MAX_WIDTH: f32 = 180.0;
-const ICON_BTN_SIZE: f32 = 26.0;
+/// The side of the panel bar's icon buttons, as the title bar row's.
+const ICON_BTN_SIZE: f32 = crate::theme::TITLE_BUTTON;
 const INNER_MENU_WIDTH: f32 = 204.0;
 
 /// UI state remembered by the docked right side panel between frames.
@@ -221,8 +223,8 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
 
     // Left menu toggle button (toggles the active tab's plugin sidebar or file browser).
     let left_rect = Rect::from_min_max(
-        pos2(bar_rect.left() + 6.0, bar_rect.top()),
-        pos2(bar_rect.left() + 6.0 + ICON_BTN_SIZE, bar_rect.bottom()),
+        pos2(bar_rect.left() + SPACE_8, bar_rect.top()),
+        pos2(bar_rect.left() + SPACE_8 + ICON_BTN_SIZE, bar_rect.bottom()),
     );
     let mut left_ui = ui.new_child(
         UiBuilder::new()
@@ -231,8 +233,8 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     );
     menu_toggle_button(&mut left_ui, &mut state.side_panel);
 
-    let controls_width = ICON_BTN_SIZE * 2.0 + 16.0 + end_reach;
-    let strip_left = left_rect.right() + 4.0;
+    let controls_width = ICON_BTN_SIZE * 2.0 + crate::theme::SPACE_16 + end_reach;
+    let strip_left = left_rect.right() + SPACE_4;
     let strip_right = (bar_rect.right() - controls_width).max(strip_left);
     let strip_rect = Rect::from_min_max(
         pos2(strip_left, bar_rect.top()),
@@ -259,7 +261,7 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .show(&mut strip_ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_tight;
                     for tab in &tabs {
                         let id = &tab.id;
                         let is_active = Some(*id) == active;
@@ -303,7 +305,7 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     let controls_rect = Rect::from_min_max(
         pos2(strip_right, bar_rect.top()),
         pos2(
-            (bar_rect.right() - end_reach - 6.0).max(strip_right),
+            (bar_rect.right() - end_reach - SPACE_8).max(strip_right),
             bar_rect.bottom(),
         ),
     );
@@ -312,7 +314,7 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
             .max_rect(controls_rect)
             .layout(egui::Layout::right_to_left(egui::Align::Center)),
     );
-    controls_ui.spacing_mut().item_spacing.x = 4.0;
+    controls_ui.spacing_mut().item_spacing.x = SPACE_4;
     toggle_button(&mut controls_ui, &mut state.app);
     add_button(&mut controls_ui, &mut state.app);
 
@@ -374,7 +376,7 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         .width(220.0)
         .frame(common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_END)
-        .gap(4.0)
+        .gap(SPACE_4)
         .show(|ui| {
             ui.set_width(212.0);
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -487,7 +489,7 @@ fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
                 .id_salt(("side-panel-plugin-menu", page_id))
                 .auto_shrink(false)
                 .show(ui, |ui| {
-                    Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
+                    Frame::new().inner_margin(margin(SPACE_8)).show(ui, |ui| {
                         crate::plugin_view::show_sidebar(ui, &mut state.app, pass, page_id);
                     });
                 });
@@ -510,8 +512,8 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
         .workspace()
         .map(|ws| ws.name())
         .unwrap_or_else(|| "Files".to_owned());
-    Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 6.0;
+    Frame::new().inner_margin(margin(SPACE_8)).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = SPACE_6; // half-step: the side panel's stacked rows
         ui.label(
             RichText::new(&workspace_name)
                 .font(font(ui.ctx(), SIDEBAR_SIZE, Weight::Semibold))
@@ -542,7 +544,7 @@ fn file_browser(state: &mut NouraUi, ui: &mut Ui) {
             muted(ui, if filtering { "No matches" } else { "No files" });
             return;
         }
-        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.spacing_mut().item_spacing.y = SPACE_0;
         ScrollArea::vertical()
             .id_salt("side-panel-files")
             .auto_shrink(false)
@@ -641,11 +643,11 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
         .map(|page| (page.id.clone(), page.title.clone()))
         .collect();
     let mut open_page = None;
-    Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+    Frame::new().inner_margin(margin(SPACE_24)).show(ui, |ui| {
         ui.add_space((ui.available_height() * 0.35).max(24.0));
         ui.vertical_centered(|ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                ui.spacing_mut().item_spacing = vec2(SPACE_8, SPACE_8);
                 for (id, title) in &pages {
                     if Btn::new(title)
                         .icon(page_icon(id))

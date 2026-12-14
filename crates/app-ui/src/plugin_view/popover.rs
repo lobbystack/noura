@@ -19,13 +19,14 @@
 
 use app_core::{PluginEvent, ViewKind, ViewNode};
 use egui::{
-    Area, Color32, Frame, Key, LayerId, Margin, Order, Pos2, Rect, Shape, Stroke, Ui, UiBuilder,
-    Vec2, accesskit::Role, pos2, vec2,
+    Area, Color32, Frame, Key, LayerId, Order, Pos2, Rect, Shape, Stroke, Ui, UiBuilder, Vec2,
+    accesskit::Role, pos2, vec2,
 };
 
 use super::{Kit, children, edit};
 use crate::common::NodeBounds;
-use crate::theme::{Palette, radius};
+use crate::theme::{Palette, Spacing, radius};
+use crate::theme::{SPACE_16, margin};
 
 /// The popover's width.
 const WIDTH: f32 = 300.0;
@@ -33,7 +34,7 @@ const WIDTH: f32 = 300.0;
 const ARROW: f32 = 8.0;
 const ARROW_HALF: f32 = 9.0;
 /// The space between the arrow's tip and the anchor.
-const GAP: f32 = 2.0;
+const GAP: f32 = Spacing::DESKTOP.gap_tight;
 /// The least space between the popover and the page's edges.
 const EDGE: f32 = 8.0;
 
@@ -189,7 +190,7 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     .fill(palette.popover)
                     .stroke(Stroke::new(1.0, border))
                     .corner_radius(radius(1.2))
-                    .inner_margin(Margin::same(14))
+                    .inner_margin(margin(SPACE_16))
                     .shadow(egui::Shadow {
                         offset: [0, 12],
                         blur: 28,
@@ -198,7 +199,7 @@ pub(super) fn popover(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                     })
                     .show(ui, |ui| {
                         ui.set_width(WIDTH - 2.0 * 14.0 - 2.0);
-                        ui.spacing_mut().item_spacing.y = 10.0;
+                        ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_stack;
                         ui.vertical(|ui| children(ui, &node.children, kit));
                     });
             });

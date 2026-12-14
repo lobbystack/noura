@@ -48,6 +48,14 @@ impl System for DesktopSystem {
         self.ctx.copy_text(text.to_owned());
     }
 
+    /// eframe puts the image on the clipboard through arboard: as PNG and
+    /// TIFF on macOS, a bitmap on Windows, and PNG on X11 and on Wayland
+    /// compositors with the data-control protocol.
+    fn copy_image(&self, image: &app_core::ClipboardImage) {
+        let pixels = eframe::egui::ColorImage::from_rgba_unmultiplied(image.size, &image.rgba);
+        self.ctx.copy_image(pixels);
+    }
+
     fn open_url(&self, url: &str) -> io::Result<()> {
         opener::open_browser(url).map_err(io::Error::other)
     }

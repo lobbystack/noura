@@ -10,9 +10,10 @@
 //! that would run without asking, and warns that nobody reviewed a plugin
 //! from GitHub; its keyboard starts on Cancel.
 
+use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, margin};
 use app_core::{App, CapabilityLine, Grant, PluginAction, PluginRow, PluginSource, UpdateCheck};
 use egui::{
-    Align, Frame, Id, Key, Layout, Margin, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
+    Align, Frame, Id, Key, Layout, RichText, Spinner, Stroke, TextEdit, Ui, UiBuilder,
     accesskit::Role,
 };
 
@@ -98,7 +99,7 @@ pub(crate) fn section(
     }
     if !workspace_open {
         description(ui, "Open a workspace first.");
-        ui.add_space(16.0);
+        ui.add_space(SPACE_16);
     }
     if rows.is_empty() {
         description(ui, "No plugins installed");
@@ -127,7 +128,7 @@ pub(crate) fn section(
     if let Some(id) = open {
         app.show_plugin_details(Some(&id));
     }
-    ui.add_space(32.0);
+    ui.add_space(SPACE_32);
     install_groups(ui, app, picker, address);
 }
 
@@ -137,9 +138,9 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
     let palette = Palette::of(ui.ctx());
     let mut enabled = row.enabled;
     let mut open = false;
-    ui.add_space(16.0);
+    ui.add_space(SPACE_16);
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.spacing_mut().item_spacing.x = SPACE_16;
         let width = ui.available_width() - 32.0 - 16.0;
         // The name and the summary end 8 points before the chevron, cut
         // short when the row is narrower than they are.
@@ -199,7 +200,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
             crate::common::switch(ui, &mut enabled, &label, workspace_open);
         });
     });
-    ui.add_space(16.0);
+    ui.add_space(SPACE_16);
     if enabled != row.enabled {
         app.act_on_plugin(&row.id, PluginAction::SetEnabled(enabled));
     }
@@ -227,10 +228,10 @@ fn details_page(
         app.show_plugin_details(None);
         return;
     }
-    ui.add_space(20.0);
+    ui.add_space(SPACE_24);
     let mut enabled = row.enabled;
     ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.spacing_mut().item_spacing.x = SPACE_16;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
         let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0));
         icons::paint(
@@ -242,7 +243,7 @@ fn details_page(
         );
         ui.vertical(|ui| {
             ui.set_width(ui.available_width() - 48.0);
-            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.spacing_mut().item_spacing.y = SPACE_4;
             ui.label(RichText::new(&row.name).font(font(ui.ctx(), TITLE_SIZE, Weight::Semibold)));
             description(ui, &plugin_summary(row));
         });
@@ -254,9 +255,9 @@ fn details_page(
     if enabled != row.enabled {
         app.act_on_plugin(&row.id, PluginAction::SetEnabled(enabled));
     }
-    ui.add_space(20.0);
+    ui.add_space(SPACE_24);
     ui.separator();
-    ui.add_space(20.0);
+    ui.add_space(SPACE_24);
 
     // The plugin's own Settings page, when enabled and declared.
     let plugin_section = format!("plugin-settings:{}", row.id);
@@ -264,13 +265,13 @@ fn details_page(
         settings_card(ui, |ui| {
             crate::plugin_view::show_settings(ui, app, pages.pass, &plugin_section);
         });
-        ui.add_space(24.0);
+        ui.add_space(SPACE_24);
     }
 
     // Speech models and shortcuts live on each plugin that uses speech.
     if row.uses_speech() {
         crate::speech::settings(ui, app, pages.speech);
-        ui.add_space(24.0);
+        ui.add_space(SPACE_24);
     }
 
     // Each plugin that asks the AI providers holds their settings, so they
@@ -280,12 +281,12 @@ fn details_page(
     if row.id == app_core::AI_PLUGIN || row.uses_ai() {
         crate::ai::settings(ui, app, pages.ai);
         if row.id == app_core::AI_PLUGIN {
-            ui.add_space(16.0);
+            ui.add_space(SPACE_16);
             crate::ai::asking(ui, app, pages.ai);
-            ui.add_space(16.0);
+            ui.add_space(SPACE_16);
             crate::web_search::settings(ui, app, pages.web);
         }
-        ui.add_space(24.0);
+        ui.add_space(SPACE_24);
     }
     plugin(ui, app, row);
 }
@@ -339,13 +340,13 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                 ui.set_width(ui.available_width());
                 if let Some(problem) = &row.problem {
                     alert(ui, problem);
-                    ui.add_space(12.0);
+                    ui.add_space(SPACE_12);
                 }
                 if row.failed {
                     if Btn::new("Start again").show(ui).clicked() {
                         action = Some(PluginAction::Restart);
                     }
-                    ui.add_space(16.0);
+                    ui.add_space(SPACE_16);
                 }
                 if !row.approved.is_empty() {
                     settings_group(ui, "Permissions", |ui| {
@@ -386,7 +387,8 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                 settings_group(ui, "Details", |ui| {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.spacing_mut().item_spacing.y =
+                                crate::theme::spacing(ui.ctx()).gap_tight;
                             if let Some(version) = &row.version {
                                 description(ui, &format!("Version {version}"));
                             }
@@ -451,7 +453,7 @@ fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str) -> Option<Gran
                 let text_width = (ui.available_width() - button_width).max(120.0);
                 ui.vertical(|ui| {
                     ui.set_width(text_width);
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
                     ui.add(
                         egui::Label::new(
                             RichText::new(&line.description)
@@ -492,15 +494,15 @@ fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<PluginAction> {
                 ui.add(Spinner::new());
                 description(ui, "Checking for updates\u{2026}");
             });
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
         }
         Some(UpdateCheck::Newest(_)) => {
             description(ui, "Up to date");
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
         }
         Some(UpdateCheck::Failed(problem)) => {
             alert(ui, problem);
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
         }
         None => {}
     }
@@ -572,7 +574,7 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
                     description(ui, &format!("Version {}", install.version));
                 }
                 ui.add(egui::Label::new(&install.source).selectable(true).wrap());
-                ui.add_space(8.0);
+                ui.add_space(SPACE_8);
                 match &install.problem {
                     Some(problem) => alert(ui, problem),
                     None if install.downloading => {
@@ -580,7 +582,7 @@ pub(crate) fn install_dialog(ui: &mut Ui, app: &mut App, view: &mut InstallView)
                     }
                     None if install.from_github => {
                         warning(ui, UNREVIEWED);
-                        ui.add_space(8.0);
+                        ui.add_space(SPACE_8);
                         capability_list(ui, &install.capabilities);
                     }
                     None => capability_list(ui, &install.capabilities),
@@ -617,7 +619,7 @@ fn capability_list(ui: &mut Ui, lines: &[CapabilityLine]) {
     }
     ui.label("It asks to:");
     capabilities(ui, lines);
-    ui.add_space(4.0);
+    ui.add_space(SPACE_4);
     description(ui, "It gets only these capabilities.");
 }
 
@@ -627,7 +629,7 @@ fn warning(ui: &mut Ui, text: &str) {
     Frame::new()
         .stroke(Stroke::new(1.0, palette.destructive))
         .corner_radius(radius(1.0))
-        .inner_margin(Margin::same(8))
+        .inner_margin(margin(SPACE_8))
         .show(ui, |ui| {
             ui.add(egui::Label::new(text).wrap());
         });
@@ -638,10 +640,10 @@ fn capabilities(ui: &mut Ui, lines: &[CapabilityLine]) {
     let palette = Palette::of(ui.ctx());
     for (index, (description, name)) in review_lines(lines).into_iter().enumerate() {
         if index > 0 {
-            ui.add_space(6.0);
+            ui.add_space(SPACE_6); // half-step: between two lines of one review
         }
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
             ui.add(
                 egui::Label::new(
                     RichText::new(description)

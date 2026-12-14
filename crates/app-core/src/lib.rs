@@ -263,15 +263,15 @@ pub use settings::{
     THIRD_PARTY_LICENSES, VERSION, settings_section,
 };
 pub use side_files::SideFileRow;
-pub use system::{NoSystem, Platform, System, move_to_system_trash};
+pub use system::{ClipboardImage, NoSystem, Platform, System, move_to_system_trash};
 pub use tabs::{OpenAs, Tab, TabContent, TabId, TabPlace, ViewPlace};
 pub use updates::{
     FIRST_UPDATE_CHECK, PendingUpdate, UPDATE_CHECK_INTERVAL, UpdateError, UpdateErrorKind,
     UpdateSource, UpdateStatus, Updates,
 };
-pub use viewers::{IMAGE_ZOOM_STEPS, ImageScroll, ImageState, ImageView, ImageZoom};
+pub use viewers::{IMAGE_ZOOM_STEPS, ImageScroll, ImageState, ImageView, ImageZoom, opens_in_tab};
 pub use watch::Rescans;
-pub use workspace::{Workspace, WorkspaceService};
+pub use workspace::{Workspace, WorkspaceMark, WorkspaceService, workspace_mark};
 pub use writes::{PendingWork, PendingWrite, PendingWrites, WriteFailure};
 
 /// Where Noura keeps per-device state, such as indexes and the recent

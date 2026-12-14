@@ -7,6 +7,7 @@ use super::{
     Kit,
     menu::{Look, styled_button},
 };
+use crate::theme::{SPACE_4, SPACE_8};
 use crate::{
     common::NodeBounds,
     icons,
@@ -66,7 +67,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         let height = if page { 36.0 } else { 20.0 };
         ui.horizontal(|ui| {
             ui.set_min_height(height);
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
             if let Some(symbol) = symbol.filter(|_| !page) {
                 let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                 icons::paint(
@@ -175,7 +176,7 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
 /// A heading's buttons and choice inputs, laid out from the end of a
 /// right-to-left `ui`.
 fn controls(ui: &mut Ui, node: &ViewNode, page: bool, kit: &mut Kit) {
-    ui.spacing_mut().item_spacing.x = 4.0;
+    ui.spacing_mut().item_spacing.x = SPACE_4;
     // Right to left. A page's first button is its primary action, which
     // goes at the far end, after the filters and the navigation, as macOS
     // and GNOME put it; the others keep their order before it.
@@ -218,7 +219,7 @@ fn controls(ui: &mut Ui, node: &ViewNode, page: bool, kit: &mut Kit) {
 
 /// How much farther a section's title sits from the rows above it than
 /// from its own, so each section reads as one group.
-pub(super) const SECTION_GAP: f32 = 8.0;
+pub(super) const SECTION_GAP: f32 = SPACE_8;
 
 /// Whether `node` is a section's title in a page or a panel.
 pub(super) fn is_section(node: &ViewNode, kit: &Kit) -> bool {

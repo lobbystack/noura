@@ -31,7 +31,8 @@ use egui::{
 };
 
 use crate::common::NodeBounds;
-use crate::theme::{BODY_SIZE, Palette, radius};
+use crate::theme::{BODY_SIZE, Palette, Spacing, radius};
+use crate::theme::{SPACE_4, SPACE_12};
 
 /// The height of the tab bar.
 pub(crate) const BAR_HEIGHT: f32 = 36.0;
@@ -42,7 +43,7 @@ const TAB_TOP: f32 = 6.0;
 pub(crate) const TAB_MIN_WIDTH: f32 = 100.0;
 pub(crate) const TAB_MAX_WIDTH: f32 = 240.0;
 /// The space before a tab's name and after its close button.
-const TAB_PADDING: f32 = 12.0;
+const TAB_PADDING: f32 = SPACE_12;
 const CLOSE_SIZE: f32 = 16.0;
 /// The active tab's top corners.
 const TAB_RADIUS: u8 = 8;
@@ -52,7 +53,7 @@ const LIST_WIDTH: f32 = 32.0;
 const NEW_TAB_WIDTH: f32 = 32.0;
 /// Width of each Back/Forward history button and the gap between them.
 const NAV_BTN_SIZE: f32 = 24.0;
-const NAV_GAP: f32 = 2.0;
+const NAV_GAP: f32 = Spacing::DESKTOP.gap_tight;
 const NAV_BLOCK_WIDTH: f32 = NAV_BTN_SIZE * 2.0 + NAV_GAP;
 /// How near either end of the row a dragged tab scrolls it, and how fast
 /// at the very end, in points a second.
@@ -602,7 +603,7 @@ fn new_tab_button(
         .width(220.0)
         .frame(crate::common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_START)
-        .gap(4.0)
+        .gap(SPACE_4)
         .show(|ui| {
             ui.set_width(212.0);
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -656,7 +657,7 @@ fn list_button(
         .width(280.0)
         .frame(crate::common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_END)
-        .gap(4.0)
+        .gap(SPACE_4)
         .show(|ui| {
             ui.set_width(272.0);
             ui.spacing_mut().item_spacing.y = 0.0;

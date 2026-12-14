@@ -18,6 +18,7 @@ use egui::{
 };
 use zeroize::Zeroizing;
 
+use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_32, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, badge},
     icons,
@@ -135,11 +136,11 @@ enum ModelChange {
 /// A part's title, such as Providers, with the space under it.
 pub(crate) fn section_title(ui: &mut Ui, title: &str) {
     crate::common::field_label(ui, title);
-    ui.add_space(4.0);
+    ui.add_space(SPACE_4);
 }
 
 /// The space between two parts, such as Providers and Models.
-pub(crate) const SECTION_GAP: f32 = 32.0;
+pub(crate) const SECTION_GAP: f32 = SPACE_32;
 
 /// A divider between two rows of a section's list.
 fn row_line(ui: &mut Ui) {
@@ -259,9 +260,9 @@ pub(crate) fn key_field(
             bottom: 16,
         })
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.spacing_mut().item_spacing.y = SPACE_8;
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 let palette = Palette::of(ui.ctx());
                 let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                 icons::paint(
@@ -274,7 +275,7 @@ pub(crate) fn key_field(
                 crate::common::field_label(ui, "API key");
             });
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 let button = Btn::new("Save key")
                     .variant(Variant::Default)
                     .enabled(!key.trim().is_empty());
@@ -336,7 +337,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiPr
         plan_notice(ui, app);
     }
     let mut change = None;
-    ui.spacing_mut().item_spacing.y = 8.0;
+    ui.spacing_mut().item_spacing.y = SPACE_8;
     section_title(ui, "Providers");
     if let Some(problem) = &view.problem {
         alert(ui, problem);
@@ -348,7 +349,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiPr
     let shown = shown_choices(&choices, &view.search);
     if shown.is_empty() {
         Frame::new()
-            .inner_margin(Margin::symmetric(8, 16))
+            .inner_margin(margin_xy(SPACE_8, SPACE_16))
             .show(ui, |ui| crate::common::muted(ui, "No providers"));
     }
     for (index, choice) in shown.into_iter().enumerate() {
@@ -413,7 +414,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiPr
         if open {
             for row in &custom_rows {
                 ui.horizontal(|ui| {
-                    ui.add_space(8.0);
+                    ui.add_space(SPACE_8);
                     ui.label(RichText::new(&row.name).size(BODY_SIZE));
                     crate::common::muted(ui, &row.model);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -473,7 +474,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                 bottom: 16,
             })
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.spacing_mut().item_spacing.y = SPACE_8;
                 if let Some(problem) = &status.problem {
                     alert(ui, problem);
                 }
@@ -544,7 +545,7 @@ fn plan_notice(ui: &mut Ui, app: &mut App) {
             ui.bounded_scope(builder, |ui| {
                 ui.set_width(400.0);
                 crate::common::dialog_title(ui, title);
-                ui.add_space(4.0);
+                ui.add_space(SPACE_4);
                 ui.label("Requests to ChatGPT in Noura count toward your plan.");
                 let pressed = crate::common::dialog_footer(
                     ui,
@@ -599,7 +600,7 @@ fn listed<'a>(
 fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProviderRow]) {
     view.models
         .retain(|id, _| rows.iter().any(|row| row.id == *id));
-    ui.spacing_mut().item_spacing.y = 8.0;
+    ui.spacing_mut().item_spacing.y = SPACE_8;
     section_title(ui, "Models");
     if let Some(problem) = &view.models_problem {
         alert(ui, problem);
@@ -650,14 +651,14 @@ fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProvi
                             on: chosen.1,
                         });
                     }
-                    ui.add_space(8.0);
+                    ui.add_space(SPACE_8);
                 }
             });
         });
     }
     if !shown_any {
         Frame::new()
-            .inner_margin(Margin::symmetric(8, 16))
+            .inner_margin(margin_xy(SPACE_8, SPACE_16))
             .show(ui, |ui| crate::common::muted(ui, "No models"));
     }
     if let Some(id) = toggled
@@ -698,7 +699,7 @@ fn more_menu(
     egui::Popup::menu(more)
         .frame(crate::common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_END)
-        .gap(4.0)
+        .gap(SPACE_4)
         .show(|ui| {
             ui.set_width(160.0);
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -804,7 +805,7 @@ fn custom_form(
                 bottom: 16,
             })
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.spacing_mut().item_spacing.y = SPACE_8;
                 let mut compatible = form.compatible;
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::RadioGroup)
@@ -911,7 +912,7 @@ pub(crate) fn asking(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
             let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
             ui.vertical(|ui| {
                 ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.spacing_mut().item_spacing.y = SPACE_4;
                 crate::common::field_label(ui, ASK_BEFORE_CHANGES);
                 if let Some(problem) = &view.asking_problem {
                     alert(ui, problem);
@@ -977,11 +978,11 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
                 format!("{} · {}", prompt.orb, prompt.run_title)
             };
             crate::common::muted(ui, &under);
-            ui.add_space(12.0);
+            ui.add_space(SPACE_12);
             arguments(ui, &prompt);
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             crate::common::muted(ui, &format!("{} · {}", prompt.plugin_name, prompt.tool));
-            ui.add_space(12.0);
+            ui.add_space(SPACE_12);
             scope_control(ui, &prompt, view);
             let pressed = crate::common::dialog_footer(
                 ui,
@@ -1023,10 +1024,10 @@ fn arguments(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
                     .accessible_name(&prompt.input);
                 return;
             }
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
             for (index, (name, value)) in prompt.fields.iter().enumerate() {
                 if index > 0 {
-                    ui.add_space(6.0);
+                    ui.add_space(SPACE_6); // half-step: between two fields of one prompt
                 }
                 crate::common::muted(ui, name);
                 ui.add(egui::Label::new(value).wrap())
@@ -1083,7 +1084,7 @@ fn scope_control(ui: &mut Ui, prompt: &app_core::AiToolPrompt, view: &mut ToolPr
         .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
         .frame(crate::common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_START)
-        .gap(4.0)
+        .gap(SPACE_4)
         .show(|ui| {
             ui.set_width(140.0);
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -1136,7 +1137,7 @@ pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
             crate::common::dialog_title(ui, &title);
             crate::common::muted(ui, &review.reason);
             if !review.lines.is_empty() {
-                ui.add_space(12.0);
+                ui.add_space(SPACE_12);
                 egui::ScrollArea::vertical()
                     .id_salt("orb-review-lines")
                     .max_height(TOOL_INPUT_HEIGHT)

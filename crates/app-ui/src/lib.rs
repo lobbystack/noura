@@ -26,6 +26,7 @@ mod note_links;
 mod orbs_settings;
 mod palette;
 mod pdf_view;
+mod platform_metrics;
 mod plugin_view;
 mod plugins;
 mod rail;
@@ -411,13 +412,17 @@ impl NouraUi {
             common::title_bar_area(ui, row, "window");
         }
         self.plugin_frame = self.app.plugin_frame();
+        let workspace_shown = matches!(screen, Screen::Workspace);
         match screen {
             Screen::Loading => common::loading(ui),
             Screen::Chooser { problem } => chooser::show(self, ui, problem.as_deref()),
             Screen::Workspace => workspace::show(self, ui),
         }
         if let Some(controls) = &self.window_controls {
-            window_controls::show(ui, controls);
+            // The workspace's title bar row draws them in their place.
+            if !workspace_shown {
+                window_controls::show(ui, controls);
+            }
             window_controls::resize_from_edges(ui);
         }
         updates::restart_offer(ui, &mut self.app);

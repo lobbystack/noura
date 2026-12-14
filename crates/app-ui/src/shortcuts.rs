@@ -6,6 +6,7 @@
 use app_core::App;
 use egui::{Align, Color32, Layout, RichText, Sense, Stroke, Ui, UiBuilder, accesskit::Role, vec2};
 
+use crate::theme::{SPACE_4, SPACE_8};
 use crate::{
     common::NodeBounds,
     keys,
@@ -35,12 +36,12 @@ pub(crate) fn page(ui: &mut Ui, app: &App) {
                         .accessibility_label(&entry.label);
                     let response = ui
                         .bounded_scope(row, |ui| {
-                            ui.add_space(8.0);
+                            ui.add_space(SPACE_8);
                             ui.horizontal(|ui| {
                                 ui.set_min_height(20.0);
                                 ui.label(RichText::new(&entry.label).size(BODY_SIZE));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    ui.spacing_mut().item_spacing.x = SPACE_4;
                                     for (index, shortcut) in
                                         entry.shortcuts.iter().enumerate().rev()
                                     {
@@ -59,7 +60,7 @@ pub(crate) fn page(ui: &mut Ui, app: &App) {
                                     }
                                 });
                             });
-                            ui.add_space(8.0);
+                            ui.add_space(SPACE_8);
                         })
                         .response;
                     if row_index + 1 < count {

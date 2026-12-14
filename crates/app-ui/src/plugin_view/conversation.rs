@@ -19,6 +19,7 @@ use egui::{
 };
 
 use super::{Kit, form};
+use crate::theme::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size, Variant},
     icons, markdown,
@@ -115,7 +116,7 @@ pub(super) fn conversation(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut 
                 .max_rect(area)
                 .layout(Layout::top_down(Align::Min)),
         );
-        column_ui.spacing_mut().item_spacing.y = 16.0;
+        column_ui.spacing_mut().item_spacing.y = SPACE_16;
         for child in body {
             super::node(&mut column_ui, child, kit);
         }
@@ -193,7 +194,7 @@ fn messages_area(
     }
     let output = scroll.show(&mut area_ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.add_space(24.0);
+        ui.add_space(SPACE_24);
         let top = ui.cursor().top();
         // The column has no end of its own: it grows with what it holds.
         let rect = Rect::from_min_size(pos2(left, top), vec2(column, UNBOUNDED));
@@ -203,11 +204,11 @@ fn messages_area(
                 .layout(Layout::top_down(Align::Min)),
             |ui| {
                 ui.set_width(column);
-                ui.spacing_mut().item_spacing.y = 12.0;
+                ui.spacing_mut().item_spacing.y = SPACE_12;
                 blocks(ui, body, kit);
             },
         );
-        ui.add_space(24.0);
+        ui.add_space(SPACE_24);
     });
     // Messages scrolled up past the top fade out under the page's title,
     // so none looks cut.
@@ -275,7 +276,7 @@ fn blocks(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     while index < nodes.len() {
         let node = &nodes[index];
         if index > 0 && matches!(node.kind, ViewKind::Message { .. }) {
-            ui.add_space(12.0);
+            ui.add_space(SPACE_12);
         }
         let run = nodes[index..]
             .iter()
@@ -283,7 +284,7 @@ fn blocks(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
             .count();
         if run > 1 {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
                 for button in &nodes[index..index + run] {
                     super::node(ui, button, kit);
                 }
@@ -334,7 +335,7 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             MessageAuthor::Other => Align::Min,
         };
         ui.with_layout(Layout::top_down(align), |ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.spacing_mut().item_spacing.y = SPACE_4;
             match author {
                 MessageAuthor::You => bubble(ui, text, &palette),
                 // A finished answer, one with a line under it, never shows the
@@ -359,7 +360,7 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
             if let Some(warning) = warning {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
                     let (rect, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                     icons::paint(
                         ui.painter(),
@@ -527,10 +528,10 @@ pub(super) fn activity(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
-            .inner_margin(Margin::same(12))
+            .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_stack;
                 blocks(ui, &node.children, kit);
             });
     }
@@ -610,7 +611,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                                 TextEdit::multiline(&mut draft.text)
                                     .id(text_id)
                                     .hint_text(parts.label)
-                                    .frame(Frame::NONE.inner_margin(Margin::symmetric(12, 8)))
+                                    .frame(Frame::NONE.inner_margin(margin_xy(SPACE_12, SPACE_8)))
                                     .desired_rows(1)
                                     .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
                                     .desired_width(f32::INFINITY),
@@ -622,7 +623,7 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                         }
                     });
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.spacing_mut().item_spacing.x = SPACE_4;
                     if ui.available_width() < FOLD_ROOM && !node.children.is_empty() {
                         folded(ui, node, kit);
                     } else {
@@ -704,7 +705,7 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     egui::Popup::menu(&trigger)
         .frame(crate::common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::TOP_START)
-        .gap(4.0)
+        .gap(SPACE_4)
         .show(|ui| {
             ui.set_min_width(220.0);
             ui.spacing_mut().item_spacing.y = 0.0;

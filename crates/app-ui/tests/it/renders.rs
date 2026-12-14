@@ -53,7 +53,7 @@ fn save(harness: &mut Ui, screen: &str, theme: Theme) {
 }
 
 /// The name a render in `theme` ends with.
-fn theme_name(theme: Theme) -> &'static str {
+pub(crate) fn theme_name(theme: Theme) -> &'static str {
     match theme {
         Theme::Light => "light",
         Theme::Dark => "dark",
@@ -61,7 +61,7 @@ fn theme_name(theme: Theme) -> &'static str {
 }
 
 /// Write `image` to `name.png` among the renders.
-fn write_png(image: &image::RgbaImage, name: &str) {
+pub(crate) fn write_png(image: &image::RgbaImage, name: &str) {
     let path = out_dir().join(format!("{name}.png"));
     image.save(&path).unwrap();
     eprintln!("rendered {}", path.display());
@@ -741,19 +741,15 @@ const WINDOW_BUTTON_COLORS: [([u8; 3], [u8; 3]); 3] = [
     ([0x28, 0xC8, 0x40], [0x17, 0xA8, 0x2C]),
 ];
 
-/// The width of each of AppKit's window buttons, in points, which holds
-/// its 12-point circle.
-const WINDOW_BUTTON_WIDTH: f32 = 14.0;
-
 /// Paint the window's buttons where the desktop app places them, as
 /// circles with a faint edge, smoothed, on `image` drawn at `scale`
 /// pixels a point.
-fn paint_window_buttons(image: &mut image::RgbaImage, scale: f32) {
+pub(crate) fn paint_window_buttons(image: &mut image::RgbaImage, scale: f32) {
     let spot = app_ui::window_buttons(1.0);
     let radius = 6.0 * scale;
     let edge = 0.5 * scale;
     for (index, (fill, rim)) in WINDOW_BUTTON_COLORS.into_iter().enumerate() {
-        let offset = (index as f32 - 1.0) * (WINDOW_BUTTON_WIDTH + spot.gap);
+        let offset = (index as f32 - 1.0) * spot.pitch;
         let center = (spot.center + egui::vec2(offset, 0.0)) * scale;
         let first = |middle: f32| (middle - radius - 1.0).floor().max(0.0) as u32;
         let last = |middle: f32| (middle + radius + 1.0).ceil() as u32;
@@ -780,7 +776,7 @@ fn paint_window_buttons(image: &mut image::RgbaImage, scale: f32) {
 }
 
 /// Move the pointer off the window, so nothing shows as hovered.
-fn leave(harness: &mut Ui) {
+pub(crate) fn leave(harness: &mut Ui) {
     harness.event(egui::Event::PointerGone);
     settle(harness);
 }
@@ -1353,5 +1349,107 @@ fn orbs_home_renders_in_light_and_dark() {
         let mut image = harness.render().expect("the window renders");
         paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
         write_png(&image, &format!("orbs-home-{}", theme_name(theme)));
+    }
+}
+
+/// The screens the spacing scale changes visibly, in light, for a before
+/// and after look: the Inbox and the rail, each Settings section, a
+/// plugin's details, the ignored files list, the board, a calendar
+/// popover, a note's banner and the welcome window's buttons.
+#[test]
+#[ignore = "draws the screens to PNG files, which needs a GPU"]
+fn the_spacing_changes_render() {
+    use app_core::settings_section as section;
+    let theme = Theme::Light;
+    let mut welcome = render("welcome", theme).unwrap();
+    save(&mut welcome.harness, "spacing-welcome", theme);
+
+    let Scene {
+        mut harness,
+        folder,
+        ..
+    } = render("studio", theme).unwrap();
+    close_tabs(&mut harness);
+    save(&mut harness, "spacing-inbox", theme);
+    for id in [
+        section::GENERAL,
+        section::EDITOR,
+        section::WORKSPACE,
+        section::PLUGINS,
+        section::SPEECH,
+        section::ABOUT,
+    ] {
+        harness.state_mut().app_mut().open_settings_at(id);
+        settle(&mut harness);
+        save(&mut harness, &format!("spacing-settings-{id}"), theme);
+    }
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at(section::WORKSPACE);
+    settle(&mut harness);
+    for pattern in ["build/", "*.log"] {
+        if let Some(field) = harness.query_by_role_and_label(Role::TextInput, "Pattern to ignore") {
+            field.type_text(pattern);
+            settle(&mut harness);
+            harness.get_by_role_and_label(Role::Button, "Add").click();
+            settle(&mut harness);
+        }
+    }
+    save(&mut harness, "spacing-settings-ignored-files", theme);
+    press_with(&mut harness, Modifiers::NONE, Key::Escape);
+    settle(&mut harness);
+
+    for name in ["Design", "Website relaunch"] {
+        harness.get_by_role_and_label(Role::TreeItem, name).click();
+        settle(&mut harness);
+    }
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, "Note text")
+            .is_some()
+    });
+    {
+        // A note you're typing in keeps its tab when its file goes.
+        harness.event(egui::Event::Text("Typed. ".into()));
+        harness.run_steps(2);
+        std::fs::remove_file(folder.join("Design/Website relaunch.md")).unwrap();
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Alert, "This file was deleted")
+                .is_some()
+        });
+        save(&mut harness, "spacing-note-banner", theme);
+    }
+
+    if let Some(Scene { mut harness, .. }) = render("studio-plugins", theme) {
+        harness
+            .state_mut()
+            .app_mut()
+            .open_settings_at(section::PLUGINS);
+        settle(&mut harness);
+        harness
+            .state_mut()
+            .app_mut()
+            .show_plugin_details(Some("tasks"));
+        settle(&mut harness);
+        save(&mut harness, "spacing-plugin-details", theme);
+    }
+    if let Some(Scene { mut harness, .. }) = render("projects-board", theme) {
+        save(&mut harness, "spacing-board", theme);
+    }
+    if let Some(Scene { mut harness, .. }) = render("calendar-page", theme) {
+        let standup = "Standup, 9:00 AM–9:30 AM";
+        let shown = harness.query_all_by_label(standup).next().is_some();
+        if shown {
+            harness.query_all_by_label(standup).next().unwrap().click();
+            settle(&mut harness);
+            wait_until(&mut harness, |harness| {
+                harness
+                    .query_by_role_and_label(Role::Dialog, "Standup")
+                    .is_some()
+            });
+            save(&mut harness, "spacing-popover", theme);
+        }
     }
 }

@@ -6,6 +6,7 @@
 use app_core::{App, SearchHit, SearchState};
 use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
+use crate::theme::SPACE_6;
 use crate::{
     common::NodeBounds,
     palette::Row,
@@ -26,7 +27,7 @@ pub(crate) fn filters(ui: &mut Ui, app: &mut App) {
     let mut folder = search.query.folder.clone();
     let mut tag = search.query.tag.clone();
     let before = chosen_type.clone();
-    ui.add_space(6.0);
+    ui.add_space(SPACE_6); // half-step: the search field to its filters
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Type").size(SUPPORTING_SIZE));
         ui.radio_value(&mut chosen_type, None, "Any type");

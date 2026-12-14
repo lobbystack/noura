@@ -6,6 +6,7 @@
 use app_core::{App, SkillRow};
 use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role};
 
+use crate::theme::SPACE_4;
 use crate::{
     ai::alert,
     common::{NodeBounds, badge, description, field_label, settings_group, switch},
@@ -69,7 +70,7 @@ fn row(
             let width = (ui.available_width() - 120.0).max(0.0);
             ui.vertical(|ui| {
                 ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.spacing_mut().item_spacing.y = SPACE_4;
                 ui.horizontal(|ui| {
                     let name = ui.add(
                         egui::Label::new(

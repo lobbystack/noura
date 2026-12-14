@@ -4,10 +4,13 @@
 use app_core::NoticeKind;
 use editor_egui::node_bounds::set_bounds;
 use egui::{
-    Color32, Frame, Id, InnerResponse, Margin, Rect, Response, RichText, Sense, Spinner, Stroke,
-    Ui, UiBuilder, Widget, WidgetInfo, accesskit::Role, vec2,
+    Color32, Frame, Id, InnerResponse, Rect, Response, RichText, Sense, Spinner, Stroke, Ui,
+    UiBuilder, Widget, WidgetInfo, accesskit::Role, vec2,
 };
 
+use crate::theme::{
+    HAIRLINE, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_48, margin,
+};
 use crate::{
     NouraUi,
     icons::{self, Icon},
@@ -133,7 +136,7 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                     .fill(palette.popover)
                     .stroke(Stroke::new(1.0, palette.border))
                     .corner_radius(radius(0.8))
-                    .inner_margin(Margin::same(16))
+                    .inner_margin(margin(SPACE_16))
                     .shadow(egui::Shadow {
                         offset: [0, 4],
                         blur: 12,
@@ -143,14 +146,16 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                     .show(ui, |ui| {
                         ui.set_width(356.0 - 32.0);
                         ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
+                            ui.spacing_mut().item_spacing.x =
+                                crate::theme::spacing(ui.ctx()).gap_icon;
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
                             let square =
                                 egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
                             icons::paint(ui.painter(), icon, square, palette.foreground, false);
                             ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.spacing_mut().item_spacing.y =
+                                    crate::theme::spacing(ui.ctx()).gap_tight;
                                 ui.label(RichText::new(&notice.title).font(font(
                                     ui.ctx(),
                                     BODY_SIZE,
@@ -164,7 +169,7 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
                                         .wrap(),
                                     );
                                 }
-                                ui.add_space(6.0);
+                                ui.add_space(SPACE_6); // half-step: a notice's text to its buttons
                                 ui.horizontal(|ui| {
                                     if let Some(workspace_id) = &notice.remove_recent
                                         && Btn::new("Remove from recents")
@@ -229,8 +234,8 @@ pub(crate) enum Size {
 impl Size {
     fn height(self) -> f32 {
         match self {
-            Self::Sm => 28.0,
-            Self::Default => 32.0,
+            Self::Sm => crate::theme::ROW_HEIGHT,
+            Self::Default => crate::theme::CONTROL_HEIGHT,
         }
     }
 
@@ -238,8 +243,8 @@ impl Size {
     /// between icon and text.
     fn padding(self) -> (f32, f32, f32) {
         match self {
-            Self::Sm => (12.0, 8.0, 4.0),
-            Self::Default => (12.0, 10.0, 6.0),
+            Self::Sm => (SPACE_12, SPACE_8, SPACE_4),
+            Self::Default => (SPACE_12, SPACE_8, SPACE_6), // half-step: an icon beside its label
         }
     }
 
@@ -729,7 +734,7 @@ pub(crate) fn segmented_responses<T: Clone + PartialEq>(
             responses.push(response);
             if index != last {
                 // Overlap the next border with this one.
-                ui.add_space(-1.0);
+                ui.add_space(-HAIRLINE);
             }
         }
     });
@@ -779,14 +784,14 @@ pub(crate) fn empty_state_with(
 ) {
     let palette = Palette::of(ui.ctx());
     ui.vertical_centered(|ui| {
-        ui.add_space(48.0);
-        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.add_space(SPACE_48);
+        ui.spacing_mut().item_spacing.y = SPACE_8;
         if let Some(icon) = icon {
             let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
             ui.painter().rect_filled(rect, radius(1.4), palette.muted);
             let square = egui::Rect::from_center_size(rect.center(), vec2(20.0, 20.0));
             icons::paint(ui.painter(), icon, square, palette.foreground, false);
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
         }
         ui.label(RichText::new(title).font(font(
             ui.ctx(),
@@ -807,10 +812,10 @@ pub(crate) fn empty_state_with(
             });
         }
         if let Some(controls) = controls {
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             controls(ui);
         }
-        ui.add_space(48.0);
+        ui.add_space(SPACE_48);
     });
 }
 
@@ -872,10 +877,10 @@ pub(crate) fn settings_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         .fill(fill)
         .stroke(Stroke::new(1.0, palette.border))
         .corner_radius(radius(1.2))
-        .inner_margin(Margin::same(16))
+        .inner_margin(margin(SPACE_16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 12.0;
+            ui.spacing_mut().item_spacing.y = SPACE_12;
             add(ui);
         });
 }
@@ -887,11 +892,11 @@ pub(crate) fn settings_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)
         .accessibility_role(Role::Group)
         .accessibility_label(title);
     ui.bounded_scope(builder, |ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.spacing_mut().item_spacing.y = SPACE_8;
         field_label(ui, title);
         settings_card(ui, add);
     });
-    ui.add_space(20.0);
+    ui.add_space(SPACE_24);
 }
 
 /// The legacy menu's frame: a rounded popover with a hairline ring and a
@@ -902,7 +907,7 @@ pub(crate) fn menu_frame(ctx: &egui::Context) -> Frame {
     Frame::new()
         .fill(palette.popover)
         .corner_radius(pill())
-        .inner_margin(Margin::same(4))
+        .inner_margin(margin(SPACE_4))
         .stroke(Stroke::new(
             1.0,
             palette
@@ -917,6 +922,14 @@ pub(crate) fn menu_frame(ctx: &egui::Context) -> Frame {
         })
 }
 
+/// What a menu item shows before its text.
+pub(crate) enum Leading<'a> {
+    None,
+    Icon(Icon),
+    /// A workspace's square.
+    Mark(&'a app_core::WorkspaceMark),
+}
+
 /// One item of a legacy menu: an optional icon, its text with an optional
 /// second line, and a check when `checked`. It fills on hover.
 pub(crate) fn menu_item(
@@ -927,7 +940,23 @@ pub(crate) fn menu_item(
     checked: bool,
     enabled: bool,
 ) -> Response {
+    let leading = icon.map_or(Leading::None, Leading::Icon);
+    menu_item_with(ui, leading, text, detail, checked, enabled)
+}
+
+/// [`menu_item`] with a workspace's square or an icon before its text.
+pub(crate) fn menu_item_with(
+    ui: &mut Ui,
+    leading: Leading<'_>,
+    text: &str,
+    detail: Option<&str>,
+    checked: bool,
+    enabled: bool,
+) -> Response {
     let palette = Palette::of(ui.ctx());
+    let roles = crate::theme::spacing(ui.ctx());
+    let icon_room = crate::theme::ICON_SMALL + roles.gap_icon;
+    let has_leading = !matches!(leading, Leading::None);
     let enabled = enabled && ui.is_enabled();
     let width = ui.available_width();
     let title_font = font(
@@ -939,7 +968,7 @@ pub(crate) fn menu_item(
             Weight::Regular
         },
     );
-    let text_width = width - 16.0 - if icon.is_some() { 24.0 } else { 0.0 } - 24.0;
+    let text_width = width - 16.0 - if has_leading { icon_room } else { 0.0 } - 24.0;
     let title = egui::WidgetText::from(RichText::new(text).font(title_font)).into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
@@ -977,22 +1006,28 @@ pub(crate) fn menu_item(
                 color.gamma_multiply(0.5)
             }
         };
-        let mut x = rect.left() + 8.0;
-        if let Some(icon) = icon {
-            let square = egui::Rect::from_min_size(
-                egui::pos2(
-                    x,
-                    rect.top()
-                        + (if detail.is_some() {
-                            8.0
-                        } else {
-                            height / 2.0 - 8.0
-                        }),
-                ),
-                vec2(16.0, 16.0),
-            );
-            icons::paint(painter, icon, square, fade(palette.muted_foreground), false);
-            x += 24.0;
+        let mut x = rect.left() + roles.inset_row;
+        let square = egui::Rect::from_min_size(
+            egui::pos2(
+                x,
+                rect.top()
+                    + (if detail.is_some() {
+                        8.0
+                    } else {
+                        height / 2.0 - 8.0
+                    }),
+            ),
+            vec2(crate::theme::ICON_SMALL, crate::theme::ICON_SMALL),
+        );
+        match leading {
+            Leading::None => {}
+            Leading::Icon(icon) => {
+                icons::paint(painter, icon, square, fade(palette.muted_foreground), false);
+            }
+            Leading::Mark(mark) => paint_mark(painter, square, mark),
+        }
+        if has_leading {
+            x += icon_room;
         }
         match detail {
             Some(detail) => {
@@ -1017,12 +1052,37 @@ pub(crate) fn menu_item(
     response
 }
 
+/// Paint a workspace's square in `rect`: its initial in white on its
+/// color, with corners half the theme's radius, and the initial at about
+/// half the square's side.
+pub(crate) fn paint_mark(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    mark: &app_core::WorkspaceMark,
+) {
+    let ctx = painter.ctx();
+    let corner = if rect.width() >= crate::theme::ICON {
+        radius(0.5)
+    } else {
+        radius(0.4)
+    };
+    painter.rect_filled(rect, corner, crate::theme::plugin_color(ctx, mark.color));
+    let size = (rect.height() * 0.55).round();
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        &mark.initial,
+        font(ctx, size, Weight::Semibold),
+        Color32::WHITE,
+    );
+}
+
 /// A label over a menu's items, in the muted color.
 pub(crate) fn menu_label(ui: &mut Ui, text: &str) {
     let palette = Palette::of(ui.ctx());
     ui.horizontal(|ui| {
         ui.spacing_mut().interact_size.y = 24.0;
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         ui.label(
             RichText::new(text)
                 .size(SUPPORTING_SIZE)
@@ -1034,7 +1094,7 @@ pub(crate) fn menu_label(ui: &mut Ui, text: &str) {
 /// A line between a menu's groups, edge to edge.
 pub(crate) fn menu_separator(ui: &mut Ui) {
     let palette = Palette::of(ui.ctx());
-    ui.add_space(4.0);
+    ui.add_space(SPACE_4);
     let rect = ui.max_rect().expand2(vec2(4.0, 0.0));
     let y = ui.cursor().top();
     ui.painter().hline(
@@ -1042,11 +1102,10 @@ pub(crate) fn menu_separator(ui: &mut Ui) {
         y,
         Stroke::new(1.0, palette.border.gamma_multiply(0.5)),
     );
-    ui.add_space(5.0);
+    ui.add_space(SPACE_6); // half-step: a menu separator's space under its line
 }
 
-/// The height of the row the window's title bar takes.
-pub(crate) const TITLE_BAR_HEIGHT: f32 = 36.0;
+pub(crate) use crate::theme::TITLE_BAR_HEIGHT;
 
 /// Let `rect`, an empty part of the title bar row, move the window when
 /// dragged, do what the system's setting says when double-clicked and ask
@@ -1115,7 +1174,7 @@ pub(crate) fn dialog_frame(ctx: &egui::Context) -> Frame {
     Frame::new()
         .fill(palette.popover)
         .corner_radius(egui::CornerRadius::same(24))
-        .inner_margin(Margin::same(24))
+        .inner_margin(margin(SPACE_24))
         .stroke(Stroke::new(
             1.0,
             palette
@@ -1144,7 +1203,7 @@ pub(crate) fn dialog_title(ui: &mut Ui, text: &str) -> Response {
 pub(crate) fn dialog_footer(ui: &mut Ui, buttons: Vec<Btn<'_>>) -> Vec<Response> {
     ui.add_space((24.0 - ui.spacing().item_spacing.y).max(0.0));
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.spacing_mut().item_spacing.x = SPACE_8;
         let widths: f32 = buttons.iter().map(|button| button.measure(ui)).sum();
         let gaps = 8.0 * buttons.len().saturating_sub(1) as f32;
         // The space before the first button is followed by one more gap.

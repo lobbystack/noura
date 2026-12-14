@@ -152,7 +152,7 @@ pub(super) fn section(
             .accessibility_role(Role::Group)
             .accessibility_label(title);
         ui.bounded_scope(builder, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
             children(ui, &node.children, kit);
         });
     }

@@ -409,6 +409,11 @@ fn studio(how: Draw) -> Option<Scene> {
     Some(studio_stage().draw(how))
 }
 
+/// The studio on `platform`, drawn as `how` says.
+pub fn studio_on(platform: Platform, how: Draw) -> Scene {
+    studio_stage().platform(platform).draw(how)
+}
+
 fn studio_plugins(how: Draw) -> Option<Scene> {
     let stage = studio_stage();
     stage.install(&[TASKS, CALENDAR, PROJECTS], true)?;

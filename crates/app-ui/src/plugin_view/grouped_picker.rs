@@ -21,6 +21,7 @@ use egui::{
 };
 
 use super::Kit;
+use crate::theme::{SPACE_4, SPACE_6, SPACE_8, margin};
 use crate::{
     common::{self, NodeBounds},
     icons,
@@ -185,7 +186,7 @@ fn picker(ui: &mut Ui, node: &ViewNode, parts: &Parts, kit: &mut Kit, align: Rec
         .style(crate::theme::menu_style)
         .frame(common::menu_frame(ui.ctx()))
         .align(align)
-        .gap(4.0)
+        .gap(SPACE_4)
         .width(WIDTH)
         .open_bool(&mut open)
         .accessible_name(parts.label.to_owned())
@@ -298,7 +299,7 @@ fn body(ui: &mut Ui, id: Id, search: &mut Search, parts: &Parts) -> Outcome {
     // The field sits 4 points further in than the rows, so its focus ring
     // stays clear of the popup's edge, as search's field does.
     let field = egui::Frame::new()
-        .inner_margin(Margin::same(4))
+        .inner_margin(margin(SPACE_4))
         .show(ui, |ui| {
             ui.add(
                 TextEdit::singleline(&mut search.query)
@@ -351,20 +352,20 @@ fn body(ui: &mut Ui, id: Id, search: &mut Search, parts: &Parts) -> Outcome {
         search.offset = 0.0;
         search.reveal = true;
     }
-    ui.add_space(4.0);
+    ui.add_space(SPACE_4);
 
     let (lines, options) = filter(parts.sections, &search.query);
     if options == 0 {
-        ui.add_space(6.0);
+        ui.add_space(SPACE_6); // half-step: centers No results in a menu row
         ui.horizontal(|ui| {
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             ui.label(
                 egui::RichText::new("No results")
                     .size(SUPPORTING_SIZE)
                     .color(palette.muted_foreground),
             );
         });
-        ui.add_space(6.0);
+        ui.add_space(SPACE_6); // half-step: centers No results in a menu row
         return outcome;
     }
     let last = options - 1;

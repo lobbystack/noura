@@ -4,6 +4,7 @@
 use app_core::App;
 use egui::{Ui, UiBuilder, accesskit::Role};
 
+use crate::theme::SPACE_4;
 use crate::{
     ai::alert,
     common::{NodeBounds, field_label, settings_card, switch},
@@ -36,7 +37,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut WebSettingsView) {
                 let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
                 ui.vertical(|ui| {
                     ui.set_width(width);
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = SPACE_4;
                     field_label(ui, WEB_SEARCH);
                     if let Some(problem) = &view.problem {
                         alert(ui, problem);

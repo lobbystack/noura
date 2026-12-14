@@ -23,6 +23,7 @@ use egui::{
     pos2, vec2,
 };
 
+use crate::theme::{SPACE_4, SPACE_6, SPACE_8, margin};
 use crate::{
     common::{BoundedModal, NodeBounds},
     finder, keys,
@@ -143,7 +144,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
     let id = Id::unique("palette");
     let frame = crate::common::menu_frame(&ctx)
         .corner_radius(radius(2.2))
-        .inner_margin(Margin::same(8));
+        .inner_margin(margin(SPACE_8));
     let modal = BoundedModal::new(id, frame, crate::common::BACKDROP)
         .anchor(Align2::CENTER_TOP, vec2(0.0, top))
         .show(&ctx, |ui| {
@@ -233,11 +234,11 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, view: &mut PaletteView) {
                 if scope == SearchScope::Contents {
                     finder::filters(ui, app);
                 }
-                ui.add_space(6.0);
+                ui.add_space(SPACE_6); // half-step: the filters to the results
                 if let Some(total) = app.palette_total().filter(|total| *total > 0) {
                     let files = if total == 1 { "file" } else { "files" };
                     note(ui, &theme, &format!("{total} {files}"));
-                    ui.add_space(4.0);
+                    ui.add_space(SPACE_4);
                 }
                 let (row, near_end) = results(ui, app, view, &theme);
                 clicked = row;

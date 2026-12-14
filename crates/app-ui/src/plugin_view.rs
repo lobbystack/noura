@@ -31,8 +31,9 @@ use std::ops::Range;
 use app_core::{
     App, PluginEvent, PluginFrame, PluginPlace, PluginView, TabId, ViewKind, ViewNode, VirtualRow,
 };
-use egui::{Frame, Id, Margin, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
+use egui::{Frame, Id, RichText, Stroke, Ui, UiBuilder, accesskit::Role};
 
+use crate::theme::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, margin};
 use crate::{
     common::{NodeBounds, muted},
     markdown,
@@ -85,7 +86,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
             .id_salt((&node.id, index))
             .auto_shrink(false)
             .show(&mut pane_ui, |ui| {
-                Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
+                Frame::new().inner_margin(margin(SPACE_8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let builder = UiBuilder::new().accessibility_role(Role::Group);
                     let builder = match &child.kind {
@@ -98,7 +99,7 @@ fn split(ui: &mut Ui, node: &ViewNode, first_width: u32, kit: &mut Kit) {
                     // apart from a run of buttons and pickers.
                     ui.push_id(&child.id, |ui| {
                         ui.bounded_scope(builder, |ui| {
-                            ui.spacing_mut().item_spacing.y = 12.0;
+                            ui.spacing_mut().item_spacing.y = SPACE_12;
                             children(ui, &child.children, kit);
                         });
                     });
@@ -115,8 +116,8 @@ fn sidebar_label(ui: &mut Ui, text: &str) {
     let palette = Palette::of(ui.ctx());
     ui.horizontal(|ui| {
         ui.set_height(crate::tree::ROW_HEIGHT);
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.x = SPACE_4;
+        ui.add_space(crate::theme::spacing(ui.ctx()).inset_row);
         let color = palette.foreground.gamma_multiply(0.7);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
         crate::icons::paint(ui.painter(), crate::icons::CARET_DOWN, rect, color, false);
@@ -398,7 +399,7 @@ fn problem(ui: &mut Ui, reason: &str) {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
-            .inner_margin(Margin::same(12))
+            .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
@@ -422,7 +423,7 @@ fn boxed(ui: &mut Ui, role: Role, label: Option<&str>, add: impl FnOnce(&mut Ui)
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
-            .inner_margin(Margin::same(12))
+            .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical(add);
@@ -447,7 +448,7 @@ fn inline(node: &ViewNode) -> bool {
 fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     let settings = matches!(kit.place, Place::Settings(_));
     if settings {
-        ui.spacing_mut().item_spacing.y = 14.0;
+        ui.spacing_mut().item_spacing.y = SPACE_16;
     }
     let mut index = 0;
     while index < nodes.len() {
@@ -461,7 +462,7 @@ fn children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
         };
         if run > 1 {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
                 for child in &nodes[index..index + run] {
                     self::node(ui, child, kit);
                 }
@@ -516,7 +517,7 @@ fn page_children(ui: &mut Ui, nodes: &[ViewNode], kit: &mut Kit) {
     match nodes.split_first() {
         Some((first, rest)) if matches!(first.kind, ViewKind::Pill { .. }) => {
             ui.vertical_centered(|ui| node(ui, first, kit));
-            ui.add_space(8.0);
+            ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
             children(ui, rest, kit);
         }
         _ => children(ui, nodes, kit),
@@ -565,7 +566,7 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             // sidebar's "No chats yet."
             let palette = Palette::of(ui.ctx());
             ui.horizontal(|ui| {
-                ui.add_space(12.0);
+                ui.add_space(SPACE_12);
                 ui.label(
                     RichText::new(text)
                         .size(crate::theme::BODY_SIZE)

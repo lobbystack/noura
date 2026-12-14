@@ -54,6 +54,12 @@ impl Workspace {
         folder_name(Path::new(&self.root))
     }
 
+    /// The square that stands for the workspace beside its name: see
+    /// [`workspace_mark`].
+    pub fn mark(&self) -> WorkspaceMark {
+        workspace_mark(&self.name())
+    }
+
     /// The workspace folder's absolute path.
     pub fn root(&self) -> &str {
         &self.root
@@ -391,4 +397,83 @@ pub(crate) fn folder_name(folder: &Path) -> String {
         .filter(|name| !name.is_empty())
         .unwrap_or("Workspace")
         .to_owned()
+}
+
+/// The square that stands for a workspace: its initial, in white on its
+/// color. Every client draws the same one for the same name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceMark {
+    /// The name's first letter or digit, in capitals.
+    pub initial: String,
+    pub color: crate::PluginColor,
+}
+
+/// The colors a workspace's mark takes: the Orb avatars' six, since
+/// yellow and gray read poorly behind white text.
+const MARK_COLORS: [crate::PluginColor; 6] = [
+    crate::PluginColor::Blue,
+    crate::PluginColor::Purple,
+    crate::PluginColor::Green,
+    crate::PluginColor::Orange,
+    crate::PluginColor::Red,
+    crate::PluginColor::Brown,
+];
+
+/// The mark of the workspace named `name`. The name picks the color, so a
+/// workspace keeps its color on every device and in every list.
+pub fn workspace_mark(name: &str) -> WorkspaceMark {
+    let initial = name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .or_else(|| name.chars().find(|c| !c.is_whitespace()))
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default();
+    let sum = name.bytes().fold(0usize, |sum, byte| {
+        sum.wrapping_mul(31).wrapping_add(usize::from(byte))
+    });
+    WorkspaceMark {
+        initial,
+        color: MARK_COLORS[sum % MARK_COLORS.len()],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PluginColor;
+
+    #[test]
+    fn a_name_always_gives_the_same_mark() {
+        for name in ["Studio", "Personal", "Course notes", "Garden"] {
+            assert_eq!(workspace_mark(name), workspace_mark(name));
+        }
+        assert_eq!(workspace_mark("Studio").initial, "S");
+        assert_eq!(workspace_mark("course notes").initial, "C");
+        assert_eq!(workspace_mark("2026 Taxes").initial, "2");
+        assert_eq!(workspace_mark("\u{e9}t\u{e9}").initial, "\u{c9}");
+        assert_eq!(workspace_mark("  _notes").initial, "N");
+        assert_eq!(workspace_mark("").initial, "");
+    }
+
+    #[test]
+    fn marks_take_the_orb_colors_and_differ_by_name() {
+        let names = [
+            "Studio",
+            "Personal",
+            "Course notes",
+            "Garden",
+            "Work",
+            "Home",
+        ];
+        let colors: Vec<PluginColor> = names
+            .iter()
+            .map(|name| workspace_mark(name).color)
+            .collect();
+        for color in &colors {
+            assert!(MARK_COLORS.contains(color), "{color:?}");
+        }
+        let mut distinct = colors.clone();
+        distinct.dedup();
+        assert!(distinct.len() > 1, "{colors:?}");
+    }
 }

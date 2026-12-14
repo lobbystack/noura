@@ -22,11 +22,15 @@ use egui::{
 use crate::{
     common::NodeBounds,
     icons,
-    theme::{Palette, SIDEBAR_SIZE, SUPPORTING_SIZE, radius},
+    theme::{
+        ICON_SMALL, Palette, SIDEBAR_SIZE, SPACE_4, SPACE_8, SPACE_12, SUPPORTING_SIZE, radius,
+    },
 };
 
 /// The height of one row.
-pub const ROW_HEIGHT: f32 = 28.0;
+pub const ROW_HEIGHT: f32 = crate::theme::ROW_HEIGHT;
+/// The caret before a section's title.
+const HEADING_CARET: f32 = 12.0;
 const INDENT: f32 = 12.0;
 
 /// What the tree remembers between frames.
@@ -169,7 +173,7 @@ fn take_input(ui: &Ui, platform: Platform) -> Vec<Input> {
 /// folded.
 fn header(ui: &mut Ui, app: &mut App) -> bool {
     ui.horizontal(|ui| {
-        let spacing = 2.0;
+        let spacing = crate::theme::spacing(ui.ctx()).gap_tight;
         let actions = 3.0 * ICON_SIZE + 2.0 * spacing + ui.spacing().item_spacing.x;
         let collapsed = section_heading(ui, app, (ui.available_width() - actions).max(0.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -215,11 +219,15 @@ fn section_heading(ui: &mut Ui, app: &mut App, width: f32) -> bool {
             icons::CARET_DOWN
         };
         let color = palette.foreground.gamma_multiply(0.7);
-        let caret_rect =
-            Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), vec2(12.0, 12.0));
+        // The caret sits a row's inset in, and the title just after it.
+        let inset = crate::theme::spacing(ui.ctx()).inset_row;
+        let caret_rect = Rect::from_min_size(
+            pos2(rect.left() + inset, rect.center().y - HEADING_CARET / 2.0),
+            vec2(HEADING_CARET, HEADING_CARET),
+        );
         icons::paint(painter, caret, caret_rect, color, false);
         painter.text(
-            pos2(rect.left() + 24.0, rect.center().y),
+            pos2(caret_rect.right() + SPACE_4, rect.center().y),
             Align2::LEFT_CENTER,
             title,
             crate::theme::font(ui.ctx(), SUPPORTING_SIZE, crate::theme::Weight::Medium),
@@ -1037,30 +1045,31 @@ fn draw_row(
     }
     let left = inner.left() + 8.0 + row.depth as f32 * INDENT;
     let center_y = rect.center().y;
-    let icon = match row.expanded {
-        Some(true) => icons::FOLDER_OPEN,
-        Some(false) => icons::FOLDER,
-        None if row.relative_path.to_ascii_lowercase().ends_with(".pdf") => icons::PDF,
-        None => icons::NOTE,
-    };
-    let icon_rect = Rect::from_center_size(pos2(left + 8.0, center_y), vec2(16.0, 16.0));
+    let icon = row_icon(row.expanded, &row.relative_path);
+    let icon_rect = Rect::from_min_size(
+        pos2(left, center_y - ICON_SMALL / 2.0),
+        vec2(ICON_SMALL, ICON_SMALL),
+    );
     icons::paint(painter, icon, icon_rect, palette.muted_foreground, false);
-    let mut right = inner.right() - 12.0;
+    let mut right = inner.right() - SPACE_12;
     if let Some(expanded) = row.expanded {
         let caret = if expanded {
             icons::CARET_DOWN
         } else {
             icons::CARET_RIGHT
         };
-        right = inner.right() - 10.0;
-        let caret_rect = Rect::from_center_size(pos2(right - 8.0, center_y), vec2(16.0, 16.0));
+        right = inner.right() - SPACE_8;
+        let caret_rect = Rect::from_min_size(
+            pos2(right - ICON_SMALL, center_y - ICON_SMALL / 2.0),
+            vec2(ICON_SMALL, ICON_SMALL),
+        );
         icons::paint(painter, caret, caret_rect, palette.muted_foreground, false);
-        right -= 16.0 + 8.0;
+        right -= ICON_SMALL + SPACE_8;
     }
     if state.renaming {
         return response;
     }
-    let text_left = left + 24.0;
+    let text_left = left + ICON_SMALL + SPACE_8;
     let width = (right - text_left).max(0.0);
     let galley = WidgetText::from(row.name.as_str()).into_galley(
         ui,
@@ -1082,6 +1091,20 @@ fn draw_row(
 /// hasn't downloaded says so. On macOS a folder also says whether it is
 /// open: accesskit_macos 0.27 doesn't pass a row's expanded state or level
 /// to VoiceOver, while the Windows and Linux adapters do.
+/// A row's icon: a folder, open or closed; a PDF; an image; a note, text
+/// or code file, which opens in the editor; or another file, which opens
+/// in the system's app for it.
+fn row_icon(expanded: Option<bool>, relative_path: &str) -> icons::Icon {
+    match expanded {
+        Some(true) => icons::FOLDER_OPEN,
+        Some(false) => icons::FOLDER,
+        None if relative_path.to_ascii_lowercase().ends_with(".pdf") => icons::PDF,
+        None if app_core::is_image(relative_path) => icons::IMAGE,
+        None if app_core::opens_in_tab(relative_path) => icons::NOTE,
+        None => icons::FILE,
+    }
+}
+
 fn row_description(row: &TreeRow, drop_target: bool) -> Option<String> {
     let mut parts = Vec::new();
     if cfg!(target_os = "macos")
@@ -1096,4 +1119,26 @@ fn row_description(row: &TreeRow, drop_target: bool) -> Option<String> {
         parts.push(DROP_TARGET);
     }
     (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+
+    #[test]
+    fn each_kind_of_file_has_its_icon() {
+        for (expanded, path, icon) in [
+            (Some(true), "Design", icons::FOLDER_OPEN),
+            (Some(false), "Design", icons::FOLDER),
+            (None, "Design/Plan.md", icons::NOTE),
+            (None, "notes.txt", icons::NOTE),
+            (None, "Scans/Lease.PDF", icons::PDF),
+            (None, "Photos/Garden.png", icons::IMAGE),
+            (None, "Photos/Garden.JPEG", icons::IMAGE),
+            (None, "logo.svg", icons::IMAGE),
+            (None, "Archive.zip", icons::FILE),
+        ] {
+            assert_eq!(row_icon(expanded, path), icon, "{path}");
+        }
+    }
 }

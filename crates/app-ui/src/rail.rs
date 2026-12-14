@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use app_core::{App, CommandSource, OpenAs, Platform, command_id};
+use app_core::{App, CommandSource, OpenAs, command_id};
 use egui::{
     Align, Align2, Color32, DragAndDrop, FontId, Id, Key, Layout, Modifiers, Rect, Sense, Stroke,
     Ui, UiBuilder, WidgetInfo,
@@ -16,49 +16,38 @@ use egui::{
 use crate::{
     common::NodeBounds,
     icons, keys,
-    theme::{Palette, radius},
+    platform_metrics::{MAC_WINDOW_BUTTON_FIRST_CENTER, MAC_WINDOW_BUTTON_PITCH},
+    theme::{
+        ICON as ICON_SIZE, Palette, RAIL_ITEM as ITEM_SIZE, SPACE_0, SPACE_4, SPACE_8, radius,
+    },
 };
 
-/// The rail's width on Windows and Linux.
-const RAIL_WIDTH: f32 = 56.0;
-/// The rail's width on macOS, where the window's close, minimize and zoom
-/// buttons sit in its top row. It stays this many points of the screen
-/// wide as you zoom out, since the buttons don't zoom.
-const MAC_RAIL_WIDTH: f32 = 62.0;
-/// The space between two of the window's buttons in the rail, in points
-/// of the screen: less than AppKit's 9, so all three fit.
-const WINDOW_BUTTON_GAP: f32 = 4.0;
-const ITEM_SIZE: f32 = 36.0;
-const ITEM_GAP: f32 = 4.0;
-/// The side of a rail icon.
-const ICON_SIZE: f32 = 20.0;
-
-/// The rail's width on `platform` at the zoom factor `zoom`.
-pub(crate) fn width(platform: Platform, zoom: f32) -> f32 {
-    match platform {
-        Platform::MacOs => MAC_RAIL_WIDTH.max(MAC_RAIL_WIDTH / zoom),
-        Platform::Windows | Platform::Linux => RAIL_WIDTH,
-    }
-}
+/// The space between two items.
+const ITEM_GAP: f32 = SPACE_4;
+/// The space above the first item and below the last, as far as the
+/// sidebar's first row sits under the title bar row.
+const END_INSET: f32 = SPACE_8;
 
 /// Where the window's close, minimize and zoom buttons go on macOS, in
 /// points of the screen from the window's top-left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowButtons {
-    /// The middle of the three buttons, which is the middle of the rail's
-    /// top row.
+    /// The middle of the three buttons.
     pub center: egui::Pos2,
-    /// The space between two buttons.
-    pub gap: f32,
+    /// The distance from one button's center to the next one's.
+    pub pitch: f32,
 }
 
 /// Where the window's buttons go on macOS at the zoom factor `zoom`:
-/// centered in the rail's top row, closer together than AppKit sets them.
+/// across, where AppKit puts them, which doesn't zoom; down, centered on
+/// the title bar row, which does.
 pub fn window_buttons(zoom: f32) -> WindowButtons {
-    let width = width(Platform::MacOs, zoom) * zoom;
     WindowButtons {
-        center: pos2(width / 2.0, crate::common::TITLE_BAR_HEIGHT * zoom / 2.0),
-        gap: WINDOW_BUTTON_GAP,
+        center: pos2(
+            MAC_WINDOW_BUTTON_FIRST_CENTER + MAC_WINDOW_BUTTON_PITCH,
+            crate::theme::TITLE_BAR_HEIGHT * zoom / 2.0,
+        ),
+        pitch: MAC_WINDOW_BUTTON_PITCH,
     }
 }
 
@@ -152,21 +141,11 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
         .accessibility_label("Pages");
-    // The title bar row runs across the rail's top. On macOS the window's
-    // buttons sit in it.
-    let title = Rect::from_min_size(
-        ui.max_rect().min,
-        vec2(ui.max_rect().width(), crate::common::TITLE_BAR_HEIGHT),
-    );
-    crate::common::title_bar_area(ui, title, "rail");
-    ui.painter().hline(
-        title.x_range(),
-        title.bottom() - 0.5,
-        Stroke::new(1.0, palette.sidebar_border),
-    );
-    ui.add_space(crate::common::TITLE_BAR_HEIGHT);
+    // The rail starts under the title bar row.
+    // Items sit `ITEM_GAP` apart and nothing more.
+    ui.spacing_mut().item_spacing.y = SPACE_0;
     ui.bounded_scope(builder, |ui| {
-        ui.add_space(12.0);
+        ui.add_space(END_INSET);
         for (index, (page_id, title)) in pages.iter().enumerate() {
             let (_, slot) = ui.allocate_space(vec2(ui.available_width(), ITEM_SIZE));
             ui.add_space(ITEM_GAP);
@@ -288,7 +267,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App) {
     });
 
     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-        ui.add_space(12.0);
+        ui.add_space(END_INSET);
         if settings_button(ui, app).clicked() {
             app.open_settings();
         }

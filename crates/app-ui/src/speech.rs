@@ -9,10 +9,11 @@ use app_core::{
     SpeechModelRow, SpeechModelSection, SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
 use egui::{
-    Align, Color32, Event, Frame, Key, Layout, Margin, Modifiers, RichText, Sense, Stroke,
-    TextEdit, Ui, UiBuilder, WidgetInfo, accesskit::Role, vec2,
+    Align, Color32, Event, Frame, Key, Layout, Modifiers, RichText, Sense, Stroke, TextEdit, Ui,
+    UiBuilder, WidgetInfo, accesskit::Role, vec2,
 };
 
+use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_24, margin_xy};
 use crate::{
     ai::alert,
     common::{Btn, NodeBounds, Size, Variant, badge, description, field_label, focus_ring, muted},
@@ -83,7 +84,7 @@ const GRADE: f32 = 30.0;
 const SPEED: f32 = 40.0;
 const SIZE: f32 = 64.0;
 const ACTION: f32 = 28.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = SPACE_8;
 
 fn size(bytes: u64) -> String {
     let mb = bytes as f64 / 1_000_000.0;
@@ -301,10 +302,12 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                     |ui| {
                         ui.vertical(|ui| {
                             ui.set_width(room.max(80.0));
-                            ui.spacing_mut().item_spacing.y = 3.0;
+                            ui.spacing_mut().item_spacing.y =
+                                crate::theme::spacing(ui.ctx()).gap_tight;
                             ui.spacing_mut().interact_size.y = 18.0;
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.spacing_mut().item_spacing.x =
+                                    crate::theme::spacing(ui.ctx()).gap_icon;
                                 ui.add(
                                     egui::Label::new(RichText::new(&row.name).font(font(
                                         ui.ctx(),
@@ -474,7 +477,7 @@ fn section_head(ui: &mut Ui, title: &str, columns: Option<&[String]>) {
 fn search_bar(ui: &mut Ui, filter: &mut SpeechModelFilter) {
     let palette = Palette::of(ui.ctx());
     Frame::new()
-        .inner_margin(Margin::symmetric(12, 10))
+        .inner_margin(margin_xy(SPACE_12, SPACE_8))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(28.0);
@@ -556,7 +559,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
     }
     let mut action = None;
     let mut changed = title_row(ui, app);
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
 
     let built = models_page(app, view.page.take(), &view.filter);
     // A download moves on outside any frame and changes no version.
@@ -582,19 +585,19 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                     Stroke::new(1.0, palette.border),
                 );
                 Frame::new()
-                    .inner_margin(Margin::symmetric(6, 8))
+                    .inner_margin(margin_xy(SPACE_6, SPACE_8)) // half-step: a model row's padding
                     .show(ui, |ui| {
                         if page.sections.is_empty() {
-                            ui.add_space(8.0);
+                            ui.add_space(SPACE_8);
                             ui.horizontal(|ui| {
                                 ui.add_space(12.0 + MARK + GAP);
                                 muted(ui, "No models match");
                             });
-                            ui.add_space(8.0);
+                            ui.add_space(SPACE_8);
                         }
                         for (index, (section, rows)) in page.sections.iter().enumerate() {
                             if index > 0 {
-                                ui.add_space(12.0);
+                                ui.add_space(SPACE_12);
                             }
                             let title = section.title();
                             let group = UiBuilder::new()
@@ -619,7 +622,7 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
                     });
             });
     });
-    ui.add_space(24.0);
+    ui.add_space(SPACE_24);
     view.page = Some(built);
 
     shortcuts_group(ui, app, view);
@@ -657,7 +660,7 @@ fn shortcuts_group(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView) {
                 .accessibility_label(&shortcut.title);
             ui.push_id(("shortcut", &key), |ui| {
                 ui.bounded_scope(builder, |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = SPACE_4;
                     shortcut_row(ui, app, view, shortcut, &key);
                 });
             });

@@ -6,7 +6,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, create_workspace, harness_for, harness_registering, settle};
+use support::{FakePicker, create_workspace, harness_registering, settle};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -95,77 +95,83 @@ fn the_rail_labels_its_pages_and_marks_the_current_one() {
     assert!(harness.unnamed_widgets().is_empty());
 }
 
-/// A workspace in `folder`, opened at launch on `platform`.
-fn opened_on(
+/// A window on `platform` drawn edge to edge, with the workspace at
+/// `folder` open.
+fn edge_to_edge_on(
     app_data: &std::path::Path,
     folder: &std::path::Path,
     platform: app_core::Platform,
 ) -> Ui {
     create_workspace(app_data, folder);
-    let mut harness = harness_for(app_data, platform, |_| {});
+    let mut harness = support::harness_edge_to_edge(app_data, platform);
     settle(&mut harness);
     harness
 }
 
-/// kittest draws the window 8 points in from its edges.
-const HARNESS_MARGIN: f32 = 8.0;
-
-/// Where the rail page `title` draws, from the window's top-left corner.
-fn page_rect(harness: &Ui, title: &str) -> egui::Rect {
-    page(harness, title)
-        .rect()
-        .translate(-egui::Vec2::splat(HARNESS_MARGIN))
-}
-
-/// AppKit's close, minimize and zoom buttons are 14 points wide.
-const WINDOW_BUTTON: f32 = 14.0;
-
+/// The rail is as wide on every platform, and it starts under the title
+/// bar row.
 #[test]
-fn on_macos_the_window_buttons_fit_in_the_rail_s_top_row() {
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    let harness = opened_on(
-        app_data.path(),
-        &parent.path().join("Garden"),
+fn width_is_the_same_everywhere() {
+    for platform in [
         app_core::Platform::MacOs,
-    );
-
-    let files_page = page_rect(&harness, "Files");
-    let buttons = app_ui::window_buttons(1.0);
-    // Centered over the rail's pages, all three fit with room to spare,
-    // and the pages start below them. A page snaps to half a point.
-    assert!((buttons.center.x - files_page.center().x).abs() <= 0.5);
-    let row = 3.0 * WINDOW_BUTTON + 2.0 * buttons.gap;
-    assert!(buttons.center.x - row / 2.0 >= 6.0);
-    assert!(files_page.top() > buttons.center.y + WINDOW_BUTTON / 2.0);
-    // The workspace switcher lines up with the sidebar's rows.
-    let switcher = harness
-        .get_by_role_and_label(Role::Button, "Workspace: Garden")
-        .rect();
-    let files = harness.get_by_role_and_label(Role::Button, "Files").rect();
-    assert_eq!(switcher.left(), files.left());
-}
-
-#[test]
-fn zoomed_out_the_rail_stays_wide_enough_for_the_window_buttons() {
-    for zoom in [0.5, 0.75, 1.0, 1.5, 2.0] {
-        let buttons = app_ui::window_buttons(zoom);
-        let row = 3.0 * WINDOW_BUTTON + 2.0 * buttons.gap;
-        assert!(buttons.center.x - row / 2.0 >= 6.0, "{zoom}");
-        // The row is the title bar row's height at that zoom.
-        assert_eq!(buttons.center.y, 18.0 * zoom, "{zoom}");
+        app_core::Platform::Windows,
+        app_core::Platform::Linux,
+    ] {
+        let app_data = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let harness = edge_to_edge_on(app_data.path(), &parent.path().join("Garden"), platform);
+        let rail = harness
+            .get_by_role_and_label(Role::Navigation, "Pages")
+            .rect();
+        assert_eq!(rail.left(), 0.0, "{platform:?}");
+        assert_eq!(rail.width(), 48.0, "{platform:?}");
+        assert_eq!(rail.top(), 36.0, "{platform:?}");
     }
 }
 
+/// Each item, Search and Settings included, is 32 points square, 8 from
+/// each of the rail's edges and 4 from the next. The first starts 8 under
+/// the title bar row, and Settings ends 8 above the window's bottom.
 #[test]
-fn windows_and_linux_keep_the_narrow_rail() {
-    for platform in [app_core::Platform::Windows, app_core::Platform::Linux] {
+fn items_sit_on_the_scale() {
+    for platform in [app_core::Platform::MacOs, app_core::Platform::Linux] {
         let app_data = tempfile::tempdir().unwrap();
         let parent = tempfile::tempdir().unwrap();
-        let harness = opened_on(app_data.path(), &parent.path().join("Garden"), platform);
-
-        let files_page = page_rect(&harness, "Files");
-        assert!((files_page.center().x - 28.0).abs() <= 0.5);
+        let mut harness = edge_to_edge_on(app_data.path(), &parent.path().join("Garden"), platform);
+        harness
+            .state_mut()
+            .app_mut()
+            .register_page("test-alpha", "Alpha");
+        settle(&mut harness);
+        let items: Vec<egui::Rect> = harness
+            .get_by_role_and_label(Role::Navigation, "Pages")
+            .get_all_by_role(Role::Link)
+            .map(|item| item.rect())
+            .collect();
+        assert!(items.len() >= 2, "{items:?}");
+        for item in &items {
+            assert_eq!(item.size(), egui::vec2(32.0, 32.0), "{platform:?}");
+            assert_eq!(item.left(), 8.0, "{platform:?}");
+        }
+        assert_eq!(items[0].top(), 36.0 + 8.0, "{platform:?}");
+        for pair in items.windows(2) {
+            assert_eq!(pair[1].top() - pair[0].bottom(), 4.0, "{platform:?}");
+        }
+        let search = harness.get_by_role_and_label(Role::Button, "Search").rect();
+        let settings = harness
+            .get_by_role_and_label(Role::Button, "Settings")
+            .rect();
+        let window = harness.ctx.viewport_rect();
+        for foot in [search, settings] {
+            assert_eq!(foot.size(), egui::vec2(32.0, 32.0), "{platform:?}");
+            assert_eq!(foot.left(), 8.0, "{platform:?}");
+        }
+        assert_eq!(settings.top() - search.bottom(), 4.0, "{platform:?}");
+        assert_eq!(window.bottom() - settings.bottom(), 8.0, "{platform:?}");
+        // The sidebar's first row, the Files heading, sits level with the
+        // first item.
+        let files = harness.get_by_role_and_label(Role::Button, "Files").rect();
+        assert_eq!(files.center().y, items[0].center().y, "{platform:?}");
     }
 }
 

@@ -28,7 +28,7 @@ use crate::{
 /// Whether the file at `path` opens in a tab: a note, a text or code
 /// file, a PDF or an image. Any other file goes to the system's default
 /// app.
-pub(crate) fn opens_in_tab(path: &str) -> bool {
+pub fn opens_in_tab(path: &str) -> bool {
     opens_in_editor(path) || is_pdf(path) || is_image(path)
 }
 

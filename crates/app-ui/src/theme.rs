@@ -1,6 +1,8 @@
-//! The egui theme, built from the legacy app's CSS design tokens: its
-//! light and dark colors, corner radii, type scale and spacing. The tokens are OKLCH colors; this module converts
-//! them to sRGB.
+//! The egui theme: the light and dark colors, built from the legacy app's
+//! CSS design tokens, which are OKLCH colors this module converts to sRGB;
+//! the corner radii and type scale; the spacing scale and its roles; and
+//! the sizes of the interface's parts. `docs/design/spacing.md` explains
+//! the spacing scale.
 
 use egui::{
     Color32, CornerRadius, FontFamily, FontId, Margin, Rgba, Shadow, Stroke, Style, TextStyle,
@@ -154,6 +156,134 @@ pub const LARGE_TITLE_SIZE: f32 = 22.0;
 /// so every page header matches.
 pub const PERIOD_TITLE_SIZE: f32 = LARGE_TITLE_SIZE;
 
+/// The spacing scale, in points: egui's logical points. Every gap,
+/// padding and margin in the interface is one of these ten values, a role
+/// that names one (see [`Spacing`]), a sum of them, or a position derived
+/// from the sizes below. Each is named by its value, so adding a step
+/// renames nothing.
+pub const SPACE_0: f32 = 0.0;
+pub const SPACE_2: f32 = 2.0;
+pub const SPACE_4: f32 = 4.0;
+pub const SPACE_6: f32 = 6.0;
+pub const SPACE_8: f32 = 8.0;
+pub const SPACE_12: f32 = 12.0;
+pub const SPACE_16: f32 = 16.0;
+pub const SPACE_24: f32 = 24.0;
+pub const SPACE_32: f32 = 32.0;
+pub const SPACE_48: f32 = 48.0;
+
+/// A hairline stroke's width. A negative one overlaps two borders.
+pub const HAIRLINE: f32 = 1.0;
+
+/// What each kind of gap in the interface is, at one density. Screens and
+/// the plugin view's widget kit space their parts with these roles rather
+/// than with the scale's values, so a density changes in one place.
+/// Plugins never choose spacing: the kit maps each layout a plugin asks
+/// for to a role.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spacing {
+    /// Between items that read as one group, such as Back and Forward.
+    pub gap_tight: f32,
+    /// Between an icon and its label.
+    pub gap_icon: f32,
+    /// Between sibling controls in a row.
+    pub gap_inline: f32,
+    /// Between a header and its control, and between items in a form.
+    pub gap_stack: f32,
+    /// Between the sections of a page or a Settings screen.
+    pub gap_section: f32,
+    /// From a menu's or a popover's edge to its rows.
+    pub inset_popover: f32,
+    /// The padding at each end of a list's, a tree's or a menu's row.
+    pub inset_row: f32,
+    /// From the sidebar's and the side panel's edges to their content.
+    pub inset_panel: f32,
+    /// From a page's, a dialog's or Settings' edges to their content.
+    pub inset_page: f32,
+}
+
+impl Spacing {
+    /// The desktop's density.
+    pub const DESKTOP: Self = Self {
+        gap_tight: SPACE_2,
+        gap_icon: SPACE_6,
+        gap_inline: SPACE_8,
+        gap_stack: SPACE_8,
+        gap_section: SPACE_24,
+        inset_popover: SPACE_4,
+        inset_row: SPACE_8,
+        inset_panel: SPACE_16,
+        inset_page: SPACE_24,
+    };
+}
+
+fn spacing_key() -> egui::Id {
+    egui::Id::unique("noura-spacing")
+}
+
+/// The spacing roles `ctx` draws with: the ones [`set_spacing`] gave it,
+/// or [`Spacing::DESKTOP`].
+pub fn spacing(ctx: &egui::Context) -> Spacing {
+    ctx.data(|data| data.get_temp::<Spacing>(spacing_key()))
+        .unwrap_or(Spacing::DESKTOP)
+}
+
+/// Draw `ctx` with the spacing roles `roles`, egui's own widgets
+/// included.
+pub fn set_spacing(ctx: &egui::Context, roles: Spacing) {
+    ctx.data_mut(|data| data.insert_temp(spacing_key(), roles));
+    ctx.all_styles_mut(|style| apply_spacing(style, &roles));
+}
+
+/// Set egui's spacing from `roles`, so its own widgets space themselves
+/// as Noura's do.
+fn apply_spacing(style: &mut Style, roles: &Spacing) {
+    let spacing = &mut style.spacing;
+    spacing.item_spacing = vec2(roles.gap_inline, roles.gap_stack);
+    spacing.menu_margin = margin(roles.inset_popover);
+    spacing.window_margin = margin(roles.inset_panel);
+    spacing.menu_spacing = roles.gap_tight;
+    spacing.icon_spacing = roles.gap_icon;
+    // Text sits centered in a control's height, as an icon does.
+    spacing.button_padding = vec2(SPACE_12, centered(CONTROL_HEIGHT, ICON));
+    spacing.interact_size = vec2(CONTROL_HEIGHT, CONTROL_HEIGHT);
+    // egui indents by an icon and the space after it.
+    spacing.indent = ICON_SMALL + roles.gap_icon;
+}
+
+/// A margin of `points` on every side.
+pub fn margin(points: f32) -> Margin {
+    Margin::same(points as i8)
+}
+
+/// A margin of `x` at each side and `y` at the top and bottom.
+pub fn margin_xy(x: f32, y: f32) -> Margin {
+    Margin::symmetric(x as i8, y as i8)
+}
+
+/// The space on each side of `content` centered in `outer`.
+pub fn centered(outer: f32, content: f32) -> f32 {
+    (outer - content) / 2.0
+}
+
+/// The sizes of the interface's parts. They aren't spacing, and a touch
+/// client changes them without touching the spacing scale.
+///
+/// A row in a list, a tree or a small control.
+pub const ROW_HEIGHT: f32 = 28.0;
+/// A field's and a button's height.
+pub const CONTROL_HEIGHT: f32 = 32.0;
+/// The title bar row across the window's top.
+pub const TITLE_BAR_HEIGHT: f32 = 36.0;
+/// The rail's width, and the side of each of its items.
+pub const RAIL_WIDTH: f32 = 48.0;
+pub const RAIL_ITEM: f32 = 32.0;
+/// The side of an icon button in the title bar row.
+pub const TITLE_BUTTON: f32 = 32.0;
+/// The two icon sizes.
+pub const ICON_SMALL: f32 = 16.0;
+pub const ICON: f32 = 20.0;
+
 /// The height of a menu's row. Rows sit edge to edge, so the menu's
 /// rhythm is its rows' and nothing between them.
 pub const MENU_ROW: f32 = 28.0;
@@ -185,15 +315,17 @@ pub fn text(
 }
 
 /// The style of every menu: egui's, with rows [`MENU_ROW`] tall and edge
-/// to edge, labels 12 points in from the menu's edge as its own items
-/// draw them, and a hover fill whose corners sit concentric with the
-/// menu's, 4 points inside them.
+/// to edge, labels `inset_popover` and `inset_row` in from the menu's
+/// edge, and a hover fill whose corners sit concentric with the menu's,
+/// `inset_popover` inside them.
 pub fn menu_style(style: &mut Style) {
     egui::containers::menu::menu_style(style);
-    style.spacing.button_padding = vec2(8.0, 0.0);
+    let roles = Spacing::DESKTOP;
+    style.spacing.button_padding = vec2(roles.inset_row, SPACE_0);
     style.spacing.interact_size.y = MENU_ROW;
-    style.spacing.item_spacing.y = 0.0;
-    let corner = CornerRadius::same((pill().nw - 4).min((MENU_ROW / 2.0) as u8));
+    style.spacing.item_spacing.y = SPACE_0;
+    let corner =
+        CornerRadius::same((pill().nw - roles.inset_popover as u8).min((MENU_ROW / 2.0) as u8));
     let widgets = &mut style.visuals.widgets;
     for state in [
         &mut widgets.inactive,
@@ -323,13 +455,7 @@ fn style(palette: Palette, mut visuals: Visuals) -> Style {
         ..Style::default()
     };
 
-    // Tailwind's 4 px spacing unit, as the legacy app uses it.
-    style.spacing.item_spacing = vec2(8.0, 8.0);
-    style.spacing.button_padding = vec2(12.0, 6.0);
-    style.spacing.interact_size = vec2(32.0, 32.0);
-    style.spacing.window_margin = Margin::same(16);
-    style.spacing.menu_margin = Margin::same(4);
-    style.spacing.indent = 12.0;
+    apply_spacing(&mut style, &Spacing::DESKTOP);
     // Every scroll bar keeps out of the way, as the system's do: a thin
     // handle and no track, shown only while you point at the area or
     // scroll it.
@@ -337,7 +463,7 @@ fn style(palette: Palette, mut visuals: Visuals) -> Style {
     scroll.floating = true;
     scroll.bar_width = 6.0;
     scroll.floating_width = 4.0;
-    scroll.bar_outer_margin = 4.0;
+    scroll.bar_outer_margin = SPACE_4;
     scroll.dormant_background_opacity = 0.0;
     scroll.active_background_opacity = 0.0;
     scroll.interact_background_opacity = 0.0;
@@ -424,7 +550,8 @@ impl StyleProvider<TextEditStyle> for Fields {
         };
         let frame = &mut style.atom_layout.frame;
         frame.corner_radius = pill();
-        frame.inner_margin = Margin::symmetric(10, 6);
+        // Text sits centered in the field's height.
+        frame.inner_margin = margin_xy(SPACE_12, centered(CONTROL_HEIGHT, ICON));
         if frame.fill != Color32::TRANSPARENT {
             frame.fill = palette.input.gamma_multiply(0.5);
         }

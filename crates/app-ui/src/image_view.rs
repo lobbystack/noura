@@ -1,5 +1,8 @@
 //! The image tab: the image small enough to fit the tab, or at the zoom
-//! you chose, labelled with its file name. A pinch zooms at the pointer,
+//! you chose, labelled with its file name. Its menu, or Command-C (Ctrl-C
+//! on Windows and Linux) while it has the focus, copies the image; the
+//! menu also copies its path and shows it in the file manager. A pinch
+//! zooms at the pointer,
 //! Zoom In, Zoom Out and Actual Size zoom at the middle, and an image
 //! larger than the tab scrolls, as in Preview; `app-core` keeps the zoom
 //! and says where to scroll. The interface zoom leaves the image's size
@@ -9,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use app_core::{App, ImageState, TabId};
+use app_core::{App, ClipboardImage, ImageState, TabId};
 use egui::{
     Rect, ScrollArea, Sense, Spinner, TextureOptions, Ui, Vec2, WidgetInfo,
     accesskit::Role,
@@ -32,6 +35,8 @@ struct ImageTab {
     address: String,
     /// The last scroll `app-core` asked for that the view made.
     scrolled: u64,
+    /// A copy you asked for, which waits for the image's pixels.
+    copying: bool,
 }
 
 impl ImageViews {
@@ -124,6 +129,9 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
         },
     );
     let pixels_per_point = ui.ctx().pixels_per_point();
+    let platform = app.platform();
+    let path = image.path().to_owned();
+    let mut menu_choice = None;
     let mut scope = ui.new_child(egui::UiBuilder::new().max_rect(ui.available_rect_before_wrap()));
     if jump.is_some() {
         // The area bounds its scroll by last frame's content, and springs
@@ -137,8 +145,37 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
         let corner = (ui.max_rect().min + origin).round_to_pixels(pixels_per_point);
         let pixels = (drawn * pixels_per_point).round().max(Vec2::splat(1.0));
         let rect = Rect::from_min_size(corner, pixels / pixels_per_point);
-        let response = ui.interact(rect, ui.scope_id().with("image"), Sense::hover());
+        let response = ui.interact(rect, ui.scope_id().with("image"), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+        if response.clicked() || response.secondary_clicked() {
+            response.request_focus();
+        }
+        let copy_keys = response.has_focus()
+            && ui.input(|input| {
+                input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, egui::Event::Copy))
+            });
+        if copy_keys {
+            view.copying = true;
+        }
+        egui::Popup::context_menu(&response)
+            .style(crate::theme::menu_style)
+            .show(|ui| {
+                if ui.button("Copy image").clicked() {
+                    view.copying = true;
+                    ui.close();
+                }
+                if ui.button("Copy path").clicked() {
+                    menu_choice = Some(MenuChoice::CopyPath);
+                    ui.close();
+                }
+                if ui.button(platform.reveal_label()).clicked() {
+                    menu_choice = Some(MenuChoice::Reveal);
+                    ui.close();
+                }
+            });
         let hint = SizeHint::Size {
             width: pixels.x as u32,
             height: pixels.y as u32,
@@ -165,6 +202,14 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
         }
     });
     ui.advance_cursor_after_rect(scope.min_rect());
+    match menu_choice {
+        Some(MenuChoice::CopyPath) => app.copy_path(&path),
+        Some(MenuChoice::Reveal) => app.reveal(&path),
+        None => {}
+    }
+    if view.copying {
+        copy(ui, app, tab, &address, &mut view.copying);
+    }
     if let Some(scroll) = scroll {
         view.scrolled = scroll.seq;
     }
@@ -178,6 +223,37 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, views: &mut ImageViews, tab: TabI
         app.image_zoom_by(tab, zoom, (pointer - output.inner_rect.min).into());
     }
     true
+}
+
+/// What the image's menu asks for besides a copy of the image.
+enum MenuChoice {
+    CopyPath,
+    Reveal,
+}
+
+/// Put the image at `address` on the clipboard at its own size, once its
+/// pixels are decoded. `copying` stays set while they aren't yet.
+fn copy(ui: &Ui, app: &mut App, tab: TabId, address: &str, copying: &mut bool) {
+    match ui.ctx().try_load_image(address, SizeHint::default()) {
+        Ok(egui::load::ImagePoll::Ready { image }) => {
+            let rgba = image
+                .pixels
+                .iter()
+                .flat_map(|pixel| pixel.to_srgba_unmultiplied())
+                .collect();
+            app.copy_image(
+                tab,
+                &ClipboardImage {
+                    size: image.size,
+                    rgba,
+                },
+            );
+            *copying = false;
+        }
+        Ok(egui::load::ImagePoll::Pending { .. }) => ui.ctx().request_repaint(),
+        // No decoder reads it, and the tab says so.
+        Err(_) => *copying = false,
+    }
 }
 
 /// What the tab says when no decoder can draw the image.

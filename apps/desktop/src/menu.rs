@@ -491,6 +491,7 @@ pub(crate) mod native {
             let theme = menu_theme(cc.egui_ctx.theme());
             // SAFETY: the handle is eframe's live main window.
             unsafe { menu.init_for_hwnd_with_theme(hwnd, theme)? };
+            crate::title_bar::tint_caption(hwnd, cc.egui_ctx.theme());
             return Ok(hwnd);
         }
         Ok(0)
@@ -525,16 +526,19 @@ pub(crate) mod native {
             self.others
                 .retain(|(hwnd, _)| unsafe { IsWindow(*hwnd as _) } != 0);
             // Follow Noura's appearance even when Windows uses another theme.
+            let appearance = theme;
             let theme = menu_theme(theme);
             if self.theme != theme {
                 // SAFETY: only update handles that still belong to live windows.
                 if unsafe { IsWindow(self.main as _) } != 0 {
                     // SAFETY: the main window was checked above.
                     unsafe { self.menu.set_theme_for_hwnd(self.main, theme)? };
+                    crate::title_bar::tint_caption(self.main, appearance);
                 }
                 for (hwnd, menu) in &self.others {
                     // SAFETY: closed windows were removed above.
                     unsafe { menu.set_theme_for_hwnd(*hwnd, theme)? };
+                    crate::title_bar::tint_caption(*hwnd, appearance);
                 }
                 self.theme = theme;
             }
@@ -546,6 +550,7 @@ pub(crate) mod native {
                 fill(&menu, &self.shown)?;
                 // SAFETY: the handle is one of this thread's live windows.
                 unsafe { menu.init_for_hwnd_with_theme(hwnd, self.theme)? };
+                crate::title_bar::tint_caption(hwnd, appearance);
                 self.others.push((hwnd, menu));
                 changed = true;
             }

@@ -23,15 +23,16 @@ use super::{
 };
 use crate::common::NodeBounds;
 use crate::theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, pill, plugin_color, radius};
+use crate::theme::{SPACE_8, SPACE_16};
 
 /// A column's width and the space between columns.
 const COLUMN_WIDTH: f32 = 264.0;
-const COLUMN_GAP: f32 = 14.0;
+const COLUMN_GAP: f32 = SPACE_16;
 /// The height of a column's header.
 const HEADER_HEIGHT: f32 = 42.0;
 /// The space inside a column around its cards, and between cards.
-const PADDING: f32 = 10.0;
-const CARD_GAP: f32 = 8.0;
+const PADDING: f32 = SPACE_8;
+const CARD_GAP: f32 = SPACE_8;
 /// A card's height with a label alone, and with a detail under it.
 const CARD_HEIGHT: f32 = 44.0;
 const CARD_WITH_DETAIL_HEIGHT: f32 = 64.0;

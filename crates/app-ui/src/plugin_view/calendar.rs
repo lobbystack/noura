@@ -43,6 +43,7 @@ use super::{
     Kit,
     rows::{ListKey, key_filter, take_keys, text},
 };
+use crate::theme::{SPACE_24, Spacing};
 use crate::{
     common::NodeBounds,
     dates::DateNames,
@@ -63,7 +64,7 @@ const MIN_ALL_DAY_HEIGHT: f32 = 32.0;
 /// all-day row, and the space between entries.
 const MONTH_ENTRY_HEIGHT: f32 = 18.0;
 const ENTRY_HEIGHT: f32 = 22.0;
-const ENTRY_GAP: f32 = 2.0;
+const ENTRY_GAP: f32 = Spacing::DESKTOP.gap_tight;
 /// The least a timed entry is tall in a week or a day.
 const MIN_TIMED_HEIGHT: f32 = 24.0;
 /// The space a day number takes at the top of a month's day.
@@ -76,7 +77,7 @@ const MIN_HOURS_HEIGHT: f32 = 4.0 * HOUR_HEIGHT;
 /// earlier.
 const FIRST_HOUR: u32 = 8;
 /// How far the grid runs past the page's 24 point margins, to its edges.
-const PAGE_MARGIN: f32 = 24.0;
+const PAGE_MARGIN: f32 = SPACE_24;
 
 /// An entry on one of the grid's days.
 struct Shown {
