@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT account, epoch, holder, state, record, written_at, ttl, request\n             FROM run_leases WHERE workspace = ?1 AND lease = ?2",
+  "query": "SELECT account, epoch, holder, state, record, written_at, ttl, request\n             FROM run_leases WHERE workspace = ?1 AND lease = ?2 AND account = ?3",
   "describe": {
     "columns": [
       {
@@ -93,7 +93,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false,
@@ -106,5 +106,5 @@
       true
     ]
   },
-  "hash": "01840b2f1979930a02eed6db6b1098cb7dec037b11fe8425ae6c6e91f1ddafbe"
+  "hash": "3c854ba1c2ebbdac5e1ee0af8392ee3cebee2f4d6d230096cb4529bf78a01685"
 }

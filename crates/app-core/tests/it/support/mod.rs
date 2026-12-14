@@ -69,6 +69,9 @@ pub struct FakeSystem {
     pub audio: Arc<speech::audio::FakeAudio>,
     /// The notification center, which keeps what plugins show.
     pub notifier: Arc<FakeNotifier>,
+    /// The keychain of another computer, in place of the one every test
+    /// shares.
+    keychain: Mutex<Option<app_core::sync::Secrets>>,
 }
 
 /// A notification center in memory: what shows now, and a way to choose
@@ -181,7 +184,16 @@ impl FakeSystem {
             engine: Arc::new(speech::engine::FakeEngine::default()),
             real_engine: Mutex::new(None),
             audio: speech::audio::FakeAudio::new(),
+            keychain: Mutex::new(None),
         })
+    }
+
+    /// Make this the system of another computer, whose device key without
+    /// sync has seeds that repeat `seed`.
+    pub fn on_another_computer(&self, seed: u8) {
+        let store = local_core::MemorySecrets::new();
+        app_core::grants::testing::keep_local_seed(&store, seed);
+        *self.keychain.lock().unwrap() = Some(Arc::new(store));
     }
 
     /// Stop the system's clock at `instant`, an RFC 3339 instant, in the
@@ -304,7 +316,11 @@ impl System for FakeSystem {
     }
 
     fn device_secrets(&self) -> app_core::sync::Secrets {
-        device_secrets()
+        self.keychain
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(device_secrets)
     }
 }
 

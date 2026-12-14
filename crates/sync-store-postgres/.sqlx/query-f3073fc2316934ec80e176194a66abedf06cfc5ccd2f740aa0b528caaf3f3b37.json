@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT account, epoch, holder, state, record, written_at, ttl, request\n             FROM run_leases WHERE workspace = $1 AND lease = $2 FOR UPDATE",
+  "query": "SELECT account, epoch, holder, state, record, written_at, ttl, request\n             FROM run_leases WHERE workspace = $1 AND lease = $2 AND account = $3",
   "describe": {
     "columns": [
       {
@@ -95,6 +95,7 @@
     "parameters": {
       "Left": [
         "Bytea",
+        "Bytea",
         "Bytea"
       ]
     },
@@ -109,5 +110,5 @@
       true
     ]
   },
-  "hash": "b2c2e4582f98a2096264a197e1b528f1e4063e611f5b5e0782f09507b0bc768a"
+  "hash": "f3073fc2316934ec80e176194a66abedf06cfc5ccd2f740aa0b528caaf3f3b37"
 }

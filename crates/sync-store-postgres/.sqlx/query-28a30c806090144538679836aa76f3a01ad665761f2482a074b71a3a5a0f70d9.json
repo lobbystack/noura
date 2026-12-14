@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO run_leases\n             (workspace, lease, account, epoch, holder, state, record, written_at, ttl, request)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n             ON CONFLICT (workspace, account, lease) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Bytea",
+        "Int8",
+        "Bytea",
+        "Int2",
+        "Bytea",
+        "Int8",
+        "Int4",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28a30c806090144538679836aa76f3a01ad665761f2482a074b71a3a5a0f70d9"
+}

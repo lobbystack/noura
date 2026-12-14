@@ -30,8 +30,10 @@ use serde_json::Value;
 use workspace_format::orb::{self, StartedBy, Trigger};
 
 use super::{INTERRUPTED, Listed, ORB_PLUGIN, OrbJob, Start, list, runs, update_record};
+use crate::ai::run::lease::{LeaseSite, Taken};
 use crate::ai::{Ai, Record, lock, run::machine::Limits, service_error};
 use crate::store::JsonStore;
+use workspace_format::grants::Executors;
 
 /// How often the runner checks the triggers while Noura is open.
 const TICK: Duration = Duration::from_secs(30);
@@ -43,6 +45,13 @@ const STARTUP_GRACE: Duration = Duration::from_secs(10);
 
 /// How long without you before Noura holds every Orb's triggers.
 pub(crate) const INACTIVE_AFTER: SignedDuration = SignedDuration::from_hours(7 * 24);
+
+/// How long each rank among an Orb's executors waits before it takes a
+/// trigger's run (sync-v2.md §34).
+pub(crate) const RANK_WAIT: Duration = Duration::from_secs(5);
+
+/// How often a device that waits its rank looks whether Noura is closing.
+const RANK_LOOK: Duration = Duration::from_millis(100);
 
 /// The most runs triggers start for one Orb in an hour.
 const RUNS_PER_HOUR: usize = 20;
@@ -118,6 +127,11 @@ impl Signal {
     pub(crate) fn nudge(&self) {
         lock(&self.state).nudged = true;
         self.wake.notify_all();
+    }
+
+    /// Whether the runners were told to stop.
+    pub(crate) fn stopped(&self) -> bool {
+        lock(&self.state).stop
     }
 
     /// Stop every runner.
@@ -504,9 +518,86 @@ impl Ai {
                 state.started.insert(key.clone());
             }
         }
+        // In a workspace that syncs, every executor of the Orb fires the
+        // same run: each waits its rank, then writes the run lease's first
+        // record, and only the device that wins starts it (§34).
+        if let Some(key) = &start.key
+            && let Some(site) = self.lease_site()
+        {
+            let run = orb::trigger_run_id(key);
+            let (rank, alone) = self.executor_rank(engine, &start.orb, &run, &site);
+            let wait = lock(&self.rank_wait).saturating_mul(rank);
+            let ai = self.clone();
+            let engine = engine.clone();
+            let racing = std::thread::Builder::new()
+                .name("orb-trigger".to_owned())
+                .spawn(move || {
+                    let until = std::time::Instant::now() + wait;
+                    while std::time::Instant::now() < until {
+                        if ai.orb_signal.stopped() {
+                            return;
+                        }
+                        std::thread::sleep(RANK_LOOK.min(until - std::time::Instant::now()));
+                    }
+                    let starts = match ai.take_lease(&run, true) {
+                        Taken::Held | Taken::NoSync => true,
+                        // Offline, a device fires only what nobody else may.
+                        Taken::Owed => alone,
+                        Taken::Lost(_) => {
+                            tracing::info!("another device fired this trigger");
+                            false
+                        }
+                    };
+                    if starts && let Err(error) = ai.start_orb_run(&engine, start) {
+                        tracing::warn!(?error, "a trigger's run didn't start");
+                    }
+                });
+            // The race may wait a while: the thread holds the service until
+            // it ends, rather than holding up its close.
+            if let Err(error) = racing {
+                tracing::warn!(%error, "a trigger's run didn't start");
+            }
+            return;
+        }
         if let Err(error) = self.start_orb_run(engine, start) {
             tracing::warn!(?error, "a trigger's run didn't start");
         }
+    }
+
+    /// This device's rank among the Orb `orb`'s executors for the run
+    /// `run`, and whether it's the only one: by the order of its grant's
+    /// `executors`, or, when any device of the account may run it, by
+    /// `BLAKE3(run ID || device)` among the account's devices (§34).
+    fn executor_rank(
+        &self,
+        engine: &local_core::WorkspaceEngine,
+        orb: &orb::Orb,
+        run: &str,
+        site: &LeaseSite,
+    ) -> (u32, bool) {
+        if let Some((Executors::Devices(devices), me)) = self.grants.executors(engine, orb) {
+            let rank = devices
+                .iter()
+                .position(|device| *device == me)
+                .unwrap_or(devices.len());
+            return (
+                u32::try_from(rank).unwrap_or(u32::MAX),
+                devices.as_slice() == [me],
+            );
+        }
+        let me = site.device();
+        let mut devices = site.devices.clone();
+        if !devices.contains(&me) {
+            devices.push(me);
+        }
+        let order = |device: &sync_protocol::types::Id| {
+            let mut input = run.as_bytes().to_vec();
+            input.extend_from_slice(&device.0);
+            *blake3::hash(&input).as_bytes()
+        };
+        devices.sort_by_key(order);
+        let rank = devices.iter().position(|device| *device == me).unwrap_or(0);
+        (u32::try_from(rank).unwrap_or(u32::MAX), false)
     }
 
     /// Take up the runs that a quit left `running`, from their last

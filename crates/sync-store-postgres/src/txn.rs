@@ -228,14 +228,21 @@ pub(crate) fn pruning_keys(workspace: &Id, domain: &Id) -> (i32, i32) {
 }
 
 impl ReadTxn for PgTxn {
-    async fn lease(&mut self, workspace: Id, lease: Id) -> Result<Option<LeaseRow>> {
+    async fn lease(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+    ) -> Result<Option<LeaseRow>> {
         let workspace_bytes = &workspace.0[..];
+        let account_bytes = &account.0[..];
         let lease_bytes = &lease.0[..];
         let row = sqlx::query!(
             "SELECT account, epoch, holder, state, record, written_at, ttl, request
-             FROM run_leases WHERE workspace = $1 AND lease = $2",
+             FROM run_leases WHERE workspace = $1 AND lease = $2 AND account = $3",
             workspace_bytes,
-            lease_bytes
+            lease_bytes,
+            account_bytes
         )
         .fetch_optional(self.c())
         .await
@@ -2697,14 +2704,21 @@ fn ceremony_kind(code: i16) -> Result<CeremonyKind> {
 }
 
 impl WriteTxn for PgTxn {
-    async fn lease_for_update(&mut self, workspace: Id, lease: Id) -> Result<Option<LeaseRow>> {
+    async fn lease_for_update(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+    ) -> Result<Option<LeaseRow>> {
         let workspace_bytes = &workspace.0[..];
+        let account_bytes = &account.0[..];
         let lease_bytes = &lease.0[..];
         let row = sqlx::query!(
             "SELECT account, epoch, holder, state, record, written_at, ttl, request
-             FROM run_leases WHERE workspace = $1 AND lease = $2 FOR UPDATE",
+             FROM run_leases WHERE workspace = $1 AND lease = $2 AND account = $3 FOR UPDATE",
             workspace_bytes,
-            lease_bytes
+            lease_bytes,
+            account_bytes
         )
         .fetch_optional(self.c())
         .await
@@ -2768,7 +2782,7 @@ impl WriteTxn for PgTxn {
             "INSERT INTO run_leases
              (workspace, lease, account, epoch, holder, state, record, written_at, ttl, request)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-             ON CONFLICT (workspace, lease) DO NOTHING",
+             ON CONFLICT (workspace, account, lease) DO NOTHING",
             workspace,
             lease,
             account,
@@ -2799,9 +2813,9 @@ impl WriteTxn for PgTxn {
         let ttl = i32::try_from(row.ttl).map_err(Error::internal)?;
         let request = row.request.as_deref();
         sqlx::query!(
-            "UPDATE run_leases SET account = $3, epoch = $4, holder = $5, state = $6,
+            "UPDATE run_leases SET epoch = $4, holder = $5, state = $6,
              record = $7, written_at = $8, ttl = $9, request = $10
-             WHERE workspace = $1 AND lease = $2",
+             WHERE workspace = $1 AND lease = $2 AND account = $3",
             workspace,
             lease,
             account,
@@ -2819,14 +2833,23 @@ impl WriteTxn for PgTxn {
         Ok(())
     }
 
-    async fn set_lease_request(&mut self, workspace: Id, lease: Id, request: &[u8]) -> Result<()> {
+    async fn set_lease_request(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+        request: &[u8],
+    ) -> Result<()> {
         let workspace = &workspace.0[..];
+        let account = &account.0[..];
         let lease = &lease.0[..];
         sqlx::query!(
-            "UPDATE run_leases SET request = $3 WHERE workspace = $1 AND lease = $2",
+            "UPDATE run_leases SET request = $3
+             WHERE workspace = $1 AND lease = $2 AND account = $4",
             workspace,
             lease,
-            request
+            request,
+            account
         )
         .execute(self.c())
         .await

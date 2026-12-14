@@ -78,11 +78,11 @@ fn own(row: Option<LeaseRow>, session: Session) -> Result<LeaseRow> {
 
 impl<B: Backend> Store<B> {
     /// `PUT /v2/workspaces/{w}/leases/{lease}`: accepts `record` when its
-    /// signer is the session's device, an active device of the record's
-    /// account, and the record follows the one the server holds by a first
+    /// signer is the session's device, it names the session's account, and
+    /// it follows the record the server holds for that account by a first
     /// record, a renewal, a hand-over or a takeover (§34). Anything else
-    /// gets `lease_conflict` with the record the server holds. A retry of
-    /// the record the server holds succeeds again.
+    /// gets `lease_conflict` with the account's record, when it has one. A
+    /// retry of the record the server holds succeeds again.
     pub async fn put_lease(
         &self,
         session: Session,
@@ -120,8 +120,16 @@ impl<B: Backend> Store<B> {
                     "the record's signature fails under its signer's card",
                 ));
             }
+            // Each account's leases stand apart, so a device of another
+            // account that shares the workspace neither sees nor blocks
+            // yours.
+            if body.account != session.account {
+                return Err(conflict(None));
+            }
             let bytes = record.to_bytes();
-            let current = txn.lease_for_update(workspace, lease).await?;
+            let current = txn
+                .lease_for_update(workspace, session.account, lease)
+                .await?;
             if current.as_ref().is_some_and(|row| row.record == bytes) {
                 return Ok(());
             }
@@ -170,7 +178,7 @@ impl<B: Backend> Store<B> {
                 }
                 if !txn.insert_lease(&row).await? {
                     // Another first record committed meanwhile.
-                    let current = txn.lease_for_update(workspace, lease).await?;
+                    let current = txn.lease_for_update(workspace, account, lease).await?;
                     return Err(conflict(current.as_ref()));
                 }
             } else {
@@ -196,7 +204,7 @@ impl<B: Backend> Store<B> {
         let cache = self.policies.clone();
         let row = read_txn!(self, |txn| {
             active(txn, &cache, session, workspace).await?;
-            own(txn.lease(workspace, lease).await?, session)
+            own(txn.lease(workspace, session.account, lease).await?, session)
         })
         .await?;
         let record = Signed::<RunLease>::from_bytes(&row.record)
@@ -256,7 +264,11 @@ impl<B: Backend> Store<B> {
                     "the request's signature fails under its signer's card",
                 ));
             }
-            let row = own(txn.lease_for_update(workspace, lease).await?, session)?;
+            let row = own(
+                txn.lease_for_update(workspace, session.account, lease)
+                    .await?,
+                session,
+            )?;
             if row.state == LeaseState::Closed.code() || row.epoch != body.epoch {
                 return Err(conflict(Some(&row)));
             }
@@ -266,7 +278,7 @@ impl<B: Backend> Store<B> {
                     "the run can move only to an active device of the lease's account",
                 ));
             }
-            txn.set_lease_request(workspace, lease, &request.to_bytes())
+            txn.set_lease_request(workspace, row.account, lease, &request.to_bytes())
                 .await
         })
         .await?;

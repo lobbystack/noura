@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE run_leases SET request = ?3\n             WHERE workspace = ?1 AND lease = ?2 AND account = ?4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "300fbaf46099b7461dd4ef3c18e22a1fa44a4cdf95a544780e391b16238c617e"
+}

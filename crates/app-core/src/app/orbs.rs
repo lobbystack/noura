@@ -90,6 +90,33 @@ impl App {
         self.session.ai.check_orbs();
     }
 
+    /// Take the open workspace's run leases at `site`, or take none, as the
+    /// workspace's sync would say (sync-v2.md §34).
+    #[cfg(feature = "test-hooks")]
+    pub fn set_lease_site(&mut self, site: Option<crate::LeaseSite>) {
+        self.session
+            .ai
+            .set_lease_sites(std::sync::Arc::new(move || site.clone()));
+    }
+
+    /// Wait `wait`, not 5 seconds, for each rank among an Orb's executors
+    /// before taking a trigger's run.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_trigger_rank_wait(&mut self, wait: std::time::Duration) {
+        self.session.ai.set_rank_wait(wait);
+    }
+
+    /// Hand the run `run`'s lease to the device `to`, as moving the run
+    /// will.
+    #[cfg(feature = "test-hooks")]
+    pub fn hand_over_run(
+        &mut self,
+        run: &str,
+        to: sync_protocol::types::Id,
+    ) -> Result<(), crate::LeaseError> {
+        self.session.ai.hand_over_lease(run, to)
+    }
+
     /// Whether Noura holds every Orb's triggers because you haven't used
     /// Noura on this device in a while.
     pub fn orbs_held(&self) -> bool {

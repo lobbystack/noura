@@ -276,15 +276,12 @@ pub(crate) enum Event {
     /// A write the run needs failed, with this code.
     Failed(String),
     /// Stop at the next step boundary without ending, so another device
-    /// can take the run up from its files.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the run lease of a later phase hands runs between devices with it"
-        )
-    )]
+    /// can take the run up from its files, as when another device took the
+    /// run's lease.
     Release,
+    /// Stop now and end interrupted with this code, as when the run's lease
+    /// forked.
+    Pause(String),
     /// The driver's clock reads this many milliseconds. Only the time
     /// between two ticks counts, so any steady origin works.
     Tick(u64),
@@ -568,6 +565,7 @@ pub(crate) fn advance(mut state: RunState, event: Event) -> (RunState, Vec<Effec
             &mut effects,
         ),
         Event::Failed(code) => stop(&mut state, Ending::Failed(code), &mut effects),
+        Event::Pause(code) => stop(&mut state, Ending::Interrupted(code), &mut effects),
         Event::Release => {
             state.releasing = true;
             if state.phase == Phase::Idle {

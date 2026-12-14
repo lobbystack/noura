@@ -477,6 +477,11 @@ pub trait FolderSyncBackend: Send + Sync {
     fn text_bridge(&self) -> Option<Arc<crate::text_bridge::TextBridge>> {
         None
     }
+    /// Where the open workspace's Orb runs take their leases, while it
+    /// syncs (sync-v2.md §34).
+    fn lease_site(&self) -> Option<crate::LeaseSite> {
+        None
+    }
 }
 
 /// The backend of an app that runs without sync: the workspace never

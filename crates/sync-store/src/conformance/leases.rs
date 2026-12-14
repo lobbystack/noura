@@ -69,6 +69,7 @@ macro_rules! lease_tests {
             a_takeover_before_expiry_conflicts,
             an_epoch_that_skips_conflicts,
             a_device_of_another_account_conflicts,
+            another_accounts_leases_stand_apart,
             one_winner,
             server_clock_decides,
             move_requests_and_reads_stay_with_the_account,
@@ -438,8 +439,8 @@ pub async fn a_device_of_another_account_conflicts<B: Backend>(store: Store<B>) 
         world.devices[0].keys.signing(),
     );
     conflicts(&world, 0, &handed, &taken).await;
-    // Once the lease lapsed, the other account's device takes it, under
-    // either account.
+    // Once the lease lapsed, the other account's device can't take it,
+    // under either account, and the refusal shows it nothing.
     world.store.clock().advance(Duration::from_secs(61));
     for account in [world.account, other_account] {
         let takeover = Signed::sign(
@@ -460,13 +461,53 @@ pub async fn a_device_of_another_account_conflicts<B: Backend>(store: Store<B>) 
                 .await,
         );
         assert_eq!(refused.code, "lease_conflict");
-        assert_eq!(refused.detail.as_deref(), Some(&taken.to_bytes()[..]));
+        assert_eq!(refused.detail, None);
     }
     // Nor does it read the lease.
     assert_eq!(
         refusal(world.store.read_lease(other, world.workspace, lease).await).code,
         "not_found"
     );
+}
+
+/// A device of another account that shares the workspace takes leases of
+/// its own under the same IDs, and neither account's leases block,
+/// change or show the other's.
+pub async fn another_accounts_leases_stand_apart<B: Backend>(store: Store<B>) {
+    let mut world = World::new(store, 1).await;
+    let (other_account, other_device) = member(&mut world).await;
+    let (other_keys, other) = (other_device.keys, other_device.session);
+    let theirs = |lease: Id| {
+        Signed::sign(
+            RunLease {
+                workspace: world.workspace,
+                lease,
+                account: other_account,
+                epoch: 1,
+                holder: Some(other.device),
+                previous: Digest::ZERO,
+                ttl: LEASE_TTL,
+                state: LeaseState::Held,
+                signer: other.device,
+            },
+            other_keys.signing(),
+        )
+    };
+    // The other account takes a lease first, as a member that read a
+    // trigger's key could: this account still takes its own.
+    let lease = lease_of(&world, "orb-run_01");
+    let squatted = theirs(lease);
+    world
+        .store
+        .put_lease(other, world.workspace, lease, squatted.clone())
+        .await
+        .expect("the other account's lease");
+    let mine = first(&world, lease, 0);
+    put(&world, 0, &mine).await.expect("this account's lease");
+    // Each reads only its own.
+    let read = |session| world.store.read_lease(session, world.workspace, lease);
+    assert_eq!(read(world.devices[0].session).await.unwrap().record.0, mine);
+    assert_eq!(read(other).await.unwrap().record.0, squatted);
 }
 
 /// Of 20 devices of one account that race to take one lease at once,

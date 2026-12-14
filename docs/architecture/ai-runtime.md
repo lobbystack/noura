@@ -112,7 +112,7 @@ Calls that only read run side by side, up to 4 at a time: the note tools, the we
 
 A run started by a trigger takes its ID from the trigger key, so two devices that fire the same key write the same run record. A run record names the device that ran it in `executor` while the workspace syncs.
 
-The machine also stops a run at a step boundary without ending it, once the calls in flight finish, for a later version that moves a run to another device. The device that takes it up builds its state from the chat and the record.
+The machine also stops a run at a step boundary without ending it, once the calls in flight finish, when another device takes the run's [lease](#run-leases). The device that takes it up builds its state from the chat and the record.
 
 ## Budgets
 
@@ -223,6 +223,20 @@ An Orb is a named agent in the workspace: `Orbs/<name>/<name>.md`, its `Memory.m
 - **Loops**: an event that a plugin emits during an Orb's tool call starts no Orb.
 - **A while away**: after 7 days without you on this device, Noura holds every Orb's triggers until you answer whether to keep them running. The time you were last active and the hold live in `ai/orbs.json` in the app data.
 - **Quits**: Noura takes up a run that its quit left running at the next check, 10 seconds after the workspace opens, once per run, from the step its files show. A call whose result is in the chat is done. A call that may change something writes a line with its key to the record before it starts and again once it returns, so Noura writes the result of a call whose line says it ended, runs a call that never started, and ends the run `interrupted` with `orb_interrupted` at a call that only started. A call that only reads runs again. Until Noura takes a run up, its thread's messages stay as the quit left them.
+
+## Run leases
+
+In a workspace that syncs, one device of your account at a time runs an Orb's run, and the sync server decides which one by ordering the run's lease records ([sync v2 §34](../workspace-format/sync-v2.md#34-run-leases), ADR 0013). `crates/app-core/src/ai/run/lease.rs` holds the client:
+
+- **Taking**: a run takes its lease on its own thread before its first step, and again when it goes on after waiting for you. When another device holds it, the run stays with that device and this one leaves it.
+- **Renewing**: a keeper thread renews each lease every 15 seconds with a `ttl` of 60.
+- **Outside calls**: a web tool or a plugin's tool waits while the last renewal the server accepted is older than 45 seconds, and goes once a renewal succeeds.
+- **Ending**: a run that waits for you writes `released`, and any other ending writes `closed`. A record the server can't take yet waits for the keeper.
+- **Losing it**: a renewal that finds another holder stops the run at its next step boundary, and leaves its record `running` for that device. Two records at one epoch end the run `interrupted` with `run_lease_forked`.
+
+A plain chat and a workspace without sync take no lease. A run that starts while the server is out of reach goes on, its outside calls too, and takes its lease once the server answers.
+
+Every executor of an Orb fires the same trigger, so each one waits its rank times 5 seconds and then writes the lease's first record. The device whose record the server accepts starts the run. The rank follows the order of the devices the grant names, or `BLAKE3(run ID || device)` among the account's devices when the grant lets any of them run the Orb. A device that can't reach the server fires a trigger only when the grant names that device alone.
 
 ## Streaming
 

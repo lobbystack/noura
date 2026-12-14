@@ -60,6 +60,7 @@ pub(crate) mod orbs;
 pub mod prompt;
 mod questions;
 pub(crate) mod run;
+pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
 pub(crate) mod skills;
 mod tools;
 mod web;
@@ -489,6 +490,14 @@ pub(crate) struct Ai {
     /// Says this device's ID in the open workspace's sync, which run
     /// records name as their executor, or none while it doesn't sync.
     executor: Mutex<Option<Executor>>,
+    /// Says where the open workspace's runs take their leases, or none
+    /// while it doesn't sync (sync-v2.md §34).
+    lease_sites: Mutex<Option<run::lease::LeaseSites>>,
+    /// The leases of this device's runs.
+    leases: Mutex<run::lease::Leases>,
+    /// How long each rank among an Orb's executors waits before it takes
+    /// a trigger's run.
+    rank_wait: Mutex<std::time::Duration>,
     /// This device's app data folder, which holds the global `AGENTS.md`.
     app_data: PathBuf,
     /// The note open in the window that last sent a plugin an event, whose
@@ -581,6 +590,9 @@ impl Ai {
             orb_review: Mutex::new(None),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
             executor: Mutex::new(None),
+            lease_sites: Mutex::new(None),
+            leases: Mutex::new(run::lease::Leases::default()),
+            rank_wait: Mutex::new(orbs::triggers::RANK_WAIT),
             app_data: app_data.to_owned(),
             focus: Mutex::new(None),
             waiting_review: AtomicU32::new(0),

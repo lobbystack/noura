@@ -340,7 +340,7 @@ const WEB_FETCH: &str = "web_fetch";
 
 /// Whether `tool`, one of Noura's own, is a web tool. Each changes
 /// nothing, though its request leaves this device.
-pub(super) fn is_web_tool(tool: &str) -> bool {
+pub(crate) fn is_web_tool(tool: &str) -> bool {
     matches!(tool, WEB_SEARCH | WEB_FETCH)
 }
 

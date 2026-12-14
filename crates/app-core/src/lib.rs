@@ -93,6 +93,7 @@ pub use ai::{
 };
 #[cfg(feature = "test-hooks")]
 pub use ai::{AiRunStop, AiToolGate, estimate_tokens, trigger_run_id};
+pub use ai::{LeaseError, LeaseSite, LeaseTransport};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,

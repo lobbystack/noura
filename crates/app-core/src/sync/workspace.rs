@@ -1164,6 +1164,21 @@ impl WorkspaceSync {
             .collect()
     }
 
+    /// The active devices of `account` in the workspace, as the verified
+    /// policy counts them, sorted.
+    pub fn account_devices(&self, account: &Id) -> Vec<Id> {
+        let Some(remote) = self.remote.as_ref() else {
+            return Vec::new();
+        };
+        let snapshot = remote.policy().head_snapshot();
+        snapshot
+            .devices
+            .keys()
+            .filter(|device| snapshot.account_of(device).as_ref() == Some(account))
+            .copied()
+            .collect()
+    }
+
     /// The accepted policy head's revision.
     pub fn policy_revision(&self) -> u64 {
         self.accepted_revision()

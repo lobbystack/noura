@@ -866,6 +866,42 @@ impl Grants {
         newest_allowed(&files, orb, &self.workspaces(engine), &identity)
     }
 
+    /// The executors of the newest grant of `orb` that counts on this
+    /// device, with this device's ID as grants name it: the order in which
+    /// the Orb's executors take a trigger's run (sync-v2.md §34).
+    pub(crate) fn executors(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+    ) -> Option<(Executors, DeviceId)> {
+        let files = engine.read_consent_records(&grant_folder(&orb.id)).ok()?;
+        let identity = self.identity().ok()?;
+        let workspaces = self.workspaces(engine);
+        files
+            .iter()
+            .filter_map(|file| {
+                let signed = SignedRecord::parse(&file.bytes).ok()?;
+                let Subject::Orb {
+                    orb: named,
+                    executors,
+                    ..
+                } = &signed.record.subject
+                else {
+                    return None;
+                };
+                if *named != orb.id
+                    || !workspaces.contains(&signed.record.workspace)
+                    || signed.record.scope == Scope::Revoked
+                {
+                    return None;
+                }
+                let (seq, hash) = judge_record(&signed, &file.bytes, &identity).ok()?;
+                Some(((seq, hash), executors.clone()))
+            })
+            .max_by(|left, right| left.0.cmp(&right.0))
+            .map(|(_, executors)| (executors, identity.device()))
+    }
+
     /// The call approvals in the workspace `engine` opens that a device
     /// of this account signed for this workspace, from every run's
     /// folder, so an approval made on another device counts here. A
@@ -1097,6 +1133,26 @@ pub mod testing {
         seed: u8,
         account: [u8; 16],
     ) -> (String, Vec<u8>) {
+        grant_with(
+            root,
+            orb_path,
+            seq,
+            seed,
+            Account::Synced(account),
+            Executors::Any,
+        )
+    }
+
+    /// A grant like [`grant_from`]'s, for `account`, that lets `executors`
+    /// run the Orb.
+    pub fn grant_with(
+        root: &Path,
+        orb_path: &str,
+        seq: u64,
+        seed: u8,
+        account: Account,
+        executors: Executors,
+    ) -> (String, Vec<u8>) {
         let bytes = std::fs::read(root.join(orb_path)).expect("the Orb's file");
         let workspace_format::ParsedMarkdown::Managed(object) =
             workspace_format::parse_markdown(orb_path, &bytes)
@@ -1116,11 +1172,11 @@ pub mod testing {
                 orb: orb.id.clone(),
                 capabilities: Digest(allows.hash()),
                 allows,
-                executors: Executors::Any,
+                executors,
                 time_zone: "UTC".to_owned(),
             },
             scope: Scope::Always,
-            account: Account::Synced(account),
+            account,
             seq,
             signer: DeviceId(keys.device().0),
         };

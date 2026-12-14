@@ -292,6 +292,13 @@ impl Ai {
         mut local: Local,
         receiver: &Receiver<Event>,
     ) {
+        // An Orb's run in a workspace that syncs takes its lease first;
+        // one another device holds stays with that device (§34).
+        if !self.may_drive(id) {
+            lock(&self.state).runs.remove(id);
+            self.changed();
+            return;
+        }
         let mut events = VecDeque::from([Event::Start]);
         loop {
             let event = match events.pop_front() {
@@ -506,6 +513,7 @@ impl Ai {
             Effect::Release { step } => {
                 // The record stays running, at its step, for the device
                 // that takes the run up; this one lets it go.
+                self.drop_lease(id);
                 let _writing = lock(&local.writes);
                 if let Err(error) = self.checkpoint(id, engine, step, None) {
                     tracing::warn!(code = %error.code, "a released run kept its old step");
@@ -1075,6 +1083,12 @@ impl Ai {
                     ai.set_step(&run, words);
                 }
                 ai.gate(&info.call.name);
+                // A call that leaves the workspace waits while the run's
+                // lease is stale, so a holder cut off from the server
+                // sends nothing another device may send too (§34).
+                if info.target.as_ref().is_some_and(leaves_the_workspace) {
+                    ai.wait_for_fresh_lease(&run, &stopped);
+                }
                 let settled = match &info.target {
                     Some(target) => ai.run_call(&run, target, &info.call),
                     None => tools::Settled::Failed {
@@ -1333,6 +1347,12 @@ impl Ai {
                             "This Orb waits for review",
                             "ai_run",
                         ))
+                    } else if code == super::lease::LEASE_FORKED {
+                        failure_of(&CoreError::validation(
+                            code,
+                            "Two devices ran this at once",
+                            "ai_run",
+                        ))
                     } else {
                         failure_of(&CoreError::validation(
                             code,
@@ -1344,6 +1364,7 @@ impl Ai {
             }
         }
         self.settle_record(id);
+        self.end_lease(id, ending);
         if matches!(ending, Ending::Waiting(machine::Limit::Question)) {
             self.note_question(id);
         }
@@ -1743,6 +1764,12 @@ fn target_of(
 /// What a call to `target` may touch: Noura's note tools surely stay on
 /// this device and change nothing, and the plan and a question change
 /// only the run's own chat, so running them again is harmless.
+/// Whether a call to `target` may send something outside the workspace:
+/// a web tool, or any plugin's tool.
+fn leaves_the_workspace(target: &Target) -> bool {
+    target.plugin != KERNEL_PLUGIN_ID || crate::ai::orbs::is_web_tool(&target.tool)
+}
+
 fn reach_of(target: Option<&Target>) -> Reach {
     match target {
         Some(target)

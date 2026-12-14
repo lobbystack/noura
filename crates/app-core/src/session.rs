@@ -271,6 +271,14 @@ impl Session {
             ai.set_executor(Arc::new(move || {
                 syncing.upgrade().and_then(|session| session.this_device())
             }));
+            // An Orb's runs take their leases where the open workspace
+            // syncs (sync-v2.md §34).
+            let leasing = session.clone();
+            ai.set_lease_sites(Arc::new(move || {
+                leasing
+                    .upgrade()
+                    .and_then(|session| session.folder_sync().lease_site())
+            }));
             plugins.set_ai(ai.clone());
             // Speech records, transcribes and pastes with the system's
             // devices, and wakes every window as text arrives.

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE run_leases SET request = $3\n             WHERE workspace = $1 AND lease = $2 AND account = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "61746f8a7445d03d2533b4ddd2ae368b739c287810d8ae968bdc222e6d76e479"
+}

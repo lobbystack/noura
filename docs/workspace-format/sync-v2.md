@@ -2090,7 +2090,7 @@ Added on 2026-12-13 by ADR 0013. A run lease says which of your devices runs an 
 | tag | `tag(noura.run.lease)` | |
 | workspace | `id` | |
 | lease | `id` | the first 16 bytes of `BLAKE3(tag(noura.run.lease.id) \|\| workspace \|\| str run_id)`, so the server never sees the run's ID and every device computes the same lease for one run |
-| account | `id` | the account whose devices may hold the lease, fixed by the first record |
+| account | `id` | the account whose devices may hold the lease: the session's account, fixed by the first record |
 | epoch | `u64` | 1 for the first record, then one more at each change of holder |
 | holder | `opt<id>` | the device that runs the run, present exactly when `state` is held |
 | previous | `digest` | the digest of the record this one replaces; 32 zero bytes for the first |
@@ -2103,7 +2103,7 @@ Decoders reject an `epoch` of 0, a `ttl` outside 1 to 120, a held record without
 
 ### Transitions
 
-`PUT /v2/workspaces/{w}/leases/{lease}` takes a record whose `workspace` and `lease` name the route (else `bad_request`) and whose `signer` is the session's device (else `forbidden`), with a signature that verifies under the signer's card (else `signature_invalid`). The server accepts it when the signer and any new holder are active devices of `account` in the workspace's policy, and the record follows the one the server holds by one of four transitions:
+`PUT /v2/workspaces/{w}/leases/{lease}` takes a record whose `workspace` and `lease` name the route (else `bad_request`) and whose `signer` is the session's device (else `forbidden`), with a signature that verifies under the signer's card (else `signature_invalid`). The server keeps each account's leases apart: it holds a lease under its workspace, `account` and `lease`, and answers a record whose `account` isn't the session's with `lease_conflict` and no record. A member of another account who shares the workspace and computes the same lease ID from a run it can read takes a lease of its own, and never sees or blocks yours. The server accepts a record when the signer and any new holder are active devices of `account` in the workspace's policy, and the record follows the one the server holds for that account by one of four transitions:
 
 - **First record**: the server holds no record for the lease, `epoch` is 1, `previous` is zeros, and the signer holds the lease.
 - **Renewal**: the signer holds the lease, and `epoch`, `holder` and `state` stay the same. `ttl` may change.
@@ -2128,7 +2128,7 @@ The server orders the writes to one lease, so of the devices that race to take i
 | signer | `id` | the asking device |
 | sig | `sig` | by `signer` |
 
-`POST .../leases/{lease}/request` keeps the request as the lease's latest when its `signer` is the session's device and an active device of the lease's account, and the lease isn't closed and sits at the request's `epoch`, else `lease_conflict` with the record. `to` must be an active device of that account, else `bad_request`. A renewal keeps the request, and a new epoch drops it. `GET .../leases/{lease}` returns the record and the latest request to a device of the lease's account, and `not_found` to any other.
+`POST .../leases/{lease}/request` keeps the request as the lease's latest when its `signer` is the session's device and an active device of the lease's account, and the lease isn't closed and sits at the request's `epoch`, else `lease_conflict` with the record. `to` must be an active device of that account, else `bad_request`. A renewal keeps the request, and a new epoch drops it. `GET .../leases/{lease}` returns the record and the latest request of the session's account's lease, and `not_found` when that account holds none.
 
 ### Realtime
 
@@ -2136,11 +2136,11 @@ Each record the server accepts and each move request reaches every connected dev
 
 ### Holders
 
-The holder renews every 15 seconds with a `ttl` of 60. It writes `released` when the run waits for you and `closed` when the run ends. While its last accepted renewal is older than 45 seconds, it sends nothing outside the workspace, such as a connector write or a web fetch, and sends it once a renewal succeeds. A workspace without sync takes no lease, and a run started on a device that can't reach the server takes its lease when the device reconnects.
+The holder renews every 15 seconds with a `ttl` of 60. It writes `released` when the run waits for you and `closed` when the run ends. While its last accepted renewal is older than 45 seconds, it sends nothing outside the workspace, such as a connector write or a web fetch, and sends it once a renewal succeeds. The holder counts those 45 seconds from when it sent the renewal, so a slow answer can't stretch them past the 60 seconds after which another device may take the lease over. A clock that went back since counts as stale. A workspace without sync takes no lease, and a run started on a device that can't reach the server takes its lease when the device reconnects.
 
 A triggered run's ID derives from its trigger key, so every executor of an Orb computes the same lease for one firing. Each executor waits its rank times 5 seconds, ranked by the grant's `executors` order or, for `any`, by `BLAKE3(run ID || device)`, then writes the first record. The others get `lease_conflict` and start nothing. A device that can't reach the server fires a trigger only when the grant names it as the only executor.
 
-A device that meets a record at the epoch it holds with another holder or state knows that the server accepted two records at one epoch, which an honest server never does. It pauses the run with `run_lease_forked` and shows both devices.
+A device that meets a record at the epoch it holds with another holder or state knows that the server accepted two records at one epoch, which an honest server never does. It pauses the run: the run ends `interrupted` with `run_lease_forked` and writes no more lease records.
 
 ### What the server learns
 

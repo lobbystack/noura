@@ -59,6 +59,7 @@ mod injection;
 mod kernel_commands;
 mod keys;
 mod layout;
+mod leases;
 mod link_fragments;
 mod link_report;
 mod link_suggestions;

@@ -1416,10 +1416,11 @@ pub trait ReadTxn: Send {
         workspace: Id,
         now: u64,
     ) -> impl Future<Output = Result<Vec<ShareRow>>> + Send;
-    /// The run lease `lease` of `workspace` (§34).
+    /// The run lease `lease` of `account` in `workspace` (§34).
     fn lease(
         &mut self,
         workspace: Id,
+        account: Id,
         lease: Id,
     ) -> impl Future<Output = Result<Option<LeaseRow>>> + Send;
     /// The run leases of `account` in `workspace`, for its devices'
@@ -2097,6 +2098,7 @@ pub trait WriteTxn: ReadTxn {
     fn lease_for_update(
         &mut self,
         workspace: Id,
+        account: Id,
         lease: Id,
     ) -> impl Future<Output = Result<Option<LeaseRow>>> + Send;
     /// Holds `account`'s leases against another first record until the
@@ -2104,7 +2106,8 @@ pub trait WriteTxn: ReadTxn {
     fn lock_account_leases(&mut self, account: Id) -> impl Future<Output = Result<()>> + Send;
     /// How many of `account`'s leases aren't closed.
     fn active_leases(&mut self, account: Id) -> impl Future<Output = Result<u64>> + Send;
-    /// Stores a new lease unless one exists under its workspace and ID.
+    /// Stores a new lease unless one exists under its workspace, account
+    /// and ID.
     /// Returns whether it stored it.
     fn insert_lease(&mut self, row: &LeaseRow) -> impl Future<Output = Result<bool>> + Send;
     /// Replaces a lease's record and every field that follows from it,
@@ -2114,6 +2117,7 @@ pub trait WriteTxn: ReadTxn {
     fn set_lease_request(
         &mut self,
         workspace: Id,
+        account: Id,
         lease: Id,
         request: &[u8],
     ) -> impl Future<Output = Result<()>> + Send;
