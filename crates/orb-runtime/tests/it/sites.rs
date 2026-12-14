@@ -424,35 +424,44 @@ pub async fn eval(
     tab: orb_runtime::browser::TabId,
     expression: &str,
 ) -> serde_json::Value {
+    try_eval(browser, tab, expression).await.unwrap()
+}
+
+async fn try_eval(
+    browser: &OrbBrowser,
+    tab: orb_runtime::browser::TabId,
+    expression: &str,
+) -> Result<serde_json::Value, orb_runtime::browser::BrowserError> {
     let result = browser
         .call(
             tab,
             "Runtime.evaluate",
             serde_json::json!({"expression": expression, "returnByValue": true, "awaitPromise": true}),
         )
-        .await
-        .unwrap();
-    result["result"]["value"].clone()
+        .await?;
+    Ok(result["result"]["value"].clone())
 }
 
 /// Polls `expression` until it returns `true`, for up to 60 seconds:
 /// Chrome under emulation on a busy Windows on Arm runner is slow. A
 /// failure says where the tab was and what it showed.
 pub async fn wait_until(browser: &OrbBrowser, tab: orb_runtime::browser::TabId, expression: &str) {
-    for _ in 0..600 {
-        if eval(browser, tab, expression).await == serde_json::Value::Bool(true) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while std::time::Instant::now() < deadline {
+        // A page still starting may not answer in time; that's "not yet".
+        if let Ok(serde_json::Value::Bool(true)) = try_eval(browser, tab, expression).await {
             return;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let page = eval(
+    let page = try_eval(
         browser,
         tab,
         "JSON.stringify({href: location.href, ready: document.readyState, title: document.title, text: document.body ? document.body.innerText.slice(0, 300) : null})",
     )
     .await;
     let tabs = browser.tabs().await;
-    panic!("{expression} never held. The page: {page}. The tabs: {tabs:?}");
+    panic!("{expression} never held. The page: {page:?}. The tabs: {tabs:?}");
 }
 
 // ---- Chrome's processes ------------------------------------------------

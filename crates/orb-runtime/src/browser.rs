@@ -913,8 +913,8 @@ impl Inner {
         }
     }
 
-    /// Attaches to a tab's page and turns on the page and network events
-    /// the controller watches.
+    /// Attaches to a tab's page and turns on the network events the
+    /// controller watches.
     async fn attach(&self, session: &Session, tab: TabId) -> Result<String> {
         let target = self
             .tabs
@@ -936,7 +936,11 @@ impl Inner {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        for (method, params) in [("Page.enable", json!({})), ("Network.enable", json!({}))] {
+        // Network events come from the browser process, so this answers
+        // at once. The Page domain waits for the renderer, which can take
+        // half a minute to start under emulation; only the live view needs
+        // it, and turns it on itself.
+        for (method, params) in [("Network.enable", json!({}))] {
             session
                 .cdp
                 .call(method, params, Some(&id))

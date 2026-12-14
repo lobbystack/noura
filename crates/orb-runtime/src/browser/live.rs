@@ -162,6 +162,7 @@ async fn stream_tab(
     let mut events = session.cdp.subscribe(move |event: &Event| {
         event.method == "Page.screencastFrame" && event.session.as_deref() == Some(wanted.as_str())
     });
+    let _ = session.cdp.call("Page.enable", json!({}), Some(id)).await;
     let started = session
         .cdp
         .call(
