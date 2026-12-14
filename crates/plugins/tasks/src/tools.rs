@@ -16,12 +16,12 @@ use crate::commands;
 const PROPERTIES: &str = r#"{
   "type": "object",
   "properties": {
-    "status": {"enum": ["todo", "in-progress", "done", "cancelled", null]},
-    "priority": {"enum": ["low", "medium", "high", "urgent", null]},
-    "assignee": {"type": ["string", "null"], "description": "The name of the person who does the task."},
-    "project": {"type": ["string", "null"], "description": "A link to a project, such as [[Garden]], or the project's stable ID."},
-    "source": {"type": ["string", "null"], "description": "A link to the object the task came from, such as [[Team sync]], or its stable ID."},
-    "due": {"type": ["string", "null"], "description": "A day as YYYY-MM-DD, or an RFC 3339 time with its offset."},
+    "status": {"title": "Status", "enum": ["todo", "in-progress", "done", "cancelled", null]},
+    "priority": {"title": "Priority", "enum": ["low", "medium", "high", "urgent", null]},
+    "assignee": {"title": "Assignee", "type": ["string", "null"], "description": "The name of the person who does the task."},
+    "project": {"title": "Project", "type": ["string", "null"], "description": "A link to a project, such as [[Garden]], or the project's stable ID."},
+    "source": {"title": "From", "type": ["string", "null"], "description": "A link to the object the task came from, such as [[Team sync]], or its stable ID."},
+    "due": {"title": "Due", "type": ["string", "null"], "description": "A day as YYYY-MM-DD, or an RFC 3339 time with its offset."},
     "kanban_order": {"type": ["string", "null"]}
   },
   "additionalProperties": false
@@ -57,8 +57,8 @@ pub(crate) fn tools() -> Vec<Tool> {
                 r#"{{
   "type": "object",
   "properties": {{
-    "title": {{"type": "string", "minLength": 1}},
-    "body": {{"type": "string"}},
+    "title": {{"title": "Title", "type": "string", "minLength": 1}},
+    "body": {{"title": "Notes", "type": "string"}},
     "properties": {PROPERTIES}
   }},
   "required": ["title"],
@@ -79,7 +79,7 @@ pub(crate) fn tools() -> Vec<Tool> {
   "properties": {{
     "id": {{"type": "string"}},
     "expected_revision": {{"type": "string"}},
-    "body": {{"type": "string"}},
+    "body": {{"title": "Notes", "type": "string"}},
     "properties": {PROPERTIES}
   }},
   "required": ["id", "expected_revision"],

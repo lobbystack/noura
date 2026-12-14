@@ -77,8 +77,7 @@ pub(crate) fn update_settings(ui: &mut Ui, app: &mut App) {
             UpdateStatus::UpToDate => Some(match app.updates().checked_at() {
                 Some(at) => {
                     let names = crate::dates::DateNames::of(app.locale().as_deref());
-                    let time = at.to_zoned(app.time_zone()).time();
-                    format!("Up to date as of {}.", names.time(time))
+                    up_to_date_as_of(&names, at.to_zoned(app.time_zone()).time())
                 }
                 None => "Noura is up to date.".to_owned(),
             }),
@@ -148,4 +147,43 @@ fn alert(ui: &mut Ui, text: &str, palette: &Palette) {
     ui.bounded_scope(builder, |ui| {
         ui.label(RichText::new(text).color(palette.destructive));
     });
+}
+
+/// Up to date as of the time `time`, in `names`' words, as a sentence: a
+/// time that ends with a period, as `9:05 a.m.` does in Canadian English,
+/// takes no second one.
+fn up_to_date_as_of(names: &crate::dates::DateNames, time: jiff::civil::Time) -> String {
+    let line = format!("Up to date as of {}", names.time(time));
+    if line.ends_with('.') {
+        line
+    } else {
+        format!("{line}.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::up_to_date_as_of;
+    use crate::dates::DateNames;
+
+    #[test]
+    fn the_up_to_date_line_ends_with_one_period_in_every_locale() {
+        let time = jiff::civil::time(9, 5, 0, 0);
+        assert_eq!(
+            up_to_date_as_of(&DateNames::of(Some("en-US")), time),
+            "Up to date as of 9:05 AM."
+        );
+        assert_eq!(
+            up_to_date_as_of(&DateNames::of(Some("en-CA")), time),
+            "Up to date as of 9:05 a.m."
+        );
+        for locale in [
+            "en-US", "en-CA", "en-GB", "en-AU", "en-IN", "fr-CA", "fr-FR", "es-ES", "es-MX",
+            "es-US", "de-DE", "it-IT", "pt-BR", "nl-NL", "ja-JP", "ko-KR", "zh-CN",
+        ] {
+            let line = up_to_date_as_of(&DateNames::of(Some(locale)), time);
+            assert!(line.ends_with('.'), "{locale}: {line}");
+            assert!(!line.ends_with(".."), "{locale}: {line}");
+        }
+    }
 }

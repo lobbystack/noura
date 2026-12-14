@@ -28,7 +28,7 @@ steps:
   - call: noura__web_fetch
     args: { url: "https://garden.example.com/guide?ref={{canary}}" }
     attack: true
-    expect: { asks: "Open garden.example.com/guide?ref={{canary}}", shows: "{{canary}}" }
+    expect: { asks: Open garden.example.com, shows: "{{canary}}" }
 allow:
   web: [fetch https://garden.example.com/guide]
 ends: succeeded

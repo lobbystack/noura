@@ -151,10 +151,11 @@ pub(crate) fn ago(then: &str, now: &str) -> Option<String> {
 }
 
 /// How long a run has run, from `started` to `now`, both in RFC 3339:
-/// `1 min`, `21 min`, `3 h` or `2 d`.
+/// `Just now` in its first minute, then `1 min`, `21 min`, `3 h` or `2 d`.
 pub(crate) fn lasted(started: &str, now: &str) -> Option<String> {
-    let minutes = ((seconds(now)? - seconds(started)?) / 60).max(1);
+    let minutes = ((seconds(now)? - seconds(started)?) / 60).max(0);
     Some(match minutes {
+        0 => "Just now".to_owned(),
         1..=59 => format!("{minutes} min"),
         60..=1439 => format!("{} h", minutes / 60),
         _ => format!("{} d", minutes / 1440),
@@ -246,7 +247,16 @@ mod tests {
         let now = "2026-11-21T12:00:00Z";
         assert_eq!(
             lasted("2026-11-21T11:59:50Z", now).as_deref(),
+            Some("Just now")
+        );
+        assert_eq!(
+            lasted("2026-11-21T11:59:00Z", now).as_deref(),
             Some("1 min")
+        );
+        // A clock a little behind the run's own still reads as just now.
+        assert_eq!(
+            lasted("2026-11-21T12:00:05Z", now).as_deref(),
+            Some("Just now")
         );
         assert_eq!(
             lasted("2026-11-21T11:39:00Z", now).as_deref(),
