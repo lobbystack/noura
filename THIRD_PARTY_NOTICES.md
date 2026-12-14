@@ -12,6 +12,8 @@ The v2 sync server (`sync-server`, `sync-store`, `sync-store-sqlite` and `sync-s
 
 The sync server's account pages run passkey ceremonies with `webauthn-rs`, `webauthn-rs-core`, `webauthn-attestation-ca` and `base64urlsafedata` 0.5.5 from https://github.com/kanidm/webauthn-rs, under MPL-2.0, unmodified, and render askama templates (MIT/Apache-2.0); they send mail with lettre (MIT) or Resend's API. `account-web`, the WebAssembly module those pages load, holds `webauthn-rs-proto` and `base64urlsafedata` 0.5.5 under MPL-2.0, unmodified, with wasm-bindgen, js-sys and web-sys (MIT/Apache-2.0). The module ships with `crates/account-web/THIRD_PARTY_NOTICES.txt`, which names those crates and carries the MPL-2.0 text, and the server serves it beside the module at `/account/assets/THIRD_PARTY_NOTICES.txt`. The server's container image carries `crates/sync-server/THIRD_PARTY_NOTICES.txt` at `/usr/share/noura/THIRD_PARTY_NOTICES.txt`, which names the crates the binary links and carries the MPL-2.0 text. The server's tests sign up with passkey-rs (`passkey-client` and `passkey-authenticator`, MIT/Apache-2.0), and account-web's browser test drives Chrome through chromiumoxide (MIT/Apache-2.0). These are dependencies, not copied donor implementations.
 
+The Orbs' browser tools find a page's site with the `psl` crate (MIT/Apache-2.0), which compiles in Mozilla's Public Suffix List, unmodified, under MPL-2.0. The list's source is at https://github.com/publicsuffix/list. They encode screenshots with the `png` crate (MIT/Apache-2.0). These are dependencies, not copied donor implementations.
+
 Sync protocol v2 (`sync-protocol` and `sync-key-envelope`) uses ed25519-dalek 3 and x25519-dalek 3 (BSD-3-Clause), hpke with x-wing and ml-kem, chacha20poly1305, aead-stream and getrandom (MIT/Apache-2.0), and blake3 (CC0-1.0/Apache-2.0). These are dependencies, not copied donor implementations. Its tests read one draft-ietf-hpke-pq vector taken from the `hpke` package and the Wycheproof sets through the `wycheproof` crate (Apache-2.0); see `docs/provenance/sync-v2-test-vectors.md`.
 
 Notable runtime dependencies include the Apache-2.0 licensed official Rust MCP SDK (`rmcp`), dual MIT/Apache-2.0 `genai`, MIT/Apache-2.0 `keyring`, and MIT `trash`. Desktop release packaging includes the generated license file described above.
@@ -661,9 +663,9 @@ Codex's license follows.
     See the License for the specific language governing permissions and
     limitations under the License.
 
-## Vercel agent-browser (the Windows Chrome spawner)
+## Vercel agent-browser (the Windows Chrome spawner and snapshot references)
 
-`crates/orb-runtime/src/browser/windows.rs` adapts `cli/src/native/cdp/windows_process.rs` from https://github.com/vercel-labs/agent-browser at commit `8e9f220d` under the Apache License, Version 2.0. The file names its source and says that Noura changed it, and [the agent-browser provenance record](docs/provenance/agent-browser.md) lists the changes. agent-browser has no `NOTICE` file. Its license, the Apache License 2.0 printed in full under OpenAI Codex above, carries this copyright line:
+`crates/orb-runtime/src/browser/windows.rs` adapts `cli/src/native/cdp/windows_process.rs`, and `crates/orb-runtime/src/browser/snapshot.rs` adapts parts of `cli/src/native/snapshot.rs` and `cli/src/native/element.rs`, from https://github.com/vercel-labs/agent-browser at commit `8e9f220d` under the Apache License, Version 2.0. Each file names its source and says that Noura changed it, and [the agent-browser provenance record](docs/provenance/agent-browser.md) lists the changes. agent-browser has no `NOTICE` file. Its license, the Apache License 2.0 printed in full under OpenAI Codex above, carries this copyright line:
 
 Copyright 2025 Vercel Inc.
 
