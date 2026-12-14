@@ -609,10 +609,10 @@ impl Ai {
         if !browser.below_floor(&floor) {
             return;
         }
-        if client.refresh_due() {
-            if let Err(error) = self.commands.runtime().block_on(client.refresh()) {
-                tracing::debug!(%error, "the toolchain manifest didn't refresh");
-            }
+        if client.refresh_due()
+            && let Err(error) = self.commands.runtime().block_on(client.refresh())
+        {
+            tracing::debug!(%error, "the toolchain manifest didn't refresh");
         }
         let floor = client
             .manifest()
