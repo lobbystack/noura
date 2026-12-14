@@ -87,8 +87,12 @@ pub use ai::commands::{
     CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,
     YIELD_AFTER as COMMAND_YIELD_AFTER,
 };
+pub use ai::orbs::panel::{
+    ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
+};
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::skills::SkillRow;
+pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
     AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
     AiProviderRow, AiQuestion, AiToolPrompt, DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, OrbsHome,
@@ -102,7 +106,7 @@ pub use ai::{LeaseError, LeaseSite, LeaseTransport};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
-    Rename, Screen, SearchScope, UnsavedPrompt,
+    Rename, Screen, SearchScope, UnsavedPrompt, WaitingAction,
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
@@ -243,7 +247,7 @@ pub use plugin_host::{
     ActivityState, AiChatRun, AiEffort, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus,
     AiOrbStart, AiOrbState, Avatar as PluginAvatar, CalendarMode, Check as PluginCheck, Choice,
     Color as PluginColor, Column, ColumnPress, EditableStyle, Event as PluginEvent, Field, Grant,
-    HeadingLevel, Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove,
+    HeadingLevel, HostKind, Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove,
     Naming as PluginNaming, PickerOption, SortOrder, Submission, Target, Value as InputValue, View,
     ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
 };

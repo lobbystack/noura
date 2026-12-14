@@ -60,6 +60,7 @@ mod skills;
 mod speech;
 mod view;
 mod viewers;
+mod waiting;
 mod web;
 
 pub use drops::DragOut;
@@ -75,6 +76,7 @@ pub use speech::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
     SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
+pub use waiting::WaitingAction;
 
 /// What the window shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -373,6 +375,9 @@ pub struct App {
     test_inbox_sections: Vec<crate::plugins::PluginSection>,
     /// What you typed in plugins' name fields that hasn't reached them.
     name_drafts: Vec<NameDraft>,
+    /// The plugin page whose composer takes the keyboard next, as after
+    /// Reply in Waiting for you.
+    composer_focus: Option<String>,
     /// The MCP server AI tools start, once a client offers it.
     mcp: Option<crate::mcp_setup::McpServer>,
     /// Where Test connection stands.
@@ -489,6 +494,7 @@ impl App {
             #[cfg(feature = "test-hooks")]
             test_inbox_sections: Vec::new(),
             name_drafts: Vec::new(),
+            composer_focus: None,
             mcp: None,
             mcp_test: crate::mcp_setup::McpTest::default(),
             mcp_answer: None,

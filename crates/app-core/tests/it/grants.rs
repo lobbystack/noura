@@ -191,7 +191,7 @@ fn pauses() {
     .file(&granted, WORKSPACE);
     assert_eq!(
         judge(&[expired], &granted, &identity, None),
-        Err(Pause::Expired)
+        Err(Pause::Expired("2026-12-01T00:00:00Z".parse().unwrap()))
     );
 
     // A grant for other devices than this one.
@@ -636,12 +636,12 @@ fn approve_signs_the_new_hash() {
     let review = app.orb_review().unwrap();
     assert_eq!(review.orb_id, MEETINGS);
     let changed: Vec<(&str, bool)> = review
-        .lines
+        .changes
         .iter()
-        .map(|line| (line.text.as_str(), line.added))
+        .map(|change| (change.words.as_str(), change.added))
         .collect();
     assert_eq!(changed, [("Reach api.github.com", true)]);
-    assert_eq!(review.reason, "Someone changed what it can do.");
+    assert_eq!(review.because, "Someone changed what it can do.");
     app.answer_orb_review(MEETINGS, false).unwrap();
     assert!(app.orb_review().is_none());
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);

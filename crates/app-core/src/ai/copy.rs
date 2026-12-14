@@ -1,12 +1,18 @@
 //! The words Orbs show that Noura, not the AI plugin, decides: how a run
-//! stands, what it does now, and where it runs. Every client takes them
-//! from here, so a phone and the desktop say the same thing. They follow
-//! the Strings table of the Orbs interface design.
+//! stands, what it does now, where it runs, why an Orb waits for review
+//! and what changed in what it may do. Every client takes them from here,
+//! so a phone and the desktop say the same thing. They follow the Strings
+//! table of the Orbs interface design.
 
+mod triggers;
+
+use jiff::{Timestamp, tz::TimeZone};
 use serde_json::Value;
-use workspace_format::orb::RunStatus;
+use workspace_format::orb::{ApprovalMode, Capabilities, EVERYTHING, RunStatus};
 
-use crate::Platform;
+use crate::{Platform, grants::PauseReason};
+
+pub use triggers::words as trigger_words;
 
 /// The ID of the place that is this device.
 pub const THIS_DEVICE: &str = "this-device";
@@ -19,6 +25,146 @@ pub fn this_device(platform: Platform) -> &'static str {
         Platform::Windows => "This PC",
         Platform::Linux => "This computer",
     }
+}
+
+/// `This Mac`, `This PC` or `This computer` in the middle of a sentence:
+/// `this Mac`.
+fn this_device_in_a_sentence(platform: Platform) -> &'static str {
+    match platform {
+        Platform::MacOs => "this Mac",
+        Platform::Windows => "this PC",
+        Platform::Linux => "this computer",
+    }
+}
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// A day as a sentence names it: `3 December`, with its year when it
+/// isn't the year of `now`, in `zone`.
+fn day(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+    let date = at.to_zoned(zone.clone()).date();
+    let month = MONTHS[usize::try_from(date.month() - 1).unwrap_or(0)];
+    if date.year() == now.to_zoned(zone.clone()).date().year() {
+        format!("{} {month}", date.day())
+    } else {
+        format!("{} {month} {}", date.day(), date.year())
+    }
+}
+
+/// Why an Orb waits for review, in one sentence, as its review sheet and
+/// Waiting for you say it on `platform`, with days in `zone`.
+pub fn pause_reason(
+    reason: &PauseReason,
+    platform: Platform,
+    now: Timestamp,
+    zone: &TimeZone,
+) -> String {
+    match reason {
+        PauseReason::ChangedBy(name) => format!("{name} changed what it can do."),
+        PauseReason::ChangedByItself => "It changed what it can do.".to_owned(),
+        PauseReason::ChangedBySomeone => "Someone changed what it can do.".to_owned(),
+        PauseReason::Ended(until) => {
+            format!("Your approval ended on {}.", day(*until, now, zone))
+        }
+        PauseReason::NotHere => format!(
+            "It isn't set to run on {}.",
+            this_device_in_a_sentence(platform)
+        ),
+        PauseReason::NotApproved => "Not approved yet.".to_owned(),
+        PauseReason::Other(pause) => pause.reason().to_owned(),
+    }
+}
+
+/// A folder or an object a capability names, as a line names it: its
+/// last part without `.md` or a trailing slash, as `Finance` for
+/// `Work/Finance/`.
+fn place_name(target: &str) -> &str {
+    let target = target.trim_end_matches('/');
+    let last = target.rsplit('/').next().unwrap_or(target);
+    last.strip_suffix(".md").unwrap_or(last)
+}
+
+/// What `capabilities` allow, one line each, in the order ADR 0009 lists
+/// the fields, as the review sheet words them. `provider` names each
+/// provider, and `plugin_name` each plugin.
+pub fn capability_lines(
+    capabilities: &Capabilities,
+    provider: &dyn Fn(&str) -> String,
+    plugin_name: &dyn Fn(&str) -> String,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    for tool in &capabilities.tools {
+        if let Some((plugin, name)) = tool.split_once("__") {
+            let plugin = plugin_name(plugin);
+            lines.push(if name == "*" {
+                format!("Use {plugin}")
+            } else {
+                format!("Use {plugin}: {name}")
+            });
+        }
+    }
+    if capabilities.reads.is_empty() {
+        lines.push("Read the whole workspace".to_owned());
+    }
+    for read in &capabilities.reads {
+        lines.push(format!("Read {}", place_name(read)));
+    }
+    for write in &capabilities.writes {
+        lines.push(if write == EVERYTHING {
+            "Change files in the whole workspace".to_owned()
+        } else {
+            format!("Change files in {}", place_name(write))
+        });
+    }
+    for trigger in &capabilities.triggers {
+        let words = trigger_words(trigger);
+        lines.push(if trigger.trim_start().starts_with("schedule ") {
+            format!("Run on a schedule: {words}")
+        } else {
+            // `When a meeting ends` reads `Run when a meeting ends`.
+            let mut letters = words.chars();
+            let words: String = letters
+                .next()
+                .map(|first| first.to_lowercase().chain(letters).collect())
+                .unwrap_or_default();
+            format!("Run {words}")
+        });
+    }
+    for host in &capabilities.network {
+        lines.push(format!("Reach {host}"));
+    }
+    for connector in &capabilities.connectors {
+        lines.push(format!("Use {connector}"));
+    }
+    if capabilities.code {
+        lines.push("Run code".to_owned());
+    }
+    if capabilities.browser {
+        lines.push("Use a browser".to_owned());
+    }
+    if capabilities.full_access {
+        lines.push("Full access".to_owned());
+    }
+    if capabilities.approval == ApprovalMode::Auto {
+        lines.push("Stop asking before changes".to_owned());
+    }
+    if let Some(id) = &capabilities.provider {
+        lines.push(format!("Use {}", provider(id)));
+    }
+    lines
 }
 
 /// How a run stands or ended, in a word or two. `quiet` says it found
