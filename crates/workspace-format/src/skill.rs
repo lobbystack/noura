@@ -213,6 +213,38 @@ pub fn is_in_skills_folder(path: &str) -> bool {
     lower == SKILLS_FOLDER || lower.starts_with(&format!("{SKILLS_FOLDER}/"))
 }
 
+/// The files operating systems leave in folders, which a skill's hash
+/// leaves out and sync doesn't carry.
+pub const LEFT_BY_SYSTEMS: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+/// Whether sync carries the file at `path`, a workspace path: a file at any
+/// depth in a folder of `.agents/skills`, spelled with that case, whose
+/// name doesn't start with a dot, except the files [`LEFT_BY_SYSTEMS`].
+/// These are the files a skill's hash covers, so a skill synced to another
+/// device keeps its hash. Files directly in `.agents/skills`, its dot
+/// folders and the rest of `.agents` stay out, as every other dot folder
+/// does (docs/workspace-format/v1.md, Local metadata).
+pub fn is_synced_skill_file(path: &str) -> bool {
+    let Some(rest) = path
+        .strip_prefix(SKILLS_FOLDER)
+        .and_then(|rest| rest.strip_prefix('/'))
+    else {
+        return false;
+    };
+    let mut parts = rest.split('/');
+    let Some(folder) = parts.next() else {
+        return false;
+    };
+    let inside: Vec<&str> = parts.collect();
+    let Some(name) = inside.last() else {
+        return false;
+    };
+    !folder.is_empty()
+        && !folder.starts_with('.')
+        && inside.iter().all(|part| !part.is_empty())
+        && !LEFT_BY_SYSTEMS.contains(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +325,14 @@ mod tests {
             assert_eq!(
                 is_in_skills_folder(path),
                 case["skills_folder"].as_bool().unwrap(),
+                "{path}"
+            );
+        }
+        for case in fixture["synced"].as_array().unwrap() {
+            let path = case["path"].as_str().unwrap();
+            assert_eq!(
+                is_synced_skill_file(path),
+                case["synced"].as_bool().unwrap(),
                 "{path}"
             );
         }

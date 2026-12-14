@@ -215,6 +215,10 @@ pub struct WorkspaceSync {
     /// Whether a test signs a path without checking it.
     #[cfg(feature = "test-hooks")]
     any_path: bool,
+    /// Whether a test reads records as Noura 0.4.8 does, which counts a
+    /// `skill_file` payload as unreadable.
+    #[cfg(feature = "test-hooks")]
+    reads_like_0_4_8: bool,
     /// Why the device stopped writing the domain, such as
     /// `sync_reseal_limit` (§14).
     stopped: Option<&'static str>,
@@ -576,6 +580,8 @@ impl WorkspaceSync {
             finding: Finding::default(),
             #[cfg(feature = "test-hooks")]
             any_path: false,
+            #[cfg(feature = "test-hooks")]
+            reads_like_0_4_8: false,
             move_wait: MOVE_WAIT,
             rotation_wait: super::upkeep::KEY_HOLDER_WAIT.end,
             rotation_due: BTreeMap::new(),
@@ -725,6 +731,8 @@ impl WorkspaceSync {
             finding: Finding::default(),
             #[cfg(feature = "test-hooks")]
             any_path: false,
+            #[cfg(feature = "test-hooks")]
+            reads_like_0_4_8: false,
             move_wait: MOVE_WAIT,
             rotation_wait: super::upkeep::KEY_HOLDER_WAIT.end,
             rotation_due: BTreeMap::new(),
@@ -1058,6 +1066,14 @@ impl WorkspaceSync {
         let signed = self.sign_file_at(path, bytes);
         self.any_path = false;
         signed
+    }
+
+    /// Reads the records this device pulls from now on as Noura 0.4.8
+    /// does, which doesn't know the `skill_file` kind and counts such a
+    /// record as unreadable (§13).
+    #[cfg(feature = "test-hooks")]
+    pub fn read_like_0_4_8(&mut self) {
+        self.reads_like_0_4_8 = true;
     }
 
     /// `synced` as a payload's path, once it passes §13's rules.
@@ -5060,6 +5076,12 @@ impl WorkspaceSync {
                     match check_operation(
                         remote, &self.keys, &ended, &mut log, op, entry.seq, fetcher,
                     )? {
+                        #[cfg(feature = "test-hooks")]
+                        Judged::Record(mut record) if self.reads_like_0_4_8 => {
+                            // Noura 0.4.8 knows no kind 5 (§13).
+                            record.payload = record.payload.filter(|p| !p.kind.is_skill_file());
+                            records.push(*record);
+                        }
                         Judged::Record(record) => records.push(*record),
                         Judged::Ignored => {}
                         Judged::NoKey => return Ok(None),

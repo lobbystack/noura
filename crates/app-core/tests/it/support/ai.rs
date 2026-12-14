@@ -663,7 +663,8 @@ fn walk(folder: &std::path::Path, root: &std::path::Path, found: &mut Vec<(Strin
 /// panel once the page draws, as after a relaunch: the default Orb lists
 /// its chats there.
 pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let deadline =
+        std::time::Instant::now() + app_core::patience(std::time::Duration::from_secs(120));
     loop {
         super::settle(app);
         if on_home(app) {

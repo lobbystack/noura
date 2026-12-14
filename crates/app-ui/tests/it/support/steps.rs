@@ -21,7 +21,9 @@ impl Busy for app_ui::NouraUi {
 }
 
 /// How long a test waits for background work or for something to show.
-const PATIENCE: Duration = Duration::from_secs(120);
+fn patience() -> Duration {
+    app_core::patience(Duration::from_secs(120))
+}
 
 /// Run frames until the app finishes background work and the window stops
 /// asking for more. The spinner keeps repainting while work runs, so this
@@ -29,7 +31,7 @@ const PATIENCE: Duration = Duration::from_secs(120);
 /// their own threads, so it waits in real time for them.
 #[track_caller]
 pub fn settle<S: Busy>(harness: &mut Harness<'static, S>) {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Instant::now() + patience();
     loop {
         harness.step();
         if !harness.state().busy() {
@@ -51,7 +53,7 @@ pub fn settle<S: Busy>(harness: &mut Harness<'static, S>) {
 /// or a PDF search field's caret, waits with this.
 #[track_caller]
 pub fn idle<S: Busy>(harness: &mut Harness<'static, S>) {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Instant::now() + patience();
     loop {
         harness.step();
         if !harness.state().busy() {

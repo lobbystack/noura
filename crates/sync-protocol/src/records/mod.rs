@@ -119,5 +119,6 @@ pub(crate) fn unknown_value(r: &Reader<'_>, offset: usize) -> DecodeError {
 // guest module builds, keep their places.
 #[cfg(feature = "plugin-settings")]
 pub use operation::{
-    CONSENT_FOLDERS, SETTINGS_FOLDER, is_consent_file, is_settings_file, validate_file_path,
+    CONSENT_FOLDERS, SETTINGS_FOLDER, SKILLS_FOLDER, is_consent_file, is_settings_file,
+    is_skill_path, validate_file_path,
 };

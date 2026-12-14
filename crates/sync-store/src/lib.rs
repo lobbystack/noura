@@ -22,9 +22,43 @@
 macro_rules! read_txn {
     ($store:expr, |$txn:ident| $body:expr) => {
         $store.backend.read(Box::new(move |$txn: &mut B::Read| {
-            Box::pin(async move { $body })
+            Box::pin(async move {
+                let _held = $crate::HeldRead::new(concat!(file!(), ":", line!()));
+                $body
+            })
         }))
     };
+}
+
+/// How long a read may stay open before [`HeldRead`] logs it.
+const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Logs at debug level, when dropped, a read that stayed open for
+/// [`SLOW_READ`] or longer, with where it began. A read held open stops
+/// SQLite from copying the write-ahead log back past it, so a test that
+/// finds one held can say which.
+pub struct HeldRead {
+    site: &'static str,
+    began: std::time::Instant,
+}
+
+impl HeldRead {
+    /// Starts timing the read that `site` names.
+    pub fn new(site: &'static str) -> Self {
+        Self {
+            site,
+            began: std::time::Instant::now(),
+        }
+    }
+}
+
+impl Drop for HeldRead {
+    fn drop(&mut self) {
+        let held = self.began.elapsed();
+        if held >= SLOW_READ {
+            tracing::debug!(site = self.site, ?held, "a read stayed open");
+        }
+    }
 }
 
 /// [`read_txn!`] for a write transaction, which commits only when `$body`

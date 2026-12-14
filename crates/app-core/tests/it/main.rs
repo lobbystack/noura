@@ -158,6 +158,7 @@ mod sync_restore_attacks;
 mod sync_retention;
 mod sync_roles;
 mod sync_shares;
+mod sync_skills;
 mod sync_stored_data;
 mod sync_tampering;
 mod sync_text;

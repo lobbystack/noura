@@ -207,8 +207,10 @@ impl Backend for SqliteBackend {
     fn read<R: Send + 'static>(&self, job: ReadJob<SqliteTxn, R>) -> BoxFut<'_, Result<R>> {
         Box::pin(async move {
             // A dropped transaction rolls back, so a cancelled request never
-            // leaves a snapshot open.
+            // leaves a snapshot open. The job times itself too, with where
+            // it began; a slow read logged only here was held outside it.
             let transaction = self.reads.begin().await.map_err(Error::internal)?;
+            let _held = sync_store::HeldRead::new("a SQLite read transaction");
             let mut txn = SqliteTxn::read(transaction);
             let result = job(&mut txn).await;
             txn.finish_read().await?;

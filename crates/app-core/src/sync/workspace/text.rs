@@ -25,6 +25,7 @@ use sync_protocol::ids::{text_lineage_id, yrs_client_id};
 use sync_protocol::matching::Placement;
 use sync_protocol::records::{
     Content, Cover, MAX_PAYLOAD_LEN, Meta, OpClass, Operation, Payload, PayloadKind, Signed,
+    is_skill_path,
 };
 use sync_protocol::types::{Digest, Id};
 use workspace_format::text_note::{NoteParts, compose_note, note_parts};
@@ -1188,7 +1189,9 @@ impl WorkspaceSync {
         let (Some(base), Some(local)) = (object.base, object.local.clone()) else {
             return Ok(Entered::NotYet);
         };
-        if !local.path.ends_with(".md") {
+        // A skill's file travels as a `skill_file`, which Noura 0.4.8
+        // doesn't read; text records would reach it (§13).
+        if !local.path.ends_with(".md") || is_skill_path(local.path.as_bytes()) {
             return Ok(Entered::Never);
         }
         let Some(info) = object.states.get(&base).cloned() else {
@@ -2128,6 +2131,12 @@ impl WorkspaceSync {
             }
         };
         let path = found.file.relative_path.as_str();
+        // A note moved into a skill's folder leaves text mode, as its file
+        // then travels as a `skill_file` (§13).
+        if is_skill_path(path.as_bytes()) {
+            self.end_with_file(rid, found)?;
+            return Ok(1);
+        }
         let merged = merged_meta(&file.records);
         let (merged_path, merged_properties) = note_meta(&merged);
         let managed = !merged_properties.is_empty();
