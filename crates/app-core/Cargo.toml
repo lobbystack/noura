@@ -70,6 +70,16 @@ workspace-format = { version = "0.4.8", path = "../workspace-format" }
 # Wipes a PDF's password from memory once the PDF opens or refuses it.
 zeroize.workspace = true
 
+# Runs an Orb's commands in the sandbox, with the stage and toolchains
+# (ADR 0011). Phones run no commands.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+orb-runtime = { version = "0.4.8", path = "../orb-runtime" }
+
+# The trusted roots commands read on macOS, where the sandbox keeps them
+# from the system's trust service.
+[target.'cfg(target_os = "macos")'.dependencies]
+rustls-native-certs = "0.8"
+
 [dev-dependencies]
 app-core = { path = ".", features = ["test-hooks"] }
 # The sync tests put a tampering proxy between the client and the server,
@@ -91,6 +101,8 @@ sync-server = { version = "0.4.8", path = "../sync-server" }
 sync-store = { version = "0.4.8", path = "../sync-store", features = ["conformance"] }
 sync-store-postgres = { version = "0.4.8", path = "../sync-store-postgres", features = ["testing"] }
 sync-store-sqlite = { version = "0.4.8", path = "../sync-store-sqlite" }
+# Fake sandboxes and the probe, for the command tests.
+orb-runtime = { version = "0.4.8", path = "../orb-runtime" }
 tempfile.workspace = true
 tokio.workspace = true
 tokio-tungstenite = { workspace = true, features = ["connect"] }

@@ -46,6 +46,8 @@
 mod activity;
 mod agents_md;
 mod asking;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub mod commands;
 pub(crate) mod chatgpt;
 mod compact;
 mod complete;
@@ -298,6 +300,18 @@ struct Run {
     usage: run::machine::Usage,
     /// What it does now, or did last, in Noura's words, for Orbs Home.
     step: Option<String>,
+    /// Where the running call that asked from inside hears your answer,
+    /// by the ID its approval names: a command's new host or a change its
+    /// write-back held.
+    inside_asks: HashMap<String, std::sync::mpsc::Sender<bool>>,
+    /// How many approvals its calls asked from inside, which names the
+    /// next one.
+    asked_inside: u32,
+    /// The milliseconds its calls waited inside for your answers, which
+    /// its time budget doesn't count.
+    paused_millis: u64,
+    /// You pressed Stop: a command it runs ends.
+    stopping: bool,
 }
 
 impl Run {
@@ -343,6 +357,10 @@ impl Run {
             waiting: None,
             usage: run::machine::Usage::default(),
             step: None,
+            inside_asks: HashMap::new(),
+            asked_inside: 0,
+            paused_millis: 0,
+            stopping: false,
         }
     }
 
@@ -465,6 +483,9 @@ pub(crate) struct Ai {
     waiting_runs: AtomicU32,
     /// Asks for permission to notify you when you start a run.
     notifier: Mutex<Option<Arc<dyn crate::Notifier>>>,
+    /// The commands runs start, with this computer's sandbox.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    commands: commands::Commands,
     /// What tests hook into the runs.
     #[cfg(feature = "test-hooks")]
     hooks: Mutex<run::driver::RunHooks>,
@@ -515,6 +536,8 @@ impl Ai {
                 )
             });
         let device_secrets = system.device_secrets();
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let commands = commands::Commands::new(app_data, system.commands());
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("ai")
@@ -551,9 +574,18 @@ impl Ai {
             waiting_review: AtomicU32::new(0),
             waiting_runs: AtomicU32::new(0),
             notifier: Mutex::new(None),
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            commands,
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
         })
+    }
+
+    /// Whether this computer can sandbox commands: never on a phone,
+    /// which runs none.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    pub(crate) fn commands_sandboxed(&self) -> bool {
+        false
     }
 
     /// The note open in the window that sends plugins their next events,
@@ -951,13 +983,20 @@ impl Ai {
             self.note_approved(run, &ask.reason);
         }
         if self.answered(run, call) {
-            let event = if scope.is_some() {
-                run::machine::Event::Approved(call.to_owned())
-            } else {
-                run::machine::Event::Denied(call.to_owned())
-            };
-            if let Some(found) = lock(&self.state).runs.get(run) {
-                found.tell(event);
+            let mut state = lock(&self.state);
+            if let Some(found) = state.runs.get_mut(run) {
+                // A call that asked from inside hears the answer itself;
+                // the machine hears about the calls it gated.
+                match found.inside_asks.remove(call) {
+                    Some(inside) => {
+                        let _ = inside.send(scope.is_some());
+                    }
+                    None => found.tell(if scope.is_some() {
+                        run::machine::Event::Approved(call.to_owned())
+                    } else {
+                        run::machine::Event::Denied(call.to_owned())
+                    }),
+                }
             }
         }
         self.changed();
@@ -1608,6 +1647,7 @@ impl Ai {
                 // A stream that hasn't started yet stops as it does.
                 run.stop_requested = true;
             }
+            run.stopping = true;
             run.asking = None;
             run.tell(run::machine::Event::Stop);
             let operation = run.operation.clone();
@@ -2357,9 +2397,11 @@ fn chat_write_error(error: CoreError, id: &str) -> ServiceError {
 /// The approval sheet for the call the run `run` waits on, if one does.
 fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
     let call = run.asking.as_ref()?;
-    let target = run.targets.get(call)?;
-    let asked = run.tool_calls.iter().find(|known| &known.id == call)?;
     let ask = run.asks.get(call)?;
+    // An approval a running call asked from inside shows that call.
+    let model_call = ask.inside.as_ref().unwrap_or(call);
+    let target = run.targets.get(model_call)?;
+    let asked = run.tool_calls.iter().find(|known| &known.id == model_call)?;
     let schema = run
         .tools
         .iter()

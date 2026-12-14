@@ -520,6 +520,8 @@ impl Ai {
         let Ok(records) = runs(engine, None) else {
             return;
         };
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        self.tend_commands(engine, &records);
         self.load_questions(engine, &records);
         for record in records
             .into_iter()
@@ -592,7 +594,7 @@ impl Ai {
                         .toolbox()
                         .map(|toolbox| toolbox.tools())
                         .unwrap_or_default();
-                    let tools = super::allowed_tools(&orb.tools, &offered, self.web_ready());
+                    let tools = super::allowed_tools(&orb, &offered, self.web_ready());
                     let job = OrbJob {
                         orb_id: orb.id.clone(),
                         title: orb.title.clone(),

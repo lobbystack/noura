@@ -38,7 +38,8 @@ pub fn run_status(status: RunStatus, quiet: bool) -> &'static str {
 /// runs: `Searching the web`, `Reading twilio.com/pricing`. None for a
 /// call that shows no step, as `noura__plan`'s, whose plan shows itself.
 pub fn doing(tool: &str, arguments: &str) -> Option<String> {
-    if tool == "noura__plan" {
+    // Following a command keeps the step its command showed.
+    if matches!(tool, "noura__plan" | "noura__run_poll") {
         return None;
     }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
@@ -65,6 +66,10 @@ pub fn doing(tool: &str, arguments: &str) -> Option<String> {
         "noura__list_notes" => "Listing notes".to_owned(),
         "noura__remember" => "Remembering".to_owned(),
         "noura__ask" => "Waiting for you".to_owned(),
+        "noura__run" => match field("command") {
+            Some(command) => format!("Running {command}"),
+            None => "Running a command".to_owned(),
+        },
         _ => format!("Using {}", plugin_tool(tool)),
     })
 }
@@ -73,7 +78,7 @@ pub fn doing(tool: &str, arguments: &str) -> Option<String> {
 /// `Searched the web for "query"`, `Opened twilio.com/pricing`. None for a
 /// call that shows no step.
 pub fn done(tool: &str, arguments: &str) -> Option<String> {
-    if tool == "noura__plan" {
+    if matches!(tool, "noura__plan" | "noura__run_poll") {
         return None;
     }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
@@ -103,6 +108,10 @@ pub fn done(tool: &str, arguments: &str) -> Option<String> {
         "noura__list_notes" => "Listed notes".to_owned(),
         "noura__remember" => "Remembered".to_owned(),
         "noura__ask" => "Asked you".to_owned(),
+        "noura__run" => match field("command") {
+            Some(command) => format!("Ran {command}"),
+            None => "Ran a command".to_owned(),
+        },
         _ => format!("Used {}", plugin_tool(tool)),
     })
 }

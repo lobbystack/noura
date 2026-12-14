@@ -364,6 +364,14 @@ pub(crate) fn image_message(
     })
 }
 
+/// The command tool, whose runs hear when this computer can't sandbox
+/// commands.
+const NO_SANDBOX_TOOL: &str = "noura__run";
+
+/// The environment line of a run whose commands each ask first.
+pub const NO_SANDBOX_LINE: &str =
+    "Commands: this computer can't sandbox them, so each command asks the person first.";
+
 impl super::Ai {
     /// The prompt of the run `id`, read at its first request and kept for
     /// the rest of the run, so the memory, the `AGENTS.md` files and the
@@ -375,15 +383,28 @@ impl super::Ai {
         engine: &local_core::WorkspaceEngine,
         model: &str,
     ) -> (std::sync::Arc<Prompt>, bool) {
-        let (job, folder) = {
+        let (job, folder, commands) = {
             let state = super::lock(&self.state);
             match state.runs.get(id) {
                 Some(run) => match &run.prompt {
                     Some(prompt) => return (prompt.clone(), false),
-                    None => (run.orb.clone(), run.folder.clone()),
+                    None => (
+                        run.orb.clone(),
+                        run.folder.clone(),
+                        run.tools.iter().any(|tool| tool.name == NO_SANDBOX_TOOL),
+                    ),
                 },
-                None => (None, None),
+                None => (None, None, false),
             }
+        };
+        // Where each command asks first, the model hears it once.
+        let full_access = job.as_ref().is_some_and(|job| {
+            super::orbs::read(engine, &job.orb_id).is_ok_and(|orb| orb.full_access)
+        });
+        let extra = if commands && !full_access && !self.commands_sandboxed() {
+            vec![NO_SANDBOX_LINE.to_owned()]
+        } else {
+            Vec::new()
         };
         let folder = match &job {
             Some(job) => self.orb_folder(engine, job),
@@ -408,7 +429,7 @@ impl super::Ai {
                     .unwrap_or_default(),
                 model: model.to_owned(),
                 folder: Some(folder).filter(|folder| !folder.is_empty()),
-                extra: Vec::new(),
+                extra,
             },
         });
         if let Some(run) = super::lock(&self.state).runs.get_mut(id) {

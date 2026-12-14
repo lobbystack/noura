@@ -156,6 +156,10 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     ("ask", Effect::Read),
     ("web_search", Effect::Read),
     ("web_fetch", Effect::Read),
+    // A command changes what its stage's write-back brings back, which
+    // the run's undo takes back; following one only reads.
+    ("run", Effect::Change),
+    ("run_poll", Effect::Read),
 ];
 
 /// What Noura's own tool `tool`, named without `noura__`, declares.

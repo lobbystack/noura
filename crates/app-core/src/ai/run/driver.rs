@@ -122,6 +122,9 @@ impl Ai {
         if self.web_ready() {
             tools.extend(orbs::web_tools());
         }
+        // The default Orb runs commands (ADR 0011).
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        tools.extend(super::super::commands::definitions());
         Ok(tools)
     }
 
@@ -212,7 +215,7 @@ impl Ai {
     }
 
     /// Where the run `id`'s record was last, when it has one.
-    fn record_path(&self, id: &str) -> Option<Option<String>> {
+    pub(in crate::ai) fn record_path(&self, id: &str) -> Option<Option<String>> {
         lock(&self.state)
             .runs
             .get(id)
@@ -221,7 +224,7 @@ impl Ai {
     }
 
     /// Note where the run `id`'s record is now.
-    fn record_moved(&self, id: &str, path: String) {
+    pub(in crate::ai) fn record_moved(&self, id: &str, path: String) {
         if let Some(record) = lock(&self.state)
             .runs
             .get_mut(id)
@@ -309,7 +312,7 @@ impl Ai {
             }
             // The machine counts the time between events, and what each
             // request used.
-            let (ticked, _) = machine::advance(machine, Event::Tick(self.clock()));
+            let (ticked, _) = machine::advance(machine, Event::Tick(self.clock(id)));
             let (next, effects) = machine::advance(ticked, event);
             machine = next;
             self.note_spent(id, machine.spent());
@@ -333,9 +336,17 @@ impl Ai {
         }
     }
 
-    /// The time on the system's clock, in milliseconds.
-    fn clock(&self) -> u64 {
-        u64::try_from(self.system.now().as_millisecond()).unwrap_or(0)
+    /// The time on the system's clock, in milliseconds, less the time the
+    /// run's calls waited inside for your answers, which its time budget
+    /// doesn't count.
+    fn clock(&self, id: &str) -> u64 {
+        let paused = lock(&self.state)
+            .runs
+            .get(id)
+            .map_or(0, |run| run.paused_millis);
+        u64::try_from(self.system.now().as_millisecond())
+            .unwrap_or(0)
+            .saturating_sub(paused)
     }
 
     /// Keep what the run spent beside its record, which writes it.
@@ -1261,6 +1272,9 @@ impl Ai {
     /// Show the run as ended with `ending`, and write how it ended to its
     /// record.
     fn end_run(&self, id: &str, ending: &Ending) {
+        // Its commands stop; a run that only waits keeps its stage.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        self.end_commands(id, matches!(ending, Ending::Waiting(_)));
         {
             let mut state = lock(&self.state);
             state.approvals.retain(|waiting| waiting != id);
@@ -1704,10 +1718,12 @@ fn target_of(
 /// only the run's own chat, so running them again is harmless.
 fn reach_of(target: Option<&Target>) -> Reach {
     match target {
+        // Following a command again after a quit finds its session gone
+        // and says so.
         Some(target)
             if target.plugin == KERNEL_PLUGIN_ID
                 && (notes::is_note_tool(&target.tool)
-                    || matches!(target.tool.as_str(), files::PLAN | files::ASK)) =>
+                    || matches!(target.tool.as_str(), files::PLAN | files::ASK | "run_poll")) =>
         {
             Reach::Reads
         }

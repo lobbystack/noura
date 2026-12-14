@@ -306,6 +306,23 @@ impl System for FakeSystem {
     fn device_secrets(&self) -> app_core::sync::Secrets {
         device_secrets()
     }
+
+    /// This computer's sandbox and proxy, without toolchains, so no test
+    /// reaches the network for a manifest. The probe runs once per test
+    /// process.
+    fn commands(&self) -> app_core::CommandHost {
+        app_core::CommandHost {
+            probe: Arc::new(|| sandbox_status().clone()),
+            ..app_core::CommandHost::system()
+        }
+    }
+}
+
+/// Whether this computer can sandbox commands, probed once per test
+/// process.
+pub fn sandbox_status() -> &'static orb_runtime::SandboxStatus {
+    static STATUS: std::sync::OnceLock<orb_runtime::SandboxStatus> = std::sync::OnceLock::new();
+    STATUS.get_or_init(orb_runtime::probe)
 }
 
 /// A workspace folder with files, and the app data beside it.
