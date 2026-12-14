@@ -369,6 +369,8 @@ pub(super) struct Start {
     pub(super) object_id: Option<String>,
     pub(super) slot: Option<String>,
     pub(super) message: String,
+    /// The run's title, for a run that your message started.
+    pub(super) title: Option<String>,
 }
 
 /// A run record's changes as a property patch.
@@ -449,6 +451,11 @@ impl Ai {
                 },
             });
         }
+        self.note_review(
+            orbs.iter()
+                .filter(|orb| orb.state == AiOrbState::Review)
+                .count(),
+        );
         Ok(orbs)
     }
 
@@ -892,6 +899,7 @@ impl Ai {
                 object_id: None,
                 slot: None,
                 message: message.to_owned(),
+                title: Some(super::chat_title(message)),
             },
         )
     }
@@ -914,6 +922,7 @@ impl Ai {
                 object_id: None,
                 slot: None,
                 message,
+                title: None,
             },
         )
     }
@@ -983,6 +992,10 @@ impl Ai {
                     properties: record_properties(&[
                         ("orb_id", Value::String(start.orb.id.clone())),
                         ("chat_id", Value::String(chat.clone())),
+                        (
+                            "title",
+                            start.title.clone().map_or(Value::Null, Value::String),
+                        ),
                         (
                             "started_by",
                             Value::String(start.started_by.as_str().to_owned()),
@@ -1839,7 +1852,7 @@ fn orb_error(error: CoreError, id: &str) -> ServiceError {
 }
 
 /// A run record as a plugin sees it.
-fn public_run(run: &OrbRun) -> AiOrbRun {
+pub(super) fn public_run(run: &OrbRun) -> AiOrbRun {
     AiOrbRun {
         id: run.id.clone(),
         orb: run.orb_id.clone(),

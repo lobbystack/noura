@@ -61,6 +61,7 @@ pub(crate) fn open_orb(state: &mut State, orbs: &[Orb]) -> Option<Orb> {
 
 /// Show the chat `chat`: the default Orb's plain chat, or an Orb's thread.
 pub(crate) fn open_chat(state: &mut State, chat: &str) {
+    state.home = false;
     let orb = ai::read_chat(chat).ok().and_then(|(chat, _)| chat.orb);
     state.orb = orb.filter(|orb| orb != look::DEFAULT_ORB);
     state.chat = Some(chat.to_owned());
@@ -865,7 +866,7 @@ pub(crate) fn handle(state: &mut State, event: Event) {
             send(state, message);
         }
         event => {
-            if !crate::sidebar::handle(state, &event) {
+            if !crate::sidebar::handle(state, &event) && !crate::home::handle(state, &event) {
                 panel::handle(state, event);
             }
         }

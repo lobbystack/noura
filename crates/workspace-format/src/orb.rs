@@ -94,6 +94,7 @@ pub const ORB_SCHEMA: &str = r#"{"properties":[
 pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"orb_id","kind":{"id":"orb"}},
   {"name":"chat_id","kind":{"id":"chat"}},
+  {"name":"title","kind":"string","nullable":true},
   {"name":"started_by","kind":{"enum":["you","schedule","event"]}},
   {"name":"trigger","kind":"string","nullable":true},
   {"name":"trigger_key","kind":"string","nullable":true},
@@ -1161,6 +1162,9 @@ pub struct OrbRun {
     pub orb_id: String,
     /// The Orb's thread, where the run's messages are.
     pub chat_id: String,
+    /// The first line of the message that started it, for a run you
+    /// started.
+    pub title: Option<String>,
     pub started_by: StartedBy,
     /// The trigger, as [`Trigger::canonical`] writes it, for a run a
     /// trigger started.
@@ -1293,6 +1297,7 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
         revision: object.revision.clone(),
         orb_id,
         chat_id,
+        title: optional_string(properties.get("title")),
         started_by,
         trigger: optional_string(properties.get("trigger")),
         trigger_key: optional_string(properties.get("trigger_key")),
@@ -1676,6 +1681,7 @@ mod conformance {
                 let actual = serde_json::json!({
                     "orb_id": run.orb_id,
                     "chat_id": run.chat_id,
+                    "title": run.title,
                     "started_by": run.started_by.as_str(),
                     "status": run.status.as_str(),
                     "tool_calls": run.tool_calls,

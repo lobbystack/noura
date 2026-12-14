@@ -26,7 +26,7 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use futures::StreamExt;
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, focused, open_page},
+    kit::{Ui, focused, open_orb},
     plugins::{self, AI, TASKS, TRANSCRIPTION},
     press, set_up_provider, settle, wait_until,
 };
@@ -95,7 +95,7 @@ fn opened() -> Option<Opened> {
         .app_mut()
         .set_ai_client(provider.clone());
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -615,7 +615,7 @@ fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Optio
     app.set_ai_client(provider.clone());
     app.set_ai_asks_before_changes(ask).unwrap();
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1019,7 +1019,7 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
     // which asks while the chat asks before changes.
     app.set_ai_asks_before_changes(true).unwrap();
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1275,7 +1275,7 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
         .app_mut()
         .set_ai_client(provider.clone());
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1346,7 +1346,7 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Button, "Open AI settings")
@@ -1550,7 +1550,7 @@ fn the_chat_names_the_agents_md_files_a_run_loaded_in_one_closed_row() {
         .app_mut()
         .set_ai_client(provider.clone());
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)

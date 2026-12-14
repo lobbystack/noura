@@ -41,8 +41,8 @@ use super::machine::{
     Unrun,
 };
 use crate::ai::{
-    Ai, Answer, CANCELLED, Ended, Record, Run, Target, compact, error_code, failure_of, files,
-    finish_answer, history, incomplete, lock, models, notes, orbs, plugin_disabled,
+    Ai, Answer, CANCELLED, Ended, Record, Run, Target, compact, copy, error_code, failure_of,
+    files, finish_answer, history, incomplete, lock, models, notes, orbs, plugin_disabled,
     provider_missing, tools, write_result,
 };
 
@@ -127,12 +127,14 @@ impl Ai {
         Ok(tools)
     }
 
-    /// Write the record of the plain chat run `id` beside `chat`.
+    /// Write the record of the plain chat run `id` beside `chat`, titled
+    /// `title` when your message started it.
     pub(crate) fn write_plain_record(
         &self,
         id: &str,
         engine: &WorkspaceEngine,
         chat: &str,
+        title: Option<String>,
     ) -> Result<(), CoreError> {
         let path = engine.read_chat(chat)?.chat.relative_path;
         let date = self
@@ -152,6 +154,7 @@ impl Ai {
                 properties: orbs::record_properties(&[
                     ("orb_id", Value::String(orb::DEFAULT_ORB_ID.to_owned())),
                     ("chat_id", Value::String(chat.to_owned())),
+                    ("title", title.map_or(Value::Null, Value::String)),
                     ("started_by", Value::String("you".to_owned())),
                     (
                         "status",
@@ -1068,6 +1071,9 @@ impl Ai {
                     }
                     Err(_) => None,
                 };
+                if let Some(words) = copy::doing(&info.call.name, &info.call.arguments) {
+                    ai.set_step(&run, words);
+                }
                 ai.gate(&info.call.name);
                 let settled = match &info.target {
                     Some(target) => ai.run_call(&run, target, &info.call),
@@ -1095,6 +1101,9 @@ impl Ai {
                 };
                 if stopped.load(Ordering::SeqCst) {
                     return;
+                }
+                if let Some(words) = copy::done(&info.call.name, &info.call.arguments) {
+                    ai.set_step(&run, words);
                 }
                 if let Err(error) = written {
                     let _ = sender.send(ai.write_failed(&run, &error));

@@ -27,6 +27,7 @@ pub const MANIFEST_URL: &str =
 /// The minisign public key that signs Noura's toolchain manifest: the
 /// base64 line of the key's `.pub` file, starting with `RW`. The
 /// `release` environment holds the private key; docs/releasing.md
-/// explains how to create it. Until a key is set here, no manifest
-/// verifies and every toolchain is unavailable.
-pub const MANIFEST_PUBLIC_KEY: Option<&str> = None;
+/// explains how it was made. A build with `None` here verifies no
+/// manifest, and every toolchain is unavailable in it.
+pub const MANIFEST_PUBLIC_KEY: Option<&str> =
+    Some("RWSdx/9L6aOKvQmsxLAZK4nXgsrYvwru/7zOa4xjtV7eOpPNkhrqa8OA");

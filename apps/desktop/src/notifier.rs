@@ -2,12 +2,35 @@
 //! Notifications framework on macOS, toasts on Windows, and the desktop's
 //! notification server over D-Bus on Linux. Choosing a notification or
 //! one of its actions calls back into `app-core`, which hands the plugin a
-//! kernel event.
+//! kernel event. The first run you start asks macOS for permission to
+//! notify you, through its own prompt.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use app_core::{NotificationChosen, Notifier, SystemNotification};
 
 /// The notification center of this computer.
-pub struct SystemNotifier;
+#[derive(Default)]
+pub struct SystemNotifier {
+    permission: Permission,
+}
+
+/// Asks the system for permission to notify you once while Noura runs.
+/// The system keeps your answer after that, and asks no more.
+#[derive(Default)]
+struct Permission {
+    asked: AtomicBool,
+}
+
+impl Permission {
+    /// Ask through `ask`, the system's own call, unless Noura asked since
+    /// it started.
+    fn request(&self, ask: impl FnOnce()) {
+        if !self.asked.swap(true, Ordering::SeqCst) {
+            ask();
+        }
+    }
+}
 
 impl Notifier for SystemNotifier {
     fn show(
@@ -20,6 +43,10 @@ impl Notifier for SystemNotifier {
 
     fn withdraw(&self, key: &str) {
         platform::withdraw(key);
+    }
+
+    fn request_permission(&self) {
+        self.permission.request(platform::request_permission);
     }
 }
 
@@ -224,6 +251,12 @@ mod platform {
         center.removeDeliveredNotificationsWithIdentifiers(&ids);
         center.removePendingNotificationRequestsWithIdentifiers(&ids);
     }
+
+    /// Set up the notification center, which asks for permission to
+    /// notify you the first time, through the system's prompt.
+    pub(super) fn request_permission() {
+        let _ = center();
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -394,6 +427,9 @@ mod platform {
             );
         }
     }
+
+    /// Windows shows toasts without asking.
+    pub(super) fn request_permission() {}
 }
 
 #[cfg(target_os = "linux")]
@@ -411,6 +447,10 @@ mod platform {
     pub(super) fn withdraw(key: &str) {
         crate::linux_portal::Portal::get().withdraw(key);
     }
+
+    /// The desktop's notification server shows notifications without
+    /// asking.
+    pub(super) fn request_permission() {}
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -422,4 +462,27 @@ mod platform {
     }
 
     pub(super) fn withdraw(_: &str) {}
+
+    pub(super) fn request_permission() {}
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use super::*;
+
+    #[test]
+    fn noura_asks_for_permission_to_notify_once() {
+        let permission = Permission::default();
+        let asked = AtomicUsize::new(0);
+        let ask = || {
+            asked.fetch_add(1, Ordering::SeqCst);
+        };
+        // The first run you start asks; the runs after it don't.
+        permission.request(ask);
+        permission.request(ask);
+        permission.request(ask);
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+    }
 }

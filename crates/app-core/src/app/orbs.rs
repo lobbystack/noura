@@ -13,6 +13,12 @@ impl App {
         self.session.ai.orbs().map_err(orb_error)
     }
 
+    /// What Orbs Home shows: the runs under way and those that ended this
+    /// week, and where a run can start.
+    pub fn orbs_home(&self) -> Result<crate::OrbsHome, AppError> {
+        self.session.ai.orbs_home().map_err(orb_error)
+    }
+
     /// The models of the providers you turned on, each provider's own
     /// first, with the efforts each takes.
     pub fn ai_models(&self) -> Result<Vec<AiModel>, AppError> {
