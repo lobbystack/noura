@@ -530,7 +530,9 @@ impl WorkspaceEngine {
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn age_failed_chat_recovery_for_testing(&self, id: &str, age: Duration) {
         if let Some(last) = self.failed_chat_recoveries_guard().get_mut(id) {
-            last.at = Instant::now() - age;
+            last.at = Instant::now()
+                .checked_sub(age)
+                .expect("the clock reaches back that far");
         }
     }
 

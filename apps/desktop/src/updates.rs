@@ -601,7 +601,7 @@ mod tests {
         // which fails in plain words.
         settle(
             &mut app,
-            launched + FIRST_UPDATE_CHECK - Duration::from_millis(100),
+            launched + FIRST_UPDATE_CHECK.saturating_sub(Duration::from_millis(100)),
         );
         assert_eq!(checks(), 0);
         let first = launched + FIRST_UPDATE_CHECK;
@@ -618,7 +618,7 @@ mod tests {
 
         // A failed check waits out the schedule like any other.
         let next = first + UPDATE_CHECK_INTERVAL;
-        settle(&mut app, next - Duration::from_secs(1));
+        settle(&mut app, next.checked_sub(Duration::from_secs(1)).unwrap());
         assert_eq!(checks(), 1);
 
         // The feed answers with something that isn't a feed.

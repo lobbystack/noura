@@ -10,5 +10,4 @@ if [ "${1:-}" = "--runtime" ]; then
   packages+=(libayatana-appindicator3-1)
 fi
 
-sudo apt-get update
-sudo apt-get install -y "${packages[@]}"
+"$(dirname "$0")/apt-install.sh" "${packages[@]}"

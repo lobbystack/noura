@@ -58,3 +58,6 @@ sync-store = { version = "0.4.8", path = "../sync-store", features = ["conforman
 sync-store-sqlite = { version = "0.4.8", path = "../sync-store-sqlite" }
 tempfile.workspace = true
 tokio.workspace = true
+
+[lints]
+workspace = true

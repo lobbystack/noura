@@ -49,7 +49,7 @@ impl LiveWeb {
 
     async fn run_search(&self, request: WebSearchRequest) -> Result<WebSearchResponse> {
         // The pool's search ends just before the boundary's timeout would.
-        let deadline = Instant::now() + SEARCH_TIMEOUT - Duration::from_millis(500);
+        let deadline = Instant::now() + SEARCH_TIMEOUT.saturating_sub(Duration::from_millis(500));
         if let Some(native) = &self.native {
             let limits = WebAccessLimits {
                 request_timeout: NATIVE_TIMEOUT,

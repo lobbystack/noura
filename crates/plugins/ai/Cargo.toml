@@ -13,3 +13,6 @@ crate-type = ["cdylib"]
 [dependencies]
 plugin-sdk = { version = "0.4.8", path = "../../plugin-sdk" }
 serde_json.workspace = true
+
+[lints]
+workspace = true

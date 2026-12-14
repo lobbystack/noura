@@ -1671,6 +1671,71 @@ fn a_retired_computer_comes_back_through_the_new_chain() {
 /// A reset owner with no other owner or admin (§14): the reset screen
 /// offers Set up sync again for the folder, and the action starts a new
 /// workspace from it; the member finds the old one closed.
+/// The reset's new device signed in with a grant it can't have again, so
+/// a server it couldn't reach while it enrolls its keys or asks for the
+/// emailed code leaves the reset for the next poll instead of ending it.
+#[test]
+fn a_lost_answer_while_a_reset_sets_up_its_device_keeps_the_reset() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (server, front) = runtime.block_on(Proxy::in_front_mailing());
+    let pair = runtime.block_on(pair_of_accounts_on(server));
+    let (account, app) = owner_app(pair);
+    let owner = app.laptop.credentials.account;
+
+    AccountBackend::act(&account, AccountAction::StartReset);
+    let screen = wait_for(&account, "the sign-in code", |s| {
+        matches!(s.phase, AccountPhase::SigningIn { .. })
+    });
+    let AccountPhase::SigningIn { user_code } = screen.phase else {
+        unreachable!()
+    };
+    // The server takes the card and sends the code, and each answer is
+    // lost on its way back, once.
+    let enrolled = Arc::new(AtomicBool::new(false));
+    let coded = Arc::new(AtomicBool::new(false));
+    let (enrolling, coding) = (enrolled.clone(), coded.clone());
+    front.lose(Box::new(move |method, path| {
+        method == "POST"
+            && ((path == "/v2/devices" && !enrolling.swap(true, Ordering::SeqCst))
+                || (path == "/v2/account/reset-code" && !coding.swap(true, Ordering::SeqCst)))
+    }));
+    runtime
+        .block_on(
+            app.server
+                .store
+                .decide_device_grant(owner, &user_code, true),
+        )
+        .unwrap();
+    wait_for(&account, "the code field", |s| {
+        matches!(s.phase, AccountPhase::ResetCode)
+    });
+    assert!(enrolled.load(Ordering::SeqCst) && coded.load(Ordering::SeqCst));
+
+    let code = app
+        .server
+        .mail
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find_map(|text: &String| text.split_whitespace().nth(5).map(str::to_owned))
+        .expect("the code's mail");
+    AccountBackend::act(
+        &account,
+        AccountAction::ConfirmReset(code.trim_end_matches('.').to_owned()),
+    );
+    wait_for(
+        &account,
+        "the reset account",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if view.reset_fingerprint.is_some()),
+    );
+    drop(account);
+    drop(app);
+    drop(runtime);
+}
+
 #[test]
 fn the_account_backend_sets_up_sync_again_after_a_reset() {
     use app_core::folder_sync::{FolderSyncBackend, FolderSyncPhase};

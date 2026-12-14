@@ -633,7 +633,7 @@ async fn pushes_commit_in_parallel_unless_one_changes_the_policy() {
     // Every write now holds its locks for 600 ms after its policy read.
     let delay = Duration::from_millis(600);
     store.backend().inject_policy_read_delay(Some(delay));
-    let serial = delay * 2 - Duration::from_millis(100);
+    let serial = (delay * 2).saturating_sub(Duration::from_millis(100));
 
     let a = first.op(0, |_| {});
     let b = second.op(0, |_| {});

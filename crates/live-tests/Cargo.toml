@@ -36,3 +36,6 @@ tempfile.workspace = true
 tokio.workspace = true
 tokio-tungstenite = { workspace = true, features = ["connect"] }
 zeroize.workspace = true
+
+[lints]
+workspace = true

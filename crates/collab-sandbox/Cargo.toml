@@ -44,3 +44,6 @@ wasmtime = { workspace = true, features = ["wat"] }
 # does on its own. The workspace's copy has `small-client`, which holds the
 # 32-bit client IDs of the Yjs and yrs interop fixtures.
 yrs.workspace = true
+
+[lints]
+workspace = true

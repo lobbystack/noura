@@ -65,3 +65,6 @@ sync-store = { version = "0.4.8", path = "../sync-store", features = ["conforman
 sync-store-postgres = { version = "0.4.8", path = "../sync-store-postgres", features = ["testing"] }
 tempfile.workspace = true
 tokio-tungstenite = { workspace = true, features = ["connect"] }
+
+[lints]
+workspace = true

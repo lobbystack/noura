@@ -67,3 +67,6 @@ objc2-foundation = { workspace = true, features = ["std", "NSDate", "NSGeometry"
 [[test]]
 name = "paste_main_thread"
 harness = false
+
+[lints]
+workspace = true

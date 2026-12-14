@@ -270,6 +270,7 @@ impl LiveAccount {
             reconnect: None,
             request_clock_ahead: Duration::ZERO,
             plan: None,
+            reset_setup: None,
             reset: None,
             retired: None,
             reset_waits: Vec::new(),
@@ -513,6 +514,14 @@ struct Resetting {
     account: Id,
 }
 
+/// A reset whose new device signed in, and has yet to enroll its keys and
+/// ask for the emailed code. The sign-in can't be had again, so a server
+/// it couldn't reach leaves this for the next poll.
+struct ResetSetup {
+    signed_in: SignedIn,
+    keys: sync_key_envelope::v2::DeviceKeys,
+}
+
 struct PendingSignIn {
     grant: DeviceSignIn,
     next_poll: Instant,
@@ -557,6 +566,8 @@ struct Driver {
     membership: Membership,
     /// The invitation you opened.
     invited: Option<Invited>,
+    /// The reset that signed in and sets up its device.
+    reset_setup: Option<ResetSetup>,
     /// The reset that waits for its emailed code.
     reset: Option<Resetting>,
     /// The device a reset on this computer retired.
@@ -1413,6 +1424,7 @@ impl Driver {
         // the field for the emailed code; the refresh after it ends shows
         // the account.
         let under_way = self.sign_in.is_some()
+            || self.reset_setup.is_some()
             || self.reset.is_some()
             || self.recovery.is_some()
             || self.candidate.is_some();
@@ -1488,6 +1500,7 @@ impl Driver {
             }
             AccountAction::CancelSignIn => {
                 self.sign_in = None;
+                self.reset_setup = None;
                 self.candidate = None;
                 if let Some(invited) = self.invited.as_mut() {
                     invited.accepting = false;
@@ -1978,6 +1991,7 @@ impl Driver {
         let signing_in = self.sign_in.is_some()
             || self.candidate.is_some()
             || self.recovery.is_some()
+            || self.reset_setup.is_some()
             || self.reset.is_some();
         if due && self.service.is_none() && !signing_in {
             self.resume().await;
@@ -1986,6 +2000,9 @@ impl Driver {
 
     async fn poll(&mut self) -> Result<(), SyncError> {
         self.reconnect_when_due().await;
+        if self.reset_setup.is_some() {
+            self.set_up_reset().await?;
+        }
         if let Some(pending) = self.sign_in.as_mut()
             && Instant::now() >= pending.next_poll
         {
@@ -2452,14 +2469,43 @@ impl Driver {
     async fn begin_reset(&mut self, signed_in: SignedIn) -> Result<(), SyncError> {
         let keys = sync_key_envelope::v2::DeviceKeys::generate()
             .map_err(|e| SyncError::Invalid(format!("no randomness: {e}")))?;
-        let mut client =
-            crate::sync::SyncClient::connect(&signed_in.server, &signed_in.session_token).await?;
-        crate::sync::device::enroll_card(&mut client, &keys, signed_in.account).await?;
-        crate::sync::reset::request_code(&mut client).await?;
+        self.reset_setup = Some(ResetSetup { signed_in, keys });
+        self.set_up_reset().await
+    }
+
+    /// Enrolls the reset device's keys and asks for the emailed code. A
+    /// server it can't reach keeps the setup for the next poll, which
+    /// enrolls the same card again; any other failure ends the reset.
+    async fn set_up_reset(&mut self) -> Result<(), SyncError> {
+        let Some(setup) = self.reset_setup.as_ref() else {
+            return Ok(());
+        };
+        let set_up = async {
+            let signed_in = &setup.signed_in;
+            let mut client =
+                crate::sync::SyncClient::connect(&signed_in.server, &signed_in.session_token)
+                    .await?;
+            crate::sync::device::enroll_card(&mut client, &setup.keys, signed_in.account).await?;
+            crate::sync::reset::request_code(&mut client).await?;
+            Ok::<_, SyncError>(client)
+        }
+        .await;
+        let client = match set_up {
+            Ok(client) => client,
+            Err(error @ SyncError::Network(_)) => return Err(error),
+            Err(error) => {
+                self.reset_setup = None;
+                return Err(error);
+            }
+        };
+        self.reachable();
+        let Some(ResetSetup { signed_in, keys }) = self.reset_setup.take() else {
+            return Ok(());
+        };
         self.reset = Some(Resetting {
             client,
             keys,
-            token: signed_in.session_token.clone(),
+            token: signed_in.session_token,
             account: signed_in.account,
         });
         self.shared.update(|screen| {

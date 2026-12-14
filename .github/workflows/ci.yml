@@ -102,7 +102,7 @@ jobs:
             choco install nasm --no-progress -y
             echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           else
-            sudo apt-get update && sudo apt-get install -y nasm
+            scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
         if: runner.os == 'Windows'
@@ -177,7 +177,7 @@ jobs:
             choco install nasm --no-progress -y
             echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           else
-            sudo apt-get update && sudo apt-get install -y nasm
+            scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
         if: runner.os == 'Windows'
@@ -264,7 +264,7 @@ jobs:
             choco install nasm --no-progress -y
             echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           else
-            sudo apt-get update && sudo apt-get install -y nasm
+            scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
         if: runner.os == 'Windows'
@@ -277,8 +277,7 @@ jobs:
       - name: Install the Linux packaging and display tools
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libfuse2 xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
+          scripts/apt-install.sh libfuse2 xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
       - name: Build and sign the packages
         shell: bash
         run: |
@@ -323,7 +322,7 @@ jobs:
           rustup target add x86_64-unknown-linux-musl
       - run: rustc --version
       - name: Install the musl C compiler
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
+        run: scripts/apt-install.sh musl-tools
       - run: cargo build -p sync-server --release --locked --target x86_64-unknown-linux-musl
       - name: Check that the server is one static binary that starts
         run: |
@@ -452,7 +451,7 @@ jobs:
         run: rustup toolchain install
       - run: rustc --version
       - name: Install the SQLite command-line tool
-        run: sudo apt-get update && sudo apt-get install -y sqlite3
+        run: scripts/apt-install.sh sqlite3
       - run: scripts/sqlx-prepare.sh --check
         env:
           SQLX_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres

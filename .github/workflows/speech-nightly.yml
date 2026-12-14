@@ -32,7 +32,7 @@ jobs:
         run: rustup toolchain install
       - name: Install the Linux audio libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libpulse-dev libxdo-dev
+        run: scripts/apt-install.sh libasound2-dev libpulse-dev libxdo-dev
       - name: Run the Whisper test
         env:
           NOURA_WHISPER_TEST: '1'

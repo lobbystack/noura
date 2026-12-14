@@ -56,3 +56,6 @@ tempfile.workspace = true
 local-core = { version = "0.4.8", path = "../local-core" }
 # The browser tests read Chrome's process tree and its memory.
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+
+[lints]
+workspace = true

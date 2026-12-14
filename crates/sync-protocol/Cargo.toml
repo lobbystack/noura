@@ -46,3 +46,6 @@ sync-protocol = { path = ".", features = ["plugin-settings", "leases"] }
 serde_json.workspace = true
 # Published test vectors: Wycheproof's XChaCha20-Poly1305 and Ed25519 cases.
 wycheproof = { version = "=0.7.0", default-features = false, features = ["aead", "eddsa"] }
+
+[lints]
+workspace = true

@@ -24,3 +24,6 @@ proptest.workspace = true
 # fixture against the schema the plugin declares, and the file name rules
 # the plugin follows. Tests only: the plugin reaches files through the host.
 workspace-format = { version = "0.4.8", path = "../../workspace-format" }
+
+[lints]
+workspace = true

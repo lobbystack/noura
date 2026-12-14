@@ -296,6 +296,14 @@ zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate
 
 # Line tables keep backtraces readable at a fraction of full debug info's disk
 # cost, which matters with several worktrees building at once.
+[workspace.lints.clippy]
+# A `Duration` that subtracts past zero, or an `Instant` moved before the
+# clock's start, panics. Code that reads a clock twice, or compares one
+# reading and subtracts another, does that when a step runs slow, as a
+# plugin's deadline check did on Windows (round 4 of the flaky tests).
+# `checked_sub` or `saturating_sub` say what happens instead.
+unchecked_time_subtraction = "warn"
+
 [profile.dev]
 debug = "line-tables-only"
 

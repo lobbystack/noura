@@ -167,7 +167,8 @@ pub(crate) fn show(
             // until then, and says it's opening only past a moment.
             let waited = pdf.waiting_for().unwrap_or_default();
             if waited < SHOW_WAITING_AFTER {
-                ui.ctx().request_repaint_after(SHOW_WAITING_AFTER - waited);
+                ui.ctx()
+                    .request_repaint_after(SHOW_WAITING_AFTER.saturating_sub(waited));
             } else {
                 ui.vertical_centered(|ui| {
                     ui.add_space(ui.available_height() / 3.0);

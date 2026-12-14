@@ -14,3 +14,6 @@ objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSRange", 
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true, features = ["Win32_Globalization", "Win32_System_Com"] }
+
+[lints]
+workspace = true

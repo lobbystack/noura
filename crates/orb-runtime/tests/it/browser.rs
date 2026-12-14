@@ -479,7 +479,7 @@ async fn live_view_and_takeover() {
     let started = std::time::Instant::now();
     let mut frames = 0u32;
     while started.elapsed() < window {
-        if tokio::time::timeout(window - started.elapsed(), live.next_frame())
+        if tokio::time::timeout(window.saturating_sub(started.elapsed()), live.next_frame())
             .await
             .is_ok()
         {

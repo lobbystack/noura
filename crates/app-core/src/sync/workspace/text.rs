@@ -3026,7 +3026,7 @@ mod tests {
             ..facts
         }));
         assert!(!snapshot_due(&SnapshotFacts {
-            idle: IDLE - Duration::from_secs(1),
+            idle: IDLE.saturating_sub(Duration::from_secs(1)),
             ..facts
         }));
         assert!(snapshot_due(&SnapshotFacts {
