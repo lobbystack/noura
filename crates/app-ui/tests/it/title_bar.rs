@@ -18,15 +18,14 @@ const ROW: f32 = 36.0;
 
 const ALL: [Platform; 3] = [Platform::MacOs, Platform::Windows, Platform::Linux];
 
-/// A window on `platform` drawn edge to edge, with the workspace Garden
-/// open and its notes One and Two open in tabs, One showing. `width`
-/// sets the sidebar's width before the window opens.
+/// A window on `platform` drawn edge to edge, with the workspace `name`
+/// open and its notes One and Two open in tabs, One showing.
 struct Window {
     harness: Ui,
     _folders: (tempfile::TempDir, tempfile::TempDir),
 }
 
-fn window_named(platform: Platform, name: &str, width: Option<f32>) -> Window {
+fn window_named(platform: Platform, name: &str) -> Window {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join(name);
@@ -35,9 +34,6 @@ fn window_named(platform: Platform, name: &str, width: Option<f32>) -> Window {
         std::fs::write(folder.join(note), b"x").unwrap();
     }
     let mut harness = harness_edge_to_edge(app_data.path(), platform);
-    if let Some(width) = width {
-        harness.state_mut().app_mut().set_sidebar_width(width);
-    }
     settle(&mut harness);
     for note in ["Two", "One"] {
         harness
@@ -52,7 +48,7 @@ fn window_named(platform: Platform, name: &str, width: Option<f32>) -> Window {
 }
 
 fn window(platform: Platform) -> Window {
-    window_named(platform, "Garden", None)
+    window_named(platform, "Garden")
 }
 
 fn rect_of(harness: &Ui, role: Role, label: &str) -> Rect {
@@ -293,7 +289,7 @@ fn switcher_fills_the_zone() {
 fn chevron_at_the_end() {
     let name = "A workspace whose name runs on and on, far past the sidebar's width";
     assert!(name.len() >= 60);
-    let Window { mut harness, .. } = window_named(Platform::Linux, name, None);
+    let Window { mut harness, .. } = window_named(Platform::Linux, name);
     let label = format!("Workspace: {name}");
     let shown = rect_of(&harness, Role::Button, &label);
     let toggle = rect_of(&harness, Role::Button, "Hide sidebar");
@@ -331,19 +327,32 @@ fn menu_opens_downward() {
 }
 
 /// The toggle sits 8 before the sidebar's end at any width, and the tabs
-/// start 8 after it. With the sidebar hidden, the toggle, the switcher and
-/// the tabs follow one another.
+/// start 8 after it, as you resize the sidebar. With the sidebar hidden,
+/// the toggle, the switcher and the tabs follow one another.
 #[test]
 fn toggle_and_tabs_follow_the_sidebar() {
-    for width in [224.0, 300.0] {
-        let Window { harness, .. } = window_named(Platform::Linux, "Garden", Some(width));
-        let zone_end = 48.0 + width;
-        let toggle = rect_of(&harness, Role::Button, "Hide sidebar");
-        assert_eq!(toggle.right(), zone_end - 8.0, "{width}");
-        let back = rect_of(&harness, Role::Button, "Back");
-        assert_eq!(back.left(), zone_end + 8.0, "{width}");
-    }
     let Window { mut harness, .. } = window(Platform::Linux);
+    let follows = |harness: &Ui, zone_end: f32| {
+        let toggle = rect_of(harness, Role::Button, "Hide sidebar");
+        assert_eq!(toggle.right(), zone_end - 8.0, "{zone_end}");
+        let back = rect_of(harness, Role::Button, "Back");
+        assert_eq!(back.left(), zone_end + 8.0, "{zone_end}");
+    };
+    // The sidebar starts 224 wide, after the rail's 48.
+    follows(&harness, 48.0 + 224.0);
+    for _ in 0..4 {
+        harness.get_by_role(Role::Splitter).increment_accesskit();
+        settle(&mut harness);
+    }
+    let edge = harness
+        .get_by_role(Role::Splitter)
+        .rect()
+        .center()
+        .x
+        .round();
+    assert!(edge > 48.0 + 224.0, "the sidebar didn't widen: {edge}");
+    follows(&harness, edge);
+
     toggle_sidebar(&mut harness);
     let toggle = rect_of(&harness, Role::Button, "Show sidebar");
     let switcher_rect = switcher(&harness);
