@@ -276,13 +276,10 @@ fn details_page(
 
     // Each plugin that asks the AI providers holds their settings, so they
     // stay in reach while the AI plugin is off. The AI plugin's page adds
-    // whether its chats ask before changing the workspace, and whether
-    // they may search the web.
+    // whether its chats may search the web.
     if row.id == app_core::AI_PLUGIN || row.uses_ai() {
         crate::ai::settings(ui, app, pages.ai);
         if row.id == app_core::AI_PLUGIN {
-            ui.add_space(SPACE_16);
-            crate::ai::asking(ui, app, pages.ai);
             ui.add_space(SPACE_16);
             crate::web_search::settings(ui, app, pages.web);
         }

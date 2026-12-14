@@ -1,6 +1,7 @@
 //! The Orb's side panel, which the pill with its name opens: its avatar
-//! and name, the model it asks and how hard that model reasons, then its
-//! recent runs and its triggers. The default Orb has no file, so its name
+//! and name, the model it asks and how hard that model reasons, the
+//! switches Noura draws for what it may do, then its recent runs and its
+//! triggers. The default Orb has no file, so its name
 //! stays, and its plain chats take the place of runs and triggers, each
 //! with a menu to rename it or choose how long Noura keeps it.
 
@@ -226,6 +227,9 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb, chat: Option<&Chat
             );
         }
     }
+    // Noura draws Runs on, Ask before changes and Full access, and
+    // answers them itself: only its own controls widen an Orb.
+    view.orb_capabilities(panel, "orb-capabilities", &orb.id);
     if let Some(notice) = &state.panel_notice {
         view.text(panel, "panel-notice", notice);
     }
@@ -456,14 +460,21 @@ fn change(state: &mut State, changes: impl FnOnce(&Orb) -> OrbChanges) {
     let Some(orb) = page::open_orb(state, &orbs) else {
         return;
     };
-    state.panel_notice = ai::update_orb(&orb.id, &changes(&orb), &orb.revision)
-        .err()
-        .map(|error| match error {
-            plugin_sdk::Error::RevisionConflict(_) => {
-                "The Orb changed elsewhere. Showing the latest version.".to_owned()
-            }
-            error => reason(&error),
-        });
+    let was_running = orb.state != OrbState::Review;
+    state.panel_notice = match ai::update_orb(&orb.id, &changes(&orb), &orb.revision) {
+        // What a plugin adds waits for your approval on Noura's sheet,
+        // such as a new trigger, so open it now.
+        Ok(changed) if was_running && changed.state == OrbState::Review => {
+            ai::review_orb(&changed.id)
+                .err()
+                .map(|error| reason(&error))
+        }
+        Ok(_) => None,
+        Err(plugin_sdk::Error::RevisionConflict(_)) => {
+            Some("The Orb changed elsewhere. Showing the latest version.".to_owned())
+        }
+        Err(error) => Some(reason(&error)),
+    };
 }
 
 /// Give the chat you rename the name `title`. A chat that changed

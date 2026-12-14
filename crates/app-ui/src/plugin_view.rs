@@ -26,6 +26,9 @@ mod menu;
 mod popover;
 mod rows;
 
+pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
+pub(crate) use column::header as section_header;
+
 use std::ops::Range;
 
 use app_core::{
@@ -678,6 +681,12 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                 detail: detail.as_deref(),
             };
             column::link_row(ui, node, &parts, kit);
+        }
+        // Noura draws these and answers them itself, so the plugin hears
+        // nothing of what you do in them.
+        ViewKind::Host(app_core::HostKind::Waiting) => crate::waiting::list(ui, kit.app),
+        ViewKind::Host(app_core::HostKind::OrbCapabilities(orb)) => {
+            crate::orb_capabilities::controls(ui, kit.app, orb);
         }
         ViewKind::Popover { .. }
         | ViewKind::Item { .. }

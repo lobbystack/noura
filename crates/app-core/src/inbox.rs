@@ -18,8 +18,8 @@ pub const RECENT_NOTES: usize = 5;
 pub struct Inbox {
     /// Today's greeting for the time of day.
     pub greeting: &'static str,
-    /// What waits for you: the questions runs asked, newest first.
-    pub waiting: Vec<WaitingQuestion>,
+    /// Waiting for you, newest first: the list Orbs Home shows.
+    pub waiting: Vec<crate::WaitingItem>,
     /// Workspace problems you can fix yourself, each with links to the
     /// files it names.
     pub needs_attention: Vec<Attention>,
@@ -37,28 +37,6 @@ pub(crate) fn greeting(hour: u8) -> &'static str {
         5..12 => "Good morning",
         12..18 => "Good afternoon",
         _ => "Good evening",
-    }
-}
-
-/// A question in Waiting for you, with its second line: the Orb, the
-/// run's chat and how long ago it asked, such as `Noura · Trip · 6 min`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WaitingQuestion {
-    pub question: crate::AiQuestion,
-    pub detail: String,
-}
-
-impl WaitingQuestion {
-    pub(crate) fn of(question: crate::AiQuestion, now: jiff::Timestamp) -> Self {
-        let mut parts = vec![question.orb.clone()];
-        if !question.run_title.trim().is_empty() {
-            parts.push(question.run_title.clone());
-        }
-        parts.push(ago(question.since, now));
-        Self {
-            detail: parts.join(" · "),
-            question,
-        }
     }
 }
 

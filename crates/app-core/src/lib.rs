@@ -123,9 +123,7 @@ pub use files::{
     DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
     TreeKey, TreeRow,
 };
-pub use inbox::{
-    Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote, WaitingQuestion,
-};
+pub use inbox::{Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote};
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;

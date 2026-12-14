@@ -1,10 +1,11 @@
 //! What the kernel draws for AI: the providers and models on the AI
 //! plugin's page in Plugins, where you connect a provider by pasting its
 //! key, which goes to the credential store, and choose which of its
-//! models the pickers offer; the switch that says whether Noura asks
-//! before the AI changes your workspace; and the prompt that asks before
-//! such a tool call runs. Plugins draw none of them, so no plugin can
-//! allow its own tool calls or read a key.
+//! models the pickers offer; the approval sheet that asks before a call
+//! runs; and the review sheet of an Orb that waits for review. Plugins
+//! draw none of them, so no plugin can allow its own tool calls, approve
+//! an Orb or read a key. The default Orb's Ask before changes lives in
+//! its panel.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -18,7 +19,7 @@ use egui::{
 };
 use zeroize::Zeroizing;
 
-use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_32, margin_xy};
+use crate::theme::{SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_32, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, badge},
     icons,
@@ -44,8 +45,6 @@ pub(crate) struct AiSettingsView {
     custom: CustomForm,
     /// Why the last change to a provider didn't go in.
     problem: Option<String>,
-    /// Why the last flip of the asking switch didn't go in.
-    asking_problem: Option<String>,
     /// What you typed in Search providers.
     search: String,
     /// What you typed in Search models.
@@ -898,39 +897,6 @@ pub(crate) fn alert(ui: &mut Ui, message: &str) {
     });
 }
 
-/// The label of the switch that says whether a chat asks before each call
-/// to a tool that may change the workspace.
-pub(crate) const ASK_BEFORE_CHANGES: &str = "Ask before the AI changes your workspace";
-
-/// The AI plugin's switch for whether a chat asks before each call to a
-/// tool that may change the workspace. Read-only tools never ask.
-pub(crate) fn asking(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
-    let mut on = app.ai_asks_before_changes();
-    let mut flipped = false;
-    crate::common::settings_card(ui, |ui| {
-        ui.horizontal_top(|ui| {
-            let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = SPACE_4;
-                crate::common::field_label(ui, ASK_BEFORE_CHANGES);
-                if let Some(problem) = &view.asking_problem {
-                    alert(ui, problem);
-                }
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                flipped = crate::common::switch(ui, &mut on, ASK_BEFORE_CHANGES, true).changed();
-            });
-        });
-    });
-    if flipped {
-        view.asking_problem = app
-            .set_ai_asks_before_changes(on)
-            .err()
-            .map(|error| error.message);
-    }
-}
-
 /// What the approval sheet remembers between frames.
 #[derive(Default)]
 pub(crate) struct ToolPromptView {
@@ -971,14 +937,14 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
             .accessibility_label(&title);
         ui.bounded_scope(builder, |ui| {
             ui.set_width(440.0);
-            crate::common::dialog_title(ui, &title);
-            let under = if prompt.run_title.trim().is_empty() {
+            let under = if prompt.run_title.trim().is_empty() || prompt.run_title == prompt.orb {
                 prompt.orb.clone()
             } else {
-                format!("{} · {}", prompt.orb, prompt.run_title)
+                format!("{} \u{b7} {}", prompt.orb, prompt.run_title)
             };
-            crate::common::muted(ui, &under);
-            ui.add_space(SPACE_12);
+            let badge = app.orb_badge(&prompt.asked.orb, &prompt.orb);
+            sheet_header(ui, &badge, &title, &under);
+            ui.add_space(SPACE_16);
             arguments(ui, &prompt);
             ui.add_space(SPACE_8);
             crate::common::muted(ui, &format!("{} · {}", prompt.plugin_name, prompt.tool));
@@ -1116,9 +1082,11 @@ pub(crate) fn orb_review_title(title: &str) -> String {
 }
 
 /// The sheet that shows why an Orb waits for review and what changed in
-/// what it may do, a plus before each addition and a minus before each
-/// removal. It starts on Keep paused, and Escape or a click outside it
-/// keeps the Orb paused. Approve signs a grant on this device.
+/// what it may do: the Orb's avatar beside "{Orb} is paused" and the
+/// reason, then a list of each change, a plus before each addition and a
+/// minus before each removal. It starts on Keep paused, and Escape or a
+/// click outside it keeps the Orb paused. Approve signs a grant on this
+/// device.
 pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
     let Some(review) = app.orb_review() else {
         view.showing = None;
@@ -1130,23 +1098,20 @@ pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
     let mut answer = None;
     let modal = crate::common::dialog(ui.ctx(), Id::unique("orb-review")).show(ui.ctx(), |ui| {
         let builder = UiBuilder::new()
-            .accessibility_role(Role::AlertDialog)
+            .accessibility_role(Role::Dialog)
             .accessibility_label(&title);
         ui.bounded_scope(builder, |ui| {
             ui.set_width(440.0);
-            crate::common::dialog_title(ui, &title);
-            crate::common::muted(ui, &review.reason);
-            if !review.lines.is_empty() {
+            let badge = app_core::OrbBadge::new(
+                &review.orb_id,
+                &review.title,
+                review.avatar.as_deref(),
+                review.color.as_deref(),
+            );
+            sheet_header(ui, &badge, &title, &review.because);
+            if !review.changes.is_empty() {
                 ui.add_space(SPACE_12);
-                egui::ScrollArea::vertical()
-                    .id_salt("orb-review-lines")
-                    .max_height(TOOL_INPUT_HEIGHT)
-                    .show(ui, |ui| {
-                        for line in &review.lines {
-                            let sign = if line.added { "+" } else { "−" };
-                            ui.label(format!("{sign}  {}", line.text));
-                        }
-                    });
+                changes(ui, &review.changes);
             }
             let pressed = crate::common::dialog_footer(
                 ui,
@@ -1173,5 +1138,103 @@ pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
         // A review that no longer applies, as when the Orb went, just
         // closes.
         let _ = app.answer_orb_review(&review.orb_id, approve);
+    }
+}
+
+/// The diameter of a sheet's avatar.
+const SHEET_AVATAR: f32 = 40.0;
+
+/// A sheet's top: the Orb's avatar, then `title` over `under`.
+fn sheet_header(ui: &mut Ui, orb: &app_core::OrbBadge, title: &str, under: &str) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_12;
+        let (rect, _) = ui.allocate_exact_size(vec2(SHEET_AVATAR, SHEET_AVATAR), Sense::hover());
+        if ui.is_rect_visible(rect) {
+            crate::plugin_view::paint_avatar(ui, rect.center(), SHEET_AVATAR / 2.0, &orb.avatar);
+        }
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_4;
+            crate::common::dialog_title(ui, title);
+            if !under.trim().is_empty() {
+                crate::common::muted(ui, under);
+            }
+        });
+    });
+}
+
+/// What changed in what an Orb may do, as a bordered list: a plus before
+/// each addition, a minus before each removal.
+fn changes(ui: &mut Ui, changes: &[app_core::grants::CapabilityChange]) {
+    let palette = Palette::of(ui.ctx());
+    let builder = UiBuilder::new()
+        .accessibility_role(Role::List)
+        .accessibility_label("Changes");
+    ui.bounded_scope(builder, |ui| {
+        Frame::new()
+            .fill(palette.sidebar)
+            .stroke(Stroke::new(1.0, palette.border))
+            .corner_radius(radius(1.0))
+            .inner_margin(margin_xy(SPACE_16, SPACE_4))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                egui::ScrollArea::vertical()
+                    .id_salt("orb-review-changes")
+                    .max_height(TOOL_INPUT_HEIGHT)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = SPACE_0;
+                        for (index, change) in changes.iter().enumerate() {
+                            if index > 0 {
+                                row_line(ui);
+                            }
+                            change_row(ui, change);
+                        }
+                    });
+            });
+    });
+}
+
+/// The height of a change's line.
+const CHANGE_ROW: f32 = 44.0;
+
+/// One change: its sign and its words, as a list item.
+fn change_row(ui: &mut Ui, change: &app_core::grants::CapabilityChange) {
+    let palette = Palette::of(ui.ctx());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), CHANGE_ROW), Sense::hover());
+    let spoken = if change.added {
+        change.words.clone()
+    } else {
+        format!("Remove: {}", change.words)
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(Role::ListItem, true, &spoken));
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let sign =
+            Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), vec2(14.0, 14.0));
+        let mid = sign.center();
+        let stroke = Stroke::new(1.3, palette.muted_foreground);
+        painter.line_segment(
+            [pos2(sign.left(), mid.y), pos2(sign.right(), mid.y)],
+            stroke,
+        );
+        if change.added {
+            painter.line_segment(
+                [pos2(mid.x, sign.top()), pos2(mid.x, sign.bottom())],
+                stroke,
+            );
+        }
+        let words = painter.layout_no_wrap(
+            change.words.clone(),
+            font(ui.ctx(), BODY_SIZE, Weight::Regular),
+            palette.foreground,
+        );
+        painter.galley(
+            pos2(
+                sign.right() + SPACE_12,
+                rect.center().y - words.size().y / 2.0,
+            ),
+            words,
+            palette.foreground,
+        );
     }
 }
