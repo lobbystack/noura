@@ -1392,7 +1392,7 @@ fn the_spacing_changes_render() {
         if let Some(field) = harness.query_by_role_and_label(Role::TextInput, "Pattern to ignore") {
             field.type_text(pattern);
             settle(&mut harness);
-            press_with(&mut harness, Modifiers::NONE, Key::Enter);
+            harness.get_by_role_and_label(Role::Button, "Add").click();
             settle(&mut harness);
         }
     }
