@@ -128,6 +128,12 @@ async fn no_debugging_port() {
             &format!("--user-data-dir={}", profile.path().display()),
         ])
         .args(CREDENTIAL_STORE_ARGS)
+        // An elevated runner's Chrome would otherwise relaunch itself.
+        .args(
+            cfg!(windows)
+                .then_some("--disable-features=AutoDeElevate")
+                .into_iter(),
+        )
         .arg("about:blank")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

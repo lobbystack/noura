@@ -483,8 +483,17 @@ pub fn process_tree(root: u32) -> Vec<u32> {
     while index < tree.len() {
         let parent = tree[index];
         for (pid, process) in system.processes() {
+            // Windows keeps a dead parent's process ID on its children, and
+            // may give that ID to a new process: a child counts only when
+            // it started after its parent.
+            let parent_start = system
+                .process(sysinfo::Pid::from_u32(parent))
+                .map(|parent| parent.start_time())
+                .unwrap_or(u64::MAX);
             if process.thread_kind().is_none()
                 && process.parent().map(|p| p.as_u32()) == Some(parent)
+                && process.start_time() >= parent_start
+                && pid.as_u32() != std::process::id()
                 && !tree.contains(&pid.as_u32())
             {
                 tree.push(pid.as_u32());
@@ -605,8 +614,9 @@ pub fn listening_ports(pids: &[u32]) -> Vec<u16> {
     }
 }
 
-/// Ends a process at once, as a crash would.
+/// Ends a process at once, as a crash would. Never this test process.
 pub fn kill(pid: u32) {
+    assert_ne!(pid, std::process::id(), "a test tried to end itself");
     #[cfg(unix)]
     {
         let _ = std::process::Command::new("kill")

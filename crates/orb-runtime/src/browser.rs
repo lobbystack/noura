@@ -889,21 +889,34 @@ impl Inner {
     /// Opens a page on `url` for `tab` and attaches to it. The page starts
     /// on `url` itself: a page created blank is still committing that
     /// blank load when a navigation sent right after reaches it, and on
-    /// Windows the late commit cancels the navigation. A load that fails
-    /// leaves the tab on Chrome's error page.
+    /// Windows the late commit cancels the navigation. A page whose
+    /// renderer never answers the attach, as happens under emulation on
+    /// Windows on Arm, closes and opens again, up to three times. A load
+    /// that fails leaves the tab on Chrome's error page.
     async fn open_target(&self, session: &Session, tab: TabId, url: &str) -> Result<()> {
-        let created = session
-            .cdp
-            .call("Target.createTarget", json!({"url": url}), None)
-            .await
-            .map_err(BrowserError::cdp("Target.createTarget"))?;
-        let target = created["targetId"].as_str().unwrap_or_default().to_owned();
-        self.set_target(tab, &target);
-        if let Some(entry) = self.tabs.lock().expect("tabs").get_mut(tab) {
-            entry.url = url.to_owned();
+        let mut attempts = 0;
+        loop {
+            attempts += 1;
+            let created = session
+                .cdp
+                .call("Target.createTarget", json!({"url": url}), None)
+                .await
+                .map_err(BrowserError::cdp("Target.createTarget"))?;
+            let target = created["targetId"].as_str().unwrap_or_default().to_owned();
+            self.set_target(tab, &target);
+            if let Some(entry) = self.tabs.lock().expect("tabs").get_mut(tab) {
+                entry.url = url.to_owned();
+            }
+            match self.attach(session, tab).await {
+                Err(BrowserError::Timeout { .. }) if attempts < 3 => {
+                    let _ = session
+                        .cdp
+                        .call("Target.closeTarget", json!({"targetId": target}), None)
+                        .await;
+                }
+                outcome => return outcome.map(|_| ()),
+            }
         }
-        self.attach(session, tab).await?;
-        Ok(())
     }
 
     fn set_target(&self, tab: TabId, target: &str) {
@@ -942,7 +955,7 @@ impl Inner {
         // controller asks again in 10-second slices. Only the live view
         // needs the Page domain, and turns it on itself.
         let mut outcome = Err(CdpError::Timeout);
-        for _ in 0..4 {
+        for _ in 0..2 {
             outcome = session
                 .cdp
                 .call_within(
