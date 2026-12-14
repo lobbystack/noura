@@ -201,6 +201,9 @@ fn never_waits(_: &mut App, wait: &app_core::AiBrowserWait) {
     panic!("the run waited: {}", wait.title());
 }
 
+/// A call's tool name and its result, once each is written.
+type Call = (Option<String>, Option<Value>);
+
 /// Every tool result of the chats, by tool.
 fn tool_results(root: &std::path::Path, tool: &str) -> Vec<Value> {
     let mut calls = BTreeMap::new();
@@ -216,7 +219,7 @@ fn tool_results(root: &std::path::Path, tool: &str) -> Vec<Value> {
         }
     }
     // In the order the model made them: `call_2` before `call_10`.
-    let mut calls: Vec<(String, (Option<String>, Option<Value>))> = calls.into_iter().collect();
+    let mut calls: Vec<(String, Call)> = calls.into_iter().collect();
     calls.sort_by_key(|(id, _)| {
         let digits: String = id.chars().filter(char::is_ascii_digit).collect();
         (digits.parse::<u64>().unwrap_or(0), id.clone())

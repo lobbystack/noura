@@ -1096,7 +1096,10 @@ impl Ai {
                     }
                     Err(_) => None,
                 };
-                if let Some(words) = copy::doing(&info.call.name, &info.call.arguments) {
+                let doing = ai
+                    .browser_step(&run, &info.call.name, &info.call.arguments, false)
+                    .or_else(|| copy::doing(&info.call.name, &info.call.arguments));
+                if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
                 ai.gate(&info.call.name);
@@ -1130,7 +1133,10 @@ impl Ai {
                 if stopped.load(Ordering::SeqCst) {
                     return;
                 }
-                if let Some(words) = copy::done(&info.call.name, &info.call.arguments) {
+                let done = ai
+                    .browser_step(&run, &info.call.name, &info.call.arguments, true)
+                    .or_else(|| copy::done(&info.call.name, &info.call.arguments));
+                if let Some(words) = done {
                     ai.set_step(&run, words);
                 }
                 if let Err(error) = written {

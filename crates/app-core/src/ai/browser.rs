@@ -444,6 +444,32 @@ impl Ai {
         }
     }
 
+    /// The step a call of the run `run` to the browser tool `name` shows,
+    /// with the element it acts on by the name its snapshot gave it.
+    pub(crate) fn browser_step(
+        &self,
+        run: &str,
+        name: &str,
+        arguments: &str,
+        done: bool,
+    ) -> Option<String> {
+        let tool = name.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"))?;
+        if !is_browser_tool(tool) {
+            return None;
+        }
+        let parsed: Value = serde_json::from_str(arguments).unwrap_or_default();
+        let element = reference_of(&parsed).and_then(|reference| {
+            let found = self.browsers.run(run)?;
+            let refs = lock(&found.refs);
+            refs.get(&reference).map(|facts| facts.name.clone())
+        });
+        if done {
+            super::copy::browser_done(name, arguments, element.as_deref())
+        } else {
+            super::copy::browser_doing(name, arguments, element.as_deref())
+        }
+    }
+
     /// What the approval of a browser action says, in the kernel's words.
     pub(crate) fn browser_ask(&self, run: &str, tool: &str, arguments: &Value) -> Option<String> {
         let (site, _, element) = self.browser_target(run, tool, arguments);

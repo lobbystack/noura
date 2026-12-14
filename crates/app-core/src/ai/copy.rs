@@ -116,6 +116,75 @@ pub fn done(tool: &str, arguments: &str) -> Option<String> {
     })
 }
 
+/// What a run does while a call to the browser tool `tool` with
+/// `arguments` runs, naming the element by `element`, its name as the
+/// snapshot showed it: `Clicking "Subscribe"`, `Typing in "Email"`. Never
+/// the text typed. None for a tool that isn't the browser's.
+pub fn browser_doing(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
+    browser_words(tool, arguments, element, false)
+}
+
+/// What a run did once a call to the browser tool `tool` ended:
+/// `Clicked "Subscribe"`, `Typed in "Email"`, `Opened twilio.com/pricing`.
+pub fn browser_done(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
+    browser_words(tool, arguments, element, true)
+}
+
+fn browser_words(tool: &str, arguments: &str, element: Option<&str>, done: bool) -> Option<String> {
+    let tool = tool.strip_prefix("noura__browser_")?;
+    let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
+    let field = |name: &str| arguments[name].as_str().map(one_line);
+    let quoted = |text: &str| format!("\u{201c}{}\u{201d}", one_line(text));
+    let named = element.map(quoted);
+    let (doing, did) = match tool {
+        "open" => {
+            let url = field("url").map_or_else(|| "a page".to_owned(), |url| page(&url));
+            return Some(if done {
+                format!("Opened {url}")
+            } else {
+                format!("Reading {url}")
+            });
+        }
+        "snapshot" => ("Reading the page".to_owned(), "Read the page".to_owned()),
+        "click" => {
+            let what = named.unwrap_or_else(|| "on the page".to_owned());
+            (format!("Clicking {what}"), format!("Clicked {what}"))
+        }
+        "type" => {
+            let what = named.unwrap_or_else(|| "a field".to_owned());
+            (format!("Typing in {what}"), format!("Typed in {what}"))
+        }
+        "select" => {
+            let what =
+                field("value").map_or_else(|| "an option".to_owned(), |value| quoted(&value));
+            (format!("Picking {what}"), format!("Picked {what}"))
+        }
+        "press" => {
+            let key = field("key").unwrap_or_else(|| "a key".to_owned());
+            (format!("Pressing {key}"), format!("Pressed {key}"))
+        }
+        "scroll" => ("Scrolling".to_owned(), "Scrolled".to_owned()),
+        "back" => ("Going back".to_owned(), "Went back".to_owned()),
+        "tabs" => ("Looking at tabs".to_owned(), "Looked at tabs".to_owned()),
+        "screenshot" => (
+            "Taking a screenshot".to_owned(),
+            "Took a screenshot".to_owned(),
+        ),
+        "upload" => {
+            let file = field("path")
+                .and_then(|path| {
+                    std::path::Path::new(&path)
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                })
+                .unwrap_or_else(|| "a file".to_owned());
+            (format!("Uploading {file}"), format!("Uploaded {file}"))
+        }
+        _ => return None,
+    };
+    Some(if done { did } else { doing })
+}
+
 /// The longest a step's words run, in characters, so a long address or
 /// query can't fill a row.
 const STEP_CHARS: usize = 80;
@@ -174,6 +243,32 @@ mod tests {
 
     fn done_(tool: &str, arguments: &str) -> String {
         done(tool, arguments).unwrap()
+    }
+
+    #[test]
+    fn browser_steps_name_the_element_and_never_the_text() {
+        let typed = r#"{"ref":"e3","text":"hunter2"}"#;
+        assert_eq!(
+            browser_doing("noura__browser_type", typed, Some("Password")).unwrap(),
+            "Typing in \u{201c}Password\u{201d}"
+        );
+        let done = browser_done("noura__browser_type", typed, Some("Password")).unwrap();
+        assert_eq!(done, "Typed in \u{201c}Password\u{201d}");
+        assert!(!done.contains("hunter2"));
+        assert_eq!(
+            browser_done("noura__browser_click", r#"{"ref":"e2"}"#, Some("Subscribe")).unwrap(),
+            "Clicked \u{201c}Subscribe\u{201d}"
+        );
+        assert_eq!(
+            browser_done(
+                "noura__browser_open",
+                r#"{"url":"https://www.twilio.com/pricing"}"#,
+                None
+            )
+            .unwrap(),
+            "Opened twilio.com/pricing"
+        );
+        assert_eq!(browser_doing("noura__read", "{}", None), None);
     }
 
     #[test]

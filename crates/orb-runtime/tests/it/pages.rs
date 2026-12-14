@@ -332,3 +332,41 @@ async fn sensitive_fields() {
     let element = pages.screenshot(Some(email)).await.unwrap();
     assert!(element.len() < shot.len());
 }
+
+/// A snapshot of a public page through the real network and the real
+/// proxy. It reaches the internet, so you run it by hand.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "reaches the internet; run it by hand"]
+async fn live_public_snapshot() {
+    use local_core::egress_proxy::{EgressProxy, ProxyOptions, RunNetwork};
+    use orb_runtime::browser::{BrowserConfig, BrowserRun, OrbBrowser};
+    let proxy = EgressProxy::new(ProxyOptions::default()).unwrap();
+    let run = proxy.open_run(RunNetwork {
+        network: Vec::new(),
+        ask: Arc::new(|_| {}),
+    });
+    let pass = run.open_browser().unwrap();
+    let app_data = crate::support::app_data();
+    let folders = orb_runtime::RunFolders::create(&app_data.path, "live").unwrap();
+    let browser = Arc::new(OrbBrowser::open(BrowserConfig::new(&app_data.path, "live")).unwrap());
+    browser
+        .use_run(BrowserRun {
+            run_id: "live".into(),
+            chrome: crate::sites::chrome(),
+            proxy_url: pass.proxy_url(),
+            scratch: folders.scratch().to_owned(),
+        })
+        .await
+        .unwrap();
+    let pages = PageTools::new(browser);
+    let page = pages.open("https://example.com/", false).await.unwrap();
+    assert!(page.title.contains("Example Domain"), "{page:?}");
+    let snapshot = pages.snapshot(SnapshotOptions::default()).await.unwrap();
+    println!("{}", snapshot.text);
+    assert!(
+        snapshot
+            .refs
+            .iter()
+            .any(|reference| reference.role == "link")
+    );
+}

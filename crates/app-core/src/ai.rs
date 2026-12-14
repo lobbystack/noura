@@ -650,6 +650,18 @@ impl Ai {
         false
     }
 
+    /// A phone has no browser, so no browser step.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    pub(crate) fn browser_step(
+        &self,
+        _run: &str,
+        _name: &str,
+        _arguments: &str,
+        _done: bool,
+    ) -> Option<String> {
+        None
+    }
+
     /// The note open in the window that sends plugins their next events,
     /// by its workspace path, or none.
     pub(crate) fn set_focus(&self, note: Option<String>) {
