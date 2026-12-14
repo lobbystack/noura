@@ -56,16 +56,34 @@ pub enum CandidateStep {
     Code(String),
 }
 
+/// A fresh nonce for an approval request to commit to.
+pub fn nonce() -> Result<Key, SyncError> {
+    sync_protocol::crypto::random_array()
+        .map(Key)
+        .map_err(|e| SyncError::Invalid(format!("no randomness: {e}")))
+}
+
 /// Posts an approval request committing to a fresh nonce.
 async fn post(
     client: &mut SyncClient,
     keys: &DeviceKeys,
     account: Id,
 ) -> Result<(Key, Digest), SyncError> {
-    let nc = Key(sync_protocol::crypto::random_array()
-        .map_err(|e| SyncError::Invalid(format!("no randomness: {e}")))?);
+    let nc = nonce()?;
+    let commit = post_with(client, keys, account, &nc).await?;
+    Ok((nc, commit))
+}
+
+/// Posts the approval request that commits to `nc`. The same nonce makes
+/// the same request, which the server answers as it did the first time.
+async fn post_with(
+    client: &mut SyncClient,
+    keys: &DeviceKeys,
+    account: Id,
+    nc: &Key,
+) -> Result<Digest, SyncError> {
     let card = keys.card(account);
-    let commit = approval_commit(&card.fingerprint(), None, &nc);
+    let commit = approval_commit(&card.fingerprint(), None, nc);
     client
         .post_approval_request(&ApprovalRequest {
             commit,
@@ -75,7 +93,7 @@ async fn post(
             workspace: None,
         })
         .await?;
-    Ok((nc, commit))
+    Ok(commit)
 }
 
 impl Candidate {
@@ -83,11 +101,22 @@ impl Candidate {
     /// committing to a fresh nonce, with no account head, since the device
     /// joins your chain.
     pub async fn request(
-        mut client: SyncClient,
+        client: SyncClient,
         keys: DeviceKeys,
         account: Id,
     ) -> Result<Self, SyncError> {
-        let (nc, commit) = post(&mut client, &keys, account).await?;
+        Self::request_with(client, keys, account, nonce()?).await
+    }
+
+    /// [`Self::request`] with the nonce `nc`: posting the same request
+    /// again, after its answer was lost, makes no second request.
+    pub async fn request_with(
+        mut client: SyncClient,
+        keys: DeviceKeys,
+        account: Id,
+        nc: Key,
+    ) -> Result<Self, SyncError> {
+        let commit = post_with(&mut client, &keys, account, &nc).await?;
         Ok(Self {
             client,
             keys,

@@ -271,6 +271,8 @@ impl LiveAccount {
             request_clock_ahead: Duration::ZERO,
             plan: None,
             reset: None,
+            join_setup: None,
+            recovery_setup: None,
             retired: None,
             reset_waits: Vec::new(),
             reset_requests: Vec::new(),
@@ -513,6 +515,25 @@ struct Resetting {
     account: Id,
 }
 
+/// A recovery with `kit`, after its sign-in's grant. The grant can't be had
+/// again, so a server it couldn't reach leaves this for the next poll.
+struct RecoverySetup {
+    signed_in: SignedIn,
+    kit: KitPayload,
+}
+
+/// A sign-in that joins this computer to the account, after its grant. The
+/// grant can't be had again, so a server it couldn't reach leaves this for
+/// the next poll, which goes on with the same keys and posts the same
+/// approval request.
+struct JoinSetup {
+    signed_in: SignedIn,
+    /// The device this computer held for the server before the sign-in.
+    before: Option<Id>,
+    /// The nonce of the approval request it posts, when it needs one.
+    nonce: sync_protocol::types::Key,
+}
+
 struct PendingSignIn {
     grant: DeviceSignIn,
     next_poll: Instant,
@@ -531,6 +552,10 @@ struct Invited {
     opened: OpenedInvitation,
     /// You accepted, and the device waits for its account to do it.
     accepting: bool,
+    /// The nonce of the approval request the acceptance posts. A server it
+    /// couldn't reach leaves the acceptance for the next poll, which posts
+    /// the same request.
+    nonce: sync_protocol::types::Key,
     candidate: Option<InvitedCandidate>,
 }
 
@@ -559,6 +584,10 @@ struct Driver {
     invited: Option<Invited>,
     /// The reset that waits for its emailed code.
     reset: Option<Resetting>,
+    /// The sign-in that joins this computer, between its grant and its end.
+    join_setup: Option<JoinSetup>,
+    /// The recovery that signed in and has yet to show its review.
+    recovery_setup: Option<RecoverySetup>,
     /// The device a reset on this computer retired.
     retired: Option<Id>,
     /// The workspaces that have yet to accept your reset.
@@ -1413,6 +1442,8 @@ impl Driver {
         // the field for the emailed code; the refresh after it ends shows
         // the account.
         let under_way = self.sign_in.is_some()
+            || self.join_setup.is_some()
+            || self.recovery_setup.is_some()
             || self.reset.is_some()
             || self.recovery.is_some()
             || self.candidate.is_some();
@@ -1488,6 +1519,8 @@ impl Driver {
             }
             AccountAction::CancelSignIn => {
                 self.sign_in = None;
+                self.join_setup = None;
+                self.recovery_setup = None;
                 self.candidate = None;
                 if let Some(invited) = self.invited.as_mut() {
                     invited.accepting = false;
@@ -1976,6 +2009,8 @@ impl Driver {
             .reconnect
             .is_some_and(|reconnect| Instant::now() >= reconnect.at);
         let signing_in = self.sign_in.is_some()
+            || self.join_setup.is_some()
+            || self.recovery_setup.is_some()
             || self.candidate.is_some()
             || self.recovery.is_some()
             || self.reset.is_some();
@@ -1986,6 +2021,12 @@ impl Driver {
 
     async fn poll(&mut self) -> Result<(), SyncError> {
         self.reconnect_when_due().await;
+        if self.join_setup.is_some() {
+            self.set_up_join().await?;
+        }
+        if self.recovery_setup.is_some() {
+            self.set_up_recovery().await?;
+        }
         if let Some(pending) = self.sign_in.as_mut()
             && Instant::now() >= pending.next_poll
         {
@@ -2157,6 +2198,7 @@ impl Driver {
             link,
             opened,
             accepting: false,
+            nonce: crate::sync::approval::nonce()?,
             candidate: None,
         });
         self.shared.update(|screen| screen.invitation = Some(view));
@@ -2169,11 +2211,25 @@ impl Driver {
         let (Some(invited), Some(service)) = (self.invited.as_mut(), self.service.as_mut()) else {
             return Ok(());
         };
+        // Accepting again from the same account changes nothing, and the
+        // same nonce posts the same request, so a server it can't reach
+        // leaves both for the next poll.
+        let accepted = async {
+            service.accept_invitation(&invited.link).await?;
+            service
+                .request_invited_approval_with(&invited.link, &invited.opened, invited.nonce)
+                .await
+        }
+        .await;
+        let mut candidate = match accepted {
+            Ok(candidate) => candidate,
+            Err(error @ SyncError::Network(_)) => return Err(error),
+            Err(error) => {
+                invited.accepting = false;
+                return Err(error);
+            }
+        };
         invited.accepting = false;
-        service.accept_invitation(&invited.link).await?;
-        let mut candidate = service
-            .request_invited_approval(&invited.link, &invited.opened)
-            .await?;
         candidate.posted_at(Instant::now() + self.request_clock_ahead);
         invited.candidate = Some(candidate);
         let shown = fingerprint(&service.credentials().card().fingerprint());
@@ -2421,10 +2477,34 @@ impl Driver {
         signed_in: SignedIn,
         kit: KitPayload,
     ) -> Result<(), SyncError> {
+        self.recovery_setup = Some(RecoverySetup { signed_in, kit });
+        self.set_up_recovery().await
+    }
+
+    /// Goes on with the recovery that signed in. A server it can't reach
+    /// keeps it for the next poll, which enrolls the same card again.
+    async fn set_up_recovery(&mut self) -> Result<(), SyncError> {
+        let Some(setup) = self.recovery_setup.take() else {
+            return Ok(());
+        };
         self.shared.update(|screen| screen.busy = true);
         let state = self.app_data.join("sync").join("recovery");
-        let recovery = match Recovery::begin(&signed_in, kit, self.store.clone(), &state).await {
-            Ok(recovery) => recovery,
+        let begun = Recovery::begin(
+            &setup.signed_in,
+            setup.kit.clone(),
+            self.store.clone(),
+            &state,
+        )
+        .await;
+        let recovery = match begun {
+            Ok(recovery) => {
+                self.reachable();
+                recovery
+            }
+            Err(error @ SyncError::Network(_)) => {
+                self.recovery_setup = Some(setup);
+                return Err(error);
+            }
             Err(SyncError::Check("sync_restore_lost")) => {
                 self.shared.update(|screen| {
                     screen.busy = false;
@@ -2438,7 +2518,7 @@ impl Driver {
                 return Err(error);
             }
         };
-        let view = recovery_view(signed_in.account, recovery.review());
+        let view = recovery_view(setup.signed_in.account, recovery.review());
         self.recovery = Some(recovery);
         self.shared.update(|screen| {
             screen.busy = false;
@@ -2597,7 +2677,41 @@ impl Driver {
             .filter(|stored| stored.account == signed_in.account)
             .map(|stored| stored.keys().map(|keys| keys.device()))
             .transpose()?;
-        match join(&signed_in, &*self.store).await? {
+        self.join_setup = Some(JoinSetup {
+            signed_in,
+            before,
+            nonce: crate::sync::approval::nonce()?,
+        });
+        self.set_up_join().await
+    }
+
+    /// Goes on with the sign-in that joins this computer. A server it
+    /// can't reach keeps it for the next poll; it ends any other way.
+    async fn set_up_join(&mut self) -> Result<(), SyncError> {
+        let Some(setup) = self.join_setup.take() else {
+            return Ok(());
+        };
+        match self.join_with(&setup).await {
+            Err(error @ SyncError::Network(_)) => {
+                self.join_setup = Some(setup);
+                Err(error)
+            }
+            result => {
+                if result.is_ok() {
+                    self.reachable();
+                }
+                result
+            }
+        }
+    }
+
+    /// Joins this computer with `setup`'s sign-in. Run again, it enrolls
+    /// the keys it kept, finds a genesis it appended, and posts the same
+    /// approval request.
+    async fn join_with(&mut self, setup: &JoinSetup) -> Result<(), SyncError> {
+        let signed_in = &setup.signed_in;
+        let before = setup.before;
+        match join(signed_in, &*self.store).await? {
             // A first device starts a new chain, so a sync of the account
             // this computer held before ends here (§14).
             Joined::First(credentials) => {
@@ -2614,7 +2728,8 @@ impl Driver {
                 }
                 let state = self.state_dir(&device);
                 let heads = KeptHeads::open(&state, signed_in.account, device, &*self.store)?;
-                let mut candidate = Candidate::request(client, keys, signed_in.account).await?;
+                let mut candidate =
+                    Candidate::request_with(client, keys, signed_in.account, setup.nonce).await?;
                 candidate.posted_at(self.request_clock());
                 let shown = fingerprint(&candidate.fingerprint());
                 self.candidate = Some(Waiting { candidate, heads });

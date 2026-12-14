@@ -293,6 +293,101 @@ fn the_window_says_once_what_sync_waits_for() {
 /// first look for requests fails and sync then has nothing to pull, and
 /// when the 10 minutes pass with nobody answering, his device posts a fresh
 /// one that Ana can still approve.
+/// Accepting an invitation goes on through lost answers. The server takes
+/// a second acceptance from the same account as the first, and the device
+/// posts the same approval request again, so Ana lists Ben's request once.
+#[test]
+fn an_invitation_accepted_through_lost_answers_waits_with_one_request() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (server, proxy) = runtime.block_on(sync_support::Proxy::in_front());
+    let ana_id = runtime.block_on(server.person("ana@example.com"));
+    let ben_id = runtime.block_on(server.person("ben@example.com"));
+    let ana_data = tempfile::tempdir().unwrap();
+    let ana = LiveAccount::start(
+        ana_data.path().to_owned(),
+        Arc::new(MemorySecrets::default()),
+        Arc::new(|_| Ok(())),
+    );
+    AccountBackend::act(&ana, AccountAction::SetServer(server.base.clone()));
+    wait(
+        "the address",
+        || AccountBackend::screen(&ana),
+        |s| s.server == server.base,
+    );
+    AccountBackend::act(&ana, AccountAction::SignIn);
+    approve_sign_in(&runtime, &server, &ana, ana_id);
+    wait(
+        "Ana's account",
+        || AccountBackend::screen(&ana),
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
+    );
+    let folder = Folder::new("Field notes");
+    folder.write("Plan.md", b"# Plan\n");
+    FolderSyncBackend::attach(&ana, Some(folder.engine.clone()));
+    FolderSyncBackend::act(&ana, FolderSyncAction::TurnOn);
+    wait(
+        "the upload",
+        || FolderSyncBackend::screen(&ana),
+        |s| s.phase == FolderSyncPhase::On && s.pending == 0 && s.last_success.is_some(),
+    );
+    MembersBackend::act(
+        &ana,
+        MembersAction::Invite {
+            role: Role::Editor,
+            your_name: "Ana".into(),
+        },
+    );
+    let link = wait("the link", || members(&ana), |s| s.copy.is_some())
+        .copy
+        .unwrap()
+        .0
+        .to_string();
+
+    let ben_data = tempfile::tempdir().unwrap();
+    let ben = account(&ben_data);
+    AccountBackend::act(&ben, AccountAction::OpenInvitation(link));
+    wait(
+        "the invitation",
+        || AccountBackend::screen(&ben),
+        |s| s.invitation.is_some(),
+    );
+    // The server takes Ben's acceptance and his request, and each answer
+    // is lost on its way back, once.
+    let accepted = Arc::new(AtomicBool::new(false));
+    let requested = Arc::new(AtomicBool::new(false));
+    let (accepting, requesting) = (accepted.clone(), requested.clone());
+    proxy.lose(Box::new(move |method, path| {
+        method == "POST"
+            && ((path.ends_with("/accept") && !accepting.swap(true, Ordering::SeqCst))
+                || (path == "/v2/approval-requests" && !requesting.swap(true, Ordering::SeqCst)))
+    }));
+    AccountBackend::act(&ben, AccountAction::AcceptInvitation);
+    approve_sign_in(&runtime, &server, &ben, ben_id);
+    wait(
+        "the request",
+        || AccountBackend::screen(&ben),
+        |s| {
+            matches!(
+                s.invitation.as_ref().map(|i| &i.stage),
+                Some(InvitationStage::Waiting { .. })
+            )
+        },
+    );
+    assert!(accepted.load(Ordering::SeqCst) && requested.load(Ordering::SeqCst));
+    let screen = wait(
+        "the listed request",
+        || {
+            MembersBackend::act(&ana, MembersAction::Refresh);
+            std::thread::sleep(Duration::from_millis(200));
+            members(&ana)
+        },
+        |s| !s.requests.is_empty(),
+    );
+    assert_eq!(screen.requests.len(), 1, "{:?}", screen.requests);
+}
+
 #[test]
 fn an_invited_request_reaches_a_closed_section_and_outlives_its_ten_minutes() {
     let runtime = tokio::runtime::Runtime::new().unwrap();

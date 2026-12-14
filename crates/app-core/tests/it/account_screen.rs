@@ -1671,6 +1671,184 @@ fn a_retired_computer_comes_back_through_the_new_chain() {
 /// A reset owner with no other owner or admin (§14): the reset screen
 /// offers Set up sync again for the folder, and the action starts a new
 /// workspace from it; the member finds the old one closed.
+/// A device that starts signing in through `proxy`, with the code it
+/// shows, and its app data.
+fn signing_in(proxy: &Proxy) -> (LiveAccount, String, tempfile::TempDir) {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = LiveAccount::start(
+        app_data.path().to_owned(),
+        Arc::new(MemorySecrets::default()),
+        Arc::new(|_| Ok(())),
+    );
+    account.act(AccountAction::SetServer(proxy.base.clone()));
+    wait_for(&account, "the address", |s| s.server == proxy.base);
+    account.act(AccountAction::SignIn);
+    let screen = wait_for(&account, "the sign-in code", |s| {
+        matches!(s.phase, AccountPhase::SigningIn { .. })
+    });
+    let AccountPhase::SigningIn { user_code } = screen.phase else {
+        unreachable!()
+    };
+    (account, user_code, app_data)
+}
+
+/// Loses the first answer to `method` on `path`, once, and says whether
+/// it did.
+fn lose_once(
+    proxy: &Proxy,
+    method: &'static str,
+    path: &'static str,
+) -> Arc<std::sync::atomic::AtomicBool> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let lost = Arc::new(AtomicBool::new(false));
+    let losing = lost.clone();
+    proxy.lose(Box::new(move |m, p| {
+        m == method && p == path && !losing.swap(true, Ordering::SeqCst)
+    }));
+    lost
+}
+
+/// The sign-in's grant can't be had again. A first device whose genesis
+/// reached the server, and whose answer was lost, finishes as the first
+/// device at the next poll.
+#[test]
+fn a_first_device_that_loses_its_genesis_answer_still_signs_in() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (server, proxy) = runtime.block_on(Proxy::in_front());
+    let account_id = runtime.block_on(server.person("gil@example.com"));
+    let (account, user_code, _app_data) = signing_in(&proxy);
+    let lost = lose_once(&proxy, "POST", "/v2/accounts/chain");
+    runtime
+        .block_on(
+            server
+                .store
+                .decide_device_grant(account_id, &user_code, true),
+        )
+        .unwrap();
+    let screen = wait_for(
+        &account,
+        "the signed-in account",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
+    );
+    assert!(lost.load(std::sync::atomic::Ordering::SeqCst));
+    let AccountPhase::SignedIn(view) = screen.phase else {
+        unreachable!()
+    };
+    assert_eq!(view.devices.len(), 1, "{:?}", view.devices);
+}
+
+/// A second device whose approval request reached the server, and whose
+/// answer was lost, waits for its code at the next poll, with the same
+/// request: the approving device lists it once.
+#[test]
+fn a_device_that_loses_its_request_answer_waits_with_one_request() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (server, proxy) = runtime.block_on(Proxy::in_front());
+    let account_id = runtime.block_on(server.person("hal@example.com"));
+    let (first, user_code, _first_data) = signing_in(&proxy);
+    runtime
+        .block_on(
+            server
+                .store
+                .decide_device_grant(account_id, &user_code, true),
+        )
+        .unwrap();
+    wait_for(
+        &first,
+        "the first device",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.devices.is_empty()),
+    );
+
+    let (second, user_code, _second_data) = signing_in(&proxy);
+    let lost = lose_once(&proxy, "POST", "/v2/approval-requests");
+    runtime
+        .block_on(
+            server
+                .store
+                .decide_device_grant(account_id, &user_code, true),
+        )
+        .unwrap();
+    wait_for(&second, "the wait for approval", |s| {
+        matches!(s.phase, AccountPhase::WaitingForApproval { .. })
+    });
+    assert!(lost.load(std::sync::atomic::Ordering::SeqCst));
+    first.refresh_now();
+    let screen = wait_for(
+        &first,
+        "the request",
+        |s| matches!(&s.phase, AccountPhase::SignedIn(view) if !view.requests.is_empty()),
+    );
+    let AccountPhase::SignedIn(view) = screen.phase else {
+        unreachable!()
+    };
+    assert_eq!(view.requests.len(), 1, "{:?}", view.requests);
+}
+
+/// A recovery whose sign-in's grant can't be had again: answers lost to
+/// its card's enrollment and to its proof leave the recovery for the next
+/// poll, which enrolls the same card, instead of signing out.
+#[test]
+fn a_recovery_that_loses_answers_still_shows_its_review() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (server, proxy) = runtime.block_on(Proxy::in_front());
+    let outside = tempfile::tempdir().unwrap();
+    let kit = outside.path().join("Noura recovery kit.noura-kit");
+    let (laptop, secret) = runtime.block_on(async {
+        let mut laptop = first_desktop(&server, "ida@example.com").await;
+        let mut workspace = laptop.service.create_workspace("Notes").await.unwrap();
+        let export = laptop
+            .service
+            .export_kit(&kit, &[], std::slice::from_mut(&mut workspace))
+            .await
+            .unwrap();
+        (laptop, export.secret.to_string())
+    });
+    let account_id = laptop.credentials.account;
+
+    let app_data = tempfile::tempdir().unwrap();
+    let account = LiveAccount::start(
+        app_data.path().to_owned(),
+        Arc::new(MemorySecrets::default()),
+        Arc::new(|_| Ok(())),
+    );
+    account.act(AccountAction::SetServer(proxy.base.clone()));
+    wait_for(&account, "the address", |s| s.server == proxy.base);
+    account.act(AccountAction::Recover {
+        path: kit.clone(),
+        secret: secret.to_lowercase(),
+    });
+    let screen = wait_for(&account, "the sign-in code", |s| {
+        matches!(s.phase, AccountPhase::SigningIn { .. })
+    });
+    let AccountPhase::SigningIn { user_code } = screen.phase else {
+        unreachable!()
+    };
+    let enrolled = Arc::new(AtomicBool::new(false));
+    let proved = Arc::new(AtomicBool::new(false));
+    let (enrolling, proving) = (enrolled.clone(), proved.clone());
+    proxy.lose(Box::new(move |method, path| {
+        method == "POST"
+            && ((path == "/v2/devices" && !enrolling.swap(true, Ordering::SeqCst))
+                || (path == "/v2/recovery" && !proving.swap(true, Ordering::SeqCst)))
+    }));
+    runtime
+        .block_on(
+            server
+                .store
+                .decide_device_grant(account_id, &user_code, true),
+        )
+        .unwrap();
+    wait_for(&account, "the review", |s| {
+        matches!(s.phase, AccountPhase::Recovering(_))
+    });
+    assert!(enrolled.load(Ordering::SeqCst) && proved.load(Ordering::SeqCst));
+    drop(account);
+    drop(laptop);
+    drop(runtime);
+}
+
 #[test]
 fn the_account_backend_sets_up_sync_again_after_a_reset() {
     use app_core::folder_sync::{FolderSyncBackend, FolderSyncPhase};

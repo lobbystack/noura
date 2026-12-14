@@ -157,9 +157,21 @@ impl SyncService {
         link: &InvitationLink,
         opened: &OpenedInvitation,
     ) -> Result<InvitedCandidate, SyncError> {
+        self.request_invited_approval_with(link, opened, random_key()?)
+            .await
+    }
+
+    /// [`Self::request_invited_approval`] with the nonce `nc`: posting the
+    /// same request again, after its answer was lost, makes no second
+    /// request.
+    pub async fn request_invited_approval_with(
+        &mut self,
+        link: &InvitationLink,
+        opened: &OpenedInvitation,
+        nc: Key,
+    ) -> Result<InvitedCandidate, SyncError> {
         let head = self.own_chain().await?.head();
         let card = self.credentials.card();
-        let nc = random_key()?;
         let commit = approval_commit(&card.fingerprint(), Some(&head), &nc);
         self.client
             .post_approval_request(&ApprovalRequest {

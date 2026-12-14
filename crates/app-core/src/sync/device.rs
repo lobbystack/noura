@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use sync_key_envelope::v2::{DeviceKeys, enroll, genesis_link};
 use sync_protocol::account::AccountChain;
 use sync_protocol::crypto::hash;
-use sync_protocol::records::{AccountHead, Card};
+use sync_protocol::records::{AccountHead, AccountLink, Card, Signed};
 use sync_protocol::types::{Id, SecretKey, from_hex, to_hex};
 use zeroize::Zeroizing;
 
@@ -442,7 +442,7 @@ pub async fn join(signed_in: &SignedIn, store: &dyn SyncCredentials) -> Result<J
         }
         _ => fresh(&mut client, signed_in, store, Vec::new()).await?,
     };
-    let (mut stored, keys) = match enrolled {
+    let (stored, keys) = match enrolled {
         Enrolled::Existing(stored, keys) => {
             if let Some(credentials) = stored.credentials()? {
                 return Ok(Joined::Again(credentials));
@@ -451,21 +451,36 @@ pub async fn join(signed_in: &SignedIn, store: &dyn SyncCredentials) -> Result<J
         }
         Enrolled::Fresh(stored, keys) => (stored, keys),
     };
+    let genesis = genesis_link(&keys, signed_in.account);
     match client.whole_chain(signed_in.account, None).await {
         Err(SyncError::Refused { code, .. }) if code == "not_found" => {
-            let genesis = genesis_link(&keys, signed_in.account);
             client.append_chain(vec![genesis.clone()]).await?;
-            let chain = AccountChain::verify(std::slice::from_ref(&genesis), &Default::default())
-                .map_err(|e| SyncError::Check(e.client_code()))?;
-            stored.reference_head = Some(chain.head());
-            stored.save(store)?;
-            Ok(Joined::First(
-                stored.credentials()?.expect("the reference head is set"),
-            ))
+            first(&genesis, stored, store)
+        }
+        // This device's own genesis, from an attempt whose answer was lost
+        // after the server took it: the device signs the same link again,
+        // byte for byte, and joins as the first device.
+        Ok((links, _)) if links.len() == 1 && links[0].digest() == genesis.digest() => {
+            first(&genesis, stored, store)
         }
         Ok(_) => Ok(Joined::NeedsApproval { keys, client }),
         Err(error) => Err(error),
     }
+}
+
+/// The first device of its account, whose chain starts at `genesis`.
+fn first(
+    genesis: &Signed<AccountLink>,
+    mut stored: StoredDevice,
+    store: &dyn SyncCredentials,
+) -> Result<Joined, SyncError> {
+    let chain = AccountChain::verify(std::slice::from_ref(genesis), &Default::default())
+        .map_err(|e| SyncError::Check(e.client_code()))?;
+    stored.reference_head = Some(chain.head());
+    stored.save(store)?;
+    Ok(Joined::First(
+        stored.credentials()?.expect("the reference head is set"),
+    ))
 }
 
 /// The keys a device enrolls: the ones it signed Orb grants with before

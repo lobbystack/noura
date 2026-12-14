@@ -390,21 +390,37 @@ impl Recovery {
         }
         // A device this computer already holds for the server keeps its
         // keys: recovering never replaces them.
-        if StoredDevice::load(&*store, &signed_in.server)?
+        let held = StoredDevice::load(&*store, &signed_in.server)?;
+        if held
+            .as_ref()
             .is_some_and(|stored| stored.reference_head.is_some())
         {
             return Err(SyncError::Invalid(
                 "Sign in or sign out of the account on this server before you recover.".into(),
             ));
         }
-        let keys = random(DeviceKeys::generate())?;
-        let mut stored = StoredDevice::new(
-            &signed_in.server,
-            signed_in.account,
-            &keys,
-            &signed_in.session_token,
-        );
-        stored.save(&*store)?;
+        // An earlier attempt of this sign-in, whose answer was lost, kept
+        // the keys it enrolled, and the session binds that one card.
+        let mut stored = match held {
+            Some(stored)
+                if stored.account == signed_in.account
+                    && stored.session_token() == signed_in.session_token =>
+            {
+                stored
+            }
+            _ => {
+                let keys = random(DeviceKeys::generate())?;
+                let stored = StoredDevice::new(
+                    &signed_in.server,
+                    signed_in.account,
+                    &keys,
+                    &signed_in.session_token,
+                );
+                stored.save(&*store)?;
+                stored
+            }
+        };
+        let keys = stored.keys()?;
         let mut client = SyncClient::connect(&signed_in.server, &signed_in.session_token).await?;
         if client.origin()? != kit.origin.as_str() {
             return Err(SyncError::Invalid(
