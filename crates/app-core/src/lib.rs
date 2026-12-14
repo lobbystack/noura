@@ -83,6 +83,8 @@ mod writes;
 
 pub use agent::AgentWorkspace;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub use ai::browser::{AiBrowserWait, BrowserHost, BrowserNeed, MakePages};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use ai::commands::{
     CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,
     YIELD_AFTER as COMMAND_YIELD_AFTER,
@@ -233,7 +235,7 @@ pub use pdf::{
     ZOOM_STEPS,
 };
 #[cfg(feature = "test-hooks")]
-pub use pdf::{PdfDrawFailure, PdfRenderHold};
+pub use pdf::{PdfDrawFailure, PdfRenderHold, PdfTileHold};
 pub use pdf_embed::{MAX_EMBED_TILE_BYTES, PdfEmbedArea, PdfEmbedState, PdfEmbedViewer};
 pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfPageStep};
 /// A stand-in for GitHub's release servers, for

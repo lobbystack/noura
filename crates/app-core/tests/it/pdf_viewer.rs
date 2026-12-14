@@ -286,7 +286,18 @@ fn a_page_that_shows_a_large_image_draws_blurred_first_then_sharp() {
             asked[1..].iter().all(|key| key.density() == 2.0),
             "{asked:?}"
         );
+        // The preview draws beside the sharp tiles, which can finish first
+        // on a busy machine. Hold them until the preview is drawn, or the
+        // thread says the page draws sharp about as fast.
+        let tiles = app.hold_pdf_tiles_for_testing();
         drop(hold);
+        let deadline = Instant::now() + app_core::patience(Duration::from_secs(60));
+        while app.pdf_tiles_asked_for_testing(tab).contains(&preview) {
+            assert!(Instant::now() < deadline, "the preview never came");
+            app.poll();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        drop(tiles);
 
         // A scanned page shows its preview until the sharp tiles cover
         // what shows; a page of text draws sharp at once.

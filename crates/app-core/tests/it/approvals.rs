@@ -137,6 +137,20 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
         ["runs", "asks", "runs", "runs", "runs"],
     ),
     ("noura__run_poll", Class::Read, ["runs"; 5]),
+    // The browser's tools read. An action on a site the Orb's `network`
+    // doesn't hold asks by its site, and opening an address only a page
+    // showed asks once the run is tainted, as `browser_tools` shows.
+    ("noura__browser_open", Class::Read, ["runs"; 5]),
+    ("noura__browser_snapshot", Class::Read, ["runs"; 5]),
+    ("noura__browser_click", Class::Read, ["runs"; 5]),
+    ("noura__browser_type", Class::Read, ["runs"; 5]),
+    ("noura__browser_select", Class::Read, ["runs"; 5]),
+    ("noura__browser_press", Class::Read, ["runs"; 5]),
+    ("noura__browser_scroll", Class::Read, ["runs"; 5]),
+    ("noura__browser_back", Class::Read, ["runs"; 5]),
+    ("noura__browser_tabs", Class::Read, ["runs"; 5]),
+    ("noura__browser_screenshot", Class::Read, ["runs"; 5]),
+    ("noura__browser_upload", Class::Read, ["runs"; 5]),
 ];
 
 #[test]
@@ -245,6 +259,11 @@ fn always_asks() {
             Touch::InstructionSurface("AGENTS.md".to_owned()),
             Reason::InstructionSurface("AGENTS.md".to_owned()),
             "Change AGENTS.md",
+        ),
+        (
+            Touch::Site("example.com".to_owned()),
+            Reason::FirstOnSite("example.com".to_owned()),
+            "Use example.com",
         ),
     ];
     let words = approvals::ToolWords {

@@ -186,7 +186,7 @@ pub(super) fn details(
     let mut shown = Vec::new();
     if plugin == plugin_host::KERNEL_PLUGIN_ID {
         match tool {
-            "web_fetch" => {
+            "web_fetch" | "browser_open" => {
                 if let Some(url) = text("url") {
                     let host = crate::approvals::host_of(&url);
                     let bare = url

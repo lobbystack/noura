@@ -344,7 +344,7 @@ pub struct Harness {
     pub net: Arc<FakeNet>,
     _app_data: support::AppData,
     pub folders: RunFolders,
-    pub browser: OrbBrowser,
+    pub browser: Arc<OrbBrowser>,
     pub pass: ProxyPass,
     _run: ProxyRun,
     _proxy: EgressProxy,
@@ -390,7 +390,7 @@ impl Harness {
         let folders = RunFolders::create(&app_data.path, "run-1").unwrap();
         let mut config = BrowserConfig::new(&app_data.path, options.orb_id);
         (options.config)(&mut config);
-        let browser = OrbBrowser::open(config).unwrap();
+        let browser = Arc::new(OrbBrowser::open(config).unwrap());
         browser
             .use_run(BrowserRun {
                 run_id: "run-1".into(),

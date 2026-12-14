@@ -168,6 +168,20 @@ pub const KERNEL_TOOLS: &[(&str, Effect)] = &[
     // the run's undo takes back; following one only reads.
     ("run", Effect::Change),
     ("run_poll", Effect::Read),
+    // The browser's tools read pages. Acting on a page asks by its site
+    // (`Touch::Site`), and opening a page by its address
+    // (`Touch::UnseenUrl`), as each call's facts say.
+    ("browser_open", Effect::Read),
+    ("browser_snapshot", Effect::Read),
+    ("browser_click", Effect::Read),
+    ("browser_type", Effect::Read),
+    ("browser_select", Effect::Read),
+    ("browser_press", Effect::Read),
+    ("browser_scroll", Effect::Read),
+    ("browser_back", Effect::Read),
+    ("browser_tabs", Effect::Read),
+    ("browser_screenshot", Effect::Read),
+    ("browser_upload", Effect::Read),
 ];
 
 /// What Noura's own tool `tool`, named without `noura__`, declares.
@@ -324,7 +338,7 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
         }
         Reason::ReadOutside(path) => format!("Read {path}"),
         Reason::NoSandbox(line) => format!("Run {line}"),
-        Reason::FirstOnSite(site) => format!("Use {site}"),
+        Reason::FirstOnSite(site) => tool.ask.clone().unwrap_or_else(|| format!("Use {site}")),
         Reason::UnseenUrl(url) | Reason::CarriesText(url, _) => format!("Open {}", host_of(url)),
         Reason::Remember => "Add to its memory".to_owned(),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => tool
@@ -370,6 +384,16 @@ pub fn target(reason: &Reason) -> String {
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => {
             "tool".to_owned()
         }
+    }
+}
+
+/// The tool an approval record names for a call of `tool` that asks for
+/// `reason`: a site's first action names the browser as a whole, so This
+/// run, 1 hour and Today cover every browser action on the site.
+pub fn record_tool(reason: &Reason, tool: &str) -> String {
+    match reason {
+        Reason::FirstOnSite(_) => "noura__browser".to_owned(),
+        _ => tool.to_owned(),
     }
 }
 
@@ -423,7 +447,7 @@ pub fn scopes(reason: &Reason, holds: bool) -> Vec<ApprovalScope> {
 /// file.
 pub fn widens(reason: &Reason) -> Option<(&'static str, String)> {
     match reason {
-        Reason::NewHost(host) => Some(("network", host.clone())),
+        Reason::NewHost(host) | Reason::FirstOnSite(host) => Some(("network", host.clone())),
         Reason::ReadOutside(path) => Some(("reads", path.clone())),
         Reason::WriteOutside(path) => Some(("writes", path.clone())),
         _ => None,

@@ -304,7 +304,7 @@ impl Commands {
         found
     }
 
-    fn runtime(&self) -> &tokio::runtime::Runtime {
+    pub(super) fn runtime(&self) -> &tokio::runtime::Runtime {
         self.runtime.get_or_init(|| {
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
@@ -349,7 +349,11 @@ impl Commands {
     }
 
     /// The run `run`'s commands, opened on its first command.
-    fn open_run(&self, run: &str, network: &[String]) -> Result<Arc<RunCommands>, String> {
+    pub(super) fn open_run(
+        &self,
+        run: &str,
+        network: &[String],
+    ) -> Result<Arc<RunCommands>, String> {
         let mut runs = lock(&self.runs);
         if let Some(open) = runs.get(run) {
             return Ok(open.clone());
@@ -415,8 +419,8 @@ impl Commands {
 }
 
 /// One run's commands.
-struct RunCommands {
-    folders: RunFolders,
+pub(super) struct RunCommands {
+    pub(super) folders: RunFolders,
     /// The trusted roots for commands on macOS, where the sandbox keeps
     /// them from the system's trust service.
     certs: Option<PathBuf>,
@@ -425,8 +429,8 @@ struct RunCommands {
     stage: Mutex<Option<(Stage, StageScope)>>,
     /// The run's way through the egress proxy, or none when it didn't
     /// start.
-    proxy: Option<ProxyRun>,
-    toolchains: Option<RunToolchains>,
+    pub(super) proxy: Option<ProxyRun>,
+    pub(super) toolchains: Option<RunToolchains>,
     sessions: Mutex<BTreeMap<String, Arc<Session>>>,
     next_session: AtomicU64,
     /// The hosts this run asked you about already.

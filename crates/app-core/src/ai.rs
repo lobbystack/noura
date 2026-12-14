@@ -46,6 +46,8 @@
 mod activity;
 mod agents_md;
 mod asking;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub mod browser;
 mod catalog;
 pub(crate) mod chatgpt;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -348,6 +350,9 @@ struct Run {
     paused_millis: u64,
     /// You pressed Stop: a command it runs ends.
     stopping: bool,
+    /// The sign-in or payment it waits for you to finish in its browser.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    browser_wait: Option<browser::WaitState>,
 }
 
 impl Run {
@@ -397,6 +402,8 @@ impl Run {
             asked_inside: 0,
             paused_millis: 0,
             stopping: false,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            browser_wait: None,
         }
     }
 
@@ -455,6 +462,9 @@ struct State {
     recovering: HashSet<String>,
     /// The questions runs asked that wait for your answer.
     questions: Vec<AiQuestion>,
+    /// The runs that wait for you to sign in or pay in their browsers,
+    /// oldest first.
+    browser_waits: Vec<String>,
 }
 
 pub(crate) struct Ai {
@@ -530,6 +540,9 @@ pub(crate) struct Ai {
     /// The commands runs start, with this computer's sandbox.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     commands: commands::Commands,
+    /// Orbs' browsers, and each run's.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    browsers: browser::Browsers,
     /// What tests hook into the runs.
     #[cfg(feature = "test-hooks")]
     hooks: Mutex<run::driver::RunHooks>,
@@ -623,6 +636,8 @@ impl Ai {
             notifier: Mutex::new(None),
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             commands,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            browsers: browser::Browsers::default(),
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
         })
@@ -633,6 +648,18 @@ impl Ai {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     pub(crate) fn commands_sandboxed(&self) -> bool {
         false
+    }
+
+    /// A phone has no browser, so no browser step.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    pub(crate) fn browser_step(
+        &self,
+        _run: &str,
+        _name: &str,
+        _arguments: &str,
+        _done: bool,
+    ) -> Option<String> {
+        None
     }
 
     /// The note open in the window that sends plugins their next events,

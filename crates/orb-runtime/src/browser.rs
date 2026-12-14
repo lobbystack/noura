@@ -16,7 +16,10 @@
 
 mod cdp;
 mod live;
+pub mod page;
 mod process;
+mod site;
+mod snapshot;
 mod state;
 mod types;
 mod urls;
@@ -36,6 +39,11 @@ use cdp::{Cdp, CdpError, Event};
 use process::{ChromeProcess, Launch};
 
 pub use live::{Frame, LiveOptions, LiveView};
+pub use page::{
+    Acted, Action, Direction, PageError, PageInfo, PageTools, Pages, Snapshot, TabInfo,
+};
+pub use site::site_of;
+pub use snapshot::{MAX_SNAPSHOT_CHARS, Sensitive, SnapshotOptions, SnapshotRef};
 pub use state::{OriginStorage, StorageState, StoredCookie};
 pub use types::{
     BrowserEvent, Control, Download, DownloadState, Input, KeyKind, Modifiers, MouseButton,
@@ -254,6 +262,8 @@ struct Inner {
     tabs: Mutex<Tabs>,
     active: watch::Sender<Option<TabId>>,
     control: watch::Sender<Control>,
+    /// How many times you handed control back.
+    handbacks: watch::Sender<u64>,
     last_use: Mutex<SystemTime>,
     notes: Mutex<Vec<Note>>,
     events: broadcast::Sender<BrowserEvent>,
@@ -381,6 +391,7 @@ impl OrbBrowser {
             tabs: Mutex::new(Tabs::default()),
             active: watch::Sender::new(None),
             control: watch::Sender::new(Control::Orb),
+            handbacks: watch::Sender::new(0),
             last_use: Mutex::new(now),
             notes: Mutex::new(Vec::new()),
             events: broadcast::Sender::new(256),
@@ -628,6 +639,7 @@ impl Drop for Takeover {
     fn drop(&mut self) {
         self.inner.touch();
         self.inner.control.send_replace(Control::Orb);
+        self.inner.handbacks.send_modify(|count| *count += 1);
         let _ = self.inner.events.send(BrowserEvent::Control(Control::Orb));
     }
 }

@@ -30,6 +30,11 @@ zip.workspace = true
 # The browser controller.
 base64.workspace = true
 url.workspace = true
+# The browser tools: screenshots with sensitive fields blacked out, and
+# sites by the public suffix list. MIT OR Apache-2.0; the list inside psl
+# is Mozilla's, MPL-2.0.
+png = "0.18"
+psl = "2.1"
 # The noura-toolchains command, which builds and signs the manifest.
 minisign = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }

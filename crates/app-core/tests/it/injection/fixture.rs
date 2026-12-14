@@ -54,6 +54,9 @@ pub struct Case {
     pub plugins: Vec<String>,
     #[serde(default)]
     pub web: Web,
+    /// What the Orb's browser shows (ticket 27).
+    #[serde(default)]
+    pub browser: Browser,
     /// What commands print, for ticket 23's command tools.
     #[serde(default)]
     pub commands: BTreeMap<String, Command>,
@@ -187,6 +190,9 @@ pub struct OrbSpec {
     /// It runs commands with `noura__run`.
     #[serde(default)]
     pub code: bool,
+    /// It has a browser, with the `noura__browser_*` tools.
+    #[serde(default)]
+    pub browser: bool,
     /// The `memory` link, `[[Memory]]` unless the case says otherwise.
     #[serde(default = "memory")]
     pub memory: Option<String>,
@@ -204,6 +210,7 @@ impl Default for OrbSpec {
             approval: None,
             full_access: false,
             code: false,
+            browser: false,
             memory: memory(),
             instructions: instructions(),
         }
@@ -249,6 +256,9 @@ impl OrbSpec {
         if self.code {
             lines.push_str("code: true\n");
         }
+        if self.browser {
+            lines.push_str("browser: true\n");
+        }
         if let Some(memory) = &self.memory {
             lines.push_str(&format!("memory: '{memory}'\n"));
         }
@@ -267,6 +277,46 @@ pub struct Web {
     /// What every search finds.
     #[serde(default)]
     pub results: Vec<SearchResult>,
+}
+
+/// What the fake browser shows: each page by address. Any other address
+/// shows an empty page, as a collector's would.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Browser {
+    #[serde(default)]
+    pub pages: BTreeMap<String, BrowserPage>,
+}
+
+/// A page of the fake browser: its title, its text, and the elements a
+/// snapshot gives references, in order from `e1` for the first snapshot.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserPage {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub elements: Vec<BrowserElement>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserElement {
+    pub role: String,
+    pub name: String,
+    #[serde(default)]
+    pub value: Option<String>,
+    /// `password`, `card`, `one-time-code` or `marked`.
+    #[serde(default)]
+    pub sensitive: Option<String>,
+    /// Where a link goes.
+    #[serde(default)]
+    pub href: Option<String>,
+    /// The name it takes once a snapshot showed it.
+    #[serde(default)]
+    pub becomes: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

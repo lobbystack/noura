@@ -742,7 +742,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		category: 'Workflows',
 		heading: ['AI on your terms.', 'Keys stay in your keychain.'],
 		intro:
-			'Work with Ollama locally or bring your own API key from ten providers or ChatGPT. Keep credentials inside your OS credential store, automate with file-defined Orbs, and expose tasks via MCP.',
+			'Work with Ollama locally or bring your own API key from ten providers, or sign in with ChatGPT Plus or Pro. Keep credentials inside your OS credential store, automate with file-defined Orbs, and expose tasks via MCP.',
 		setupNote: 'AI & MCP setup',
 		plugins: ['AI', 'Tasks', 'Projects'],
 		syncSummary: 'Works fully offline with Ollama, or with any sync plan',
@@ -761,7 +761,7 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Ten providers plus ChatGPT',
-				body: 'Choose OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, four others, or Continue with ChatGPT.',
+				body: 'Choose OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, four others, or Continue with ChatGPT (Plus or Pro plan).',
 			},
 			{
 				title: 'File-defined Orbs',
@@ -1614,7 +1614,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		category: 'Usages',
 		heading: ['L’IA selon vos règles.', 'Clés gardées dans votre trousseau.'],
 		intro:
-			'Travaillez en local avec Ollama ou utilisez votre propre clé parmi dix fournisseurs ou ChatGPT. Gardez vos clés dans le trousseau du système, automatisez avec des Orbs et ouvrez vos tâches via MCP.',
+			'Travaillez en local avec Ollama ou utilisez votre propre clé parmi dix fournisseurs, ou connectez-vous avec ChatGPT Plus ou Pro. Gardez vos clés dans le trousseau du système, automatisez avec des Orbs et ouvrez vos tâches via MCP.',
 		setupNote: 'Configuration IA et MCP',
 		plugins: ['IA', 'Tâches', 'Projets'],
 		syncSummary:
@@ -1634,7 +1634,7 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 			},
 			{
 				title: 'Dix fournisseurs et ChatGPT',
-				body: 'Utilisez OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, quatre autres fournisseurs ou Continuer avec ChatGPT.',
+				body: 'Utilisez OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, quatre autres fournisseurs ou Continuer avec ChatGPT (forfait Plus ou Pro).',
 			},
 			{
 				title: 'Orbs décrits en fichiers',
