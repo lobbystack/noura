@@ -948,14 +948,17 @@ fn home_fits_the_side_panel() {
     settle(harness);
     harness.get_by_role_and_label(Role::MenuItem, this_device());
     press(harness, Key::Escape);
-    // A run row drops its place.
-    let row = harness
-        .get_by_role_and_label(Role::Complementary, "Side panel")
-        .get_by_role_and_label(Role::Link, "When do we launch?");
-    assert_eq!(
-        row.accesskit_node().description().as_deref(),
-        Some("Searching notes")
-    );
+    // A run row drops its place. Its step shows once the run's first call
+    // starts, which a loaded computer may reach after the panel opens.
+    let step = |harness: &Ui| {
+        harness
+            .get_by_role_and_label(Role::Complementary, "Side panel")
+            .get_by_role_and_label(Role::Link, "When do we launch?")
+            .accesskit_node()
+            .description()
+    };
+    wait_until(harness, |harness| step(harness).is_some());
+    assert_eq!(step(harness).as_deref(), Some("Searching notes"));
     gate.let_go("noura__search_notes");
     gate.let_go("noura__read");
 }

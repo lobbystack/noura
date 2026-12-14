@@ -181,6 +181,12 @@ impl System for NoSystem {
         std::sync::Arc::new(local_core::NoCredentials)
     }
 
+    /// No sandbox, without the probe's trial command.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    fn commands(&self) -> crate::CommandHost {
+        crate::CommandHost::assumed(false)
+    }
+
     /// Keys that last as long as the service that asked for them.
     fn device_secrets(&self) -> crate::sync::Secrets {
         std::sync::Arc::new(local_core::MemorySecrets::new())

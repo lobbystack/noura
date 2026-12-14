@@ -160,6 +160,7 @@ fn commands_run_in_the_sandbox() {
         ("noura__run", json!({ "command": script })),
     ]);
     let (mut app, _) = launch(&fixture, provider);
+    app.set_command_host(support::real_commands());
     app.set_skill_on("hello", true).unwrap();
     let sandboxed = commands::real_sandbox();
     start(&mut app);
@@ -213,7 +214,7 @@ fn long_commands_yield() {
     ]);
     let (mut app, system) = launch(&fixture, provider);
     let fake = Fake::new(&system, |started| {
-        if started.script.ends_with("sleep 30") {
+        if started.script.contains("sleep 30") {
             Script {
                 output: vec![(0, b"started\n".to_vec()), (30, b"finished\n".to_vec())],
                 exit: Some((30, 0)),
@@ -298,7 +299,7 @@ fn services_are_recorded() {
     });
     let (mut app, system) = launch(&fixture, provider);
     let fake = Fake::new(&system, |started| {
-        if started.script.ends_with("npm run dev") {
+        if started.script.contains("npm run dev") {
             Script::runs("listening on 4173\n")
         } else {
             Script::prints("checked\n", 0)

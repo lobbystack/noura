@@ -111,6 +111,25 @@ impl CommandHost {
         }
     }
 
+    /// This computer's sandbox and proxy, without toolchains, taking
+    /// `sandboxed` for the probe's answer instead of running its trial
+    /// command: for a host with no operating system services, or a test
+    /// that runs no command.
+    pub fn assumed(sandboxed: bool) -> Self {
+        let status = if sandboxed {
+            SandboxStatus::Sandboxed
+        } else {
+            SandboxStatus::Unavailable(orb_runtime::Unavailable {
+                reason: orb_runtime::Reason::SandboxCheckFailed,
+                detail: "no operating system services".to_owned(),
+            })
+        };
+        Self {
+            probe: Arc::new(move || status.clone()),
+            ..Self::system()
+        }
+    }
+
     /// The same, with the toolchains Noura's signed manifest pins.
     pub fn with_toolchains(mut self) -> Self {
         self.toolchains = Some(ClientOptions::default());
@@ -195,7 +214,9 @@ pub(super) fn command_line(arguments: &Value) -> Option<String> {
 pub(crate) struct Commands {
     app_data: PathBuf,
     host: Mutex<CommandHost>,
-    status: Mutex<Option<SandboxStatus>>,
+    /// Whether this computer can sandbox commands, once the probe that
+    /// starts with the service answers.
+    status: Arc<Mutex<Option<SandboxStatus>>>,
     runtime: OnceLock<tokio::runtime::Runtime>,
     proxy: Mutex<Option<Arc<EgressProxy>>>,
     toolchains: Mutex<Option<ToolchainClient>>,
@@ -207,14 +228,33 @@ impl Commands {
         let commands = Self {
             app_data: app_data.to_owned(),
             host: Mutex::new(host),
-            status: Mutex::new(None),
+            status: Arc::new(Mutex::new(None)),
             runtime: OnceLock::new(),
             proxy: Mutex::new(None),
             toolchains: Mutex::new(None),
             runs: Mutex::new(HashMap::new()),
         };
         commands.open_toolchains();
+        commands.start_probe();
         commands
+    }
+
+    /// Ask the probe in the background, which runs a trial command, so
+    /// the first run that needs the answer rarely waits for it.
+    fn start_probe(&self) {
+        let status = self.status.clone();
+        let probe = lock(&self.host).probe.clone();
+        let started = std::thread::Builder::new()
+            .name("sandbox-probe".to_owned())
+            .spawn(move || {
+                let mut status = lock(&status);
+                if status.is_none() {
+                    *status = Some(probe());
+                }
+            });
+        if let Err(error) = started {
+            tracing::warn!(%error, "the sandbox probe didn't start in the background");
+        }
     }
 
     /// Run commands with `host` from now on.
@@ -225,6 +265,7 @@ impl Commands {
         *lock(&self.proxy) = None;
         *lock(&self.toolchains) = None;
         self.open_toolchains();
+        self.start_probe();
     }
 
     /// Open the toolchain client and keep its manifest fresh, when the

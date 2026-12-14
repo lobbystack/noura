@@ -237,6 +237,12 @@ impl System for FakeSystem {
         self.platform
     }
 
+    /// A computer that sandboxes commands, without the probe's trial
+    /// command or toolchains: no screen test runs a command.
+    fn commands(&self) -> app_core::CommandHost {
+        app_core::CommandHost::assumed(true)
+    }
+
     fn speech_devices(&self) -> app_core::SpeechDevices {
         app_core::SpeechDevices {
             download_endpoint: self.speech_endpoint.lock().unwrap().clone(),

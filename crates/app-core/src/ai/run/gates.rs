@@ -177,7 +177,9 @@ impl Ai {
             mode,
             context: Context {
                 tainted,
-                sandbox: self.commands_sandboxed(),
+                // Only a command's class depends on the sandbox, so the
+                // gate asks the probe for command calls alone.
+                sandbox: true,
             },
             trusted,
             orb_title,
@@ -282,7 +284,15 @@ impl Ai {
         call: &AiToolCall,
     ) -> Option<Ask> {
         let facts = self.facts(engine, policy, target, call);
-        let Decision::Asks(reason) = approvals::decide(&facts, policy.context, policy.mode) else {
+        let mut context = policy.context;
+        if facts
+            .touches
+            .iter()
+            .any(|touch| matches!(touch, Touch::Command(_)))
+        {
+            context.sandbox = self.commands_sandboxed();
+        }
+        let Decision::Asks(reason) = approvals::decide(&facts, context, policy.mode) else {
             return None;
         };
         let asked = Asked {

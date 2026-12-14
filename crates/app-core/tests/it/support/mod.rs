@@ -315,14 +315,21 @@ impl System for FakeSystem {
         device_secrets()
     }
 
-    /// This computer's sandbox and proxy, without toolchains, so no test
-    /// reaches the network for a manifest. The probe runs once per test
-    /// process.
+    /// A computer that sandboxes commands, without toolchains, so no test
+    /// reaches the network for a manifest or waits for the probe's trial
+    /// command. A test that runs real commands asks the real probe with
+    /// [`real_commands`].
     fn commands(&self) -> app_core::CommandHost {
-        app_core::CommandHost {
-            probe: Arc::new(|| sandbox_status().clone()),
-            ..app_core::CommandHost::system()
-        }
+        app_core::CommandHost::assumed(true)
+    }
+}
+
+/// This computer's sandbox, as its probe answers, and its proxy, without
+/// toolchains.
+pub fn real_commands() -> app_core::CommandHost {
+    app_core::CommandHost {
+        probe: Arc::new(|| sandbox_status().clone()),
+        ..app_core::CommandHost::system()
     }
 }
 
