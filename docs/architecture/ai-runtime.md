@@ -312,7 +312,7 @@ The model can't type into a sensitive field, pick in one or press a key while th
 
 ### Where the tests run
 
-`browser_tools::site_approvals` and `browser_tools::untrusted_urls_ask` run the kernel against a fake browser. `browser_tools::fixture_tasks`, `references`, `snapshot_cap` and `sensitive_fields` drive Chrome for Testing through the real egress proxy to fixture sites on loopback; they're ignored in the main suite and the `Toolchains` workflow runs them, as it runs `orb-runtime`'s browser tests. The [injection corpus](../security/injection-corpus.md) runs its browser cases against the fake browser.
+`browser_tools::site_approvals` and `browser_tools::untrusted_urls_ask` run the kernel against a fake browser. `browser_tools::fixture_tasks`, `references`, `snapshot_cap` and `sensitive_fields` drive Chrome for Testing through the real egress proxy to fixture sites on loopback; they're ignored in the main suite, and the `Toolchains` workflow runs them on `macos-latest` and `ubuntu-latest`, after `orb-runtime`'s browser and page tests. The [injection corpus](../security/injection-corpus.md) runs its browser cases against the fake browser.
 
 ## Orbs
 
