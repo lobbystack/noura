@@ -361,8 +361,8 @@ fn a_tab_that_opens_starts_at_the_top() {
     assert_eq!(app.tab_place(tab_id(&app, "A")), TabPlace::default());
 }
 
-/// Every file under `root` with its bytes.
-fn snapshot(root: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+/// Every file under `root`.
+fn files_under(root: &Path) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     let mut folders = vec![root.to_owned()];
     while let Some(folder) = folders.pop() {
@@ -371,7 +371,7 @@ fn snapshot(root: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
             if path.is_dir() {
                 folders.push(path);
             } else {
-                files.push((path.clone(), std::fs::read(&path).unwrap()));
+                files.push(path);
             }
         }
     }
@@ -379,17 +379,29 @@ fn snapshot(root: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     files
 }
 
-/// The JSON files in app data that mention `text`. The index mentions
-/// file paths too, but it isn't where view state lives.
-fn app_data_files_mentioning(app_data: &Path, text: &str) -> Vec<std::path::PathBuf> {
-    snapshot(app_data)
+/// Every file under `root` with its bytes.
+fn snapshot(root: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    files_under(root)
         .into_iter()
-        .filter(|(path, bytes)| {
+        .map(|path| {
+            let bytes = std::fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect()
+}
+
+/// The JSON files in app data that mention `text`. The index mentions
+/// file paths too, but it isn't where view state lives. Only the JSON is
+/// read: while the app runs, Windows refuses reads of the workspace lock
+/// file whenever a write holds it.
+fn app_data_files_mentioning(app_data: &Path, text: &str) -> Vec<std::path::PathBuf> {
+    files_under(app_data)
+        .into_iter()
+        .filter(|path| {
             path.extension()
                 .is_some_and(|extension| extension == "json")
-                && String::from_utf8_lossy(bytes).contains(text)
+                && String::from_utf8_lossy(&std::fs::read(path).unwrap()).contains(text)
         })
-        .map(|(path, _)| path)
         .collect()
 }
 

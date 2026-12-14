@@ -332,6 +332,14 @@ impl App {
         crate::pdf::PdfRenderHold(self.viewers.gate.clone())
     }
 
+    /// Hold the sharp tiles of every PDF before they draw, until the hold
+    /// drops, while previews and thumbnails draw.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_pdf_tiles_for_testing(&self) -> crate::pdf::PdfTileHold {
+        self.viewers.gate.set_tiles(true);
+        crate::pdf::PdfTileHold(self.viewers.gate.clone())
+    }
+
     /// Make every drawing of a PDF page fail, until the guard drops, so
     /// tests can see what a page that can't be drawn shows.
     #[cfg(feature = "test-hooks")]
