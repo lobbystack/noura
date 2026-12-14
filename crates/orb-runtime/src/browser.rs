@@ -936,17 +936,27 @@ impl Inner {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        // Network events come from the browser process, so this answers
-        // at once. The Page domain waits for the renderer, which can take
-        // half a minute to start under emulation; only the live view needs
-        // it, and turns it on itself.
-        for (method, params) in [("Network.enable", json!({}))] {
-            session
+        // A command that reaches a new tab while its first page swaps
+        // renderer processes can go unanswered, as seen under emulation on
+        // Windows on Arm. Turning network events on is idempotent, so the
+        // controller asks again in 10-second slices. Only the live view
+        // needs the Page domain, and turns it on itself.
+        let mut outcome = Err(CdpError::Timeout);
+        for _ in 0..4 {
+            outcome = session
                 .cdp
-                .call(method, params, Some(&id))
-                .await
-                .map_err(BrowserError::cdp(method))?;
+                .call_within(
+                    "Network.enable",
+                    json!({}),
+                    Some(&id),
+                    Duration::from_secs(10),
+                )
+                .await;
+            if !matches!(outcome, Err(CdpError::Timeout)) {
+                break;
+            }
         }
+        outcome.map_err(BrowserError::cdp("Network.enable"))?;
         if let Some(entry) = self.tabs.lock().expect("tabs").get_mut(tab) {
             entry.session = Some(id.clone());
         }
