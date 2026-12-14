@@ -65,10 +65,12 @@ impl OrbBadge {
             if id == orb::DEFAULT_ORB_ID {
                 return Color::Blue;
             }
-            let sum = id.bytes().fold(0usize, |sum, byte| {
-                sum.wrapping_mul(31).wrapping_add(usize::from(byte))
+            // The plugin runs as 32-bit WebAssembly, so the sum wraps at 32
+            // bits there, and here too.
+            let sum = id.bytes().fold(0u32, |sum, byte| {
+                sum.wrapping_mul(31).wrapping_add(u32::from(byte))
             });
-            COLORS[sum % COLORS.len()]
+            COLORS[usize::try_from(sum).unwrap_or(0) % COLORS.len()]
         });
         Self {
             id: id.to_owned(),

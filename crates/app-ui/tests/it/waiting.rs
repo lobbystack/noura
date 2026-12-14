@@ -25,11 +25,11 @@ use support::{
     press, settle, wait_until,
 };
 
-const SECRET: &str = "Notes/Secret.md";
+pub(crate) const SECRET: &str = "Notes/Secret.md";
 
 /// A model that reads the note outside the Orbs' reads once for "Read
 /// it.", over and over for "Keep reading.", and otherwise answers.
-struct Script;
+pub(crate) struct Script;
 
 impl AiStreamer for Script {
     fn stream(

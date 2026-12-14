@@ -49,11 +49,14 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label(TITLE);
+    // Every card takes the list's width, measured once, as a card's border
+    // would widen the room the next one measures.
+    let width = ui.available_width();
     ui.bounded_scope(builder, |ui| {
         ui.spacing_mut().item_spacing.y = SPACE_8;
         for (item, detail) in items.iter().zip(&details) {
             ui.push_id(&item.id, |ui| {
-                if let Some(action) = card(ui, item, detail) {
+                if let Some(action) = card(ui, item, detail, width) {
                     pressed = Some((item.clone(), action));
                 }
             });
@@ -66,21 +69,25 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App) {
     }
 }
 
-/// One item's card. Returns the action you pressed.
-fn card(ui: &mut Ui, item: &WaitingItem, detail: &str) -> Option<WaitingAction> {
+/// One item's card, `width` wide border included. Returns the action you
+/// pressed.
+fn card(ui: &mut Ui, item: &WaitingItem, detail: &str, width: f32) -> Option<WaitingAction> {
     let palette = Palette::of(ui.ctx());
     let line = item.line();
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(format!("{line}, {}", item.orb.name));
     let mut pressed = None;
+    let border = Stroke::new(1.0, palette.border);
     ui.bounded_scope(builder, |ui| {
         Frame::new()
-            .stroke(Stroke::new(1.0, palette.border))
+            .stroke(border)
             .corner_radius(radius(1.2))
             .inner_margin(crate::theme::margin_xy(SPACE_16, SPACE_12))
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
+                let inner = (width - 2.0 * (SPACE_16 + border.width)).max(0.0);
+                ui.set_width(inner);
+                ui.set_max_width(inner);
                 let actions = item.actions();
                 // A review or a limit has one button, at the end of its
                 // lines; the others put theirs under them.
@@ -88,20 +95,22 @@ fn card(ui: &mut Ui, item: &WaitingItem, detail: &str) -> Option<WaitingAction> 
                     item.kind,
                     WaitingKind::Review { .. } | WaitingKind::Limit { .. }
                 );
+                let avatar_side = crate::plugin_view::SMALL_AVATAR * 2.0;
+                // Each inline button sits a gap after what comes before it.
+                let end_room = if inline {
+                    actions
+                        .iter()
+                        .map(|action| button(action).measure(ui) + SPACE_8)
+                        .sum::<f32>()
+                } else {
+                    0.0
+                };
+                let text_width = (inner - avatar_side - SPACE_12 - end_room).max(0.0);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_12;
                     avatar(ui, item);
-                    let end_room = if inline {
-                        actions
-                            .iter()
-                            .map(|action| button(action).measure(ui))
-                            .sum::<f32>()
-                            + SPACE_8
-                    } else {
-                        0.0
-                    };
                     ui.vertical(|ui| {
-                        ui.set_width((ui.available_width() - end_room).max(0.0));
+                        ui.set_width(text_width);
                         ui.spacing_mut().item_spacing.y = SPACE_4;
                         ui.add(
                             Label::new(
@@ -114,17 +123,26 @@ fn card(ui: &mut Ui, item: &WaitingItem, detail: &str) -> Option<WaitingAction> 
                         crate::common::muted(ui, detail);
                         if !inline {
                             ui.add_space(SPACE_4);
-                            pressed = buttons(ui, &actions);
+                            pressed = buttons(ui, &actions, text_width);
                         }
                     });
                     if inline {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            for action in actions.iter().rev() {
-                                if button(action).show(ui).clicked() {
-                                    pressed = Some(action.clone());
+                        // The room left, its button at the end, centered on
+                        // the two lines.
+                        let room = ui.available_width();
+                        let lines = ui.min_rect().height();
+                        ui.allocate_ui_with_layout(
+                            vec2(room, lines),
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = SPACE_8;
+                                for action in actions.iter().rev() {
+                                    if button(action).show(ui).clicked() {
+                                        pressed = Some(action.clone());
+                                    }
                                 }
-                            }
-                        });
+                            },
+                        );
                     }
                 });
             });
@@ -162,9 +180,10 @@ fn button(action: &WaitingAction) -> Btn<'_> {
     Btn::new(action.label()).variant(variant).size(Size::Sm)
 }
 
-/// The row of buttons under an item's lines: its actions in order, with
-/// Details or Reply at the row's end. Returns the one you pressed.
-fn buttons(ui: &mut Ui, actions: &[WaitingAction]) -> Option<WaitingAction> {
+/// The row of buttons under an item's lines, `width` wide: its actions
+/// in order, with Details or Reply at the row's end. Returns the one you
+/// pressed.
+fn buttons(ui: &mut Ui, actions: &[WaitingAction], width: f32) -> Option<WaitingAction> {
     let mut pressed = None;
     let (lead, last) = match actions.split_last() {
         Some((last, lead)) if matches!(last, WaitingAction::Details | WaitingAction::Reply) => {
@@ -172,16 +191,21 @@ fn buttons(ui: &mut Ui, actions: &[WaitingAction]) -> Option<WaitingAction> {
         }
         _ => (actions, None),
     };
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
+        ui.set_width(width);
         ui.spacing_mut().item_spacing.x = SPACE_8;
+        let mut used = 0.0;
         for action in lead {
-            if button(action).show(ui).clicked() {
+            let shown = button(action);
+            used += shown.measure(ui) + SPACE_8;
+            if shown.show(ui).clicked() {
                 pressed = Some(action.clone());
             }
         }
         if let Some(last) = last {
             let last_button = button(last);
-            let room = (ui.available_width() - last_button.measure(ui)).max(0.0);
+            // The space before the last button is followed by a gap too.
+            let room = (width - used - last_button.measure(ui) - SPACE_8).max(0.0);
             ui.add_space(room);
             if last_button.show(ui).clicked() {
                 pressed = Some(last.clone());

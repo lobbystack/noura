@@ -107,6 +107,8 @@ When a screen needs text, every string must tell the user something they need an
 
 Accessibility labels follow the same rule: name the control, and leave the rest to its role and state.
 
+A plugin's settings live on its own page under Settings > Plugins. Never add a Settings section of its own for a plugin's feature, such as Orbs or Speech.
+
 ## Security Principles
 
 Treat workspace content, plugin input, paths, frontmatter, provider output, and MCP arguments as untrusted. Resolve and validate relative paths inside the selected workspace; reject traversal, absolute paths, and symlink escapes. Paths crossing the plugin boundary need a lossless, validated representation. Do not corrupt or reinterpret non-UTF-8 paths; return a structured unsupported-path error when the current platform or API cannot represent one safely. Keep credentials in the operating system credential store and never hand secrets to plugins or write them to workspace files, SQLite, logs, or snapshots. Check every plugin call against the capabilities the user approved for that plugin. Escape FTS queries instead of accepting raw SQLite syntax. Use expected content revisions to prevent silent overwrite of external edits. Return structured public errors and keep raw OS, database, and provider details in local diagnostic logs.
