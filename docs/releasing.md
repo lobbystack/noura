@@ -124,7 +124,15 @@ The manifest has a minisign key of its own, separate from the updater key. Devic
 
 For a tag, the workflow checks that the tag matches the source's `version` and points to a commit on `main`, then builds and tries the manifest as for a pull request. The `sign` job then waits for approval, signs the manifest, checks the signature under the app's public key, and uploads `manifest.json` and `manifest.json.minisig` to the `toolchain-manifest` release, replacing the previous ones, with copies named after the version. Devices fetch it within a day.
 
-Ticket 25 adds a scheduled job that opens these pull requests when Chrome ships a release. Chrome for Testing has no updater, so a new manifest needs to follow each Chrome security release within 2 working days.
+### Chrome updates
+
+Chrome for Testing has no updater, so the `Chrome updates` workflow checks its Stable channel every 6 hours. When Stable moves, it updates `toolchains/source.json` with the new builds and download addresses, raises `version`, and opens one pull request from `toolchain-chrome-update`. While that pull request is open, a second move pushes to the same branch and pull request. When Google's release notes mark the release as a security fix, the same pull request sets `min_chrome` to the new build. The `Toolchains` workflow builds and checks the manifest in that pull request.
+
+A maintainer reviews the pull request, waits for `Toolchains` to pass, merges it, and tags the merge with `toolchains-<version>` as above, then approves the `sign` job. The target is 2 working days from Google's release to a signed manifest.
+
+When no signed manifest follows a Stable security release within 2 working days, the workflow opens an issue titled "Chrome `<version>` security release has no signed toolchain manifest". Check the workflow's pull request, merge and tag it, and approve `sign`. If the release needs a code change, such as a new platform archive layout, update `toolchains/source.json` and `noura-toolchains build` by hand.
+
+On devices, a new Orb browser starts on the newest build in the manifest, and an Orb's browser restarts on it when its next run starts. A running browser older than `min_chrome` exports its sign-ins and tabs, restarts on the new build at the run's next step boundary, and imports them, so the run goes on. A runner image (ticket 33) rebuilds when the `toolchain-manifest` release changes, so its cache holds the new build.
 
 You can run any step by hand with `cargo run -p orb-runtime --features manifest-tool --bin noura-toolchains`: `build`, `sign`, `verify`, `keygen` for a throwaway key pair, and `prefetch`, which installs one platform's toolchains into an app data folder.
 

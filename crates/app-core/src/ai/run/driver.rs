@@ -494,6 +494,10 @@ impl Ai {
             Effect::Request { .. } => Some(self.request_step(id, engine, local)),
             Effect::AskApproval { call } => self.ask_approval(id, engine, local, &call),
             Effect::RunTool { call, key } => {
+                // A step boundary: an Orb's browser older than the
+                // manifest's floor restarts on the newest build first.
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                self.upgrade_browser_if_below_floor(id);
                 self.start_tool(id, engine, local, &call, &key);
                 None
             }

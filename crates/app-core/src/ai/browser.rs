@@ -276,6 +276,8 @@ struct RefFacts {
 /// One run's browser.
 struct RunBrowser {
     pages: Arc<dyn Pages>,
+    /// The run's pass through the proxy's URL, for a restart that keeps it.
+    proxy_url: String,
     /// The Orb's browser, when it's Chrome.
     browser: Option<Arc<OrbBrowser>>,
     /// The run's pass through the proxy, which closes when the run ends.
@@ -573,6 +575,7 @@ impl Ai {
         };
         let opened = Arc::new(RunBrowser {
             pages,
+            proxy_url: need.proxy_url.clone(),
             browser,
             _pass: pass,
             scratch,
@@ -581,6 +584,69 @@ impl Ai {
         });
         lock(&self.browsers.runs).insert(run.to_owned(), opened.clone());
         Ok(opened)
+    }
+
+    /// At a step boundary of the run `run`: when its Orb's Chrome runs a
+    /// build older than the toolchain manifest's `min_chrome`, exports
+    /// its sign-ins and tabs and restarts it on the newest build, then
+    /// imports them. A build at or above the floor keeps running.
+    pub(crate) fn upgrade_browser_if_below_floor(&self, run: &str) {
+        let Some(found) = self.browsers.run(run) else {
+            return;
+        };
+        let Some(browser) = &found.browser else {
+            return;
+        };
+        let Some(client) = self.commands.toolchain_client() else {
+            return;
+        };
+        let Some(floor) = client
+            .manifest()
+            .map(|manifest| manifest.min_chrome.clone())
+        else {
+            return;
+        };
+        if !browser.below_floor(&floor) {
+            return;
+        }
+        if client.refresh_due() {
+            if let Err(error) = self.commands.runtime().block_on(client.refresh()) {
+                tracing::debug!(%error, "the toolchain manifest didn't refresh");
+            }
+        }
+        let floor = client
+            .manifest()
+            .map_or(floor, |manifest| manifest.min_chrome.clone());
+        let installed = match self
+            .commands
+            .runtime()
+            .block_on(client.open_run().ensure(Tool::Chrome))
+        {
+            Ok(installed) => installed,
+            Err(error) => {
+                tracing::warn!(%error, "the newest Chrome isn't available to replace an old build");
+                return;
+            }
+        };
+        let next = BrowserRun {
+            run_id: run.to_owned(),
+            chrome: installed.executable,
+            proxy_url: found.proxy_url.clone(),
+            scratch: found.scratch.clone(),
+        };
+        match self
+            .commands
+            .runtime()
+            .block_on(browser.restart_below_floor(&floor, next))
+        {
+            Ok(true) => {
+                tracing::info!("an Orb's browser restarted on a build newer than the floor")
+            }
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, "an Orb's browser didn't restart on a newer build")
+            }
+        }
     }
 
     /// The run `run` ended: its browser's network pass closes. The Orb's

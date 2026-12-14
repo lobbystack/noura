@@ -283,6 +283,10 @@ struct Session {
     cdp: Arc<Cdp>,
     process: ChromeProcess,
     proxy_url: String,
+    /// The Chrome executable this build runs.
+    chrome: PathBuf,
+    /// The build's version, such as `159.0.8154.59`.
+    version: String,
     downloads: Mutex<PathBuf>,
 }
 
@@ -412,19 +416,58 @@ impl OrbBrowser {
     }
 
     /// Hands the browser to a run. When Chrome runs with another run's
-    /// proxy, it closes, and the next call starts it with this one and
-    /// reopens the tabs.
+    /// proxy or another build of Chrome, it closes, and the next call
+    /// starts it with this run and reopens the tabs.
     pub async fn use_run(&self, run: BrowserRun) -> Result<()> {
         self.inner.run.lock().expect("run").replace(run.clone());
         let session = self.inner.current.borrow().clone();
         if let Some(session) = session {
-            if session.proxy_url != run.proxy_url {
+            if session.proxy_url != run.proxy_url || session.chrome != run.chrome {
                 self.inner.close_session(None).await;
             } else {
                 self.inner.set_downloads(&session, &run).await?;
             }
         }
         Ok(())
+    }
+
+    /// The version of the build Chrome runs now, such as
+    /// `159.0.8154.59`, or none while Chrome isn't running.
+    pub fn version(&self) -> Option<String> {
+        self.inner
+            .current
+            .borrow()
+            .clone()
+            .filter(|session| !session.is_dead())
+            .map(|session| session.version.clone())
+    }
+
+    /// Whether Chrome runs a build older than `min_chrome`, the oldest
+    /// build the toolchain manifest accepts.
+    pub fn below_floor(&self, min_chrome: &str) -> bool {
+        self.version()
+            .is_some_and(|version| version_below(&version, min_chrome))
+    }
+
+    /// At a run's step boundary: when Chrome runs a build older than
+    /// `min_chrome` and `run` names another build, exports the sign-ins
+    /// and open tabs, restarts Chrome on `run`'s build, imports them, and
+    /// returns true. A browser at or above the floor keeps running. When
+    /// Chrome isn't running, `run` is simply kept for the next start.
+    pub async fn restart_below_floor(&self, min_chrome: &str, run: BrowserRun) -> Result<bool> {
+        let running = self.inner.current.borrow().clone();
+        let Some(session) = running.filter(|session| !session.is_dead()) else {
+            self.use_run(run).await?;
+            return Ok(false);
+        };
+        if !version_below(&session.version, min_chrome) || session.chrome == run.chrome {
+            return Ok(false);
+        }
+        let state = self.export_state().await?;
+        self.close().await;
+        self.use_run(run).await?;
+        self.import_state(&state).await?;
+        Ok(true)
     }
 
     /// Closes Chrome now. The tabs stay listed and reopen on the next call.
@@ -748,14 +791,7 @@ impl Inner {
         })?;
         let cdp = Cdp::new(pipes.to_chrome, pipes.from_chrome, self.config.call_timeout);
         let events = cdp.subscribe(|_| true);
-        let session = Arc::new(Session {
-            cdp,
-            process,
-            proxy_url: run.proxy_url.clone(),
-            downloads: Mutex::new(run.downloads()),
-        });
-        let ready = session
-            .cdp
+        let ready = cdp
             .call_within(
                 "Browser.getVersion",
                 json!({}),
@@ -763,12 +799,33 @@ impl Inner {
                 Duration::from_secs(60),
             )
             .await;
-        if let Err(error) = ready {
-            session.process.kill(Duration::from_secs(5)).await;
-            return Err(BrowserError::Launch {
-                detail: format!("Chrome didn't answer: {error:?}"),
-            });
-        }
+        let ready = match ready {
+            Ok(ready) => ready,
+            Err(error) => {
+                let _ = cdp
+                    .call_within("Browser.close", json!({}), None, Duration::from_secs(1))
+                    .await;
+                let _ = process.kill(Duration::from_secs(5)).await;
+                return Err(BrowserError::Launch {
+                    detail: format!("Chrome didn't answer: {error:?}"),
+                });
+            }
+        };
+        // `product` reads `Chrome/159.0.8154.59`.
+        let version = ready["product"]
+            .as_str()
+            .unwrap_or_default()
+            .strip_prefix("Chrome/")
+            .unwrap_or_default()
+            .to_owned();
+        let session = Arc::new(Session {
+            cdp,
+            process,
+            proxy_url: run.proxy_url.clone(),
+            chrome: run.chrome.clone(),
+            version,
+            downloads: Mutex::new(run.downloads()),
+        });
         tokio::spawn(event_loop(
             Arc::downgrade(self),
             session.cdp.clone(),
@@ -1609,9 +1666,39 @@ fn create_private_dir(folder: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Whether the Chrome build `version`, such as `159.0.8154.59`, is older
+/// than `floor`. Both are dot-separated numbers; a missing part counts as
+/// zero.
+pub fn version_below(version: &str, floor: &str) -> bool {
+    fn parts(text: &str) -> Vec<u64> {
+        text.split('.')
+            .map(|part| part.trim().parse::<u64>().unwrap_or(0))
+            .collect()
+    }
+    let (version, floor) = (parts(version), parts(floor));
+    let length = version.len().max(floor.len());
+    for index in 0..length {
+        let a = version.get(index).copied().unwrap_or(0);
+        let b = floor.get(index).copied().unwrap_or(0);
+        if a != b {
+            return a < b;
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_compare_by_their_parts() {
+        assert!(version_below("159.0.8154.59", "160.0.0.0"));
+        assert!(version_below("159.0.8154.59", "159.0.8154.60"));
+        assert!(!version_below("159.0.8154.59", "159.0.8154.59"));
+        assert!(!version_below("160.0.8195.19", "159.0.8154.59"));
+        assert!(version_below("159.0.8154", "159.0.8154.1"));
+    }
 
     #[test]
     fn downloads_never_replace_a_file() {

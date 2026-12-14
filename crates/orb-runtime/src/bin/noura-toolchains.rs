@@ -6,6 +6,9 @@
 //! noura-toolchains verify <manifest.json> <manifest.json.minisig> [--public-key <key>]
 //! noura-toolchains keygen <folder>
 //! noura-toolchains prefetch <platform> <app-data> [--manifest-url <url>] [--public-key <key>]
+//! noura-toolchains chrome-update <source.json> <cft.json> <releases.xml> [--out <source.json>]
+//!     [--report <report.json>] [--now <rfc3339>] [--published <manifest.json>]
+//!     [--published-at <rfc3339>] [--open-pr true|false]
 //! ```
 //!
 //! `build` downloads every part the source names, checks the SHA-256
@@ -21,7 +24,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use orb_runtime::toolchains::manifest::{self, Document, Part, Source, Toolchain};
+use orb_runtime::toolchains::chrome_update;
+use orb_runtime::toolchains::manifest::{self, Document, Part, Source, Tool, Toolchain};
 use orb_runtime::toolchains::{ClientOptions, MANIFEST_PUBLIC_KEY, Platform, ToolchainClient};
 use sha2::Digest;
 
@@ -67,6 +71,12 @@ async fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         ("keygen", [folder]) => keygen(Path::new(folder)),
+        ("chrome-update", [source, cft, releases]) => chrome_update(
+            Path::new(source),
+            Path::new(cft),
+            Path::new(releases),
+            &options,
+        ),
         ("prefetch", [platform, app_data]) => {
             let platform =
                 Platform::parse(platform).ok_or(format!("unknown platform {platform}"))?;
@@ -308,5 +318,106 @@ fn keygen(folder: &Path) -> Result<(), String> {
     std::fs::write(&public, public_box.into_string()).map_err(|e| e.to_string())?;
     std::fs::write(&secret, secret_box.into_string()).map_err(|e| e.to_string())?;
     println!("{}", pair.pk.to_base64());
+    Ok(())
+}
+
+/// The scheduled Chrome update job's plan (ticket 25): reads the recorded
+/// Chrome for Testing and Chrome Releases feeds, writes the new
+/// `source.json` when Stable moved, and writes a JSON report of what to
+/// push or open.
+fn chrome_update(
+    source: &Path,
+    cft: &Path,
+    releases: &Path,
+    options: &Options,
+) -> Result<(), String> {
+    let source_text = std::fs::read_to_string(source)
+        .map_err(|error| format!("couldn't read the source: {error}"))?;
+    let cft_text =
+        std::fs::read_to_string(cft).map_err(|error| format!("couldn't read {cft:?}: {error}"))?;
+    let releases_text = std::fs::read_to_string(releases)
+        .map_err(|error| format!("couldn't read {releases:?}: {error}"))?;
+    let stable = chrome_update::parse_cft(&cft_text)?;
+    let releases = chrome_update::parse_releases(&releases_text)?;
+    let now = match options.get("now").and_then(|values| values.last()) {
+        Some(text) => text
+            .parse()
+            .map_err(|error| format!("--now {text} isn't a timestamp: {error}"))?,
+        None => chrome_update::now(),
+    };
+    let published = match options.get("published").and_then(|values| values.last()) {
+        Some(path) => {
+            let bytes =
+                std::fs::read(path).map_err(|error| format!("couldn't read {path}: {error}"))?;
+            let manifest: manifest::Manifest = serde_json::from_slice(&bytes)
+                .map_err(|error| format!("{path} doesn't parse: {error}"))?;
+            let chrome = manifest
+                .platforms
+                .values()
+                .find_map(|tools| tools.get(&Tool::Chrome))
+                .map(|chrome| chrome.version.clone())
+                .ok_or_else(|| format!("{path} pins no Chrome"))?;
+            let published_at = options
+                .get("published-at")
+                .and_then(|values| values.last())
+                .ok_or("--published needs --published-at")?
+                .parse()
+                .map_err(|error| format!("--published-at isn't a timestamp: {error}"))?;
+            Some(chrome_update::Published {
+                chrome,
+                published_at,
+            })
+        }
+        None => None,
+    };
+    let open_pr = options
+        .get("open-pr")
+        .and_then(|values| values.last())
+        .is_some_and(|value| value == "true");
+    let plan = chrome_update::plan(
+        &source_text,
+        &stable,
+        &releases,
+        published.as_ref(),
+        open_pr,
+        now,
+    )?;
+    if let Some(updated) = &plan.source {
+        let out = options
+            .get("out")
+            .and_then(|values| values.last())
+            .map_or_else(|| source.to_owned(), PathBuf::from);
+        std::fs::write(&out, updated)
+            .map_err(|error| format!("couldn't write {out:?}: {error}"))?;
+        eprintln!(
+            "Chrome {} -> {} in source version {} (min_chrome {} -> {})",
+            plan.from_chrome,
+            plan.to_chrome,
+            plan.source_version,
+            plan.from_min_chrome,
+            plan.to_min_chrome
+        );
+    } else {
+        eprintln!(
+            "Chrome is still {} in the source; nothing to update",
+            plan.from_chrome
+        );
+    }
+    let report = chrome_update::report(&plan);
+    if let Some(path) = options.get("report").and_then(|values| values.last()) {
+        std::fs::write(
+            path,
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+            ),
+        )
+        .map_err(|error| format!("couldn't write {path}: {error}"))?;
+    } else {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+        );
+    }
     Ok(())
 }

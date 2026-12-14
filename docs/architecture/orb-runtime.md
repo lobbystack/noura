@@ -282,6 +282,8 @@ On Windows 11, Smart App Control lets only signed or reputable code load. A Pyth
 
 `orb_runtime::browser` runs each Orb's browser (ADR 0011): Chrome for Testing from the toolchain cache, headless, with a profile of its own and Chrome's own sandbox on. Chrome runs outside the command sandbox. The controller decides nothing about approvals; the browser tools ([The page tools](#the-page-tools)), the browser pane, run blobs and the relay call it.
 
+Each running session records the build it started, `Browser.getVersion`'s `product` without `Chrome/`. `use_run` closes Chrome when the run names another executable or proxy, so a new run starts on the newest build the manifest pins and reopens its tabs. `restart_below_floor(min_chrome, run)` compares the running build with `min_chrome`: below the floor, and with another build to move to, it exports the storage state, closes Chrome, starts the run's build and imports the state, so the sign-ins and tabs survive; at or above the floor it leaves Chrome running. `app-core` calls it at each tool call's step boundary, after ensuring the manifest's Chrome. The `Chrome updates` workflow and the manifest's `min_chrome` are described in [Releasing](../releasing.md#chrome-updates).
+
 ### One browser per Orb
 
 `OrbBrowser::open(config)` opens an Orb's browser on this device. Its profile lives in `<app data>/orbs/<orb-id>/browser`, a folder only you can open on macOS and Linux, and a lock file beside it keeps a second Noura process from opening the same browser. An Orb ID follows the run ID's rules.

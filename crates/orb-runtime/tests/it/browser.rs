@@ -6,6 +6,7 @@
 //! they're ignored in the main suite; the toolchains workflow runs them on
 //! every platform with `--ignored`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -1006,4 +1007,150 @@ async fn live_public_page() {
     wait_until(&browser, tab, "document.title.includes('Example Domain')").await;
     let state = browser.export_state().await.unwrap();
     println!("example.com: {:?}; reached {:?}", state, pass.network_use());
+}
+
+/// A second Chrome build to restart on: a copy of the installed one under
+/// another path. Files are hard-linked when the disk allows it, so the
+/// copy takes little room and time.
+fn second_build() -> PathBuf {
+    let executable = crate::sites::chrome();
+    let folder = crate::sites::chrome_folder();
+    let relative = executable.strip_prefix(&folder).unwrap().to_owned();
+    let target = crate::support::app_data().path.join("chrome-b");
+    clone_tree(&folder, &target);
+    target.join(relative)
+}
+
+fn clone_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let path = entry.path();
+        let dest = to.join(entry.file_name());
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            clone_tree(&path, &dest);
+        } else if kind.is_file() {
+            if std::fs::hard_link(&path, &dest).is_err() {
+                std::fs::copy(&path, &dest).unwrap();
+            }
+        } else if kind.is_symlink() {
+            #[cfg(unix)]
+            {
+                let target = std::fs::read_link(&path).unwrap();
+                let _ = std::os::unix::fs::symlink(target, &dest);
+            }
+        }
+    }
+}
+
+fn floor_run(h: &Harness, chrome: PathBuf) -> orb_runtime::browser::BrowserRun {
+    orb_runtime::browser::BrowserRun {
+        run_id: "run-1".into(),
+        chrome,
+        proxy_url: h.pass.proxy_url(),
+        scratch: h.folders.scratch().to_owned(),
+    }
+}
+
+/// A browser below `min_chrome` restarts on the new build at a step
+/// boundary, keeps its sign-ins and tabs, and the run goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Chrome for Testing; the toolchains workflow runs it"]
+async fn restarts_below_the_floor() {
+    let shop = shop();
+    let other = simple_site();
+    let h = harness().await;
+    h.host("shop.test", SHOP, &shop);
+    h.host("other.test", OTHER, &other);
+    let tab = h.browser.open_tab("http://shop.test/login").await.unwrap();
+    wait_until(&h.browser, tab, "document.title === 'login'").await;
+    eval(&h.browser, tab, "document.forms[0].submit()").await;
+    wait_until(
+        &h.browser,
+        tab,
+        "document.title === 'account' && document.getElementById('cookie').textContent === 'signed in'",
+    )
+    .await;
+    h.browser
+        .navigate(tab, "http://shop.test/prefs")
+        .await
+        .unwrap();
+    wait_until(&h.browser, tab, "document.title === 'saved'").await;
+    h.browser
+        .navigate(tab, "http://shop.test/account")
+        .await
+        .unwrap();
+    wait_until(
+        &h.browser,
+        tab,
+        "document.getElementById('theme').textContent === 'dark'",
+    )
+    .await;
+    let second = h.browser.open_tab("http://other.test/page").await.unwrap();
+    wait_until(&h.browser, second, "document.title === 'page'").await;
+    let before = h.browser.version().expect("a running Chrome");
+    let pid = h.browser.chrome_pid().unwrap();
+
+    // A floor newer than the running build, with a second build to move to.
+    let build = second_build();
+    let restarted = h
+        .browser
+        .restart_below_floor("999.0.0.0", floor_run(&h, build.clone()))
+        .await
+        .unwrap();
+    assert!(restarted);
+    assert_ne!(h.browser.chrome_pid().unwrap(), pid);
+    assert_eq!(h.browser.version().as_deref(), Some(before.as_str()));
+
+    // The tabs and the sign-in survived the restart.
+    let tabs = h.browser.tabs().await.unwrap();
+    let urls: Vec<&str> = tabs.iter().map(|tab| tab.url.as_str()).collect();
+    assert_eq!(urls, ["http://shop.test/account", "http://other.test/page"]);
+    wait_until(
+        &h.browser,
+        tabs[0].id,
+        "document.title === 'account' && document.getElementById('cookie').textContent === 'signed in' && document.getElementById('theme').textContent === 'dark'",
+    )
+    .await;
+    wait_until(&h.browser, tabs[1].id, "document.title === 'page'").await;
+    // Once on the new build, later step boundaries leave it alone.
+    let again = h
+        .browser
+        .restart_below_floor("999.0.0.0", floor_run(&h, build))
+        .await
+        .unwrap();
+    assert!(!again);
+}
+
+/// A browser at or above `min_chrome` keeps running until its run ends,
+/// even when a newer build waits for the next run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Chrome for Testing; the toolchains workflow runs it"]
+async fn keeps_running_above_the_floor() {
+    let site = simple_site();
+    let h = harness().await;
+    h.host("site.test", SITE, &site);
+    let tab = h.browser.open_tab("http://site.test/").await.unwrap();
+    wait_until(&h.browser, tab, "document.title === 'home'").await;
+    let version = h.browser.version().expect("a running Chrome");
+    assert!(!h.browser.below_floor("1.0.0.0"));
+    assert!(!h.browser.below_floor(&version));
+    let pid = h.browser.chrome_pid().unwrap();
+    let restarted = h
+        .browser
+        .restart_below_floor("1.0.0.0", floor_run(&h, second_build()))
+        .await
+        .unwrap();
+    assert!(!restarted);
+    assert_eq!(h.browser.chrome_pid().unwrap(), pid);
+    // The next run's build takes over when that run starts.
+    h.browser
+        .use_run(floor_run(&h, second_build()))
+        .await
+        .unwrap();
+    let next = h.browser.open_tab("http://site.test/page").await.unwrap();
+    wait_until(&h.browser, next, "document.title === 'page'").await;
+    assert_ne!(h.browser.chrome_pid().unwrap(), pid);
 }

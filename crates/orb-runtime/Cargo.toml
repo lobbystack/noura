@@ -30,6 +30,9 @@ zip.workspace = true
 # The browser controller.
 base64.workspace = true
 url.workspace = true
+# The Chrome update job reads Chrome Releases' Atom feed and dates.
+jiff.workspace = true
+roxmltree = "0.21"
 # The browser tools: screenshots with sensitive fields blacked out, and
 # sites by the public suffix list. MIT OR Apache-2.0; the list inside psl
 # is Mozilla's, MPL-2.0.

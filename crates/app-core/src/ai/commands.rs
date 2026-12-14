@@ -335,7 +335,7 @@ impl Commands {
         Ok(proxy)
     }
 
-    fn toolchain_client(&self) -> Option<ToolchainClient> {
+    pub(super) fn toolchain_client(&self) -> Option<ToolchainClient> {
         lock(&self.toolchains).clone()
     }
 
