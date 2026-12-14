@@ -1165,17 +1165,20 @@ impl WorkspaceSync {
     }
 
     /// The active devices of `account` in the workspace, as the verified
-    /// policy counts them, sorted.
-    pub fn account_devices(&self, account: &Id) -> Vec<Id> {
+    /// policy counts them, with the signing key of each one's card.
+    pub fn account_devices(
+        &self,
+        account: &Id,
+    ) -> std::collections::BTreeMap<Id, sync_protocol::types::Key> {
         let Some(remote) = self.remote.as_ref() else {
-            return Vec::new();
+            return std::collections::BTreeMap::new();
         };
         let snapshot = remote.policy().head_snapshot();
         snapshot
             .devices
-            .keys()
-            .filter(|device| snapshot.account_of(device).as_ref() == Some(account))
-            .copied()
+            .iter()
+            .filter(|(device, _)| snapshot.account_of(device).as_ref() == Some(account))
+            .map(|(device, active)| (*device, active.card.signing_public))
             .collect()
     }
 

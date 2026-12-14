@@ -5,7 +5,7 @@
 //! the run. A plain chat, and a workspace without sync, take no lease.
 
 use crate::support;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -86,7 +86,7 @@ fn site(server: &Arc<LeaseServer>, keys: DeviceKeys) -> LeaseSite {
     LeaseSite {
         workspace: WORKSPACE,
         account: ACCOUNT,
-        devices: vec![keys.device()],
+        devices: BTreeMap::from([(keys.device(), keys.signing().public())]),
         keys,
         transport: server.clone(),
     }
@@ -322,7 +322,11 @@ fn forks_pause_the_run() {
     let web = FakeWeb::new();
     app.set_web_client(Arc::new(FakeWebClient(web.clone())));
     let server = Arc::new(LeaseServer::default());
-    app.set_lease_site(Some(site(&server, keys(7))));
+    let mut known = site(&server, keys(7));
+    known
+        .devices
+        .insert(keys(9).device(), keys(9).signing().public());
+    app.set_lease_site(Some(known));
     // Before the search, the server starts to serve a record of another
     // device at the epoch this one holds, and a renewal comes due.
     let gate = {
@@ -548,4 +552,63 @@ fn a_clock_that_goes_back_renews_at_once() {
         ],
         "the keeper renewed before the search"
     );
+}
+
+#[test]
+fn a_forged_lease_record_counts_for_nothing() {
+    let fixture = fixture();
+    let (mut app, system) = launch(&fixture, searching());
+    let web = FakeWeb::new();
+    app.set_web_client(Arc::new(FakeWebClient(web.clone())));
+    let server = Arc::new(LeaseServer::default());
+    app.set_lease_site(Some(site(&server, keys(7))));
+    // Before the search, the server serves a record no device of the
+    // account signed, at the epoch this one holds, and 50 seconds pass.
+    let reached = Arc::new(AtomicBool::new(false));
+    let gate = {
+        let (server, system, reached) = (server.clone(), system.clone(), reached.clone());
+        Arc::new(move |tool: &str| {
+            if tool != "noura__web_search" {
+                return;
+            }
+            let ours = server.accepted.lock().unwrap()[0].clone();
+            let stranger = keys(9);
+            server.force(Signed::sign(
+                RunLease {
+                    holder: Some(stranger.device()),
+                    signer: stranger.device(),
+                    ..ours.body.clone()
+                },
+                stranger.signing(),
+            ));
+            system.set_clock("2026-11-16T14:00:50Z", "America/Toronto");
+            reached.store(true, Ordering::SeqCst);
+        })
+    };
+    app.set_ai_tool_gate(Some(gate));
+
+    app.send_to_orb(MEETINGS, "Look up tomato care.").unwrap();
+    wait_for("the search is asked for", || reached.load(Ordering::SeqCst));
+    wait_for("a renewal meets the forged record", || {
+        server.conflicts.load(Ordering::SeqCst) > 0
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    support::settle(&mut app);
+    // The run neither pauses nor gives the run up, and its stale lease
+    // holds the search.
+    assert_eq!(app.lease_problems(), ["sync_lease_forged"]);
+    assert!(web.calls().is_empty());
+    assert_eq!(
+        orbs::runs(&app, MEETINGS)[0].status,
+        AiOrbRunStatus::Running
+    );
+
+    // Once the server serves the real record again, the run renews and goes
+    // on.
+    let ours = server.accepted.lock().unwrap()[0].clone();
+    server.force(ours);
+    let runs = orbs::wait_for_runs(&mut app, MEETINGS, 1);
+    assert_eq!(runs[0].status, AiOrbRunStatus::Succeeded);
+    assert_eq!(web.calls().len(), 1);
+    assert_eq!(app.lease_problems(), ["sync_lease_forged"]);
 }

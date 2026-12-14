@@ -106,6 +106,13 @@ impl App {
         self.session.ai.set_rank_wait(wait);
     }
 
+    /// The client errors that lease records from the sync server reported,
+    /// such as `sync_lease_forged`.
+    #[cfg(feature = "test-hooks")]
+    pub fn lease_problems(&self) -> Vec<&'static str> {
+        self.session.ai.lease_problems()
+    }
+
     /// Hand the run `run`'s lease to the device `to`, as moving the run
     /// will.
     #[cfg(feature = "test-hooks")]

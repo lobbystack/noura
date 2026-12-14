@@ -16,7 +16,7 @@
 //! vanished device held come with later work: [`Ai::hand_over_lease`] and
 //! [`Ai::lease_epoch`] are where they attach.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -24,7 +24,7 @@ use sync_key_envelope::v2::DeviceKeys;
 use sync_protocol::records::{
     FRESH_FOR, LEASE_TTL, LeaseState, RENEW_EVERY, RunLease, Signed, forked, lease_id,
 };
-use sync_protocol::types::{Digest, Id};
+use sync_protocol::types::{Digest, Id, Key};
 
 use super::machine::{Ending, Event};
 use crate::ai::{Ai, lock};
@@ -32,6 +32,14 @@ use crate::ai::{Ai, lock};
 /// The code a run pauses with when the server showed two records at one
 /// epoch of its lease.
 pub(crate) const LEASE_FORKED: &str = "run_lease_forked";
+
+/// The client error a lease record the server returns reports when no
+/// active device of the lease's account signed it (sync-v2.md §26).
+pub(crate) const LEASE_FORGED: &str = "sync_lease_forged";
+
+/// How long the keeper waits after a write the server didn't take before
+/// it tries again.
+const RETRY_AFTER: Duration = Duration::from_secs(1);
 
 /// How often the keeper looks at the leases this device holds.
 const KEEPER_TICK: Duration = Duration::from_millis(250);
@@ -70,9 +78,11 @@ pub struct LeaseSite {
     pub account: Id,
     /// This device's keys, which sign its records.
     pub keys: DeviceKeys,
-    /// The account's active devices in the workspace, which rank the
-    /// executors of an Orb whose grant lets any of them run it.
-    pub devices: Vec<Id>,
+    /// The account's active devices in the workspace, with the signing key
+    /// of each one's card. They rank the executors of an Orb whose grant
+    /// lets any of them run it, and a lease record the server returns
+    /// counts only when one of them signed it.
+    pub devices: BTreeMap<Id, Key>,
     /// The way to the server.
     pub transport: Arc<dyn LeaseTransport>,
 }
@@ -81,6 +91,20 @@ impl LeaseSite {
     /// This device.
     pub fn device(&self) -> Id {
         self.keys.device()
+    }
+
+    /// Whether `record`, which the server returned for `lease`, names this
+    /// workspace, lease and account and verifies under the card of an
+    /// active device of the account.
+    fn verifies(&self, lease: Id, record: &Signed<RunLease>) -> bool {
+        let body = &record.body;
+        body.workspace == self.workspace
+            && body.lease == lease
+            && body.account == self.account
+            && self
+                .devices
+                .get(&body.signer)
+                .is_some_and(|key| record.verify(key).is_ok())
     }
 
     /// A record of `lease` signed by this device.
@@ -142,6 +166,12 @@ enum Owed {
 pub(crate) struct Leases {
     held: HashMap<String, Holding>,
     owed: HashMap<String, Owed>,
+    /// The client errors lease records from the server reported, once
+    /// each.
+    problems: Vec<&'static str>,
+    /// Until when the keeper writes nothing, after a write the server
+    /// didn't take.
+    quiet_until: Option<std::time::Instant>,
     /// Whether the keeper thread runs.
     keeping: bool,
 }
@@ -224,7 +254,7 @@ impl Ai {
         let me = site.device();
         let first = site.sign(lease, 1, Some(me), LeaseState::Held, Digest::ZERO);
         let sent = self.lease_clock();
-        let current = match site.transport.put(&first) {
+        let current = match self.put_lease(site, &first) {
             Ok(()) => return self.hold(site, run, first, sent),
             Err(LeaseError::Unreachable) => return Taken::Owed,
             Err(LeaseError::Refused(code)) => {
@@ -259,7 +289,7 @@ impl Ai {
             LeaseState::Closed => return Taken::Lost(Some(current)),
         };
         let sent = self.lease_clock();
-        match site.transport.put(&next) {
+        match self.put_lease(site, &next) {
             Ok(()) => self.hold(site, run, next, sent),
             Err(LeaseError::Unreachable) => Taken::Owed,
             Err(LeaseError::Refused(code)) => {
@@ -283,6 +313,42 @@ impl Ai {
             },
         );
         Taken::Held
+    }
+
+    /// Write `record` at `site`. A record the server answers with that no
+    /// active device of the account signed reports `sync_lease_forged`,
+    /// and counts as no answer: the run acts on nothing it says, and stops
+    /// sending outside the workspace once its renewals lapse (§34).
+    fn put_lease(&self, site: &LeaseSite, record: &Signed<RunLease>) -> Result<(), LeaseError> {
+        let answer = match site.transport.put(record) {
+            Err(LeaseError::Conflict(Some(current)))
+                if !site.verifies(record.body.lease, &current) =>
+            {
+                let mut leases = lock(&self.leases);
+                if !leases.problems.contains(&LEASE_FORGED) {
+                    tracing::warn!(
+                        code = LEASE_FORGED,
+                        "the server returned a lease record no device of the account signed"
+                    );
+                    leases.problems.push(LEASE_FORGED);
+                }
+                Err(LeaseError::Unreachable)
+            }
+            answer => answer,
+        };
+        if matches!(
+            answer,
+            Err(LeaseError::Unreachable | LeaseError::Refused(_))
+        ) {
+            lock(&self.leases).quiet_until = Some(std::time::Instant::now() + RETRY_AFTER);
+        }
+        answer
+    }
+
+    /// The client errors lease records from the server reported.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn lease_problems(&self) -> Vec<&'static str> {
+        lock(&self.leases).problems.clone()
     }
 
     /// The epoch of the lease this device holds for the run `run`, which a
@@ -317,7 +383,7 @@ impl Ai {
             LeaseState::Held,
             holding.record.digest(),
         );
-        holding.site.transport.put(&next)?;
+        self.put_lease(&holding.site, &next)?;
         lock(&self.leases).held.remove(run);
         self.send_to_run(run, Event::Release);
         Ok(())
@@ -377,7 +443,7 @@ impl Ai {
             state,
             holding.record.digest(),
         );
-        match holding.site.transport.put(&last) {
+        match self.put_lease(&holding.site, &last) {
             Err(LeaseError::Unreachable) => false,
             Err(error) => {
                 // Another device took it meanwhile: nothing more to say.
@@ -399,6 +465,12 @@ impl Ai {
     /// due, take the ones a run couldn't take offline, and write the last
     /// records that waited.
     fn tend_leases(&self) {
+        if lock(&self.leases)
+            .quiet_until
+            .is_some_and(|until| std::time::Instant::now() < until)
+        {
+            return;
+        }
         let now = self.lease_clock();
         let due: Vec<(String, Holding)> = lock(&self.leases)
             .held
@@ -448,7 +520,7 @@ impl Ai {
             holding.record.digest(),
         );
         let sent = self.lease_clock();
-        match holding.site.transport.put(&next) {
+        match self.put_lease(&holding.site, &next) {
             Ok(()) => {
                 let renewed = sent;
                 if let Some(holding) = lock(&self.leases).held.get_mut(run) {

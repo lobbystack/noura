@@ -586,7 +586,7 @@ impl Ai {
             );
         }
         let me = site.device();
-        let mut devices = site.devices.clone();
+        let mut devices: Vec<_> = site.devices.keys().copied().collect();
         if !devices.contains(&me) {
             devices.push(me);
         }

@@ -347,14 +347,20 @@ impl Executors {
             DeviceId(keys.device().0)
         };
         let credentials = [&pair.laptop.credentials, &pair.desktop.credentials];
-        let devices = vec![credentials[0].keys.device(), credentials[1].keys.device()];
+        let devices = std::collections::BTreeMap::from([0, 1].map(|me| {
+            (
+                credentials[me].keys.device(),
+                credentials[me].keys.signing().public(),
+            )
+        }));
         let first = named.then(|| {
             let rank = |device: &sync_protocol::types::Id| {
                 let mut input = the_run().into_bytes();
                 input.extend_from_slice(&device.0);
                 *blake3::hash(&input).as_bytes()
             };
-            usize::from(rank(&devices[0]) < rank(&devices[1]))
+            let [laptop, desktop] = [0, 1].map(|me| credentials[me].keys.device());
+            usize::from(rank(&laptop) < rank(&desktop))
         });
         let apps = [0, 1].map(|me| {
             let fixture = fixture_with(&orbs::meetings(

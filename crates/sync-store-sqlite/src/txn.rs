@@ -122,12 +122,7 @@ fn db(error: sqlx::Error) -> Error {
 }
 
 impl ReadTxn for SqliteTxn {
-    async fn lease(
-        &mut self,
-        workspace: Id,
-        account: Id,
-        lease: Id,
-    ) -> Result<Option<LeaseRow>> {
+    async fn lease(&mut self, workspace: Id, account: Id, lease: Id) -> Result<Option<LeaseRow>> {
         let workspace_bytes = &workspace.0[..];
         let account_bytes = &account.0[..];
         let lease_bytes = &lease.0[..];

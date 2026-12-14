@@ -1609,7 +1609,7 @@ Server error codes:
 | `lease_conflict`, `lease_limit` | 409 | a run lease record or move request doesn't follow the record the server holds, which `detail` carries; the account already holds 256 leases that aren't closed ([§34](#34-run-leases)) |
 | `internal` | 500 | the server failed to finish the request, such as when its database failed or a body took too long to arrive; it committed nothing, its local log holds the cause, and the client retries later |
 
-Client error codes: `sync_chain_gap`, `sync_chain_reordered`, `sync_chain_replayed`, `sync_chain_forked`, `sync_policy_forked`, `sync_policy_rollback`, `sync_policy_unauthorized`, `sync_policy_regressed`, `sync_writer_not_authorized`, `sync_epoch_stale`, `sync_key_mismatch`, `sync_record_unreadable`, `sync_manifest_mismatch`, `sync_manifest_rollback`, `sync_journal_rollback`, `sync_approval_mismatch`, `sync_recovery_kit_invalid`, `sync_workspace_unverified`, `sync_profile_rollback`, `sync_reseal_limit`, `sync_server_rollback`, `sync_account_forked`, `sync_account_unauthorized`, `sync_restore_lost`, `sync_text_conflict`. Chain and record errors name the device and domain involved. A client that gets `before_history_floor` or `cursor_compacted`, or a pull page with status 2 or 3, bootstraps that domain ([§18](#18-bootstrap)).
+Client error codes: `sync_chain_gap`, `sync_chain_reordered`, `sync_chain_replayed`, `sync_chain_forked`, `sync_policy_forked`, `sync_policy_rollback`, `sync_policy_unauthorized`, `sync_policy_regressed`, `sync_writer_not_authorized`, `sync_epoch_stale`, `sync_key_mismatch`, `sync_record_unreadable`, `sync_manifest_mismatch`, `sync_manifest_rollback`, `sync_journal_rollback`, `sync_approval_mismatch`, `sync_recovery_kit_invalid`, `sync_workspace_unverified`, `sync_profile_rollback`, `sync_reseal_limit`, `sync_server_rollback`, `sync_account_forked`, `sync_account_unauthorized`, `sync_restore_lost`, `sync_text_conflict`, `sync_lease_forged`. Chain and record errors name the device and domain involved. A client that gets `before_history_floor` or `cursor_compacted`, or a pull page with status 2 or 3, bootstraps that domain ([§18](#18-bootstrap)).
 
 ### Rate limits
 
@@ -1844,7 +1844,7 @@ Logs keep route templates, request IDs and status codes, for at most 14 days. Th
 | Forwards an old presence record | yes | `minute`, the current epoch, the per-session sequence |
 | Forges or drops realtime notifications or records frames | harmless | both feed the same verification as pulls, and a gap sends the client to pull |
 | Accepts two run lease records at one epoch, so two devices run one step | once a device meets both records | lease records are signed and chained by `previous`, and a device that meets a record at its epoch with another holder or state pauses the run, `run_lease_forked` ([§34](#34-run-leases)) |
-| Forges a lease record or move request | yes | each is signed by an active device of the lease's account |
+| Forges a lease record or move request | yes | each is signed by an active device of the lease's account, and a device that gets one that fails reports `sync_lease_forged` and acts on nothing it says ([§34](#34-run-leases)) |
 
 ### What the client can't prevent
 
@@ -2139,6 +2139,8 @@ Each record the server accepts and each move request reaches every connected dev
 The holder renews every 15 seconds with a `ttl` of 60. It writes `released` when the run waits for you and `closed` when the run ends. While its last accepted renewal is older than 45 seconds, it sends nothing outside the workspace, such as a connector write or a web fetch, and sends it once a renewal succeeds. The holder counts those 45 seconds from when it sent the renewal, so a slow answer can't stretch them past the 60 seconds after which another device may take the lease over. A clock that went back since counts as stale. A workspace without sync takes no lease, and a run started on a device that can't reach the server takes its lease when the device reconnects.
 
 A triggered run's ID derives from its trigger key, so every executor of an Orb computes the same lease for one firing. Each executor waits its rank times 5 seconds, ranked by the grant's `executors` order or, for `any`, by `BLAKE3(run ID || device)`, then writes the first record. The others get `lease_conflict` and start nothing. A device that can't reach the server fires a trigger only when the grant names it as the only executor.
+
+A device acts on a lease record or move request the server returns only when it names the device's workspace, lease and account and verifies under the card of an active device of that account in the workspace's policy. Anything else reports `sync_lease_forged`, and the device treats the answer as none: a holder that gets only forged answers stops sending outside the workspace once its last renewal is 45 seconds old.
 
 A device that meets a record at the epoch it holds with another holder or state knows that the server accepted two records at one epoch, which an honest server never does. It pauses the run: the run ends `interrupted` with `run_lease_forked` and writes no more lease records.
 
