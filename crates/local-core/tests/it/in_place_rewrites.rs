@@ -3,8 +3,6 @@
 //! moment: an object whose file another app rewrites never leaves the
 //! index, while a file that stays empty still counts as emptied.
 
-use std::time::Duration;
-
 use local_core::WorkspaceEngine;
 use tempfile::tempdir;
 
@@ -28,16 +26,14 @@ fn engine() -> (tempfile::TempDir, tempfile::TempDir, WorkspaceEngine) {
 fn a_read_while_another_app_rewrites_the_file_finds_the_object() {
     let (workspace, _app_data, engine) = engine();
     let path = workspace.path().join(PATH);
-    // The other app truncated the file and writes its bytes a moment
-    // after the read starts.
+    // The other app truncated the file, and writes its bytes once a read
+    // has found it empty.
     std::fs::write(&path, b"").unwrap();
-    let writer = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(20));
-        std::fs::write(&path, note("# Plan, revised")).unwrap();
-    });
+    engine.set_rewrite_wait_hook(Some(Box::new(|path| {
+        std::fs::write(path, note("# Plan, revised")).unwrap();
+    })));
 
     let read = engine.read_object(ID).expect("the object is still there");
-    writer.join().unwrap();
     assert!(read.body.contains("revised"), "{}", read.body);
     let notes = engine.list_objects("note").unwrap();
     assert!(notes.iter().any(|object| object.id == ID));

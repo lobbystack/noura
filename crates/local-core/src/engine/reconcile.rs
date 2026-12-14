@@ -25,15 +25,17 @@ fn cut_short(bytes: &[u8]) -> bool {
     b"---\n".starts_with(text) || b"---\r\n".starts_with(text)
 }
 
+/// Test hook: runs with a file's path when a read finds it cut short and
+/// waits for another app's rewrite.
+#[cfg(any(test, feature = "test-hooks"))]
+pub type RewriteWaitHook = Box<dyn Fn(&Path) + Send + Sync>;
+
 /// `bytes`, which the file at `path` held, or what it holds once another
 /// app's in-place rewrite finishes. Another app that truncates a file and
 /// then writes it leaves it empty for a moment, so a read that finds the
 /// file of an object cut short reads it again for up to 100 ms. A file
 /// that stays cut short counts as read.
-pub(super) fn after_rewrite(path: &Path, bytes: Vec<u8>) -> Vec<u8> {
-    if !cut_short(&bytes) {
-        return bytes;
-    }
+fn after_rewrite(path: &Path, bytes: Vec<u8>) -> Vec<u8> {
     let until = std::time::Instant::now() + REWRITE_GRACE;
     while std::time::Instant::now() < until {
         std::thread::sleep(REWRITE_LOOK);
@@ -126,6 +128,30 @@ impl WatchPolls {
 }
 
 impl WorkspaceEngine {
+    /// [`after_rewrite`], with the test hook.
+    pub(super) fn after_rewrite(&self, path: &Path, bytes: Vec<u8>) -> Vec<u8> {
+        if !cut_short(&bytes) {
+            return bytes;
+        }
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Ok(hook) = self.rewrite_wait_hook.lock()
+            && let Some(hook) = hook.as_ref()
+        {
+            hook(path);
+        }
+        after_rewrite(path, bytes)
+    }
+
+    /// Test hook: run `hook` with a file's path when a read finds it cut
+    /// short and waits for another app's rewrite, as that app's write would
+    /// land.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_rewrite_wait_hook(&self, hook: Option<RewriteWaitHook>) {
+        if let Ok(mut slot) = self.rewrite_wait_hook.lock() {
+            *slot = hook;
+        }
+    }
+
     pub fn rebuild_index(&self) -> Result<()> {
         // A write that lands mid-rebuild would update the index this
         // replaces and be lost.
@@ -541,7 +567,7 @@ impl WorkspaceEngine {
                 continue;
             }
             let path = self.root.join(relative.as_str());
-            let settled = after_rewrite(&path, std::mem::take(bytes));
+            let settled = self.after_rewrite(&path, std::mem::take(bytes));
             *parsed = markdown::parse_markdown(relative, &settled);
             if let Ok(metadata) = std::fs::symlink_metadata(&path) {
                 *modified = modified_ns(&metadata);

@@ -288,7 +288,7 @@ impl WorkspaceEngine {
         // A file the index holds an object in may be mid-rewrite in
         // another app.
         if known.is_some() {
-            bytes = super::reconcile::after_rewrite(&path, bytes);
+            bytes = self.after_rewrite(&path, bytes);
         }
         if let Some(known) = known
             && markdown::revision(&bytes) == known.revision
@@ -809,7 +809,7 @@ impl WorkspaceEngine {
             let bytes = match std::fs::read(&destination) {
                 // The index holds the object here, so a file cut short is
                 // mid-rewrite in another app until it stays that way.
-                Ok(bytes) => super::reconcile::after_rewrite(&destination, bytes),
+                Ok(bytes) => self.after_rewrite(&destination, bytes),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound && !walked => {
                     self.reconcile()?;
                     walked = true;
