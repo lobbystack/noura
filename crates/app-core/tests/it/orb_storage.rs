@@ -394,3 +394,46 @@ fn orbs_and_their_runs_come_back_from_the_files_after_the_index_goes() {
         .count();
     assert_eq!(chats, 1, "the rebuilt index finds the same thread");
 }
+
+#[test]
+fn an_orb_rewritten_in_place_never_leaves_the_list() {
+    // Another app rewrites the Orb's file 300 times, in place (truncate,
+    // then write) or through a rename, while the windows poll and list the
+    // Orbs.
+    let fixture = fixture_with(&orbs::meetings(&[], &[], "2026-11-01T10:00:00Z"));
+    let mut app = launch(&fixture);
+    support::settle(&mut app);
+    let path = fixture.root.join(MEETINGS_FILE);
+    let original = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer = {
+        let (done, path) = (done.clone(), path.clone());
+        std::thread::spawn(move || {
+            for round in 0..300 {
+                let text = original.replace("follow-ups.", &format!("follow-ups, take {round}."));
+                if round % 2 == 0 {
+                    std::fs::write(&path, text).unwrap();
+                } else {
+                    let temp = path.with_extension("md.tmp");
+                    std::fs::write(&temp, text).unwrap();
+                    std::fs::rename(&temp, &path).unwrap();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        })
+    };
+
+    let mut lists = 0;
+    while !done.load(std::sync::atomic::Ordering::SeqCst) {
+        app.poll();
+        let listed = app.orbs().unwrap();
+        assert!(
+            listed.iter().any(|orb| orb.id == MEETINGS),
+            "the Orb left the list after {lists} lists"
+        );
+        lists += 1;
+    }
+    writer.join().unwrap();
+    assert!(lists > 10, "only {lists} lists");
+}
