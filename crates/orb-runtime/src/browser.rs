@@ -909,6 +909,12 @@ impl Inner {
             }
             match self.attach(session, tab).await {
                 Err(BrowserError::Timeout { .. }) if attempts < 3 => {
+                    // Unlink first, so Chrome's report that the target went
+                    // doesn't close the tab itself.
+                    if let Some(entry) = self.tabs.lock().expect("tabs").get_mut(tab) {
+                        entry.target = None;
+                        entry.session = None;
+                    }
                     let _ = session
                         .cdp
                         .call("Target.closeTarget", json!({"targetId": target}), None)
