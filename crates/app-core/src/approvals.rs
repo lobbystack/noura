@@ -184,6 +184,26 @@ pub fn plugin_effect(
     })
 }
 
+/// What a change that a command's write-back held touches, for the gate
+/// of the call that ran the command: a removal deletes, and a write
+/// outside the Orb's `writes` or to its memory or heartbeat changes what
+/// it names. Each then asks through the same approval records as a tool
+/// call, and runs at once under Full access.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub fn held_change_facts(change: &local_core::HeldChange) -> Facts {
+    use local_core::HoldReason;
+    let path = change.path.clone();
+    let touch = match change.reason {
+        HoldReason::Delete => Touch::Delete(path),
+        HoldReason::WriteOutside => Touch::WriteOutside(path),
+        HoldReason::InstructionSurface => Touch::InstructionSurface(path),
+    };
+    Facts {
+        effect: Some(Effect::Change),
+        touches: vec![touch],
+    }
+}
+
 /// Why `facts` make a call consequential, the most specific first, or
 /// none when they don't.
 pub fn reasons(facts: &Facts, context: Context) -> Vec<Reason> {

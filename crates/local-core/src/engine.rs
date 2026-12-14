@@ -46,6 +46,8 @@ mod reconcile;
 mod scale;
 mod scan;
 mod search;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod stage;
 mod synced;
 mod trash;
 
@@ -77,6 +79,11 @@ pub use raw_markdown::{
 };
 pub(crate) use scan::ensure_downloaded;
 pub use scan::is_online_only;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub use stage::{
+    HeldChange, HoldReason, MAX_WRITE_BACK_BYTES, Reach, RefusedChange, StageScope, WriteBack,
+    WrittenBack,
+};
 pub use synced::{SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing};
 pub use trash::{SystemTrash, os_trash};
 
@@ -154,6 +161,9 @@ pub struct WorkspaceEngine {
     /// Test hook: the steps after which an undo stops, and those taken.
     #[cfg(any(test, feature = "test-hooks"))]
     undo_fault: Mutex<Option<(usize, usize)>>,
+    /// Steps a write-back may take before a test stops it.
+    #[cfg(any(test, feature = "test-hooks"))]
+    write_back_fault: Mutex<Option<(usize, usize)>>,
     /// Test hook: how many changes runs logged.
     #[cfg(any(test, feature = "test-hooks"))]
     run_changes_logged: AtomicU64,
@@ -340,6 +350,8 @@ impl WorkspaceEngine {
             stale_records: Mutex::new(HashSet::new()),
             #[cfg(any(test, feature = "test-hooks"))]
             undo_fault: Mutex::new(None),
+            #[cfg(any(test, feature = "test-hooks"))]
+            write_back_fault: Mutex::new(None),
             #[cfg(any(test, feature = "test-hooks"))]
             run_changes_logged: AtomicU64::new(0),
         };

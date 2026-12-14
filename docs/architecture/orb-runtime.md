@@ -1,6 +1,6 @@
 # Orb runtime architecture
 
-`crates/orb-runtime` runs an Orb's commands, one process at a time, in an operating system sandbox, or without one when the Orb has Full access (ADR 0011). This page describes the crate's interface, the folders each run gets, the policy a sandboxed command runs under, the egress proxy in `local-core` that commands reach the network through, and how the runtime decides whether this computer can sandbox commands at all. The crate depends on no UI crate and not on `app-core`; the `noura__run` tool in `app-core` calls it (ticket 23).
+`crates/orb-runtime` runs an Orb's commands, one process at a time, in an operating system sandbox, or without one when the Orb has Full access (ADR 0011). This page describes the crate's interface, the folders each run gets, the staged copy of the workspace that commands work in and how their changes reach your files, the policy a sandboxed command runs under, the egress proxy in `local-core` that commands reach the network through, and how the runtime decides whether this computer can sandbox commands at all. The crate depends on no UI crate and not on `app-core`; the `noura__run` tool in `app-core` calls it (ticket 23).
 
 ```text
 crates/app-core       noura__run: approvals, labels, output for the model
@@ -37,12 +37,16 @@ Three implementations exist:
 
 ```text
 <app data>/runs/<run-id>/
-    scratch/       $NOURA_SCRATCH and the working folder
-        .home/     $HOME, and %USERPROFILE% on Windows
-        .tmp/      $TMPDIR, and %TEMP% and %TMP% on Windows
+    scratch/            $NOURA_SCRATCH and the working folder
+        .home/          $HOME, and %USERPROFILE% on Windows
+        .tmp/           $TMPDIR, and %TEMP% and %TMP% on Windows
+    workspace/          $NOURA_WORKSPACE, the staged workspace
+    stage.json          the stage's record
+    stage.<n>.log       changes to the record since stage.json
+    writing-back        present while a write-back runs
 ```
 
-A run ID holds 1 to 64 ASCII letters, digits, `-` or `_`, so it can't name a folder outside `runs/`. The scratch folder is the only folder a sandboxed command can write. It belongs to the device, not the workspace; a run that moves takes it along as an archive (ADR 0013).
+A run ID holds 1 to 64 ASCII letters, digits, `-` or `_`, so it can't name a folder outside `runs/`. A sandboxed command can write the scratch folder and the parts of the stage the Orb's `writes` reach, and nothing else. Both belong to the device, not the workspace; a run that moves takes the scratch folder along as an archive (ADR 0013).
 
 ## The policy
 
@@ -51,6 +55,7 @@ A run ID holds 1 to 64 ASCII letters, digits, `-` or `_`, so it can't name a fol
 | Path | Access |
 |---|---|
 | The run's scratch folder | Read and write |
+| The staged workspace, added with `with_stage` | Read, and write inside the Orb's `writes` |
 | The toolchain cache, added with `with_read_and_run` (ticket 24) | Read and run |
 | System and application folders | Read and run |
 | Everything else: your home folder, the rest of the app data, other runs, credential stores | Denied |
@@ -62,11 +67,78 @@ A sandboxed command can't read or write the clipboard or send input to other win
 Every command gets the same environment, sandboxed or not:
 
 - **`PATH`**: the policy's own entries, the system folders, then the entries of Noura's own `PATH` that lie inside a folder the policy allows
-- **`HOME`, `NOURA_SCRATCH` and the temporary folder**: the run's folders, which a start request can't override. On Windows, ProcessContainer points `TEMP` and `TMP` at the AppContainer's own temporary folder, which it creates inside `.home`
+- **`HOME`, `NOURA_SCRATCH`, `NOURA_WORKSPACE` and the temporary folder**: the run's folders, which a start request can't override. On Windows, ProcessContainer points `TEMP` and `TMP` at the AppContainer's own temporary folder, which it creates inside `.home`
 - **`PSModulePath`** on Windows: the entries of Noura's own that lie inside a folder the policy allows
 - **Locale and time zone**: `LANG`, `LC_ALL`, `LC_CTYPE` and `TZ` when Noura has them, and on Windows the system variables programs need, such as `SystemRoot` and `PATHEXT`
 
 No other variable of Noura's process reaches a command.
+
+## The staged workspace
+
+A command never writes your workspace folder on disk (ADR 0011). `orb_runtime::Stage` keeps a copy of the files the Orb may read and write in the run's `workspace/` folder, and `local-core` brings what commands change there into your files. The runtime owns the copy and its record; `local-core` chooses what to stage and decides what to do with each change.
+
+```text
+local-core   stage_sources: what the Orb may reach
+   │
+orb-runtime  Stage::sync, then the command, then Stage::diff
+   │
+local-core   write_back: refuse, hold for an approval, or apply
+```
+
+### What the stage holds
+
+`WorkspaceEngine::stage_sources(scope)` walks the workspace as the file tree lists it and returns the files and folders under the Orb's `reads` and `writes`, and its own folder. A `StageScope` names the Orb's file and both reaches, as paths that `app-core` resolves from the Orb's links (ticket 23): `Reach::Everything` for `writes: '*'` or empty `reads`, or a list of files and folders. The walk leaves out:
+
+- symlinks, and every dot folder and dot file, such as `.noura`, `.git` and `.agents`
+- `node_modules` and `target` at the top, and files the Ignored files list hides
+- the `Chats` folder and other Orbs' folders
+- files that live only in iCloud for now
+
+`Stage::open(folders, writable)` opens the stage, or creates it empty, and `Stage::sync(sources)` copies each file into it. On macOS the copy is an APFS clone, on Linux a reflink where the file system has them (Btrfs, XFS), on Windows a block clone on ReFS and Dev Drives, and a plain copy elsewhere, as when the app data and the workspace sit on different disks. The stage opens each source without following a symlink. It records each file's BLAKE3 revision, the workspace revision format, along with a stamp of the staged copy and of the workspace file: size, modification time, change time and file ID.
+
+`Stage::grant()` then gives `Policy::with_stage` the stage's folder and the paths commands may write: the folders and files the Orb's `writes` reach that exist in the stage, or the whole stage for `writes: '*'`. Each sandbox backend lets the deepest path's grant win, so a command reads the whole stage and writes only those paths. The `stage::reads_stay_read_only` test checks it on each runner with a sandbox.
+
+### Refreshing before each command
+
+Call `Stage::sync` with fresh sources before each command. A file whose workspace stamp changed since staging gets cloned again, and one that left the workspace leaves the stage. A staged file a command changed, and a change waiting for an approval, stay as they are until the write-back settles them.
+
+### What a command changed
+
+After each command, `Stage::diff()` compares the stage with its record and lists, sorted by path:
+
+- **Created**: a file the record doesn't hold, with its revision
+- **Edited**: a file whose stamp changed and whose revision differs from the recorded one
+- **Removed**: a recorded file that's gone
+- **NewFolder**: a folder the record doesn't hold
+- **Refused**: something that never reaches the workspace: a symlink or other reparse point, a file with more than one hard link, a name that isn't UTF-8, or a device, socket or pipe
+
+Writing a file's own bytes again changes its stamp but not its revision, so it isn't an edit.
+
+### Writing back
+
+`WorkspaceEngine::write_back(stage, scope)` settles each change, on the thread that holds the run's scope (`open_run_scope`) for the command's call, and fails with `run_scope_required` otherwise. Each change gets one of three outcomes:
+
+- **Refused**: the change never reaches the workspace, and the result names it with a reason. That covers what the diff refused, the file tools' name rules (`agent_path_refusal`, minus its file type rule, since commands write any kind of file), `node_modules` and `__pycache__` at any depth, ignored files, other Orbs' folders, a symlink on the workspace path, files over 1 GB, and Orbs, run records and chats by their declared type. A refused folder goes whole, under one reason. The stage gets the workspace's copy back when it held one, and loses the path otherwise, so a refused change never brings in a file the Orb couldn't read.
+- **Held**: the change waits for an approval: every removal (`delete`), a write outside the Orb's `writes` (`write_outside`), and a write to an Orb's `Memory.md`, `Heartbeat.md` or linked memory (`instruction_surface`). The stage keeps it, a refresh leaves it alone, and the next diff doesn't list it. The write-back raises no question of its own. `app_core::approvals::held_change_facts` turns each held change into the gate's `Touch::Delete`, `Touch::WriteOutside` or `Touch::InstructionSurface`, and ticket 23 raises it for the `noura__run` call, so it asks through the same approval records as a tool call, or runs at once under Full access. `WorkspaceEngine::apply_held` applies an approved change, and `drop_held` puts the workspace's copy back in the stage.
+- **Applied**: the change reaches the workspace through a revision-checked durable write. A new Markdown file becomes a note with a fresh stable ID, as does one whose `id` another file holds, such as a copy made with `cp`. An edit to a note keeps its `id` and `type`, and its frontmatter when the new text has none; an edit that names another ID fails with `identity_changed`, and frontmatter that doesn't parse with `frontmatter_invalid`. A removal you approved moves the file to the Trash.
+
+When the workspace file no longer holds the revision the stage recorded, you changed it while the command ran: your version stays, and the command's lands beside it as `<name> (conflict).<ext>`, then `(conflict 2)` and on. A note's conflict copy gets a fresh stable ID. A removal of a file you changed keeps your file.
+
+Each change reaches the run's activity log, with its undo copy, before its bytes reach the disk, and both are durable before the next change starts. Undo run takes back a command's changes as it takes back the file tools' writes. A move reads as a removal, which asks, and a new file, which gets its own ID while the old file stays.
+
+### After a quit
+
+`Stage::begin_write_back` leaves a `writing-back` marker in the run's folder, and `finish_write_back` removes it once every change has settled. At launch, `Stage::interrupted(app_data)` lists the runs whose write-back a quit cut short, and calling `write_back` again finishes them. Nothing applies twice:
+
+- A change whose bytes the workspace already holds counts as done.
+- New notes and conflict copies take stable IDs derived from the run, the call, the path and the staged bytes, so a second pass finds the file the first one wrote.
+- A change line logged before a quit, whose write never happened, gets taken back before the change logs it again.
+
+The stage's record is a snapshot in `stage.json` plus one JSON line per change in `stage.<n>.log`, each synced before the call returns. Each snapshot starts a new log, so a log a quit left beside a newer snapshot is never read. A stage whose record is missing or unreadable starts again empty, and a staged file a sync cloned but didn't record before a quit is kept only when it holds the workspace's bytes.
+
+### Speed and disk use
+
+The `stage::staging_a_large_folder` benchmark stages 10,000 files totalling 1 GB. On an Apple silicon Mac it took 0.9s and about 4 MB of disk, since APFS clones share the files' blocks until a command changes them; a refresh with no changes took 0.09s and a diff 0.03s. CI runs it on `macos-latest` in the `extras` job and reports the numbers without failing on them.
 
 ## Network
 
@@ -264,6 +336,10 @@ The toolchain tests, `manifest::` and `toolchains::`, sign fixture manifests wit
 `scripts/check-orb-runtime-deps.sh` checks, on every target, that the crate depends on no UI crate and not on `app-core`.
 
 ## Known gaps
+
+- The stage leaves `.git` out, so `git` in a staged project finds no repository.
+- A `writes` entry that names a file the workspace doesn't hold yet grants nothing in the sandbox, so only the file tools can create that file.
+- ProcessContainer grants the stage through access control entries on its folder. How long that takes on a stage of 10,000 files on Windows is still unmeasured.
 
 - Seatbelt lets a command list the names in any folder and read `/etc`. The policy denies the credential folders above outright; the list grows as tests find more.
 - On Windows, the runtime adds a process to its memory job right after the process starts, so a child it starts in the first moments can escape the memory cap. `mxc-sdk`'s own job still ends it at `terminate`.

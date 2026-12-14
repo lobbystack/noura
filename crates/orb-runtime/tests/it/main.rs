@@ -9,6 +9,7 @@ mod probe;
 mod process;
 mod programs;
 mod sandbox;
+mod stage;
 mod support;
 mod telemetry;
 mod toolchains;

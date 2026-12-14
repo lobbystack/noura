@@ -48,6 +48,11 @@ pub use engine::{
     WatchPoll, WorkspaceEngine, agent_path_refusal, is_online_only, os_trash,
 };
 pub use engine::{ConsentFile, PluginSettingsFile};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub use engine::{
+    HeldChange, HoldReason, MAX_WRITE_BACK_BYTES, Reach, RefusedChange, StageScope, WriteBack,
+    WrittenBack,
+};
 pub use error::{CoreError, ErrorCategory, Result};
 pub use index::{
     IdentityConflict, IndexStore, ObjectFilter, ObjectSummary, ObjectSummaryQuery, PropertyValue,
