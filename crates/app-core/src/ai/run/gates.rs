@@ -300,10 +300,23 @@ impl Ai {
         .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
         .flatten()
         .and_then(|arguments| files::path_of(&arguments));
+        // A command names itself whole, so the sheet shows exactly what
+        // runs.
+        let command = (target.plugin == KERNEL_PLUGIN_ID && target.tool == "run")
+            .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
+            .flatten()
+            .and_then(|arguments| {
+                arguments
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            });
         let words = ToolWords {
             plugin_name: target.plugin_name.clone(),
             tool: target.tool.clone(),
-            ask: path.map(|path| format!("Change {path}")),
+            ask: path
+                .map(|path| format!("Change {path}"))
+                .or_else(|| command.map(|command| format!("Run {command}"))),
         };
         let holds = policy.orb.is_some()
             && match &reason {

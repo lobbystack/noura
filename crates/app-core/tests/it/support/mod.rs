@@ -4,6 +4,7 @@
 
 pub mod ai;
 pub mod calendar;
+pub mod commands;
 pub mod counting;
 pub mod logs;
 pub mod orbs;
@@ -189,6 +190,13 @@ impl FakeSystem {
     pub fn set_clock(&self, instant: &str, zone: &str) {
         *self.now.lock().unwrap() = Some(instant.parse().unwrap());
         *self.time_zone.lock().unwrap() = Some(jiff::tz::TimeZone::get(zone).unwrap());
+    }
+
+    /// Move the clock a test set `by` on.
+    pub fn advance(&self, by: std::time::Duration) {
+        let mut now = self.now.lock().unwrap();
+        let current = now.expect("the test set the clock");
+        *now = Some(current.checked_add(by).unwrap());
     }
 
     pub fn calls(&self) -> Vec<Call> {

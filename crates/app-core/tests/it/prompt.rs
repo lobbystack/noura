@@ -14,10 +14,12 @@ use std::{
 };
 
 use app_core::{App, PluginEvent, PluginPlace};
+use orb_runtime::SandboxStatus;
 use serde_json::{Value, json};
 use support::{
     FakeSystem, Fixture,
     ai::{self, FakeProvider, Request},
+    commands::{self, Fake, FakeNet, Script},
     orbs::{self, MEETINGS, MEMORY_FILE, Reply, Scripted},
     plugins,
 };
@@ -91,7 +93,11 @@ fn matches_fixture(name: &str, actual: &str) {
 #[test]
 fn default_orb_prompt_matches_its_fixture() {
     let fixture = Fixture::new(&[("AGENTS.md", b"Answer in French.\n")]);
-    let mut app = fixture.app_with(system());
+    let system = system();
+    let mut app = fixture.app_with(system.clone());
+    // A computer that sandboxes commands, whatever this one does.
+    let fake = Fake::new(&system, |_| Script::prints("", 0));
+    app.set_command_host(fake.host(SandboxStatus::Sandboxed, &FakeNet::new("")));
     let provider = FakeProvider::new();
     let Some(_plugin) = ai::with_ai(&mut app, &provider) else {
         return;
@@ -128,9 +134,22 @@ fn orb_prompt_matches_its_fixture() {
             format!("---\nname: {name}\ndescription: {description}\n---\nSteps.\n").into_bytes(),
         ));
     }
+    // It runs code on a computer that can't sandbox it, so its
+    // environment says each command asks.
+    for (path, bytes) in &mut files {
+        if path == orbs::MEETINGS_FILE {
+            let text = String::from_utf8(bytes.clone()).unwrap().replace(
+                "memory: '[[Memory]]'\n",
+                "memory: '[[Memory]]'\ncode: true\n",
+            );
+            *bytes = text.into_bytes();
+        }
+    }
     let fixture = fixture_with(&files);
     let provider = Scripted::new(|_| Reply::Text("Noted.".to_owned()));
     let mut app = app_with(&fixture, provider.clone(), "ollama", "llama3");
+    let fake = Fake::new(&system(), |_| Script::prints("", 0));
+    app.set_command_host(fake.host(commands::unavailable(), &FakeNet::new("")));
     app.set_skill_on("pdf-forms", true).unwrap();
     app.set_skill_on("brand-voice", true).unwrap();
 

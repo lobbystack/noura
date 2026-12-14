@@ -35,8 +35,8 @@ use local_core::egress_proxy::{
 use local_core::{Reach, StageScope, WorkspaceEngine, WriteBack, WrittenBack};
 use orb_runtime::toolchains::{ClientOptions, Installed, RunToolchains, Tool, ToolchainClient};
 use orb_runtime::{
-    Exit, Mode, Output, Policy, ProcessId, RunFolders, Sandbox, SandboxStatus, Stage,
-    StartRequest, Stdin,
+    Exit, Mode, Output, Policy, ProcessId, RunFolders, Sandbox, SandboxStatus, Stage, StartRequest,
+    Stdin,
 };
 use plugin_host::{AiToolCall, AiToolDefinition, KERNEL_PLUGIN_ID};
 use serde_json::{Value, json};
@@ -158,8 +158,8 @@ pub(super) fn definitions() -> Vec<AiToolDefinition> {
         },
         AiToolDefinition {
             name: format!("{KERNEL_PLUGIN_ID}__{POLL}"),
-            description: "Follow a command that's still running: read more of its output, \
-                          write to its input or stop it."
+            description: "Follow a command that's still running. Read more of its output, \
+                          write to its input, or stop it."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
@@ -236,7 +236,8 @@ impl Commands {
         match ToolchainClient::open(&self.app_data, options) {
             Ok(client) => {
                 let fresh = client.clone();
-                self.runtime().spawn(async move { fresh.keep_fresh().await });
+                self.runtime()
+                    .spawn(async move { fresh.keep_fresh().await });
                 *lock(&self.toolchains) = Some(client);
             }
             Err(error) => tracing::warn!(%error, "the toolchain cache didn't open"),
@@ -505,7 +506,9 @@ fn wanted_tools(command: &str) -> Vec<Tool> {
             || name.starts_with("python3.")
             || name.ends_with(".py");
         let node = matches!(name, "node" | "npm" | "npx")
-            || [".js", ".mjs", ".cjs"].iter().any(|end| name.ends_with(end));
+            || [".js", ".mjs", ".cjs"]
+                .iter()
+                .any(|end| name.ends_with(end));
         if python {
             want(Tool::Python);
         }
@@ -797,7 +800,13 @@ impl Ai {
                     known
                         .prompt
                         .as_ref()
-                        .map(|prompt| prompt.skills.iter().map(|skill| skill.name.clone()).collect())
+                        .map(|prompt| {
+                            prompt
+                                .skills
+                                .iter()
+                                .map(|skill| skill.name.clone())
+                                .collect()
+                        })
                         .unwrap_or_default(),
                 )
             },
@@ -857,7 +866,10 @@ impl Ai {
         }
         let full_access = orb.as_ref().is_some_and(|orb| orb.full_access);
         let sandboxed = !full_access && self.commands_sandboxed();
-        let network = orb.as_ref().map(|orb| orb.network.clone()).unwrap_or_default();
+        let network = orb
+            .as_ref()
+            .map(|orb| orb.network.clone())
+            .unwrap_or_default();
         let commands = self
             .commands
             .open_run(run, &network)
@@ -962,7 +974,11 @@ impl Ai {
         } else if let Some(workspace) = self.workspace() {
             env.push((
                 "NOURA_WORKSPACE".into(),
-                workspace.shared_engine().root().to_string_lossy().into_owned(),
+                workspace
+                    .shared_engine()
+                    .root()
+                    .to_string_lossy()
+                    .into_owned(),
             ));
         }
         if let Some(pass) = &pass {
@@ -970,7 +986,13 @@ impl Ai {
             if !sandboxed {
                 // Without a sandbox nothing holds a command to the proxy;
                 // well-behaved programs still use it.
-                for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy"] {
+                for key in [
+                    "HTTP_PROXY",
+                    "HTTPS_PROXY",
+                    "ALL_PROXY",
+                    "http_proxy",
+                    "https_proxy",
+                ] {
                     env.push((key.into(), pass.proxy_url()));
                 }
             }
@@ -1227,7 +1249,7 @@ impl Ai {
         if exit.timed_out {
             result["timed_out"] = json!(true);
         }
-        if followed.stopped {
+        if followed.stopped || exit.terminated {
             result["stopped"] = json!(true);
         }
         if exit.sandbox_denied {
@@ -1309,9 +1331,8 @@ impl Ai {
                         declined.push(attempt.host.clone());
                     }
                 }
-                Some(other) => refused.push(
-                    json!({ "host": attempt.host, "reason": other.reason(&attempt.host) }),
-                ),
+                Some(other) => refused
+                    .push(json!({ "host": attempt.host, "reason": other.reason(&attempt.host) })),
             }
         }
         let mut value = json!({});
@@ -1534,10 +1555,10 @@ mod tests {
             wanted_tools("$NOURA_WORKSPACE/.agents/skills/forms/scripts/fill.py"),
             [Tool::Python]
         );
-        assert_eq!(wanted_tools("pip install requests; uv --version"), [
-            Tool::Python,
-            Tool::Uv
-        ]);
+        assert_eq!(
+            wanted_tools("pip install requests; uv --version"),
+            [Tool::Python, Tool::Uv]
+        );
         assert!(wanted_tools("git status && ls -la").is_empty());
     }
 }

@@ -80,6 +80,11 @@ mod workspace;
 mod writes;
 
 pub use agent::AgentWorkspace;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub use ai::commands::{
+    CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,
+    YIELD_AFTER as COMMAND_YIELD_AFTER,
+};
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::skills::SkillRow;
 pub use ai::{
@@ -90,8 +95,6 @@ pub use ai::{
 };
 #[cfg(feature = "test-hooks")]
 pub use ai::{AiRunStop, AiToolGate, estimate_tokens, trigger_run_id};
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub use ai::commands::{CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox, YIELD_AFTER as COMMAND_YIELD_AFTER};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,

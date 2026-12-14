@@ -46,9 +46,9 @@
 mod activity;
 mod agents_md;
 mod asking;
+pub(crate) mod chatgpt;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod commands;
-pub(crate) mod chatgpt;
 mod compact;
 mod complete;
 pub mod copy;
@@ -2401,7 +2401,10 @@ fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
     // An approval a running call asked from inside shows that call.
     let model_call = ask.inside.as_ref().unwrap_or(call);
     let target = run.targets.get(model_call)?;
-    let asked = run.tool_calls.iter().find(|known| &known.id == model_call)?;
+    let asked = run
+        .tool_calls
+        .iter()
+        .find(|known| &known.id == model_call)?;
     let schema = run
         .tools
         .iter()

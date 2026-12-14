@@ -32,7 +32,10 @@ impl App {
 
     /// Run Orbs' commands with `host` from now on, as a test's fake
     /// sandbox, probe or proxy.
-    #[cfg(all(feature = "test-hooks", not(any(target_os = "ios", target_os = "android"))))]
+    #[cfg(all(
+        feature = "test-hooks",
+        not(any(target_os = "ios", target_os = "android"))
+    ))]
     pub fn set_command_host(&mut self, host: crate::CommandHost) {
         self.session.ai.set_command_host(host);
     }
