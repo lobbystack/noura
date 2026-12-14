@@ -58,6 +58,9 @@ impl Started {
 pub struct Script {
     pub output: Vec<(u64, Vec<u8>)>,
     pub exit: Option<(u64, i32)>,
+    /// It ends at its time limit, as the runtime ends a command that runs
+    /// on.
+    pub timed_out: bool,
 }
 
 impl Script {
@@ -66,6 +69,16 @@ impl Script {
         Self {
             output: vec![(0, text.into())],
             exit: Some((0, code)),
+            timed_out: false,
+        }
+    }
+
+    /// Prints `text`, then the runtime ends it at its time limit.
+    pub fn times_out(text: impl Into<Vec<u8>>) -> Self {
+        Self {
+            output: vec![(0, text.into())],
+            exit: Some((0, 0)),
+            timed_out: true,
         }
     }
 
@@ -74,19 +87,23 @@ impl Script {
         Self {
             output: vec![(0, text.into())],
             exit: None,
+            timed_out: false,
         }
     }
 }
 
 type ScriptFn = dyn Fn(&Started) -> Script + Send + Sync;
 
+/// Each command started, by its script, with its process.
+type Processes = Arc<Mutex<Vec<(String, Arc<Mutex<Process>>)>>>;
+
 /// The commands a test's runs start, and how each one ends.
 pub struct Fake {
     system: Arc<FakeSystem>,
     script: Arc<ScriptFn>,
     started: Arc<Mutex<Vec<Started>>>,
-    /// Commands still running, as `(script, stopped)`.
-    processes: Arc<Mutex<Vec<(String, Arc<Mutex<Process>>)>>>,
+    /// Every command started, with its process.
+    processes: Processes,
 }
 
 impl Fake {
@@ -248,7 +265,14 @@ impl Sandbox for FakeCommands {
             && at <= elapsed
             && ready == process.script.output.len()
         {
-            process.ended = Some(exited(Some(code), false));
+            process.ended = Some(if process.script.timed_out {
+                Exit {
+                    timed_out: true,
+                    ..exited(None, true)
+                }
+            } else {
+                exited(Some(code), false)
+            });
         }
         let exit = process
             .ended
@@ -297,32 +321,69 @@ impl Sandbox for FakeCommands {
 // ---- A fake network ----------------------------------------------------
 
 /// Every name resolves to [`PUBLIC`], which routes to a web server on
-/// this computer that answers each request with `page`.
+/// this computer. The server answers `https://<host><path>` with the page
+/// a test gave for that address, or with its default page, and records
+/// each request it got.
 pub struct FakeNet {
     server: SocketAddr,
-    lookups: Mutex<Vec<String>>,
+    lookups: Mutex<Vec<(String, u16)>>,
+    received: Arc<Mutex<Vec<String>>>,
 }
 
 impl FakeNet {
+    /// A network that answers every address with `page`.
     pub fn new(page: &str) -> Arc<Self> {
+        Self::serving(std::collections::BTreeMap::new(), page)
+    }
+
+    /// A network that answers each address of `pages` with its text, and
+    /// any other with `page`.
+    pub fn serving(pages: std::collections::BTreeMap<String, String>, page: &str) -> Arc<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let server = listener.local_addr().unwrap();
+        let pages = Arc::new(pages);
         let page = page.to_owned();
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let recorded = received.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
+                let pages = pages.clone();
                 let page = page.clone();
-                std::thread::spawn(move || answer(stream, &page));
+                let recorded = recorded.clone();
+                std::thread::spawn(move || answer(stream, &pages, &page, &recorded));
             }
         });
         Arc::new(Self {
             server,
             lookups: Mutex::new(Vec::new()),
+            received,
         })
     }
 
     /// The names the proxy resolved, so allowed.
     pub fn lookups(&self) -> Vec<String> {
-        self.lookups.lock().unwrap().clone()
+        self.lookups
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(host, _)| host.clone())
+            .collect()
+    }
+
+    /// The connections the proxy let through, as `host:port`.
+    pub fn connections(&self) -> Vec<String> {
+        self.lookups
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(host, port)| format!("{host}:{port}"))
+            .collect()
+    }
+
+    /// Each request that reached the network: its request line, its host
+    /// and its body.
+    pub fn received(&self) -> Vec<String> {
+        self.received.lock().unwrap().clone()
     }
 
     fn options(self: &Arc<Self>) -> ProxyOptions {
@@ -334,25 +395,52 @@ impl FakeNet {
     }
 }
 
-fn answer(mut stream: TcpStream, page: &str) {
+fn answer(
+    mut stream: TcpStream,
+    pages: &std::collections::BTreeMap<String, String>,
+    page: &str,
+    received: &Mutex<Vec<String>>,
+) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut request = String::new();
+    let _ = reader.read_line(&mut request);
+    let mut host = String::new();
+    let mut length = 0usize;
     let mut line = String::new();
     while reader.read_line(&mut line).is_ok_and(|read| read > 0) {
         if line == "\r\n" {
             break;
         }
+        let lower = line.to_ascii_lowercase();
+        if let Some(value) = lower.strip_prefix("host:") {
+            host = value.trim().to_owned();
+        }
+        if let Some(value) = lower.strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap_or(0);
+        }
         line.clear();
     }
+    let mut body = vec![0u8; length];
+    let _ = reader.read_exact(&mut body);
+    let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+    received.lock().unwrap().push(format!(
+        "{} {host}\n{}",
+        request.trim(),
+        String::from_utf8_lossy(&body)
+    ));
+    let text = pages
+        .get(&format!("https://{host}{path}"))
+        .map_or(page, String::as_str);
     let _ = write!(
         stream,
-        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
-        page.len()
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+        text.len()
     );
 }
 
 impl Resolver for FakeNet {
-    fn resolve<'a>(&'a self, host: &'a str, _port: u16) -> NetFuture<'a, Vec<IpAddr>> {
-        self.lookups.lock().unwrap().push(host.to_owned());
+    fn resolve<'a>(&'a self, host: &'a str, port: u16) -> NetFuture<'a, Vec<IpAddr>> {
+        self.lookups.lock().unwrap().push((host.to_owned(), port));
         Box::pin(async move { Ok(vec![PUBLIC.parse().unwrap()]) })
     }
 }
@@ -364,10 +452,20 @@ impl Dialer for FakeNet {
     }
 }
 
-/// What a command that fetches `http://<host>/` through its proxy pass
-/// reads: the response through a `CONNECT` tunnel, or the proxy's
-/// refusal.
-pub fn fetch(started: &Started, host: &str) -> io::Result<String> {
+/// What a command that fetches `target`, a host or an `https://` address,
+/// through its proxy pass reads: the page through a `CONNECT` tunnel, or
+/// the proxy's refusal.
+pub fn fetch(started: &Started, target: &str) -> io::Result<String> {
+    send(started, target, None)
+}
+
+/// [`fetch`], posting `body` when there is one.
+pub fn send(started: &Started, target: &str, body: Option<&str>) -> io::Result<String> {
+    let rest = target.strip_prefix("https://").unwrap_or(target);
+    let (host, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, "/"),
+    };
     let proxy = started.proxy.ok_or_else(|| io::Error::other("no proxy"))?;
     let mut stream = TcpStream::connect(proxy)?;
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
@@ -387,10 +485,20 @@ pub fn fetch(started: &Started, host: &str) -> io::Result<String> {
     while reader.read_line(&mut line)? > 0 && line != "\r\n" {
         line.clear();
     }
-    write!(stream, "GET / HTTP/1.1\r\nHost: {host}\r\n\r\n")?;
+    match body {
+        Some(body) => write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )?,
+        None => write!(stream, "GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n")?,
+    }
     let mut page = String::new();
     reader.read_to_string(&mut page)?;
-    Ok(page)
+    // The page, after the response's head.
+    Ok(page
+        .split_once("\r\n\r\n")
+        .map_or(page.clone(), |(_, page)| page.to_owned()))
 }
 
 /// The commands a test expects this computer to sandbox, by CI's

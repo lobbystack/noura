@@ -357,7 +357,9 @@ impl WorkspaceEngine {
     }
 
     /// The default path for a new object titled `title`, or the first of
-    /// `title 1`, `title 2` and so on whose file doesn't exist yet.
+    /// `title 1`, `title 2` and so on whose file doesn't exist yet. A path
+    /// reserved for instructions counts as taken, so a task titled `AGENTS`
+    /// becomes `Tasks/AGENTS 1.md`, never an `AGENTS.md` a run would load.
     fn free_object_path(&self, object_type: &str, title: &str) -> String {
         let base = workspace_format::normalize_file_name(title);
         let base = if base.is_empty() { "Untitled" } else { &base };
@@ -374,7 +376,9 @@ impl WorkspaceEngine {
                 &self.root,
                 &workspace_format::default_managed_object_path(object_type, &name),
             );
-            if std::fs::symlink_metadata(self.root.join(&candidate)).is_err() {
+            if std::fs::symlink_metadata(self.root.join(&candidate)).is_err()
+                && !workspace_format::is_instruction_path(&candidate)
+            {
                 break;
             }
         }

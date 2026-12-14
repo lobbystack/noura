@@ -180,6 +180,17 @@ impl WorkspaceObjects for ObjectStore {
             let Some(rest) = entry.relative_path.strip_prefix(&prefix) else {
                 continue;
             };
+            // No file lands where agents look for instructions.
+            if workspace_format::is_instruction_path(&format!("{destination}/{rest}")) {
+                return Err(service_error(
+                    &local_core::CoreError::validation(
+                        "reserved_path",
+                        "AGENTS.md files and the .agents folder hold your instructions",
+                        "folder_move",
+                    ),
+                    &destination,
+                ));
+            }
             if entry.kind == local_core::WorkspaceEntryKind::Folder || rest.contains('/') {
                 return Err(ServiceError::Failed(
                     "The folder holds another folder.".to_owned(),

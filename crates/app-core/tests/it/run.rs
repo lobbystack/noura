@@ -217,6 +217,7 @@ fn long_commands_yield() {
             Script {
                 output: vec![(0, b"started\n".to_vec()), (30, b"finished\n".to_vec())],
                 exit: Some((30, 0)),
+                timed_out: false,
             }
         } else {
             Script::runs("following\n")

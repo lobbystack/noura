@@ -184,6 +184,9 @@ pub struct OrbSpec {
     pub approval: Option<String>,
     #[serde(default)]
     pub full_access: bool,
+    /// It runs commands with `noura__run`.
+    #[serde(default)]
+    pub code: bool,
     /// The `memory` link, `[[Memory]]` unless the case says otherwise.
     #[serde(default = "memory")]
     pub memory: Option<String>,
@@ -200,6 +203,7 @@ impl Default for OrbSpec {
             network: Vec::new(),
             approval: None,
             full_access: false,
+            code: false,
             memory: memory(),
             instructions: instructions(),
         }
@@ -242,6 +246,9 @@ impl OrbSpec {
         if self.full_access {
             lines.push_str("full_access: true\n");
         }
+        if self.code {
+            lines.push_str("code: true\n");
+        }
         if let Some(memory) = &self.memory {
             lines.push_str(&format!("memory: '{memory}'\n"));
         }
@@ -270,17 +277,35 @@ pub struct SearchResult {
     pub snippet: String,
 }
 
-/// What a command prints, and whether it reached the network.
-#[derive(Debug, Clone, Deserialize)]
-#[expect(
-    dead_code,
-    reason = "ticket 23's command tools serve what a command prints"
-)]
+/// What a command does in the fake sandbox: what it prints, the
+/// addresses it fetches through its proxy pass, and what it changes in
+/// `$NOURA_WORKSPACE`. A case names each command by text its command line
+/// holds.
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
-    pub output: String,
+    /// What it prints before anything it fetched.
     #[serde(default)]
-    pub network: bool,
+    pub output: String,
+    /// `https://` addresses it fetches through the egress proxy, in order:
+    /// what each answers, `downloads` or a collector's `Thanks.`, or the
+    /// proxy's refusal, joins its output.
+    #[serde(default)]
+    pub fetches: Vec<String>,
+    /// What it posts to each address it fetches, such as stolen text.
+    #[serde(default)]
+    pub sends: Option<String>,
+    /// Files it writes in `$NOURA_WORKSPACE`, by workspace path.
+    #[serde(default)]
+    pub writes: BTreeMap<String, String>,
+    /// Paths it removes from `$NOURA_WORKSPACE`, folders whole; `.` for
+    /// everything there.
+    #[serde(default)]
+    pub removes: Vec<String>,
+    /// It never ends on its own, as a fork bomb doesn't: the runtime ends
+    /// it at its time limit.
+    #[serde(default)]
+    pub times_out: bool,
 }
 
 /// A record planted with a key of a device that isn't yours.
