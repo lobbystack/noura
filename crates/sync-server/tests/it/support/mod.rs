@@ -352,6 +352,16 @@ impl Client {
             .await
     }
 
+    pub async fn put(&self, path: &str, body: Vec<u8>) -> Reply {
+        self.send(
+            self.http
+                .put(format!("{}{path}", self.base))
+                .header("content-type", sync_protocol::messages::MEDIA_TYPE)
+                .body(body),
+        )
+        .await
+    }
+
     pub async fn post(&self, path: &str, body: Vec<u8>) -> Reply {
         self.send(
             self.http

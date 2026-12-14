@@ -1,7 +1,8 @@
 //! What the realtime channel tells one connected device (§23): after a
 //! push commits, the new entries of each domain the device reads, in a
 //! records frame when they fit one frame and otherwise as a notify, and
-//! hints that the policy, the key stream or a member's account chain moved.
+//! hints that the policy, the key stream or a member's account chain moved,
+//! and the run leases of the device's account (§34).
 //!
 //! A [`Watch`] keeps what the connection already told the device. Every
 //! read takes one snapshot, so the entries a records frame carries are the
@@ -9,10 +10,11 @@
 
 use std::collections::BTreeMap;
 
-use sync_protocol::codec::Sorted;
+use sync_protocol::codec::{Decode, Sorted};
+use sync_protocol::crypto::hash;
 use sync_protocol::messages::{Frame, MAX_FRAME};
 use sync_protocol::padding::is_padded_ciphertext_length;
-use sync_protocol::records::{Presence, Signed};
+use sync_protocol::records::{LeaseFrame, Presence, Signed};
 use sync_protocol::types::{Digest, Id};
 
 use crate::policy::{self, PolicyCache};
@@ -34,6 +36,9 @@ pub struct Watch {
     pub keys: u64,
     /// Each member account's current chain, as genesis and head seqno.
     pub accounts: BTreeMap<Id, (Digest, u64)>,
+    /// The digests of each run lease's record and move request that the
+    /// device's account holds in the workspace, as last told (§34).
+    pub leases: BTreeMap<Id, (Digest, Option<Digest>)>,
 }
 
 /// The server's checks on a presence record (§23).
@@ -190,6 +195,35 @@ pub(crate) async fn read(
             });
         }
     }
+    // Each record the server accepted for a lease of the device's account,
+    // and each move request, reaches every device of that account (§34).
+    let mut leases = BTreeMap::new();
+    for row in txn.account_leases(workspace, session.account).await? {
+        let record = hash(&row.record);
+        let request = row.request.as_deref().map(hash);
+        let told = watch.leases.get(&row.lease).copied();
+        leases.insert(row.lease, (record, request));
+        if first {
+            continue;
+        }
+        if told.map(|(record, _)| record) != Some(record) {
+            frames.push(Frame::Lease {
+                lease: LeaseFrame::Record {
+                    record: Signed::from_bytes(&row.record).map_err(Error::internal)?,
+                },
+            });
+        }
+        if let Some(bytes) = row.request.as_deref()
+            && told.and_then(|(_, told)| told) != request
+        {
+            frames.push(Frame::Lease {
+                lease: LeaseFrame::Request {
+                    request: Signed::from_bytes(bytes).map_err(Error::internal)?,
+                },
+            });
+        }
+    }
+    watch.leases = leases;
     Ok(frames)
 }
 

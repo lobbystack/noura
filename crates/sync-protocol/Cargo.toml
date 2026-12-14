@@ -34,11 +34,15 @@ wasm-js = ["getrandom/wasm_js"]
 # `.noura/settings` (§13). Clients turn it on. The guest module doesn't, so
 # its pinned hash stays (crates/collab-sandbox-guest/build.sh).
 plugin-settings = []
+# Run leases (§34): their records, tags and realtime frame. The client and
+# the server turn it on. The guest module doesn't, so its pinned hash stays.
+leases = []
 
 [dev-dependencies]
 proptest.workspace = true
-# The tests check the `file` path rule of the plugin-settings feature too.
-sync-protocol = { path = ".", features = ["plugin-settings"] }
+# The tests check the `file` path rule of the plugin-settings feature, and
+# the run leases, too.
+sync-protocol = { path = ".", features = ["plugin-settings", "leases"] }
 serde_json.workspace = true
 # Published test vectors: Wycheproof's XChaCha20-Poly1305 and Ed25519 cases.
 wycheproof = { version = "=0.7.0", default-features = false, features = ["aead", "eddsa"] }

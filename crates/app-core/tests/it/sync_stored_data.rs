@@ -41,6 +41,12 @@ const TRANSIENT: &[&str] = &[
 /// leaves, lasts until the expiry seven days out (§11, §24, §29).
 const EXPIRING: &[&str] = &["shares", "invitations", "ended_invitations"];
 
+/// A run lease's row keeps the second the server accepted its record,
+/// since the server's own clock decides when a lease lapses. It dates when
+/// an opaque run was last renewed, never a record, and the row goes a day
+/// after the run ends (§29, §34).
+const LEASES: (&str, &str) = ("run_leases", "written_at");
+
 /// The account-level rows of a server that sells plans, which §29 lists:
 /// they date a subscription, an order, a consent, a price change, a webhook
 /// event or an account's last month, never a record.
@@ -156,7 +162,8 @@ fn check(columns: &[Column]) {
         .any(|word| column.name.contains(word));
         let allowed = TRANSIENT.contains(&column.table.as_str())
             || BILLING.contains(&column.table.as_str())
-            || (EXPIRING.contains(&column.table.as_str()) && column.name == "expires_at");
+            || (EXPIRING.contains(&column.table.as_str()) && column.name == "expires_at")
+            || (column.table.as_str(), column.name.as_str()) == LEASES;
         if (named_for_time || column.timestamp_type) && !allowed {
             panic!("{}.{} dates records", column.table, column.name);
         }

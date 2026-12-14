@@ -1107,7 +1107,7 @@ pub fn fixture() -> Fixture {
         f.accept(name, "frame", &frame, None, Shape::Body);
     }
     let mut unknown_frame = Frame::KeysChanged.to_bytes();
-    unknown_frame[0] = 11;
+    unknown_frame[0] = 12;
     f.reject(
         "frame_unknown_type",
         "frame",

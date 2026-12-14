@@ -122,3 +122,13 @@ pub use operation::{
     CONSENT_FOLDERS, SETTINGS_FOLDER, SKILLS_FOLDER, is_consent_file, is_settings_file,
     is_skill_path, validate_file_path,
 };
+
+// Run leases (§34), which the guest module doesn't build.
+#[cfg(feature = "leases")]
+mod lease;
+#[cfg(feature = "leases")]
+pub use lease::{
+    CLOSED_KEPT_FOR, FRESH_FOR, LEASE_TTL, LeaseBody, LeaseFrame, LeaseRequest, LeaseRequestBody,
+    LeaseResponse, LeaseState, MAX_ACTIVE_LEASES, MAX_LEASE_TTL, RENEW_EVERY, RunLease, Transition,
+    forked, lease_id, transition,
+};

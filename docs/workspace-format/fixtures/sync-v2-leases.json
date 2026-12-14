@@ -1,0 +1,942 @@
+{
+	"cases": [
+		{
+			"expect": "cface04cfccaac4001643a08b5d0108d",
+			"kind": "lease_id",
+			"name": "lease_id",
+			"run": "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z",
+			"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+		},
+		{
+			"current": null,
+			"expect": "first",
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "first_record",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea20ac6b7ff68e7b59868bbea72fe66033b0d4006344f225df9094a4f4400dbfc4d665606b4db250bb167aae3c395960cab762b3ee7ade955858f99cbcad64e4506",
+			"expect": "renewal",
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "renewal_by_the_holder",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea222c19b1ce4309ec535249b039778c16d1e0bb57c82567636fb328d2692cc1dc4cc8f7d09889971b2113a7b993537128537a71f0e52ad9336a6318bb9eade5d00",
+			"expect": "hand_over",
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "hand_over_by_the_holder",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000002019445a174b1c42b4b85431bfdeebd2c301b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c0198a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000002019445a174b1c42b4b85431bfdeebd2c301b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c0198a2225467402ba93826b8c0cf7d6ea23fe99deacc0e4afe38f0561cc2058e27ecfeb2bc8060b6dc1b3999beb13935ff33666fa191cb83f1302fa1f9bf47da0a25b3f2042e40c14cf9372890d62a3207",
+			"expect": "hand_over",
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "release_by_the_holder",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000003008b6c8ecdda591c8f18564494dc65e75fb3b904c3f2aedf1cd3a5a8e3f0b965f50000003c029445a174b1c42b4b85431bfdeebd2c30"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000003008b6c8ecdda591c8f18564494dc65e75fb3b904c3f2aedf1cd3a5a8e3f0b965f50000003c029445a174b1c42b4b85431bfdeebd2c300fa521ad99cbd260e38f348ef76cf41fbb763a363abfdc7137bb93a05edc6169e98ab8d943d8c0b03f0ecd701d426517163e4ddc1355fd58dce55dfb8031eb0d",
+			"expect": "takeover",
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "takeover_of_a_released_lease",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000040198a2225467402ba93826b8c0cf7d6ea2c92ec81f4d550becb2b0c8c04ef2f7ee26b3556bf6cd66974d17a84458dbf7b9000000780198a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000040198a2225467402ba93826b8c0cf7d6ea2c92ec81f4d550becb2b0c8c04ef2f7ee26b3556bf6cd66974d17a84458dbf7b9000000780198a2225467402ba93826b8c0cf7d6ea2564affe393987731d71295638c745029f782d64cac88b609ea4d05b434962101f28d0d66ac1f94cc8e0b48a26c1161f9a19a9d84b275f4ed8a02e83f36b5b108",
+			"expect": "hand_over",
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "close_by_the_holder",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000005005bdd301969e21edb9f29c4f723a35fbd29ebfcf24f5add3d252b8c8b3c1fda1f0000003c0398a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea222c19b1ce4309ec535249b039778c16d1e0bb57c82567636fb328d2692cc1dc4cc8f7d09889971b2113a7b993537128537a71f0e52ad9336a6318bb9eade5d00",
+			"expect": "takeover",
+			"kind": "lease_transition",
+			"lapsed": true,
+			"name": "takeover_after_expiry",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000002019445a174b1c42b4b85431bfdeebd2c301b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c019445a174b1c42b4b85431bfdeebd2c30"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea222c19b1ce4309ec535249b039778c16d1e0bb57c82567636fb328d2692cc1dc4cc8f7d09889971b2113a7b993537128537a71f0e52ad9336a6318bb9eade5d00",
+			"expect": null,
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "takeover_before_expiry",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000002019445a174b1c42b4b85431bfdeebd2c301b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c019445a174b1c42b4b85431bfdeebd2c30"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea222c19b1ce4309ec535249b039778c16d1e0bb57c82567636fb328d2692cc1dc4cc8f7d09889971b2113a7b993537128537a71f0e52ad9336a6318bb9eade5d00",
+			"expect": null,
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "stale_previous",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000001e0198a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea20ac6b7ff68e7b59868bbea72fe66033b0d4006344f225df9094a4f4400dbfc4d665606b4db250bb167aae3c395960cab762b3ee7ade955858f99cbcad64e4506",
+			"expect": null,
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "renewal_by_another_device",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c019445a174b1c42b4b85431bfdeebd2c30"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea20ac6b7ff68e7b59868bbea72fe66033b0d4006344f225df9094a4f4400dbfc4d665606b4db250bb167aae3c395960cab762b3ee7ade955858f99cbcad64e4506",
+			"expect": null,
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "epoch_that_skips",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000003019445a174b1c42b4b85431bfdeebd2c30dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"current": null,
+			"expect": null,
+			"kind": "lease_transition",
+			"lapsed": false,
+			"name": "first_record_at_epoch_2",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000020198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea222c19b1ce4309ec535249b039778c16d1e0bb57c82567636fb328d2692cc1dc4cc8f7d09889971b2113a7b993537128537a71f0e52ad9336a6318bb9eade5d00",
+			"expect": null,
+			"kind": "lease_transition",
+			"lapsed": true,
+			"name": "another_account",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d8d9730a928533b606907fa42929f25700000000000000002019bea3420a0e71fd4bc12aaee5d5975ee1b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c019bea3420a0e71fd4bc12aaee5d5975ee"
+		},
+		{
+			"current": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000005005bdd301969e21edb9f29c4f723a35fbd29ebfcf24f5add3d252b8c8b3c1fda1f0000003c0398a2225467402ba93826b8c0cf7d6ea2699b3dafd65c298a8d2d118eb8822a6a411f9ed4faef8b4dbb2b4468f8ba396f4bc3a90bb975c433278a3a2f6519990c95de6d95a0c482b0c9d2a631634ccb09",
+			"expect": null,
+			"kind": "lease_transition",
+			"lapsed": true,
+			"name": "after_close",
+			"next": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000060198a2225467402ba93826b8c0cf7d6ea2f9d2dcfc155bc204ee3802a7e95136f19a3afa03525e3de6816c15ad9f0075570000003c0198a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"expect": true,
+			"kind": "lease_forked",
+			"name": "two_holders_at_one_epoch",
+			"ours": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000002019445a174b1c42b4b85431bfdeebd2c301b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c0198a2225467402ba93826b8c0cf7d6ea2",
+			"theirs": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000020198a2225467402ba93826b8c0cf7d6ea21b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c019445a174b1c42b4b85431bfdeebd2c30"
+		},
+		{
+			"expect": false,
+			"kind": "lease_forked",
+			"name": "a_renewal",
+			"ours": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea2",
+			"theirs": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea2"
+		},
+		{
+			"expect": false,
+			"kind": "lease_forked",
+			"name": "another_epoch",
+			"ours": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000002019445a174b1c42b4b85431bfdeebd2c301b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c0198a2225467402ba93826b8c0cf7d6ea2",
+			"theirs": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000003008b6c8ecdda591c8f18564494dc65e75fb3b904c3f2aedf1cd3a5a8e3f0b965f50000003c029445a174b1c42b4b85431bfdeebd2c30"
+		},
+		{
+			"expect": "fails",
+			"kind": "lease_every_byte",
+			"name": "lease_first",
+			"record": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea20ac6b7ff68e7b59868bbea72fe66033b0d4006344f225df9094a4f4400dbfc4d665606b4db250bb167aae3c395960cab762b3ee7ade955858f99cbcad64e4506",
+			"signing_public": "6b7448b5645b8c7e3db2a29f39c710438fa58fbcc1de76c4ae00569cabe726d9"
+		}
+	],
+	"description": "Run leases (sync-v2.md §34): the lease ID, the signed record in each state, the move request, the route bodies and the realtime frame, records that fail to decode, the four transitions the server accepts and the records it refuses, forks, and a record that fails with any changed byte.",
+	"fixture_keys_are_public_test_values": true,
+	"keys": {
+		"alice laptop": {
+			"account": "388c232914e7019eae9893223c868ce2",
+			"card_digest": "fca4c4ce44f87436703f6267b020f83a8d3011db0436763786fdbeca61f9d82f",
+			"device": "98a2225467402ba93826b8c0cf7d6ea2",
+			"hpke_seed": "d0e480f81779809de8048f6d36a019d81ce35bd164a68e0391399c14e7432ed4",
+			"signing_public": "6b7448b5645b8c7e3db2a29f39c710438fa58fbcc1de76c4ae00569cabe726d9",
+			"signing_seed": "87359218d2b1a9be0c9ff1b5b3f60be7b288219bb6c81d360d3b7cd9dac3c984"
+		},
+		"alice phone": {
+			"account": "388c232914e7019eae9893223c868ce2",
+			"card_digest": "08e63fcae56ea74151e6d7795ad9baf00aad967e80dd35811fd9a028114967eb",
+			"device": "9445a174b1c42b4b85431bfdeebd2c30",
+			"hpke_seed": "7ab828bc91f769f2211b697d1e11c37a99797032d113c063e941320182faad8a",
+			"signing_public": "7ae93bbd9383657fb9b2357e7cc19c73dc750c5e3c17c8aa11ad2ca9dc0e34eb",
+			"signing_seed": "c533cba345443b45f4d7c3c23ce93512101c8adca7a166e788148dd5c3d88e16"
+		}
+	},
+	"records": [
+		{
+			"digest": "dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf",
+			"expect": "ok",
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea20ac6b7ff68e7b59868bbea72fe66033b0d4006344f225df9094a4f4400dbfc4d665606b4db250bb167aae3c395960cab762b3ee7ade955858f99cbcad64e4506",
+			"name": "lease_first",
+			"signer": "alice laptop",
+			"type": "run_lease",
+			"value": {
+				"body": {
+					"account": "388c232914e7019eae9893223c868ce2",
+					"epoch": 1,
+					"holder": "98a2225467402ba93826b8c0cf7d6ea2",
+					"lease": "cface04cfccaac4001643a08b5d0108d",
+					"previous": "0000000000000000000000000000000000000000000000000000000000000000",
+					"signer": "98a2225467402ba93826b8c0cf7d6ea2",
+					"state": "held",
+					"ttl": 60,
+					"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+				},
+				"sig": "0ac6b7ff68e7b59868bbea72fe66033b0d4006344f225df9094a4f4400dbfc4d665606b4db250bb167aae3c395960cab762b3ee7ade955858f99cbcad64e4506"
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_first",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_first_truncated",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "wrong_tag"
+			},
+			"from": "lease_first",
+			"mutation": {
+				"retag": "106e6f7572612e73796e632e73686172650002"
+			},
+			"name": "lease_first_wrong_tag",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "unsupported_version"
+			},
+			"from": "lease_first",
+			"mutation": {
+				"version": 3
+			},
+			"name": "lease_first_wrong_version",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"verify": "signature"
+			},
+			"from": "lease_first",
+			"mutation": {
+				"flip_last_byte": true
+			},
+			"name": "lease_first_bad_signature",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"digest": "1b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b",
+			"expect": "ok",
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea222c19b1ce4309ec535249b039778c16d1e0bb57c82567636fb328d2692cc1dc4cc8f7d09889971b2113a7b993537128537a71f0e52ad9336a6318bb9eade5d00",
+			"name": "lease_renewal",
+			"signer": "alice laptop",
+			"type": "run_lease",
+			"value": {
+				"body": {
+					"account": "388c232914e7019eae9893223c868ce2",
+					"epoch": 1,
+					"holder": "98a2225467402ba93826b8c0cf7d6ea2",
+					"lease": "cface04cfccaac4001643a08b5d0108d",
+					"previous": "dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf",
+					"signer": "98a2225467402ba93826b8c0cf7d6ea2",
+					"state": "held",
+					"ttl": 60,
+					"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+				},
+				"sig": "22c19b1ce4309ec535249b039778c16d1e0bb57c82567636fb328d2692cc1dc4cc8f7d09889971b2113a7b993537128537a71f0e52ad9336a6318bb9eade5d00"
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_renewal",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_renewal_truncated",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "wrong_tag"
+			},
+			"from": "lease_renewal",
+			"mutation": {
+				"retag": "106e6f7572612e73796e632e73686172650002"
+			},
+			"name": "lease_renewal_wrong_tag",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "unsupported_version"
+			},
+			"from": "lease_renewal",
+			"mutation": {
+				"version": 3
+			},
+			"name": "lease_renewal_wrong_version",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"verify": "signature"
+			},
+			"from": "lease_renewal",
+			"mutation": {
+				"flip_last_byte": true
+			},
+			"name": "lease_renewal_bad_signature",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"digest": "8b6c8ecdda591c8f18564494dc65e75fb3b904c3f2aedf1cd3a5a8e3f0b965f5",
+			"expect": "ok",
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000002019445a174b1c42b4b85431bfdeebd2c301b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c0198a2225467402ba93826b8c0cf7d6ea23fe99deacc0e4afe38f0561cc2058e27ecfeb2bc8060b6dc1b3999beb13935ff33666fa191cb83f1302fa1f9bf47da0a25b3f2042e40c14cf9372890d62a3207",
+			"name": "lease_hand_over",
+			"signer": "alice laptop",
+			"type": "run_lease",
+			"value": {
+				"body": {
+					"account": "388c232914e7019eae9893223c868ce2",
+					"epoch": 2,
+					"holder": "9445a174b1c42b4b85431bfdeebd2c30",
+					"lease": "cface04cfccaac4001643a08b5d0108d",
+					"previous": "1b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b",
+					"signer": "98a2225467402ba93826b8c0cf7d6ea2",
+					"state": "held",
+					"ttl": 60,
+					"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+				},
+				"sig": "3fe99deacc0e4afe38f0561cc2058e27ecfeb2bc8060b6dc1b3999beb13935ff33666fa191cb83f1302fa1f9bf47da0a25b3f2042e40c14cf9372890d62a3207"
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_hand_over",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_hand_over_truncated",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "wrong_tag"
+			},
+			"from": "lease_hand_over",
+			"mutation": {
+				"retag": "106e6f7572612e73796e632e73686172650002"
+			},
+			"name": "lease_hand_over_wrong_tag",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "unsupported_version"
+			},
+			"from": "lease_hand_over",
+			"mutation": {
+				"version": 3
+			},
+			"name": "lease_hand_over_wrong_version",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"verify": "signature"
+			},
+			"from": "lease_hand_over",
+			"mutation": {
+				"flip_last_byte": true
+			},
+			"name": "lease_hand_over_bad_signature",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"digest": "c92ec81f4d550becb2b0c8c04ef2f7ee26b3556bf6cd66974d17a84458dbf7b9",
+			"expect": "ok",
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000003008b6c8ecdda591c8f18564494dc65e75fb3b904c3f2aedf1cd3a5a8e3f0b965f50000003c029445a174b1c42b4b85431bfdeebd2c300fa521ad99cbd260e38f348ef76cf41fbb763a363abfdc7137bb93a05edc6169e98ab8d943d8c0b03f0ecd701d426517163e4ddc1355fd58dce55dfb8031eb0d",
+			"name": "lease_released",
+			"signer": "alice phone",
+			"type": "run_lease",
+			"value": {
+				"body": {
+					"account": "388c232914e7019eae9893223c868ce2",
+					"epoch": 3,
+					"holder": null,
+					"lease": "cface04cfccaac4001643a08b5d0108d",
+					"previous": "8b6c8ecdda591c8f18564494dc65e75fb3b904c3f2aedf1cd3a5a8e3f0b965f5",
+					"signer": "9445a174b1c42b4b85431bfdeebd2c30",
+					"state": "released",
+					"ttl": 60,
+					"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+				},
+				"sig": "0fa521ad99cbd260e38f348ef76cf41fbb763a363abfdc7137bb93a05edc6169e98ab8d943d8c0b03f0ecd701d426517163e4ddc1355fd58dce55dfb8031eb0d"
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_released",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_released_truncated",
+			"signer": "alice phone",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "wrong_tag"
+			},
+			"from": "lease_released",
+			"mutation": {
+				"retag": "106e6f7572612e73796e632e73686172650002"
+			},
+			"name": "lease_released_wrong_tag",
+			"signer": "alice phone",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "unsupported_version"
+			},
+			"from": "lease_released",
+			"mutation": {
+				"version": 3
+			},
+			"name": "lease_released_wrong_version",
+			"signer": "alice phone",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"verify": "signature"
+			},
+			"from": "lease_released",
+			"mutation": {
+				"flip_last_byte": true
+			},
+			"name": "lease_released_bad_signature",
+			"signer": "alice phone",
+			"type": "run_lease"
+		},
+		{
+			"digest": "5bdd301969e21edb9f29c4f723a35fbd29ebfcf24f5add3d252b8c8b3c1fda1f",
+			"expect": "ok",
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000040198a2225467402ba93826b8c0cf7d6ea2c92ec81f4d550becb2b0c8c04ef2f7ee26b3556bf6cd66974d17a84458dbf7b9000000780198a2225467402ba93826b8c0cf7d6ea2564affe393987731d71295638c745029f782d64cac88b609ea4d05b434962101f28d0d66ac1f94cc8e0b48a26c1161f9a19a9d84b275f4ed8a02e83f36b5b108",
+			"name": "lease_takeover",
+			"signer": "alice laptop",
+			"type": "run_lease",
+			"value": {
+				"body": {
+					"account": "388c232914e7019eae9893223c868ce2",
+					"epoch": 4,
+					"holder": "98a2225467402ba93826b8c0cf7d6ea2",
+					"lease": "cface04cfccaac4001643a08b5d0108d",
+					"previous": "c92ec81f4d550becb2b0c8c04ef2f7ee26b3556bf6cd66974d17a84458dbf7b9",
+					"signer": "98a2225467402ba93826b8c0cf7d6ea2",
+					"state": "held",
+					"ttl": 120,
+					"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+				},
+				"sig": "564affe393987731d71295638c745029f782d64cac88b609ea4d05b434962101f28d0d66ac1f94cc8e0b48a26c1161f9a19a9d84b275f4ed8a02e83f36b5b108"
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_takeover",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_takeover_truncated",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "wrong_tag"
+			},
+			"from": "lease_takeover",
+			"mutation": {
+				"retag": "106e6f7572612e73796e632e73686172650002"
+			},
+			"name": "lease_takeover_wrong_tag",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "unsupported_version"
+			},
+			"from": "lease_takeover",
+			"mutation": {
+				"version": 3
+			},
+			"name": "lease_takeover_wrong_version",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"verify": "signature"
+			},
+			"from": "lease_takeover",
+			"mutation": {
+				"flip_last_byte": true
+			},
+			"name": "lease_takeover_bad_signature",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"digest": "f9d2dcfc155bc204ee3802a7e95136f19a3afa03525e3de6816c15ad9f007557",
+			"expect": "ok",
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000005005bdd301969e21edb9f29c4f723a35fbd29ebfcf24f5add3d252b8c8b3c1fda1f0000003c0398a2225467402ba93826b8c0cf7d6ea2699b3dafd65c298a8d2d118eb8822a6a411f9ed4faef8b4dbb2b4468f8ba396f4bc3a90bb975c433278a3a2f6519990c95de6d95a0c482b0c9d2a631634ccb09",
+			"name": "lease_closed",
+			"signer": "alice laptop",
+			"type": "run_lease",
+			"value": {
+				"body": {
+					"account": "388c232914e7019eae9893223c868ce2",
+					"epoch": 5,
+					"holder": null,
+					"lease": "cface04cfccaac4001643a08b5d0108d",
+					"previous": "5bdd301969e21edb9f29c4f723a35fbd29ebfcf24f5add3d252b8c8b3c1fda1f",
+					"signer": "98a2225467402ba93826b8c0cf7d6ea2",
+					"state": "closed",
+					"ttl": 60,
+					"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+				},
+				"sig": "699b3dafd65c298a8d2d118eb8822a6a411f9ed4faef8b4dbb2b4468f8ba396f4bc3a90bb975c433278a3a2f6519990c95de6d95a0c482b0c9d2a631634ccb09"
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_closed",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_closed_truncated",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "wrong_tag"
+			},
+			"from": "lease_closed",
+			"mutation": {
+				"retag": "106e6f7572612e73796e632e73686172650002"
+			},
+			"name": "lease_closed_wrong_tag",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "unsupported_version"
+			},
+			"from": "lease_closed",
+			"mutation": {
+				"version": 3
+			},
+			"name": "lease_closed_wrong_version",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"verify": "signature"
+			},
+			"from": "lease_closed",
+			"mutation": {
+				"flip_last_byte": true
+			},
+			"name": "lease_closed_bad_signature",
+			"signer": "alice laptop",
+			"type": "run_lease"
+		},
+		{
+			"expect": {
+				"decode": "out_of_range"
+			},
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000000198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea2",
+			"name": "lease_epoch_0",
+			"type": "run_lease_body"
+		},
+		{
+			"expect": {
+				"decode": "out_of_range"
+			},
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea20000000000000000000000000000000000000000000000000000000000000000000000000198a2225467402ba93826b8c0cf7d6ea2",
+			"name": "lease_ttl_0",
+			"type": "run_lease_body"
+		},
+		{
+			"expect": {
+				"decode": "out_of_range"
+			},
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea20000000000000000000000000000000000000000000000000000000000000000000000790198a2225467402ba93826b8c0cf7d6ea2",
+			"name": "lease_ttl_121",
+			"type": "run_lease_body"
+		},
+		{
+			"expect": {
+				"decode": "out_of_range"
+			},
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0298a2225467402ba93826b8c0cf7d6ea2",
+			"name": "lease_released_with_a_holder",
+			"type": "run_lease_body"
+		},
+		{
+			"expect": {
+				"decode": "out_of_range"
+			},
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000003008b6c8ecdda591c8f18564494dc65e75fb3b904c3f2aedf1cd3a5a8e3f0b965f50000003c019445a174b1c42b4b85431bfdeebd2c30",
+			"name": "lease_held_without_a_holder",
+			"type": "run_lease_body"
+		},
+		{
+			"expect": {
+				"decode": "unknown_value"
+			},
+			"hex": "0f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0498a2225467402ba93826b8c0cf7d6ea2",
+			"name": "lease_state_4",
+			"type": "run_lease_body"
+		},
+		{
+			"digest": "1c57968a0cdf87f92d206a8c398ed6ed291d9727876dec5278b230dce6ef52bb",
+			"expect": "ok",
+			"hex": "176e6f7572612e72756e2e6c656173652e7265717565737400028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d00000000000000019445a174b1c42b4b85431bfdeebd2c309445a174b1c42b4b85431bfdeebd2c30a81d697a3ac6e26a7bbb894e6209dfff49f1650ea0c7ba2c709e0d31b4ee367e6769fdc5cedbbb4e5527d433b98cc5679d67e2d9da88b744d3de552f5c44360f",
+			"name": "lease_request",
+			"signer": "alice phone",
+			"type": "lease_request",
+			"value": {
+				"body": {
+					"epoch": 1,
+					"lease": "cface04cfccaac4001643a08b5d0108d",
+					"signer": "9445a174b1c42b4b85431bfdeebd2c30",
+					"to": "9445a174b1c42b4b85431bfdeebd2c30",
+					"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+				},
+				"sig": "a81d697a3ac6e26a7bbb894e6209dfff49f1650ea0c7ba2c709e0d31b4ee367e6769fdc5cedbbb4e5527d433b98cc5679d67e2d9da88b744d3de552f5c44360f"
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_request",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_request_truncated",
+			"signer": "alice phone",
+			"type": "lease_request"
+		},
+		{
+			"expect": {
+				"decode": "wrong_tag"
+			},
+			"from": "lease_request",
+			"mutation": {
+				"retag": "106e6f7572612e73796e632e73686172650002"
+			},
+			"name": "lease_request_wrong_tag",
+			"signer": "alice phone",
+			"type": "lease_request"
+		},
+		{
+			"expect": {
+				"decode": "unsupported_version"
+			},
+			"from": "lease_request",
+			"mutation": {
+				"version": 3
+			},
+			"name": "lease_request_wrong_version",
+			"signer": "alice phone",
+			"type": "lease_request"
+		},
+		{
+			"expect": {
+				"verify": "signature"
+			},
+			"from": "lease_request",
+			"mutation": {
+				"flip_last_byte": true
+			},
+			"name": "lease_request_bad_signature",
+			"signer": "alice phone",
+			"type": "lease_request"
+		},
+		{
+			"digest": "9a75235b2f0b83c0275d94e6c16ae1b1be9565897b41af606cd0f1cf5feb108a",
+			"expect": "ok",
+			"hex": "000000d00f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea200000000000000000000000000000000000000000000000000000000000000000000003c0198a2225467402ba93826b8c0cf7d6ea20ac6b7ff68e7b59868bbea72fe66033b0d4006344f225df9094a4f4400dbfc4d665606b4db250bb167aae3c395960cab762b3ee7ade955858f99cbcad64e4506",
+			"name": "lease_body",
+			"type": "lease_body",
+			"value": {
+				"record": {
+					"body": {
+						"account": "388c232914e7019eae9893223c868ce2",
+						"epoch": 1,
+						"holder": "98a2225467402ba93826b8c0cf7d6ea2",
+						"lease": "cface04cfccaac4001643a08b5d0108d",
+						"previous": "0000000000000000000000000000000000000000000000000000000000000000",
+						"signer": "98a2225467402ba93826b8c0cf7d6ea2",
+						"state": "held",
+						"ttl": 60,
+						"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+					},
+					"sig": "0ac6b7ff68e7b59868bbea72fe66033b0d4006344f225df9094a4f4400dbfc4d665606b4db250bb167aae3c395960cab762b3ee7ade955858f99cbcad64e4506"
+				}
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_body",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_body_truncated",
+			"type": "lease_body"
+		},
+		{
+			"expect": {
+				"decode": "trailing_bytes"
+			},
+			"from": "lease_body",
+			"mutation": {
+				"append": "00"
+			},
+			"name": "lease_body_trailing",
+			"type": "lease_body"
+		},
+		{
+			"digest": "207996747b4bcee233a1a61250a9e202de8f90962e3ff213d016f84086ee15b0",
+			"expect": "ok",
+			"hex": "000000a2176e6f7572612e72756e2e6c656173652e7265717565737400028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d00000000000000019445a174b1c42b4b85431bfdeebd2c309445a174b1c42b4b85431bfdeebd2c30a81d697a3ac6e26a7bbb894e6209dfff49f1650ea0c7ba2c709e0d31b4ee367e6769fdc5cedbbb4e5527d433b98cc5679d67e2d9da88b744d3de552f5c44360f",
+			"name": "lease_request_body",
+			"type": "lease_request_body",
+			"value": {
+				"request": {
+					"body": {
+						"epoch": 1,
+						"lease": "cface04cfccaac4001643a08b5d0108d",
+						"signer": "9445a174b1c42b4b85431bfdeebd2c30",
+						"to": "9445a174b1c42b4b85431bfdeebd2c30",
+						"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+					},
+					"sig": "a81d697a3ac6e26a7bbb894e6209dfff49f1650ea0c7ba2c709e0d31b4ee367e6769fdc5cedbbb4e5527d433b98cc5679d67e2d9da88b744d3de552f5c44360f"
+				}
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_request_body",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_request_body_truncated",
+			"type": "lease_request_body"
+		},
+		{
+			"expect": {
+				"decode": "trailing_bytes"
+			},
+			"from": "lease_request_body",
+			"mutation": {
+				"append": "00"
+			},
+			"name": "lease_request_body_trailing",
+			"type": "lease_request_body"
+		},
+		{
+			"digest": "04a287526066a0f0cece3a7cbdd8a754b813897fe1ce5e7d24f1a7816fd98cde",
+			"expect": "ok",
+			"hex": "000000d00f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce200000000000000010198a2225467402ba93826b8c0cf7d6ea2dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf0000003c0198a2225467402ba93826b8c0cf7d6ea222c19b1ce4309ec535249b039778c16d1e0bb57c82567636fb328d2692cc1dc4cc8f7d09889971b2113a7b993537128537a71f0e52ad9336a6318bb9eade5d0001000000a2176e6f7572612e72756e2e6c656173652e7265717565737400028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d00000000000000019445a174b1c42b4b85431bfdeebd2c309445a174b1c42b4b85431bfdeebd2c30a81d697a3ac6e26a7bbb894e6209dfff49f1650ea0c7ba2c709e0d31b4ee367e6769fdc5cedbbb4e5527d433b98cc5679d67e2d9da88b744d3de552f5c44360f",
+			"name": "lease_response",
+			"type": "lease_response",
+			"value": {
+				"record": {
+					"body": {
+						"account": "388c232914e7019eae9893223c868ce2",
+						"epoch": 1,
+						"holder": "98a2225467402ba93826b8c0cf7d6ea2",
+						"lease": "cface04cfccaac4001643a08b5d0108d",
+						"previous": "dd3a9d2b7135232019ea99eec4a704daacc3da5c7a129d38b2fa2ce2569090bf",
+						"signer": "98a2225467402ba93826b8c0cf7d6ea2",
+						"state": "held",
+						"ttl": 60,
+						"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+					},
+					"sig": "22c19b1ce4309ec535249b039778c16d1e0bb57c82567636fb328d2692cc1dc4cc8f7d09889971b2113a7b993537128537a71f0e52ad9336a6318bb9eade5d00"
+				},
+				"request": {
+					"body": {
+						"epoch": 1,
+						"lease": "cface04cfccaac4001643a08b5d0108d",
+						"signer": "9445a174b1c42b4b85431bfdeebd2c30",
+						"to": "9445a174b1c42b4b85431bfdeebd2c30",
+						"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+					},
+					"sig": "a81d697a3ac6e26a7bbb894e6209dfff49f1650ea0c7ba2c709e0d31b4ee367e6769fdc5cedbbb4e5527d433b98cc5679d67e2d9da88b744d3de552f5c44360f"
+				}
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "lease_response",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "lease_response_truncated",
+			"type": "lease_response"
+		},
+		{
+			"expect": {
+				"decode": "trailing_bytes"
+			},
+			"from": "lease_response",
+			"mutation": {
+				"append": "00"
+			},
+			"name": "lease_response_trailing",
+			"type": "lease_response"
+		},
+		{
+			"digest": "64256eefabf1a3edfb12ca8988db144fede425d864864c45cf1ad995c1c28bd5",
+			"expect": "ok",
+			"hex": "0b000000d1010f6e6f7572612e72756e2e6c6561736500028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d388c232914e7019eae9893223c868ce20000000000000002019445a174b1c42b4b85431bfdeebd2c301b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b0000003c0198a2225467402ba93826b8c0cf7d6ea23fe99deacc0e4afe38f0561cc2058e27ecfeb2bc8060b6dc1b3999beb13935ff33666fa191cb83f1302fa1f9bf47da0a25b3f2042e40c14cf9372890d62a3207",
+			"name": "frame_lease_record",
+			"type": "frame",
+			"value": {
+				"frame_type": "lease",
+				"lease": {
+					"kind": "record",
+					"record": {
+						"body": {
+							"account": "388c232914e7019eae9893223c868ce2",
+							"epoch": 2,
+							"holder": "9445a174b1c42b4b85431bfdeebd2c30",
+							"lease": "cface04cfccaac4001643a08b5d0108d",
+							"previous": "1b54d14a66d22ae6223c0ba9dfd91b4924c469b6e9c91495b3785f8e710a852b",
+							"signer": "98a2225467402ba93826b8c0cf7d6ea2",
+							"state": "held",
+							"ttl": 60,
+							"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+						},
+						"sig": "3fe99deacc0e4afe38f0561cc2058e27ecfeb2bc8060b6dc1b3999beb13935ff33666fa191cb83f1302fa1f9bf47da0a25b3f2042e40c14cf9372890d62a3207"
+					}
+				}
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "frame_lease_record",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "frame_lease_record_truncated",
+			"type": "frame"
+		},
+		{
+			"expect": {
+				"decode": "trailing_bytes"
+			},
+			"from": "frame_lease_record",
+			"mutation": {
+				"append": "00"
+			},
+			"name": "frame_lease_record_trailing",
+			"type": "frame"
+		},
+		{
+			"digest": "47c6a852a7435e60e01d06bd015512f92c26d9a5a775b4431c665d3727a838ba",
+			"expect": "ok",
+			"hex": "0b000000a302176e6f7572612e72756e2e6c656173652e7265717565737400028129c2cd914f86f1bc05f6ccb45aa9e6cface04cfccaac4001643a08b5d0108d00000000000000019445a174b1c42b4b85431bfdeebd2c309445a174b1c42b4b85431bfdeebd2c30a81d697a3ac6e26a7bbb894e6209dfff49f1650ea0c7ba2c709e0d31b4ee367e6769fdc5cedbbb4e5527d433b98cc5679d67e2d9da88b744d3de552f5c44360f",
+			"name": "frame_lease_request",
+			"type": "frame",
+			"value": {
+				"frame_type": "lease",
+				"lease": {
+					"kind": "request",
+					"request": {
+						"body": {
+							"epoch": 1,
+							"lease": "cface04cfccaac4001643a08b5d0108d",
+							"signer": "9445a174b1c42b4b85431bfdeebd2c30",
+							"to": "9445a174b1c42b4b85431bfdeebd2c30",
+							"workspace": "8129c2cd914f86f1bc05f6ccb45aa9e6"
+						},
+						"sig": "a81d697a3ac6e26a7bbb894e6209dfff49f1650ea0c7ba2c709e0d31b4ee367e6769fdc5cedbbb4e5527d433b98cc5679d67e2d9da88b744d3de552f5c44360f"
+					}
+				}
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "frame_lease_request",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "frame_lease_request_truncated",
+			"type": "frame"
+		},
+		{
+			"expect": {
+				"decode": "trailing_bytes"
+			},
+			"from": "frame_lease_request",
+			"mutation": {
+				"append": "00"
+			},
+			"name": "frame_lease_request_trailing",
+			"type": "frame"
+		}
+	]
+}

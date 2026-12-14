@@ -31,7 +31,7 @@ openssl = { workspace = true, features = ["vendored"] }
 reqwest.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-sync-protocol = { version = "0.2.0", path = "../sync-protocol" }
+sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["leases"] }
 sync-store = { version = "0.4.8", path = "../sync-store" }
 sync-store-postgres = { version = "0.4.8", path = "../sync-store-postgres" }
 sync-store-sqlite = { version = "0.4.8", path = "../sync-store-sqlite" }

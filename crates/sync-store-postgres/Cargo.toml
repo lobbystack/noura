@@ -18,7 +18,7 @@ base64.workspace = true
 # ring and the bundled web PKI roots reaches a server that requires TLS from
 # the static Linux binary.
 sqlx = { workspace = true, features = ["postgres", "macros", "migrate", "tls-rustls-ring-webpki"] }
-sync-protocol = { version = "0.2.0", path = "../sync-protocol" }
+sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["leases"] }
 sync-store = { version = "0.4.8", path = "../sync-store" }
 tokio = { workspace = true, features = ["sync", "rt", "time"] }
 

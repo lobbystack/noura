@@ -6,21 +6,21 @@
 use crate::PROTOCOL_VERSION;
 
 macro_rules! tags {
-    ($($(#[doc = $doc:literal])* $name:ident => $domain:literal,)*) => {
+    ($($(#[doc = $doc:literal])* $(#[cfg($cfg:meta)])? $name:ident => $domain:literal,)*) => {
         /// Every tag that version 2 defines.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum Tag {
-            $($(#[doc = $doc])* $name,)*
+            $($(#[doc = $doc])* $(#[cfg($cfg)])? $name,)*
         }
 
         impl Tag {
             /// Every tag, in the order of the table in §32.
-            pub const ALL: &'static [Tag] = &[$(Tag::$name,)*];
+            pub const ALL: &'static [Tag] = &[$($(#[cfg($cfg)])? Tag::$name,)*];
 
             /// The tag's ASCII domain string.
             pub const fn domain(self) -> &'static str {
                 match self {
-                    $(Tag::$name => $domain,)*
+                    $($(#[cfg($cfg)])? Tag::$name => $domain,)*
                 }
             }
         }
@@ -100,6 +100,15 @@ tags! {
     RecoveryKitPayload => "noura.sync.recovery-kit.payload",
     /// A recovery proof (§12).
     RecoveryProof => "noura.sync.recovery.proof",
+    /// A run lease record (§34).
+    #[cfg(feature = "leases")]
+    RunLease => "noura.run.lease",
+    /// The input of a run lease's ID (§34).
+    #[cfg(feature = "leases")]
+    RunLeaseId => "noura.run.lease.id",
+    /// A request to move a run (§34).
+    #[cfg(feature = "leases")]
+    RunLeaseRequest => "noura.run.lease.request",
 }
 
 impl Tag {

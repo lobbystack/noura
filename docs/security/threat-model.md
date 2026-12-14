@@ -106,8 +106,10 @@ Four limits apply today. A run that hasn't read untrusted content yet can still 
 - **Devices**: each device holds its own signing and encryption keys in the credential store. A new device joins only after you compare an approval code on two screens.
 - **Detection**: clients detect a server that drops, reorders, replays or forks records, or rolls back the device chain, the policy or the manifest
 - **Members**: write within their role, and every member sees the workspace's membership and devices
+- **Skills**: the folders in `.agents/skills` sync like other files. A skill whose files change, on another of your devices or by another member, turns off until you turn it on again, so no run uses an edit nobody reviewed.
+- **Run leases**: an Orb's run in a synced workspace holds a lease on the sync server, so one device at a time runs it and a trigger starts one run across your devices (ADR 0013). The server learns that an opaque run is active, which of your devices holds it, when it moves and ends, and the second its holder last renewed it. It never sees the run's ID, the Orb or what the run does. A holder cut off from the server for 45 seconds sends nothing outside the workspace until it renews.
 
-A server can still withhold service, show different clients different subsets of records until evidence crosses between them, and see when you sync and how much.
+A server can still withhold service, show different clients different subsets of records until evidence crosses between them, and see when you sync and how much. A server that lies about leases can let two devices run one step of a run, until one of them meets the other's record and pauses the run.
 
 ## Live collaboration
 
@@ -141,7 +143,7 @@ A server can still withhold service, show different clients different subsets of
 - **A runner is one of your devices**: a headless Noura that joins your account when you turn it on. It reads the workspaces you assign it, as any of your devices does, and the sync server stays unable to read your data.
 - **Restricted**: a runner can't add or remove devices or change a workspace's members, and reads only the workspaces you assign it
 - **Where it runs**: on Noura's servers as part of a paid plan, or on a machine you run yourself. A server has no operating system credential store, so a runner keeps its keys in the host's key storage or in a file only its user can read.
-- **One device per Orb**: a signed lease keeps two devices from running the same Orb, and actions that leave the workspace wait until the lease is fresh
+- **One device per run**: a runner takes a run's lease like your other devices do (see Sync and shared workspaces), and a run moves between devices only through it
 - **Phones**: approve with a key held in the phone's secure hardware behind its biometrics, and run only short tasks with typed tools, never code
 
 ## Known limitations
