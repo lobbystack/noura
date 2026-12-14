@@ -388,8 +388,8 @@ fn with_asking_off_the_model_creates_and_completes_a_real_task_without_a_prompt(
     assert_eq!(
         ai::activities(&tooled.app),
         [
-            ("create from Tasks".to_owned(), ActivityState::Done),
-            ("complete from Tasks".to_owned(), ActivityState::Done),
+            ("Created a task".to_owned(), ActivityState::Done),
+            ("Completed a task".to_owned(), ActivityState::Done),
         ]
     );
 }
@@ -618,7 +618,7 @@ fn stop_while_noura_asks_denies_the_call_and_ends_the_run() {
     tooled.create(0, "call_1");
     ai::tool_prompt(&mut tooled.app);
     ai::wait_until(&mut tooled.app, "the call waits for you", |app| {
-        ai::activities(app) == [("create from Tasks".to_owned(), ActivityState::Waiting)]
+        ai::activities(app) == [("Create a task".to_owned(), ActivityState::Waiting)]
     });
 
     ai::stop(&mut tooled.app);

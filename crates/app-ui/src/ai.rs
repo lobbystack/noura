@@ -514,12 +514,17 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                             app.cancel_chatgpt_sign_in();
                         }
                     });
-                } else if Btn::new("Continue with ChatGPT")
-                    .variant(Variant::Default)
-                    .show(ui)
-                    .clicked()
-                {
-                    app.sign_in_with_chatgpt();
+                } else {
+                    if Btn::new("Continue with ChatGPT")
+                        .variant(Variant::Default)
+                        .show(ui)
+                        .clicked()
+                    {
+                        app.sign_in_with_chatgpt();
+                    }
+                    // OpenAI shares only Plus and Pro plans, so say so
+                    // before its consent page turns a free account away.
+                    crate::common::muted(ui, app_core::CHATGPT_PLANS_NEEDED);
                 }
             });
     });

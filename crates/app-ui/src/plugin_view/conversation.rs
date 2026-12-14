@@ -57,6 +57,8 @@ struct Held {
     composer: f32,
     /// How tall an empty conversation's contents drew last frame.
     empty: f32,
+    /// How tall its messages drew last frame.
+    content: f32,
 }
 
 /// A conversation: it takes the rest of the page, as a split does, with
@@ -219,6 +221,18 @@ fn messages_area(
         );
     }
     let end = output.content_size.y - output.inner_rect.height();
+    // egui draws the messages at the offset the last frame left, then moves
+    // a column kept to its end to the new end for the next frame and asks
+    // for none. When the messages changed height, this frame drew them at
+    // the old end, and the column would jump to the new one only when
+    // something next asked for a frame, such as the caret blinking. The
+    // frame starts over instead, at the new end.
+    let kept_to_end = output.state.clamped_offset().y >= end - 0.5;
+    if kept_to_end && (output.content_size.y - held.content).abs() > 0.5 {
+        ui.ctx()
+            .request_discard("the conversation changed height at its end");
+    }
+    held.content = output.content_size.y;
     if output.state.clamped_offset().y < end - 4.0 {
         let button = Rect::from_center_size(
             pos2(area.center().x, area.bottom() - 24.0),
@@ -777,5 +791,146 @@ fn tool_button(ui: &mut Ui, node: &ViewNode, label: &str, kit: &mut Kit) {
         .clicked();
     if pressed {
         kit.events.push(PluginEvent::Pressed(node.id.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use app_core::{App, MessageAuthor, ViewKind, ViewNode};
+    use egui::{Id, accesskit::Role};
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    use super::super::{Kit, Place};
+
+    fn leaf(id: &str, kind: ViewKind) -> ViewNode {
+        ViewNode {
+            id: id.to_owned(),
+            kind,
+            children: Vec::new(),
+        }
+    }
+
+    fn message(id: &str, author: MessageAuthor, text: &str) -> ViewNode {
+        leaf(
+            id,
+            ViewKind::Message {
+                author,
+                label: id.to_owned(),
+                text: text.to_owned(),
+                detail: None,
+                warning: None,
+            },
+        )
+    }
+
+    /// A chat long enough to scroll, with a composer under it.
+    fn chat(messages: usize) -> ViewNode {
+        let mut children: Vec<ViewNode> = (0..messages)
+            .map(|n| {
+                let author = if n % 2 == 0 {
+                    MessageAuthor::You
+                } else {
+                    MessageAuthor::Other
+                };
+                message(
+                    &format!("m{n}"),
+                    author,
+                    "Rust 1.100 stabilizes the never type and the core Allocator trait.\n\n\
+                     Sources\n\n- [Announcing Rust 1.100.1](https://blog.rust-lang.org/) · blog.rust-lang.org",
+                )
+            })
+            .collect();
+        children.push(leaf(
+            "composer",
+            ViewKind::Composer {
+                label: "Message Noura".into(),
+                value: String::new(),
+                send: "Send".into(),
+                stop: None,
+            },
+        ));
+        ViewNode {
+            id: "chat".into(),
+            kind: ViewKind::Conversation {
+                label: "Chat".into(),
+            },
+            children,
+        }
+    }
+
+    /// The top of the message `id` on screen.
+    fn top<S>(harness: &Harness<'_, S>, id: &str) -> f32 {
+        harness
+            .get_by_role_and_label(Role::Article, id)
+            .rect()
+            .top()
+    }
+
+    /// Draw `view` as the AI page draws a conversation, in a harness
+    /// the size of a small window.
+    fn harness(view: Rc<RefCell<ViewNode>>) -> (tempfile::TempDir, Harness<'static>) {
+        let app_data = tempfile::tempdir().unwrap();
+        let mut app = App::launch(app_data.path());
+        let harness = Harness::builder()
+            .with_size(egui::vec2(900.0, 600.0))
+            .build_ui(move |ui| {
+                let mut kit = Kit {
+                    window: Id::unique("window"),
+                    place: Place::Page("ai"),
+                    app: &mut app,
+                    events: Vec::new(),
+                    link: None,
+                    entered: false,
+                    depth: 0,
+                    inline: false,
+                    page_heading: false,
+                    page_period: false,
+                    quiet: false,
+                    side: false,
+                    anchors: Vec::new(),
+                    popup_open: false,
+                    in_popover: false,
+                    in_column: false,
+                };
+                let node = view.borrow().clone();
+                super::conversation(ui, &node, "Chat", &mut kit);
+            });
+        (app_data, harness)
+    }
+
+    /// Where the message `id` sits as egui stops drawing, then over the
+    /// frames anything else would ask for, such as the caret blinking.
+    fn settled<S>(harness: &mut Harness<'_, S>, id: &str) -> Vec<f32> {
+        harness.run();
+        let mut seen = vec![top(harness, id)];
+        for _ in 0..5 {
+            harness.step();
+            seen.push(top(harness, id));
+        }
+        seen
+    }
+
+    #[test]
+    fn a_chat_kept_to_its_end_lands_there_in_the_frame_that_grew_it() {
+        let view = Rc::new(RefCell::new(chat(12)));
+        let (_app_data, mut harness) = harness(view.clone());
+        let before = settled(&mut harness, "m11");
+        assert!(
+            before.windows(2).all(|pair| pair[0] == pair[1]),
+            "{before:?}"
+        );
+
+        // A new message: the earlier ones move up once, in the frame that
+        // drew it, and stay.
+        *view.borrow_mut() = chat(13);
+        let after = settled(&mut harness, "m11");
+        assert!(
+            after[0] < before[0],
+            "the column moved up: {before:?} {after:?}"
+        );
+        assert!(after.windows(2).all(|pair| pair[0] == pair[1]), "{after:?}");
     }
 }

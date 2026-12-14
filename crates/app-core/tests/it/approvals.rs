@@ -431,7 +431,7 @@ fn auto_and_ask() {
         return;
     };
     let prompt = ask(&mut app);
-    assert_eq!(prompt.title, "Use Tasks: create");
+    assert_eq!(prompt.title, "Create a task");
     assert_eq!(prompt.orb, "Meetings");
     assert_eq!(prompt.plugin_name, "Tasks");
     assert_eq!(

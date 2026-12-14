@@ -299,10 +299,13 @@ fn web_failure(error: &CoreError) -> AiFailure {
     }
 }
 
-fn web_message<'a>(code: &str, error: Option<&'a CoreError>) -> &'a str {
+/// The code of a web call made while web search is off.
+pub(super) const WEB_SEARCH_OFF: &str = "web_search_off";
+
+pub(super) fn web_message<'a>(code: &str, error: Option<&'a CoreError>) -> &'a str {
     match code {
         "workspace_not_open" => "Open a workspace first.",
-        "web_search_off" => "Web search is off. Turn it on in Settings > AI.",
+        WEB_SEARCH_OFF => "Web search is off. Turn it on in Settings > Plugins > AI.",
         "web_call_not_requested" => {
             "Noura searches the web or reads a page only when the model asks for that query or \
              address."

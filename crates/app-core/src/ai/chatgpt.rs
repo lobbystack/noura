@@ -6,8 +6,9 @@
 
 use std::{sync::Arc, time::Duration};
 
-use local_core::chatgpt::{
-    CHATGPT_DEFAULT_MODEL, CHATGPT_PROVIDER, ChatGptSignIn, MANAGE_USAGE_URL,
+use local_core::{
+    chatgpt::{CHATGPT_DEFAULT_MODEL, CHATGPT_PROVIDER, ChatGptSignIn, MANAGE_USAGE_URL, SignedIn},
+    chatgpt_page::Page,
 };
 
 use super::{Ai, lock};
@@ -16,8 +17,17 @@ use crate::AppError;
 /// How long a sign-in waits for the browser to come back.
 const PATIENCE: Duration = Duration::from_secs(10 * 60);
 
+/// How long a finished sign-in waits for the plan's list of models while
+/// the browser waits for the outcome.
+const MODELS_PATIENCE: Duration = Duration::from_secs(10);
+
 /// Where you review and limit what Noura uses of your ChatGPT plan.
 pub const CHATGPT_USAGE_URL: &str = MANAGE_USAGE_URL;
+
+/// The plans OpenAI lets apps use, as Settings says under Continue with
+/// ChatGPT. OpenAI's Sign in with ChatGPT documentation names ChatGPT
+/// Plus and Pro, and its consent page turns other plans away.
+pub const CHATGPT_PLANS_NEEDED: &str = "Needs ChatGPT Plus or Pro.";
 
 /// How Continue with ChatGPT stands, for Settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -132,19 +142,44 @@ impl Ai {
                 "Noura couldn't open your browser to sign in.",
             )
         })?;
-        let credential = sign_in.finish(PATIENCE).await.map_err(sign_in_error)?;
+        // The client a new registration issues stays, even when the rest
+        // of the sign-in fails, so the next one reuses it.
+        let keep_client = |client_id: &str| {
+            let mut kept = registration.clone();
+            kept.client_id = Some(client_id.to_owned());
+            if let Err(error) = store.save_chatgpt_registration(&kept) {
+                tracing::warn!(code = %error.code, "the issued ChatGPT client wasn't kept");
+            }
+        };
+        let SignedIn {
+            credential,
+            browser,
+        } = sign_in
+            .finish(PATIENCE, &keep_client)
+            .await
+            .map_err(sign_in_error)?;
         // The plan's own list of models picks the first one, unless it
-        // offers Noura's default.
-        let model = match store.chatgpt_models(&credential.access_token).await {
-            Ok(models) if !models.iter().any(|(slug, _)| slug == CHATGPT_DEFAULT_MODEL) => models
-                .into_iter()
-                .next()
-                .map_or_else(|| CHATGPT_DEFAULT_MODEL.to_owned(), |(slug, _)| slug),
+        // offers Noura's default. The browser waits, so the list gets a
+        // few seconds.
+        let models = tokio::time::timeout(
+            MODELS_PATIENCE,
+            store.chatgpt_models(&credential.access_token),
+        )
+        .await;
+        let model = match models {
+            Ok(Ok(models)) if !models.iter().any(|(slug, _)| slug == CHATGPT_DEFAULT_MODEL) => {
+                models
+                    .into_iter()
+                    .next()
+                    .map_or_else(|| CHATGPT_DEFAULT_MODEL.to_owned(), |(slug, _)| slug)
+            }
             _ => CHATGPT_DEFAULT_MODEL.to_owned(),
         };
-        store
-            .save_chatgpt(&credential, &model)
-            .map_err(sign_in_error)?;
+        if let Err(error) = store.save_chatgpt(&credential, &model) {
+            browser.show(Page::Failed).await;
+            return Err(sign_in_error(error));
+        }
+        browser.show(Page::SignedIn).await;
         registration = store.chatgpt_registration().map_err(sign_in_error)?;
         let mut flow = lock(&self.chatgpt);
         flow.email = Some(registration.email.clone());
@@ -224,12 +259,20 @@ impl Ai {
 fn sign_in_error(error: local_core::CoreError) -> AppError {
     tracing::warn!(code = %error.code, "ChatGPT sign-in didn't finish");
     let message = match error.code.as_str() {
-        "chatgpt_sign_in_declined" => "You declined in ChatGPT, so Noura isn't using your plan.",
+        // OpenAI's consent page offers only Cancel to a plan it doesn't
+        // share, so a decline most often means the plan.
+        "chatgpt_sign_in_declined" => {
+            "ChatGPT didn't share a plan, so sign in with ChatGPT Plus or Pro."
+        }
+        // A free plan's sign-in ended this way against OpenAI's service.
+        "chatgpt_code_refused" => {
+            "ChatGPT refused the sign-in, so check that you have ChatGPT Plus or Pro."
+        }
         "chatgpt_sign_in_timed_out" => {
             "The sign-in timed out, so choose Continue with ChatGPT again."
         }
         "chatgpt_plan_not_granted" => {
-            "This ChatGPT account can't share its plan with Noura, so use an API key instead."
+            "This ChatGPT account can't share its plan, so sign in with Plus or Pro or use an API key."
         }
         "chatgpt_account_mismatch" => {
             "That's a different ChatGPT account, so sign in with the one you used before."

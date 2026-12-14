@@ -6,8 +6,46 @@
 
 use crate::support;
 
-use local_core::chatgpt_fake::{EMAIL, FakeOpenAi};
+use local_core::{
+    chatgpt_fake::{CLIENT, EMAIL, FakeOpenAi},
+    chatgpt_page::Page,
+};
 use support::{Call, FakeSystem, Fixture, ai, plugins};
+
+/// The client this device's ChatGPT registration keeps, if any.
+fn kept_client(fixture: &Fixture) -> Option<String> {
+    let path = fixture.app_data.path().join("ai/chatgpt.json");
+    let registration: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    registration["client_id"].as_str().map(str::to_owned)
+}
+
+/// Start a sign-in and wait for the browser to open on it.
+fn start_sign_in(app: &mut app_core::App, system: &FakeSystem, issuer: &str) -> String {
+    let before = system
+        .calls()
+        .into_iter()
+        .filter(|call| matches!(call, Call::OpenUrl(url) if url.starts_with(issuer)))
+        .count();
+    app.sign_in_with_chatgpt();
+    plugins::wait_until(app, "the browser opens", |_| {
+        system
+            .calls()
+            .into_iter()
+            .filter(|call| matches!(call, Call::OpenUrl(url) if url.starts_with(issuer)))
+            .count()
+            > before
+    });
+    system
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::OpenUrl(url) if url.starts_with(issuer) => Some(url),
+            _ => None,
+        })
+        .next_back()
+        .unwrap()
+}
 
 /// Every file under `folder`, as text.
 fn files(folder: &std::path::Path) -> String {
@@ -49,7 +87,18 @@ fn continue_with_chatgpt_signs_in_and_a_message_uses_your_plan() {
     });
     assert!(app.chatgpt_status().waiting);
     let url = opened(&system, &issuer).unwrap();
-    assert_eq!(fake.come_back(&url), 200);
+    let page = fake.browse(&url);
+    assert_eq!(page.status, 200);
+    // The browser hears it worked only once Noura kept the sign-in.
+    assert!(
+        page.body.contains(Page::SignedIn.heading()),
+        "{}",
+        page.body
+    );
+    assert!(
+        app.ai_providers().iter().any(|row| row.id == "chatgpt"),
+        "the provider is saved before the page says so"
+    );
     plugins::wait_until(&mut app, "the sign-in finishes", |app| {
         let status = app.chatgpt_status();
         status.signed_in && !status.waiting
@@ -143,9 +192,104 @@ fn declining_in_the_browser_says_so_and_sets_nothing_up() {
     assert!(!status.signed_in);
     assert_eq!(
         status.problem.as_deref(),
-        Some("You declined in ChatGPT, so Noura isn't using your plan.")
+        Some("ChatGPT didn't share a plan, so sign in with ChatGPT Plus or Pro.")
     );
     assert!(app.ai_providers().is_empty());
+}
+
+/// OpenAI refuses a new registration's code once: the browser goes back
+/// to OpenAI with the issued client and the sign-in finishes, with one
+/// registration and its client kept.
+#[test]
+fn a_refused_code_still_signs_in_after_one_more_trip_to_openai() {
+    let fake = FakeOpenAi::start();
+    fake.state().refuse_codes = 1;
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    app.set_chatgpt_endpoints(fake.endpoints.clone());
+    let url = start_sign_in(&mut app, &system, &fake.endpoints.issuer.clone());
+    let page = fake.browse(&url);
+    assert!(
+        page.body.contains(Page::SignedIn.heading()),
+        "{}",
+        page.body
+    );
+    plugins::wait_until(&mut app, "the sign-in finishes", |app| {
+        let status = app.chatgpt_status();
+        status.signed_in && !status.waiting
+    });
+    assert_eq!(app.chatgpt_status().problem, None);
+    assert_eq!(kept_client(&fixture).as_deref(), Some(CLIENT));
+    let registrations = fake
+        .state()
+        .authorizations
+        .iter()
+        .filter(|asked| asked["client_id"] == "dynamic_agent_client")
+        .count();
+    assert_eq!(registrations, 1);
+}
+
+/// A sign-in whose code OpenAI keeps refusing fails in the browser and in
+/// Settings, sets nothing up, and keeps the issued client: the next
+/// sign-in reuses it rather than registering Noura again.
+#[test]
+fn a_failed_sign_in_keeps_its_client_for_the_next_one() {
+    let fake = FakeOpenAi::start();
+    fake.state().refuse_codes = 2;
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    app.set_chatgpt_endpoints(fake.endpoints.clone());
+    let issuer = fake.endpoints.issuer.clone();
+    let url = start_sign_in(&mut app, &system, &issuer);
+    let page = fake.browse(&url);
+    assert!(page.body.contains(Page::Failed.heading()), "{}", page.body);
+    plugins::wait_until(&mut app, "the sign-in ends", |app| {
+        !app.chatgpt_status().waiting
+    });
+    let status = app.chatgpt_status();
+    assert!(!status.signed_in);
+    assert_eq!(
+        status.problem.as_deref(),
+        Some("ChatGPT refused the sign-in, so check that you have ChatGPT Plus or Pro.")
+    );
+    assert!(app.ai_providers().iter().all(|row| row.id != "chatgpt"));
+    assert_eq!(kept_client(&fixture).as_deref(), Some(CLIENT));
+
+    let again = start_sign_in(&mut app, &system, &issuer);
+    assert_eq!(local_core::chatgpt_fake::query(&again)["client_id"], CLIENT);
+    assert!(fake.browse(&again).body.contains(Page::SignedIn.heading()));
+    plugins::wait_until(&mut app, "the second sign-in finishes", |app| {
+        app.chatgpt_status().signed_in
+    });
+}
+
+/// A sign-in whose grant lacks the plan scope, as OpenAI returns for a
+/// plan it doesn't share, says which plans work and sets nothing up.
+#[test]
+fn a_sign_in_without_the_plan_scope_names_the_plans_that_work() {
+    let fake = FakeOpenAi::start();
+    fake.state().scope = "openid profile email offline_access".into();
+    let fixture = Fixture::new(&[]);
+    let system = FakeSystem::new();
+    let mut app = fixture.app_with(system.clone());
+    app.set_chatgpt_endpoints(fake.endpoints.clone());
+    let url = start_sign_in(&mut app, &system, &fake.endpoints.issuer.clone());
+    let page = fake.browse(&url);
+    assert!(page.body.contains(Page::Failed.heading()), "{}", page.body);
+    plugins::wait_until(&mut app, "the sign-in ends", |app| {
+        !app.chatgpt_status().waiting
+    });
+    let status = app.chatgpt_status();
+    assert!(!status.signed_in);
+    assert_eq!(
+        status.problem.as_deref(),
+        Some(
+            "This ChatGPT account can't share its plan, so sign in with Plus or Pro or use an API key."
+        )
+    );
+    assert!(app.ai_providers().iter().all(|row| row.id != "chatgpt"));
 }
 
 #[test]

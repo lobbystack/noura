@@ -489,7 +489,10 @@ impl Ai {
             }
             Effect::Settle { call, key, why } => {
                 let info = local.calls.get(&call)?.clone();
-                let settled = unrun(why);
+                let settled = match why {
+                    Unrun::Missing => self.missing(&info.call.name),
+                    why => unrun(why),
+                };
                 let _writing = lock(&local.writes);
                 // A call a quit left gets its line, by its key, settled.
                 let keyed = matches!(why, Unrun::Finished | Unrun::Interrupted)
@@ -1088,10 +1091,7 @@ impl Ai {
                 ai.gate(&info.call.name);
                 let settled = match &info.target {
                     Some(target) => ai.run_call(&run, target, &info.call),
-                    None => tools::Settled::Failed {
-                        code: tools::TOOL_NOT_FOUND,
-                        message: "This chat offers no tool by this name.".to_owned(),
-                    },
+                    None => ai.missing(&info.call.name),
                 };
                 drop(scope);
                 ai.tool_returned(&info.call.name);
@@ -1694,6 +1694,24 @@ impl Record {
             spent: spent_of(record),
             ..Self::default()
         }
+    }
+}
+
+impl Ai {
+    /// The result a call to `name`, a tool the run doesn't offer, gets. A
+    /// web call while web search is off says so, as a model that saw web
+    /// calls earlier in the chat may still make one.
+    fn missing(&self, name: &str) -> tools::Settled {
+        let web_call = tools::split(name)
+            .is_some_and(|(plugin, tool)| plugin == KERNEL_PLUGIN_ID && orbs::is_web_tool(tool));
+        if web_call && !self.web_ready() {
+            return tools::Settled::Failed {
+                code: crate::ai::web::WEB_SEARCH_OFF,
+                message: crate::ai::web::web_message(crate::ai::web::WEB_SEARCH_OFF, None)
+                    .to_owned(),
+            };
+        }
+        unrun(Unrun::Missing)
     }
 }
 

@@ -1,9 +1,14 @@
 //! A fake of OpenAI's authorization server and Responses API, on this
-//! computer, for tests of Sign in with ChatGPT. It signs ID tokens with a
-//! synthetic test key, rotates refresh tokens, records each revocation
-//! and each Responses request, and answers with one short answer that
-//! calls a tool. It runs on a thread of its own, so sync and async tests
-//! share it. Only test builds have it.
+//! computer, for tests of Sign in with ChatGPT. It holds the token
+//! endpoint to OpenAI's documented rules: a code works once, for the
+//! client it was issued to (never `dynamic_agent_client`), with the same
+//! redirect URI, the resource and the PKCE verifier; a refresh names the
+//! issued client and the resource and no scope. It can refuse codes as
+//! OpenAI may for a new registration, signs ID tokens with a synthetic
+//! test key, rotates refresh tokens, records each request, and answers
+//! with one short answer that calls a tool. Its browser follows Noura
+//! back to OpenAI when Noura sends it there. It runs on a thread of its
+//! own, so sync and async tests share it. Only test builds have it.
 
 use std::{
     collections::HashMap,
@@ -57,6 +62,34 @@ pub struct FakeState {
     pub revoked: Vec<(String, String)>,
     /// Each Responses request: its Authorization header and its body.
     pub responses: Vec<(String, Value)>,
+    /// The query of each authorization the browser opened, in order.
+    pub authorizations: Vec<HashMap<String, String>>,
+    /// The fields of each code exchange and each refresh, in order.
+    pub exchanges: Vec<HashMap<String, String>>,
+    pub refresh_requests: Vec<HashMap<String, String>>,
+    /// How many of the next code exchanges to refuse with
+    /// `invalid_grant`, as OpenAI can for a new registration.
+    pub refuse_codes: usize,
+    /// The codes issued and not yet used, with what each was issued for.
+    pub pending: HashMap<String, Pending>,
+}
+
+/// What an authorization code was issued for: OpenAI exchanges it only for
+/// the same client, redirect URI and PKCE verifier, once.
+#[derive(Debug, Clone)]
+pub struct Pending {
+    pub client: String,
+    pub redirect: String,
+    pub challenge: String,
+    pub nonce: String,
+}
+
+/// What the browser saw at the end of a sign-in.
+#[derive(Debug, Clone)]
+pub struct Visit {
+    pub status: u16,
+    pub body: String,
+    pub location: Option<String>,
 }
 
 /// The fake, running.
@@ -117,23 +150,65 @@ impl FakeOpenAi {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Act as the browser for the sign-in at `url`: note its nonce and
-    /// challenge, send a forged callback with another state first, then
-    /// come back with a code. Returns the status the real callback got.
+    /// Act as the browser for the sign-in at `url`: send a forged callback
+    /// with another state first, then come back with a code, following
+    /// Noura back to OpenAI when it sends the browser there again. Returns
+    /// the status of the last page.
     pub fn come_back(&self, url: &str) -> u16 {
+        self.browse(url).status
+    }
+
+    /// [`Self::come_back`], with the last page the browser showed.
+    pub fn browse(&self, url: &str) -> Visit {
+        let mut url = url.to_owned();
+        for _ in 0..4 {
+            let visit = self.authorize(&url);
+            match &visit.location {
+                Some(next) if next.starts_with(&self.endpoints.issuer) => url.clone_from(next),
+                _ => return visit,
+            }
+        }
+        panic!("Noura sent the browser back to OpenAI too many times");
+    }
+
+    /// OpenAI's authorization at `url`, as the browser sees it: a new
+    /// registration issues the client and names it in the callback; a
+    /// sign-in again with an issued client leaves it out, as OpenAI may.
+    fn authorize(&self, url: &str) -> Visit {
         let asked = query(url);
-        {
+        let redirect = asked.get("redirect_uri").cloned().unwrap_or_default();
+        let registering =
+            asked.get("client_id").map(String::as_str) == Some("dynamic_agent_client");
+        let code = {
             let mut state = self.state();
+            state.authorizations.push(asked.clone());
             state.nonce = asked.get("nonce").cloned().unwrap_or_default();
             state.challenge = asked.get("code_challenge").cloned().unwrap_or_default();
-        }
-        let redirect = asked.get("redirect_uri").cloned().unwrap_or_default();
+            let code = format!("code_{}", state.authorizations.len());
+            let pending = Pending {
+                client: if registering {
+                    CLIENT.to_owned()
+                } else {
+                    asked.get("client_id").cloned().unwrap_or_default()
+                },
+                redirect: redirect.clone(),
+                challenge: state.challenge.clone(),
+                nonce: state.nonce.clone(),
+            };
+            state.pending.insert(code.clone(), pending);
+            code
+        };
         let forged = get(&format!(
             "{redirect}?code=code_evil&state=forged&client_id=oaiapp_evil"
         ));
-        assert_eq!(forged, 400, "a forged callback must fail");
+        assert_eq!(forged.status, 400, "a forged callback must fail");
+        let client = if registering {
+            format!("&client_id={CLIENT}")
+        } else {
+            String::new()
+        };
         get(&format!(
-            "{redirect}?code=code_1&state={}&client_id={CLIENT}\
+            "{redirect}?code={code}&state={}{client}\
              &scope=chatgpt.tokens.use.direct+email+offline_access+openid+profile+resource.invoke",
             asked.get("state").cloned().unwrap_or_default()
         ))
@@ -142,6 +217,11 @@ impl FakeOpenAi {
     /// Act as the browser when you decline: come back with
     /// `access_denied`.
     pub fn decline(&self, url: &str) -> u16 {
+        self.decline_page(url).status
+    }
+
+    /// [`Self::decline`], with the page the browser showed.
+    pub fn decline_page(&self, url: &str) -> Visit {
         let asked = query(url);
         get(&format!(
             "{}?error=access_denied&state={}",
@@ -156,10 +236,15 @@ pub fn query(url: &str) -> HashMap<String, String> {
     form(url.split_once('?').map_or("", |(_, query)| query))
 }
 
-/// The status of a GET to `url` on this computer.
-fn get(url: &str) -> u16 {
+/// A GET to `url` on this computer, as a browser sends it.
+fn get(url: &str) -> Visit {
+    let failed = Visit {
+        status: 0,
+        body: String::new(),
+        location: None,
+    };
     let Ok(parsed) = url::Url::parse(url) else {
-        return 0;
+        return failed;
     };
     let address = format!(
         "{}:{}",
@@ -167,7 +252,7 @@ fn get(url: &str) -> u16 {
         parsed.port().unwrap_or(80)
     );
     let Ok(mut stream) = StdStream::connect(address) else {
-        return 0;
+        return failed;
     };
     let target = match parsed.query() {
         Some(query) => format!("{}?{query}", parsed.path()),
@@ -175,15 +260,24 @@ fn get(url: &str) -> u16 {
     };
     let request = format!("GET {target} HTTP/1.1\r\nhost: 127.0.0.1\r\nconnection: close\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
-        return 0;
+        return failed;
     }
     let mut response = String::new();
     let _ = stream.read_to_string(&mut response);
-    response
-        .split(' ')
-        .nth(1)
-        .and_then(|status| status.parse().ok())
-        .unwrap_or(0)
+    let (head, body) = response.split_once("\r\n\r\n").unwrap_or((&response, ""));
+    Visit {
+        status: head
+            .split(' ')
+            .nth(1)
+            .and_then(|status| status.parse().ok())
+            .unwrap_or(0),
+        body: body.to_owned(),
+        location: head.lines().find_map(|line| {
+            line.split_once(':')
+                .filter(|(name, _)| name.eq_ignore_ascii_case("location"))
+                .map(|(_, value)| value.trim().to_owned())
+        }),
+    }
 }
 
 fn form(body: &str) -> HashMap<String, String> {
@@ -268,20 +362,40 @@ fn route(
             let fields = form(body);
             match fields.get("grant_type").map(String::as_str) {
                 Some("authorization_code") => {
+                    fake.exchanges.push(fields.clone());
+                    // Each code works once, and only as OpenAI documents:
+                    // the issued client, never `dynamic_agent_client`, the
+                    // same redirect URI, the resource and the PKCE verifier.
+                    let Some(pending) = fields
+                        .get("code")
+                        .and_then(|code| fake.pending.remove(code))
+                    else {
+                        return refuse("invalid_grant");
+                    };
                     let verifier = fields.get("code_verifier").cloned().unwrap_or_default();
                     let challenge = URL_SAFE_NO_PAD.encode(ring::digest::digest(
                         &ring::digest::SHA256,
                         verifier.as_bytes(),
                     ));
-                    let good = fields.get("code").map(String::as_str) == Some("code_1")
-                        && fields.get("client_id").map(String::as_str) == Some(CLIENT)
+                    let client = fields.get("client_id").map(String::as_str);
+                    if client == Some("dynamic_agent_client")
+                        || client != Some(pending.client.as_str())
+                    {
+                        return refuse("invalid_client");
+                    }
+                    let good = fields.get("redirect_uri") == Some(&pending.redirect)
                         && fields.get("resource").map(String::as_str)
                             == Some("https://api.openai.com/v1")
-                        && challenge == fake.challenge;
+                        && !fields.contains_key("client_secret")
+                        && challenge == pending.challenge;
                     if !good {
                         return refuse("invalid_grant");
                     }
-                    let id_token = id_token(fake);
+                    if fake.refuse_codes > 0 {
+                        fake.refuse_codes -= 1;
+                        return refuse("invalid_grant");
+                    }
+                    let id_token = id_token(fake, &pending.client, &pending.nonce);
                     (
                         "200 OK",
                         json_type,
@@ -290,6 +404,16 @@ fn route(
                 }
                 Some("refresh_token") => {
                     fake.refreshes += 1;
+                    fake.refresh_requests.push(fields.clone());
+                    if fields.get("client_id").map(String::as_str) != Some(CLIENT) {
+                        return refuse("invalid_client");
+                    }
+                    if fields.get("resource").map(String::as_str)
+                        != Some("https://api.openai.com/v1")
+                        || fields.contains_key("scope")
+                    {
+                        return refuse("invalid_request");
+                    }
                     let given = fields.get("refresh_token").cloned().unwrap_or_default();
                     if fake.used.contains(&given) {
                         return refuse("refresh_token_reused");
@@ -305,6 +429,9 @@ fn route(
         }
         ("POST", "/revoke") => {
             let fields = form(body);
+            if fields.get("client_id").map(String::as_str) != Some(CLIENT) {
+                return refuse("invalid_client");
+            }
             fake.revoked.push((
                 fields.get("token").cloned().unwrap_or_default(),
                 fields.get("client_id").cloned().unwrap_or_default(),
@@ -370,18 +497,18 @@ fn jwks() -> Value {
 }
 
 /// An ID token signed with the test key, wrong in the way `fake` says.
-fn id_token(fake: &FakeState) -> String {
+fn id_token(fake: &FakeState, client: &str, nonce: &str) -> String {
     let header = URL_SAFE_NO_PAD.encode(json!({ "alg": "RS256", "kid": "test-key" }).to_string());
     let now = super::chatgpt::now();
     let audience = if fake.wrong == Some("audience") {
         "oaiapp_someone_else"
     } else {
-        CLIENT
+        client
     };
     let nonce = if fake.wrong == Some("nonce") {
         "another"
     } else {
-        fake.nonce.as_str()
+        nonce
     };
     let claims = json!({
         "iss": fake.issuer,

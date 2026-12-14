@@ -27,6 +27,7 @@ use crate::{CredentialStore, SystemCredentials};
 pub mod chatgpt;
 #[cfg(any(test, feature = "test-hooks"))]
 pub mod chatgpt_fake;
+pub mod chatgpt_page;
 mod chatgpt_stream;
 pub mod failures;
 mod genai_streamer;

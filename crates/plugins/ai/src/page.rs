@@ -525,15 +525,34 @@ fn is_web_call(message: &Message) -> bool {
         .is_some_and(|name| sources::TOOLS.contains(&name))
 }
 
-/// What a tool's name reads as: `create from Tasks` for the Tasks
-/// plugin's `create` command, what one of Noura's note tools did, or the
-/// name itself for another tool.
-fn tool_title(name: &str) -> String {
+/// The words of the tools of the plugins that ship with Noura, by tool
+/// name: what a finished call did, and what a call asks to do while it
+/// waits, runs, or ends without doing it. The asks match Noura's approval
+/// titles.
+const FIRST_PARTY_WORDS: &[(&str, &str, &str)] = &[
+    ("tasks__list", "Listed tasks", "List tasks"),
+    ("tasks__create", "Created a task", "Create a task"),
+    ("tasks__update", "Updated a task", "Update a task"),
+    ("tasks__complete", "Completed a task", "Complete a task"),
+    ("projects__list", "Listed projects", "List projects"),
+    ("projects__create", "Created a project", "Create a project"),
+    ("projects__update", "Updated a project", "Update a project"),
+    ("noura__remember", "Added to memory", "Add to memory"),
+];
+
+/// What a tool call's row reads, `done` once the call did what it asked:
+/// `Created a task` for the Tasks plugin's `create`, what one of Noura's
+/// note tools did, or `Used Recipes: add ingredient` for another plugin's
+/// tool.
+fn tool_title(name: &str, done: bool) -> String {
     match name {
         "noura__search_notes" => return "Searched notes".to_owned(),
         "noura__list_notes" => return "Listed notes".to_owned(),
         "noura__read" => return "Read a note".to_owned(),
         _ => {}
+    }
+    if let Some((_, did, ask)) = FIRST_PARTY_WORDS.iter().find(|(tool, ..)| *tool == name) {
+        return (if done { did } else { ask }).to_string();
     }
     match name.split_once("__") {
         Some((plugin, command)) if !plugin.is_empty() && !command.is_empty() => {
@@ -542,7 +561,9 @@ fn tool_title(name: &str) -> String {
                 .next()
                 .map(|first| first.to_uppercase().chain(letters).collect())
                 .unwrap_or_default();
-            format!("{command} from {plugin}")
+            let command = command.replace(['_', '-'], " ");
+            let verb = if done { "Used" } else { "Use" };
+            format!("{verb} {plugin}: {command}")
         }
         _ => name.to_owned(),
     }
@@ -621,16 +642,6 @@ fn draw_tool_call(
         .and_then(|result| sources::shown_result(&result.content));
     let failed_web = matches!(shown_result, Some(sources::Shown::Failed(_)));
     let tool = message.tool_name.as_deref().unwrap_or("a tool");
-    let title = match call
-        .filter(|_| web)
-        .and_then(|call| sources::shown_call(&call.content))
-    {
-        Some(sources::Shown::Searched(query)) => {
-            format!("Searched the web for \u{201c}{query}\u{201d}")
-        }
-        Some(sources::Shown::Read(url)) => format!("Read {url}"),
-        _ => file_title(tool, call, result).unwrap_or_else(|| tool_title(tool)),
-    };
     let waiting = run.is_some_and(|run| run.status == RunStatus::WaitingForApproval);
     let status = call.map_or(MessageStatus::Completed, |call| call.status);
     let state = match status {
@@ -641,6 +652,17 @@ fn draw_tool_call(
         MessageStatus::Completed => ActivityState::Done,
         MessageStatus::Cancelled | MessageStatus::Interrupted => ActivityState::Stopped,
         MessageStatus::Failed => ActivityState::Failed,
+    };
+    let title = match call
+        .filter(|_| web)
+        .and_then(|call| sources::shown_call(&call.content))
+    {
+        Some(sources::Shown::Searched(query)) => {
+            format!("Searched the web for \u{201c}{query}\u{201d}")
+        }
+        Some(sources::Shown::Read(url)) => format!("Read {url}"),
+        _ => file_title(tool, call, result)
+            .unwrap_or_else(|| tool_title(tool, matches!(state, ActivityState::Done))),
     };
     let row = view.activity(talk, &message.id, &title, state);
     let note = match status {
@@ -1007,5 +1029,30 @@ fn send(state: &mut State, message: String) {
             state.notice = Some(reason(&error));
             state.draft = message;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tool_title;
+
+    #[test]
+    fn a_tool_row_says_what_the_call_did_once_done_and_what_it_asks_before() {
+        assert_eq!(tool_title("tasks__create", true), "Created a task");
+        assert_eq!(tool_title("tasks__create", false), "Create a task");
+        assert_eq!(tool_title("projects__update", true), "Updated a project");
+        assert_eq!(tool_title("tasks__complete", false), "Complete a task");
+        assert_eq!(tool_title("noura__remember", true), "Added to memory");
+        assert_eq!(tool_title("noura__read", false), "Read a note");
+        // Another plugin's tool reads as Noura's approvals name it.
+        assert_eq!(
+            tool_title("recipes__add_ingredient", true),
+            "Used Recipes: add ingredient"
+        );
+        assert_eq!(
+            tool_title("recipes__add-ingredient", false),
+            "Use Recipes: add ingredient"
+        );
+        assert_eq!(tool_title("loose", true), "loose");
     }
 }

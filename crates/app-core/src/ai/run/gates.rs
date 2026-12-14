@@ -337,7 +337,10 @@ impl Ai {
             tool: target.tool.clone(),
             ask: path
                 .map(|path| format!("Change {path}"))
-                .or_else(|| command.map(|command| format!("Run {command}"))),
+                .or_else(|| command.map(|command| format!("Run {command}")))
+                .or_else(|| {
+                    approvals::first_party_ask(&target.plugin, &target.tool).map(str::to_owned)
+                }),
         };
         let holds = policy.orb.is_some()
             && match &reason {

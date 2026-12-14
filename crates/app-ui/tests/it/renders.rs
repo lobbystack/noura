@@ -852,7 +852,7 @@ fn ask(harness: &mut Ui, question: &str, due: &str) {
 }
 
 /// The chat's row for the call that created the task.
-const CREATED: &str = "create from Tasks";
+const CREATED: &str = "Created a task";
 
 /// The AI page's message box.
 const MESSAGE: &str = "Message Noura";
