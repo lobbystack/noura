@@ -48,6 +48,8 @@ mod notes;
 mod objects;
 mod operations;
 mod page_kind;
+#[cfg(feature = "test-hooks")]
+mod patience;
 mod pdf;
 mod pdf_embed;
 mod pdf_links;
@@ -185,6 +187,8 @@ pub mod note_save {
 pub use objects::ObjectRef;
 pub use operations::Imported;
 pub use page_kind::PageKind;
+#[cfg(feature = "test-hooks")]
+pub use patience::patience;
 pub use pdf::{
     EMBED_WIDTH, EmbedProblem, MAX_PDF_BYTES, MAX_THUMBNAILS, MAX_TILE_BYTES, PAGE_GAP, PdfArea,
     PdfHighlight, PdfJump, PdfMatch, PdfOutlineRow, PdfPicture, PdfSearch, PdfState, PdfTile,

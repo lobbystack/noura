@@ -482,16 +482,20 @@ async fn the_app_pings_reconnects_and_catches_up() {
     pair.proxy.forge(Box::new(|_, path| {
         path.ends_with("/realtime").then(|| (503, Vec::new()))
     }));
-    // The pull waits until the next reconnect at most. After four lost
-    // connections that one is 8 to 16 s away, longer than the desktop's
-    // round takes on a busy runner; after one it's 1 to 2 s away, and the
-    // pull could end empty before the change committed.
-    for _ in 0..4 {
+    // The pull waits until the next reconnect at most. After six lost
+    // connections that one is 16 to 32 s away, so the pull waits 15 s or
+    // more, far longer than the desktop's round takes on a busy runner;
+    // after one it's 1 to 2 s away, and the pull could end empty before
+    // the change committed.
+    for _ in 0..6 {
         live.disconnect();
     }
     let polled = tokio::time::Instant::now();
-    let (step, ()) = tokio::join!(
-        live.step(&mut pair.sync_a, &mut pair.service, &wake),
+    let (step, rounded) = tokio::join!(
+        async {
+            let step = live.step(&mut pair.sync_a, &mut pair.service, &wake).await;
+            (step, tokio::time::Instant::now())
+        },
         async {
             tokio::time::sleep(Duration::from_millis(300)).await;
             pair.b.write("Polled.md", b"# Polled\n");
@@ -499,16 +503,21 @@ async fn the_app_pings_reconnects_and_catches_up() {
                 .round(&mut pair.desktop.service, 0)
                 .await
                 .expect("a round");
+            tokio::time::Instant::now()
         }
     );
+    let (step, returned) = step;
     let step = step.expect("a step");
     assert!(!step.connected && step.pulled);
     assert_eq!(step.applied, 1, "the long poll brought the change");
-    // A pull that waited out its 7 s or more didn't end at the commit.
+    // The pull ended at the commit, inside the desktop's round, rather than
+    // at the end of its wait, however long the round took. A pull that
+    // waited out its 15 s or more would end after a round that took less.
     assert!(
-        polled.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        polled.elapsed()
+        returned <= rounded + Duration::from_secs(1),
+        "the desktop's round ended {:?} in and the pull returned {:?} in",
+        rounded - polled,
+        returned - polled
     );
     assert_eq!(pair.a.files(), pair.b.files());
 }

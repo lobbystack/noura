@@ -482,7 +482,7 @@ pub fn read_only(folder: &Path, read_only: bool) {
 
 /// Poll until every note save finishes.
 pub fn settle_saves(app: &mut App) {
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(120));
     loop {
         app.poll();
         if !app.is_saving_notes() {
@@ -540,11 +540,11 @@ pub fn remove_when_free(file: &Path) {
     }
 }
 
-/// Poll until `done` holds, for up to a minute, without waiting for
-/// background work to finish first.
+/// Poll until `done` holds, for up to a minute on a fast machine, without
+/// waiting for background work to finish first.
 #[track_caller]
 pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(60));
     loop {
         app.poll();
         if done(app) {
@@ -556,10 +556,11 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
 }
 
 /// Read `read` until `done` holds for what it returns, for up to a
-/// minute, and return that. For backends that run on threads of their own.
+/// minute on a fast machine, and return that. For backends that run on
+/// threads of their own.
 #[track_caller]
 pub fn wait<T: std::fmt::Debug>(what: &str, read: impl Fn() -> T, done: impl Fn(&T) -> bool) -> T {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(60));
     loop {
         let value = read();
         if done(&value) {
@@ -573,7 +574,7 @@ pub fn wait<T: std::fmt::Debug>(what: &str, read: impl Fn() -> T, done: impl Fn(
 /// Poll until background work finishes. A CI runner can take most of a
 /// minute to compile a plugin.
 pub fn settle(app: &mut App) {
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(120));
     loop {
         app.poll();
         if !app.is_busy() && !app.is_plugin_work_pending() && !app.is_listing() {

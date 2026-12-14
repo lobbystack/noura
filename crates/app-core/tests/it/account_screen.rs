@@ -25,7 +25,7 @@ fn wait_for(
     what: &str,
     done: impl Fn(&AccountScreen) -> bool,
 ) -> AccountScreen {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(30));
     loop {
         let screen = account.screen();
         if done(&screen) {
@@ -1495,8 +1495,6 @@ fn an_expired_reset_acceptance_ends_on_its_own() {
 /// that an `accept_reset` ends (§14).
 #[test]
 fn a_stopped_workspace_stays_out_of_the_account_backend() {
-    use app_core::folder_sync::FolderSyncBackend;
-
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let mut pair = runtime.block_on(async { pair_of_accounts_on(Server::start().await).await });
     let member = pair.desktop.credentials.account;
@@ -1515,17 +1513,7 @@ fn a_stopped_workspace_stays_out_of_the_account_backend() {
     let restored = runtime.block_on(app.server.put_back(&copy, true));
     app.proxy.retarget(&restored.base);
 
-    let started = Instant::now();
-    loop {
-        if FolderSyncBackend::screen(&account).restore.is_some() {
-            break;
-        }
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "the stop never showed"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    wait_for_folder(&account, "the stop", |s| s.restore.is_some());
     // A relaunch opens the workspaces before any folder.
     account.stop();
     let account = LiveAccount::start(
@@ -1823,7 +1811,7 @@ fn wait_for_folder(
     done: impl Fn(&app_core::folder_sync::FolderSyncScreen) -> bool,
 ) -> app_core::folder_sync::FolderSyncScreen {
     use app_core::folder_sync::FolderSyncBackend;
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(60));
     loop {
         let screen = FolderSyncBackend::screen(account);
         if done(&screen) {

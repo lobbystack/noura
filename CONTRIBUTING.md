@@ -49,6 +49,8 @@ Three app-core tests keep binaries of their own: `sync_scale`, `sync_soak` and `
 
 Tests in one binary share a process, so a test must not change process-wide state such as environment variables, the current directory or the global tracing subscriber. To read the logs, open a capture with `support::logs::Capture` in app-core's tests. To set environment variables, run the test's work in a copy of the test binary, as `local-core`'s `remote_image_proxy` does.
 
+When a test waits for something and gives up after a deadline, wrap the deadline in `app_core::patience`. It multiplies the deadline by `NOURA_TEST_PATIENCE`, which CI sets to 3 on Windows runners because they run the same tests three to six times slower than Linux runners. Leave a limit the test checks as it is, such as how soon a pull returns after a commit: scaling that limit would hide the slowness the test exists to catch.
+
 Keep the loop short:
 
 - Run the tests near your change, by module or by name, and leave the full suite to CI
