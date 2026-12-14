@@ -22,6 +22,7 @@ mod probe;
 mod programs;
 mod sandbox;
 mod sandboxed;
+pub mod stage;
 pub mod toolchains;
 
 pub use error::RuntimeError;
@@ -34,6 +35,7 @@ pub use probe::{
 };
 pub use programs::{ProgramRecord, resolve_program};
 pub use sandbox::{Exit, Mode, ProcessId, ReadResponse, Sandbox, StartRequest, Stdin, WriteStatus};
+pub use stage::{Stage, StageGrant, StageRefusal, StageSource, StagedChange, Synced};
 
 /// A sandbox for one run's commands in `mxc-sdk`. Check [`probe`] first;
 /// on a computer it reports `Unavailable`, each start fails.

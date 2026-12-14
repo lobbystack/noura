@@ -6,7 +6,8 @@
 //! reached twice or from itself, a node where its kind can't go, a repeated
 //! node ID, an unlabeled control, a table row whose cells don't match the
 //! columns or hold no text, an empty menu, an input value of the wrong
-//! form, a virtual list too long to draw, a board without columns, a
+//! form, a picker's options that break a rule, a virtual list too long to
+//! draw, a board without columns, a
 //! calendar date or an entry's start or end of the wrong form, a list that
 //! selects an item it doesn't hold, a card with a checkbox, a warning or a
 //! color, a form that requires anything but a text input inside it, a
@@ -21,8 +22,8 @@ use std::collections::HashSet;
 
 use crate::{
     ActivityState, Avatar, CalendarEntry, CalendarMode, Choice, Color, Column, EditableStyle,
-    HeadingLevel, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind, PickerOption, Value,
-    VirtualRow,
+    HeadingLevel, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind, PickerOption,
+    PickerSection, Value, VirtualRow,
 };
 
 /// The most nodes a view may hold.
@@ -227,6 +228,16 @@ pub enum ViewKind {
         options: Vec<PickerOption>,
         chosen: Option<String>,
     },
+    /// A button that shows the chosen option and opens a popup with a
+    /// search field over `sections` of options, each under its heading.
+    /// `search` shows in the field while it's empty. The same option may
+    /// show in more than one section.
+    GroupedPicker {
+        label: String,
+        search: String,
+        sections: Vec<PickerSection>,
+        chosen: Option<String>,
+    },
     /// A conversation, named for screen readers by `label`, whose children
     /// it lays out like a panel's, the last of them maybe a composer.
     Conversation {
@@ -296,6 +307,9 @@ pub const COLUMN_WIDTHS: std::ops::RangeInclusive<u32> = 320..=960;
 
 /// The narrowest and widest a side panel may be, in points.
 pub const SIDE_PANEL_WIDTHS: std::ops::RangeInclusive<u32> = 240..=480;
+
+/// The most options a grouped picker holds, across its sections.
+pub const MAX_PICKER_OPTIONS: usize = 10_000;
 
 /// The most characters an avatar's text holds: an emoji or a few letters.
 pub const MAX_AVATAR_CHARS: usize = 16;
@@ -461,6 +475,7 @@ fn kind_name(kind: &NodeKind) -> &'static str {
         NodeKind::Editable(_) => "editable text",
         NodeKind::DatePicker(_) => "date picker",
         NodeKind::Picker(_) => "picker",
+        NodeKind::GroupedPicker(_) => "grouped picker",
         NodeKind::Conversation(_) => "conversation",
         NodeKind::Message(_) => "message",
         NodeKind::Activity(_) => "activity",
@@ -537,6 +552,13 @@ fn check_node(node: &Node) -> Result<(), ViewError> {
         },
         NodeKind::Picker(picker) if blank(&picker.label) => Err(unlabeled()),
         NodeKind::Picker(picker) => check_picker(id, &picker.options, picker.chosen.as_deref()),
+        NodeKind::GroupedPicker(picker) if blank(&picker.label) => Err(unlabeled()),
+        NodeKind::GroupedPicker(picker) if blank(&picker.search) => invalid(format!(
+            "The grouped picker {id} has no search placeholder."
+        )),
+        NodeKind::GroupedPicker(picker) => {
+            check_sections(id, &picker.sections, picker.chosen.as_deref())
+        }
         NodeKind::Conversation(label) if blank(label) => Err(unlabeled()),
         NodeKind::Popover(popover) if blank(&popover.label) => Err(unlabeled()),
         NodeKind::Message(message) if blank(&message.label) => Err(unlabeled()),
@@ -696,6 +718,69 @@ fn check_picker(id: &str, options: &[PickerOption], chosen: Option<&str>) -> Res
     match chosen {
         Some(chosen) if !ids.contains(chosen) => invalid(format!(
             "The picker {id} chooses {chosen}, which isn't one of its options."
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// A grouped picker has sections, each with a heading and options, and at
+/// most [`MAX_PICKER_OPTIONS`] options in all. Each option has an ID of
+/// its own within its section and a label, and the picker chooses one of
+/// them or none.
+fn check_sections(
+    id: &str,
+    sections: &[PickerSection],
+    chosen: Option<&str>,
+) -> Result<(), ViewError> {
+    let invalid = |message: String| Err(ViewError::Invalid(message));
+    if sections.is_empty() {
+        return invalid(format!("The grouped picker {id} has no sections."));
+    }
+    let count: usize = sections.iter().map(|section| section.options.len()).sum();
+    if count > MAX_PICKER_OPTIONS {
+        return invalid(format!(
+            "The grouped picker {id} holds {count} options; a grouped picker holds at most \
+             {MAX_PICKER_OPTIONS}."
+        ));
+    }
+    let mut all = HashSet::new();
+    for section in sections {
+        if blank(&section.heading) {
+            return invalid(format!(
+                "The grouped picker {id} has a section without a heading."
+            ));
+        }
+        if section.options.is_empty() {
+            return invalid(format!(
+                "The section {} of the grouped picker {id} has no options.",
+                section.heading
+            ));
+        }
+        let mut ids = HashSet::new();
+        for option in &section.options {
+            if blank(&option.id) {
+                return invalid(format!(
+                    "The grouped picker {id} has an option without an ID."
+                ));
+            }
+            if blank(&option.label) {
+                return invalid(format!(
+                    "The option {} of the grouped picker {id} has no label.",
+                    option.id
+                ));
+            }
+            if !ids.insert(option.id.as_str()) {
+                return invalid(format!(
+                    "The section {} of the grouped picker {id} has two options with the ID {}.",
+                    section.heading, option.id
+                ));
+            }
+            all.insert(option.id.as_str());
+        }
+    }
+    match chosen {
+        Some(chosen) if !all.contains(chosen) => invalid(format!(
+            "The grouped picker {id} chooses {chosen}, which isn't one of its options."
         )),
         _ => Ok(()),
     }
@@ -1081,6 +1166,7 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
         | NodeKind::Editable(_)
         | NodeKind::DatePicker(_)
         | NodeKind::Picker(_)
+        | NodeKind::GroupedPicker(_)
         | NodeKind::Avatar(_)
         | NodeKind::Pill(_)
         | NodeKind::LinkRow(_) => {
@@ -1242,6 +1328,26 @@ fn build(
         NodeKind::Picker(picker) => ViewKind::Picker {
             label: picker.label.clone(),
             options: picker.options.clone(),
+            chosen: picker.chosen.clone(),
+        },
+        NodeKind::GroupedPicker(picker) => ViewKind::GroupedPicker {
+            label: picker.label.clone(),
+            search: picker.search.clone(),
+            sections: picker
+                .sections
+                .iter()
+                .map(|section| PickerSection {
+                    heading: section.heading.clone(),
+                    options: section
+                        .options
+                        .iter()
+                        .map(|option| crate::GroupedPickerOption {
+                            detail: option.detail.clone().filter(|detail| !blank(detail)),
+                            ..option.clone()
+                        })
+                        .collect(),
+                })
+                .collect(),
             chosen: picker.chosen.clone(),
         },
         NodeKind::Conversation(label) => ViewKind::Conversation {

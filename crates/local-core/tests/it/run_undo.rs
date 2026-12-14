@@ -313,6 +313,83 @@ fn undo_restores_every_change_byte_for_byte_and_twice_changes_nothing() {
     assert_eq!(files(workspace.root.path()), before);
 }
 
+/// Undo run takes back what a command wrote back from its stage as it
+/// takes back the file tools' writes: the edit, the new note, the new
+/// file, the conflict copy and the approved removal.
+#[test]
+fn undo_restores_a_commands_changes() {
+    use local_core::{Reach, StageScope};
+    use orb_runtime::{RunFolders, Stage};
+
+    let workspace = Workspace::new();
+    note(&workspace, "Notes/Plan.md", "Plant garlic.\n");
+    note(&workspace, "Notes/Old.md", "Old plans.\n");
+    std::fs::write(workspace.path("Notes/data.csv"), b"a,b\n").unwrap();
+    start_run(&workspace, RUN);
+    let runs = tempfile::tempdir().unwrap();
+    let scope = StageScope {
+        orb: None,
+        reads: Reach::Everything,
+        writes: Reach::Paths(vec!["Notes".to_owned()]),
+    };
+    workspace.engine.reconcile().unwrap();
+    let mut stage = Stage::open(
+        &RunFolders::create(runs.path(), RUN).unwrap(),
+        scope.writable(),
+    )
+    .unwrap();
+    stage
+        .sync(&workspace.engine.stage_sources(&scope).unwrap())
+        .unwrap();
+    // The command edits a note, writes a note and a file, edits a file you
+    // change too, and removes a note.
+    let root = stage.root().to_owned();
+    let mut plan = std::fs::read_to_string(root.join("Notes/Plan.md")).unwrap();
+    plan.push_str("Water daily.\n");
+    std::fs::write(root.join("Notes/Plan.md"), plan).unwrap();
+    std::fs::write(root.join("Notes/Seeds.md"), "Order seeds.\n").unwrap();
+    std::fs::write(root.join("Notes/table.csv"), "x,y\n").unwrap();
+    std::fs::write(root.join("Notes/data.csv"), "a,b,c\n").unwrap();
+    std::fs::remove_file(root.join("Notes/Old.md")).unwrap();
+    std::fs::write(workspace.path("Notes/data.csv"), b"yours\n").unwrap();
+    let before = files(workspace.root.path());
+    {
+        let _scope = workspace
+            .engine
+            .open_run_scope(RUN, KEY, Some(&record_path(RUN)))
+            .unwrap();
+        let report = workspace.engine.write_back(&mut stage, &scope).unwrap();
+        assert_eq!(report.held.len(), 1, "{report:?}");
+        workspace
+            .engine
+            .apply_held(&mut stage, &scope, "Notes/Old.md")
+            .unwrap();
+    }
+    end_run(&workspace, RUN);
+    assert_ne!(files(workspace.root.path()), before);
+    let kinds: Vec<_> = RunLog::parse(&record(&workspace, RUN).log)
+        .changes()
+        .map(|change| (change.kind, change.path.clone()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (ChangeKind::Edited, "Notes/Plan.md".to_owned()),
+            (ChangeKind::Created, "Notes/Seeds.md".to_owned()),
+            (ChangeKind::Created, "Notes/data (conflict).csv".to_owned()),
+            (ChangeKind::Created, "Notes/table.csv".to_owned()),
+            (ChangeKind::Deleted, "Notes/Old.md".to_owned()),
+        ]
+    );
+    let report = workspace
+        .engine
+        .undo_run(RUN, Some(&record_path(RUN)))
+        .unwrap();
+    assert!(report.kept.is_empty(), "{report:?}");
+    assert_eq!(report.undone.len(), 5);
+    assert_eq!(files(workspace.root.path()), before);
+}
+
 #[test]
 fn a_later_edit_wins() {
     let (workspace, before) = run_with_four_changes();

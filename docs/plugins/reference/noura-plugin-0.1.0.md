@@ -3219,6 +3219,63 @@ the options. A pick sends `changed` with a `choice` value.
   label.
 
 
+#### <a id="grouped_picker_option"></a>`record grouped-picker-option`
+
+An option of a grouped picker.
+
+##### Record Fields
+
+- <a id="grouped_picker_option.id"></a>`id`: `string`
+  <p>Unique within its section. The same option may show in more than
+  one section, such as a recent model under Recent and again under
+  its provider, with the same ID in each.
+
+- <a id="grouped_picker_option.label"></a>`label`: `string`
+- <a id="grouped_picker_option.detail"></a>`detail`: option<`string`>
+  <p>A dimmed word after the label, such as the provider of a recent
+  model.
+
+
+#### <a id="picker_section"></a>`record picker-section`
+
+A run of options in a grouped picker, under a dimmed heading.
+
+##### Record Fields
+
+- <a id="picker_section.heading"></a>`heading`: `string`
+  <p>The section's heading, such as `Recent` or a provider's name. Screen
+  readers name the section by it.
+
+- <a id="picker_section.options"></a>`options`: list<[`grouped-picker-option`](#grouped_picker_option)>
+
+#### <a id="grouped_picker"></a>`record grouped-picker`
+
+A compact button that shows the chosen option and opens a popup for
+a long list of options, such as every model of every provider: a
+search field above the sections, each under its heading. Typing keeps
+the options whose label, detail or section heading holds each word
+you type. Up and Down move among the options, Return picks one, and
+Escape closes the popup. A pick sends `changed` with a `choice` value.
+
+##### Record Fields
+
+- <a id="grouped_picker.label"></a>`label`: `string`
+  <p>Names the picker for screen readers, and shows on the button while
+  no option is chosen.
+
+- <a id="grouped_picker.search"></a>`search`: `string`
+  <p>Shows in the search field while it's empty, such as `Search
+  models`.
+
+- <a id="grouped_picker.sections"></a>`sections`: list<[`picker-section`](#picker_section)>
+  <p>At least one section, each with at least one option. A picker holds
+  at most 10,000 options in all.
+
+- <a id="grouped_picker.chosen"></a>`chosen`: option<`string`>
+  <p>The ID of the chosen option, or none. Every option with this ID
+  shows a check.
+
+
 #### <a id="pill"></a>`record pill`
 
 A rounded button with an avatar and a label, such as the name of
@@ -3535,6 +3592,11 @@ A row that opens something, as a link does, such as a run.
   <p>A button that shows the chosen option and opens a menu of the
   options. Pickers, date pickers and buttons in a row line up on one
   line.
+
+- <a id="node_kind.grouped_picker"></a>`grouped-picker`: [`grouped-picker`](#grouped_picker)
+  <p>A button that shows the chosen option and opens a popup with a
+  search field and the options in sections. In a side panel, its
+  label shows at the start of its line and the button at the end.
 
 - <a id="node_kind.conversation"></a>`conversation`: `string`
   <p>A conversation, named for screen readers by this label: a column at

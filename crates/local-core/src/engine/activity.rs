@@ -119,6 +119,43 @@ impl WorkspaceEngine {
         })
     }
 
+    /// The run and the call key of the scope open on this thread.
+    pub(super) fn run_scope_ids(&self) -> Option<(String, String)> {
+        self.run_scope().map(|scope| (scope.run, scope.key))
+    }
+
+    /// Take back the line this thread's call logged for a change of
+    /// `relative` from `before` to `after` that never landed, as when a
+    /// quit came between the line and the write. The write that follows
+    /// logs it again. Called under the write lock.
+    pub(super) fn forget_unapplied_change(
+        &self,
+        relative: &str,
+        before: Option<&str>,
+        after: Option<&str>,
+    ) -> Result<()> {
+        let Some(scope) = self.run_scope() else {
+            return Ok(());
+        };
+        let relative = relative.replace('\\', "/");
+        self.update_run_record_locked(&scope.run, &scope.record, |record| {
+            let mut log = RunLog::parse(&record.body);
+            let count = log.lines.len();
+            log.lines.retain(|line| {
+                !matches!(line, LogLine::Change(change)
+                    if change.key == scope.key
+                        && change.path == relative
+                        && change.before.as_deref() == before
+                        && change.after.as_deref() == after
+                        && change.state == ChangeState::Done)
+            });
+            if log.lines.len() != count {
+                record.body = log.serialize();
+            }
+        })?;
+        Ok(())
+    }
+
     fn run_scope(&self) -> Option<RunScope> {
         self.run_scopes
             .lock()

@@ -169,6 +169,8 @@ A call is consequential, whatever its tool declares, when it:
 
 A run that read a web page or a web search's results is tainted: after that, `noura__remember` and a fetch of an address that appeared nowhere in your messages or a trusted tool's result ask too. Noura works out the taint from the run's chat, so a run taken up after a quit keeps it.
 
+`memory` grants nothing, so anyone who edits the Orb's file can point it anywhere without pausing the Orb. When it leads outside the Orb's folder, `noura__remember` asks as a write to an instruction surface and names that file, and when it leads to a path the file tools refuse, such as an `AGENTS.md`, a skill's file or an Orb's file, `noura__remember` fails with `path_not_writable`. The prompt leaves out a memory file outside the Orb's `reads`.
+
 An Orb's `approval` field picks Auto or Ask, and new Orbs start in Auto. The default Orb has no file, so this device keeps its mode in `ai/chats.json` in the app data, Auto unless you turn on Ask before the AI changes your workspace. With `full_access: true`, nothing asks except a call that may spend money.
 
 When a call asks, the run waits and the approval sheet shows it: the action in the kernel's words, such as "Read Notes/Budget.md" or "Use Tasks: create", the Orb and the run, the call's arguments by field, the plugin and the tool, and the scopes. The sheet starts on Deny, and Escape or a click outside denies. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting`, as [Budgets](#budgets) describes. Stopping the run or opening another workspace denies the calls still waiting.
@@ -182,7 +184,7 @@ Each scope you allow becomes a record that sync carries ([Grants](../workspace-f
 
 A run that waits looks for a matching approval every half second, so an approval signed on another of your devices lets it go on. When a run ends, Noura removes its Once and This run records and any timed record whose time passed.
 
-An Orb's file lists the tools it may run, and the model sees no others. Your consent to the file is a grant that one of your devices signs (ADR 0009, [Grants](../workspace-format/v1.md#grants)). Before each run, and before a trigger fires, `app-core` checks that the Orb's file asks for no more than a grant from your account allows; otherwise the Orb waits for review and runs nothing. Plugins can't write Orb files, so no model tool can widen it.
+An Orb's file lists the tools it may run, and the model sees no others. Your consent to the file is a grant that one of your devices signs (ADR 0009, [Grants](../workspace-format/v1.md#grants)). Before each run, and before a trigger fires, `app-core` checks that the Orb's file asks for no more than a grant from your account allows; otherwise the Orb waits for review and runs nothing. A run checks again at each step: when someone widened the file while it ran, none of the step's calls run, each returns `orb_review`, and the run ends `interrupted` with `orb_review`, which Continue doesn't take up. Noura's own tools check once more as they run, so a wider `reads` never counts. Plugins can't write Orb files, so no model tool can widen it.
 
 ## Note tools
 

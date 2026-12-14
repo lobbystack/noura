@@ -67,6 +67,20 @@ impl Searching {
 
     /// The same, with the Tasks plugin on too when `tasks` says so.
     fn with(setup: Setup, tasks: bool) -> Option<Self> {
+        let (kind, model, key) = setup.provider;
+        Self::set_up(setup.on, tasks, |app| {
+            app.save_ai_provider(ai::provider("Chat", kind, model, key))
+                .unwrap()
+        })
+    }
+
+    /// Web search on, with the chat's provider connected from the
+    /// catalog entry `id` with `key`, as Settings connects it.
+    fn connected(id: &str, key: &str) -> Option<Self> {
+        Self::set_up(true, false, |app| app.connect_ai_provider(id, key).unwrap())
+    }
+
+    fn set_up(on: bool, tasks: bool, provider_id: impl FnOnce(&mut App) -> String) -> Option<Self> {
         let fixture = Fixture::new(&[]);
         let system = FakeSystem::new();
         let mut app = fixture.app_with(system.clone());
@@ -79,11 +93,8 @@ impl Searching {
         let web = FakeWeb::new();
         app.set_web_client(Arc::new(FakeWebClient(web.clone())));
         let plugin = ai::with_ai(&mut app, &provider)?;
-        let (kind, model, key) = setup.provider;
-        let id = app
-            .save_ai_provider(ai::provider("Chat", kind, model, key))
-            .unwrap();
-        if !setup.on {
+        let id = provider_id(&mut app);
+        if !on {
             app.set_web_search(false).unwrap();
         }
         support::settle(&mut app);
@@ -398,6 +409,36 @@ fn a_search_goes_to_the_chats_own_provider_when_it_searches_itself() {
 
         let expected = native.map(|(api, model, key)| (api, model.to_owned(), key.to_owned()));
         assert_eq!(chat.web.natives(), [expected], "{kind}");
+    }
+}
+
+/// A provider connected from the catalog searches the way its kind and
+/// address say: OpenAI at its own address searches itself, and one at an
+/// address of its own, such as Neuralwatt, which speaks OpenAI's
+/// interface, leaves the search to the keyless services.
+#[test]
+fn a_catalog_provider_searches_by_its_kind_and_address() {
+    for (catalog, native) in [
+        ("openai", Some((NativeSearchApi::OpenAi, "sk-openai"))),
+        ("neuralwatt", None),
+        ("groq", None),
+    ] {
+        let key = native.map_or("sk-catalog", |(_, key)| key);
+        let Some(mut chat) = Searching::connected(catalog, key) else {
+            return;
+        };
+        let entry = app_core::ai_provider_catalog()
+            .iter()
+            .find(|entry| entry.id == catalog)
+            .unwrap();
+        chat.send("Find a tomato guide");
+        chat.requests(1);
+        chat.call(0, "call_1", "noura__web_search", search("tomato care"));
+        assert!(chat.result(1, "call_1")["results"].is_array(), "{catalog}");
+        chat.answer(1, "Water them weekly.");
+
+        let expected = native.map(|(api, key)| (api, entry.model.clone(), key.to_owned()));
+        assert_eq!(chat.web.natives(), [expected], "{catalog}");
     }
 }
 

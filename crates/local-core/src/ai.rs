@@ -39,7 +39,7 @@ use providers::*;
 use validation::*;
 
 pub use genai_streamer::GenAiStreamer;
-pub use providers::{AI_PROVIDER_KINDS, RETIRED_MODELS, replacement_model};
+pub use providers::{AI_PROVIDER_KINDS, RETIRED_MODELS, is_provider_kind, replacement_model};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +55,13 @@ pub struct AiProviderConfig {
     /// summarize their earlier messages to stay within it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u32>,
+    /// The IDs of the models you chose to show. Noura chooses for every
+    /// model you didn't choose for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shown_models: Vec<String>,
+    /// The IDs of the models you chose to hide.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_models: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -435,7 +442,16 @@ impl AiFoundation {
                 .as_ref()
                 .and_then(|provider| provider.credential_ref.clone()),
             enabled: true,
-            context_window: existing.and_then(|provider| provider.context_window),
+            context_window: existing
+                .as_ref()
+                .and_then(|provider| provider.context_window),
+            shown_models: existing
+                .as_ref()
+                .map(|provider| provider.shown_models.clone())
+                .unwrap_or_default(),
+            hidden_models: existing
+                .map(|provider| provider.hidden_models)
+                .unwrap_or_default(),
         };
         self.save_provider(provider)?;
         self.set_credential(id, &credential.to_secret()?)?;
@@ -882,6 +898,8 @@ mod tests {
             credential_ref: None,
             enabled: true,
             context_window: None,
+            shown_models: Vec::new(),
+            hidden_models: Vec::new(),
         }
     }
 
@@ -931,6 +949,8 @@ mod tests {
             credential_ref: None,
             enabled: true,
             context_window: None,
+            shown_models: Vec::new(),
+            hidden_models: Vec::new(),
         };
         for (id, kind, endpoint, key) in [
             ("openai", "openai", None, Some("sk-openai")),
@@ -1253,6 +1273,8 @@ mod tests {
             credential_ref: None,
             enabled: true,
             context_window: None,
+            shown_models: Vec::new(),
+            hidden_models: Vec::new(),
         }];
         std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
         let ai = AiFoundation::open(&path).unwrap();
@@ -1291,6 +1313,87 @@ mod tests {
             panic!("duplicate provider IDs must be rejected");
         };
         assert_eq!(error.code, "provider_config_invalid");
+    }
+
+    /// The models you chose to show or hide reopen as you left them, and
+    /// settings saved before you could choose still load.
+    #[test]
+    fn model_choices_reopen_and_older_settings_load_without_them() {
+        let root = tempdir().unwrap();
+        let providers_path = root.path().join("providers.json");
+        let ai = AiFoundation::open(&providers_path).unwrap();
+        let provider = AiProviderConfig {
+            shown_models: vec!["old-model".into()],
+            hidden_models: vec!["slow-model".into(), "other-model".into()],
+            ..enabled_provider()
+        };
+        ai.save_provider(provider.clone()).unwrap();
+        drop(ai);
+        let saved = std::fs::read_to_string(&providers_path).unwrap();
+        assert!(saved.contains("\"shownModels\""), "{saved}");
+        assert!(saved.contains("\"hiddenModels\""), "{saved}");
+        let reopened = AiFoundation::open(&providers_path).unwrap();
+        assert_eq!(reopened.list_providers().unwrap(), vec![provider]);
+        drop(reopened);
+
+        // Empty lists leave the fields out.
+        let ai = AiFoundation::open(&providers_path).unwrap();
+        ai.save_provider(enabled_provider()).unwrap();
+        drop(ai);
+        let saved = std::fs::read_to_string(&providers_path).unwrap();
+        assert!(!saved.contains("Models"), "{saved}");
+
+        std::fs::write(
+            &providers_path,
+            br#"[{"id":"old","kind":"openai","displayName":"Old","model":"m","enabled":true}]"#,
+        )
+        .unwrap();
+        let reopened = AiFoundation::open(&providers_path).unwrap();
+        let old = &reopened.list_providers().unwrap()[0];
+        assert!(old.shown_models.is_empty() && old.hidden_models.is_empty());
+    }
+
+    #[test]
+    fn model_choices_must_be_model_ids() {
+        let root = tempdir().unwrap();
+        let providers_path = root.path().join("providers.json");
+        let ai = AiFoundation::open(&providers_path).unwrap();
+        let bad_lists = || {
+            [
+                vec![String::new()],
+                vec!["  ".into()],
+                vec!["a\nb".into()],
+                vec!["m".repeat(257)],
+                vec!["m".into(); MAX_MODEL_CHOICES + 1],
+            ]
+        };
+        for bad in bad_lists() {
+            let shown = ai.save_provider(AiProviderConfig {
+                shown_models: bad,
+                ..enabled_provider()
+            });
+            assert_eq!(shown.unwrap_err().code, "model_invalid");
+        }
+        for bad in bad_lists() {
+            let hidden = ai.save_provider(AiProviderConfig {
+                hidden_models: bad,
+                ..enabled_provider()
+            });
+            assert_eq!(hidden.unwrap_err().code, "model_invalid");
+        }
+        assert!(ai.list_providers().unwrap().is_empty());
+
+        // A file holding a bad one is refused on load.
+        for field in ["shownModels", "hiddenModels"] {
+            std::fs::write(
+                &providers_path,
+                format!(
+                    r#"[{{"id":"old","kind":"openai","displayName":"Old","model":"m","enabled":true,"{field}":["a\u0000b"]}}]"#
+                ),
+            )
+            .unwrap();
+            assert!(AiFoundation::open(&providers_path).is_err(), "{field}");
+        }
     }
 
     #[test]
