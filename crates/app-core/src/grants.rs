@@ -1066,6 +1066,17 @@ pub enum PauseReason {
 }
 
 impl PauseReason {
+    /// The reason in one sentence on `platform`, with days in `zone` as
+    /// of `now`.
+    pub fn words(
+        &self,
+        platform: crate::Platform,
+        now: Timestamp,
+        zone: &jiff::tz::TimeZone,
+    ) -> String {
+        crate::ai::copy::pause_reason(self, platform, now, zone)
+    }
+
     /// The reason for `pause`, with `author` when Noura knows who widened
     /// the Orb.
     pub fn of(pause: Pause, author: Option<&Author>) -> Self {

@@ -12,19 +12,48 @@ use crate::{
     },
 };
 
-/// Noura's menu in the menu bar or tray: what waits for you and the runs
-/// under way, with where each runs.
+/// Noura's menu in the menu bar or tray: Waiting for you, then the runs
+/// under way with where each runs, then Open Noura and Stop all Orbs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayMenu {
-    pub waiting: Vec<WaitingItem>,
-    pub running: Vec<RunRow>,
+    pub waiting: Vec<TrayEntry>,
+    pub running: Vec<TrayEntry>,
 }
+
+/// One entry of the menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayEntry {
+    /// What [`App::choose_in_tray`] takes back.
+    pub id: String,
+    pub label: String,
+    /// Quiet text at its end: where a run runs.
+    pub detail: Option<String>,
+}
+
+/// The menu's own entries.
+pub const TRAY_OPEN: &str = "open";
+pub const TRAY_STOP_ALL: &str = "stop-all";
+
+/// The menu's headings and its own entries' labels.
+pub const TRAY_WAITING: &str = "Waiting for you";
+pub const TRAY_RUNNING: &str = "Running";
+pub const TRAY_OPEN_LABEL: &str = "Open Noura";
+pub const TRAY_STOP_ALL_LABEL: &str = "Stop all Orbs";
 
 impl TrayMenu {
     /// Whether its item shows a dot: something waits for you.
     pub fn dot(&self) -> bool {
         !self.waiting.is_empty()
     }
+}
+
+/// What choosing an entry of the menu asks of the windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayAnswer {
+    /// Bring Noura forward: it opened what you chose.
+    Forward,
+    /// Nothing more.
+    Stay,
 }
 
 impl App {
@@ -95,15 +124,61 @@ impl App {
 
     /// Noura's menu in the menu bar or tray.
     pub fn orbs_tray_menu(&self) -> TrayMenu {
-        TrayMenu {
-            waiting: self.waiting(),
-            running: self
+        let waiting = self
+            .waiting()
+            .iter()
+            .map(|item| TrayEntry {
+                id: item.id.clone(),
+                label: item.line(),
+                detail: None,
+            })
+            .collect();
+        let running = self
+            .session
+            .ai
+            .orbs_home()
+            .map(|home| home.running)
+            .unwrap_or_default()
+            .iter()
+            .map(|row: &RunRow| TrayEntry {
+                id: format!("run:{}", row.id),
+                label: row.title.clone(),
+                detail: row.location.as_ref().map(|place| place.name().to_owned()),
+            })
+            .collect();
+        TrayMenu { waiting, running }
+    }
+
+    /// Choose the entry `id` of the menu bar's or tray's menu: open the
+    /// item or the run it names, bring Noura forward, or stop every Orb.
+    pub fn choose_in_tray(&mut self, id: &str) -> TrayAnswer {
+        if id == TRAY_STOP_ALL {
+            if let Err(error) = self.stop_all_orbs() {
+                self.show_notice("Orbs not stopped", error, None);
+            }
+            return TrayAnswer::Stay;
+        }
+        if let Some(run) = id.strip_prefix("run:") {
+            let row = self
                 .session
                 .ai
                 .orbs_home()
-                .map(|home| home.running)
-                .unwrap_or_default(),
+                .ok()
+                .and_then(|home| home.running.into_iter().find(|row| row.id == run));
+            if let Some(row) = row {
+                let opened = crate::RunRef {
+                    run: row.id.clone(),
+                    chat: row.thread.clone(),
+                    title: row.title.clone(),
+                };
+                self.open_ai_run(&row.orb, Some(&opened), false);
+            }
+            return TrayAnswer::Forward;
         }
+        if let Some(item) = self.waiting().into_iter().find(|item| item.id == id) {
+            self.open_waiting(&item);
+        }
+        TrayAnswer::Forward
     }
 
     /// The count on the app's icon: how many things wait for you.

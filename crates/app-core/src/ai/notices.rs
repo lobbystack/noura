@@ -132,6 +132,12 @@ pub fn waiting_notice(item: &WaitingItem) -> OrbNotice {
     }
 }
 
+impl From<&WaitingItem> for OrbNotice {
+    fn from(item: &WaitingItem) -> Self {
+        waiting_notice(item)
+    }
+}
+
 /// The notification for `finished`, or none: a run you stopped, one that
 /// Noura's quit stopped, and a triggered run that found nothing new send
 /// nothing.

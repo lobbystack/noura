@@ -68,7 +68,10 @@ pub use drops::DragOut;
 pub use file_actions::{Question, Rename};
 pub use ignored_files::IgnoredFiles;
 pub use notes::UnsavedPrompt;
-pub use notices::TrayMenu;
+pub use notices::{
+    TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING, TRAY_STOP_ALL, TRAY_STOP_ALL_LABEL, TRAY_WAITING,
+    TrayAnswer, TrayEntry, TrayMenu,
+};
 pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };

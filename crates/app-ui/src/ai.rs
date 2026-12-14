@@ -918,7 +918,7 @@ const TOOL_INPUT_HEIGHT: f32 = 240.0;
 /// Today in its menu) and, when the Orb's file can hold what it asks for,
 /// Always. It opens on Deny, and Escape or a click outside it denies.
 pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView) {
-    let Some(prompt) = app.ai_tool_prompt() else {
+    let Some(prompt) = app.approval_sheet() else {
         view.asking = None;
         return;
     };

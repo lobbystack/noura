@@ -1102,12 +1102,22 @@ impl Ai {
         Ok(())
     }
 
+    /// The tool call waiting for your answer, if one is: the oldest run's
+    /// call that the run waits on.
+    pub(crate) fn tool_prompt(&self) -> Option<AiToolPrompt> {
+        let state = lock(&self.state);
+        state
+            .approvals
+            .iter()
+            .find_map(|id| prompt_of(state.runs.get(id)?))
+    }
+
     /// The call the approval sheet shows, if one does: the one you opened
     /// with Details while it still waits, or else the oldest call a plain
     /// chat waits on, unless Waiting for you shows on screen, which holds
     /// it already. An Orb's call waits in Waiting for you until you open
     /// it.
-    pub(crate) fn tool_prompt(&self) -> Option<AiToolPrompt> {
+    pub(crate) fn sheet_prompt(&self) -> Option<AiToolPrompt> {
         let state = lock(&self.state);
         let opened = lock(&self.approval_sheet).clone();
         if let Some((run, call)) = opened {

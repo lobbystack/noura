@@ -175,28 +175,27 @@ impl Ai {
             .read_object(&orb.id)
             .map_err(|error| orb_error(error, &orb.id))?;
         let mut properties = BTreeMap::new();
-        let mut remove_properties = Vec::new();
         match choice {
-            // Auto is the default, so the file drops `approval` for it.
-            CapabilityChoice::AskBeforeChanges(true) => {
+            CapabilityChoice::AskBeforeChanges(on) => {
+                let mode = if *on {
+                    ApprovalMode::Ask
+                } else {
+                    ApprovalMode::Auto
+                };
                 properties.insert(
                     "approval".to_owned(),
-                    Value::String(ApprovalMode::Ask.as_str().to_owned()),
+                    Value::String(mode.as_str().to_owned()),
                 );
             }
-            CapabilityChoice::AskBeforeChanges(false) => {
-                remove_properties.push("approval".to_owned());
-            }
-            CapabilityChoice::FullAccess(true) => {
-                properties.insert("full_access".to_owned(), Value::Bool(true));
-            }
-            CapabilityChoice::FullAccess(false) => {
-                remove_properties.push("full_access".to_owned());
+            CapabilityChoice::FullAccess(on) => {
+                properties.insert("full_access".to_owned(), Value::Bool(*on));
             }
             CapabilityChoice::RunsOn(_) => return Ok(orb.clone()),
         }
-        remove_properties.retain(|name| object.properties.contains_key(name));
-        if properties.is_empty() && remove_properties.is_empty() {
+        if properties
+            .iter()
+            .all(|(name, value)| object.properties.get(name) == Some(value))
+        {
             return Ok(orb.clone());
         }
         let written = engine
@@ -206,7 +205,7 @@ impl Ai {
                     title: None,
                     body: None,
                     properties,
-                    remove_properties,
+                    remove_properties: Vec::new(),
                     expected_revision: object.revision,
                 },
                 &orb::orb_registry(),
