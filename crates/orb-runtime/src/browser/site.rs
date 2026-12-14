@@ -19,11 +19,7 @@ pub fn site_of(address: &str) -> Option<String> {
         url::Host::Ipv4(address) => return Some(address.to_string()),
         url::Host::Ipv6(address) => return Some(address.to_string()),
     };
-    Some(
-        psl::domain_str(&name)
-            .map(str::to_owned)
-            .unwrap_or(name),
-    )
+    Some(psl::domain_str(&name).map(str::to_owned).unwrap_or(name))
 }
 
 #[cfg(test)]
@@ -48,7 +44,10 @@ mod tests {
             site_of("https://a.b.github.io/").as_deref(),
             Some("b.github.io")
         );
-        assert_eq!(site_of("http://127.0.0.1:8080/").as_deref(), Some("127.0.0.1"));
+        assert_eq!(
+            site_of("http://127.0.0.1:8080/").as_deref(),
+            Some("127.0.0.1")
+        );
         assert_eq!(site_of("about:blank"), None);
         assert_eq!(site_of("data:text/html,hi"), None);
     }

@@ -358,6 +358,10 @@ pub(super) fn allowed_tools(orb: &Orb, offered: &[PluginTool], web: bool) -> Vec
     if orb.code {
         allowed.extend(super::commands::definitions());
     }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    if orb.browser {
+        allowed.extend(super::browser::definitions());
+    }
     allowed
 }
 
@@ -1231,6 +1235,10 @@ impl Ai {
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         if super::commands::is_command_tool(tool) {
             return self.command_call(run, tool, call);
+        }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        if super::browser::is_browser_tool(tool) {
+            return self.browser_call(run, tool, call);
         }
         let (orb_id, skills) = lock(&self.state).runs.get(run).map_or_else(
             || (None, Vec::new()),

@@ -39,7 +39,9 @@ use cdp::{Cdp, CdpError, Event};
 use process::{ChromeProcess, Launch};
 
 pub use live::{Frame, LiveOptions, LiveView};
-pub use page::{Acted, Action, Direction, PageError, PageInfo, Pages, PageTools, Snapshot, TabInfo};
+pub use page::{
+    Acted, Action, Direction, PageError, PageInfo, PageTools, Pages, Snapshot, TabInfo,
+};
 pub use site::site_of;
 pub use snapshot::{MAX_SNAPSHOT_CHARS, Sensitive, SnapshotOptions, SnapshotRef};
 pub use state::{OriginStorage, StorageState, StoredCookie};

@@ -39,4 +39,14 @@ impl App {
     pub fn set_command_host(&mut self, host: crate::CommandHost) {
         self.session.ai.set_command_host(host);
     }
+
+    /// Give Orbs' browsers from `host` from now on: a Chrome of the
+    /// test's own, or a fake.
+    #[cfg(all(
+        feature = "test-hooks",
+        not(any(target_os = "ios", target_os = "android"))
+    ))]
+    pub fn set_browser_host(&mut self, host: crate::BrowserHost) {
+        self.session.ai.set_browser_host(host);
+    }
 }

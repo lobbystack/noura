@@ -228,7 +228,11 @@ async fn snapshot_cap() {
     let full = pages.snapshot(SnapshotOptions::default()).await.unwrap();
     assert!(full.text.len() <= 81_000, "{}", full.text.len());
     assert!(full.left_out > 0);
-    assert!(full.text.contains("It left out"), "{}", &full.text[full.text.len() - 300..]);
+    assert!(
+        full.text.contains("It left out"),
+        "{}",
+        &full.text[full.text.len() - 300..]
+    );
     let only = pages
         .snapshot(SnapshotOptions {
             interactive_only: true,
@@ -296,7 +300,12 @@ async fn sensitive_fields() {
         .unwrap_err();
     assert_eq!(keys.code(), "sensitive_field");
     assert_eq!(
-        eval(&h.browser, page.tab, "document.getElementById('card').value").await,
+        eval(
+            &h.browser,
+            page.tab,
+            "document.getElementById('card').value"
+        )
+        .await,
         "4111111111111111"
     );
     // The screenshot's pixels over the password field are black.

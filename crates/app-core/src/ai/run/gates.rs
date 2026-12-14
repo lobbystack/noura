@@ -65,10 +65,21 @@ pub(crate) struct Ask {
     pub(crate) inside: Option<String>,
 }
 
-/// The names of the web tools, as a run offers them.
+/// The names of the web tools and the browser tools, as a run offers
+/// them: what they return came from the web.
 fn is_web_call(name: &str) -> bool {
     name.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"))
-        .is_some_and(orbs::is_web_tool)
+        .is_some_and(|tool| orbs::is_web_tool(tool) || is_browser(tool))
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn is_browser(tool: &str) -> bool {
+    crate::ai::browser::is_browser_tool(tool)
+}
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn is_browser(_tool: &str) -> bool {
+    false
 }
 
 /// The names of the command tools, whose results say themselves whether
@@ -89,8 +100,8 @@ fn untrusted_command(content: &str) -> bool {
 }
 
 /// What the run `run` of the chat whose messages are `messages` read:
-/// whether a web tool it called returned, or a command that reached the
-/// network, and the text you and trusted tools wrote.
+/// whether a web or browser tool it called returned, or a command that
+/// reached the network, and the text you and trusted tools wrote.
 fn trust(run: &str, messages: &[ChatMessage]) -> (bool, String) {
     let command_calls: HashSet<&str> = messages
         .iter()
@@ -131,6 +142,18 @@ fn trust(run: &str, messages: &[ChatMessage]) -> (bool, String) {
         }
     }
     (tainted, trusted)
+}
+
+impl Policy {
+    /// The Orb's name.
+    pub(crate) fn orb_title(&self) -> &str {
+        &self.orb_title
+    }
+
+    /// The run's chat's title.
+    pub(crate) fn run_title(&self) -> &str {
+        &self.run_title
+    }
 }
 
 impl Ai {
@@ -194,9 +217,12 @@ impl Ai {
         &self,
         engine: &WorkspaceEngine,
         policy: &Policy,
+        run: &str,
         target: &Target,
         call: &AiToolCall,
     ) -> Facts {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let _ = run;
         let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(str::trim);
         if target.plugin != KERNEL_PLUGIN_ID {
@@ -249,7 +275,8 @@ impl Ai {
                     }
                 }
             }
-            "web_fetch" => {
+            // Opening a page follows the web-read rules.
+            "web_fetch" | "browser_open" => {
                 if let Some(url) = text("url")
                     && !policy.trusted.contains(url)
                 {
@@ -265,6 +292,20 @@ impl Ai {
                     .unwrap_or_default()
                     .to_owned(),
             )),
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            tool if crate::ai::browser::acts_on_site(tool) => {
+                // The first action on a site asks, unless the Orb's
+                // `network` holds it. A sensitive field asks nothing: the
+                // call waits for you to fill it.
+                let (site, sensitive, _) = self.browser_target(run, tool, &arguments);
+                let fills = matches!(tool, "browser_type" | "browser_select");
+                if let Some(site) = site
+                    && !(fills && sensitive.is_some())
+                    && !crate::ai::browser::site_granted(policy.orb.as_ref(), &site)
+                {
+                    touches.push(Touch::Site(site));
+                }
+            }
             _ => {}
         }
         Facts {
@@ -283,7 +324,7 @@ impl Ai {
         target: &Target,
         call: &AiToolCall,
     ) -> Option<Ask> {
-        let facts = self.facts(engine, policy, target, call);
+        let facts = self.facts(engine, policy, run, target, call);
         let mut context = policy.context;
         if facts
             .touches
@@ -299,7 +340,7 @@ impl Ai {
             orb: policy.orb_id.clone(),
             run: run.to_owned(),
             call: call.id.clone(),
-            tool: call.name.clone(),
+            tool: approvals::record_tool(&reason, &call.name),
             target: approvals::target(&reason),
             arguments: approvals::arguments_hash(&call.arguments),
         };
@@ -332,12 +373,22 @@ impl Ai {
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             });
+        // A browser action names the element and the site.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let browsing = (target.plugin == KERNEL_PLUGIN_ID
+            && crate::ai::browser::acts_on_site(&target.tool))
+        .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
+        .flatten()
+        .and_then(|arguments| self.browser_ask(run, &target.tool, &arguments));
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let browsing: Option<String> = None;
         let words = ToolWords {
             plugin_name: target.plugin_name.clone(),
             tool: target.tool.clone(),
             ask: path
                 .map(|path| format!("Change {path}"))
                 .or_else(|| command.map(|command| format!("Run {command}")))
+                .or(browsing)
                 .or_else(|| {
                     approvals::first_party_ask(&target.plugin, &target.tool).map(str::to_owned)
                 }),
@@ -396,7 +447,7 @@ impl Ai {
             orb: policy.orb_id.clone(),
             run: run.to_owned(),
             call: id.clone(),
-            tool: call.name.clone(),
+            tool: approvals::record_tool(&reason, &call.name),
             target: approvals::target(&reason),
             arguments: approvals::arguments_hash(&call.arguments),
         };

@@ -120,9 +120,9 @@ impl PageError {
             ),
             Self::NotActionable(why) => format!("{why}."),
             Self::NoPage => "No page is open. Open one first.".to_owned(),
-            Self::PageChanged { url } => format!(
-                "The page moved to {url} since your last snapshot. Take a new snapshot."
-            ),
+            Self::PageChanged { url } => {
+                format!("The page moved to {url} since your last snapshot. Take a new snapshot.")
+            }
             Self::InvalidKey(key) => format!(
                 "{key} isn't a key. Use a name such as Enter, Tab, Escape, ArrowDown or \
                  Backspace, a single character, or a combination such as Control+A."
@@ -544,7 +544,10 @@ impl PageTools {
             Err(RefProblem::Stale) => return Err(stale("its page changed")),
         };
         if entry.tab != target.tab {
-            return Err(stale(&format!("it belongs to {}, not the active tab", entry.tab)));
+            return Err(stale(&format!(
+                "it belongs to {}, not the active tab",
+                entry.tab
+            )));
         }
         let (_, loader) = self.document(target).await?;
         if loader != entry.loader {
@@ -563,7 +566,12 @@ impl PageTools {
             .ok_or_else(|| stale("its element is gone"))?
             .to_owned();
         let connected = self
-            .call_on(target, &object, "function() { return this.isConnected; }", Vec::new())
+            .call_on(
+                target,
+                &object,
+                "function() { return this.isConnected; }",
+                Vec::new(),
+            )
             .await?;
         if connected != Value::Bool(true) {
             return Err(stale("its element is gone"));
@@ -588,7 +596,11 @@ impl PageTools {
     /// The element's tag and attributes now.
     async fn element(&self, target: &Target, backend: i64) -> Result<Element, PageError> {
         let described = self
-            .send(target, "DOM.describeNode", json!({"backendNodeId": backend}))
+            .send(
+                target,
+                "DOM.describeNode",
+                json!({"backendNodeId": backend}),
+            )
             .await?;
         Ok(Element::of(&described["node"]))
     }
@@ -628,7 +640,11 @@ impl PageTools {
             )
             .await;
         let quads = self
-            .send(target, "DOM.getContentQuads", json!({"backendNodeId": backend}))
+            .send(
+                target,
+                "DOM.getContentQuads",
+                json!({"backendNodeId": backend}),
+            )
             .await
             .map_err(|_| PageError::NotActionable("It isn't shown on the page".into()))?;
         let quad: Vec<f64> = quads["quads"]
@@ -638,7 +654,9 @@ impl PageTools {
             .map(|points| points.iter().filter_map(Value::as_f64).collect())
             .unwrap_or_default();
         if quad.len() < 8 {
-            return Err(PageError::NotActionable("It isn't shown on the page".into()));
+            return Err(PageError::NotActionable(
+                "It isn't shown on the page".into(),
+            ));
         }
         let x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4.0;
         let y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4.0;
@@ -763,12 +781,18 @@ impl PageTools {
                     )));
                 }
                 let _ = self
-                    .send(&target, "DOM.scrollIntoViewIfNeeded", json!({"backendNodeId": backend}))
+                    .send(
+                        &target,
+                        "DOM.scrollIntoViewIfNeeded",
+                        json!({"backendNodeId": backend}),
+                    )
                     .await;
                 self.send(&target, "DOM.focus", json!({"backendNodeId": backend}))
                     .await
                     .map_err(|_| PageError::NotActionable("It can't take the focus".into()))?;
-                let focused = self.call_on(&target, &object, SELECT_ALL, Vec::new()).await?;
+                let focused = self
+                    .call_on(&target, &object, SELECT_ALL, Vec::new())
+                    .await?;
                 if focused != Value::Bool(true) {
                     return Err(PageError::NotActionable(
                         "The page moved the focus elsewhere".into(),
@@ -847,7 +871,11 @@ impl PageTools {
                     Some(reference) => {
                         let (backend, _, _) = self.resolve(&target, reference).await?;
                         let quads = self
-                            .send(&target, "DOM.getContentQuads", json!({"backendNodeId": backend}))
+                            .send(
+                                &target,
+                                "DOM.getContentQuads",
+                                json!({"backendNodeId": backend}),
+                            )
                             .await
                             .map_err(|_| {
                                 PageError::NotActionable("It isn't shown on the page".into())
@@ -898,9 +926,13 @@ impl PageTools {
                 }
                 let entry = history["entries"][(current - 1) as usize]["id"].clone();
                 self.settle(&target, async {
-                    self.send(&target, "Page.navigateToHistoryEntry", json!({"entryId": entry}))
-                        .await
-                        .map(|_| ())
+                    self.send(
+                        &target,
+                        "Page.navigateToHistoryEntry",
+                        json!({"entryId": entry}),
+                    )
+                    .await
+                    .map(|_| ())
                 })
                 .await?;
                 true
@@ -958,7 +990,11 @@ impl PageTools {
             .send(&target, "Accessibility.getFullAXTree", json!({}))
             .await?;
         let document = self
-            .send(&target, "DOM.getDocument", json!({"depth": -1, "pierce": true}))
+            .send(
+                &target,
+                "DOM.getDocument",
+                json!({"depth": -1, "pierce": true}),
+            )
             .await?;
         let clickables = self.clickables(&target).await;
         let (_, after) = self.document(&target).await?;
@@ -1005,7 +1041,12 @@ impl PageTools {
             let result = scanned.ok()?;
             let object = result["result"]["objectId"].as_str()?.to_owned();
             let infos = self
-                .call_on(target, &object, "function() { return this.infos; }", Vec::new())
+                .call_on(
+                    target,
+                    &object,
+                    "function() { return this.infos; }",
+                    Vec::new(),
+                )
                 .await
                 .ok()?;
             let infos = infos.as_array()?.clone();
@@ -1087,23 +1128,32 @@ impl PageTools {
     async fn take_screenshot(&self, reference: Option<String>) -> Result<Vec<u8>, PageError> {
         let target = self.active().await?;
         self.wait_loaded(&target, true).await?;
-        let crop = match &reference {
-            Some(reference) => {
-                let (backend, object, _) = self.resolve(&target, reference).await?;
-                let _ = self
-                    .send(&target, "DOM.scrollIntoViewIfNeeded", json!({"backendNodeId": backend}))
-                    .await;
-                let _ = object;
-                Some(self.box_of(&target, backend).await.ok_or_else(|| {
-                    PageError::NotActionable("It isn't shown on the page".into())
-                })?)
-            }
-            None => None,
-        };
+        let crop =
+            match &reference {
+                Some(reference) => {
+                    let (backend, object, _) = self.resolve(&target, reference).await?;
+                    let _ = self
+                        .send(
+                            &target,
+                            "DOM.scrollIntoViewIfNeeded",
+                            json!({"backendNodeId": backend}),
+                        )
+                        .await;
+                    let _ = object;
+                    Some(self.box_of(&target, backend).await.ok_or_else(|| {
+                        PageError::NotActionable("It isn't shown on the page".into())
+                    })?)
+                }
+                None => None,
+            };
         // Every box to black out: sensitive fields, and frames from other
         // sites, whose fields Noura can't read.
         let document = self
-            .send(&target, "DOM.getDocument", json!({"depth": -1, "pierce": true}))
+            .send(
+                &target,
+                "DOM.getDocument",
+                json!({"depth": -1, "pierce": true}),
+            )
             .await?;
         let page = self.page_info(&target).await?;
         let site = super::site::site_of(&page.url);
@@ -1111,8 +1161,10 @@ impl PageTools {
             .into_iter()
             .filter(|(_, element)| {
                 element.sensitive().is_some()
-                    || (matches!(element.tag.as_str(), "iframe" | "frame" | "embed" | "object")
-                        && foreign_frame(element, site.as_deref()))
+                    || (matches!(
+                        element.tag.as_str(),
+                        "iframe" | "frame" | "embed" | "object"
+                    ) && foreign_frame(element, site.as_deref()))
             })
             .map(|(backend, _)| backend)
             .collect();
@@ -1354,7 +1406,8 @@ impl Key {
             "right" => "ArrowRight".to_owned(),
             _ => last.to_owned(),
         };
-        let has_command = modifiers & (Modifiers::CTRL.0 | Modifiers::META.0 | Modifiers::ALT.0) != 0;
+        let has_command =
+            modifiers & (Modifiers::CTRL.0 | Modifiers::META.0 | Modifiers::ALT.0) != 0;
         if let Some((key, code, key_code, text)) = named
             .iter()
             .find(|(key, ..)| key.eq_ignore_ascii_case(&wanted))

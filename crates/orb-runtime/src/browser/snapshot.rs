@@ -183,10 +183,7 @@ impl Element {
             }
         }
         for marker in ["data-sensitive", "data-private"] {
-            if self
-                .attribute(marker)
-                .is_some_and(|value| value != "false")
-            {
+            if self.attribute(marker).is_some_and(|value| value != "false") {
                 return Some(Sensitive::Marked);
             }
         }
@@ -230,9 +227,15 @@ fn named_sensitive(words: &str) -> Option<Sensitive> {
         tokens.push(current);
     }
     let has = |word: &str| tokens.iter().any(|token| token == word);
-    if ["cardnumber", "ccnumber", "creditcard", "securitycode", "cardcode"]
-        .iter()
-        .any(|word| joined.contains(word))
+    if [
+        "cardnumber",
+        "ccnumber",
+        "creditcard",
+        "securitycode",
+        "cardcode",
+    ]
+    .iter()
+    .any(|word| joined.contains(word))
         || ["cvc", "cvv", "cvv2", "csc"].iter().any(|word| has(word))
     {
         return Some(Sensitive::Card);
@@ -355,10 +358,7 @@ pub(crate) fn ax_nodes(result: &Value) -> Vec<AxNode> {
 pub(crate) fn first_role_and_name(result: &Value) -> Option<(String, String)> {
     let nodes = ax_nodes(result);
     let node = nodes.iter().find(|node| !node.ignored).or(nodes.first())?;
-    Some((
-        normalize_role(ax_string(&node.role)),
-        ax_string(&node.name),
-    ))
+    Some((normalize_role(ax_string(&node.role)), ax_string(&node.name)))
 }
 
 #[derive(Default)]
@@ -1051,7 +1051,13 @@ mod tests {
                 .collect::<Vec<_>>(),
         )];
         for n in 0..3000 {
-            nodes.push(node(&format!("n{n}"), "link", &format!("Story {n}"), 10 + n, &[]));
+            nodes.push(node(
+                &format!("n{n}"),
+                "link",
+                &format!("Story {n}"),
+                10 + n,
+                &[],
+            ));
         }
         let nodes = ax_nodes(&json!({ "nodes": nodes }));
         let mut refs = RefMap::default();
@@ -1086,10 +1092,7 @@ mod tests {
         assert_eq!(field(&[("data-sensitive", "")]), Some(Sensitive::Marked));
         assert_eq!(field(&[("name", "footprint")]), None);
         assert_eq!(field(&[("name", "email")]), None);
-        assert_eq!(
-            field(&[("type", "checkbox"), ("name", "password")]),
-            None
-        );
+        assert_eq!(field(&[("type", "checkbox"), ("name", "password")]), None);
     }
 
     #[test]
