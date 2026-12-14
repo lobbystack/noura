@@ -1112,6 +1112,8 @@ const UNKNOWN_KIND: &str = r#"
       (field "state" (option $activity-state)) (field "chip" (option string))
       (field "detail" (option string))))
     (export $link-row "link-row" (type $link-row'))
+    (type $host-kind' (variant (case "waiting") (case "orb-capabilities" string)))
+    (export $host-kind "host-kind" (type $host-kind'))
     (type $node-kind' (variant
       (case "panel" (option string)) (case "text" string)
       (case "markdown" string) (case "button" string)
@@ -1126,7 +1128,7 @@ const UNKNOWN_KIND: &str = r#"
       (case "grouped-picker" $grouped-picker)
       (case "conversation" string) (case "message" $message) (case "activity" $activity)
       (case "composer" $composer) (case "popover" $popover) (case "column" u32)
-      (case "section" $section) (case "link-row" $link-row)))
+      (case "section" $section) (case "link-row" $link-row) (case "host" $host-kind)))
     (export $node-kind "node-kind" (type $node-kind'))
     (type $node' (record
       (field "id" string) (field "kind" $node-kind) (field "children" (list u32))))

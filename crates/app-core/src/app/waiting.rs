@@ -70,10 +70,45 @@ fn gone() -> AppError {
     AppError::new("waiting_gone", "This was answered already.")
 }
 
+/// The AI service's version, the files' listing version and the calls
+/// and questions that wait: what Waiting for you follows.
+pub(super) type Versions = (u64, u64, u64);
+
+/// Waiting for you as `versions` showed it.
+pub(super) struct Seen {
+    versions: Versions,
+    items: Vec<WaitingItem>,
+}
+
 impl App {
     /// Everything that waits for you in the open workspace, newest first.
+    /// Reads the files only after the AI service or the files changed, so
+    /// a window can draw it every frame, even while a save holds the
+    /// workspace.
     pub fn waiting(&self) -> Vec<WaitingItem> {
-        self.session.ai.waiting()
+        let versions = self.waiting_versions();
+        let mut seen = self
+            .waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(seen) = seen.as_ref().filter(|seen| seen.versions == versions) {
+            return seen.items.clone();
+        }
+        let items = self.session.ai.waiting();
+        *seen = Some(Seen {
+            versions,
+            items: items.clone(),
+        });
+        items
+    }
+
+    /// What Waiting for you follows now.
+    pub(super) fn waiting_versions(&self) -> Versions {
+        (
+            self.session.ai.version(),
+            self.session.listing_version(),
+            self.session.ai.waiting_fingerprint(),
+        )
     }
 
     /// The second line of `item` now: the Orb, the run and how long ago

@@ -259,7 +259,10 @@ fn a_tool_round_after_a_summary_asks_for_no_second_summary() {
         "{:?}",
         next.messages
     );
-    assert_eq!(next.tools, ai::chat_tools(&["echoer__echo"]));
+    assert_eq!(
+        next.tools,
+        ai::chat_tools(&["echoer__echo", "echoer__widen"])
+    );
     let summaries = ai::message_files(&fixture.root)
         .into_iter()
         .filter(|text| ai::frontmatter(text, "kind").as_deref() == Some("context-summary"))

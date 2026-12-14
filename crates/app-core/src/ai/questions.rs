@@ -80,6 +80,8 @@ impl Ai {
         let mut state = lock(&self.state);
         state.questions.retain(|known| known.run != question.run);
         state.questions.push(question);
+        drop(state);
+        self.changed();
     }
 
     /// Whether a run of the Orb `orb` waits for your answer.

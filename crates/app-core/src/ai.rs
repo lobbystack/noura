@@ -1167,6 +1167,24 @@ impl Ai {
     }
 
     /// Every call that waits for your answer, the newest first.
+    /// A number that changes whenever the calls and questions that wait
+    /// for you do, read from memory alone.
+    pub(crate) fn waiting_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let state = lock(&self.state);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for id in &state.approvals {
+            id.hash(&mut hasher);
+            if let Some(prompt) = state.runs.get(id).and_then(prompt_of) {
+                prompt.call.hash(&mut hasher);
+            }
+        }
+        for question in &state.questions {
+            question.run.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     pub(crate) fn waiting_prompts(&self) -> Vec<AiToolPrompt> {
         let state = lock(&self.state);
         let mut prompts: Vec<AiToolPrompt> = state

@@ -67,7 +67,7 @@ fn only_enabled_plugins_approved_for_tools_offer_them_and_calls_stop_once_they_a
 
     let agent = agent(&fixture);
     let tools = agent.plugin_tools();
-    assert_eq!(names(&tools), ["probe.echo"]);
+    assert_eq!(names(&tools), ["probe.echo", "probe.widen"]);
     assert_eq!(tools[0].description, "Repeats the text it gets.");
     assert_eq!(
         agent.call_plugin_tool("probe", "echo", r#"{"text":"hi"}"#),

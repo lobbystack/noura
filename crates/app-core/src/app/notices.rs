@@ -63,6 +63,13 @@ impl App {
     /// window of Noura has the keyboard. Takes away the notifications of
     /// items that no longer wait. Returns what it sent.
     pub fn send_orb_notices(&mut self, focused: bool) -> Vec<OrbNotice> {
+        // Nothing new waits and no run ended while nothing changed.
+        let versions = self.waiting_versions();
+        if self.notices_seen == Some(versions) {
+            return Vec::new();
+        }
+        self.notices_seen = Some(versions);
+        let waiting = self.waiting();
         let orbs_page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
         let on_screen = OnScreen {
             waiting: focused && self.session.ai.waiting_shown(),
@@ -72,7 +79,7 @@ impl App {
                     .and_then(|tab| tab.page_id())
                     .is_some_and(|page| page == orbs_page),
         };
-        let (due, gone) = self.session.ai.due_notices(on_screen);
+        let (due, gone) = self.session.ai.due_notices(on_screen, &waiting);
         for key in gone {
             self.session.ai.withdraw_notice(&key);
         }

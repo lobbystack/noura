@@ -728,13 +728,6 @@ impl Windows {
         let _ = ctx;
     }
 
-    /// Bring the window that had focus last to the front when a later
-    /// launch asks, and keep at it until that window has focus.
-    ///
-    /// This runs in every pass, including the passes where every window is
-    /// minimized or covered and eframe skips the ui. The system focuses
-    /// only a window that is no longer minimized, so a minimized window is
-    /// restored first and focused once it is back.
     /// Follow Waiting for you and the Orbs' runs, at most once a second,
     /// as the app's changes wake the windows: send the
     /// notifications that are due, show the count on Noura's icon and hand
@@ -842,6 +835,13 @@ impl Windows {
         }
     }
 
+    /// Bring the window that had focus last to the front when a later
+    /// launch asks, and keep at it until that window has focus.
+    ///
+    /// This runs in every pass, including the passes where every window is
+    /// minimized or covered and eframe skips the ui. The system focuses
+    /// only a window that is no longer minimized, so a minimized window is
+    /// restored first and focused once it is back.
     fn come_forward(&mut self, ctx: &Context) {
         let now = Instant::now();
         let launched = self

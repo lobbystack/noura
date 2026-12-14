@@ -196,9 +196,12 @@ impl Ai {
     /// The notifications to send now, and the keys of those to take away
     /// because their items no longer wait. Each item and each run
     /// notifies once; what `on_screen` shows notifies not at all.
-    pub(crate) fn due_notices(&self, on_screen: OnScreen) -> (Vec<OrbNotice>, Vec<String>) {
+    pub(crate) fn due_notices(
+        &self,
+        on_screen: OnScreen,
+        waiting: &[WaitingItem],
+    ) -> (Vec<OrbNotice>, Vec<String>) {
         let now = self.system.now();
-        let waiting = self.waiting();
         let mut sent = lock(&self.notices);
         let first = sent.since.is_none();
         let since = *sent.since.get_or_insert(now);
