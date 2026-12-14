@@ -473,9 +473,27 @@ fn always_allow_adds_the_path_to_the_orb_s_file() {
         return;
     };
     let harness = &mut sheet.harness;
+    support::kit::open_page(harness, "Orbs");
     meetings_reads_garden(harness, &sheet.workspace, "Read the secret note.");
     let title = "Read Notes/Secret.md";
     wait_for_sheet(harness, title);
+    // The sheet gives the Orb the color the AI plugin's sidebar gives it.
+    let frame = harness.state().app().plugin_frame();
+    let sidebar = frame.sidebar("plugin:ai:ai").unwrap().as_ref().unwrap();
+    fn avatar_of(node: &app_core::ViewNode, name: &str) -> Option<PluginAvatar> {
+        if let app_core::ViewKind::Item { label, avatar, .. } = &node.kind
+            && label == name
+        {
+            return avatar.clone();
+        }
+        node.children
+            .iter()
+            .find_map(|child| avatar_of(child, name))
+    }
+    let listed = avatar_of(sidebar.root(), "Meetings").unwrap();
+    let asked = harness.state().app().ai_tool_prompt().unwrap();
+    assert_eq!(asked.avatar.color, listed.color);
+    assert_eq!(asked.avatar.text, listed.text);
     let dialog = harness.get_by_role_and_label(Role::AlertDialog, title);
     // The title names the note, so nothing repeats it.
     assert_eq!(shown(&dialog), [title, "Meetings · Meetings"]);

@@ -384,6 +384,17 @@ const ORB_COLORS: [crate::PluginColor; 6] = [
     crate::PluginColor::Brown,
 ];
 
+/// Which of [`ORB_COLORS`] the Orb `id` takes when its file names none:
+/// a hash of its ID in 32-bit wrapping arithmetic, which is what the AI
+/// plugin computes as WebAssembly, so the sheet and the plugin's pages
+/// give one Orb one color.
+fn orb_color_index(id: &str) -> usize {
+    let sum = id.bytes().fold(0u32, |sum, byte| {
+        sum.wrapping_mul(31).wrapping_add(u32::from(byte))
+    });
+    usize::try_from(sum % ORB_COLORS.len() as u32).unwrap_or(0)
+}
+
 /// The avatar of the Orb `id` named `title`, with the emoji or letters
 /// and the color its file gives, as the AI plugin draws it.
 pub(super) fn orb_avatar(
@@ -410,10 +421,7 @@ pub(super) fn orb_avatar(
         if id == workspace_format::orb::DEFAULT_ORB_ID {
             return C::Blue;
         }
-        let sum = id.bytes().fold(0usize, |sum, byte| {
-            sum.wrapping_mul(31).wrapping_add(usize::from(byte))
-        });
-        ORB_COLORS[sum % ORB_COLORS.len()]
+        ORB_COLORS[orb_color_index(id)]
     });
     let text = avatar
         .filter(|text| !text.trim().is_empty())
@@ -640,6 +648,36 @@ impl Settled {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The colors the AI plugin gives these Orbs, as its own test lists
+    /// them: the sheet gives each the same.
+    pub(crate) const ORB_COLOR_TABLE: &[(&str, crate::PluginColor)] = &[
+        ("orb_01jd8x3k9q2m7v4c6b1n0p5r8t", crate::PluginColor::Green),
+        ("orb_01jbcdefghjkmnpqrstvwxyz9z", crate::PluginColor::Purple),
+        ("orb_01k00000000000000000000001", crate::PluginColor::Orange),
+        ("orb_01kfx2m9q7r3t5v8w0y2z4a6c8", crate::PluginColor::Red),
+        ("orb_01j0000000000000000000000a", crate::PluginColor::Red),
+        ("orb_01hzzzzzzzzzzzzzzzzzzzzzzz", crate::PluginColor::Brown),
+    ];
+
+    #[test]
+    fn an_orb_s_color_is_the_one_the_ai_plugin_gives_it() {
+        for (id, color) in ORB_COLOR_TABLE {
+            assert_eq!(
+                orb_avatar(id, "Meetings", None, None).color,
+                Some(*color),
+                "{id}"
+            );
+        }
+        assert_eq!(
+            orb_avatar(workspace_format::orb::DEFAULT_ORB_ID, "Noura", None, None).color,
+            Some(crate::PluginColor::Blue)
+        );
+        assert_eq!(
+            orb_avatar(ORB_COLOR_TABLE[0].0, "Meetings", None, Some("gray")).color,
+            Some(crate::PluginColor::Gray)
+        );
+    }
 
     #[test]
     fn field_names_read_as_words() {

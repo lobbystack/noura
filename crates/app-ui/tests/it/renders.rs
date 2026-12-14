@@ -1508,7 +1508,7 @@ fn the_approval_sheet_renders_in_light_and_dark() {
                 (
                     "Bookkeeping",
                     PluginAvatar {
-                        text: Some("B".to_owned()),
+                        text: Some("📒".to_owned()),
                         color: Some(PluginColor::Orange),
                     },
                 ),
@@ -1593,5 +1593,55 @@ fn the_approval_sheet_renders_in_light_and_dark() {
             &format!("approval-menu-{}", theme_name(theme)),
             menu,
         );
+    }
+}
+
+/// Home's rows with long titles, cut between words, a run in its first
+/// minute and an undone run, in light and dark.
+#[test]
+#[ignore = "draws Orbs Home to PNG files, which needs a GPU"]
+fn orbs_home_rows_render_in_light_and_dark() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        if stage.install(&[support::plugins::AI], true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let long = "Compare the Italian number providers and draft the email to the board about \
+                    pricing and porting";
+        for (index, (title, undone)) in [(long, false), ("Tidy the client list", true)]
+            .into_iter()
+            .enumerate()
+        {
+            let id = format!("orb-run_01jd8x3k9q2m7v4c6b1n0p5r8{index}");
+            let mut record = done_record(&id, title, false);
+            if undone {
+                record = record.replacen("quiet: false\n", "quiet: false\nundo: undone\n", 1);
+            }
+            stage.write(
+                &format!("Chats/garden--5r8c0c/Runs/2026-12-12/{id}.md"),
+                &record,
+            );
+        }
+        let stage = stage.on_launch(|app| {
+            app.set_ai_client(std::sync::Arc::new(HomeAnswers));
+            app.set_ai_tool_gate(Some(std::sync::Arc::new(|_: &str| {
+                std::thread::sleep(Duration::from_secs(60));
+            })));
+        });
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        open_rail_page(&mut harness, "Orbs", Role::ListBox, "Home");
+        start_from_home(
+            &mut harness,
+            "Noura",
+            "Find out which of the three Italian number providers ports numbers fastest and \
+             what each charges",
+        );
+        harness.get_by_role_and_label(Role::Button, "Done").click();
+        settle(&mut harness);
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(&image, &format!("orbs-home-rows-{}", theme_name(theme)));
     }
 }
