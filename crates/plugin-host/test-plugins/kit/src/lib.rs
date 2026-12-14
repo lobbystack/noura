@@ -30,13 +30,18 @@
 //!   9:00 and Review at 9:15, which overlap; Deploy from 23:00 to 1:00 the
 //!   next day; First frost, all day on the 24th; and Seed market on
 //!   2026-11-07. Times are in Toronto's offsets.
+//! - `pickers`, titled Pickers: the grouped picker Crop, searched with
+//!   `Search crops`, whose sections are Recent, with Basil from Herbs and
+//!   Bean from Vegetables, then Vegetables, with Bean, Carrot and Pea, then
+//!   Herbs, with Basil and Dill, then Seeds, with Seed 1 to Seed 600. It
+//!   shows the crop each pick chose, Bean at first.
 
 use std::sync::Mutex;
 
 use jiff::{ToSpan, civil::Date};
 use plugin_sdk::{
-    CalendarMode, Color, Column, Event, Field, Item, Move, Node, Page, Plugin, SortOrder, Value,
-    View, VirtualRow,
+    CalendarMode, Color, Column, Event, Field, GroupedPickerOption, Item, Move, Node, Page,
+    PickerSection, Plugin, SortOrder, Value, View, VirtualRow,
 };
 
 /// The rows the Seeds list holds.
@@ -127,6 +132,8 @@ struct State {
     /// The calendar grid's mode and a day of its period.
     mode: CalendarMode,
     day: Date,
+    /// The crop the grouped picker shows chosen.
+    crop: Option<String>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -194,6 +201,7 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
         ],
         mode: CalendarMode::Week,
         day: TODAY,
+        crop: Some("bean".to_owned()),
     });
     f(state)
 }
@@ -210,6 +218,7 @@ impl Plugin for Kit {
             ("broken-rows", "Broken rows"),
             ("board", "Board"),
             ("calendar", "Calendar"),
+            ("pickers", "Pickers"),
         ]
         .into_iter()
         .map(|(id, title)| Page {
@@ -228,6 +237,7 @@ impl Plugin for Kit {
                 "broken-rows" => "Broken rows",
                 "board" => "Board",
                 "calendar" => "Calendar",
+                "pickers" => "Pickers",
                 _ => "Seeds",
             };
             let mut view = View::panel("root", Some(title));
@@ -238,6 +248,7 @@ impl Plugin for Kit {
                 "form" => form(&mut view, state),
                 "board" => board(&mut view, state),
                 "calendar" => calendar(&mut view, state),
+                "pickers" => pickers(&mut view, state),
                 "broken-rows" => {
                     let asked = if state.broken_asks.is_empty() {
                         "none".to_owned()
@@ -362,6 +373,51 @@ impl Plugin for Kit {
             }
         });
     }
+}
+
+/// The Pickers page: the grouped picker Crop.
+fn pickers(view: &mut View, state: &State) {
+    let option = |id: &str, label: &str, detail: Option<&str>| GroupedPickerOption {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        detail: detail.map(str::to_owned),
+    };
+    let section = |heading: &str, options: Vec<GroupedPickerOption>| PickerSection {
+        heading: heading.to_owned(),
+        options,
+    };
+    let seeds = (1..=600)
+        .map(|seed| option(&format!("seed-{seed}"), &format!("Seed {seed}"), None))
+        .collect();
+    view.grouped_picker(
+        View::ROOT,
+        "crop",
+        "Crop",
+        "Search crops",
+        vec![
+            section(
+                "Recent",
+                vec![
+                    option("basil", "Basil", Some("Herbs")),
+                    option("bean", "Bean", Some("Vegetables")),
+                ],
+            ),
+            section(
+                "Vegetables",
+                vec![
+                    option("bean", "Bean", None),
+                    option("carrot", "Carrot", None),
+                    option("pea", "Pea", None),
+                ],
+            ),
+            section(
+                "Herbs",
+                vec![option("basil", "Basil", None), option("dill", "Dill", None)],
+            ),
+            section("Seeds", seeds),
+        ],
+        state.crop.as_deref(),
+    );
 }
 
 /// Apply a move on the board or in the queue, except one into Done. A
@@ -583,6 +639,7 @@ fn keep(state: &mut State, field: Field) {
         ("sun", Value::Choice(choice)) => state.sun = choice,
         ("sown", Value::Date(date)) => state.sown = date,
         ("transplant", Value::DateTime(at)) => state.transplant = at,
+        ("crop", Value::Choice(choice)) => state.crop = choice,
         _ => {}
     }
 }

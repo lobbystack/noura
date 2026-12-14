@@ -207,6 +207,17 @@ fn messages_area(
         );
         ui.add_space(24.0);
     });
+    // Messages scrolled up past the top fade out under the page's title,
+    // so none looks cut.
+    let scrolled = output.state.clamped_offset().y.min(FADE);
+    if scrolled > 0.5 {
+        let palette = Palette::of(ui.ctx());
+        fade(
+            ui,
+            Rect::from_min_size(area.min, vec2(area.width(), scrolled)),
+            palette.background,
+        );
+    }
     let end = output.content_size.y - output.inner_rect.height();
     if output.state.clamped_offset().y < end - 4.0 {
         let button = Rect::from_center_size(
@@ -225,6 +236,22 @@ fn messages_area(
             ui.ctx().request_repaint();
         }
     }
+}
+
+/// How tall the fade at the top of scrolled messages runs.
+const FADE: f32 = 24.0;
+
+/// `color` over the top of `rect`, fading to nothing at its bottom.
+fn fade(ui: &Ui, rect: Rect, color: Color32) {
+    let mut mesh = egui::Mesh::default();
+    let clear = Color32::TRANSPARENT;
+    mesh.colored_vertex(rect.left_top(), color);
+    mesh.colored_vertex(rect.right_top(), color);
+    mesh.colored_vertex(rect.left_bottom(), clear);
+    mesh.colored_vertex(rect.right_bottom(), clear);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
 /// The nodes of a conversation or an open activity, top to bottom, with
@@ -296,7 +323,15 @@ pub(super) fn message(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             ui.spacing_mut().item_spacing.y = 4.0;
             match author {
                 MessageAuthor::You => bubble(ui, text, &palette),
-                MessageAuthor::Other if text.is_empty() && detail.is_none() => coming(ui),
+                // A finished answer, one with a line under it, never shows the
+                // dots, even when it has no text.
+                MessageAuthor::Other
+                    if text.is_empty() && detail.is_none() && warning.is_none() =>
+                {
+                    coming(ui)
+                }
+                // A finished answer with no text shows only its line.
+                MessageAuthor::Other if text.trim().is_empty() => {}
                 MessageAuthor::Other => {
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         if let Some(url) = markdown::show(ui, text) {

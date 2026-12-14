@@ -1,24 +1,41 @@
-//! What the kernel draws for AI: the AI section of Settings, where you
-//! connect a provider by pasting its key, which goes to the credential
-//! store, the switch that says whether Noura asks before the AI changes
-//! your workspace, and the prompt that asks before such a tool call runs.
-//! Plugins draw none of them, so no plugin can allow its own tool calls
-//! or read a key.
+//! What the kernel draws for AI: the providers and models on the AI
+//! plugin's page in Plugins, where you connect a provider by pasting its
+//! key, which goes to the credential store, and choose which of its
+//! models the pickers offer; the switch that says whether Noura asks
+//! before the AI changes your workspace; and the prompt that asks before
+//! such a tool call runs. Plugins draw none of them, so no plugin can
+//! allow its own tool calls or read a key.
 
-use app_core::{AiProviderInput, AiProviderRow, App, ChatGptStatus, approvals::ApprovalScope};
-use egui::{Frame, Id, Margin, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
+use std::collections::{BTreeSet, HashMap};
+
+use app_core::{
+    AiProviderChoice, AiProviderInput, AiProviderModel, AiProviderRow, App, ChatGptStatus,
+    approvals::ApprovalScope,
+};
+use egui::{
+    Frame, Id, Margin, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role,
+    pos2, vec2,
+};
 use zeroize::Zeroizing;
 
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, badge},
-    theme::Palette,
+    icons,
+    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
 };
 
-/// What the AI section remembers between frames.
+/// The height of a provider's row.
+const ROW_HEIGHT: f32 = 48.0;
+/// The height of a model's row under its provider.
+const MODEL_ROW_HEIGHT: f32 = 40.0;
+/// How far a model's name sits in from its provider's.
+const MODEL_INDENT: f32 = 24.0;
+
+/// What the AI providers and models remember between frames.
 #[derive(Default)]
 pub(crate) struct AiSettingsView {
-    /// The provider row you opened, by its kind, or [`CUSTOM`].
-    open: Option<String>,
+    /// The row you opened.
+    open: Option<OpenRow>,
     /// The key being pasted in the open row. It leaves memory when the
     /// row closes or the key saves.
     key: Zeroizing<String>,
@@ -28,11 +45,54 @@ pub(crate) struct AiSettingsView {
     problem: Option<String>,
     /// Why the last flip of the asking switch didn't go in.
     asking_problem: Option<String>,
+    /// What you typed in Search providers.
+    search: String,
+    /// What you typed in Search models.
+    model_search: String,
+    /// The providers whose models show, by ID.
+    models_open: BTreeSet<String>,
+    /// Each provider's models, read again once its row changes.
+    models: HashMap<String, Listed>,
+    /// Why the last change to a model didn't go in.
+    models_problem: Option<String>,
 }
 
-/// The row for providers that need an address: Ollama and servers that
-/// speak OpenAI's interface.
-const CUSTOM: &str = "custom";
+/// One provider's models as the Models list last read them.
+struct Listed {
+    /// The provider's row they were read for.
+    row: AiProviderRow,
+    models: Vec<AiProviderModel>,
+    /// Each model's name and ID in lower case, for Search models.
+    folded: Vec<String>,
+}
+
+/// A row of the Providers list you can open.
+#[derive(Clone, PartialEq, Eq)]
+enum OpenRow {
+    /// A catalog provider, by its catalog ID.
+    Provider(String),
+    /// Local or custom: providers that need an address, Ollama and
+    /// servers that speak OpenAI's interface.
+    Custom,
+}
+
+/// The providers the list shows for `query`: with none, the featured
+/// ones and any other you connected; otherwise each whose name or ID
+/// holds it, ignoring case.
+fn shown_choices<'a>(choices: &'a [AiProviderChoice], query: &str) -> Vec<&'a AiProviderChoice> {
+    let query = query.trim().to_lowercase();
+    choices
+        .iter()
+        .filter(|choice| {
+            if query.is_empty() {
+                choice.featured || choice.connected
+            } else {
+                choice.name.to_lowercase().contains(&query)
+                    || choice.id.to_lowercase().contains(&query)
+            }
+        })
+        .collect()
+}
 
 /// Local or custom's fields: only what such a provider needs.
 #[derive(Default)]
@@ -59,19 +119,27 @@ impl Change {
     }
 }
 
-/// A section's title with an optional button at its end, then a line
-/// under it, as the legacy AI settings drew its sections.
-fn section_title(ui: &mut Ui, title: &str, text: Option<&str>) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
-        crate::common::field_label(ui, title);
-        if let Some(text) = text {
-            crate::common::muted(ui, text);
-        }
-    });
-    ui.add_space(16.0);
-    ui.separator();
+/// A change to a provider's models, by the provider's ID.
+enum ModelChange {
+    One {
+        provider: String,
+        model: String,
+        on: bool,
+    },
+    All {
+        provider: String,
+        on: bool,
+    },
 }
+
+/// A part's title, such as Providers, with the space under it.
+pub(crate) fn section_title(ui: &mut Ui, title: &str) {
+    crate::common::field_label(ui, title);
+    ui.add_space(4.0);
+}
+
+/// The space between two parts, such as Providers and Models.
+pub(crate) const SECTION_GAP: f32 = 32.0;
 
 /// A divider between two rows of a section's list.
 fn row_line(ui: &mut Ui) {
@@ -81,80 +149,104 @@ fn row_line(ui: &mut Ui) {
         .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, palette.border));
 }
 
+/// A search field the width of the section.
+fn search_field(ui: &mut Ui, text: &mut String, label: &str) {
+    ui.add(
+        TextEdit::singleline(text)
+            .hint_text(label)
+            .desired_width(f32::INFINITY),
+    )
+    .accessible_name(label);
+}
+
 /// A row you open and close: its name, a badge at its end and a caret.
 /// Returns whether you clicked it.
-fn provider_row(ui: &mut Ui, name: &str, badge_text: Option<&str>, open: bool) -> bool {
+pub(crate) fn provider_row(ui: &mut Ui, name: &str, badge_text: Option<&str>, open: bool) -> bool {
+    row(ui, name, badge_text, open, false).0
+}
+
+/// A row you open and close, as [`provider_row`], that can also hold a
+/// More button before its caret. Returns whether you clicked the row,
+/// and More's response when it has one.
+fn row(
+    ui: &mut Ui,
+    name: &str,
+    badge_text: Option<&str>,
+    open: bool,
+    more: bool,
+) -> (bool, Option<egui::Response>) {
     let palette = Palette::of(ui.ctx());
     let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.0), egui::Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, name));
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_expanded(open));
+    // The caret, then More, then the badge, from the row's end.
+    let caret =
+        Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(16.0, 16.0));
+    let more_rect = Rect::from_center_size(
+        pos2(caret.left() - 8.0 - 14.0, rect.center().y),
+        vec2(28.0, 28.0),
+    );
+    let end = if more {
+        more_rect.left() - 8.0
+    } else {
+        caret.left() - 8.0
+    };
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if response.hovered() {
-            painter.rect_filled(
-                rect,
-                crate::theme::radius(1.0),
-                palette.muted.gamma_multiply(0.5),
-            );
+            painter.rect_filled(rect, radius(1.0), palette.muted.gamma_multiply(0.5));
         }
         if response.has_focus() {
-            crate::common::focus_ring(painter, rect, crate::theme::radius(1.0), &palette);
+            crate::common::focus_ring(painter, rect, radius(1.0), &palette);
         }
         let title = painter.layout_no_wrap(
             name.to_owned(),
-            crate::theme::font(
-                ui.ctx(),
-                crate::theme::BODY_SIZE,
-                crate::theme::Weight::Medium,
-            ),
+            font(ui.ctx(), BODY_SIZE, Weight::Medium),
             palette.foreground,
         );
         painter.galley(
-            egui::pos2(rect.left() + 8.0, rect.center().y - title.size().y / 2.0),
+            pos2(rect.left() + 8.0, rect.center().y - title.size().y / 2.0),
             title,
             palette.foreground,
         );
-        let caret = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 16.0, rect.center().y),
-            egui::vec2(16.0, 16.0),
-        );
         let icon = if open {
-            crate::icons::CARET_DOWN
+            icons::CARET_DOWN
         } else {
-            crate::icons::CARET_RIGHT
+            icons::CARET_RIGHT
         };
-        crate::icons::paint(painter, icon, caret, palette.muted_foreground, false);
+        icons::paint(painter, icon, caret, palette.muted_foreground, false);
     }
     if let Some(text) = badge_text {
         let galley = ui.painter().layout_no_wrap(
             text.to_owned(),
-            crate::theme::font(
-                ui.ctx(),
-                crate::theme::SUPPORTING_SIZE,
-                crate::theme::Weight::Medium,
-            ),
+            font(ui.ctx(), SUPPORTING_SIZE, Weight::Medium),
             palette.foreground,
         );
         let width = galley.size().x + 16.0;
-        let badge_rect = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 32.0 - width / 2.0, rect.center().y),
-            egui::vec2(width, 20.0),
-        );
+        let badge_rect =
+            Rect::from_center_size(pos2(end - width / 2.0, rect.center().y), vec2(width, 20.0));
         let mut badge_ui = ui.new_child(UiBuilder::new().max_rect(badge_rect));
         badge(&mut badge_ui, text);
     }
-    response.clicked()
+    let more = more.then(|| {
+        let mut more_ui = ui.new_child(UiBuilder::new().max_rect(more_rect));
+        Btn::icon_only(icons::MORE, "More")
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .show(&mut more_ui)
+    });
+    (response.clicked(), more)
 }
 
-/// The open row's key field: its title with a key icon, what to paste,
-/// the field and Save key, then Remove key once it is connected. Returns
-/// whether you saved the key.
-fn key_field(
+/// The open row's key field: a key icon and its label, the field and
+/// Save key, then Remove key once there is a key. `hint` shows in the
+/// empty field. Returns whether you saved the key.
+pub(crate) fn key_field(
     ui: &mut Ui,
-    name: &str,
     key: &mut Zeroizing<String>,
+    hint: &str,
     connected: bool,
     remove: &mut bool,
 ) -> bool {
@@ -169,19 +261,20 @@ fn key_field(
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 let palette = Palette::of(ui.ctx());
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
-                crate::icons::paint(
+                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                icons::paint(
                     ui.painter(),
-                    crate::icons::KEY,
+                    icons::KEY,
                     rect,
-                    palette.foreground,
+                    palette.muted_foreground,
                     false,
                 );
-                crate::common::field_label(ui, name);
+                crate::common::field_label(ui, "API key");
             });
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 let button = Btn::new("Save key")
                     .variant(Variant::Default)
                     .enabled(!key.trim().is_empty());
@@ -189,7 +282,7 @@ fn key_field(
                     .add(
                         TextEdit::singleline(&mut **key)
                             .password(true)
-                            .hint_text("sk-...")
+                            .hint_text(hint)
                             .desired_width(button.room_before(ui)),
                     )
                     .accessible_name("API key");
@@ -209,21 +302,34 @@ fn key_field(
     save
 }
 
-/// The AI section of Settings: the providers Noura connects to, each
-/// opening a key field, then Local or custom, then what each provider
-/// may read in the open workspace.
+/// The AI providers and their models, as the AI plugin's page in
+/// Settings shows them: the providers Noura connects to, each opening a
+/// key field, then Local or custom, then each connected provider's
+/// models with a switch on each.
 pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
     // The rows below set their own spacing; what follows on the page, such
     // as the Web search card, gets its spacing back.
-    ui.scope(|ui| providers(ui, app, view));
+    ui.scope(|ui| providers_and_models(ui, app, view));
 }
 
-fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
+fn providers_and_models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
     if let Some(problem) = app.ai_settings_problem() {
         alert(ui, &problem);
         return;
     }
     let rows = app.ai_providers();
+    providers(ui, app, view, &rows);
+    // Read again: a key saved above adds a provider.
+    let rows = app.ai_providers();
+    if !rows.is_empty() {
+        ui.add_space(SECTION_GAP);
+        models(ui, app, view, &rows);
+    }
+}
+
+/// The Providers part: Search providers, then the catalog's providers,
+/// then Local or custom.
+fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProviderRow]) {
     let choices = app.ai_provider_choices();
     let chatgpt = app.chatgpt_status();
     if chatgpt.first_sign_in {
@@ -231,47 +337,49 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
     }
     let mut change = None;
     ui.spacing_mut().item_spacing.y = 8.0;
-    section_title(ui, "Providers", None);
+    section_title(ui, "Providers");
     if let Some(problem) = &view.problem {
         alert(ui, problem);
     }
+    search_field(ui, &mut view.search, "Search providers");
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut toggled = None;
     let mut connect = None;
-    for (index, choice) in choices.iter().enumerate() {
+    let shown = shown_choices(&choices, &view.search);
+    if shown.is_empty() {
+        Frame::new()
+            .inner_margin(Margin::symmetric(8, 16))
+            .show(ui, |ui| crate::common::muted(ui, "No providers"));
+    }
+    for (index, choice) in shown.into_iter().enumerate() {
         if index > 0 {
             row_line(ui);
         }
-        let open = view.open.as_deref() == Some(choice.kind);
+        let row = OpenRow::Provider(choice.id.to_owned());
+        let open = view.open.as_ref() == Some(&row);
         let builder = UiBuilder::new()
             .accessibility_role(Role::Group)
             .accessibility_label(choice.name);
-        ui.push_id(("ai-provider", choice.kind), |ui| {
+        ui.push_id(("ai-provider", choice.id), |ui| {
             ui.bounded_scope(builder, |ui| {
                 // Only a connected provider says so. OpenAI says when your
                 // ChatGPT plan answers in place of a key.
-                let plan = choice.kind == "openai" && chatgpt.signed_in;
+                let plan = choice.id == "openai" && chatgpt.signed_in;
                 let status = if choice.connected {
                     Some("Connected")
                 } else {
                     plan.then_some("ChatGPT plan")
                 };
                 if provider_row(ui, choice.name, status, open) {
-                    toggled = Some(choice.kind.to_owned());
+                    toggled = Some(row);
                 }
-                if open && choice.kind == "openai" {
+                if open && choice.id == "openai" {
                     chatgpt_plan(ui, app, &chatgpt);
                 }
                 if open {
                     let mut remove = false;
-                    if key_field(
-                        ui,
-                        choice.name,
-                        &mut view.key,
-                        choice.connected,
-                        &mut remove,
-                    ) {
-                        connect = Some(choice.kind);
+                    if key_field(ui, &mut view.key, "sk-...", choice.connected, &mut remove) {
+                        connect = Some(choice.id);
                     }
                     if remove && let Some(id) = &choice.provider {
                         change = Some(Change::RemoveKey(id.clone()));
@@ -292,7 +400,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
                 .any(|choice| choice.provider.as_deref() == Some(row.id.as_str()))
         })
         .collect();
-    let open = view.open.as_deref() == Some(CUSTOM);
+    let open = view.open == Some(OpenRow::Custom);
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label("Local or custom");
@@ -300,13 +408,13 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
         let count = (!custom_rows.is_empty()).then(|| format!("{} set up", custom_rows.len()));
         let status = count.as_deref();
         if provider_row(ui, "Local or custom", status, open) {
-            toggled = Some(CUSTOM.to_owned());
+            toggled = Some(OpenRow::Custom);
         }
         if open {
             for row in &custom_rows {
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
-                    ui.label(RichText::new(&row.name).size(crate::theme::BODY_SIZE));
+                    ui.label(RichText::new(&row.name).size(BODY_SIZE));
                     crate::common::muted(ui, &row.model);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let label = format!("Remove {}", row.name);
@@ -328,8 +436,8 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
             }
         }
     });
-    if let Some(kind) = connect {
-        match app.connect_ai_provider(kind, &view.key) {
+    if let Some(id) = connect {
+        match app.connect_ai_provider(id, &view.key) {
             Ok(_) => {
                 view.problem = None;
                 view.key = Zeroizing::new(String::new());
@@ -338,9 +446,9 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
             Err(error) => view.problem = Some(error.message),
         }
     }
-    if let Some(kind) = toggled {
+    if let Some(row) = toggled {
         view.key = Zeroizing::new(String::new());
-        view.open = (view.open.as_deref() != Some(kind.as_str())).then_some(kind);
+        view.open = (view.open.as_ref() != Some(&row)).then_some(row);
     }
 
     if let Some(change) = change {
@@ -454,6 +562,221 @@ fn plan_notice(ui: &mut Ui, app: &mut App) {
     }
 }
 
+/// The models of the provider `row`, read again only once the row
+/// changed, as turning a model off changes it.
+fn listed<'a>(
+    cache: &'a mut HashMap<String, Listed>,
+    app: &App,
+    row: &AiProviderRow,
+) -> &'a Listed {
+    let stale = cache.get(&row.id).is_none_or(|listed| listed.row != *row);
+    if stale {
+        let models = app.ai_provider_models(&row.id);
+        let folded = models
+            .iter()
+            .map(|model| format!("{} {}", model.name, model.id).to_lowercase())
+            .collect();
+        cache.insert(
+            row.id.clone(),
+            Listed {
+                row: row.clone(),
+                models,
+                folded,
+            },
+        );
+    }
+    &cache[&row.id]
+}
+
+/// The Models part: Search models, then a row for each provider you set
+/// up that opens its models, each with a switch. While you search, every
+/// provider with a matching model shows it.
+fn models(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView, rows: &[AiProviderRow]) {
+    view.models
+        .retain(|id, _| rows.iter().any(|row| row.id == *id));
+    ui.spacing_mut().item_spacing.y = 8.0;
+    section_title(ui, "Models");
+    if let Some(problem) = &view.models_problem {
+        alert(ui, problem);
+    }
+    search_field(ui, &mut view.model_search, "Search models");
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let query = view.model_search.trim().to_lowercase();
+    let searching = !query.is_empty();
+    let mut change = None;
+    let mut toggled = None;
+    let mut shown_any = false;
+    for row in rows {
+        let listed = listed(&mut view.models, app, row);
+        let matching: Vec<&AiProviderModel> = listed
+            .models
+            .iter()
+            .zip(&listed.folded)
+            .filter(|(_, folded)| folded.contains(&query))
+            .map(|(model, _)| model)
+            .collect();
+        if searching && matching.is_empty() {
+            continue;
+        }
+        if shown_any {
+            row_line(ui);
+        }
+        shown_any = true;
+        let open = searching || view.models_open.contains(&row.id);
+        let label = format!("{} models", row.name);
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Group)
+            .accessibility_label(&label);
+        ui.push_id(("ai-models", &row.id), |ui| {
+            ui.bounded_scope(builder, |ui| {
+                let (clicked, more) = self::row(ui, &row.name, None, open, true);
+                if clicked {
+                    toggled = Some(row.id.clone());
+                }
+                if let Some(more) = more {
+                    let id = row.id.clone();
+                    more_menu(ui, &more, &mut change, id);
+                }
+                if open {
+                    if let Some(chosen) = model_rows(ui, &matching) {
+                        change = Some(ModelChange::One {
+                            provider: row.id.clone(),
+                            model: chosen.0,
+                            on: chosen.1,
+                        });
+                    }
+                    ui.add_space(8.0);
+                }
+            });
+        });
+    }
+    if !shown_any {
+        Frame::new()
+            .inner_margin(Margin::symmetric(8, 16))
+            .show(ui, |ui| crate::common::muted(ui, "No models"));
+    }
+    if let Some(id) = toggled
+        && !view.models_open.remove(&id)
+    {
+        view.models_open.insert(id);
+    }
+    let Some(change) = change else {
+        return;
+    };
+    let result = match change {
+        ModelChange::One {
+            provider,
+            model,
+            on,
+        } => app.set_ai_model_enabled(&provider, &model, on),
+        ModelChange::All { provider, on } => {
+            let ids: Vec<String> = view
+                .models
+                .get(&provider)
+                .map(|listed| listed.models.iter().map(|model| model.id.clone()).collect())
+                .unwrap_or_default();
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            app.set_ai_models_enabled(&provider, &ids, on)
+        }
+    };
+    view.models_problem = result.err().map(|error| error.message);
+}
+
+/// The menu More opens on a provider's row in Models: Turn all on and
+/// Turn all off.
+fn more_menu(
+    ui: &mut Ui,
+    more: &egui::Response,
+    change: &mut Option<ModelChange>,
+    provider: String,
+) {
+    egui::Popup::menu(more)
+        .frame(crate::common::menu_frame(ui.ctx()))
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_width(160.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (text, on) in [("Turn all on", true), ("Turn all off", false)] {
+                if crate::common::menu_item(ui, None, text, None, false, true).clicked() {
+                    *change = Some(ModelChange::All {
+                        provider: provider.clone(),
+                        on,
+                    });
+                    ui.close();
+                }
+            }
+        });
+}
+
+/// The rows of `models`, drawing only those in view, as a provider can
+/// offer hundreds. Each shows the model's name and a switch; the
+/// provider's own model says Default, and its switch stays on. Returns
+/// the model you switched, and whether it's now on.
+fn model_rows(ui: &mut Ui, models: &[&AiProviderModel]) -> Option<(String, bool)> {
+    let palette = Palette::of(ui.ctx());
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(width, models.len() as f32 * MODEL_ROW_HEIGHT),
+        Sense::hover(),
+    );
+    let clip = ui.clip_rect().intersect(rect);
+    if !clip.is_positive() {
+        return None;
+    }
+    let first = ((clip.top() - rect.top()) / MODEL_ROW_HEIGHT).floor() as usize;
+    let last =
+        (((clip.bottom() - rect.top()) / MODEL_ROW_HEIGHT).ceil() as usize).min(models.len());
+    let mut switched = None;
+    for (index, model) in models.iter().enumerate().take(last).skip(first) {
+        let row_rect = Rect::from_min_size(
+            pos2(rect.left(), rect.top() + index as f32 * MODEL_ROW_HEIGHT),
+            vec2(width, MODEL_ROW_HEIGHT),
+        );
+        let mut row_ui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(row_rect)
+                .id_salt(("ai-model", &model.id))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        // The switch ends where the caret above it does.
+        let switch_left = row_rect.right() - 8.0 - 32.0;
+        let left = row_rect.left() + 8.0 + MODEL_INDENT;
+        let badge_room = if model.default { 72.0 } else { 0.0 };
+        let name = egui::WidgetText::from(RichText::new(&model.name).size(BODY_SIZE)).into_galley(
+            &row_ui,
+            Some(egui::TextWrapMode::Truncate),
+            (switch_left - 16.0 - left - badge_room).max(0.0),
+            egui::TextStyle::Body,
+        );
+        let name_width = name.size().x;
+        row_ui.painter().galley(
+            pos2(left, row_rect.center().y - name.size().y / 2.0),
+            name,
+            palette.foreground,
+        );
+        if model.default {
+            let badge_rect = Rect::from_min_size(
+                pos2(left + name_width + 8.0, row_rect.center().y - 10.0),
+                vec2(64.0, 20.0),
+            );
+            let mut badge_ui = row_ui.new_child(UiBuilder::new().max_rect(badge_rect));
+            badge(&mut badge_ui, "Default");
+        }
+        let switch_rect = Rect::from_min_size(
+            pos2(switch_left, row_rect.center().y - 10.0),
+            vec2(32.0, 20.0),
+        );
+        let mut switch_ui = row_ui.new_child(UiBuilder::new().max_rect(switch_rect));
+        let mut on = model.enabled;
+        let response = crate::common::switch(&mut switch_ui, &mut on, &model.name, !model.default);
+        if response.changed() {
+            switched = Some((model.id.clone(), on));
+        }
+    }
+    switched
+}
+
 /// Local or custom's form: Ollama or a server that speaks OpenAI's
 /// interface, its address, its model and, for the latter, its key.
 /// Returns whether it saved.
@@ -544,6 +867,8 @@ fn custom_form(
                         enabled: true,
                         key,
                         context_window: None,
+                        shown_models: None,
+                        hidden_models: None,
                     });
                     match result {
                         Ok(_) => {

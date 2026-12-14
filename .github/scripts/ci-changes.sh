@@ -25,6 +25,11 @@ warm=false
 # reads the format spec, its fixtures, the plugin guides and the notices.
 affects_rust() {
   case "$1" in
+    # The AI kernel and the prompt-injection corpus, whose fixtures are
+    # YAML: a change to either runs the corpus with the Rust tests.
+    crates/app-core/src/ai/* | crates/app-core/src/ai.rs | crates/app-core/src/approvals.rs) return 0 ;;
+    crates/local-core/src/ai/* | crates/local-core/src/ai.rs) return 0 ;;
+    crates/app-core/tests/it/injection/*) return 0 ;;
     docs/workspace-format/* | docs/plugins/* | THIRD_PARTY_NOTICES.md) return 0 ;;
     apps/website/* | docs/* | .agents/* | .claude/* | .opencode/*) return 1 ;;
     package.json | bun.lock | prettier.config.js | .prettierignore) return 1 ;;

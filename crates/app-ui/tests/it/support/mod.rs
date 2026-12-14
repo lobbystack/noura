@@ -362,6 +362,8 @@ pub fn set_up_provider(app_data: &Path) {
             enabled: true,
             key: None,
             context_window: None,
+            shown_models: None,
+            hidden_models: None,
         })
         .unwrap();
 }

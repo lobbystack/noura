@@ -330,6 +330,20 @@ fn style(palette: Palette, mut visuals: Visuals) -> Style {
     style.spacing.window_margin = Margin::same(16);
     style.spacing.menu_margin = Margin::same(4);
     style.spacing.indent = 12.0;
+    // Every scroll bar keeps out of the way, as the system's do: a thin
+    // handle and no track, shown only while you point at the area or
+    // scroll it.
+    let scroll = &mut style.spacing.scroll;
+    scroll.floating = true;
+    scroll.bar_width = 6.0;
+    scroll.floating_width = 4.0;
+    scroll.bar_outer_margin = 4.0;
+    scroll.dormant_background_opacity = 0.0;
+    scroll.active_background_opacity = 0.0;
+    scroll.interact_background_opacity = 0.0;
+    scroll.dormant_handle_opacity = 0.0;
+    scroll.active_handle_opacity = 0.35;
+    scroll.interact_handle_opacity = 0.6;
 
     visuals.override_text_color = None;
     visuals.panel_fill = palette.background;

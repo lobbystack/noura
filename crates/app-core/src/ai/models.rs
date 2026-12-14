@@ -14,11 +14,16 @@
 //! Grok 3 Mini takes `low` or `high`. `genai` writes each provider's own
 //! parameter from the [`AiReasoning`] a request carries.
 
-use local_core::AiReasoning;
-use plugin_host::{AiEffort, AiModel, AiProvider};
+use local_core::{AiProviderConfig, AiReasoning};
+use plugin_host::{AiEffort, AiModel};
 
-/// Anthropic's current models, which Noura lists for an Anthropic
-/// provider beside its own model.
+use jiff::Timestamp;
+
+use super::catalog::{AiCatalogModel, catalog_entry};
+
+/// Anthropic's current models, which Noura lists beside its own model for
+/// an Anthropic provider that matches no catalog entry, such as one at a
+/// proxy's address.
 const ANTHROPIC_MODELS: [&str; 4] = [
     "claude-fable-5-2",
     "claude-opus-5-5",
@@ -41,25 +46,43 @@ const WINDOWS: [(&str, &str, u32); 10] = [
     ("openai", "gpt-6-luna", 1_050_000),
     ("gemini", "gemini-4-hydrogen", 1_000_000),
     ("groq", "openai/gpt-oss-120b", 131_072),
-    ("together", "openai/gpt-oss-120b", 131_072),
+    ("together", "deepseek-ai/DeepSeek-V4.1-Flash", 1_000_000),
     ("deepseek", "deepseek-flash", 1_000_000),
     ("cohere", "command-a-03-2025", 256_000),
 ];
 
-/// The context window of the model `model` of a provider of `kind`:
-/// the one you `set` for the provider, then the one Noura knows for the
-/// model, then the one the provider `reported`, then
-/// [`FALLBACK_WINDOW`].
+/// The context window of the model `model` of a provider of `kind` at
+/// `endpoint`: the one you `set` for the provider, then the one Noura
+/// checked for the model, then the models.dev catalog's, then the one
+/// the provider `reported`, then [`FALLBACK_WINDOW`].
 pub(crate) fn context_window(
     kind: &str,
+    endpoint: Option<&str>,
     model: &str,
     set: Option<u32>,
     reported: Option<u32>,
 ) -> u32 {
     set.filter(|window| *window > 0)
         .or_else(|| known_window(kind, model))
+        .or_else(|| catalog_window(kind, endpoint, model))
         .or(reported.filter(|window| *window > 0))
         .unwrap_or(FALLBACK_WINDOW)
+}
+
+/// The context window the models.dev catalog gives the model `model` of
+/// the entry a provider of `kind` at `endpoint` matches. OpenAI's other
+/// kinds at OpenAI's own address read OpenAI's entry.
+fn catalog_window(kind: &str, endpoint: Option<&str>, model: &str) -> Option<u32> {
+    let kind = match (kind, endpoint) {
+        ("openai_resp" | "chatgpt", None) => "openai",
+        (kind, _) => kind,
+    };
+    catalog_entry(kind, endpoint)?
+        .models
+        .iter()
+        .find(|known| known.id == model)?
+        .context_window
+        .filter(|window| *window > 0)
 }
 
 /// The context window Noura knows for the model `model` of a provider of
@@ -123,23 +146,140 @@ const fn efforts(efforts: &'static [AiEffort], default: Option<AiEffort>) -> Eff
     }
 }
 
-/// The models of `providers`, provider by provider, each one's own model
-/// first and then the others Noura knows for its kind.
-pub(crate) fn models(providers: &[AiProvider]) -> Vec<AiModel> {
-    let mut models: Vec<AiModel> = Vec::new();
-    for provider in providers {
-        let known: &[&str] = match provider.kind.as_str() {
+/// How far back a model's release counts as recent: six average months,
+/// as OpenCode measures them.
+const RECENT: std::time::Duration = std::time::Duration::from_millis(6 * 2_629_746_000);
+
+/// A model a provider offers, with whether the plugins' pickers show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Offered {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) context_window: Option<u32>,
+    pub(crate) shown: bool,
+}
+
+/// The models `provider` offers at `now`: its own model first, then the
+/// others of the catalog entry it matches by kind and address, by name. A
+/// provider that matches none, such as an Ollama server, offers its own
+/// model, and an Anthropic one also Anthropic's current models.
+///
+/// The pickers show the provider's own model, and any other you chose to
+/// show and didn't hide. A model you didn't choose for shows when
+/// [`shown_at_first`] says so, as OpenCode decides.
+pub(crate) fn offered(provider: &AiProviderConfig, now: Timestamp) -> Vec<Offered> {
+    let kind = provider.kind.as_str();
+    let shown = |id: &str, at_first: bool| {
+        id == provider.model
+            || (!provider.hidden_models.iter().any(|hidden| hidden == id)
+                && (at_first || provider.shown_models.iter().any(|shown| shown == id)))
+    };
+    let named = |id: &str, catalog_name: Option<&str>, context_window: Option<u32>, at_first| {
+        Offered {
+            id: id.to_owned(),
+            // models.dev names a model it doesn't list by its ID; Noura's
+            // own names read better then.
+            name: catalog_name
+                .filter(|catalog_name| *catalog_name != id)
+                .map_or_else(|| name(kind, id), str::to_owned),
+            context_window,
+            shown: shown(id, at_first),
+        }
+    };
+    let Some(entry) = catalog_entry(kind, provider.endpoint.as_deref()) else {
+        let known: &[&str] = match kind {
             "anthropic" => &ANTHROPIC_MODELS,
             _ => &[],
         };
-        let mut ids = vec![provider.model.as_str()];
-        ids.extend(known.iter().copied().filter(|id| *id != provider.model));
-        for id in ids {
-            let efforts = efforts_of(&provider.kind, id);
+        let mut offered = vec![named(&provider.model, None, None, true)];
+        offered.extend(
+            known
+                .iter()
+                .filter(|id| **id != provider.model)
+                .map(|id| named(id, None, None, true)),
+        );
+        return offered;
+    };
+    let at_first = shown_at_first(&entry.models, now);
+    let own = entry.models.iter().find(|model| model.id == provider.model);
+    let mut offered = vec![named(
+        &provider.model,
+        own.map(|model| model.name.as_str()),
+        own.and_then(|model| model.context_window),
+        true,
+    )];
+    offered.extend(
+        entry
+            .models
+            .iter()
+            .zip(at_first)
+            .filter(|(model, _)| model.id != provider.model)
+            .map(|(model, at_first)| {
+                named(&model.id, Some(&model.name), model.context_window, at_first)
+            }),
+    );
+    offered
+}
+
+/// Whether each of a provider's catalog `models` shows until you choose,
+/// at `now`, by OpenCode's rule: the newest release of each family among
+/// the models released within six months of `now`, a tie going to the
+/// first listed, and every model without a release date.
+pub(crate) fn shown_at_first(models: &[AiCatalogModel], now: Timestamp) -> Vec<bool> {
+    let released: Vec<Option<Timestamp>> = models
+        .iter()
+        .map(|model| model.release_date.as_deref().and_then(release))
+        .collect();
+    let recent = |released: Timestamp| now.duration_since(released).unsigned_abs() < RECENT;
+    // The newest recent model of each family, as an index into `models`.
+    let mut newest: Vec<(Option<&str>, usize)> = Vec::new();
+    for (index, model) in models.iter().enumerate() {
+        if !released[index].is_some_and(recent) {
+            continue;
+        }
+        let family = model.family.as_deref();
+        match newest.iter_mut().find(|(known, _)| *known == family) {
+            Some((_, best)) => {
+                if model.release_date > models[*best].release_date {
+                    *best = index;
+                }
+            }
+            None => newest.push((family, index)),
+        }
+    }
+    (0..models.len())
+        .map(|index| released[index].is_none() || newest.iter().any(|(_, best)| *best == index))
+        .collect()
+}
+
+/// The instant a `YYYY-MM-DD` or `YYYY-MM` release date starts, in UTC,
+/// or none when it isn't one.
+fn release(date: &str) -> Option<Timestamp> {
+    let day = match date.len() {
+        7 => format!("{date}-01"),
+        10 => date.to_owned(),
+        _ => return None,
+    };
+    let day: jiff::civil::Date = day.parse().ok()?;
+    day.to_zoned(jiff::tz::TimeZone::UTC)
+        .ok()
+        .map(|zoned| zoned.timestamp())
+}
+
+/// The models of `providers` the pickers show at `now`, provider by
+/// provider, each one's own model first.
+pub(crate) fn models(providers: &[AiProviderConfig], now: Timestamp) -> Vec<AiModel> {
+    let mut models: Vec<AiModel> = Vec::new();
+    for provider in providers {
+        for model in offered(provider, now) {
+            if !model.shown {
+                continue;
+            }
+            let efforts = efforts_of(&provider.kind, &model.id);
             models.push(AiModel {
                 provider: provider.id.clone(),
-                id: id.to_owned(),
-                name: name(&provider.kind, id),
+                id: model.id,
+                name: model.name,
                 efforts: efforts
                     .map(|known| known.efforts.to_vec())
                     .unwrap_or_default(),
@@ -509,16 +649,27 @@ mod tests {
         for id in ANTHROPIC_MODELS {
             assert!(known_window("anthropic", id).is_some(), "{id}");
         }
-        // Each provider's suggested model, but OpenRouter's, which picks a
-        // model per request, and those whose window no page confirmed.
-        for (kind, model) in crate::ai::AI_KEY_PROVIDERS {
-            if matches!(kind, "open_router" | "xai" | "fireworks") {
+        // Each native provider's suggested model, but OpenRouter's, which
+        // picks a model per request, and those whose window no page
+        // confirmed.
+        for entry in crate::ai::ai_provider_catalog() {
+            if !entry.featured
+                || matches!(
+                    entry.kind.as_str(),
+                    "open_router" | "xai" | "fireworks" | "mistral"
+                )
+            {
                 continue;
             }
-            assert!(known_window(kind, model).is_some(), "{kind} {model}");
+            assert!(
+                known_window(&entry.kind, &entry.model).is_some(),
+                "{} {}",
+                entry.kind,
+                entry.model
+            );
         }
         for (kind, model, window) in WINDOWS {
-            assert_eq!(context_window(kind, model, None, None), window);
+            assert_eq!(context_window(kind, None, model, None, None), window);
         }
         assert_eq!(known_window("chatgpt", "gpt-6-luna"), Some(1_050_000));
         assert_eq!(
@@ -531,29 +682,89 @@ mod tests {
         );
     }
 
+    /// An Ollama server on this computer.
+    const LOCAL: Option<&str> = Some("http://localhost:11434/v1/");
+
+    /// A model Noura didn't check reads its window from the catalog entry
+    /// its provider matches by kind and address, after your setting and
+    /// before what the provider reports.
+    #[test]
+    fn a_catalog_model_reads_its_window_from_the_catalog() {
+        let entry = catalog("neuralwatt");
+        let endpoint = entry.endpoint.as_deref();
+        let (model, window) = entry
+            .models
+            .iter()
+            .find_map(|model| Some((model.id.as_str(), model.context_window?)))
+            .expect("a Neuralwatt model with a window");
+        assert_eq!(
+            context_window(&entry.kind, endpoint, model, None, Some(4_096)),
+            window
+        );
+        assert_eq!(
+            context_window(&entry.kind, endpoint, model, Some(32_000), None),
+            32_000
+        );
+        // The same model at another address matches no entry.
+        assert_eq!(
+            context_window(&entry.kind, LOCAL, model, None, Some(4_096)),
+            4_096
+        );
+        // A model the entry doesn't list takes what the provider reports.
+        assert_eq!(
+            context_window(&entry.kind, endpoint, "not-listed", None, Some(4_096)),
+            4_096
+        );
+        // Every catalog model with a window reads it, unless Noura checked
+        // its own.
+        for entry in super::super::ai_provider_catalog() {
+            for model in &entry.models {
+                let Some(window) = model.context_window else {
+                    continue;
+                };
+                if known_window(&entry.kind, &model.id).is_some() {
+                    continue;
+                }
+                assert_eq!(
+                    context_window(
+                        &entry.kind,
+                        entry.endpoint.as_deref(),
+                        &model.id,
+                        None,
+                        None
+                    ),
+                    window,
+                    "{} {}",
+                    entry.id,
+                    model.id
+                );
+            }
+        }
+    }
+
     #[test]
     fn unknown_models_fall_back() {
         // Your setting for the provider comes first.
         assert_eq!(
-            context_window("anthropic", "claude-opus-5-5", Some(32_000), None),
+            context_window("anthropic", None, "claude-opus-5-5", Some(32_000), None),
             32_000
         );
         // A model Noura doesn't know takes what its provider reports.
         assert_eq!(
-            context_window("ollama", "llama3", None, Some(131_072)),
+            context_window("ollama", LOCAL, "llama3", None, Some(131_072)),
             131_072
         );
         assert_eq!(
-            context_window("ollama", "llama3", None, None),
+            context_window("ollama", LOCAL, "llama3", None, None),
             FALLBACK_WINDOW
         );
         assert_eq!(
-            context_window("anthropic", "my-proxy-model", None, None),
+            context_window("anthropic", None, "my-proxy-model", None, None),
             FALLBACK_WINDOW
         );
         // What the provider reports never overrides what Noura knows.
         assert_eq!(
-            context_window("anthropic", "claude-haiku-5-5", None, Some(4_096)),
+            context_window("anthropic", None, "claude-haiku-5-5", None, Some(4_096)),
             1_000_000
         );
     }
@@ -573,18 +784,60 @@ mod tests {
         assert_eq!(name("openai", "gpt-5.1"), "gpt-5.1");
     }
 
-    #[test]
-    fn each_provider_lists_its_own_model_first() {
-        let provider = |id: &str, kind: &str, model: &str| AiProvider {
+    fn provider(id: &str, kind: &str, model: &str, endpoint: Option<&str>) -> AiProviderConfig {
+        AiProviderConfig {
+            id: id.to_owned(),
+            kind: kind.to_owned(),
+            display_name: id.to_owned(),
+            model: model.to_owned(),
+            endpoint: endpoint.map(str::to_owned),
+            credential_ref: None,
+            enabled: true,
+            context_window: None,
+            shown_models: Vec::new(),
+            hidden_models: Vec::new(),
+        }
+    }
+
+    /// The day this was written, which the tests count from so a later
+    /// catalog doesn't change what they expect.
+    fn today() -> Timestamp {
+        "2026-12-02T12:00:00Z".parse().unwrap()
+    }
+
+    fn catalog(id: &str) -> &'static super::super::AiCatalogProvider {
+        super::super::ai_provider_catalog()
+            .iter()
+            .find(|entry| entry.id == id)
+            .unwrap()
+    }
+
+    fn model(id: &str, family: Option<&str>, released: Option<&str>) -> AiCatalogModel {
+        AiCatalogModel {
             id: id.to_owned(),
             name: id.to_owned(),
-            kind: kind.to_owned(),
-            model: model.to_owned(),
-        };
-        let listed = models(&[
-            provider("claude", "anthropic", "claude-sonnet-5-5"),
-            provider("local", "ollama", "llama3"),
-        ]);
+            context_window: None,
+            tool_call: true,
+            family: family.map(str::to_owned),
+            release_date: released.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn each_provider_lists_its_own_model_first() {
+        let proxy = Some("https://claude.example.com/v1/");
+        let listed = models(
+            &[
+                provider("claude", "anthropic", "claude-sonnet-5-5", proxy),
+                provider(
+                    "local",
+                    "ollama",
+                    "llama3",
+                    Some("http://localhost:11434/v1/"),
+                ),
+            ],
+            today(),
+        );
         let ids: Vec<(&str, &str)> = listed
             .iter()
             .map(|model| (model.provider.as_str(), model.id.as_str()))
@@ -601,5 +854,118 @@ mod tests {
         );
         assert!(listed[4].efforts.is_empty());
         assert_eq!(listed[0].default_effort, Some(AiEffort::High));
+    }
+
+    /// The newest release of each family within six months shows, a tie
+    /// going to the first listed, and so does a model without a date.
+    #[test]
+    fn the_newest_recent_model_of_each_family_shows_at_first() {
+        let models = [
+            model("a-1", Some("a"), Some("2026-09-01")),
+            model("a-2", Some("a"), Some("2026-11-01")),
+            model("a-2-twin", Some("a"), Some("2026-11-01")),
+            model("b-old", Some("b"), Some("2025-01-01")),
+            model("c-month", Some("c"), Some("2026-10")),
+            model("loose-1", None, Some("2026-08-01")),
+            model("loose-2", None, Some("2026-10-01")),
+            model("undated", Some("d"), None),
+            model("bad-date", Some("e"), Some("soon")),
+            // Six average months before the clock, less a day, still
+            // counts, and a day more doesn't.
+            model("edge-in", Some("f"), Some("2026-06-04")),
+            model("edge-out", Some("g"), Some("2026-06-02")),
+        ];
+        let shown: Vec<&str> = models
+            .iter()
+            .zip(shown_at_first(&models, today()))
+            .filter(|(_, shown)| *shown)
+            .map(|(model, _)| model.id.as_str())
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "a-2", "c-month", "loose-2", "undated", "bad-date", "edge-in"
+            ]
+        );
+    }
+
+    /// Neuralwatt shows only its newest family members of the last six
+    /// months at first, plus its own model. One you show or hide stays
+    /// that way, and its own model always shows.
+    #[test]
+    fn a_catalog_provider_shows_its_newest_models_until_you_choose() {
+        let entry = catalog("neuralwatt");
+        let mut neuralwatt = provider(
+            "neuralwatt",
+            "openai",
+            "kimi-k3.1-pro",
+            entry.endpoint.as_deref(),
+        );
+        let listed_all = super::offered(&neuralwatt, today());
+        assert_eq!(listed_all.len(), entry.models.len());
+        assert_eq!(
+            (listed_all[0].id.as_str(), listed_all[0].name.as_str()),
+            ("kimi-k3.1-pro", "Kimi K3.1 Pro")
+        );
+        let shown: Vec<&str> = listed_all
+            .iter()
+            .filter(|model| model.shown)
+            .map(|model| model.id.as_str())
+            .collect();
+        assert!(shown.len() < entry.models.len(), "{shown:?}");
+        // Each family shows one model, besides the provider's own.
+        let rule = shown_at_first(&entry.models, today());
+        for (model, at_first) in entry.models.iter().zip(&rule) {
+            if *at_first && model.release_date.is_some() {
+                assert!(
+                    !entry.models.iter().zip(&rule).any(|(other, other_first)| {
+                        *other_first
+                            && other.id != model.id
+                            && other.family == model.family
+                            && other.release_date.is_some()
+                    }),
+                    "{}",
+                    model.id
+                );
+            }
+        }
+        let listed = models(std::slice::from_ref(&neuralwatt), today());
+        assert_eq!(
+            listed
+                .iter()
+                .map(|model| model.id.as_str())
+                .collect::<Vec<_>>(),
+            shown
+        );
+
+        let hidden_at_first = listed_all
+            .iter()
+            .find(|model| !model.shown)
+            .unwrap()
+            .id
+            .clone();
+        let shown_at_first = shown[1].to_owned();
+        neuralwatt.shown_models = vec![hidden_at_first.clone()];
+        neuralwatt.hidden_models = vec![shown_at_first.clone(), "kimi-k3.1-pro".into()];
+        let listed: Vec<String> = models(&[neuralwatt], today())
+            .into_iter()
+            .map(|model| model.id)
+            .collect();
+        assert!(listed.contains(&hidden_at_first));
+        assert!(!listed.contains(&shown_at_first));
+        assert_eq!(listed[0], "kimi-k3.1-pro");
+    }
+
+    /// The catalog's Anthropic entry offers its own models, and a default
+    /// models.dev doesn't name reads as Noura names it.
+    #[test]
+    fn the_anthropic_entry_names_models_the_catalog_leaves_unnamed() {
+        let listed = super::offered(
+            &provider("a", "anthropic", "claude-sonnet-4-5", None),
+            today(),
+        );
+        assert_eq!(listed[0].name, "Claude Sonnet 4.5");
+        assert!(listed[0].shown);
+        assert!(listed.iter().any(|model| model.id == "claude-opus-5-5"));
     }
 }

@@ -4,9 +4,11 @@
 //! stays, and its plain chats take the place of runs and triggers, each
 //! with a menu to rename it or choose how long Noura keeps it.
 
+use std::collections::HashSet;
+
 use plugin_sdk::{
-    EditableStyle, Event, Value, View,
-    ai::{self, Chat, Effort, Model, Orb, OrbChanges, OrbStart, OrbState, Retention},
+    EditableStyle, Event, GroupedPickerOption, PickerSection, Value, View,
+    ai::{self, Chat, Effort, Model, Orb, OrbChanges, OrbStart, OrbState, Provider, Retention},
     clock,
 };
 
@@ -41,6 +43,9 @@ const WIDTH: u32 = 320;
 /// How many runs the panel lists.
 const RUNS_SHOWN: u32 = 8;
 
+/// How many models the model picker's Recent lists.
+const RECENT_MODELS: usize = 5;
+
 fn no_changes() -> OrbChanges {
     OrbChanges {
         title: None,
@@ -57,9 +62,8 @@ fn no_changes() -> OrbChanges {
 
 /// The model the Orb asks: its own when it names one, or its provider's,
 /// as an entry of `models`, which gains it when Noura doesn't list it.
-fn chosen_model(orb: &Orb, models: &mut Vec<Model>) -> Option<Model> {
-    let providers = ai::providers().unwrap_or_default();
-    let provider = look::provider_of(orb, &providers)?;
+fn chosen_model(orb: &Orb, providers: &[Provider], models: &mut Vec<Model>) -> Option<Model> {
+    let provider = look::provider_of(orb, providers)?;
     let id = orb.model.clone().unwrap_or_else(|| provider.model.clone());
     if let Some(known) = models
         .iter()
@@ -76,6 +80,89 @@ fn chosen_model(orb: &Orb, models: &mut Vec<Model>) -> Option<Model> {
     };
     models.push(named.clone());
     Some(named)
+}
+
+/// The models asked last, newest first, at most [`RECENT_MODELS`]: the
+/// model of each chat's Orb, the chat changed last first, where a plain
+/// chat's Orb is the default one. The chats and the Orbs already say it,
+/// so the plugin keeps no list of its own.
+fn recent_models<'a>(models: &'a [Model], providers: &[Provider]) -> Vec<&'a Model> {
+    let orbs = ai::orbs().unwrap_or_default();
+    let mut recent: Vec<&Model> = Vec::new();
+    for chat in ai::chats().unwrap_or_default() {
+        let id = chat.orb.as_deref().unwrap_or(look::DEFAULT_ORB);
+        let Some(orb) = orbs.iter().find(|orb| orb.id == id) else {
+            continue;
+        };
+        let Some(provider) = look::provider_of(orb, providers) else {
+            continue;
+        };
+        let model = orb.model.as_deref().unwrap_or(&provider.model);
+        let Some(model) = models
+            .iter()
+            .find(|known| known.provider == provider.id && known.id == model)
+        else {
+            continue;
+        };
+        if !recent.iter().any(|known| std::ptr::eq(*known, model)) {
+            recent.push(model);
+            if recent.len() == RECENT_MODELS {
+                break;
+            }
+        }
+    }
+    recent
+}
+
+/// The model picker's sections: Recent, each model with its provider's
+/// name after it, then one per provider, in the order Noura lists them.
+fn model_sections(models: &[Model], providers: &[Provider]) -> Vec<PickerSection> {
+    let provider_name = |id: &str| {
+        providers
+            .iter()
+            .find(|provider| provider.id == id)
+            .map(|provider| provider.name.trim())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(id)
+            .to_owned()
+    };
+    let option = |model: &Model, detail: Option<String>| {
+        let label = Some(model.name.trim())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(model.id.trim());
+        (!label.is_empty()).then(|| GroupedPickerOption {
+            id: look::model_id(&model.provider, &model.id),
+            label: label.to_owned(),
+            detail,
+        })
+    };
+    let mut sections = Vec::new();
+    let recent: Vec<GroupedPickerOption> = recent_models(models, providers)
+        .into_iter()
+        .filter_map(|model| option(model, Some(provider_name(&model.provider))))
+        .collect();
+    if !recent.is_empty() {
+        sections.push(PickerSection {
+            heading: "Recent".to_owned(),
+            options: recent,
+        });
+    }
+    for provider in providers {
+        let mut ids = HashSet::new();
+        let options: Vec<GroupedPickerOption> = models
+            .iter()
+            .filter(|model| model.provider == provider.id)
+            .filter_map(|model| option(model, None))
+            .filter(|option| ids.insert(option.id.clone()))
+            .collect();
+        if !options.is_empty() {
+            sections.push(PickerSection {
+                heading: provider_name(&provider.id),
+                options,
+            });
+        }
+    }
+    sections
 }
 
 /// Draw the panel for `orb` as the view's last node. `chat` is the plain
@@ -101,23 +188,25 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb, chat: Option<&Chat
             &format!("Noura can't run it: {problem}."),
         );
     }
+    let providers = ai::providers().unwrap_or_default();
     let mut models = ai::models().unwrap_or_default();
-    if let Some(chosen) = chosen_model(orb, &mut models) {
-        let choices: Vec<(String, String)> = models
-            .iter()
-            .map(|model| {
-                (
-                    look::model_id(&model.provider, &model.id),
-                    label(model, &models),
-                )
-            })
-            .collect();
-        let choices: Vec<(&str, &str)> = choices
-            .iter()
-            .map(|(id, label)| (id.as_str(), label.as_str()))
-            .collect();
+    if let Some(chosen) = chosen_model(orb, &providers, &mut models) {
+        let sections = model_sections(&models, &providers);
         let chosen_id = look::model_id(&chosen.provider, &chosen.id);
-        view.choice_input(panel, MODEL, "Model", &choices, Some(&chosen_id));
+        let listed = sections
+            .iter()
+            .flat_map(|section| &section.options)
+            .any(|option| option.id == chosen_id);
+        if !sections.is_empty() {
+            view.grouped_picker(
+                panel,
+                MODEL,
+                "Model",
+                "Search models",
+                sections,
+                listed.then_some(chosen_id.as_str()),
+            );
+        }
         if !chosen.efforts.is_empty() {
             let efforts: Vec<(&str, &str)> = chosen
                 .efforts
@@ -145,23 +234,6 @@ pub(crate) fn draw(view: &mut View, state: &State, orb: &Orb, chat: Option<&Chat
     } else {
         draw_activity(view, panel, orb);
     }
-}
-
-/// A model's name in the menu, with its provider's when another provider
-/// offers a model of the same name.
-fn label(model: &Model, models: &[Model]) -> String {
-    let shared = models
-        .iter()
-        .any(|other| other.name == model.name && other.provider != model.provider);
-    if !shared {
-        return model.name.clone();
-    }
-    let providers = ai::providers().unwrap_or_default();
-    let provider = providers
-        .iter()
-        .find(|provider| provider.id == model.provider)
-        .map_or(model.provider.as_str(), |provider| provider.name.as_str());
-    format!("{} ({provider})", model.name)
 }
 
 /// The Orb's recent runs, with what started each, how it ended and when,

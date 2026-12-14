@@ -68,10 +68,10 @@ pub use noura::plugin::types::{Error, PropertyError};
 pub use noura::plugin::ui::{
     Activity, ActivityState, Avatar, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
     Column, ColumnPress, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
-    Form, Heading, HeadingLevel, Icon, Input, Item, ItemList, LinkRow, MenuItem, Message,
-    MessageAuthor, Move, NameField, Naming, Node, NodeKind, Picker, PickerOption, Pill, Popover,
-    Section, SidePanel, SortOrder, Status, Submission, Table, Target, Value, VirtualList,
-    VirtualRow,
+    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, Icon, Input, Item, ItemList,
+    LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind, Picker,
+    PickerOption, PickerSection, Pill, Popover, Section, SidePanel, SortOrder, Status, Submission,
+    Table, Target, Value, VirtualList, VirtualRow,
 };
 
 /// Reading the open workspace. Needs the `workspace-read` capability.
@@ -1275,6 +1275,57 @@ impl View {
             chosen: chosen.map(str::to_owned),
         };
         self.add(parent, id, NodeKind::Picker(picker))
+    }
+
+    /// Add a button that shows the chosen option and opens a popup for a
+    /// long list of options: a search field that shows `search` while it's
+    /// empty, above `sections`, each a heading and its options. An option
+    /// may show in more than one section, with the same ID in each. A pick
+    /// sends [`Event::Changed`] with [`Value::Choice`].
+    ///
+    /// ```
+    /// # use plugin_sdk::{GroupedPickerOption, PickerSection, View};
+    /// let option = |id: &str, label: &str, detail: Option<&str>| GroupedPickerOption {
+    ///     id: id.to_owned(),
+    ///     label: label.to_owned(),
+    ///     detail: detail.map(str::to_owned),
+    /// };
+    /// let mut view = View::panel("root", None);
+    /// view.grouped_picker(
+    ///     View::ROOT,
+    ///     "model",
+    ///     "Model",
+    ///     "Search models",
+    ///     vec![
+    ///         PickerSection {
+    ///             heading: "Recent".to_owned(),
+    ///             options: vec![option("a/one", "One", Some("Provider A"))],
+    ///         },
+    ///         PickerSection {
+    ///             heading: "Provider A".to_owned(),
+    ///             options: vec![option("a/one", "One", None), option("a/two", "Two", None)],
+    ///         },
+    ///     ],
+    ///     Some("a/one"),
+    /// );
+    /// assert_eq!(view.into_nodes().len(), 2);
+    /// ```
+    pub fn grouped_picker(
+        &mut self,
+        parent: u32,
+        id: &str,
+        label: &str,
+        search: &str,
+        sections: Vec<PickerSection>,
+        chosen: Option<&str>,
+    ) -> u32 {
+        let picker = GroupedPicker {
+            label: label.to_owned(),
+            search: search.to_owned(),
+            sections,
+            chosen: chosen.map(str::to_owned),
+        };
+        self.add(parent, id, NodeKind::GroupedPicker(picker))
     }
 
     /// Add a popover that floats beside the item, card, entry or button

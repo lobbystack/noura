@@ -8,3 +8,6 @@ pub(crate) mod budgets;
 pub(crate) mod driver;
 pub(crate) mod gates;
 pub(crate) mod machine;
+
+pub(crate) use driver::REVIEW_MESSAGE;
+pub(crate) use machine::REVIEW;
