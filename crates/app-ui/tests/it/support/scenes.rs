@@ -616,10 +616,14 @@ fn pdf_text(how: Draw) -> Option<Scene> {
 /// Open the rail's page `page` and wait until the node `role` labeled
 /// `ready` shows.
 pub fn open_rail_page(harness: &mut Ui, page: &str, role: Role, ready: &str) {
-    harness
-        .get_by_role_and_label(Role::Navigation, "Pages")
-        .get_by_role_and_label(Role::Link, page)
-        .click();
+    if page == "Orbs" {
+        super::kit::open_orb(harness, "Noura");
+    } else {
+        harness
+            .get_by_role_and_label(Role::Navigation, "Pages")
+            .get_by_role_and_label(Role::Link, page)
+            .click();
+    }
     wait_until(harness, |harness| {
         harness.query_by_role_and_label(role, ready).is_some()
     });

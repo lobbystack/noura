@@ -187,6 +187,9 @@ const SERVICE_WRITTEN_TYPES: readonly string[] = ['chat', 'chat-message', 'orb',
 /** The default Orb's ID: plain chats belong to it. */
 const DEFAULT_ORB = 'orb_00000000000000000000000000';
 
+/** The place that is this device, where every run here starts. */
+const THIS_DEVICE = 'this-device';
+
 function defaultOrb(): Orb {
 	return {
 		id: DEFAULT_ORB,
@@ -976,6 +979,59 @@ export class MockHost {
 					ai();
 				},
 				reviewOrb: (id: string) => (ai(), notFound(id)),
+				// Home lists no rows: a run here never moves past its start.
+				home: () => {
+					ai();
+					return {
+						firstRun: this.runs.size === 0,
+						needsProvider: providers().length === 0,
+						waiting: 0,
+						places: [{ id: THIS_DEVICE, name: 'This computer' }],
+						running: [],
+						done: [],
+					};
+				},
+				// A run of the default Orb starts a plain chat, as `send` to a
+				// new chat does. The mock host keeps no other Orb.
+				startRun: (orb: string, message: string, place: string) => {
+					ai();
+					if (orb !== DEFAULT_ORB) {
+						notFound(orb);
+					}
+					if (place !== THIS_DEVICE) {
+						notFound(place);
+					}
+					if (message.trim() === '') {
+						throw { tag: 'failed', val: 'The message is empty.' };
+					}
+					const provider = providers()[0];
+					if (!provider) {
+						throw { tag: 'failed', val: 'Set up a model first.' };
+					}
+					const chat: Chat = {
+						id: `chat_${ulid()}`,
+						title: 'New chat',
+						updated: instant(),
+						revision: '',
+						retention: 'permanent',
+					};
+					this.startedChats.set(chat.id, chat);
+					const started: Run = {
+						id: `run_${randomUUID()}`,
+						chat: chat.id,
+						provider: provider.id,
+						status: 'streaming',
+						text: '',
+						messageWritten: false,
+						toolCalls: [],
+					};
+					this.runs.set(started.id, started);
+					return { ...started };
+				},
+				signInWithChatgpt: () => {
+					ai();
+					throw { tag: 'failed', val: "The mock host can't sign in to ChatGPT." };
+				},
 				webSearch: () => web(),
 				webFetch: () => web(),
 				// The mock host has no provider to complete with.

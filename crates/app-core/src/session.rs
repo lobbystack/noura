@@ -256,6 +256,9 @@ impl Session {
             // provider keys in the system's credential store, expire chats
             // by its clock, and run the tools of the session's plugins.
             let ai = Ai::new(app_data, system.clone());
+            let devices = system.speech_devices();
+            // The first run you start asks for permission to notify you.
+            ai.set_notifier(devices.notifier.clone());
             let woken = session.clone();
             ai.set_wake(Arc::new(move || {
                 if let Some(session) = woken.upgrade() {
@@ -271,7 +274,7 @@ impl Session {
             plugins.set_ai(ai.clone());
             // Speech records, transcribes and pastes with the system's
             // devices, and wakes every window as text arrives.
-            let speech = SpeechKernel::new(app_data, system.speech_devices());
+            let speech = SpeechKernel::new(app_data, devices);
             let woken = session.clone();
             speech.set_wake(Arc::new(move || {
                 if let Some(session) = woken.upgrade() {

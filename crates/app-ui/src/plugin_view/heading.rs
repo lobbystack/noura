@@ -156,12 +156,15 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             });
         });
         if page {
-            // The header's line runs the page's whole width.
+            // The header's line runs the page's whole width. A column's
+            // title, as the Inbox's, has none.
             let rect = ui.min_rect();
             let y = rect.bottom() + 12.0;
             let width = ui.max_rect().x_range().expand(24.0);
-            ui.painter()
-                .hline(width, y, egui::Stroke::new(1.0, palette.border));
+            if !kit.in_column {
+                ui.painter()
+                    .hline(width, y, egui::Stroke::new(1.0, palette.border));
+            }
             // What follows starts at the line, as under the legacy header.
             let gap = y - ui.cursor().top();
             ui.add_space(gap.max(0.0));

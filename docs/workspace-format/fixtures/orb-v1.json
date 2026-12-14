@@ -29,6 +29,7 @@
       "properties": [
         { "name": "orb_id", "kind": { "id": "orb" } },
         { "name": "chat_id", "kind": { "id": "chat" } },
+        { "name": "title", "kind": "string", "nullable": true },
         { "name": "started_by", "kind": { "enum": ["you", "schedule", "event"] } },
         { "name": "trigger", "kind": "string", "nullable": true },
         { "name": "trigger_key", "kind": "string", "nullable": true },
@@ -439,6 +440,7 @@
       "run": {
         "orb_id": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
         "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "title": null,
         "started_by": "event",
         "status": "succeeded",
         "tool_calls": 2,
@@ -463,6 +465,32 @@
       "run": {
         "orb_id": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
         "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "title": null,
+        "started_by": "you",
+        "status": "running",
+        "tool_calls": 0,
+        "quiet": false,
+        "resumed": 0,
+        "step": 0,
+        "executor": null,
+        "budgets": 1,
+        "limit": null,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "seconds": 0,
+        "denials": 0,
+        "undo": null
+      }
+    },
+    {
+      "name": "a run keeps the first line of the message that started it as its title",
+      "path": "Orbs/Meetings/Runs/2026-11-21/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8j.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8j\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\ntitle: Compare Italian number providers\nstarted_by: you\nstatus: running\n---\n",
+      "valid": true,
+      "run": {
+        "orb_id": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
+        "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "title": "Compare Italian number providers",
         "started_by": "you",
         "status": "running",
         "tool_calls": 0,
@@ -494,6 +522,7 @@
       "run": {
         "orb_id": "orb_00000000000000000000000000",
         "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "title": null,
         "started_by": "you",
         "status": "waiting",
         "tool_calls": 3,
@@ -532,6 +561,7 @@
       "run": {
         "orb_id": "orb_00000000000000000000000000",
         "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "title": null,
         "started_by": "you",
         "status": "succeeded",
         "tool_calls": 3,

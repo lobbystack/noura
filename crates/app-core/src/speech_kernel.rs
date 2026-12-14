@@ -74,6 +74,10 @@ pub trait Notifier: Send + Sync {
     ) -> Result<(), String>;
     /// Take away the notification with this key, if it still shows.
     fn withdraw(&self, key: &str);
+    /// Ask the system for permission to show notifications, where it
+    /// asks for one, as when you start your first run. The system asks
+    /// you once; later calls change nothing.
+    fn request_permission(&self) {}
 }
 
 /// A notification center that shows nothing.

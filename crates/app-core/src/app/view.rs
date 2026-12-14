@@ -190,6 +190,15 @@ impl App {
         self.rail.ordered()
     }
 
+    /// The count the rail shows on the page `page_id`, when there is one:
+    /// on Orbs, how many things wait for you. None for zero.
+    pub fn rail_count(&self, page_id: &str) -> Option<u32> {
+        if page_id != crate::rail::ORBS_PAGE {
+            return None;
+        }
+        Some(self.session.ai.waiting_count()).filter(|count| *count > 0)
+    }
+
     /// Put the page `page_id` at `index` in the rail, as dragging it does.
     /// The open workspace keeps the order on this device.
     pub fn move_page(&mut self, page_id: &str, index: usize) {

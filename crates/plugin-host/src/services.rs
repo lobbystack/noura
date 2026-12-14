@@ -6,10 +6,10 @@ use std::fmt;
 
 use crate::{
     AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb,
-    AiOrbChanges, AiOrbRun, AiProvider, AiRequest, AiRetention, AiRun, AiToolDefinition,
-    AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope, MenuBarEntry, Notification,
-    PasteMethod, Recording, RecordingOptions, ShortcutState, SpeechMicrophone, SpeechModel,
-    SpeechPreferences,
+    AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest, AiRetention, AiRun,
+    AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope, MenuBarEntry,
+    Notification, PasteMethod, Recording, RecordingOptions, ShortcutState, SpeechMicrophone,
+    SpeechModel, SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -514,6 +514,25 @@ pub trait AiChats: Send + Sync {
     /// Open the kernel's sheet that approves the Orb `id`'s capabilities.
     fn review_orb(&self, id: &str) -> Result<(), ServiceError> {
         Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    /// What Orbs Home shows: the runs under way and those that ended in
+    /// the last seven days, and where a run can start. A service without
+    /// Orbs shows nothing.
+    fn home(&self) -> Result<AiOrbsHome, ServiceError> {
+        Err(no_orbs())
+    }
+
+    /// Start a run of the Orb `orb` at the place `place` with `message`.
+    fn start_run(&self, orb: &str, _message: &str, _place: &str) -> Result<AiRun, ServiceError> {
+        Err(ServiceError::NotFound(orb.to_owned()))
+    }
+
+    /// Open the browser on ChatGPT's sign-in.
+    fn sign_in_with_chatgpt(&self) -> Result<(), ServiceError> {
+        Err(ServiceError::Failed(
+            "Noura can't sign in to ChatGPT here.".to_owned(),
+        ))
     }
 }
 
