@@ -22,11 +22,12 @@ use app_core::{
     date_time_fields, date_time_value, date_value,
 };
 use egui::{
-    Id, Key, Margin, Modifiers, RichText, TextEdit, Ui, UiBuilder, accesskit::Role,
+    Id, Key, Modifiers, RichText, TextEdit, Ui, UiBuilder, accesskit::Role,
     text_edit::TextEditState, vec2,
 };
 
 use super::{Kit, boxed};
+use crate::theme::{SPACE_4, SPACE_12, margin_xy};
 use crate::{
     common::{self, NodeBounds, primary_button},
     theme::{Palette, SUPPORTING_SIZE},
@@ -147,7 +148,7 @@ pub(super) fn form(
             super::node(ui, child, kit);
         }
         let entered = std::mem::replace(&mut kit.entered, outer);
-        ui.add_space(8.0);
+        ui.add_space(crate::theme::spacing(ui.ctx()).gap_stack);
         submit_with(ui, kit, entered);
     });
 }
@@ -303,7 +304,7 @@ fn picker_at(
     egui::Popup::menu(&trigger)
         .frame(common::menu_frame(ui.ctx()))
         .align(align)
-        .gap(4.0)
+        .gap(SPACE_4)
         .show(|ui| {
             ui.set_min_width(200.0);
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -343,7 +344,7 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
     // The gap above an input in a column; in a row, such as a heading's
     // end, it would push the input sideways.
     if !ui.layout().is_horizontal() {
-        ui.add_space(4.0);
+        ui.add_space(SPACE_4);
     }
     match value {
         InputValue::Checkbox(_) => {
@@ -398,7 +399,10 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             } else if kit.inline {
                 TextEdit::singleline(&mut draft.text)
                     .hint_text(label.as_str())
-                    .margin(Margin::symmetric(12, 7))
+                    .margin(margin_xy(
+                        SPACE_12,
+                        crate::theme::centered(crate::theme::CONTROL_HEIGHT, crate::theme::ICON),
+                    ))
             } else {
                 TextEdit::singleline(&mut draft.text)
             };
@@ -527,7 +531,7 @@ pub(super) fn name_field(ui: &mut Ui, node: &ViewNode, label: &str, value: &str,
         pass,
     });
     draft.pass = pass;
-    ui.add_space(4.0);
+    ui.add_space(SPACE_4);
     let field_id = id.with("name");
     if appeared {
         // The cursor and the undo history of a field that went away, such

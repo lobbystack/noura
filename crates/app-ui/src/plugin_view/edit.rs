@@ -26,6 +26,7 @@ use egui::{
 use jiff::{ToSpan, civil::Date};
 
 use super::Kit;
+use crate::theme::{SPACE_4, SPACE_6, margin_xy};
 use crate::{
     common::{self, Btn, Size, Variant},
     dates::DateNames,
@@ -77,7 +78,7 @@ pub(super) fn editable(
                 TITLE_SIZE + 2.0,
                 Weight::Semibold,
             )),
-            Margin::symmetric(6, 4),
+            margin_xy(SPACE_6, SPACE_4), // half-step: a title field's padding
         ),
         EditableStyle::Line => (
             TextEdit::singleline(&mut draft.text).font(FontId::proportional(BODY_SIZE)),
@@ -95,7 +96,7 @@ pub(super) fn editable(
                 .font(FontId::proportional(BODY_SIZE))
                 .desired_rows(3)
                 .lock_focus(false),
-            Margin::symmetric(6, 6),
+            margin_xy(SPACE_6, SPACE_6), // half-step: a body field's padding
         ),
         EditableStyle::Add => (
             TextEdit::singleline(&mut draft.text).font(FontId::proportional(BODY_SIZE)),
@@ -431,7 +432,7 @@ pub(super) fn date_picker(
         .open_bool(&mut open)
         .show(|ui| {
             ui.set_width(7.0 * CELL.x);
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            ui.spacing_mut().item_spacing = vec2(SPACE_4, SPACE_4);
             ui.horizontal(|ui| {
                 for (words, day) in [
                     ("Today", today),

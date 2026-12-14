@@ -18,11 +18,12 @@ use comrak::{
     nodes::{AstNode, ListType, NodeValue},
 };
 use egui::{
-    Frame, Margin, RichText, Stroke, Ui,
+    Frame, RichText, Stroke, Ui,
     cache::{ComputerMut, FrameCache},
 };
 
 use crate::theme::{BODY_SIZE, Palette, TITLE_SIZE, radius};
+use crate::theme::{SPACE_4, SPACE_8, SPACE_12, margin, margin_xy};
 
 /// The deepest that quotes and lists nest before their content shows as
 /// plain text, which keeps parsing and drawing from recursing without
@@ -270,7 +271,7 @@ fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
             Frame::new()
                 .fill(palette.muted)
                 .corner_radius(radius(0.6))
-                .inner_margin(Margin::same(8))
+                .inner_margin(margin(SPACE_8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new(code).monospace());
@@ -280,7 +281,7 @@ fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
             Frame::new()
                 .stroke(Stroke::new(1.0, palette.border))
                 .corner_radius(radius(0.6))
-                .inner_margin(Margin::symmetric(12, 4))
+                .inner_margin(margin_xy(SPACE_12, SPACE_4))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     draw_blocks(ui, blocks, clicked);
@@ -302,7 +303,7 @@ fn draw_block(ui: &mut Ui, block: &Block, clicked: &mut Option<String>) {
             ui.separator();
         }
     }
-    ui.add_space(4.0);
+    ui.add_space(SPACE_4);
 }
 
 fn draw_runs(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, clicked: &mut Option<String>) {

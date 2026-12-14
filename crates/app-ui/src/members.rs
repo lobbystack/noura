@@ -10,6 +10,7 @@ use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit};
 
 use crate::common::{Btn, NodeBounds, Size, Variant, description};
 use crate::theme::Palette;
+use crate::theme::SPACE_8;
 
 fn btn(ui: &mut Ui, label: &str, variant: Variant, enabled: bool) -> bool {
     Btn::new(label)
@@ -200,12 +201,12 @@ fn draw(
         }
     }
     approvals(ui, screen, actions, idle);
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
     ui.label(RichText::new("Members").strong());
     for member in &screen.members {
         group(ui, &member.label, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(&member.label);
                 for role in &member.roles {
                     if btn(ui, &make_text(*role), Variant::Outline, idle) {
@@ -231,14 +232,14 @@ fn draw(
         });
     }
     if !screen.invite_roles.is_empty() {
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         ui.label(RichText::new("Invitations").strong());
         description(
             ui,
             "Links expire in 7 days. Send them over a channel you trust.",
         );
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = SPACE_8;
             ui.label("Your name");
             ui.add(
                 TextEdit::singleline(&mut view.your_name)
@@ -248,7 +249,7 @@ fn draw(
             .accessible_name("Your name");
         });
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = SPACE_8;
             for role in &screen.invite_roles {
                 if btn(ui, invite_text(*role), Variant::Outline, idle) {
                     actions.push(MembersAction::Invite {
@@ -264,7 +265,7 @@ fn draw(
         for invitation in &screen.invitations {
             group(ui, &invitation.label, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
                     ui.label(&invitation.label);
                     if invitation.sent_here && btn(ui, "Copy link", Variant::Outline, idle) {
                         actions.push(MembersAction::CopyLink(invitation.invitation));
@@ -284,12 +285,12 @@ fn draw(
     }
     restricted(ui, screen, view, actions, idle);
     if screen.may_leave {
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         if btn(ui, "Leave workspace", Variant::Destructive, idle) {
             view.confirm = Some(Confirm::Leave);
         }
     } else if screen.you == Some(Role::Owner) {
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         description(ui, "Make another member the owner first.");
     }
 }
@@ -300,7 +301,7 @@ fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersActio
     if screen.requests.is_empty() && screen.approval.is_none() {
         return;
     }
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
     ui.label(RichText::new("New members").strong());
     let Some(approval) = &screen.approval else {
         description(ui, "Check with the person you invited before you approve.");
@@ -364,7 +365,7 @@ fn restricted(
     {
         return;
     }
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
     ui.label(RichText::new("Restricted folders").strong());
     if let Some(warning) = &screen.moved_in {
         alert(ui, warning);
@@ -393,7 +394,7 @@ fn restricted(
     }
     if screen.may_restrict {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = SPACE_8;
             ui.label("Folder to restrict");
             ui.add(
                 TextEdit::singleline(&mut view.new_folder)
@@ -422,7 +423,7 @@ fn folder_row(
         for grant in &folder.grants {
             let who = grant.label.split(',').next().unwrap_or_default().to_owned();
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(&grant.label);
                 if grant.removable && btn(ui, "Take off", Variant::Destructive, idle) {
                     view.confirm =
@@ -436,7 +437,7 @@ fn folder_row(
         }
         for candidate in &folder.candidates {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(&candidate.label);
                 for (text, level) in [("Let read", Level::Read), ("Let edit", Level::Write)] {
                     if btn(ui, text, Variant::Outline, idle) {

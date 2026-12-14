@@ -1,7 +1,7 @@
-//! On macOS the window's close, minimize and zoom buttons sit in the
-//! rail's top row, closer together than AppKit puts them, where `app-ui`
-//! says: see [`app_ui::window_buttons`]. Other platforms draw their own
-//! title bar, and nothing changes there.
+//! On macOS the window's close, minimize and zoom buttons sit at the start
+//! of Noura's title bar row, as far apart as AppKit puts them and centered
+//! on the row, where `app-ui` says: see [`app_ui::window_buttons`]. Other
+//! platforms draw their own title bar, and nothing changes there.
 //!
 //! AppKit puts the buttons back whenever it lays out the title bar: as
 //! the window resizes, gains or loses focus, changes its title or leaves
@@ -13,7 +13,7 @@
 
 use eframe::egui::Context;
 
-/// Put every window's buttons in its rail.
+/// Put every window's buttons in its title bar row.
 #[cfg(target_os = "macos")]
 pub fn place(ctx: &Context) {
     mac::place(ctx.zoom_factor());
@@ -136,11 +136,10 @@ mod mac {
         let spot = app_ui::window_buttons(zoom);
         let size = buttons[0].frame().size;
         let (width, height) = (size.width, size.height);
-        let gap = f64::from(spot.gap);
-        let row_width = 3.0 * width + 2.0 * gap;
+        let pitch = f64::from(spot.pitch);
         // Where the first button's top-left corner goes, from the
         // window's top-left corner.
-        let left = (f64::from(spot.center.x) - row_width / 2.0).round();
+        let left = (f64::from(spot.center.x) - pitch - width / 2.0).round();
         let top = (f64::from(spot.center.y) - height / 2.0).round();
         grow_title_bar(window, &title_bar, top + height);
         // The window's own coordinates start at its bottom-left corner,
@@ -152,7 +151,7 @@ mod mac {
             window_height - top - height
         };
         for (index, button) in buttons.iter().enumerate() {
-            let x = left + index as f64 * (width + gap);
+            let x = left + index as f64 * pitch;
             let origin = title_bar.convertPoint_fromView(NSPoint::new(x, y), None);
             if button.frame().origin != origin {
                 button.setFrameOrigin(origin);
@@ -160,8 +159,8 @@ mod mac {
         }
     }
 
-    /// AppKit's title bar is 32 points tall. At a large zoom the rail's
-    /// top row is taller, and the title bar's container, at the top of
+    /// AppKit's title bar is 32 points tall. At a large zoom Noura's title
+    /// bar row is taller, and the title bar's container, at the top of
     /// the window, grows down to `bottom` to hold the buttons.
     fn grow_title_bar(window: &NSWindow, title_bar: &NSView, bottom: f64) {
         // SAFETY: the title bar's container belongs to the window, which

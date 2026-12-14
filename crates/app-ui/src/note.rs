@@ -13,17 +13,21 @@ use app_core::{
 };
 use editor_egui::{Editor, MdConfig, RemoteCursor, SpellChecker};
 use egui::{
-    Color32, Event, Frame, Id, Key, Margin, Modifiers, Panel, RichText, ScrollArea, Stroke,
-    TextEdit, Ui, UiBuilder,
+    Color32, Event, Frame, Id, Key, Modifiers, Panel, RichText, ScrollArea, Stroke, TextEdit, Ui,
+    UiBuilder,
     accesskit::{Action, NodeId, Role},
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
 };
 
+use crate::theme::{SPACE_6, SPACE_8, SPACE_12, SPACE_16, margin, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, muted},
     theme::{Palette, SUPPORTING_SIZE, TITLE_SIZE, radius},
 };
+
+/// The height of the line the note's name sits on.
+const NAME_LINE: f32 = 24.0;
 
 /// How wide the properties panel starts.
 const PROPERTIES_WIDTH: f32 = 260.0;
@@ -214,7 +218,7 @@ pub(crate) fn show(
         ui.vertical_centered(|ui| {
             ui.add_space(ui.available_height() / 3.0);
             muted(ui, &message);
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             retry = ui.button("Try again").clicked();
         });
         if retry {
@@ -397,7 +401,7 @@ pub(crate) fn show(
             .frame(
                 Frame::new()
                     .fill(palette.sidebar)
-                    .inner_margin(Margin::same(16)),
+                    .inner_margin(margin(SPACE_16)),
             )
             .show(ui, |ui| {
                 ui.set_panel_bounds();
@@ -459,14 +463,14 @@ fn properties_notice(ui: &mut Ui, app: &App, tab: TabId) {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
-            .inner_margin(Margin::same(12))
+            .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(title).strong());
                 ui.label(reason);
             });
     });
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
 }
 
 /// Whether the note's name shows above its text. It doesn't when the text
@@ -543,7 +547,7 @@ fn inline_action_row(
             &PluginEvent::Pressed(node_id.to_owned()),
         );
     }
-    ui.add_space(6.0);
+    ui.add_space(SPACE_6); // half-step: the plugin bar to the note
 }
 
 /// The note's name, which renames its file: Enter or leaving the field
@@ -565,8 +569,9 @@ fn header(
     let id = name_field_id(tab);
     let mut draft = note.name.clone().unwrap_or_else(|| shown.clone());
     // The name on one 24 px line over the toolbar, whose line closes the
-    // header, starting where the text starts, as the note's title.
-    ui.add_space(-12.0);
+    // header, starting where the text starts, as the note's title: it
+    // rises by half that line.
+    ui.add_space(-NAME_LINE / 2.0);
     let indent = text_indent(ui, app, note);
     let mut rect = ui.available_rect_before_wrap();
     rect.min.x += indent;
@@ -587,7 +592,7 @@ fn header(
                             .size(Size::Sm)
                             .show(ui)
                             .clicked();
-                        ui.add_space(8.0);
+                        ui.add_space(SPACE_8);
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.add(
                                 TextEdit::singleline(&mut draft)
@@ -677,7 +682,7 @@ fn header(
             &PluginEvent::Pressed(node_id.to_owned()),
         );
     }
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
 }
 
 /// How far right of the note's pane its text starts: the column the line
@@ -740,11 +745,11 @@ fn banner(ui: &mut Ui, title: &str, text: &str, problem: Option<&str>, button: &
                 .fill(palette.popover)
                 .stroke(Stroke::new(1.0, palette.border))
                 .corner_radius(crate::theme::pill())
-                .inner_margin(Margin::symmetric(16, 12))
+                .inner_margin(margin_xy(SPACE_16, SPACE_12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
+                        ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
                         let (rect, _) =
                             ui.allocate_exact_size(egui::vec2(16.0, 20.0), egui::Sense::hover());
                         let icon =
@@ -763,7 +768,8 @@ fn banner(ui: &mut Ui, title: &str, text: &str, problem: Option<&str>, button: &
                                 .show(ui)
                                 .clicked();
                             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.spacing_mut().item_spacing.y =
+                                    crate::theme::spacing(ui.ctx()).gap_tight;
                                 crate::common::field_label(ui, title);
                                 crate::common::description(ui, text);
                                 if let Some(problem) = problem {
@@ -778,7 +784,7 @@ fn banner(ui: &mut Ui, title: &str, text: &str, problem: Option<&str>, button: &
                 .inner
         })
         .inner;
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
     clicked
 }
 
@@ -851,7 +857,7 @@ fn conflict_review(ui: &mut Ui, app: &mut App, tab: TabId) {
                 if let Some(problem) = &problem {
                     ui.label(RichText::new(problem).color(palette.destructive));
                 }
-                ui.add_space(8.0);
+                ui.add_space(SPACE_8);
                 let height = (ui.ctx().content_rect().height() * 0.5).max(160.0);
                 ui.columns(2, |columns| {
                     version(
@@ -944,7 +950,7 @@ fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
         Frame::new()
             .stroke(Stroke::new(1.0, palette.border))
             .corner_radius(radius(1.0))
-            .inner_margin(Margin::same(12))
+            .inner_margin(margin(SPACE_12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
@@ -958,7 +964,7 @@ fn save_notice(ui: &mut Ui, app: &mut App, tab: TabId) {
                 }
             });
     });
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
 }
 
 /// The editor, as wide as the line width setting lets it run, centered,

@@ -113,10 +113,10 @@ fn buttons_at_the_start_leave_the_switcher_room() {
     );
 }
 
-/// The switcher's folder icon lines up with the Files heading's caret and
-/// the tree's icons under it, and sits in the middle of the row.
+/// The switcher's square centers on the rail's icons, 6 inside the
+/// switcher, and the switcher sits in the middle of the row.
 #[test]
-fn the_switcher_lines_up_with_the_sidebar_s_rows() {
+fn the_switcher_lines_up_with_the_rail_s_icons() {
     let (harness, _app_data, _parent) = opened(Some(WindowControls {
         start: vec![],
         end: vec![WindowControl::Close],
@@ -124,8 +124,11 @@ fn the_switcher_lines_up_with_the_sidebar_s_rows() {
     let switcher = harness
         .get_by_role_and_label(Role::Button, "Workspace: Garden")
         .rect();
-    let files = harness.get_by_role_and_label(Role::Button, "Files").rect();
-    assert_eq!(switcher.left(), files.left());
+    let files = harness
+        .get_by_role_and_label(Role::Navigation, "Pages")
+        .get_by_role_and_label(Role::Link, "Files")
+        .rect();
+    assert_eq!(switcher.left() + 6.0 + 10.0, files.center().x);
     let row = 36.0;
     let top = harness.ctx.viewport_rect().top();
     assert_eq!(switcher.center().y - top, row / 2.0);

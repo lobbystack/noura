@@ -741,10 +741,6 @@ const WINDOW_BUTTON_COLORS: [([u8; 3], [u8; 3]); 3] = [
     ([0x28, 0xC8, 0x40], [0x17, 0xA8, 0x2C]),
 ];
 
-/// The width of each of AppKit's window buttons, in points, which holds
-/// its 12-point circle.
-const WINDOW_BUTTON_WIDTH: f32 = 14.0;
-
 /// Paint the window's buttons where the desktop app places them, as
 /// circles with a faint edge, smoothed, on `image` drawn at `scale`
 /// pixels a point.
@@ -753,7 +749,7 @@ pub(crate) fn paint_window_buttons(image: &mut image::RgbaImage, scale: f32) {
     let radius = 6.0 * scale;
     let edge = 0.5 * scale;
     for (index, (fill, rim)) in WINDOW_BUTTON_COLORS.into_iter().enumerate() {
-        let offset = (index as f32 - 1.0) * (WINDOW_BUTTON_WIDTH + spot.gap);
+        let offset = (index as f32 - 1.0) * spot.pitch;
         let center = (spot.center + egui::vec2(offset, 0.0)) * scale;
         let first = |middle: f32| (middle - radius - 1.0).floor().max(0.0) as u32;
         let last = |middle: f32| (middle + radius + 1.0).ceil() as u32;

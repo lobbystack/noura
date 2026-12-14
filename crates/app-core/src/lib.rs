@@ -232,7 +232,7 @@ pub use updates::{
 };
 pub use viewers::{IMAGE_ZOOM_STEPS, ImageScroll, ImageState, ImageView, ImageZoom};
 pub use watch::Rescans;
-pub use workspace::{Workspace, WorkspaceService};
+pub use workspace::{Workspace, WorkspaceMark, WorkspaceService, workspace_mark};
 pub use writes::{PendingWork, PendingWrite, PendingWrites, WriteFailure};
 
 /// Where Noura keeps per-device state, such as indexes and the recent

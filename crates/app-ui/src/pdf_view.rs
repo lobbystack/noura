@@ -17,13 +17,14 @@ use app_core::{
 };
 use egui::{
     Align, Button, Color32, ColorImage, CursorIcon, Event, EventFilter, Frame, Id, Key, Layout,
-    Margin, Modifiers, Panel, PointerButton, Popup, Pos2, Rect, RichText, ScrollArea, Sense,
-    Spinner, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
-    WidgetInfo, accesskit::Role, emath::GuiRounding, load::SizedTexture, pos2,
-    text_edit::TextEditState, text_selection::CCursorRange, vec2,
+    Modifiers, Panel, PointerButton, Popup, Pos2, Rect, RichText, ScrollArea, Sense, Spinner,
+    Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, WidgetInfo,
+    accesskit::Role, emath::GuiRounding, load::SizedTexture, pos2, text_edit::TextEditState,
+    text_selection::CCursorRange, vec2,
 };
 use zeroize::Zeroize;
 
+use crate::theme::{SPACE_0, SPACE_4, SPACE_8, margin_xy};
 use crate::{
     common::{NodeBounds, muted, primary_button},
     theme::{Palette, radius},
@@ -181,7 +182,7 @@ pub(crate) fn show(
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() / 3.0);
                 muted(ui, &message);
-                ui.add_space(8.0);
+                ui.add_space(SPACE_8);
                 if ui.button("Try again").clicked() {
                     actions.push(Action::Retry);
                 }
@@ -196,7 +197,7 @@ pub(crate) fn show(
             }
             let fields = [page_field_id(window, tab), search_id(window, tab)];
             toolbar(ui, pdf, view, fields, &mut actions);
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             if pdf.thumbnails_shown() {
                 thumbnails(ui, pdf, view, tab, &mut actions);
             } else {
@@ -309,13 +310,13 @@ fn password_form(
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() / 4.0);
         ui.label(RichText::new("This PDF is locked").strong());
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         if wrong {
             let builder = UiBuilder::new().accessibility_role(Role::Alert);
             ui.bounded_scope(builder, |ui| {
                 ui.label(RichText::new("Wrong password").color(palette.destructive));
             });
-            ui.add_space(4.0);
+            ui.add_space(SPACE_4);
         }
         make_room(&mut view.password);
         let field = ui
@@ -333,7 +334,7 @@ fn password_form(
             view.password_focused = true;
         }
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         let unlock = primary_button(ui, "Unlock", !view.password.is_empty()).clicked();
         if (entered || unlock) && !view.password.is_empty() {
             actions.push(Action::Unlock);
@@ -616,7 +617,7 @@ fn thumbnails(
     Panel::left(("pdf-thumbnails", tab))
         .resizable(false)
         .exact_size(THUMBNAILS_WIDTH)
-        .frame(Frame::new().inner_margin(Margin::symmetric(4, 0)))
+        .frame(Frame::new().inner_margin(margin_xy(SPACE_4, SPACE_0)))
         .show(ui, |ui| {
             ui.set_panel_bounds();
             let builder = UiBuilder::new()
@@ -707,7 +708,7 @@ fn outline(ui: &mut Ui, pdf: &PdfView, tab: TabId, actions: &mut Vec<Action>) {
     Panel::left(("pdf-outline", tab))
         .resizable(false)
         .exact_size(OUTLINE_WIDTH)
-        .frame(Frame::new().inner_margin(Margin::symmetric(4, 0)))
+        .frame(Frame::new().inner_margin(margin_xy(SPACE_4, SPACE_0)))
         .show(ui, |ui| {
             ui.set_panel_bounds();
             let builder = UiBuilder::new()

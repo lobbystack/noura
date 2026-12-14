@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use app_core::{App, FileLink, Inbox, InboxSection, OpenAs, ViewKind, WaitingQuestion};
 use egui::{
-    Align, Frame, Id, Label, Layout, Margin, Rect, Response, RichText, Sense, Stroke, Ui,
-    UiBuilder, accesskit::Role, pos2, vec2,
+    Align, Frame, Id, Label, Layout, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder,
+    accesskit::Role, pos2, vec2,
 };
 
+use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Variant},
     icons,
@@ -24,7 +25,7 @@ const GREETING_SIZE: f32 = LARGE_TITLE_SIZE;
 /// The widest the Inbox's column grows, padding included.
 const COLUMN_WIDTH: f32 = 672.0 - 48.0;
 /// The space between the Inbox's parts.
-const GAP: f32 = 20.0;
+const GAP: f32 = SPACE_24;
 
 /// A link you chose, and how to open what it names, or what you did in
 /// Waiting for you.
@@ -69,7 +70,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
 fn page(ui: &mut Ui, app: &mut App, window: Id, inbox: &Inbox) -> Option<Follow> {
     let mut follow = None;
     heading(ui, inbox.greeting, 0, GREETING_SIZE);
-    ui.add_space(4.0);
+    ui.add_space(SPACE_4);
     if !inbox.waiting.is_empty() {
         ui.add_space(GAP);
         follow = waiting(ui, inbox);
@@ -108,7 +109,7 @@ fn rows<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Frame::new()
         .stroke(Stroke::new(1.0, palette.border))
         .corner_radius(radius(1.0))
-        .inner_margin(Margin::symmetric(16, 12))
+        .inner_margin(margin_xy(SPACE_16, SPACE_12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
@@ -141,7 +142,7 @@ fn opened_as(ui: &Ui, response: &Response) -> Option<OpenAs> {
 fn waiting(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
     let mut follow = None;
     heading(ui, "Waiting for you", 1, BODY_SIZE);
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
     let list = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label("Waiting for you");
@@ -161,7 +162,7 @@ fn waiting(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
                             Label::new(RichText::new(&question.question).size(BODY_SIZE)).wrap(),
                         );
                         crate::common::muted(ui, &item.detail);
-                        ui.add_space(6.0);
+                        ui.add_space(SPACE_6); // half-step: a question to its answers
                         ui.horizontal_wrapped(|ui| {
                             for choice in &question.choices {
                                 if Btn::new(choice)
@@ -189,7 +190,7 @@ fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
     let palette = Palette::of(ui.ctx());
     let mut follow = None;
     heading(ui, "Needs attention", 1, BODY_SIZE);
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
     let list = UiBuilder::new()
         .accessibility_role(Role::List)
         .accessibility_label("Needs attention");
@@ -235,7 +236,7 @@ fn plugin_section(ui: &mut Ui, app: &mut App, window: Id, section: &InboxSection
     });
     if !own_heading {
         heading(ui, &section.title, 1, BODY_SIZE);
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
     }
     let empty = section
         .content
@@ -262,7 +263,7 @@ fn recent(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
         );
         heading(ui, "Recent", 1, BODY_SIZE);
     });
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
     if inbox.recent.is_empty() {
         rows(ui, |ui| {
             let palette = Palette::of(ui.ctx());

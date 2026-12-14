@@ -26,6 +26,45 @@ pub fn claim_mouse_downs(window: &impl HasWindowHandle) {
 #[cfg(not(target_os = "macos"))]
 pub fn claim_mouse_downs(_window: &impl HasWindowHandle) {}
 
+/// Tint the title bar Windows draws above Noura's title bar row with the
+/// row's own color, and its title with Noura's text color, in the
+/// appearance `theme`, so the two read as one band. Windows 10 ignores
+/// the colors and keeps its own.
+#[cfg(target_os = "windows")]
+pub fn tint_caption(hwnd: isize, theme: eframe::egui::Theme) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute,
+    };
+
+    let palette = match theme {
+        eframe::egui::Theme::Dark => app_ui::theme::Palette::dark(),
+        eframe::egui::Theme::Light => app_ui::theme::Palette::light(),
+    };
+    // A COLORREF holds red in its low byte.
+    let colorref = |color: eframe::egui::Color32| {
+        u32::from(color.r()) | (u32::from(color.g()) << 8) | (u32::from(color.b()) << 16)
+    };
+    for (attribute, color) in [
+        (DWMWA_CAPTION_COLOR, palette.sidebar),
+        (DWMWA_TEXT_COLOR, palette.foreground),
+    ] {
+        let value = colorref(color);
+        // SAFETY: the handle is one of this thread's live windows, and
+        // the attribute reads the four bytes of `value` during the call.
+        let result = unsafe {
+            DwmSetWindowAttribute(
+                hwnd as _,
+                attribute as _,
+                (&raw const value).cast(),
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
+        if result < 0 {
+            tracing::debug!(result, "Windows kept its own title bar color");
+        }
+    }
+}
+
 /// Do what the system's setting says a double-click on a title bar does,
 /// when one on the title bar row of the window `viewport` asked for it.
 /// Call it in that window's frame, after its UI.

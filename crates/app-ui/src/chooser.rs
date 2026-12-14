@@ -6,6 +6,7 @@
 use app_core::RecentWorkspace;
 use egui::{CentralPanel, RichText, Sense, Ui, WidgetInfo, accesskit::Role, vec2};
 
+use crate::theme::{SPACE_4, SPACE_8, SPACE_16};
 use crate::{
     NouraUi,
     common::{self, Btn, NodeBounds, Size, Variant},
@@ -43,12 +44,12 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
         ),
     };
     ui.vertical_centered(|ui| {
-        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.spacing_mut().item_spacing.y = SPACE_8;
         let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
         ui.painter().rect_filled(rect, radius(1.4), palette.muted);
         let glyph = egui::Rect::from_center_size(rect.center(), vec2(20.0, 20.0));
         icons::paint(ui.painter(), icon, glyph, palette.foreground, false);
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         ui.label(crate::theme::text(
             ui.ctx(),
             title,
@@ -63,7 +64,7 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
             )
             .wrap(),
         );
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         ui.horizontal(|ui| {
             let buttons = if problem.is_some() { 230.0 } else { 140.0 };
             ui.add_space(((ui.available_width() - buttons) / 2.0).max(0.0));
@@ -89,32 +90,32 @@ fn contents(state: &mut NouraUi, ui: &mut Ui, problem: Option<&str>) {
             }
         });
     });
-    ui.add_space(16.0);
+    ui.add_space(SPACE_16);
     common::notice(state, ui);
 
     let recents = state.app.recents().to_vec();
     if !recents.is_empty() {
         ui.separator();
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         ui.horizontal(|ui| {
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             ui.label(
                 RichText::new("Recent")
                     .size(SUPPORTING_SIZE)
                     .color(palette.muted_foreground),
             );
         });
-        ui.add_space(4.0);
+        ui.add_space(SPACE_4);
         for recent in &recents {
             if recent_row(ui, recent, !busy).clicked() {
                 state.app.open_recent(&recent.workspace_id);
             }
         }
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
     }
 
     ui.separator();
-    ui.add_space(8.0);
+    ui.add_space(SPACE_8);
     let mut create = false;
     ui.vertical_centered(|ui| {
         create = Btn::new("New workspace\u{2026}")

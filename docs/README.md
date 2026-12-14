@@ -28,6 +28,12 @@ Use these documents to understand component responsibilities and the boundaries 
 - [Orb runtime](architecture/orb-runtime.md)
 - [Encrypted synchronization service](architecture/sync-server.md)
 
+## Design references
+
+Follow these rules when you change the desktop app's interface:
+
+- [Spacing](design/spacing.md): the spacing scale, its roles, and the tests that enforce them
+
 ## Security and provenance
 
 Follow the [security policy](../SECURITY.md) to report a vulnerability. Review the relevant boundaries and dependency requirements before changing them:

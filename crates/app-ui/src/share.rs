@@ -8,6 +8,7 @@ use app_core::shares::{DEFAULT_SHARE_DAYS, ShareAction};
 use egui::{Button, Id, RichText, ScrollArea, Slider, Ui};
 
 use crate::common::{muted, primary_button};
+use crate::theme::SPACE_8;
 use crate::theme::{Palette, TITLE_SIZE};
 
 /// Draws the share dialog while it's open, and copies a new link once.
@@ -29,7 +30,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
         );
         if let Some(why) = &screen.unavailable {
             muted(ui, why);
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             if primary_button(ui, "Done", true).clicked() {
                 actions.push(ShareAction::Close);
             }
@@ -39,7 +40,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
             ui,
             "Anyone with the link can read this note as it is now, without an account. Images aren't shared.",
         );
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         let mut days = screen.days.max(1);
         let expiry = format!(
             "Expires in {days} {}",
@@ -63,7 +64,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
             ui.label(RichText::new(problem).color(palette.destructive));
         }
         if !screen.links.is_empty() {
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             ui.label(RichText::new("This note's links").strong());
             for link in &screen.links {
                 ui.horizontal(|ui| {
@@ -81,7 +82,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
             }
         }
         if !screen.workspace_links.is_empty() {
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             ui.label(RichText::new("All links in this workspace").strong());
             muted(ui, "Links from other devices show by ID.");
             ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
@@ -102,7 +103,7 @@ pub(crate) fn dialog(ui: &mut Ui, app: &mut App) {
                 }
             });
         }
-        ui.add_space(8.0);
+        ui.add_space(SPACE_8);
         if ui.button("Done").clicked() {
             actions.push(ShareAction::Close);
         }

@@ -33,6 +33,7 @@ use egui::{
 
 use super::{Kit, drag, menu};
 use crate::common::NodeBounds;
+use crate::theme::SPACE_16;
 use crate::theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, radius};
 
 /// The height of a row and of a table's header.
@@ -1094,7 +1095,7 @@ fn more_button(
 }
 
 /// The space between a row's label and its detail.
-const DETAIL_GAP: f32 = 16.0;
+const DETAIL_GAP: f32 = SPACE_16;
 
 /// The least room a row's detail shows in, cut short; with less, the row
 /// shows none.

@@ -718,12 +718,14 @@ fn tabs_fit_the_title_bar_row_with_no_scrollbar_and_still_scroll() {
     let first = tab_rect(&harness, &names[0]);
     let last = tab_rect(&harness, "Files");
     // The row starts where the window's content does, here the harness's
-    // margin. Tabs stand on the bottom of its 36 points, where the page
-    // starts, 6 points below its top, and are no narrower than 100.
+    // margin, 36 points above the rail. Tabs stand on the bottom of the
+    // row, where the page starts, 6 points below its top, and are no
+    // narrower than 100.
     let row_top = harness
-        .get_by_role_and_label(Role::Splitter, "Resize panel")
+        .get_by_role_and_label(Role::Navigation, "Pages")
         .rect()
-        .top();
+        .top()
+        - 36.0;
     assert!(
         (first.top() - (row_top + 6.0)).abs() <= 0.5,
         "{first:?} under {row_top}"

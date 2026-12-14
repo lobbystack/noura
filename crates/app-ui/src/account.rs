@@ -16,6 +16,7 @@ use egui::{RichText, TextEdit, Ui, UiBuilder, accesskit::Role};
 
 use crate::FolderPicker;
 use crate::common::{Btn, NodeBounds, Size, Variant, description, primary_button};
+use crate::theme::SPACE_8;
 use crate::theme::{Palette, TITLE_SIZE};
 
 /// What the section remembers between frames.
@@ -141,7 +142,7 @@ pub(crate) fn section(
                     }
                 }
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
                     if btn(ui, "Cancel", Variant::Outline, true) {
                         actions.push(AccountAction::CancelSignIn);
                     }
@@ -161,7 +162,7 @@ pub(crate) fn section(
                 ui.add(TextEdit::singleline(&mut typed).hint_text("Reset code"));
                 ui.data_mut(|data| data.insert_temp(id, typed.clone()));
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
                     let ready = !typed.trim().is_empty();
                     if btn(ui, "Start over", Variant::Destructive, ready) {
                         actions.push(AccountAction::ConfirmReset(typed.clone()));
@@ -176,7 +177,7 @@ pub(crate) fn section(
             group(ui, "This kit can't recover your account", |ui| {
                 ui.label("The server was restored from a backup that lacks your kit's devices. Reset your devices to go on.");
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
                     if primary_button(ui, "Reset devices", !screen.busy).clicked() {
                         actions.push(AccountAction::StartReset);
                     }
@@ -190,7 +191,7 @@ pub(crate) fn section(
             group(ui, "Sync stopped for your account", |ui| {
                 ui.label("The server's device list doesn't match this computer's, perhaps after a backup restore. Reset your devices to go on.");
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
                     if primary_button(ui, "Reset devices", !screen.busy).clicked() {
                         actions.push(AccountAction::StartReset);
                     }
@@ -281,7 +282,7 @@ fn workspaces_group(
     group(ui, "Your workspaces", |ui| {
         for row in &view.workspaces {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(&row.name);
                 if view.downloading == Some(row.workspace) {
                     description(ui, "Downloading\u{2026}");
@@ -313,7 +314,7 @@ fn paste_invitation(
 ) {
     group(ui, "Join a workspace", |ui| {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = SPACE_8;
             let filled = !view.invitation_link.trim().is_empty();
             let button = Btn::new("Open link")
                 .variant(Variant::Outline)
@@ -370,7 +371,7 @@ fn invitation_group(
                     "Sign in and accept"
                 };
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.spacing_mut().item_spacing.x = SPACE_8;
                     if btn(ui, accept, Variant::Default, !screen.busy) {
                         actions.push(AccountAction::AcceptInvitation);
                     }
@@ -627,7 +628,7 @@ fn plan_group(ui: &mut Ui, plan: &app_core::account::PlanView, actions: &mut Vec
         }
         for over in &plan.over_plan {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(format!(
                     "{} is read-only. Its synced copy closes {}.",
                     over.name, over.closes
@@ -638,7 +639,7 @@ fn plan_group(ui: &mut Ui, plan: &app_core::account::PlanView, actions: &mut Vec
             });
         }
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = SPACE_8;
             if !plan.paid && primary_button(ui, "Upgrade", true).clicked() {
                 actions.push(AccountAction::Upgrade);
             }
@@ -705,7 +706,7 @@ fn signed_in_section(
                 ui.label("Approve only a device you're signing in yourself.");
                 for (index, request) in view.requests.iter().enumerate() {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.spacing_mut().item_spacing.x = SPACE_8;
                         fingerprint_line(ui, &request.fingerprint);
                         if btn(ui, "Approve", Variant::Default, true) {
                             actions.push(AccountAction::Approve(index));
@@ -718,7 +719,7 @@ fn signed_in_section(
     group(ui, "Devices", |ui| {
         for device in &view.devices {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 let title = match (device.this_device, device.recovery, device.removed) {
                     (true, _, _) => "This computer",
                     (_, true, true) => "Revoked recovery kit",
@@ -758,7 +759,7 @@ fn signed_in_section(
                 }
             }
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 if btn(ui, "Remove", Variant::Destructive, true) {
                     actions.push(AccountAction::ConfirmRemove);
                 }
@@ -799,7 +800,7 @@ fn signed_in_section(
                 }
             }
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 if btn(ui, "Export the new kit", Variant::Default, !screen.busy) {
                     actions.push(AccountAction::ConfirmExportKit);
                 }
@@ -840,7 +841,7 @@ fn signed_in_section(
             }
             ui.label("Sync stops on this computer. Your files stay as they are.");
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = SPACE_8;
                 if btn(ui, "Sign out", Variant::Destructive, true) {
                     actions.push(AccountAction::ConfirmSignOut);
                 }

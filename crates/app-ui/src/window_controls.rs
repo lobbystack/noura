@@ -14,7 +14,13 @@ use egui::{
     WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
-use crate::{common::TITLE_BAR_HEIGHT, theme::Palette};
+use crate::{
+    platform_metrics::{
+        ADWAITA_BUTTON as BUTTON, ADWAITA_BUTTON_SPACING as SPACING, ADWAITA_CIRCLE as CIRCLE,
+        ADWAITA_EDGE as EDGE,
+    },
+    theme::{Palette, SPACE_8, TITLE_BAR_HEIGHT},
+};
 
 /// One of the window's buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -32,15 +38,6 @@ pub struct WindowControls {
     pub end: Vec<WindowControl>,
 }
 
-/// A button's target: libadwaita's 24 px circle and 5 px of padding.
-const BUTTON: f32 = 34.0;
-/// The circle drawn inside it.
-const CIRCLE: f32 = 24.0;
-/// The space between two buttons, and between the buttons and the
-/// window's edge: libadwaita's 3 px between controls and its header bar's
-/// 7 px of padding.
-const SPACING: f32 = 3.0;
-const EDGE: f32 = 7.0;
 /// How far from the window's edges a press resizes it, and how far along
 /// an edge from a corner it resizes both ways.
 const RESIZE_BAND: f32 = 5.0;
@@ -58,7 +55,7 @@ pub(crate) fn reach(controls: &[WindowControl]) -> f32 {
 
 /// The space between the buttons and what the title bar row shows beside
 /// them.
-pub(crate) const GAP: f32 = 6.0;
+pub(crate) const GAP: f32 = SPACE_8;
 
 fn name(control: WindowControl, maximized: bool) -> &'static str {
     match control {
@@ -70,9 +67,15 @@ fn name(control: WindowControl, maximized: bool) -> &'static str {
 }
 
 /// Draw `controls` in the title bar row of the window `ui` draws, and do
-/// what they ask. Call this after everything else in the row, so the
-/// buttons sit over the row's empty part, which moves the window.
+/// what they ask. Call this after the row's empty part, which moves the
+/// window, so the buttons sit over it.
 pub(crate) fn show(ui: &mut Ui, controls: &WindowControls) {
+    show_start(ui, controls);
+    show_end(ui, controls);
+}
+
+/// Draw the buttons at the row's start.
+pub(crate) fn show_start(ui: &mut Ui, controls: &WindowControls) {
     let window = ui.ctx().viewport_rect();
     let maximized = ui.input(|input| input.viewport().maximized == Some(true));
     let top = window.top() + (TITLE_BAR_HEIGHT - BUTTON) / 2.0;
@@ -81,6 +84,13 @@ pub(crate) fn show(ui: &mut Ui, controls: &WindowControls) {
         button(ui, *control, pos2(x, top), maximized);
         x += BUTTON + SPACING;
     }
+}
+
+/// Draw the buttons at the row's end.
+pub(crate) fn show_end(ui: &mut Ui, controls: &WindowControls) {
+    let window = ui.ctx().viewport_rect();
+    let maximized = ui.input(|input| input.viewport().maximized == Some(true));
+    let top = window.top() + (TITLE_BAR_HEIGHT - BUTTON) / 2.0;
     let mut x = window.right() - reach(&controls.end);
     for control in &controls.end {
         button(ui, *control, pos2(x, top), maximized);

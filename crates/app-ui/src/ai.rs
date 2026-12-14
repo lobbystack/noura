@@ -9,6 +9,7 @@ use app_core::{AiProviderInput, AiProviderRow, App, ChatGptStatus, approvals::Ap
 use egui::{Frame, Id, Margin, RichText, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role};
 use zeroize::Zeroizing;
 
+use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16};
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, badge},
     theme::Palette,
@@ -63,13 +64,13 @@ impl Change {
 /// under it, as the legacy AI settings drew its sections.
 fn section_title(ui: &mut Ui, title: &str, text: Option<&str>) {
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.spacing_mut().item_spacing.y = SPACE_4;
         crate::common::field_label(ui, title);
         if let Some(text) = text {
             crate::common::muted(ui, text);
         }
     });
-    ui.add_space(16.0);
+    ui.add_space(SPACE_16);
     ui.separator();
 }
 
@@ -167,7 +168,7 @@ fn key_field(
             bottom: 16,
         })
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.spacing_mut().item_spacing.y = SPACE_8;
             ui.horizontal(|ui| {
                 let palette = Palette::of(ui.ctx());
                 let (rect, _) =
@@ -230,7 +231,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
         plan_notice(ui, app);
     }
     let mut change = None;
-    ui.spacing_mut().item_spacing.y = 8.0;
+    ui.spacing_mut().item_spacing.y = SPACE_8;
     section_title(ui, "Providers", None);
     if let Some(problem) = &view.problem {
         alert(ui, problem);
@@ -305,7 +306,7 @@ fn providers(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
         if open {
             for row in &custom_rows {
                 ui.horizontal(|ui| {
-                    ui.add_space(8.0);
+                    ui.add_space(SPACE_8);
                     ui.label(RichText::new(&row.name).size(crate::theme::BODY_SIZE));
                     crate::common::muted(ui, &row.model);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -365,7 +366,7 @@ fn chatgpt_plan(ui: &mut Ui, app: &mut App, status: &ChatGptStatus) {
                 bottom: 16,
             })
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.spacing_mut().item_spacing.y = SPACE_8;
                 if let Some(problem) = &status.problem {
                     alert(ui, problem);
                 }
@@ -431,7 +432,7 @@ fn plan_notice(ui: &mut Ui, app: &mut App) {
             ui.bounded_scope(builder, |ui| {
                 ui.set_width(400.0);
                 crate::common::dialog_title(ui, title);
-                ui.add_space(4.0);
+                ui.add_space(SPACE_4);
                 ui.label("Requests to ChatGPT in Noura count toward your plan.");
                 let pressed = crate::common::dialog_footer(
                     ui,
@@ -476,7 +477,7 @@ fn custom_form(
                 bottom: 16,
             })
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.spacing_mut().item_spacing.y = SPACE_8;
                 let mut compatible = form.compatible;
                 let builder = UiBuilder::new()
                     .accessibility_role(Role::RadioGroup)
@@ -581,7 +582,7 @@ pub(crate) fn asking(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
             let width = (ui.available_width() - 32.0 - 16.0).max(0.0);
             ui.vertical(|ui| {
                 ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.spacing_mut().item_spacing.y = SPACE_4;
                 crate::common::field_label(ui, ASK_BEFORE_CHANGES);
                 if let Some(problem) = &view.asking_problem {
                     alert(ui, problem);
@@ -647,11 +648,11 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
                 format!("{} · {}", prompt.orb, prompt.run_title)
             };
             crate::common::muted(ui, &under);
-            ui.add_space(12.0);
+            ui.add_space(SPACE_12);
             arguments(ui, &prompt);
-            ui.add_space(8.0);
+            ui.add_space(SPACE_8);
             crate::common::muted(ui, &format!("{} · {}", prompt.plugin_name, prompt.tool));
-            ui.add_space(12.0);
+            ui.add_space(SPACE_12);
             scope_control(ui, &prompt, view);
             let pressed = crate::common::dialog_footer(
                 ui,
@@ -693,10 +694,10 @@ fn arguments(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
                     .accessible_name(&prompt.input);
                 return;
             }
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
             for (index, (name, value)) in prompt.fields.iter().enumerate() {
                 if index > 0 {
-                    ui.add_space(6.0);
+                    ui.add_space(SPACE_6); // half-step: between two fields of one prompt
                 }
                 crate::common::muted(ui, name);
                 ui.add(egui::Label::new(value).wrap())
@@ -753,7 +754,7 @@ fn scope_control(ui: &mut Ui, prompt: &app_core::AiToolPrompt, view: &mut ToolPr
         .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
         .frame(crate::common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_START)
-        .gap(4.0)
+        .gap(SPACE_4)
         .show(|ui| {
             ui.set_width(140.0);
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -806,7 +807,7 @@ pub(crate) fn orb_review(ui: &mut Ui, app: &mut App, view: &mut OrbReviewView) {
             crate::common::dialog_title(ui, &title);
             crate::common::muted(ui, &review.reason);
             if !review.lines.is_empty() {
-                ui.add_space(12.0);
+                ui.add_space(SPACE_12);
                 egui::ScrollArea::vertical()
                     .id_salt("orb-review-lines")
                     .max_height(TOOL_INPUT_HEIGHT)

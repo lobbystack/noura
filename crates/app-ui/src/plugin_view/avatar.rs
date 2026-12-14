@@ -8,11 +8,12 @@
 
 use app_core::{PluginAvatar, PluginEvent, ViewKind, ViewNode};
 use egui::{
-    Align2, Color32, Frame, Margin, Mesh, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
+    Align2, Color32, Frame, Mesh, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
     accesskit::Role, epaint::Vertex, pos2, vec2,
 };
 
 use super::Kit;
+use crate::theme::{SPACE_12, SPACE_16};
 use crate::{
     common::{NodeBounds, mix},
     theme::{BODY_SIZE, Palette, Weight, font, pill as pill_radius},
@@ -25,7 +26,7 @@ pub(super) const SMALL: f32 = 9.0;
 const LARGE: f32 = 36.0;
 
 /// The room around a side panel's contents.
-const SIDE_MARGIN: i8 = 16;
+const SIDE_MARGIN: f32 = SPACE_16;
 
 /// Paint `avatar` as a circle of `radius` around `center`.
 pub(super) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar) {
@@ -210,7 +211,7 @@ pub(super) fn page_with_side_panel(
         .auto_shrink(false)
         .show(&mut panel_ui, |ui| {
             Frame::new()
-                .inner_margin(Margin::same(SIDE_MARGIN))
+                .inner_margin(crate::theme::margin(SIDE_MARGIN))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let builder = UiBuilder::new()
@@ -218,7 +219,7 @@ pub(super) fn page_with_side_panel(
                         .accessibility_label(label);
                     ui.push_id(&side.id, |ui| {
                         ui.bounded_scope(builder, |ui| {
-                            ui.spacing_mut().item_spacing.y = 12.0;
+                            ui.spacing_mut().item_spacing.y = SPACE_12;
                             let side_before = std::mem::replace(&mut kit.side, true);
                             super::children(ui, &side.children, kit);
                             kit.side = side_before;
