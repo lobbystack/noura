@@ -218,14 +218,14 @@ const en: ProductCopy = {
 	aiKicker: 'AI, Orbs & Voice',
 	aiHeading: ['Bring your own models.', 'Keep speech on your machine.'],
 	aiIntro:
-		'Connect ten cloud providers, local Ollama models, or your ChatGPT plan. Automate recurring checks with Orbs and run dictation and transcription with on-device speech models.',
+		'Connect ten cloud providers, local Ollama models, or ChatGPT Plus or Pro. Automate recurring checks with Orbs and run dictation and transcription with on-device speech models.',
 	aiCards: [
 		{
 			id: 'ai',
 			icon: MessageSquareIcon,
 			label: 'AI chat',
 			title: 'Ten providers, Ollama, or ChatGPT',
-			body: 'Use OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, four more providers, Ollama, or Continue with ChatGPT. Your API keys stay in your operating system credential store.',
+			body: 'Use OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, four more providers, Ollama, or Continue with ChatGPT (Plus or Pro plan). Your API keys stay in your operating system credential store.',
 			facts: [
 				'Chat history saves as Markdown in your workspace folder.',
 				'Approve each file change before the AI writes.',
@@ -403,7 +403,7 @@ cargo run -p sync-server -- --help`,
 			items: [
 				{
 					name: 'Multi-provider chat',
-					detail: 'Ten cloud providers, Ollama, or your ChatGPT plan.',
+					detail: 'Ten cloud providers, Ollama, or ChatGPT Plus or Pro.',
 					slug: 'ai',
 				},
 				{
@@ -583,14 +583,14 @@ const fr: ProductCopy = {
 	aiKicker: 'IA, Orbs et voix',
 	aiHeading: ['Apportez vos modèles.', 'Gardez la voix sur votre appareil.'],
 	aiIntro:
-		'Connectez dix fournisseurs infonuagiques, des modèles Ollama locaux ou votre abonnement ChatGPT. Automatisez vos vérifications récurrentes avec des Orbs et transcrivez vos notes grâce à des modèles vocaux sur appareil.',
+		'Connectez dix fournisseurs infonuagiques, des modèles Ollama locaux ou votre abonnement ChatGPT Plus ou Pro. Automatisez vos vérifications récurrentes avec des Orbs et transcrivez vos notes grâce à des modèles vocaux sur appareil.',
 	aiCards: [
 		{
 			id: 'ai',
 			icon: MessageSquareIcon,
 			label: 'Clavardage IA',
 			title: 'Dix fournisseurs, Ollama ou ChatGPT',
-			body: 'Utilisez OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, quatre autres fournisseurs, Ollama ou Continuer avec ChatGPT. Vos clés API restent dans le trousseau du système.',
+			body: 'Utilisez OpenAI, Anthropic, Google, Groq, DeepSeek, xAI, quatre autres fournisseurs, Ollama ou Continuer avec ChatGPT (forfait Plus ou Pro). Vos clés API restent dans le trousseau du système.',
 			facts: [
 				'L’historique des échanges s’enregistre en Markdown dans votre espace.',
 				'Approuvez chaque modification de fichier avant l’écriture.',
@@ -775,7 +775,7 @@ cargo run -p sync-server -- --help`,
 			items: [
 				{
 					name: 'Clavardage multi-fournisseurs',
-					detail: 'Dix fournisseurs, Ollama ou votre compte ChatGPT.',
+					detail: 'Dix fournisseurs, Ollama ou ChatGPT Plus ou Pro.',
 					slug: 'ai',
 				},
 				{

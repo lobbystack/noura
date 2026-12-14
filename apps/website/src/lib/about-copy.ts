@@ -106,7 +106,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'Your choice of models, or none at all',
-				body: 'Connect keys from ten cloud providers, run local models offline through Ollama, sign in with your ChatGPT plan, or turn AI off completely for sensitive folders.',
+				body: 'Connect keys from ten cloud providers, run local models offline through Ollama, sign in with ChatGPT Plus or Pro, or turn AI off completely for sensitive folders.',
 			},
 		],
 		makerHeading: 'Independent and open by design',
@@ -192,7 +192,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 			},
 			{
 				title: 'Le modèle de votre choix, ou aucune IA',
-				body: 'Branchez dix fournisseurs infonuagiques, exécutez des modèles locaux hors ligne avec Ollama, utilisez votre forfait ChatGPT ou désactivez l’IA pour vos dossiers sensibles.',
+				body: 'Branchez dix fournisseurs infonuagiques, exécutez des modèles locaux hors ligne avec Ollama, utilisez votre forfait ChatGPT Plus ou Pro, ou désactivez l’IA pour vos dossiers sensibles.',
 			},
 		],
 		makerHeading: 'Indépendant et ouvert par conception',
