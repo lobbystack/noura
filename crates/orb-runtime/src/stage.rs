@@ -125,12 +125,17 @@ impl StagedChange {
     }
 }
 
-/// What the sandbox lets commands do in the stage: read all of it, and
-/// write the paths in `writable`.
+/// What the sandbox lets commands do in the stage: read all of it, write
+/// the paths in `writable`, and only read the paths in `read_only` even
+/// inside a writable one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StageGrant {
     pub root: PathBuf,
     pub writable: Vec<PathBuf>,
+    /// The staged dot folders, such as a project's `.git` or a skill's
+    /// folder: the write-back refuses every change in them, so the
+    /// sandbox keeps commands from making one.
+    pub read_only: Vec<PathBuf>,
 }
 
 /// One run's staged workspace.
@@ -215,26 +220,65 @@ impl Stage {
     }
 
     /// What the sandbox grants in the stage: the paths of
-    /// [`Stage::writable`] that exist now. Call it after
+    /// [`Stage::writable`] that exist now, and for a path that doesn't
+    /// exist yet, such as a file the Orb's `writes` names before it's
+    /// written, its nearest folder that does. The write-back still applies
+    /// only the named path there and holds anything else a command writes
+    /// beside it. Every staged dot folder stays read-only. Call it after
     /// [`Stage::sync`], so the writable folders are there.
     pub fn grant(&self) -> StageGrant {
-        let writable = self
-            .record
-            .state
-            .writable
-            .iter()
-            .filter_map(|path| {
-                if path.is_empty() {
-                    return Some(self.root.clone());
+        let mut writable: Vec<PathBuf> = Vec::new();
+        for path in &self.record.state.writable {
+            let full = if path.is_empty() {
+                self.root.clone()
+            } else {
+                let Ok(relative) = relative_path(path) else {
+                    continue;
+                };
+                let mut full = self.root.join(relative);
+                while !full.exists() && full != self.root {
+                    match full.parent() {
+                        Some(parent) => full = parent.to_owned(),
+                        None => break,
+                    }
                 }
-                let full = self.root.join(relative_path(path).ok()?);
-                full.exists().then_some(full)
-            })
-            .collect();
+                full
+            };
+            if !writable.contains(&full) {
+                writable.push(full);
+            }
+        }
         StageGrant {
             root: self.root.clone(),
             writable,
+            read_only: self.dot_folders(),
         }
+    }
+
+    /// The outermost staged folders whose name starts with a dot.
+    fn dot_folders(&self) -> Vec<PathBuf> {
+        let mut found: Vec<&str> = Vec::new();
+        for folder in &self.record.state.folders {
+            let mut end = 0;
+            let mut dotted = None;
+            for part in folder.split('/') {
+                end += part.len();
+                if part.starts_with('.') {
+                    dotted = Some(&folder[..end]);
+                    break;
+                }
+                end += 1;
+            }
+            if let Some(dotted) = dotted
+                && !found.contains(&dotted)
+            {
+                found.push(dotted);
+            }
+        }
+        found
+            .into_iter()
+            .filter_map(|relative| Some(self.root.join(relative_path(relative).ok()?)))
+            .collect()
     }
 
     /// Where `relative`, a workspace path, sits in the stage.

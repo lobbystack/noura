@@ -80,6 +80,10 @@ pub struct StageScope {
     pub orb: Option<String>,
     pub reads: Reach,
     pub writes: Reach,
+    /// Dot folders to stage as well, such as the folder of each skill
+    /// that's on, `.agents/skills/<name>`. Like every staged dot folder,
+    /// commands only read them, and the write-back refuses changes there.
+    pub hidden: Vec<String>,
 }
 
 impl StageScope {
@@ -217,10 +221,54 @@ impl Seed {
 
 impl WorkspaceEngine {
     /// The files and folders to stage for `scope`, chosen as the file tree
-    /// lists them: no symlinks, dot folders such as `.noura` and `.git`,
-    /// reserved or ignored folders, chats, other Orbs' folders, or files
-    /// that live only in the cloud.
+    /// lists them: no symlinks, dot folders such as `.noura`, reserved or
+    /// ignored folders, chats, other Orbs' folders, or files that live
+    /// only in the cloud. Two kinds of dot folder join, whole: the `.git`
+    /// of each staged folder the Orb reaches, so `git status`, `log` and
+    /// `diff` work in a staged project, and the scope's `hidden` folders.
+    /// Commands only read them (`orb_runtime::Stage::grant`).
     pub fn stage_sources(&self, scope: &StageScope) -> Result<Vec<StageSource>> {
+        let mut sources = self.visible_stage_sources(scope)?;
+        let mut repositories: Vec<String> = Vec::new();
+        if scope.reads.covers(".git") || scope.writes.covers(".git") {
+            repositories.push(".git".to_owned());
+        }
+        for source in &sources {
+            if let StageSource::Folder { relative } = source {
+                let git = format!("{relative}/.git");
+                if scope.reads.covers(&git) || scope.writes.covers(&git) {
+                    repositories.push(git);
+                }
+            }
+        }
+        for relative in repositories.into_iter().chain(scope.hidden.iter().cloned()) {
+            if crate::path::validate_relative(&relative, OPERATION).is_err() {
+                continue;
+            }
+            let path = self.root.join(&relative);
+            if !std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_dir()) {
+                continue;
+            }
+            // The folders above a hidden folder, so the stage holds the
+            // tree that leads to it.
+            let mut above = String::new();
+            for part in relative.split('/') {
+                if !above.is_empty() {
+                    above.push('/');
+                }
+                above.push_str(part);
+                if above != relative {
+                    sources.push(StageSource::Folder {
+                        relative: above.clone(),
+                    });
+                }
+            }
+            walk_hidden(&path, &relative, &mut sources);
+        }
+        Ok(sources)
+    }
+
+    fn visible_stage_sources(&self, scope: &StageScope) -> Result<Vec<StageSource>> {
         let orbs = self.stage_orbs(scope)?;
         let wanted = |relative: &str, folder: bool| {
             let own = orbs
@@ -921,6 +969,35 @@ impl WorkspaceEngine {
             }
         }
         Ok(())
+    }
+}
+
+/// Every file and folder inside the dot folder `path`, at `relative` in
+/// the workspace, as stage sources: no symlinks, special files, names that
+/// aren't UTF-8 or files that live only in the cloud.
+fn walk_hidden(path: &Path, relative: &str, sources: &mut Vec<StageSource>) {
+    sources.push(StageSource::Folder {
+        relative: relative.to_owned(),
+    });
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        let child = format!("{relative}/{name}");
+        if metadata.is_dir() {
+            walk_hidden(&entry.path(), &child, sources);
+        } else if metadata.is_file() && !is_dataless(&metadata) {
+            sources.push(StageSource::File {
+                relative: child,
+                path: entry.path(),
+            });
+        }
     }
 }
 
