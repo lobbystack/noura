@@ -30,7 +30,7 @@
 //! - `ai:orbs`, `ai:create-orb:<title>`, `ai:read-orb:<id>`,
 //!   `ai:orb-runs:<id>`, `ai:send-to-orb:<id>:<message>`,
 //!   `ai:set-orb-paused:<id>:<revision>:<true or false>`,
-//!   `ai:update-orb:<id>:<revision>:<title, tools or triggers>:<value>`,
+//!   `ai:update-orb:<id>:<revision>:<title, provider, tools or triggers>:<value>`,
 //!   where tools and triggers take a comma-separated list, and
 //!   `ai:orbs-held`: call the interface's Orb calls, one line per Orb,
 //!   run or message. The `widen` tool adds the tool it names to the Orb
@@ -606,6 +606,7 @@ fn ai_call(call: &str) -> Vec<String> {
             let mut changes = no_orb_changes();
             match field {
                 "title" => changes.title = Some(value.to_owned()),
+                "provider" => changes.provider = Some(value.to_owned()),
                 "tools" => changes.tools = Some(list()),
                 _ => changes.triggers = Some(list()),
             }

@@ -784,6 +784,13 @@ fn a_plugin_widening_pauses_for_review() {
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
     assert_eq!(orbs::orb(&app, MEETINGS).title, "Standups");
     assert_eq!(grant_files(&fixture, MEETINGS), granted);
+
+    // A model from another of your providers, as the panel's Model menu
+    // picks, signs in the same step.
+    let provider = app.ai_providers()[0].id.clone();
+    update(&mut app, "provider", &provider);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), granted.len() + 1);
 }
 
 /// Ask before changes, Full access and Runs on, from the Orb's panel on

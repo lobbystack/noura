@@ -113,9 +113,10 @@ fn the_skills_list_turns_a_skill_on_and_opens_its_skill_md() {
             .is_disabled()
     );
 
+    // The page is long, so these sit below its fold.
     harness
         .get_by_role_and_label(Role::Switch, "pdf-forms")
-        .click();
+        .click_accesskit();
     settle(&mut harness);
     assert!(
         harness
@@ -133,7 +134,7 @@ fn the_skills_list_turns_a_skill_on_and_opens_its_skill_md() {
 
     harness
         .get_by_role_and_label(Role::Link, "pdf-forms")
-        .click();
+        .click_accesskit();
     settle(&mut harness);
     let opened = std::path::Path::new("Garden/.agents/skills/pdf-forms/SKILL.md");
     assert!(
@@ -190,7 +191,7 @@ fn stop_all_orbs_sits_on_the_ai_plugins_page() {
     open_orbs(&mut harness);
     harness
         .get_by_role_and_label(Role::Button, "Stop all Orbs")
-        .click();
+        .click_accesskit();
     settle(&mut harness);
     let state = harness
         .state()

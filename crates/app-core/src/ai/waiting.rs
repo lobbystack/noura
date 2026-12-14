@@ -189,6 +189,18 @@ impl Ai {
                 .find(|orb| orb.id == id)
                 .map_or_else(|| OrbBadge::new(id, name, None, None), OrbBadge::of)
         };
+        // A run's own title, as its record keeps it, names it better than
+        // its chat's, which for an Orb is the Orb's thread.
+        let engine = self.engine().ok();
+        let title = |run: &str, chat_title: &str| {
+            engine
+                .as_ref()
+                .and_then(|engine| engine.read_object(run).ok())
+                .and_then(|object| orb::read_orb_run(&object).ok())
+                .and_then(|record| record.title)
+                .filter(|title| !title.trim().is_empty())
+                .unwrap_or_else(|| chat_title.to_owned())
+        };
         let mut items = Vec::new();
         for prompt in self.waiting_prompts() {
             items.push(WaitingItem {
@@ -197,7 +209,7 @@ impl Ai {
                 run: Some(RunRef {
                     run: prompt.run.clone(),
                     chat: prompt.chat.clone(),
-                    title: prompt.run_title.clone(),
+                    title: title(&prompt.run, &prompt.run_title),
                 }),
                 since: prompt.since,
                 kind: WaitingKind::Approval {
@@ -213,7 +225,7 @@ impl Ai {
                 run: Some(RunRef {
                     run: question.run.clone(),
                     chat: question.chat.clone(),
-                    title: question.run_title.clone(),
+                    title: title(&question.run, &question.run_title),
                 }),
                 since: question.since,
                 kind: WaitingKind::Question {

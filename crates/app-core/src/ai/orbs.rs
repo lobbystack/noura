@@ -1559,15 +1559,17 @@ impl Ai {
         }
         // An Orb in good standing that you change from Noura's own screens
         // keeps running: this device signs for what you gave it. A change a
-        // plugin or an Orb's run makes signs nothing.
+        // plugin makes signs only a new provider, as choosing a model in
+        // the Orb's panel does: the providers are the ones you set up on
+        // this device. A change an Orb's run makes signs nothing.
         let by_orb = current_cause().is_some();
-        let signs = *editor == Editor::Kernel
-            && !by_orb
+        let granted = !by_orb
             && orb::read_orb(&object).is_ok_and(|before| {
                 self.grants
                     .check(&engine, &before, self.system.now())
                     .is_ok()
             });
+        let signs = granted && *editor == Editor::Kernel;
         // Check the Orb the changes make before any byte moves.
         let mut changed = object.clone();
         changed.properties.extend(properties.clone());
@@ -1600,9 +1602,21 @@ impl Ai {
             _ => written,
         };
         let orb = orb::read_orb(&written).map_err(|problem| problem_error(&problem))?;
+        let provider_only = || {
+            self.grants.allowed(&engine, &orb).filter(|allowed| {
+                let mut with_provider = allowed.clone();
+                with_provider.provider.clone_from(&orb.provider);
+                orb.capabilities().fits_within(&with_provider)
+            })
+        };
         if self.grants.check(&engine, &orb, self.system.now()) == Err(Pause::Widened) {
             if signs {
                 if let Err(error) = self.grant_orb(&engine, &orb) {
+                    tracing::warn!(?error, "a changed Orb's grant wasn't signed");
+                }
+            } else if let Some(mut allowed) = provider_only().filter(|_| granted) {
+                allowed.provider.clone_from(&orb.provider);
+                if let Err(error) = self.sign_orb_grant(&engine, &orb, &allowed) {
                     tracing::warn!(?error, "a changed Orb's grant wasn't signed");
                 }
             } else {

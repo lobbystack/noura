@@ -75,13 +75,14 @@ pub(crate) fn render(state: &State) -> Vec<Node> {
     if let Some(notice) = &state.home_notice {
         view.text(column, "home-notice", notice);
     }
+    // Noura draws Waiting for you and answers its buttons itself. It draws
+    // nothing while nothing waits, as before the first run.
+    view.waiting(column, "home-waiting");
     // Scheduled and Suggested join below Running once Noura lists them.
     // Before the first run, Home shows Suggested alone.
     if home.first_run {
         return view.into_nodes();
     }
-    // Noura draws Waiting for you and answers its buttons itself.
-    view.waiting(column, "home-waiting");
     let now = Some(clock::now().instant);
     if !home.running.is_empty() {
         let count = u32::try_from(home.running.len()).ok();
