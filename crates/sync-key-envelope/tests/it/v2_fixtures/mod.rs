@@ -18,6 +18,7 @@ mod encoding;
 mod ids;
 mod invitation;
 mod keys;
+mod leases;
 mod live;
 mod manifest;
 mod operation;
@@ -53,6 +54,7 @@ fn fixtures() -> Vec<common::Fixture> {
         invitation::fixture(),
         share::fixture(),
         recovery::fixture(),
+        leases::fixture(),
     ]
     .into_iter()
     .map(with_restore_cases)

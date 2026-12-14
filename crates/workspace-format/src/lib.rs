@@ -135,10 +135,25 @@ pub fn revision(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }
 
+/// Whether `path` is an instruction file an agent loads, or lies where
+/// agents look for instructions: an `AGENTS.md` or `AGENTS.override.md` in
+/// any folder, or anything in a `.agents` folder, in any letter case,
+/// since a case-insensitive disk opens `agents.md` as `AGENTS.md`.
+pub fn is_instruction_path(path: &str) -> bool {
+    let parts: Vec<&str> = path.split(['/', '\\']).collect();
+    let name = parts.last().copied().unwrap_or_default();
+    name.eq_ignore_ascii_case("AGENTS.md")
+        || name.eq_ignore_ascii_case("AGENTS.override.md")
+        || parts
+            .iter()
+            .any(|part| part.eq_ignore_ascii_case(".agents"))
+}
+
 /// Validates the path policy shared by native and browser managed-object moves.
 /// Filesystem-specific checks such as symlink traversal remain with the adapter.
-/// The skills folder is reserved too: skills are instructions you write, so
-/// no plugin, model tool or MCP client creates or moves a file there.
+/// Instruction files are reserved too: `AGENTS.md` files and the `.agents`
+/// folder, skills included, hold instructions you write, so no plugin, model
+/// tool or MCP client creates, moves or renames an object there.
 pub fn validate_managed_object_path(path: &str) -> Result<(), ManagedObjectPathError> {
     if path.is_empty() {
         return Err(ManagedObjectPathError::Empty);
@@ -160,7 +175,7 @@ pub fn validate_managed_object_path(path: &str) -> Result<(), ManagedObjectPathE
             return Err(ManagedObjectPathError::Reserved);
         }
     }
-    if skill::is_in_skills_folder(path) {
+    if skill::is_in_skills_folder(path) || is_instruction_path(path) {
         return Err(ManagedObjectPathError::Reserved);
     }
     if value.extension().and_then(|value| value.to_str()) != Some("md") {
@@ -1254,6 +1269,26 @@ mod tests {
         );
     }
 
+    /// The shared fixture's object paths: an instruction file or anything in
+    /// a `.agents` folder is reserved.
+    #[test]
+    fn instruction_paths_match_the_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../docs/workspace-format/fixtures/agent-files-v1.json"
+        ))
+        .unwrap();
+        for case in fixture["object_paths"].as_array().unwrap() {
+            let path = case["path"].as_str().unwrap();
+            let reserved = case["reserved"].as_bool().unwrap();
+            assert_eq!(
+                validate_managed_object_path(path) == Err(ManagedObjectPathError::Reserved),
+                reserved,
+                "{path}"
+            );
+            assert_eq!(is_instruction_path(path), reserved, "{path}");
+        }
+    }
+
     #[test]
     fn managed_object_paths_reject_internal_and_non_markdown_destinations() {
         assert_eq!(
@@ -1270,7 +1305,26 @@ mod tests {
                 "{skill}"
             );
         }
-        assert_eq!(validate_managed_object_path(".agents/notes.md"), Ok(()));
+        for instructions in [
+            ".agents/notes.md",
+            "AGENTS.md",
+            "Tasks/AGENTS.md",
+            "Projects/AGENTS/AGENTS.md",
+            "Notes/agents.MD",
+            "Clients/AGENTS.override.md",
+            "Notes/.Agents/x.md",
+        ] {
+            assert_eq!(
+                validate_managed_object_path(instructions),
+                Err(ManagedObjectPathError::Reserved),
+                "{instructions}"
+            );
+        }
+        assert_eq!(validate_managed_object_path("Tasks/AGENTS 1.md"), Ok(()));
+        assert_eq!(
+            validate_managed_object_path("Notes/Agents notes.md"),
+            Ok(())
+        );
         assert_eq!(
             validate_managed_object_path("notes/note.txt"),
             Err(ManagedObjectPathError::UnsupportedExtension)

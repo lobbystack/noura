@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE run_leases SET epoch = $4, holder = $5, state = $6,\n             record = $7, written_at = $8, ttl = $9, request = $10\n             WHERE workspace = $1 AND lease = $2 AND account = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Bytea",
+        "Int8",
+        "Bytea",
+        "Int2",
+        "Bytea",
+        "Int8",
+        "Int4",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4644c768a4891846ed404e04a34bae7ee9421ff621614e58fd01e608ece47c32"
+}

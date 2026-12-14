@@ -8,20 +8,21 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use sync_protocol::codec::Encode;
 use sync_protocol::live::LiveOp;
 use sync_protocol::messages::DeviceRemovedDetail;
-use sync_protocol::records::{AccountHead, OpClass, Ref};
+use sync_protocol::records::{AccountHead, CLOSED_KEPT_FOR, OpClass, Ref};
 use sync_protocol::types::{Digest, Id, Key};
 use sync_store::rows::{
     at_most, byte, checkpoint_row, class, class_code, counter, counter_bytes, digest, grant_row,
-    id, int, invitation_row, offer_row, removed_by, request_row, uint,
+    id, int, invitation_row, lease_row, offer_row, removed_by, request_row, uint,
 };
 use sync_store::{
     AccountPlanRow, ApprovalRequestRow, BillingMail, BlobRow, BlobToCollect, CeremonyKind,
     CeremonyRow, ChainHeadRow, CheckpointProgress, CheckpointRow, ConsentRow, DeleteRow,
     DeviceGrantRow, DomainHistory, DomainRow, ENTRY_OPERATION, EpochRow, Error, InvitationRow,
-    KeyRow, LinkRow, LockPlan, OfferRow, OperationState, OperationWrite, OrderRow, OverPlanRow,
-    OwnedWorkspaceRow, PasskeyRow, PendingDomain, PendingPasskeyRow, PriceChangeRow, PruneScan,
-    PrunedEntry, QueuedMail, RawEntry, ReadTxn, RefundOwed, RemovedBy, Result, RewrapRow, Session,
-    SessionRow, ShareRow, SubscriptionState, WorkspaceRow, WorkspaceUsage, WriteTxn,
+    KeyRow, LeaseRow, LinkRow, LockPlan, OfferRow, OperationState, OperationWrite, OrderRow,
+    OverPlanRow, OwnedWorkspaceRow, PasskeyRow, PendingDomain, PendingPasskeyRow, PriceChangeRow,
+    PruneScan, PrunedEntry, QueuedMail, RawEntry, ReadTxn, RefundOwed, RemovedBy, Result,
+    RewrapRow, Session, SessionRow, ShareRow, SubscriptionState, WorkspaceRow, WorkspaceUsage,
+    WriteTxn,
 };
 
 /// One transaction: a read-only REPEATABLE READ snapshot for reads, or a
@@ -207,6 +208,14 @@ pub(crate) fn policy_key(workspace: &Id) -> i64 {
     i64::from_be_bytes(bytes)
 }
 
+/// The key of the lock on an account's first lease records: the account
+/// ID's last 8 bytes, which no other lock's key derives from (§34).
+pub(crate) fn lease_account_key(account: &Id) -> i64 {
+    let mut bytes = [0; 8];
+    bytes.copy_from_slice(&account.0[8..]);
+    i64::from_be_bytes(bytes)
+}
+
 /// The pruning lock's keys: the first 4 bytes of the workspace ID and of
 /// the domain ID (§15).
 pub(crate) fn pruning_keys(workspace: &Id, domain: &Id) -> (i32, i32) {
@@ -219,6 +228,67 @@ pub(crate) fn pruning_keys(workspace: &Id, domain: &Id) -> (i32, i32) {
 }
 
 impl ReadTxn for PgTxn {
+    async fn lease(&mut self, workspace: Id, account: Id, lease: Id) -> Result<Option<LeaseRow>> {
+        let workspace_bytes = &workspace.0[..];
+        let account_bytes = &account.0[..];
+        let lease_bytes = &lease.0[..];
+        let row = sqlx::query!(
+            "SELECT account, epoch, holder, state, record, written_at, ttl, request
+             FROM run_leases WHERE workspace = $1 AND lease = $2 AND account = $3",
+            workspace_bytes,
+            lease_bytes,
+            account_bytes
+        )
+        .fetch_optional(self.c())
+        .await
+        .map_err(db)?;
+        row.map(|r| {
+            lease_row(
+                workspace,
+                lease,
+                r.account,
+                r.epoch,
+                r.holder,
+                r.state,
+                r.record,
+                r.written_at,
+                r.ttl,
+                r.request,
+            )
+        })
+        .transpose()
+    }
+
+    async fn account_leases(&mut self, workspace: Id, account: Id) -> Result<Vec<LeaseRow>> {
+        let workspace_bytes = &workspace.0[..];
+        let account_bytes = &account.0[..];
+        let rows = sqlx::query!(
+            "SELECT lease, account, epoch, holder, state, record, written_at, ttl, request
+             FROM run_leases WHERE account = $1 AND workspace = $2 ORDER BY lease",
+            account_bytes,
+            workspace_bytes
+        )
+        .fetch_all(self.c())
+        .await
+        .map_err(db)?;
+        rows.into_iter()
+            .map(|r| {
+                lease_row(
+                    workspace,
+                    id(r.lease)?,
+                    r.account,
+                    r.epoch,
+                    r.holder,
+                    r.state,
+                    r.record,
+                    r.written_at,
+                    r.ttl,
+                    r.request,
+                )
+            })
+            .collect()
+    }
+
     async fn workspace_usage(&mut self, workspace: Id) -> Result<WorkspaceUsage> {
         let workspace = &workspace.0[..];
         let row = sqlx::query!(
@@ -2629,6 +2699,159 @@ fn ceremony_kind(code: i16) -> Result<CeremonyKind> {
 }
 
 impl WriteTxn for PgTxn {
+    async fn lease_for_update(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+    ) -> Result<Option<LeaseRow>> {
+        let workspace_bytes = &workspace.0[..];
+        let account_bytes = &account.0[..];
+        let lease_bytes = &lease.0[..];
+        let row = sqlx::query!(
+            "SELECT account, epoch, holder, state, record, written_at, ttl, request
+             FROM run_leases WHERE workspace = $1 AND lease = $2 AND account = $3 FOR UPDATE",
+            workspace_bytes,
+            lease_bytes,
+            account_bytes
+        )
+        .fetch_optional(self.c())
+        .await
+        .map_err(db)?;
+        row.map(|r| {
+            lease_row(
+                workspace,
+                lease,
+                r.account,
+                r.epoch,
+                r.holder,
+                r.state,
+                r.record,
+                r.written_at,
+                r.ttl,
+                r.request,
+            )
+        })
+        .transpose()
+    }
+
+    async fn lock_account_leases(&mut self, account: Id) -> Result<()> {
+        // A transaction-level advisory lock in the one-key form, keyed by
+        // the account ID's last 8 bytes. Only a lease's first record takes
+        // it, after the lease's row, so it waits on nothing else.
+        let key = lease_account_key(&account);
+        sqlx::query!(
+            r#"SELECT 1 AS "locked!" FROM pg_advisory_xact_lock($1)"#,
+            key
+        )
+        .fetch_one(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    async fn active_leases(&mut self, account: Id) -> Result<u64> {
+        let account = &account.0[..];
+        let count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM run_leases WHERE account = $1 AND state <> 3"#,
+            account
+        )
+        .fetch_one(self.c())
+        .await
+        .map_err(db)?;
+        uint(count)
+    }
+
+    async fn insert_lease(&mut self, row: &LeaseRow) -> Result<bool> {
+        let workspace = &row.workspace.0[..];
+        let lease = &row.lease.0[..];
+        let account = &row.account.0[..];
+        let epoch = int(row.epoch)?;
+        let holder = row.holder.as_ref().map(|holder| &holder.0[..]);
+        let state = i16::from(row.state);
+        let record = &row.record[..];
+        let written_at = int(row.written_at)?;
+        let ttl = i32::try_from(row.ttl).map_err(Error::internal)?;
+        let request = row.request.as_deref();
+        let inserted = sqlx::query!(
+            "INSERT INTO run_leases
+             (workspace, lease, account, epoch, holder, state, record, written_at, ttl, request)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             ON CONFLICT (workspace, account, lease) DO NOTHING",
+            workspace,
+            lease,
+            account,
+            epoch,
+            holder,
+            state,
+            record,
+            written_at,
+            ttl,
+            request
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?
+        .rows_affected();
+        Ok(inserted == 1)
+    }
+
+    async fn update_lease(&mut self, row: &LeaseRow) -> Result<()> {
+        let workspace = &row.workspace.0[..];
+        let lease = &row.lease.0[..];
+        let account = &row.account.0[..];
+        let epoch = int(row.epoch)?;
+        let holder = row.holder.as_ref().map(|holder| &holder.0[..]);
+        let state = i16::from(row.state);
+        let record = &row.record[..];
+        let written_at = int(row.written_at)?;
+        let ttl = i32::try_from(row.ttl).map_err(Error::internal)?;
+        let request = row.request.as_deref();
+        sqlx::query!(
+            "UPDATE run_leases SET epoch = $4, holder = $5, state = $6,
+             record = $7, written_at = $8, ttl = $9, request = $10
+             WHERE workspace = $1 AND lease = $2 AND account = $3",
+            workspace,
+            lease,
+            account,
+            epoch,
+            holder,
+            state,
+            record,
+            written_at,
+            ttl,
+            request
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    async fn set_lease_request(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+        request: &[u8],
+    ) -> Result<()> {
+        let workspace = &workspace.0[..];
+        let account = &account.0[..];
+        let lease = &lease.0[..];
+        sqlx::query!(
+            "UPDATE run_leases SET request = $3
+             WHERE workspace = $1 AND lease = $2 AND account = $4",
+            workspace,
+            lease,
+            request,
+            account
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
     async fn add_usage(
         &mut self,
         workspace: Id,
@@ -4572,6 +4795,16 @@ impl WriteTxn for PgTxn {
             .await
             .map_err(db)?
             .rows_affected();
+        // A closed lease stays a day after its last write (§34).
+        let closed_before = now.saturating_sub(at_most(CLOSED_KEPT_FOR));
+        deleted += sqlx::query!(
+            "DELETE FROM run_leases WHERE state = 3 AND written_at <= $1",
+            closed_before
+        )
+        .execute(self.c())
+        .await
+        .map_err(db)?
+        .rows_affected();
         Ok(deleted)
     }
 
@@ -4711,6 +4944,10 @@ impl WriteTxn for PgTxn {
             .await
             .map_err(db)?;
         sqlx::query!("DELETE FROM invitations WHERE workspace = $1", workspace)
+            .execute(self.c())
+            .await
+            .map_err(db)?;
+        sqlx::query!("DELETE FROM run_leases WHERE workspace = $1", workspace)
             .execute(self.c())
             .await
             .map_err(db)?;

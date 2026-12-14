@@ -1336,6 +1336,52 @@ pub fn run(kind: &str, case: &Value) -> Outcome {
         | "snapshot_check" | "canonical_order" => Ok(()),
         // `app-core` merges meta entries.
         "meta_merge" => Ok(()),
+        // Run leases (§34).
+        "lease_id" => same(
+            lease_id(&id_of(&case["workspace"]), case["run"].as_str().unwrap()),
+            id_of(expect),
+        ),
+        "lease_transition" => {
+            let current = case["current"]
+                .as_str()
+                .map(|bytes| Signed::<RunLease>::from_bytes(&from_hex(bytes).unwrap()).unwrap());
+            let next = RunLease::from_bytes(&hex(&case["next"])).unwrap();
+            let lapsed = case["lapsed"].as_bool().unwrap();
+            let ours = transition(current.as_ref(), lapsed, &next).map(|step| {
+                serde_json::to_value(step)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            });
+            same(ours, expect.as_str().map(str::to_owned))
+        }
+        "lease_forked" => same(
+            forked(
+                &RunLease::from_bytes(&hex(&case["ours"])).unwrap(),
+                &RunLease::from_bytes(&hex(&case["theirs"])).unwrap(),
+            ),
+            expect.as_bool().unwrap(),
+        ),
+        "lease_every_byte" => {
+            let bytes = hex(&case["record"]);
+            let key = Key(hex(&case["signing_public"]).try_into().unwrap());
+            let fails = |bytes: &[u8]| {
+                Signed::<RunLease>::from_bytes(bytes)
+                    .map_or(true, |record| record.verify(&key).is_err())
+            };
+            if fails(&bytes) {
+                return Err("the record itself fails".into());
+            }
+            for at in 0..bytes.len() {
+                let mut changed = bytes.clone();
+                changed[at] ^= 0x01;
+                if !fails(&changed) {
+                    return Err(format!("a change to byte {at} still verifies"));
+                }
+            }
+            same("fails", expect.as_str().unwrap())
+        }
         other => Err(format!("unknown case kind {other}")),
     }
 }

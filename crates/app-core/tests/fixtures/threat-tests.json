@@ -203,5 +203,14 @@
   {
     "threat": "Forwards an old presence record",
     "tests": ["sync_text::a_server_that_forwards_an_old_presence_record_moves_no_cursor"]
+  },
+  {
+    "threat": "Accepts two run lease records at one epoch, so two devices run one step",
+    "tests": ["leases::forks_pause_the_run"],
+    "sees": ["run_lease_forked"]
+  },
+  {
+    "threat": "Forges a lease record or move request",
+    "tests": ["leases::a_forged_lease_record_counts_for_nothing"]
   }
 ]

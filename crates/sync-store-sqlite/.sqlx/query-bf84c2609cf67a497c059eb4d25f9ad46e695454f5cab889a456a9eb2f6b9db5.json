@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT lease, account, epoch, holder, state, record, written_at, ttl, request\n             FROM run_leases WHERE account = ?1 AND workspace = ?2 ORDER BY lease",
+  "describe": {
+    "columns": [
+      {
+        "name": "lease",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "lease"
+          }
+        }
+      },
+      {
+        "name": "account",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "account"
+          }
+        }
+      },
+      {
+        "name": "epoch",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "epoch"
+          }
+        }
+      },
+      {
+        "name": "holder",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "holder"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "record",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "record"
+          }
+        }
+      },
+      {
+        "name": "written_at",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "written_at"
+          }
+        }
+      },
+      {
+        "name": "ttl",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "ttl"
+          }
+        }
+      },
+      {
+        "name": "request",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "request"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "bf84c2609cf67a497c059eb4d25f9ad46e695454f5cab889a456a9eb2f6b9db5"
+}

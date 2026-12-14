@@ -34,6 +34,7 @@ mod devices;
 mod domains;
 mod invitations;
 mod keys;
+pub mod leases;
 mod plans;
 mod resets;
 mod retention;
@@ -687,7 +688,7 @@ pub async fn inject_change<B: Backend>(
         .await
 }
 
-fn random_token() -> [u8; 32] {
+pub(crate) fn random_token() -> [u8; 32] {
     sync_protocol::crypto::random_array().expect("random")
 }
 

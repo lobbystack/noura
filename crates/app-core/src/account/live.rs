@@ -82,6 +82,9 @@ struct Shared {
     interrupt: tokio::sync::Notify,
     /// Where the windows reach text-mode notes.
     text: Arc<crate::text_bridge::TextBridge>,
+    /// Where the open workspace's runs take their leases, while it syncs
+    /// (sync-v2.md §34).
+    lease_site: Mutex<Option<crate::LeaseSite>>,
 }
 
 /// The share dialog as the windows see it, and the order of what you did
@@ -220,6 +223,7 @@ impl LiveAccount {
             wake: Mutex::new(None),
             interrupt: tokio::sync::Notify::new(),
             text: Arc::default(),
+            lease_site: Mutex::new(None),
         });
         let (sender, receiver) = channel();
         let actions = Arc::new(Mutex::new(sender));
@@ -274,6 +278,7 @@ impl LiveAccount {
             accepting: None,
             held_out: BTreeSet::new(),
             owned: BTreeSet::new(),
+            leases: None,
         };
         let spawned = std::thread::Builder::new()
             .name("noura-sync-account".into())
@@ -388,6 +393,14 @@ impl FolderSyncBackend for LiveAccount {
 
     fn text_bridge(&self) -> Option<Arc<crate::text_bridge::TextBridge>> {
         Some(self.shared.text.clone())
+    }
+
+    fn lease_site(&self) -> Option<crate::LeaseSite> {
+        self.shared
+            .lease_site
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn attach(&self, engine: Option<Arc<local_core::WorkspaceEngine>>) {
@@ -578,6 +591,9 @@ struct Driver {
     request_clock_ahead: Duration,
     /// The account's plan as the server last reported it (§20).
     plan: Option<sync_protocol::messages::AccountResponse>,
+    /// The way the open workspace's runs reach their leases, kept while
+    /// the server and session stay the same.
+    leases: Option<Arc<crate::sync::leases::ServerLeases>>,
 }
 
 /// What a failed action tells you.
@@ -833,7 +849,41 @@ impl Driver {
                 self.folder
                     .screen(self.service.is_some(), self.reconnect.is_some()),
             );
+            let site = self.lease_site();
+            *self
+                .shared
+                .lease_site
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = site;
         }
+    }
+
+    /// Where the open workspace's runs take their leases: its sync, as
+    /// this device's session reaches it, or none while it doesn't sync.
+    fn lease_site(&mut self) -> Option<crate::LeaseSite> {
+        let service = self.service.as_mut()?;
+        let credentials = service.credentials().clone();
+        let base = service.client().base().to_owned();
+        let sync = self.folder.sync_mut()?;
+        let workspace = sync.workspace();
+        let devices = sync.account_devices(&credentials.account);
+        let leases = match &self.leases {
+            Some(leases) if leases.serves(&base, &credentials.session_token) => leases.clone(),
+            _ => {
+                let leases =
+                    crate::sync::leases::ServerLeases::new(&base, &credentials.session_token)
+                        .ok()?;
+                self.leases = Some(leases.clone());
+                leases
+            }
+        };
+        Some(crate::LeaseSite {
+            workspace,
+            account: credentials.account,
+            keys: credentials.keys,
+            devices,
+            transport: leases,
+        })
     }
 
     /// Lets go of everything that ran on the service, so nothing goes on

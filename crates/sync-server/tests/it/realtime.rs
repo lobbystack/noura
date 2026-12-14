@@ -1006,3 +1006,133 @@ async fn a_shutdown_closes_each_channel_with_going_away() {
     };
     assert!(status.success(), "serve exits cleanly: {status}");
 }
+
+/// Each run lease record the server accepts, and each move request,
+/// reaches every connected device of the lease's account as a `lease`
+/// frame, and no device of another account in the workspace (§23, §34).
+/// A refused record sends nothing, and another account reads no lease.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lease_frames() {
+    use sync_protocol::records::{
+        LeaseBody, LeaseFrame, LeaseRequest, LeaseRequestBody, LeaseResponse,
+    };
+    use sync_store::conformance::leases::{first, lease_of, member};
+
+    let (store, _dir) = sqlite().await;
+    let mut world = sync_store::conformance::World::new(store, 2).await;
+    let (_, other) = member(&mut world).await;
+    let address = sync_server::spawn_limited(
+        world.store.clone(),
+        "127.0.0.1:0",
+        sync_server::Accounts::local,
+        Arc::new(sync_server::blobs::Objects::memory()),
+        RateGate::unlimited(),
+    )
+    .await
+    .expect("serving");
+    let base = format!("http://localhost:{}", address.port());
+    let bearers = [
+        world.devices[0].bearer(),
+        world.devices[1].bearer(),
+        other.bearer(),
+    ];
+    let mut channels = Vec::new();
+    for bearer in &bearers {
+        let mut channel = open(&base, world.workspace, Some(bearer))
+            .await
+            .expect("the channel opens");
+        assert!(matches!(channel.expect().await, Frame::Restored { .. }));
+        channels.push(channel);
+    }
+    let lease = lease_of(&world, "orb-run_01");
+    let path = format!(
+        "/v2/workspaces/{}/leases/{}",
+        world.workspace.to_base64url(),
+        lease.to_base64url()
+    );
+    let client = |device: usize| support::Client::new(base.clone(), Some(bearers[device].clone()));
+
+    let taken = first(&world, lease, 0);
+    let reply = client(0)
+        .put(
+            &path,
+            LeaseBody {
+                record: Nested(taken.clone()),
+            }
+            .to_bytes(),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{:?}", reply.error());
+    for channel in &mut channels[..2] {
+        assert_eq!(
+            channel.expect().await,
+            Frame::Lease {
+                lease: LeaseFrame::Record {
+                    record: taken.clone()
+                }
+            }
+        );
+    }
+    channels[2].quiet().await;
+
+    // A device that loses the race gets the record the server holds, and
+    // nobody hears of it.
+    let late = first(&world, lease, 1);
+    let reply = client(1)
+        .put(
+            &path,
+            LeaseBody {
+                record: Nested(late),
+            }
+            .to_bytes(),
+        )
+        .await;
+    assert_eq!(reply.status.as_u16(), 409);
+    let error = reply.error();
+    assert_eq!(error.code.as_str(), "lease_conflict");
+    assert_eq!(error.detail.map(|d| d.0), Some(taken.to_bytes()));
+    for channel in &mut channels {
+        channel.quiet().await;
+    }
+
+    // A move request reaches the account's devices too.
+    let request = Signed::sign(
+        LeaseRequest {
+            workspace: world.workspace,
+            lease,
+            epoch: 1,
+            to: world.devices[1].id(),
+            signer: world.devices[1].id(),
+        },
+        world.devices[1].keys.signing(),
+    );
+    let reply = client(1)
+        .post(
+            &format!("{path}/request"),
+            LeaseRequestBody {
+                request: Nested(request.clone()),
+            }
+            .to_bytes(),
+        )
+        .await;
+    assert!(reply.status.is_success(), "{:?}", reply.error());
+    for channel in &mut channels[..2] {
+        assert_eq!(
+            channel.expect().await,
+            Frame::Lease {
+                lease: LeaseFrame::Request {
+                    request: request.clone()
+                }
+            }
+        );
+    }
+    channels[2].quiet().await;
+
+    let read: LeaseResponse = client(1).get(&path).await.decode();
+    assert_eq!(read.record.0, taken);
+    assert_eq!(read.request.map(|r| r.0), Some(request));
+    assert_eq!(
+        client(2).get(&path).await.error().code.as_str(),
+        "not_found"
+    );
+}

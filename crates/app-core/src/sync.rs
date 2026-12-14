@@ -21,6 +21,7 @@ pub mod heads;
 pub mod invitations;
 pub mod joining;
 pub mod journal;
+pub mod leases;
 pub mod marks;
 pub mod members;
 pub mod realtime;

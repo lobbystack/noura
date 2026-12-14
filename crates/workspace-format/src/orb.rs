@@ -114,7 +114,8 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"seconds","kind":"number","default":0},
   {"name":"denials","kind":"number","default":0},
   {"name":"finished","kind":"date","nullable":true},
-  {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true}
+  {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true},
+  {"name":"services","kind":{"list":"string"},"default":[]}
 ]}"#;
 
 /// The schema of an Orb.
@@ -1204,9 +1205,54 @@ pub struct OrbRun {
     pub finished: Option<String>,
     /// Where Undo run stands for it.
     pub undo: Option<UndoState>,
+    /// The commands it keeps running in the background, each with the
+    /// command that starts it again on another device.
+    pub services: Vec<Service>,
     /// Its activity log: one line per tool call it made and per file a
     /// call changed, as [`crate::run_log`] reads it.
     pub log: String,
+}
+
+/// A command a run keeps running in the background, such as a web server,
+/// as its record's `services` lists it: `<name> · <restart command>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Service {
+    /// Up to 64 letters, digits, spaces, `-`, `_` and `.`.
+    pub name: String,
+    /// The command that starts it again.
+    pub restart: String,
+}
+
+/// Between a service's name and its restart command.
+const SERVICE_SEPARATOR: &str = " · ";
+
+impl Service {
+    /// Whether `name` names a service: 1 to 64 letters, digits, spaces,
+    /// `-`, `_` and `.`, not starting or ending with a space.
+    pub fn valid_name(name: &str) -> bool {
+        (1..=64).contains(&name.len())
+            && name.trim() == name
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+    }
+
+    /// The service as the record's `services` holds it.
+    pub fn entry(&self) -> String {
+        format!("{}{SERVICE_SEPARATOR}{}", self.name, self.restart)
+    }
+
+    /// The service an entry of `services` names, or none when it's
+    /// malformed.
+    pub fn parse(entry: &str) -> Option<Self> {
+        let (name, restart) = entry.split_once(SERVICE_SEPARATOR)?;
+        (Self::valid_name(name) && !restart.trim().is_empty() && !restart.contains('\n')).then(
+            || Self {
+                name: name.to_owned(),
+                restart: restart.to_owned(),
+            },
+        )
+    }
 }
 
 /// Where Undo run stands for a run.
@@ -1291,6 +1337,15 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
     };
     // A record that says none counts as one: every run has its first.
     let budgets = count("budgets")?.max(1);
+    let services = match properties.get("services") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| entry.as_str().and_then(Service::parse))
+            .collect::<Option<Vec<Service>>>()
+            .ok_or_else(|| OrbProblem::new("services", "invalid_service"))?,
+        Some(_) => return Err(OrbProblem::new("services", "wrong_type")),
+    };
     Ok(OrbRun {
         id: object.id.clone(),
         relative_path: object.relative_path.clone(),
@@ -1324,6 +1379,7 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
         undo: optional_string(properties.get("undo"))
             .as_deref()
             .and_then(UndoState::parse),
+        services,
         log: object.body.clone(),
     })
 }
@@ -1696,6 +1752,7 @@ mod conformance {
                     "output_tokens": run.output_tokens,
                     "seconds": run.seconds,
                     "denials": run.denials,
+                    "services": run.services.iter().map(Service::entry).collect::<Vec<_>>(),
                 });
                 assert_eq!(&actual, &case["run"], "{name}");
             } else {

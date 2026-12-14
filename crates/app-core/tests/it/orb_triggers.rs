@@ -300,3 +300,210 @@ fn an_event_starts_its_orbs_once_per_object_but_never_from_an_orbs_own_tool_call
     let refused = plugins::texts(&app, "plugin:probe:events").unwrap()[seen..].to_vec();
     assert!(refused[0].contains("failed"), "{refused:?}");
 }
+
+/// One schedule trigger on two devices of one account that sync one
+/// workspace through a server in this process, each running the Meetings
+/// Orb from a folder of its own (sync-v2.md §34).
+struct Executors {
+    runtime: tokio::runtime::Runtime,
+    pair: crate::sync_support::Pair<sync_store_sqlite::SqliteBackend>,
+    /// The laptop's app, then the desktop's.
+    apps: [(App, Fixture); 2],
+    provider: Arc<Scripted>,
+    /// The app whose device the grants name first, when they name devices.
+    first: Option<usize>,
+}
+
+/// The run the schedule `30 8 * * *` starts for 18 November 2026.
+fn the_run() -> String {
+    app_core::trigger_run_id(&format!(
+        "{MEETINGS}|schedule 30 8 * * *|2026-11-18T13:30:00Z"
+    ))
+}
+
+/// The local key seeds of the laptop's app and the desktop's.
+const SEEDS: [u8; 2] = [0x31, 0x32];
+
+impl Executors {
+    /// The two devices. With `named`, their grants name first the device
+    /// that `BLAKE3(run ID || device)` ranks second, so a race the grant
+    /// decides differs from one the hash decides; else any device may run
+    /// the Orb.
+    fn start(named: bool) -> Self {
+        use workspace_format::grants::{Account, DeviceId, Executors};
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let pair = runtime.block_on(crate::sync_support::pair());
+        let workspace = pair.sync_a.workspace();
+        let provider = Scripted::new(|_| Reply::Text("HEARTBEAT_OK".to_owned()));
+        let local = |seed: u8| {
+            let keys = sync_key_envelope::v2::DeviceKeys::from_seeds(
+                &sync_protocol::types::SecretKey([seed; 32]),
+                sync_protocol::types::SecretKey([!seed; 32]),
+            );
+            DeviceId(keys.device().0)
+        };
+        let credentials = [&pair.laptop.credentials, &pair.desktop.credentials];
+        let devices = std::collections::BTreeMap::from([0, 1].map(|me| {
+            (
+                credentials[me].keys.device(),
+                credentials[me].keys.signing().public(),
+            )
+        }));
+        let first = named.then(|| {
+            let rank = |device: &sync_protocol::types::Id| {
+                let mut input = the_run().into_bytes();
+                input.extend_from_slice(&device.0);
+                *blake3::hash(&input).as_bytes()
+            };
+            let [laptop, desktop] = [0, 1].map(|me| credentials[me].keys.device());
+            usize::from(rank(&laptop) < rank(&desktop))
+        });
+        let apps = [0, 1].map(|me| {
+            let fixture = fixture_with(&orbs::meetings(
+                &[],
+                &["schedule 30 8 * * *"],
+                "2026-11-16T06:00:00Z",
+            ));
+            if let Some(first) = first {
+                let order = vec![local(SEEDS[first]), local(SEEDS[1 - first])];
+                let (path, bytes) = app_core::grants::testing::grant_with(
+                    &fixture.root,
+                    MEETINGS_FILE,
+                    1,
+                    SEEDS[me],
+                    Account::Local,
+                    Executors::Devices(order),
+                );
+                std::fs::create_dir_all(fixture.root.join(&path).parent().unwrap()).unwrap();
+                std::fs::write(fixture.root.join(&path), bytes).unwrap();
+            }
+            let system = FakeSystem::new();
+            system.on_another_computer(SEEDS[me]);
+            system.set_clock("2026-11-18T18:00:00Z", "America/Toronto");
+            let mut app = fixture.app_with(system);
+            app.set_ai_client(provider.clone());
+            app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+                .unwrap();
+            app.set_trigger_rank_wait(Duration::from_millis(400));
+            let transport = app_core::sync::leases::ServerLeases::new(
+                &pair.server.base,
+                &credentials[me].session_token,
+            )
+            .unwrap();
+            app.set_lease_site(Some(app_core::LeaseSite {
+                workspace,
+                account: credentials[me].account,
+                keys: credentials[me].keys.clone(),
+                devices: devices.clone(),
+                transport,
+            }));
+            support::settle(&mut app);
+            (app, fixture)
+        });
+        Self {
+            runtime,
+            pair,
+            apps,
+            provider,
+            first,
+        }
+    }
+
+    /// Each app's runs of Meetings.
+    fn runs(&self) -> [usize; 2] {
+        [0, 1].map(|me| orbs::runs(&self.apps[me].0, MEETINGS).len())
+    }
+
+    /// Wait until one run ended, then as long as the last rank waits, and
+    /// return each app's runs.
+    fn settle(&mut self) -> [usize; 2] {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            for (app, _) in &mut self.apps {
+                support::settle(app);
+            }
+            let ended = self.apps.iter().any(|(app, _)| {
+                orbs::runs(app, MEETINGS)
+                    .iter()
+                    .any(|run| run.status != AiOrbRunStatus::Running)
+            });
+            if ended {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "no run ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(1_200));
+        for (app, _) in &mut self.apps {
+            support::settle(app);
+        }
+        self.runs()
+    }
+
+    /// The device that holds the run's lease last, and how it stands.
+    fn lease(
+        &mut self,
+    ) -> (
+        Option<sync_protocol::types::Id>,
+        LeaseState,
+        sync_protocol::types::Id,
+    ) {
+        let workspace = self.pair.sync_a.workspace();
+        let lease = sync_protocol::records::lease_id(&workspace, &the_run());
+        let response = self
+            .runtime
+            .block_on(self.pair.laptop.service.client().lease(workspace, lease))
+            .expect("the lease");
+        let record = response.record.0.body;
+        (record.holder, record.state, record.signer)
+    }
+}
+
+use sync_protocol::records::LeaseState;
+
+#[test]
+fn fire_once() {
+    let mut executors = Executors::start(false);
+    for (app, _) in &mut executors.apps {
+        app.check_orbs();
+    }
+
+    let runs = executors.settle();
+    assert_eq!(
+        runs.iter().sum::<usize>(),
+        1,
+        "one run between them: {runs:?}"
+    );
+    let winner = runs.iter().position(|count| *count == 1).unwrap();
+    let ran = orbs::runs(&executors.apps[winner].0, MEETINGS);
+    assert_eq!(ran[0].id, the_run());
+    assert_eq!(ran[0].status, AiOrbRunStatus::Succeeded);
+    assert_eq!(executors.provider.orb_requests().len(), 1);
+    let devices = [executors.pair.laptop.id(), executors.pair.desktop.id()];
+    let (holder, state, signer) = executors.lease();
+    assert_eq!((holder, state), (None, LeaseState::Closed));
+    assert_eq!(signer, devices[winner], "the device that ran it closed it");
+}
+
+#[test]
+fn first_executor_wins() {
+    let mut executors = Executors::start(true);
+    let first = executors.first.unwrap();
+    // The other device checks first, and still waits its rank.
+    executors.apps[1 - first].0.check_orbs();
+    std::thread::sleep(Duration::from_millis(100));
+    executors.apps[first].0.check_orbs();
+
+    let runs = executors.settle();
+    let mut expected = [0, 0];
+    expected[first] = 1;
+    assert_eq!(runs, expected, "the grant's first executor ran it");
+    let devices = [executors.pair.laptop.id(), executors.pair.desktop.id()];
+    let (holder, state, signer) = executors.lease();
+    assert_eq!((holder, state), (None, LeaseState::Closed));
+    assert_eq!(signer, devices[first]);
+}

@@ -53,3 +53,10 @@ async fn open_pair() -> (Arc<Store<PgBackend>>, Arc<Store<PgBackend>>, TestDatab
 
 sync_store::conformance_tests!(open);
 sync_store::instance_tests!(open_pair);
+
+/// Run leases (§34).
+mod leases {
+    use super::open;
+
+    sync_store::lease_tests!(open);
+}

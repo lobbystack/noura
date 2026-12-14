@@ -599,6 +599,15 @@ jobs:
         run: 'cargo test -p local-core --locked --test it proxy::'
         env:
           NOURA_SANDBOX_EXPECTED: sandboxed
+      # git reads a staged project's .git, which stays read-only.
+      - name: Run git in a staged project
+        run: 'cargo test -p local-core --locked --test it stage::git_'
+        env:
+          NOURA_SANDBOX_EXPECTED: sandboxed
+      - name: Time the sandbox's grant on a large stage
+        run: 'cargo test -p orb-runtime --locked --test it stage::granting_a_large_stage -- --ignored --nocapture'
+        env:
+          NOURA_SANDBOX_EXPECTED: sandboxed
       - name: Check that a release build sends no telemetry
         shell: pwsh
         run: scripts/check-mxc-telemetry.ps1

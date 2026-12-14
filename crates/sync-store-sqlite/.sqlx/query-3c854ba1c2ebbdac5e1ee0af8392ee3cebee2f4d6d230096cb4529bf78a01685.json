@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT account, epoch, holder, state, record, written_at, ttl, request\n             FROM run_leases WHERE workspace = ?1 AND lease = ?2 AND account = ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "account",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "account"
+          }
+        }
+      },
+      {
+        "name": "epoch",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "epoch"
+          }
+        }
+      },
+      {
+        "name": "holder",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "holder"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "record",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "record"
+          }
+        }
+      },
+      {
+        "name": "written_at",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "written_at"
+          }
+        }
+      },
+      {
+        "name": "ttl",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "ttl"
+          }
+        }
+      },
+      {
+        "name": "request",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "request"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "3c854ba1c2ebbdac5e1ee0af8392ee3cebee2f4d6d230096cb4529bf78a01685"
+}

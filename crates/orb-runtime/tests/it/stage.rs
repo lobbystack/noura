@@ -430,3 +430,124 @@ fn reads_stay_read_only() {
     );
     assert_eq!(read(&staged(&stage, "Notes/Plan.md")), "plan\n");
 }
+
+/// A `writes` entry that names a file the workspace doesn't hold yet
+/// grants its nearest folder that does, so a command can create it; a
+/// path already there is granted as it is.
+#[test]
+fn a_file_not_written_yet_grants_its_folder() {
+    let app_data = support::app_data();
+    let workspace = Workspace::new(&[("Reports/Old.md", "old\n"), ("Plan.md", "plan\n")]);
+    let mut stage = open(
+        &app_data,
+        &["Reports/Weekly.md", "Reports/2026/Q4.md", "Drafts/New.md"],
+    );
+    stage.sync(&workspace.sources()).unwrap();
+    assert_eq!(
+        stage.grant().writable,
+        [stage.root().join("Reports"), stage.root().to_owned()],
+        "Reports exists, so both of its files grant it; Drafts doesn't, so the stage's top"
+    );
+    std::fs::write(staged(&stage, "Reports/Weekly.md"), "week\n").unwrap();
+    assert_eq!(
+        stage.grant().writable,
+        [
+            stage.root().join("Reports/Weekly.md"),
+            stage.root().join("Reports"),
+            stage.root().to_owned()
+        ]
+    );
+}
+
+/// The stage's dot folders, such as a project's `.git`, stay read-only to
+/// commands, even inside a folder the Orb may write, while the rest of
+/// that folder stays writable.
+#[test]
+fn dot_folders_stay_read_only() {
+    let app_data = support::app_data();
+    let workspace = Workspace::new(&[
+        ("Projects/App/main.py", "print(1)\n"),
+        ("Projects/App/.git/HEAD", "ref: refs/heads/main\n"),
+        ("Projects/App/.git/refs/heads/main", "0000\n"),
+    ]);
+    let mut stage = open(&app_data, &["Projects/App"]);
+    stage.sync(&workspace.sources()).unwrap();
+    let grant = stage.grant();
+    assert_eq!(grant.read_only, [stage.root().join("Projects/App/.git")]);
+    let folders = RunFolders::create(&app_data.path, "run-1").unwrap();
+    let Some(sandbox) = support::sandbox(Policy::new(folders).with_stage(grant)) else {
+        return;
+    };
+    let inside = run(
+        &sandbox,
+        shell(
+            "echo more >> \"$NOURA_WORKSPACE/Projects/App/main.py\"",
+            "Add-Content -LiteralPath (Join-Path $env:NOURA_WORKSPACE 'Projects\\App\\main.py') -Value more",
+        ),
+    );
+    assert!(inside.exit.success(), "{inside:?}");
+    for (unix, windows) in [
+        (
+            "echo x >> \"$NOURA_WORKSPACE/Projects/App/.git/HEAD\"",
+            "Add-Content -LiteralPath (Join-Path $env:NOURA_WORKSPACE 'Projects\\App\\.git\\HEAD') -Value x",
+        ),
+        (
+            "echo x > \"$NOURA_WORKSPACE/Projects/App/.git/index.lock\"",
+            "Set-Content -LiteralPath (Join-Path $env:NOURA_WORKSPACE 'Projects\\App\\.git\\index.lock') -Value x",
+        ),
+    ] {
+        let refused = run(&sandbox, shell(unix, windows));
+        assert!(!refused.exit.success(), "{unix}: {refused:?}");
+    }
+    let changed: Vec<String> = stage
+        .diff()
+        .unwrap()
+        .iter()
+        .map(|change| change.path().to_owned())
+        .collect();
+    assert_eq!(changed, ["Projects/App/main.py"]);
+}
+
+/// How long the sandbox takes to start a command over a stage of 10,000
+/// files, against an empty one. ProcessContainer grants the stage through
+/// access control entries on its folders, so on Windows the count of
+/// files may matter. CI runs it in the `orb-runtime-windows-11` job and
+/// reports the numbers without failing on them.
+#[test]
+#[ignore = "a benchmark, run by hand or in CI's Windows 11 job"]
+fn granting_a_large_stage() {
+    const FILES: usize = 10_000;
+    let measure = |files: usize| -> Option<(f64, f64)> {
+        let app_data = support::app_data();
+        let workspace = Workspace::new(&[]);
+        for index in 0..files {
+            workspace.write(
+                &format!("Data/{:03}/{index:05}.txt", index / 100),
+                "a line\n",
+            );
+        }
+        let mut stage = open(&app_data, &["Data/000"]);
+        let started = std::time::Instant::now();
+        stage.sync(&workspace.sources()).unwrap();
+        let staged = started.elapsed().as_secs_f64();
+        let folders = RunFolders::create(&app_data.path, "run-1").unwrap();
+        let sandbox = support::sandbox(Policy::new(folders).with_stage(stage.grant()))?;
+        let started = std::time::Instant::now();
+        let finished = run(&sandbox, shell("echo ok", "Write-Output ok"));
+        let ran = started.elapsed().as_secs_f64();
+        assert!(finished.exit.success(), "{finished:?}");
+        Some((staged, ran))
+    };
+    let Some((_, empty)) = measure(0) else {
+        return;
+    };
+    let Some((staged, large)) = measure(FILES) else {
+        return;
+    };
+    println!("a command over an empty stage took {empty:.2} s");
+    println!(
+        "staging {FILES} files took {staged:.2} s, and a command over them {large:.2} s, \
+         so the grant took about {:.2} s",
+        (large - empty).max(0.0)
+    );
+}

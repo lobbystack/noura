@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM run_leases WHERE state = 3 AND written_at <= $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "707c862be6f6e2e18452ff2a05c6433adc729fbf2ca41ff088f60151326c4699"
+}

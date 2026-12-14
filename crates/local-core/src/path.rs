@@ -100,7 +100,7 @@ fn managed_object_path_error(error: ManagedObjectPathError, operation: &str) -> 
         ),
         ManagedObjectPathError::Reserved => CoreError::validation(
             "reserved_path",
-            "Managed objects cannot be stored in an internal or generated directory",
+            "Managed objects cannot be stored in an internal or generated directory, or where agents read instructions",
             operation,
         ),
         ManagedObjectPathError::UnsupportedExtension => CoreError::validation(

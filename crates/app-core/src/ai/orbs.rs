@@ -340,22 +340,25 @@ const WEB_FETCH: &str = "web_fetch";
 
 /// Whether `tool`, one of Noura's own, is a web tool. Each changes
 /// nothing, though its request leaves this device.
-pub(super) fn is_web_tool(tool: &str) -> bool {
+pub(crate) fn is_web_tool(tool: &str) -> bool {
     matches!(tool, WEB_SEARCH | WEB_FETCH)
 }
 
-/// The tools that `patterns` lets an Orb run, among `offered`, the tools of
-/// the plugins on in the workspace, and Noura's own.
-pub(super) fn allowed_tools(
-    patterns: &[ToolPattern],
-    offered: &[PluginTool],
-    web: bool,
-) -> Vec<AiToolDefinition> {
-    tools::definitions(offered)
+/// The tools `orb` may run: those its `tools` patterns name among
+/// `offered`, the tools of the plugins on in the workspace, and Noura's
+/// own, then the command tools when its `code` field is on.
+pub(super) fn allowed_tools(orb: &Orb, offered: &[PluginTool], web: bool) -> Vec<AiToolDefinition> {
+    let patterns: &[ToolPattern] = &orb.tools;
+    let mut allowed: Vec<AiToolDefinition> = tools::definitions(offered)
         .into_iter()
         .chain(kernel_tools(web))
         .filter(|tool| patterns.iter().any(|pattern| pattern.matches(&tool.name)))
-        .collect()
+        .collect();
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    if orb.code {
+        allowed.extend(super::commands::definitions());
+    }
+    allowed
 }
 
 /// A run the service starts for an Orb.
@@ -971,7 +974,7 @@ impl Ai {
             .toolbox()
             .map(|toolbox| toolbox.tools())
             .unwrap_or_default();
-        let tools = allowed_tools(&start.orb.tools, &offered, self.web_ready());
+        let tools = allowed_tools(&start.orb, &offered, self.web_ready());
         // A trigger's firing names its run, so two devices that fire it
         // write one record.
         let id = start.key.as_deref().map_or_else(
@@ -1113,7 +1116,7 @@ impl Ai {
             .toolbox()
             .map(|toolbox| toolbox.tools())
             .unwrap_or_default();
-        let tools = allowed_tools(&orb.tools, &offered, self.web_ready());
+        let tools = allowed_tools(&orb, &offered, self.web_ready());
         let job = OrbJob {
             orb_id: orb.id.clone(),
             title: orb.title.clone(),
@@ -1224,6 +1227,10 @@ impl Ai {
         let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         if is_web_tool(tool) {
             return self.web_tool_call(run, tool, &arguments);
+        }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        if super::commands::is_command_tool(tool) {
+            return self.command_call(run, tool, call);
         }
         let (orb_id, skills) = lock(&self.state).runs.get(run).map_or_else(
             || (None, Vec::new()),

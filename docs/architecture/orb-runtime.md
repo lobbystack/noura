@@ -89,14 +89,16 @@ local-core   write_back: refuse, hold for an approval, or apply
 
 `WorkspaceEngine::stage_sources(scope)` walks the workspace as the file tree lists it and returns the files and folders under the Orb's `reads` and `writes`, and its own folder. A `StageScope` names the Orb's file and both reaches, as paths that `app-core` resolves from the Orb's links (ticket 23): `Reach::Everything` for `writes: '*'` or empty `reads`, or a list of files and folders. The walk leaves out:
 
-- symlinks, and every dot folder and dot file, such as `.noura`, `.git` and `.agents`
+- symlinks, and every dot folder and dot file, such as `.noura` and `.agents`, with two exceptions below
 - `node_modules` and `target` at the top, and files the Ignored files list hides
 - the `Chats` folder and other Orbs' folders
 - files that live only in iCloud for now
 
+Two kinds of dot folder join the stage whole: the `.git` of each staged folder the Orb's `reads` or `writes` reach, so `git status`, `log` and `diff` work in a staged project, and the folders the scope names in `hidden`, which `app-core` fills with the folder of each skill that's on. Commands only read them.
+
 `Stage::open(folders, writable)` opens the stage, or creates it empty, and `Stage::sync(sources)` copies each file into it. On macOS the copy is an APFS clone, on Linux a reflink where the file system has them (Btrfs, XFS), on Windows a block clone on ReFS and Dev Drives, and a plain copy elsewhere, as when the app data and the workspace sit on different disks. The stage opens each source without following a symlink. It records each file's BLAKE3 revision, the workspace revision format, along with a stamp of the staged copy and of the workspace file: size, modification time, change time and file ID.
 
-`Stage::grant()` then gives `Policy::with_stage` the stage's folder and the paths commands may write: the folders and files the Orb's `writes` reach that exist in the stage, or the whole stage for `writes: '*'`. Each sandbox backend lets the deepest path's grant win, so a command reads the whole stage and writes only those paths. The `stage::reads_stay_read_only` test checks it on each runner with a sandbox.
+`Stage::grant()` then gives `Policy::with_stage` the stage's folder and the paths commands may write: the folders and files the Orb's `writes` reach that exist in the stage, or the whole stage for `writes: '*'`. For a `writes` entry that names a file the workspace doesn't hold yet, it grants that file's nearest folder in the stage, so a command can create the file; the write-back applies only that file and holds anything else a command writes beside it. The grant also lists each staged dot folder as read-only. Each sandbox backend lets the deepest path's grant win, so a command reads the whole stage, writes only those paths, and writes nothing in a `.git` or a skill's folder. The `stage::reads_stay_read_only` and `stage::dot_folders_stay_read_only` tests check it on each runner with a sandbox.
 
 ### Refreshing before each command
 
@@ -436,9 +438,8 @@ The browser tests, `browser::`, drive Chrome for Testing against fixture sites o
 
 ## Known gaps
 
-- The stage leaves `.git` out, so `git` in a staged project finds no repository.
-- A `writes` entry that names a file the workspace doesn't hold yet grants nothing in the sandbox, so only the file tools can create that file.
-- ProcessContainer grants the stage through access control entries on its folder. How long that takes on a stage of 10,000 files on Windows is still unmeasured.
+- The stage holds a project's `.git` but not its other dot files, such as `.gitignore`, so `git status` in the stage lists them as deleted.
+- ProcessContainer grants the stage through access control entries on its folders. The `orb-runtime-windows-11` CI job times a command over a stage of 10,000 files against an empty one with `stage::granting_a_large_stage`.
 
 - Seatbelt lets a command list the names in any folder and read `/etc`. The policy denies the credential folders above outright; the list grows as tests find more.
 - On Windows, the runtime adds a process to its memory job right after the process starts, so a child it starts in the first moments can escape the memory cap. `mxc-sdk`'s own job still ends it at `terminate`.

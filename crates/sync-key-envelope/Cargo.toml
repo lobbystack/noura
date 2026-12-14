@@ -21,8 +21,9 @@ blake3.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The fixtures encode `file` payloads with the path exceptions clients use,
-# such as kind 5 for a skill's file (sync-v2.md §13).
-sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plugin-settings"] }
+# such as kind 5 for a skill's file (sync-v2.md §13), and the run leases
+# (§34).
+sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plugin-settings", "leases"] }
 # Published test vectors: Wycheproof's X25519 cases, low-order points
 # included, against the x25519-dalek release that X-Wing uses.
 wycheproof = { version = "=0.7.0", default-features = false, features = ["xdh"] }

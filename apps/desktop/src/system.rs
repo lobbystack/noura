@@ -64,6 +64,12 @@ impl System for DesktopSystem {
         opener::open(dunce::simplified(path)).map_err(io::Error::other)
     }
 
+    /// This computer's sandbox and the egress proxy, with the toolchains
+    /// Noura's signed manifest pins.
+    fn commands(&self) -> app_core::CommandHost {
+        app_core::CommandHost::system().with_toolchains()
+    }
+
     /// This computer's microphone and system audio, transcribe.cpp, and
     /// the keyboard and clipboard for pastes. Noura checks once a second
     /// whether another app turned the microphone on.

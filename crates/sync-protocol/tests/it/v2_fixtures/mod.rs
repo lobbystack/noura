@@ -39,6 +39,7 @@ const FILES: &[&str] = &[
     "sync-v2-invitation.json",
     "sync-v2-share.json",
     "sync-v2-recovery.json",
+    "sync-v2-leases.json",
 ];
 
 fn directory() -> PathBuf {
@@ -198,6 +199,10 @@ fn run_record(record: &Value, bytes: &[u8], keys: &Keys) -> Result<(), String> {
             "checkpoint_bundle" => CheckpointBundle,
             "ref" => Ref,
             "payload" => Payload,
+            "run_lease_body" => RunLease,
+            "lease_body" => LeaseBody,
+            "lease_request_body" => LeaseRequestBody,
+            "lease_response" => LeaseResponse,
             "invite_payload" => InvitePayload,
             "invite_context" => InviteContext,
             "kit_payload" => KitPayload,
@@ -269,6 +274,8 @@ fn run_record(record: &Value, bytes: &[u8], keys: &Keys) -> Result<(), String> {
             "error_body_device_removed" => ErrorBody,
         ];
         signed: [
+            "run_lease" => RunLease,
+            "lease_request" => LeaseRequest,
             "enroll" => Enroll,
             "account_link" => AccountLink,
             "policy_change" => PolicyChange,

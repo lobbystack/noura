@@ -21,6 +21,7 @@ use sync_protocol::messages::{
     LiveCursor, MAX_BODY, MEDIA_TYPE, OfferRequest, PullRequest, RESTORE_GENERATION_HEADER,
     RecoveryRequest, RevealBody, RewrapBody, ShareBody,
 };
+use sync_protocol::records::{LeaseBody, LeaseRequestBody};
 use sync_protocol::types::{Digest, Id, from_base64url, from_decimal};
 use sync_store::devices::UNBOUND;
 use sync_store::{
@@ -813,6 +814,45 @@ async fn revoke_share<B: Backend>(
     Ok(empty())
 }
 
+/// `PUT /v2/workspaces/{w}/leases/{lease}`: a run lease record (§34).
+async fn put_lease<B: Backend>(
+    State(store): State<Arc<Store<B>>>,
+    Auth(session): Auth,
+    Segments((workspace, lease)): Segments<(String, String)>,
+    request: Body,
+) -> Result<Response, ApiError> {
+    let request: LeaseBody = decode(&body(request).await?)?;
+    store
+        .put_lease(session, id(&workspace)?, id(&lease)?, request.record.0)
+        .await?;
+    Ok(empty())
+}
+
+/// `GET /v2/workspaces/{w}/leases/{lease}`: the lease's current record.
+async fn read_lease<B: Backend>(
+    State(store): State<Arc<Store<B>>>,
+    Auth(session): Auth,
+    Segments((workspace, lease)): Segments<(String, String)>,
+) -> Result<Response, ApiError> {
+    Ok(ok(&store
+        .read_lease(session, id(&workspace)?, id(&lease)?)
+        .await?))
+}
+
+/// `POST /v2/workspaces/{w}/leases/{lease}/request`: a move request.
+async fn request_lease_move<B: Backend>(
+    State(store): State<Arc<Store<B>>>,
+    Auth(session): Auth,
+    Segments((workspace, lease)): Segments<(String, String)>,
+    request: Body,
+) -> Result<Response, ApiError> {
+    let request: LeaseRequestBody = decode(&body(request).await?)?;
+    store
+        .request_lease_move(session, id(&workspace)?, id(&lease)?, request.request.0)
+        .await?;
+    Ok(empty())
+}
+
 /// `GET /v2/shares/{token}`, which takes no session: the token alone names
 /// the link, and the snapshot reads only with the fragment's keys.
 async fn read_share<B: Backend>(
@@ -1033,6 +1073,14 @@ pub fn router<B: Backend>(state: AppState<B>) -> Router {
             axum::routing::put(update_share::<B>).delete(revoke_share::<B>),
         )
         .route("/v2/shares/{token}", get(read_share::<B>))
+        .route(
+            "/v2/workspaces/{w}/leases/{lease}",
+            get(read_lease::<B>).put(put_lease::<B>),
+        )
+        .route(
+            "/v2/workspaces/{w}/leases/{lease}/request",
+            post(request_lease_move::<B>),
+        )
         .route(
             "/v2/workspaces/{w}/invitations",
             get(list_invitations::<B>).post(create_invitation::<B>),

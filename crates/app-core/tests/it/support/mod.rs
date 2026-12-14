@@ -4,6 +4,7 @@
 
 pub mod ai;
 pub mod calendar;
+pub mod commands;
 pub mod counting;
 pub mod logs;
 pub mod orbs;
@@ -69,6 +70,9 @@ pub struct FakeSystem {
     pub audio: Arc<speech::audio::FakeAudio>,
     /// The notification center, which keeps what plugins show.
     pub notifier: Arc<FakeNotifier>,
+    /// The keychain of another computer, in place of the one every test
+    /// shares.
+    keychain: Mutex<Option<app_core::sync::Secrets>>,
 }
 
 /// A notification center in memory: what shows now, and a way to choose
@@ -181,7 +185,16 @@ impl FakeSystem {
             engine: Arc::new(speech::engine::FakeEngine::default()),
             real_engine: Mutex::new(None),
             audio: speech::audio::FakeAudio::new(),
+            keychain: Mutex::new(None),
         })
+    }
+
+    /// Make this the system of another computer, whose device key without
+    /// sync has seeds that repeat `seed`.
+    pub fn on_another_computer(&self, seed: u8) {
+        let store = local_core::MemorySecrets::new();
+        app_core::grants::testing::keep_local_seed(&store, seed);
+        *self.keychain.lock().unwrap() = Some(Arc::new(store));
     }
 
     /// Stop the system's clock at `instant`, an RFC 3339 instant, in the
@@ -189,6 +202,13 @@ impl FakeSystem {
     pub fn set_clock(&self, instant: &str, zone: &str) {
         *self.now.lock().unwrap() = Some(instant.parse().unwrap());
         *self.time_zone.lock().unwrap() = Some(jiff::tz::TimeZone::get(zone).unwrap());
+    }
+
+    /// Move the clock a test set `by` on.
+    pub fn advance(&self, by: std::time::Duration) {
+        let mut now = self.now.lock().unwrap();
+        let current = now.expect("the test set the clock");
+        *now = Some(current.checked_add(by).unwrap());
     }
 
     pub fn calls(&self) -> Vec<Call> {
@@ -304,8 +324,36 @@ impl System for FakeSystem {
     }
 
     fn device_secrets(&self) -> app_core::sync::Secrets {
-        device_secrets()
+        self.keychain
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(device_secrets)
     }
+
+    /// A computer that sandboxes commands, without toolchains, so no test
+    /// reaches the network for a manifest or waits for the probe's trial
+    /// command. A test that runs real commands asks the real probe with
+    /// [`real_commands`].
+    fn commands(&self) -> app_core::CommandHost {
+        app_core::CommandHost::assumed(true)
+    }
+}
+
+/// This computer's sandbox, as its probe answers, and its proxy, without
+/// toolchains.
+pub fn real_commands() -> app_core::CommandHost {
+    app_core::CommandHost {
+        probe: Arc::new(|| sandbox_status().clone()),
+        ..app_core::CommandHost::system()
+    }
+}
+
+/// Whether this computer can sandbox commands, probed once per test
+/// process.
+pub fn sandbox_status() -> &'static orb_runtime::SandboxStatus {
+    static STATUS: std::sync::OnceLock<orb_runtime::SandboxStatus> = std::sync::OnceLock::new();
+    STATUS.get_or_init(orb_runtime::probe)
 }
 
 /// A workspace folder with files, and the app data beside it.

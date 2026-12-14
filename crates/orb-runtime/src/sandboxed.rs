@@ -97,6 +97,9 @@ pub(crate) fn container_request(
             readonly_paths.push(text(&stage.root)?);
         }
         readwrite_paths.extend(paths(&stage.writable)?);
+        // Dot folders such as `.git` sit deeper than any writable path
+        // around them, so their read-only grant wins.
+        readonly_paths.extend(paths(&stage.read_only)?);
     }
     let filesystem = FilesystemPolicy {
         readwrite_paths,

@@ -684,6 +684,8 @@ pub const SERVER_ERRORS: &[(&str, u16)] = &[
     ("invitation_limit", 409),
     ("invitation_invalid", 404),
     ("share_limit", 409),
+    ("lease_conflict", 409),
+    ("lease_limit", 409),
     ("internal", 500),
 ];
 
@@ -1384,6 +1386,12 @@ pub enum Frame {
         /// Its new head seqno.
         seqno: u64,
     },
+    /// 11: a run lease's accepted record or move request (§34).
+    #[cfg(feature = "leases")]
+    Lease {
+        /// The record or request.
+        lease: crate::records::LeaseFrame,
+    },
 }
 
 impl Frame {
@@ -1400,6 +1408,8 @@ impl Frame {
             Frame::Restored { .. } => 8,
             Frame::Error { .. } => 9,
             Frame::AccountChanged { .. } => 10,
+            #[cfg(feature = "leases")]
+            Frame::Lease { .. } => 11,
         }
     }
 
@@ -1459,6 +1469,8 @@ impl Frame {
                 w.put(genesis);
                 w.put(seqno);
             }
+            #[cfg(feature = "leases")]
+            Frame::Lease { lease } => w.put(lease),
         }
         w.into_bytes()
     }
@@ -1500,6 +1512,8 @@ impl Frame {
                 genesis: r.get()?,
                 seqno: r.get()?,
             },
+            #[cfg(feature = "leases")]
+            11 => Frame::Lease { lease: r.get()? },
             _ => return Ok(None),
         }))
     }

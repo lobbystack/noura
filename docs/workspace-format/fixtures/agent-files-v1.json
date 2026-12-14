@@ -1,5 +1,5 @@
 {
-  "description": "What a run's file tools write: a chat's Plan.md, exact text edits, the paths no tool may write, and the type a frontmatter declares even when it is malformed. See v1.md, Plans and Files a run writes.",
+  "description": "What a run's file tools write: a chat's Plan.md, exact text edits, the paths no tool may write, and the type a frontmatter declares even when it is malformed. See v1.md, Plans and Files a run writes. `object_paths` lists where an object may live: a path whose `reserved` is true is an instruction file or lies in a `.agents` folder, and no create, move or rename puts an object there. See v1.md, Skills.",
   "plans": [
     {
       "name": "items in order, done or not",
@@ -150,5 +150,18 @@
     { "name": "an indented type belongs to another property", "file": "---\nmeta:\n  type: orb\n---\n", "type": null },
     { "name": "a type after the frontmatter", "file": "---\nid: x\n---\ntype: orb\n", "type": null },
     { "name": "no frontmatter", "file": "type: orb\n", "type": null }
+  ],
+  "object_paths": [
+    { "path": "Tasks/Water the tomatoes.md", "reserved": false },
+    { "path": "Tasks/AGENTS 1.md", "reserved": false },
+    { "path": "Notes/Agents notes.md", "reserved": false },
+    { "path": "AGENTS.md", "reserved": true },
+    { "path": "Tasks/AGENTS.md", "reserved": true },
+    { "path": "Projects/AGENTS/AGENTS.md", "reserved": true },
+    { "path": "Clients/AGENTS.override.md", "reserved": true },
+    { "path": "Notes/agents.MD", "reserved": true },
+    { "path": ".agents/notes.md", "reserved": true },
+    { "path": ".agents/skills/pdf-forms/SKILL.md", "reserved": true },
+    { "path": "Notes/.Agents/x.md", "reserved": true }
   ]
 }

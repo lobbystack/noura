@@ -8,10 +8,44 @@ use super::*;
 /// in an empty file. Another app that rewrites a file in place leaves it
 /// like that for a moment.
 pub(super) fn reads_malformed(bytes: &[u8], parsed: &ParsedMarkdown) -> bool {
+    matches!(parsed, ParsedMarkdown::Malformed { .. }) || cut_short(bytes)
+}
+
+/// How long a read that finds the file of an object cut short waits for
+/// another app's in-place rewrite to finish.
+const REWRITE_GRACE: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// How often that read looks again.
+const REWRITE_LOOK: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// Whether `bytes` are what an in-place rewrite leaves for a moment: nothing,
+/// or no more than the start of the opening `---` line.
+fn cut_short(bytes: &[u8]) -> bool {
     let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-    matches!(parsed, ParsedMarkdown::Malformed { .. })
-        || b"---\n".starts_with(text)
-        || b"---\r\n".starts_with(text)
+    b"---\n".starts_with(text) || b"---\r\n".starts_with(text)
+}
+
+/// Test hook: runs with a file's path when a read finds it cut short and
+/// waits for another app's rewrite.
+#[cfg(any(test, feature = "test-hooks"))]
+pub type RewriteWaitHook = Box<dyn Fn(&Path) + Send + Sync>;
+
+/// `bytes`, which the file at `path` held, or what it holds once another
+/// app's in-place rewrite finishes. Another app that truncates a file and
+/// then writes it leaves it empty for a moment, so a read that finds the
+/// file of an object cut short reads it again for up to 100 ms. A file
+/// that stays cut short counts as read.
+fn after_rewrite(path: &Path, bytes: Vec<u8>) -> Vec<u8> {
+    let until = std::time::Instant::now() + REWRITE_GRACE;
+    while std::time::Instant::now() < until {
+        std::thread::sleep(REWRITE_LOOK);
+        match std::fs::read(path) {
+            Ok(again) if !cut_short(&again) => return again,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    bytes
 }
 
 /// Whether `relative` is `.agents`, `.agents/skills` or a path inside it,
@@ -94,6 +128,30 @@ impl WatchPolls {
 }
 
 impl WorkspaceEngine {
+    /// [`after_rewrite`], with the test hook.
+    pub(super) fn after_rewrite(&self, path: &Path, bytes: Vec<u8>) -> Vec<u8> {
+        if !cut_short(&bytes) {
+            return bytes;
+        }
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Ok(hook) = self.rewrite_wait_hook.lock()
+            && let Some(hook) = hook.as_ref()
+        {
+            hook(path);
+        }
+        after_rewrite(path, bytes)
+    }
+
+    /// Test hook: run `hook` with a file's path when a read finds it cut
+    /// short and waits for another app's rewrite, as that app's write would
+    /// land.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_rewrite_wait_hook(&self, hook: Option<RewriteWaitHook>) {
+        if let Ok(mut slot) = self.rewrite_wait_hook.lock() {
+            *slot = hook;
+        }
+    }
+
     pub fn rebuild_index(&self) -> Result<()> {
         // A write that lands mid-rebuild would update the index this
         // replaces and be lost.
@@ -428,6 +486,7 @@ impl WorkspaceEngine {
         // watcher's report of its folder starts, doesn't fail for it.
         let stale_records = self.stale_record_paths();
         let mut changed = changed;
+        self.wait_out_rewrites(&mut changed)?;
         if !stale_records.is_empty() {
             changed.retain(|(path, ..)| !stale_records.contains(path));
         }
@@ -471,6 +530,50 @@ impl WorkspaceEngine {
             source,
             serde_json::json!({ "paths": touched }),
         );
+        Ok(())
+    }
+
+    /// Read again each file in `changed` that came out cut short where the
+    /// index holds an object, in case another app is rewriting it in place,
+    /// so the object doesn't leave the index for that moment. A file that
+    /// stays cut short counts as read.
+    fn wait_out_rewrites(&self, changed: &mut [MarkdownIndexEntry]) -> Result<()> {
+        let short: Vec<String> = changed
+            .iter()
+            .filter(|(_, bytes, ..)| cut_short(bytes))
+            .map(|(relative, ..)| relative.clone())
+            .collect();
+        if short.is_empty() {
+            return Ok(());
+        }
+        let held = {
+            let index = self
+                .index
+                .lock()
+                .map_err(|_| lock_error("workspace_reconcile"))?;
+            let mut held = HashSet::new();
+            for relative in short {
+                if !index
+                    .stable_ids_at_paths(std::slice::from_ref(&relative))?
+                    .is_empty()
+                {
+                    held.insert(relative);
+                }
+            }
+            held
+        };
+        for (relative, bytes, modified, parsed) in changed.iter_mut() {
+            if !held.contains(relative.as_str()) {
+                continue;
+            }
+            let path = self.root.join(relative.as_str());
+            let settled = self.after_rewrite(&path, std::mem::take(bytes));
+            *parsed = markdown::parse_markdown(relative, &settled);
+            if let Ok(metadata) = std::fs::symlink_metadata(&path) {
+                *modified = modified_ns(&metadata);
+            }
+            *bytes = settled;
+        }
         Ok(())
     }
 

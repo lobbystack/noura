@@ -131,6 +131,14 @@ pub trait System: Send + Sync {
         std::sync::Arc::new(local_core::SystemCredentials)
     }
 
+    /// What this computer runs an Orb's commands with: its sandbox, the
+    /// egress proxy and, in the desktop app, the toolchains Noura's
+    /// manifest pins. The default has no toolchains.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    fn commands(&self) -> crate::CommandHost {
+        crate::CommandHost::system()
+    }
+
     /// Where this device keeps its own keys, such as the one that signs
     /// its Orb grants: credential store items that never leave it, beside
     /// its sync keys.
@@ -186,6 +194,12 @@ impl System for NoSystem {
 
     fn credentials(&self) -> std::sync::Arc<dyn local_core::CredentialStore> {
         std::sync::Arc::new(local_core::NoCredentials)
+    }
+
+    /// No sandbox, without the probe's trial command.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    fn commands(&self) -> crate::CommandHost {
+        crate::CommandHost::assumed(false)
     }
 
     /// Keys that last as long as the service that asked for them.

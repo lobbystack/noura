@@ -4275,7 +4275,7 @@
 			"expect": {
 				"decode": "unknown_value"
 			},
-			"hex": "0b00000000",
+			"hex": "0c00000000",
 			"name": "frame_unknown_type",
 			"type": "frame"
 		}
@@ -4507,6 +4507,14 @@
 			"status": 409
 		},
 		{
+			"code": "lease_conflict",
+			"status": 409
+		},
+		{
+			"code": "lease_limit",
+			"status": 409
+		},
+		{
 			"code": "internal",
 			"status": 500
 		}
@@ -4691,6 +4699,21 @@
 			"bytes": "196e6f7572612e73796e632e7265636f766572792e70726f6f660002",
 			"domain": "noura.sync.recovery.proof",
 			"length": 25
+		},
+		{
+			"bytes": "0f6e6f7572612e72756e2e6c656173650002",
+			"domain": "noura.run.lease",
+			"length": 15
+		},
+		{
+			"bytes": "126e6f7572612e72756e2e6c656173652e69640002",
+			"domain": "noura.run.lease.id",
+			"length": 18
+		},
+		{
+			"bytes": "176e6f7572612e72756e2e6c656173652e726571756573740002",
+			"domain": "noura.run.lease.request",
+			"length": 23
 		}
 	]
 }

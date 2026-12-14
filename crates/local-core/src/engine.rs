@@ -153,6 +153,9 @@ pub struct WorkspaceEngine {
     /// Test hook: runs before each link rewrite writes its file.
     #[cfg(any(test, feature = "test-hooks"))]
     link_rewrite_hook: Mutex<Option<links::LinkRewriteHook>>,
+    /// Test hook: runs when a read waits out another app's rewrite.
+    #[cfg(any(test, feature = "test-hooks"))]
+    rewrite_wait_hook: Mutex<Option<reconcile::RewriteWaitHook>>,
     /// The run whose tool call each thread is running, whose changes the
     /// engine logs before it makes them.
     run_scopes: Mutex<HashMap<std::thread::ThreadId, activity::RunScope>>,
@@ -346,6 +349,8 @@ impl WorkspaceEngine {
             stale_links: Mutex::new(Default::default()),
             #[cfg(any(test, feature = "test-hooks"))]
             link_rewrite_hook: Mutex::new(None),
+            #[cfg(any(test, feature = "test-hooks"))]
+            rewrite_wait_hook: Mutex::new(None),
             run_scopes: Mutex::new(HashMap::new()),
             stale_records: Mutex::new(HashSet::new()),
             #[cfg(any(test, feature = "test-hooks"))]

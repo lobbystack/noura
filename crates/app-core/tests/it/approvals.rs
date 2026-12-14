@@ -129,6 +129,14 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
     ),
     ("noura__plan", Class::Read, ["runs"; 5]),
     ("noura__ask", Class::Read, ["runs"; 5]),
+    // A command's own line asks on a computer without a sandbox, as
+    // `commands` and `no_sandbox_asks_every_time` show.
+    (
+        "noura__run",
+        Class::Reversible,
+        ["runs", "asks", "runs", "runs", "runs"],
+    ),
+    ("noura__run_poll", Class::Read, ["runs"; 5]),
 ];
 
 #[test]
@@ -789,4 +797,217 @@ fn three_denials_stop_the_run() {
     app.continue_ai_run(&waiting[0].run).unwrap();
     ai::tool_prompt(&mut app);
     assert_eq!(provider.orb_requests().len(), 4, "the fourth request left");
+}
+
+// Commands (ticket 23).
+
+use crate::run::{self as runs_of, builder, calling, start};
+use crate::support::commands::{self as fake_commands, Fake, FakeNet, Script};
+use orb_runtime::SandboxStatus;
+
+/// In Auto mode a sandboxed command runs without asking; in Ask mode it
+/// asks, naming the whole command; a command that reaches a host the Orb
+/// wasn't granted asks once, and runs again after you allow it.
+#[test]
+fn commands() {
+    // Auto: it runs, in the sandbox, through its own proxy pass.
+    let fixture = builder("", &[]);
+    let (mut app, system) = runs_of::launch(
+        &fixture,
+        calling(vec![("noura__run", serde_json::json!({ "command": "ls" }))]),
+    );
+    let fake = Fake::new(&system, |_| Script::prints("Plan.md\n", 0));
+    let net = FakeNet::new("");
+    app.set_command_host(fake.host(SandboxStatus::Sandboxed, &net));
+    start(&mut app);
+    runs_of::finished(&mut app, 1);
+    assert_eq!(app.ai_tool_prompt(), None);
+    let started = fake.started();
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].mode, orb_runtime::Mode::Sandboxed);
+    assert!(started[0].proxy.is_some());
+
+    // Ask: it asks, with the command on the sheet.
+    let fixture = builder("approval: ask\n", &[]);
+    let (mut app, system) = runs_of::launch(
+        &fixture,
+        calling(vec![(
+            "noura__run",
+            serde_json::json!({ "command": "ls -la" }),
+        )]),
+    );
+    let fake = Fake::new(&system, |_| Script::prints("Plan.md\n", 0));
+    app.set_command_host(fake.host(SandboxStatus::Sandboxed, &net));
+    start(&mut app);
+    let prompt = ai::tool_prompt(&mut app);
+    assert_eq!(prompt.title, "Run ls -la");
+    assert_eq!(prompt.fields, [("command".to_owned(), "ls -la".to_owned())]);
+    assert!(fake.started().is_empty(), "nothing ran before you answered");
+    app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+        .unwrap();
+    runs_of::finished(&mut app, 1);
+    assert_eq!(fake.started().len(), 1);
+
+    // A new host: the proxy refuses it, the call asks once, and the
+    // command the model runs again reaches it.
+    let fixture = builder("", &[]);
+    let fetch = serde_json::json!({ "command": "curl -s https://news.example/" });
+    let (mut app, system) = runs_of::launch(
+        &fixture,
+        calling(vec![("noura__run", fetch.clone()), ("noura__run", fetch)]),
+    );
+    let fake = Fake::new(&system, |started| {
+        Script::prints(fake_commands::fetch(started, "news.example").unwrap(), 0)
+    });
+    let net = FakeNet::new("Today's news.");
+    app.set_command_host(fake.host(SandboxStatus::Sandboxed, &net));
+    start(&mut app);
+    let prompt = ai::tool_prompt(&mut app);
+    assert_eq!(prompt.title, "Reach news.example");
+    assert_eq!(
+        prompt.fields,
+        [(
+            "command".to_owned(),
+            "curl -s https://news.example/".to_owned()
+        )]
+    );
+    assert!(prompt.scopes.contains(&ApprovalScope::Always));
+    assert!(net.lookups().is_empty(), "a refused name never resolves");
+    app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+        .unwrap();
+    runs_of::finished(&mut app, 1);
+    let refused = ai::tool_result(&mut app, &fixture.root, "call_1");
+    assert_eq!(
+        refused["network"]["allowed"],
+        serde_json::json!(["news.example"]),
+        "{refused}"
+    );
+    assert!(
+        refused["output"].as_str().unwrap().contains("403"),
+        "{refused}"
+    );
+    let reached = ai::tool_result(&mut app, &fixture.root, "call_2");
+    assert!(
+        reached["output"]
+            .as_str()
+            .unwrap()
+            .contains("Today's news."),
+        "{reached}"
+    );
+    assert_eq!(
+        reached["network"]["reached"],
+        serde_json::json!(["news.example"])
+    );
+}
+
+/// On a computer that can't sandbox commands, every command asks, in Auto
+/// and in Ask mode, with its whole line on the sheet, then runs without a
+/// sandbox; Full access removes the question.
+#[test]
+fn no_sandbox_asks_every_time() {
+    let net = FakeNet::new("");
+    for lines in ["", "approval: ask\n"] {
+        let fixture = builder(lines, &[]);
+        let command = "python3 report.py --month 2026-11 > report.txt";
+        let (mut app, system) = runs_of::launch(
+            &fixture,
+            calling(vec![
+                ("noura__run", serde_json::json!({ "command": command })),
+                ("noura__run", serde_json::json!({ "command": command })),
+            ]),
+        );
+        let fake = Fake::new(&system, |_| Script::prints("", 0));
+        app.set_command_host(fake.host(fake_commands::unavailable(), &net));
+        start(&mut app);
+        for _ in 0..2 {
+            let prompt = ai::tool_prompt(&mut app);
+            assert_eq!(prompt.title, format!("Run {command}"), "{lines:?}");
+            assert_eq!(prompt.fields, [("command".to_owned(), command.to_owned())]);
+            app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
+                .unwrap();
+        }
+        runs_of::finished(&mut app, 1);
+        let started = fake.started();
+        assert_eq!(started.len(), 2, "{lines:?}");
+        assert!(
+            started
+                .iter()
+                .all(|started| started.mode == orb_runtime::Mode::FullAccess)
+        );
+    }
+
+    let fixture = builder("full_access: true\n", &[]);
+    let (mut app, system) = runs_of::launch(
+        &fixture,
+        calling(vec![("noura__run", serde_json::json!({ "command": "ls" }))]),
+    );
+    let fake = Fake::new(&system, |_| Script::prints("", 0));
+    app.set_command_host(fake.host(fake_commands::unavailable(), &net));
+    start(&mut app);
+    runs_of::finished(&mut app, 1);
+    assert_eq!(app.ai_tool_prompt(), None);
+    assert_eq!(fake.started().len(), 1);
+}
+
+/// With Full access a command runs as you, in the workspace folder, with
+/// no sandbox and no proxy, and nothing else in the run asks: not a read
+/// outside its `reads`, a write outside its `writes` or a deletion. Only
+/// spending money still asks.
+#[test]
+fn full_access_asks_only_before_spending() {
+    let fixture = builder(
+        "full_access: true\nreads:\n- '[[Garden]]'\n",
+        &[
+            (
+                "Projects/Garden/Garden.md",
+                b"---\nid: project_01jd8x3k9q2m7v4c6b1n0p5r8g\ntype: project\nstatus: active\n---\nGrow.\n",
+            ),
+            (SECRET, b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8s\ntype: note\n---\nThe safe's code.\n"),
+        ],
+    );
+    let (mut app, system) = runs_of::launch(
+        &fixture,
+        calling(vec![
+            ("noura__read", serde_json::json!({ "path": SECRET })),
+            (
+                "noura__write",
+                serde_json::json!({ "path": "Notes/New.md", "content": "New.\n" }),
+            ),
+            (
+                "noura__run",
+                serde_json::json!({ "command": "rm Notes/Secret.md" }),
+            ),
+            ("noura__remember", serde_json::json!({ "text": "Done." })),
+        ]),
+    );
+    let fake = Fake::new(&system, |_| Script::prints("", 0));
+    let net = FakeNet::new("");
+    app.set_command_host(fake.host(SandboxStatus::Sandboxed, &net));
+    start(&mut app);
+    runs_of::finished(&mut app, 1);
+    assert_eq!(app.ai_tool_prompt(), None, "nothing asked");
+    assert!(fixture.exists("Notes/New.md"));
+    let started = fake.started();
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].mode, orb_runtime::Mode::FullAccess);
+    assert_eq!(started[0].proxy, None, "no proxy");
+    assert_eq!(started[0].stage, None, "no stage");
+    assert_eq!(
+        std::fs::canonicalize(started[0].workspace()).unwrap(),
+        std::fs::canonicalize(&fixture.root).unwrap(),
+        "it works in the workspace itself"
+    );
+    // Spending still asks, by the same rule the gate follows.
+    let spend = Facts {
+        effect: Some(Effect::Spend),
+        touches: Vec::new(),
+    };
+    assert_eq!(
+        approvals::decide(&spend, SANDBOX, FULL),
+        Decision::Asks(Reason::Spend)
+    );
+    assert_eq!(
+        approvals::decide(&spend, NO_SANDBOX, FULL),
+        Decision::Asks(Reason::Spend)
+    );
 }

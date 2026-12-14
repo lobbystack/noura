@@ -80,6 +80,7 @@ mod create;
 pub mod devices;
 mod hub;
 mod invitations;
+mod leases;
 pub mod limiter;
 mod live;
 pub mod plans;
@@ -792,6 +793,34 @@ pub struct ShareRow {
     pub share: Vec<u8>,
 }
 
+/// A run lease's row (§34): the account, the epoch, the holder and the
+/// state the current record names, the record itself, when the server
+/// accepted it by its own clock, its `ttl`, and the latest move request at
+/// its epoch. The server never sees the run or the Orb.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeaseRow {
+    /// The workspace.
+    pub workspace: Id,
+    /// The lease ID.
+    pub lease: Id,
+    /// The account whose devices may hold it.
+    pub account: Id,
+    /// The current record's epoch.
+    pub epoch: u64,
+    /// The device that holds it, while it's held.
+    pub holder: Option<Id>,
+    /// 1 held, 2 released, 3 closed.
+    pub state: u8,
+    /// The current signed record's bytes.
+    pub record: Vec<u8>,
+    /// Unix seconds, by the server's clock, when it accepted the record.
+    pub written_at: u64,
+    /// The record's `ttl` in seconds.
+    pub ttl: u32,
+    /// The latest move request at this epoch, if any.
+    pub request: Option<Vec<u8>>,
+}
+
 /// An open invitation's row (§11): the token's hash, the workspace, the
 /// role, the inviting account, the accepting account once known, the expiry
 /// and the encrypted context. Its status is pending until an account
@@ -1387,6 +1416,20 @@ pub trait ReadTxn: Send {
         workspace: Id,
         now: u64,
     ) -> impl Future<Output = Result<Vec<ShareRow>>> + Send;
+    /// The run lease `lease` of `account` in `workspace` (§34).
+    fn lease(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+    ) -> impl Future<Output = Result<Option<LeaseRow>>> + Send;
+    /// The run leases of `account` in `workspace`, for its devices'
+    /// realtime connections (§23).
+    fn account_leases(
+        &mut self,
+        workspace: Id,
+        account: Id,
+    ) -> impl Future<Output = Result<Vec<LeaseRow>>> + Send;
     /// The account's stored subscription (§20, Plans).
     fn account_plan(
         &mut self,
@@ -1966,8 +2009,9 @@ pub trait WriteTxn: ReadTxn {
     ) -> impl Future<Output = Result<Option<PendingPasskeyRow>>> + Send;
     /// Deletes every magic link, waiting passkey, ceremony, challenge,
     /// device grant, approval request, approval offer, invitation and share
-    /// link that expires at or before `now`, and returns how many it
-    /// deleted.
+    /// link that expires at or before `now`, and every run lease closed
+    /// [`CLOSED_KEPT_FOR`](sync_protocol::records::CLOSED_KEPT_FOR) seconds
+    /// before it, and returns how many it deleted.
     fn delete_expired(&mut self, now: u64) -> impl Future<Output = Result<u64>> + Send;
     /// Stores a new blob row at offset 0.
     fn insert_blob(
@@ -2003,7 +2047,8 @@ pub trait WriteTxn: ReadTxn {
     ) -> impl Future<Output = Result<()>> + Send;
     /// Deletes the account's reset code.
     fn take_reset_code(&mut self, account: Id) -> impl Future<Output = Result<()>> + Send;
-    /// Marks a workspace closed and drops its members and invitations.
+    /// Marks a workspace closed and drops its members, invitations and run
+    /// leases.
     fn close_workspace(&mut self, workspace: Id) -> impl Future<Output = Result<()>> + Send;
     /// Deletes what a closed workspace with no domain left still names: its
     /// policy chain, profiles, key stream, recorded accounts and approval
@@ -2048,6 +2093,34 @@ pub trait WriteTxn: ReadTxn {
     ) -> impl Future<Output = Result<()>> + Send;
     /// Deletes a share link and its snapshot.
     fn delete_share(&mut self, token_hash: Digest) -> impl Future<Output = Result<()>> + Send;
+    /// [`ReadTxn::lease`], holding the row against other writers until the
+    /// transaction ends.
+    fn lease_for_update(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+    ) -> impl Future<Output = Result<Option<LeaseRow>>> + Send;
+    /// Holds `account`'s leases against another first record until the
+    /// transaction ends, so the count of its active leases stays exact.
+    fn lock_account_leases(&mut self, account: Id) -> impl Future<Output = Result<()>> + Send;
+    /// How many of `account`'s leases aren't closed.
+    fn active_leases(&mut self, account: Id) -> impl Future<Output = Result<u64>> + Send;
+    /// Stores a new lease unless one exists under its workspace, account
+    /// and ID.
+    /// Returns whether it stored it.
+    fn insert_lease(&mut self, row: &LeaseRow) -> impl Future<Output = Result<bool>> + Send;
+    /// Replaces a lease's record and every field that follows from it,
+    /// its request included.
+    fn update_lease(&mut self, row: &LeaseRow) -> impl Future<Output = Result<()>> + Send;
+    /// Keeps `request` as the lease's latest move request.
+    fn set_lease_request(
+        &mut self,
+        workspace: Id,
+        account: Id,
+        lease: Id,
+        request: &[u8],
+    ) -> impl Future<Output = Result<()>> + Send;
     /// Gives `plan` to every account, signed up or with a chain, that has
     /// no grandfathered plan yet. Returns how many got it.
     fn grandfather_accounts(&mut self, plan: &str) -> impl Future<Output = Result<u64>> + Send;

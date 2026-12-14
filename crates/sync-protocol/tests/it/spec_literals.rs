@@ -147,6 +147,15 @@ const TAG_TABLE: &[(&str, &str)] = &[
         "noura.sync.recovery.proof",
         "196e6f7572612e73796e632e7265636f766572792e70726f6f660002",
     ),
+    ("noura.run.lease", "0f6e6f7572612e72756e2e6c656173650002"),
+    (
+        "noura.run.lease.id",
+        "126e6f7572612e72756e2e6c656173652e69640002",
+    ),
+    (
+        "noura.run.lease.request",
+        "176e6f7572612e72756e2e6c656173652e726571756573740002",
+    ),
 ];
 
 #[test]

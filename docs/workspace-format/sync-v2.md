@@ -121,6 +121,7 @@ In URL paths, query parameters and headers, binary values are base64url without 
 | Invitation ID, invitation token | the inviting device | the server stores the token's hash |
 | Share token | the sharing device | the server stores the token's hash |
 | Presence session ID | the device, per connection | never reused |
+| Lease ID | derived | from the workspace and a run's ID, so the server never sees the run ([§34](#34-run-leases)) |
 | Replica ID | the app, when it connects a folder to a remote workspace | local only, never sent ([§15](#client-journal)) |
 
 An operation has no ID of its own. Its identity is its position in a device chain, `(device, domain, counter)`, and its digest.
@@ -1346,6 +1347,7 @@ Edits made offline merge on reconnect: every live patch of the lineage applies w
 | 8 restored | server to client | `u64 restore_generation`, sent when the channel opens and whenever the generation changes ([§14](#after-a-server-restore)) |
 | 9 error | server to client | `u8 rejected_type`, `id domain`, `id session`, `u64 sequence`, `str code`, `opt<bytes> detail`: the server refused a client frame; for a presence record the IDs and sequence are the record's, for a subscribe the domain, session and sequence are zero |
 | 10 account_changed | server to client | `id account`, `digest genesis`, `u64 seqno`: an account that shares this workspace appended a link or started a new chain ([§7](#account-chain)) |
+| 11 lease | server to client | `u8 kind` (1 a lease record, 2 a move request), then that signed record: a run lease of the device's account changed ([§34](#34-run-leases)) |
 
 The channel carries no writes besides presence and subscriptions: clients push only through `POST .../ops` and pull only through `POST .../pull` ([§15](#15-domain-log-cursors-and-pulls)).
 
@@ -1498,6 +1500,8 @@ Every route that creates something under a client-chosen ID (a workspace, blob, 
 | `POST`, `GET /v2/workspaces/{w}/shares`, `PUT`, `DELETE .../shares/{token_hash}` | create, list, update and revoke share links |
 | `GET /s/{token}`, `GET /v2/shares/{token}` | share viewer page (HTML) and its snapshot record |
 | `GET /v2/workspaces/{w}/realtime` | realtime channel |
+| `PUT`, `GET /v2/workspaces/{w}/leases/{lease}` | write a run lease record; read the record the server holds and the latest move request ([§34](#34-run-leases)) |
+| `POST /v2/workspaces/{w}/leases/{lease}/request` | ask the holder to move the run to another device of the account ([§34](#move-requests)) |
 
 `live` and `manifest` accept `at` only when it equals the `covered_seq` of a checkpoint of the domain at or above both the retention floor and the caller's history floor ([§18](#18-bootstrap)); otherwise they return `cursor_compacted` or `before_history_floor`.
 
@@ -1553,8 +1557,11 @@ Five routes page, each with its own cursor: `policy` by revision (`after`, the l
 | `GET .../shares` | | `list<share_info>`: `digest token_hash`, `id domain`, `id device`, `u64 expires_at`, where `device` is the creating device |
 | `PUT .../shares/{token_hash}` | `bytes share` | |
 | `GET /v2/shares/{token}` | | `bytes share` |
+| `PUT .../leases/{lease}` | `bytes record` | |
+| `GET .../leases/{lease}` | | `bytes record`, `opt<bytes> request` |
+| `POST .../leases/{lease}/request` | `bytes request` | |
 
-`error` is `str code | str message | opt<u64> retry_after_seconds | opt<bytes> detail`. The `detail` of `chain_conflict` is `id domain | u64 counter | digest record_digest`, the server's head, counting the records before the failing one in the same push; of `cursor_compacted` from `live` or `manifest`, `u64 retention_floor | u64 checkpoint_covered_seq` (a pull reports both conditions per page instead, [§15](#pull)); of a failed push, `u32 record_index | str code | opt<bytes> record_detail`, where `record_detail` holds the failing record's own detail, such as a `chain_conflict` head; of `device_removed`, `digest genesis | u64 seqno`, the link that removed the card or the genesis that retired its chain.
+`error` is `str code | str message | opt<u64> retry_after_seconds | opt<bytes> detail`. The `detail` of `chain_conflict` is `id domain | u64 counter | digest record_digest`, the server's head, counting the records before the failing one in the same push; of `cursor_compacted` from `live` or `manifest`, `u64 retention_floor | u64 checkpoint_covered_seq` (a pull reports both conditions per page instead, [§15](#pull)); of a failed push, `u32 record_index | str code | opt<bytes> record_detail`, where `record_detail` holds the failing record's own detail, such as a `chain_conflict` head; of `device_removed`, `digest genesis | u64 seqno`, the link that removed the card or the genesis that retired its chain; of `lease_conflict`, the run lease record the server holds, absent when it holds none.
 
 Server error codes:
 
@@ -1599,9 +1606,10 @@ Server error codes:
 | `challenge_invalid`, `origin_mismatch` | 400 | the enrollment challenge is unknown, used or expired; the proof names another origin |
 | `authorization_pending`, `slow_down`, `expired_token`, `access_denied` | 400 | RFC 8628 device grant: you haven't approved yet; add 5 seconds to the polling interval; the device code expired; you refused |
 | `offer_expired`, `invitation_limit`, `invitation_invalid`, `share_limit` | 410, 409, 404, 409 | the approval offer is older than 10 minutes; the workspace already has 100 open invitations; the invitation is revoked, expired, used or unknown; the workspace already has 1,000 active share links |
+| `lease_conflict`, `lease_limit` | 409 | a run lease record or move request doesn't follow the record the server holds, which `detail` carries; the account already holds 256 leases that aren't closed ([§34](#34-run-leases)) |
 | `internal` | 500 | the server failed to finish the request, such as when its database failed or a body took too long to arrive; it committed nothing, its local log holds the cause, and the client retries later |
 
-Client error codes: `sync_chain_gap`, `sync_chain_reordered`, `sync_chain_replayed`, `sync_chain_forked`, `sync_policy_forked`, `sync_policy_rollback`, `sync_policy_unauthorized`, `sync_policy_regressed`, `sync_writer_not_authorized`, `sync_epoch_stale`, `sync_key_mismatch`, `sync_record_unreadable`, `sync_manifest_mismatch`, `sync_manifest_rollback`, `sync_journal_rollback`, `sync_approval_mismatch`, `sync_recovery_kit_invalid`, `sync_workspace_unverified`, `sync_profile_rollback`, `sync_reseal_limit`, `sync_server_rollback`, `sync_account_forked`, `sync_account_unauthorized`, `sync_restore_lost`, `sync_text_conflict`. Chain and record errors name the device and domain involved. A client that gets `before_history_floor` or `cursor_compacted`, or a pull page with status 2 or 3, bootstraps that domain ([§18](#18-bootstrap)).
+Client error codes: `sync_chain_gap`, `sync_chain_reordered`, `sync_chain_replayed`, `sync_chain_forked`, `sync_policy_forked`, `sync_policy_rollback`, `sync_policy_unauthorized`, `sync_policy_regressed`, `sync_writer_not_authorized`, `sync_epoch_stale`, `sync_key_mismatch`, `sync_record_unreadable`, `sync_manifest_mismatch`, `sync_manifest_rollback`, `sync_journal_rollback`, `sync_approval_mismatch`, `sync_recovery_kit_invalid`, `sync_workspace_unverified`, `sync_profile_rollback`, `sync_reseal_limit`, `sync_server_rollback`, `sync_account_forked`, `sync_account_unauthorized`, `sync_restore_lost`, `sync_text_conflict`, `sync_lease_forged`. Chain and record errors name the device and domain involved. A client that gets `before_history_floor` or `cursor_compacted`, or a pull page with status 2 or 3, bootstraps that domain ([§18](#18-bootstrap)).
 
 ### Rate limits
 
@@ -1700,6 +1708,7 @@ Each `POST` route takes the web session and refuses a request whose `Origin` isn
 | Completed upload that no operation lists | 24 hours |
 | Sync rate limits | [§26](#rate-limits) |
 | Quarantined blob-store objects after a restore | 7 days |
+| Run leases | `ttl` of 1 to 120 seconds; 256 leases that aren't closed per account; a closed lease's row goes 24 hours after its last write ([§34](#34-run-leases)) |
 
 The targets of 100,000 objects and 200 devices are tested sizes, not caps. No structure in this document stops at 1,000 objects.
 
@@ -1780,13 +1789,14 @@ At the default bootstrap allowance of 512 MiB a minute ([§26](#rate-limits)), t
 | Invitations | while open: ID, token hash, workspace, role, inviter, accepting account, status, expiry, padded context | who is inviting whom, with which role, until the invitation ends |
 | Workspace profile | signed encrypted record | when the name changed |
 | Rate counters | key, which holds a device ID, an account ID or a keyed hash of a client IP, window length, count and the end of the count's window; the daily transfer budgets and sign-ups count per UTC day; the server deletes a count within a minute after its window ends | request volume, and which keys sent requests in the current window; how much each account transferred today |
+| Run leases | workspace, lease ID, account, epoch, holder, state, the current signed record, the second the server accepted it, its `ttl`, and the latest move request at its epoch; deleted 24 hours after the lease closes | that an opaque run is active, which device of an account holds it, when its holder last renewed it, and when it moves and ends ([§34](#34-run-leases)) |
 | Presence | nothing stored | |
 
-No stored table holds an object type, a per-record timestamp or an unpadded size. The blob store's file times date uploads, as the creation-times note below says.
+No stored table holds an object type, a per-record timestamp or an unpadded size. The blob store's file times date uploads, and a run lease's row dates its last record, as the creation-times note below says.
 
 - **Object types.** `rid`s are random, payload kinds are encrypted, and paths, file names and frontmatter stay inside ciphertext. Two patterns show how an object is edited, not what it is: operations that cover nothing mark a note in text mode, which any Markdown type (note, task, project, chat) can enter, and a blob ID marks content above 256 KiB, a size class the padded length would show anyway.
 - **Deletes.** Each operation carries a cleartext delete flag, so the server learns that an object was deleted and where in its log, and prunes the tombstone later ([§19](#19-compaction)). A blobless operation of minimum padded length that covers everything already marks most deletes. The flag shows nothing of the object's type, creation time or size.
-- **Creation times.** Operations, `rid`s and checkpoints carry no timestamp, retention counts bytes, and checkpoints come by volume, so the server keeps no table that turns a sequence into a date. The blob store dates each attachment's upload: a filesystem store through its file times (ctime, birth time), which no program can set, and an S3-compatible store through each segment's `LastModified`. The restore generation dates the last restore, not a record. Sessions carry no expiry, the server deletes sign-in grants, challenges and magic links within 10 minutes, and PostgreSQL runs with `track_commit_timestamp` off, so no table dates a record. Logs beside the tables do. PostgreSQL's write-ahead log stores each commit's time, so `pg_wal` and any WAL archive kept for point-in-time recovery date every push to the second, and `pg_waldump` reads the times out. SQLite's write-ahead log holds no times, but the object times of a replica that streams it, as Litestream does, date each batch of commits. An operator who wants nothing on the server to date records keeps WAL retention short, archives no WAL, and backs up with logical dumps or `backup`; one who runs point-in-time recovery accepts the leak. A series of backups dates each record to the backup interval. The server sees when an operation arrives while it handles the request, and it doesn't store that time. A `rid` first appears when an object first syncs: for files that existed before you turned sync on, that's the day you turned it on. Share expiries date the share, never an object, and the server deletes an invitation's row when the invitation ends.
+- **Creation times.** Operations, `rid`s and checkpoints carry no timestamp, retention counts bytes, and checkpoints come by volume, so the server keeps no table that turns a sequence into a date. The blob store dates each attachment's upload: a filesystem store through its file times (ctime, birth time), which no program can set, and an S3-compatible store through each segment's `LastModified`. The restore generation dates the last restore, not a record. Sessions carry no expiry, the server deletes sign-in grants, challenges and magic links within 10 minutes, and PostgreSQL runs with `track_commit_timestamp` off, so no table dates a record. Logs beside the tables do. PostgreSQL's write-ahead log stores each commit's time, so `pg_wal` and any WAL archive kept for point-in-time recovery date every push to the second, and `pg_waldump` reads the times out. SQLite's write-ahead log holds no times, but the object times of a replica that streams it, as Litestream does, date each batch of commits. An operator who wants nothing on the server to date records keeps WAL retention short, archives no WAL, and backs up with logical dumps or `backup`; one who runs point-in-time recovery accepts the leak. A series of backups dates each record to the backup interval. The server sees when an operation arrives while it handles the request, and it doesn't store that time. A `rid` first appears when an object first syncs: for files that existed before you turned sync on, that's the day you turned it on. Share expiries date the share, never an object, and the server deletes an invitation's row when the invitation ends. A run lease's row keeps the second its last record arrived, because the server's clock decides when a lease lapses; it dates when a run was last renewed, never a record, and goes a day after the run ends.
 - **Sizes.** Every ciphertext the server stores is Padmé-padded, and the server rejects unpadded lengths. Policy, epoch and envelope sizes depend on member, device and domain counts, never on content.
 - **Moves between domains.** A cross-domain move commits the old `rid`'s delete and the new `rid`'s create in one push, so the server can link the two `rid`s and carry the object's edit history across domains. The moved attachment gets a new blob ID, which removes the exact match.
 
@@ -1833,6 +1843,8 @@ Logs keep route templates, request IDs and status codes, for at most 14 days. Th
 | Takes over an account or device ID after a restore | yes | account IDs derive from the sign-up email under the server's secret and device IDs from the signing key, and a new chain for an account needs an `accept_reset` in each workspace |
 | Forwards an old presence record | yes | `minute`, the current epoch, the per-session sequence |
 | Forges or drops realtime notifications or records frames | harmless | both feed the same verification as pulls, and a gap sends the client to pull |
+| Accepts two run lease records at one epoch, so two devices run one step | once a device meets both records | lease records are signed and chained by `previous`, and a device that meets a record at its epoch with another holder or state pauses the run, `run_lease_forked` ([§34](#34-run-leases)) |
+| Forges a lease record or move request | yes | each is signed by an active device of the lease's account, and a device that gets one that fails reports `sync_lease_forged` and acts on nothing it says ([§34](#34-run-leases)) |
 
 ### What the client can't prevent
 
@@ -1856,6 +1868,7 @@ Logs keep route templates, request IDs and status codes, for at most 14 days. Th
 - **Restores.** A restore that lost an account link, policy change, epoch record or envelope stops every device that accepted it, and nothing brings it back automatically. One that lost every checkpoint a device reached in a domain stops that device in the workspace too. Set up sync again starts a new workspace whose members, grants and share links start over, with older history only in each device's files and journal, and Reset devices needs every device approved again and an owner or admin's acceptance in each workspace. Devices that never accepted the lost state keep syncing with the restored server, which may still let a removed member read, until an owner closes the workspace or the account resets; after a restore the operator didn't record, they stop only once evidence of a lost position reaches them. Restoring the wrong backup, or two backups out of order, causes the same stops.
 - **Resets.** Someone who controls your email inbox can reset your account, so every device of yours loses its session and must be approved again, or you reset back. They read nothing until an owner or admin accepts the reset after comparing an approval code with the person asking; one who compares it with the inbox thief instead of you lets the thief's devices in under your account and role. A malicious server can claim a reset on its own, and every member's devices show the change. Until a workspace accepts a reset, the old chain's cards stay devices there without sessions. When you're the workspace's only active owner or admin, they can also close it on the server from the new card ([§14](#after-a-server-restore)). Members keep their local files, and the closing exposes no plaintext.
 - **A removal that hasn't reached a workspace.** Until a workspace records a `remove` link, or a `remove_member`, `accept_reset` or `set_access` takes the removed cards out of a domain's readers, and that domain rotates, a device that knows the link's head writes nothing in the domains the removed cards read, and the app alerts you while the server refuses the recording change ([§9](#rotation)), so only devices that never learn the head keep writing under keys the removed cards hold. An honest server gives those cards no session; a server that serves them and hides the head from a member's devices lets them read what those devices write. In the same way, a device of your account that hasn't yet accepted a `remove` link can still trust a workspace log that the removed card signed ([§8](#verifying-the-chain)). A malicious member can also fill a domain to 512 readers with its own cards, so that a later head of another account that brings in more cards than it takes out can't commit there, and a removal behind it waits until an owner or admin removes that member or room frees ([§8](#account-heads)); reading what is written meanwhile still needs a server that serves the removed card.
+- **Run leases.** A server that accepts two takeovers it must refuse, or hides a takeover from the old holder, lets two devices run one step until one of them meets the other's record. It gains nothing it couldn't get by delaying sync, and a holder cut off from the server sends nothing outside the workspace once its last renewal is 45 seconds old ([§34](#holders)). The server also learns which device of an account runs each active run and when the run moves.
 - **Logs and backups.** PostgreSQL's write-ahead log and its archives date every push to the second, and a streamed SQLite replica's object times date batches of commits ([§29](#29-what-the-server-stores)). Whoever holds them learns when each record arrived.
 
 ### Members and devices
@@ -1942,6 +1955,7 @@ Each file lists `records` and `cases`. A record gives a type, its bytes in hexad
 | `sync-v2-profile.json` | `noura.sync.profile`, `noura.sync.profile.payload`, `noura.sync.v2 profile key`, a profile under an epoch that a removal it names requires rotating past, two profiles at one `profile_revision`, a profile whose signer a later change removed, refused, the profile signed again after that removal, and the server checks with their errors |
 | `sync-v2-invitation.json` | `noura.sync.invite.token`, `noura.sync.invite.context`, `noura.sync.invite.payload`, `noura.sync.v2 invitation key` |
 | `sync-v2-share.json` | `noura.sync.share.token`, `noura.sync.share` and its link signature, the fragment, `noura.sync.share.payload`, `noura.sync.v2 share key` |
+| `sync-v2-leases.json` | `noura.run.lease` in each state with `noura.run.lease.id`, `noura.run.lease.request`, the lease route bodies and both `lease` frames; records with an `epoch` of 0, a `ttl` of 0 or 121, a holder on a released record or none on a held one, and an unknown state, refused; the four transitions and the records each refuses: a stale `previous`, a renewal by another device, a takeover before expiry, an epoch that skips, a first record past epoch 1, another account and a closed lease; forks; and a record that fails to decode or verify with any changed byte |
 | `sync-v2-recovery.json` | `noura.sync.recovery-kit`, `noura.sync.recovery-kit.payload` with its account head and the generation of its anchors, `noura.sync.v2 recovery kit`, the secret's base32 form, `noura.sync.recovery.proof` (wrong secret, tampered file), a proof refused for a recovery identity that a link removed, a recovery shown account links after the kit's head that a stolen device signed, a recovery that removes every other card and the identity, a workspace the kit doesn't list, accepted through a change that a device of your account, active at the head it keeps, signed; a change that a card step 5 removed signed in such a workspace, shown for your confirmation when `GET /v2/workspaces` lists the workspace during step 3 and refused with `sync_workspace_unverified` when first listed between steps 4 and 5 or served after the flow; such a workspace refused without an anchoring change or when a card removed after the kit was written and before the recovery signed it, as a backdated genesis or `account_heads` change, `sync_workspace_unverified`; and a kit whose identity is gone, which sends you to Reset devices; the server's checks of a `recovery_proof` against the session account's chain and enrolled card: an accepted proof, another origin, a proof from a card that isn't the recovery identity, a bad signature, another card than the session's, and an identity a link removed; and a recovery whose `remove` link commits before the recovered device enters its last workspace, with the head after `recover_device` adding the recovered card and removing none, and the head after the `remove` links only removing |
 
 The store conformance suite runs `sync-v2-live.json` against both stores, so SQLite and PostgreSQL compute the same live sets as clients.
@@ -1970,7 +1984,8 @@ Beyond the fixtures, the implementation tests these cases against both stores:
 - a stored-data check that finds no per-record timestamp in database rows, no session expiry, and PostgreSQL's `track_commit_timestamp` off, and confirms that only the blob store's file times or `LastModified`, and the WAL and its archives of [§29](#29-what-the-server-stores), date anything;
 - a member outside a restricted domain who receives no notify, records or presence frame for it;
 - two PostgreSQL instances whose devices see each other's presence and records frames, with notifications sent after commit;
-- an account chain append racing pushes that record that account's head, on SQLite and on two PostgreSQL instances, which never deadlock.
+- an account chain append racing pushes that record that account's head, on SQLite and on two PostgreSQL instances, which never deadlock;
+- 20 devices of one account racing to take one run lease, where exactly one wins on each store, and a takeover that only the server's clock allows ([§34](#34-run-leases)).
 
 ### Tag bytes
 
@@ -2014,6 +2029,9 @@ Each tag is the length byte, the ASCII domain string and `0002`:
 | `noura.sync.recovery-kit` | 23 | `176e6f7572612e73796e632e7265636f766572792d6b69740002` |
 | `noura.sync.recovery-kit.payload` | 31 | `1f6e6f7572612e73796e632e7265636f766572792d6b69742e7061796c6f61640002` |
 | `noura.sync.recovery.proof` | 25 | `196e6f7572612e73796e632e7265636f766572792e70726f6f660002` |
+| `noura.run.lease` | 15 | `0f6e6f7572612e72756e2e6c656173650002` |
+| `noura.run.lease.id` | 18 | `126e6f7572612e72756e2e6c656173652e69640002` |
+| `noura.run.lease.request` | 23 | `176e6f7572612e72756e2e6c656173652e726571756573740002` |
 
 BLAKE3 `derive_key` contexts are the exact ASCII strings in [§3](#3-primitives), with no tag and no version bytes: `noura.sync.v2 operation key`, `noura.sync.v2 lineage key`, `noura.sync.v2 key check`, `noura.sync.v2 presence key`, `noura.sync.v2 profile key`, `noura.sync.v2 share key`, `noura.sync.v2 invitation key`, `noura.sync.v2 invitation proof`, `noura.sync.v2 recovery kit`, `noura.sync.v2 blob nonce`, `noura.sync.v2 account id` and `noura.sync.v2 secret check`.
 
@@ -2058,6 +2076,77 @@ These choices go beyond the list of topics the protocol had to cover. Each one s
 22. **Chains may skip counters.** Confirmed. A device starts a new block of counters at each start, so neither a crash nor a rolled-back journal makes it sign a counter twice.
 23. **The server publishes checkpoint due points.** Confirmed. Writers can't see blob weights inside payloads they can't read, and a quota crossing makes a checkpoint due once.
 24. **Plans bound accounts, not workspaces.** Added on 2026-11-26. A server that sells plans gives each account storage that its owned workspaces share, history included, and the owner's plan sets each workspace's other limits, so joining someone's workspace costs a member nothing. A downgrade never deletes at once: the workspaces beyond the allowance turn read-only for 90 days, and over quota the server keeps refusing what raises usage while it takes deletes. The plan table lives in the server's code under its own plan IDs, and the payment provider sits behind one boundary, so a provider change touches no limit. Without a provider the server keeps the operator's settings alone, as before.
+
+## 34. Run leases
+
+Added on 2026-12-13 by ADR 0013. A run lease says which of your devices runs an Orb's run now. A lease file couldn't: sync accepts two edits against one revision and keeps both as a conflict ([§13](#supersession-and-live-operations), [§16](#16-conflicts)). So the server stores each run's current lease record and accepts a new one only against the record it holds.
+
+### Lease record
+
+`run_lease`, signed by `signer`:
+
+| Field | Type | Notes |
+|---|---|---|
+| tag | `tag(noura.run.lease)` | |
+| workspace | `id` | |
+| lease | `id` | the first 16 bytes of `BLAKE3(tag(noura.run.lease.id) \|\| workspace \|\| str run_id)`, so the server never sees the run's ID and every device computes the same lease for one run |
+| account | `id` | the account whose devices may hold the lease: the session's account, fixed by the first record |
+| epoch | `u64` | 1 for the first record, then one more at each change of holder |
+| holder | `opt<id>` | the device that runs the run, present exactly when `state` is held |
+| previous | `digest` | the digest of the record this one replaces; 32 zero bytes for the first |
+| ttl | `u32` | seconds the server keeps the lease without a renewal, 1 to 120 |
+| state | `u8` | 1 held, 2 released while the run waits for you, 3 closed once it ends |
+| signer | `id` | the writing device |
+| sig | `sig` | by `signer` |
+
+Decoders reject an `epoch` of 0, a `ttl` outside 1 to 120, a held record without a `holder`, and any other record with one.
+
+### Transitions
+
+`PUT /v2/workspaces/{w}/leases/{lease}` takes a record whose `workspace` and `lease` name the route (else `bad_request`) and whose `signer` is the session's device (else `forbidden`), with a signature that verifies under the signer's card (else `signature_invalid`). The server keeps each account's leases apart: it holds a lease under its workspace, `account` and `lease`, and answers a record whose `account` isn't the session's with `lease_conflict` and no record. A member of another account who shares the workspace and computes the same lease ID from a run it can read takes a lease of its own, and never sees or blocks yours. The server accepts a record when the signer and any new holder are active devices of `account` in the workspace's policy, and the record follows the one the server holds for that account by one of four transitions:
+
+- **First record**: the server holds no record for the lease, `epoch` is 1, `previous` is zeros, and the signer holds the lease.
+- **Renewal**: the signer holds the lease, and `epoch`, `holder` and `state` stay the same. `ttl` may change.
+- **Hand-over, release or close**: the signer holds the lease and `epoch` goes up by one. The new record names another holder, or none with `released` or `closed`.
+- **Takeover**: the lease is `released`, or the server's clock passed its last accepted write plus its `ttl`, and `epoch` goes up by one with the signer as holder.
+
+After the first record, `workspace`, `lease` and `account` stay as they were, `previous` is the digest of the record the server holds, and that record isn't `closed`. The server answers anything else with `lease_conflict`, whose `detail` holds the record the server holds, or nothing when it holds none. Sending the record the server holds again succeeds again. Records carry no time: the server's clock decides expiry, so a device whose clock runs fast can't take a lease early.
+
+The server orders the writes to one lease, so of the devices that race to take it, one wins and the others get its record. An account holds at most 256 leases that aren't closed, and a first record past that gets `lease_limit`. The server deletes a closed lease 24 hours after its last write.
+
+### Move requests
+
+`lease_request`, signed by `signer`:
+
+| Field | Type | Notes |
+|---|---|---|
+| tag | `tag(noura.run.lease.request)` | |
+| workspace | `id` | |
+| lease | `id` | |
+| epoch | `u64` | the lease's epoch the request answers |
+| to | `id` | the device to move the run to |
+| signer | `id` | the asking device |
+| sig | `sig` | by `signer` |
+
+`POST .../leases/{lease}/request` keeps the request as the lease's latest when its `signer` is the session's device and an active device of the lease's account, and the lease isn't closed and sits at the request's `epoch`, else `lease_conflict` with the record. `to` must be an active device of that account, else `bad_request`. A renewal keeps the request, and a new epoch drops it. `GET .../leases/{lease}` returns the record and the latest request of the session's account's lease, and `not_found` when that account holds none.
+
+### Realtime
+
+Each record the server accepts and each move request reaches every connected device of the lease's account in the workspace as a `lease` frame ([§23](#realtime-channel)), the writer's included. Devices of other accounts hear nothing. A device that reconnects reads the leases it cares about with `GET`.
+
+### Holders
+
+The holder renews every 15 seconds with a `ttl` of 60. It writes `released` when the run waits for you and `closed` when the run ends. While its last accepted renewal is older than 45 seconds, it sends nothing outside the workspace, such as a connector write or a web fetch, and sends it once a renewal succeeds. The holder counts those 45 seconds from when it sent the renewal, so a slow answer can't stretch them past the 60 seconds after which another device may take the lease over. A clock that went back since counts as stale. A workspace without sync takes no lease, and a run started on a device that can't reach the server takes its lease when the device reconnects.
+
+A triggered run's ID derives from its trigger key, so every executor of an Orb computes the same lease for one firing. Each executor waits its rank times 5 seconds, ranked by the grant's `executors` order or, for `any`, by `BLAKE3(run ID || device)`, then writes the first record. The others get `lease_conflict` and start nothing. A device that can't reach the server fires a trigger only when the grant names it as the only executor.
+
+A device acts on a lease record or move request the server returns only when it names the device's workspace, lease and account and verifies under the card of an active device of that account in the workspace's policy. Anything else reports `sync_lease_forged`, and the device treats the answer as none: a holder that gets only forged answers stops sending outside the workspace once its last renewal is 45 seconds old.
+
+A device that meets a record at the epoch it holds with another holder or state knows that the server accepted two records at one epoch, which an honest server never does. It pauses the run: the run ends `interrupted` with `run_lease_forked` and writes no more lease records.
+
+### What the server learns
+
+The server learns that an opaque run is active in a workspace, which device of your account holds it, when it moves and when it ends. Each lease's row keeps the second the server accepted its last record, by the server's own clock. The server never sees the run's ID, its Orb, its contents or its archives ([§29](#29-what-the-server-stores), [§30](#30-threats)).
 
 ## Sign-off
 

@@ -1,0 +1,114 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT account, epoch, holder, state, record, written_at, ttl, request\n             FROM run_leases WHERE workspace = $1 AND lease = $2 AND account = $3 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "account"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "epoch",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "epoch"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "holder",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "holder"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "record",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "record"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "written_at",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "written_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "ttl",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "ttl"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "request",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "run_leases",
+            "name": "request"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "51362cf24464630f2356a1ab006d0e4513622b70a73ee9d0156e3f6112cb7439"
+}

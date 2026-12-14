@@ -231,3 +231,32 @@ pub fn checkpoint_row(
         log_weight: uint(log_weight)?,
     })
 }
+
+/// A run lease's row from its columns (§34).
+#[allow(clippy::too_many_arguments)]
+pub fn lease_row(
+    workspace: Id,
+    lease: Id,
+    account: Vec<u8>,
+    epoch: i64,
+    holder: Option<Vec<u8>>,
+    state: impl Into<i64>,
+    record: Vec<u8>,
+    written_at: i64,
+    ttl: impl Into<i64>,
+    request: Option<Vec<u8>>,
+) -> Result<crate::LeaseRow> {
+    Ok(crate::LeaseRow {
+        workspace,
+        lease,
+        account: id(account)?,
+        epoch: uint(epoch)?,
+        holder: holder.map(id).transpose()?,
+        state: byte(state.into())?,
+        record,
+        written_at: uint(written_at)?,
+        ttl: u32::try_from(ttl.into())
+            .map_err(|_| Error::internal("a lease's ttl is out of range"))?,
+        request,
+    })
+}

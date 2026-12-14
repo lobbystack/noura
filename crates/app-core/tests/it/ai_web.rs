@@ -653,7 +653,7 @@ fn while_web_search_is_off_web_calls_fail_closed_and_reach_no_web_provider() {
     chat.send("Find a tomato guide");
     chat.requests(1);
     // The model is offered the note tools but not the web tools...
-    assert_eq!(chat.provider.requests()[0].tools, ai::NOTE_TOOLS);
+    assert_eq!(chat.provider.requests()[0].tools, ai::chat_tools_offline());
     // ...and when it asks for one anyway, as after web calls earlier in
     // the chat, the call fails closed and says web search is off, so the
     // model tells you something true.
@@ -728,7 +728,7 @@ fn turning_web_search_off_fails_the_next_web_call_and_the_chat_goes_on() {
     chat.call(1, "call_2", "noura__web_search", search("more tomatoes"));
 
     assert_eq!(chat.result(2, "call_2")["error"]["code"], "web_search_off");
-    assert_eq!(chat.provider.requests()[2].tools, ai::NOTE_TOOLS);
+    assert_eq!(chat.provider.requests()[2].tools, ai::chat_tools_offline());
     assert_eq!(chat.web.calls(), [WebCall::Search("tomato care".into())]);
     chat.answer(2, "Water them weekly.");
     assert!(ai::lines(&chat.app).contains(&"md: Water them weekly.".to_owned()));
@@ -736,7 +736,7 @@ fn turning_web_search_off_fails_the_next_web_call_and_the_chat_goes_on() {
     // The next message goes out without the web tools.
     chat.send("Thanks");
     chat.requests(4);
-    assert_eq!(chat.provider.requests()[3].tools, ai::NOTE_TOOLS);
+    assert_eq!(chat.provider.requests()[3].tools, ai::chat_tools_offline());
     assert_eq!(chat.web.calls().len(), 1);
 }
 
