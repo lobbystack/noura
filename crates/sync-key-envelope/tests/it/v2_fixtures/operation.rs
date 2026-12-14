@@ -114,7 +114,7 @@ pub fn fixture() -> Fixture {
     let w = world();
     let mut f = Fixture::new(
         "sync-v2-operation.json",
-        "Operations (sync-v2.md §13): the signed record with its generation, delete flag and checkpoint reference, its payload of each kind under the operation subkey with the epoch record's digest in its associated data, path rules, the payload size limit, meta entries, and payloads that don't match their class.",
+        "Operations (sync-v2.md §13): the signed record with its generation, delete flag and checkpoint reference, its payload of each kind under the operation subkey with the epoch record's digest in its associated data, a skill_file payload for a path in .agents/skills and each file kind refused at the other's paths, path rules, the payload size limit, meta entries, and payloads that don't match their class.",
     );
     f.actor(&w.alice_laptop);
     f.accept_signed("operation", "operation", &w.op, &w.alice_laptop);
@@ -139,6 +139,48 @@ pub fn fixture() -> Fixture {
         "payload",
         &load_zero.to_bytes(),
         json!({"decode": "out_of_range"}),
+    );
+
+    // A file in `.agents/skills` travels as kind 5, `skill_file`, which
+    // Noura 0.4.8 doesn't know; kind 1 never names such a path, and kind
+    // 5 names no other.
+    let skill_bytes = b"---\nname: pdf-forms\ndescription: Fill PDF forms.\n---\n";
+    let skill = Payload {
+        rid: w.rid,
+        kind: PayloadKind::File {
+            object_id: Text::default(),
+            path: SyncPath::new(".agents/skills/pdf-forms/SKILL.md").unwrap(),
+            revision: hash(skill_bytes),
+            content: Content::Inline {
+                bytes: Bytes(skill_bytes.to_vec()),
+            },
+            origin: None,
+        },
+    };
+    f.accept("payload_skill_file", "payload", &skill, None, Shape::Tagged);
+    // The kind byte follows the tag and the `rid`.
+    let kind_at = 21 + 16;
+    let mut as_file = skill.to_bytes();
+    assert_eq!(as_file[kind_at], 5);
+    as_file[kind_at] = 1;
+    f.reject(
+        "skill_path_as_kind_1",
+        "payload",
+        &as_file,
+        json!({"decode": "invalid_path"}),
+    );
+    let mut outside = skill.clone();
+    if let PayloadKind::File { path, .. } = &mut outside.kind {
+        *path = SyncPath::new("Notes/SKILL.md").unwrap();
+    }
+    let mut outside = outside.to_bytes();
+    assert_eq!(outside[kind_at], 1);
+    outside[kind_at] = 5;
+    f.reject(
+        "kind_5_outside_the_skills_folder",
+        "payload",
+        &outside,
+        json!({"decode": "invalid_path"}),
     );
 
     // A delete with its flag, a skipped counter, a checkpoint reference and
@@ -432,6 +474,9 @@ pub fn fixture() -> Fixture {
         ),
         (".noura/leases/orb_01jd8x3k9q2m7v4c6b1n0p5r8x.yaml", false),
         ("Notes/.noura/settings/calendar.yaml", true),
+        // A skill's files pass the rules above and travel as kind 5.
+        (".agents/skills/pdf-forms/SKILL.md", true),
+        (".agents/skills/pdf-forms/scripts/.env", true),
     ] {
         f.case(json!({
             "kind": "file_path",

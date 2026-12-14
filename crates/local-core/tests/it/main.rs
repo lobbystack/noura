@@ -27,4 +27,5 @@ mod remote_image_proxy;
 mod run_undo;
 mod stage;
 mod synced_files;
+mod synced_skills;
 mod typed_objects;

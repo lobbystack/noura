@@ -539,9 +539,12 @@ pub enum PayloadKind {
 }
 
 impl PayloadKind {
-    /// The kind byte.
+    /// The kind byte. A `file` whose path lies in `.agents/skills` takes 5,
+    /// `skill_file` (§13).
     pub fn code(&self) -> u8 {
         match self {
+            #[cfg(feature = "plugin-settings")]
+            PayloadKind::File { path, .. } if is_skill_path(path.as_str().as_bytes()) => 5,
             PayloadKind::File { .. } => 1,
             PayloadKind::Delete { .. } => 2,
             PayloadKind::TextSnapshot { .. } => 3,
@@ -552,6 +555,13 @@ impl PayloadKind {
     /// Whether this is a delete.
     pub fn is_delete(&self) -> bool {
         matches!(self, PayloadKind::Delete { .. })
+    }
+
+    /// Whether this is a `file` in `.agents/skills`, which travels as kind
+    /// 5 (§13).
+    #[cfg(feature = "plugin-settings")]
+    pub fn is_skill_file(&self) -> bool {
+        matches!(self, PayloadKind::File { path, .. } if is_skill_path(path.as_str().as_bytes()))
     }
 
     /// The class the kind belongs in: a text update is a patch, every other
@@ -642,7 +652,27 @@ impl Decode for Payload {
         r.tag(Tag::Payload)?;
         let rid = r.get()?;
         let kind_offset = r.offset();
-        let kind = match r.u8()? {
+        let code = r.u8()?;
+        let kind = match code {
+            #[cfg(feature = "plugin-settings")]
+            1 | 5 => {
+                let object_id = r.get()?;
+                let path_offset = r.offset();
+                let path: SyncPath = r.get()?;
+                // Kind 5 names exactly the paths in `.agents/skills`, so a
+                // payload has one encoding.
+                if is_skill_path(path.as_str().as_bytes()) != (code == 5) {
+                    return Err(r.error_at(DecodeErrorKind::InvalidPath, path_offset));
+                }
+                PayloadKind::File {
+                    object_id,
+                    path,
+                    revision: r.get()?,
+                    content: r.get()?,
+                    origin: r.get()?,
+                }
+            }
+            #[cfg(not(feature = "plugin-settings"))]
             1 => PayloadKind::File {
                 object_id: r.get()?,
                 path: r.get()?,
@@ -696,6 +726,22 @@ pub const SETTINGS_FOLDER: &str = ".noura/settings";
 /// lie under the reserved root `.noura`: the grants each Orb's folder holds
 /// and the call approvals each run's folder holds (§13).
 pub const CONSENT_FOLDERS: [&str; 2] = [".noura/grants", ".noura/approvals"];
+
+#[cfg(feature = "plugin-settings")]
+/// The folder whose files travel as `skill_file` payloads, kind 5 (§13).
+pub const SKILLS_FOLDER: &str = ".agents/skills";
+
+#[cfg(feature = "plugin-settings")]
+/// Whether `bytes` names a path in [`SKILLS_FOLDER`], spelled with that
+/// case, which a `file` payload carries as kind 5 and never as kind 1.
+/// Noura 0.4.8 and earlier don't know kind 5 and count such a record as
+/// unreadable, so they never write a file their scanner can't see and
+/// then read its absence as a delete (§13).
+pub fn is_skill_path(bytes: &[u8]) -> bool {
+    bytes
+        .strip_prefix(SKILLS_FOLDER.as_bytes())
+        .is_some_and(|rest| rest.starts_with(b"/"))
+}
 
 #[cfg(feature = "plugin-settings")]
 /// Checks the path of a `file` payload against §13: [`validate_path`]'s

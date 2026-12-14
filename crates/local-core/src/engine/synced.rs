@@ -10,6 +10,7 @@ use super::*;
 use workspace_format::grants::{
     APPROVALS_FOLDER, GRANTS_FOLDER, is_consent_file, is_consent_folder,
 };
+use workspace_format::skill::{SKILLS_FOLDER, is_synced_skill_file};
 use workspace_format::{PLUGIN_SETTINGS_FOLDER, is_in_plugin_settings_folder};
 
 /// The operation name the writes report.
@@ -103,7 +104,8 @@ impl WorkspaceEngine {
     /// symbolic links, names with no UTF-8 form, entries it can't read and
     /// files that live only in the cloud. Ignore patterns, dot entries and
     /// empty folders never show up, as in the scanner, except the plugins'
-    /// workspace settings in `.noura/settings`, which sync carries too.
+    /// workspace settings in `.noura/settings`, the consent records and the
+    /// skills in `.agents/skills`, which sync carries too.
     pub fn synced_listing(&self) -> Result<SyncedListing> {
         let _changes = self.hold_changes();
         let mut listing = SyncedListing {
@@ -205,6 +207,7 @@ impl WorkspaceEngine {
             PLUGIN_SETTINGS_FOLDER,
             is_in_plugin_settings_folder,
         );
+        self.list_skills(listing);
         for parent in [GRANTS_FOLDER, APPROVALS_FOLDER] {
             if !self.real_folder(listing, parent) {
                 continue;
@@ -223,6 +226,107 @@ impl WorkspaceEngine {
             owners.sort();
             for owner in owners {
                 self.list_flat(listing, &owner, is_consent_file);
+            }
+        }
+    }
+
+    /// Adds the files of the skills in `.agents/skills` (v1.md, Skills):
+    /// every file at any depth in each of its folders, the files a skill's
+    /// hash covers, so a skill keeps its hash on another device. The folders
+    /// must have exactly that spelling, which a file system that ignores
+    /// case doesn't check by itself.
+    fn list_skills(&self, listing: &mut SyncedListing) {
+        let mut cursor = self.root.clone();
+        for part in SKILLS_FOLDER.split('/') {
+            let spelled = std::fs::read_dir(&cursor).ok().is_some_and(|entries| {
+                entries
+                    .flatten()
+                    .any(|entry| entry.file_name().to_str() == Some(part))
+            });
+            if !spelled {
+                return;
+            }
+            cursor.push(part);
+        }
+        if !self.real_folder(listing, SKILLS_FOLDER) {
+            return;
+        }
+        let mut folders = vec![SKILLS_FOLDER.to_owned()];
+        while let Some(folder) = folders.pop() {
+            let entries = match std::fs::read_dir(self.root.join(&folder)) {
+                Ok(entries) => entries,
+                Err(_) => {
+                    listing.complete = false;
+                    listing.skipped.push(SkippedEntry {
+                        relative_path: Some(folder),
+                        reason: SkipReason::Unreadable,
+                    });
+                    continue;
+                }
+            };
+            for entry in entries {
+                let Ok(entry) = entry else {
+                    listing.complete = false;
+                    continue;
+                };
+                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                    listing.skipped.push(SkippedEntry {
+                        relative_path: Some(folder.clone()),
+                        reason: SkipReason::UnsupportedName,
+                    });
+                    continue;
+                };
+                let relative = format!("{folder}/{name}");
+                let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
+                    listing.skipped.push(SkippedEntry {
+                        relative_path: Some(relative),
+                        reason: SkipReason::Unreadable,
+                    });
+                    continue;
+                };
+                if metadata.is_dir() {
+                    // A skill's folder, or a folder inside one.
+                    if folder != SKILLS_FOLDER || !name.starts_with('.') {
+                        folders.push(relative);
+                    }
+                    continue;
+                }
+                if let Some(real) = placeholder_target(&name) {
+                    let real = format!("{folder}/{real}");
+                    if is_synced_skill_file(&real) {
+                        listing.skipped.push(SkippedEntry {
+                            relative_path: Some(real),
+                            reason: SkipReason::NotDownloaded,
+                        });
+                    }
+                    continue;
+                }
+                if !is_synced_skill_file(&relative) {
+                    continue;
+                }
+                if metadata.file_type().is_symlink() {
+                    listing.skipped.push(SkippedEntry {
+                        relative_path: Some(relative),
+                        reason: SkipReason::Symlink,
+                    });
+                    continue;
+                }
+                if !metadata.is_file() {
+                    continue;
+                }
+                if is_dataless(&metadata) {
+                    listing.skipped.push(SkippedEntry {
+                        relative_path: Some(relative),
+                        reason: SkipReason::NotDownloaded,
+                    });
+                } else {
+                    listing.files.push(SyncedFile {
+                        relative_path: relative,
+                        size: metadata.len(),
+                        modified_ns: modified_ns(&metadata),
+                        file_id: file_id(&metadata),
+                    });
+                }
             }
         }
     }
@@ -559,6 +663,7 @@ impl WorkspaceEngine {
                 is_markdown_path(path)
                     && !is_in_plugin_settings_folder(path)
                     && !is_consent_file(path)
+                    && !is_synced_skill_file(path)
             })
             .map(|path| (*path).to_owned())
             .collect();

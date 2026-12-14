@@ -550,9 +550,23 @@
 			"name": "Notes/.noura/settings/calendar.yaml",
 			"path": "4e6f7465732f2e6e6f7572612f73657474696e67732f63616c656e6461722e79616d6c",
 			"text_path": true
+		},
+		{
+			"expect": true,
+			"kind": "file_path",
+			"name": ".agents/skills/pdf-forms/SKILL.md",
+			"path": "2e6167656e74732f736b696c6c732f7064662d666f726d732f534b494c4c2e6d64",
+			"text_path": true
+		},
+		{
+			"expect": true,
+			"kind": "file_path",
+			"name": ".agents/skills/pdf-forms/scripts/.env",
+			"path": "2e6167656e74732f736b696c6c732f7064662d666f726d732f736372697074732f2e656e76",
+			"text_path": true
 		}
 	],
-	"description": "Operations (sync-v2.md §13): the signed record with its generation, delete flag and checkpoint reference, its payload of each kind under the operation subkey with the epoch record's digest in its associated data, path rules, the payload size limit, meta entries, and payloads that don't match their class.",
+	"description": "Operations (sync-v2.md §13): the signed record with its generation, delete flag and checkpoint reference, its payload of each kind under the operation subkey with the epoch record's digest in its associated data, a skill_file payload for a path in .agents/skills and each file kind refused at the other's paths, path rules, the payload size limit, meta entries, and payloads that don't match their class.",
 	"fixture_keys_are_public_test_values": true,
 	"keys": {
 		"alice laptop": {
@@ -952,6 +966,74 @@
 			},
 			"hex": "126e6f7572612e73796e632e7061796c6f616400028166db9a6e96dd44846df7ac675420470400076e6f74655f30318a4e034bcc5996fb8a81876a65a0a52c20000000000000020008703a7374617475730000000000000000000004706174680000000000000000010000000e4e6f7465732f506c616e732e6d64010000000701018080802000",
 			"name": "text_update_load_2_29",
+			"type": "payload"
+		},
+		{
+			"digest": "5eef36024fe21588516d0d2069eb114ec9a7a12758740da8bc7dbbe7d6a6d106",
+			"expect": "ok",
+			"hex": "126e6f7572612e73796e632e7061796c6f616400028166db9a6e96dd44846df7ac67542047050000000000212e6167656e74732f736b696c6c732f7064662d666f726d732f534b494c4c2e6d643ab455d04344bd4cc8a3f38350566b08a13d0e86d66bb6cf32fbd75c573885f501000000352d2d2d0a6e616d653a207064662d666f726d730a6465736372697074696f6e3a2046696c6c2050444620666f726d732e0a2d2d2d0a00",
+			"name": "payload_skill_file",
+			"type": "payload",
+			"value": {
+				"content": {
+					"bytes": "2d2d2d0a6e616d653a207064662d666f726d730a6465736372697074696f6e3a2046696c6c2050444620666f726d732e0a2d2d2d0a",
+					"form": "inline"
+				},
+				"kind": "file",
+				"object_id": "",
+				"origin": null,
+				"path": ".agents/skills/pdf-forms/SKILL.md",
+				"revision": "3ab455d04344bd4cc8a3f38350566b08a13d0e86d66bb6cf32fbd75c573885f5",
+				"rid": "8166db9a6e96dd44846df7ac67542047"
+			}
+		},
+		{
+			"expect": {
+				"decode": "truncated"
+			},
+			"from": "payload_skill_file",
+			"mutation": {
+				"truncate": 1
+			},
+			"name": "payload_skill_file_truncated",
+			"type": "payload"
+		},
+		{
+			"expect": {
+				"decode": "wrong_tag"
+			},
+			"from": "payload_skill_file",
+			"mutation": {
+				"retag": "106e6f7572612e73796e632e73686172650002"
+			},
+			"name": "payload_skill_file_wrong_tag",
+			"type": "payload"
+		},
+		{
+			"expect": {
+				"decode": "unsupported_version"
+			},
+			"from": "payload_skill_file",
+			"mutation": {
+				"version": 3
+			},
+			"name": "payload_skill_file_wrong_version",
+			"type": "payload"
+		},
+		{
+			"expect": {
+				"decode": "invalid_path"
+			},
+			"hex": "126e6f7572612e73796e632e7061796c6f616400028166db9a6e96dd44846df7ac67542047010000000000212e6167656e74732f736b696c6c732f7064662d666f726d732f534b494c4c2e6d643ab455d04344bd4cc8a3f38350566b08a13d0e86d66bb6cf32fbd75c573885f501000000352d2d2d0a6e616d653a207064662d666f726d730a6465736372697074696f6e3a2046696c6c2050444620666f726d732e0a2d2d2d0a00",
+			"name": "skill_path_as_kind_1",
+			"type": "payload"
+		},
+		{
+			"expect": {
+				"decode": "invalid_path"
+			},
+			"hex": "126e6f7572612e73796e632e7061796c6f616400028166db9a6e96dd44846df7ac675420470500000000000e4e6f7465732f534b494c4c2e6d643ab455d04344bd4cc8a3f38350566b08a13d0e86d66bb6cf32fbd75c573885f501000000352d2d2d0a6e616d653a207064662d666f726d730a6465736372697074696f6e3a2046696c6c2050444620666f726d732e0a2d2d2d0a00",
+			"name": "kind_5_outside_the_skills_folder",
 			"type": "payload"
 		},
 		{
