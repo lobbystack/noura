@@ -25,7 +25,7 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::snapshot::{self, Clickable, Element, RefMap, RefProblem, Sensitive, SnapshotOptions};
-use super::types::{BrowserEvent, Control, DownloadState, Input, KeyKind, Modifiers, TabId};
+use super::types::{BrowserEvent, DownloadState, Input, KeyKind, Modifiers, TabId};
 use super::{BrowserError, Inner, OrbBrowser, Session};
 
 pub use super::snapshot::SnapshotRef;
@@ -266,9 +266,9 @@ pub trait Pages: Send + Sync {
     /// Lines for the model about what happened since the last call:
     /// reloads, downloads, tabs a page opened.
     fn notes(&self) -> Vec<String>;
-    /// Resolves once you took over the browser and handed it back, or
-    /// once you hand it back when you hold it already.
-    fn handed_back(&self) -> PageFuture<'_, ()>;
+    /// Resolves the next time you hand the browser back after taking it
+    /// over, counting from when this is called, not from its first poll.
+    fn handed_back(&self) -> PageFuture<'static, ()>;
 }
 
 /// [`Pages`] over an Orb's browser.
@@ -1340,11 +1340,11 @@ impl Pages for PageTools {
             .collect()
     }
 
-    fn handed_back(&self) -> PageFuture<'_, ()> {
+    fn handed_back(&self) -> PageFuture<'static, ()> {
+        let mut handbacks = self.inner().handbacks.subscribe();
+        let since = *handbacks.borrow();
         Box::pin(async move {
-            let mut control = self.inner().control.subscribe();
-            let _ = control.wait_for(|control| *control == Control::You).await;
-            let _ = control.wait_for(|control| *control == Control::Orb).await;
+            let _ = handbacks.wait_for(|count| *count > since).await;
             Ok(())
         })
     }

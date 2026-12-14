@@ -311,6 +311,8 @@ impl Browsers {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiBrowserWait {
     pub run: String,
+    /// The model's call that waits.
+    pub call: String,
     /// The Orb's ID and name, and the run's chat's title.
     pub orb: String,
     pub orb_title: String,
@@ -700,7 +702,7 @@ impl Ai {
                 if matches!(tool, TYPE | SELECT)
                     && let Some(kind) = sensitive
                 {
-                    return Err(self.wait_for_you(run, found, kind, site));
+                    return Err(self.wait_for_you(run, &call.id, found, kind, site));
                 }
                 let gated = acts_on_site(tool).then_some(site.clone()).flatten();
                 match self.on_page(pages.act(action, gated)) {
@@ -716,7 +718,7 @@ impl Ai {
                         Ok(value)
                     }
                     Err(PageError::Sensitive { kind, .. }) => {
-                        Err(self.wait_for_you(run, found, kind, site))
+                        Err(self.wait_for_you(run, &call.id, found, kind, site))
                     }
                     Err(error) => Err(refused(&error)),
                 }
@@ -859,6 +861,7 @@ impl Ai {
     fn wait_for_you(
         &self,
         run: &str,
+        call: &str,
         found: &Arc<RunBrowser>,
         kind: Sensitive,
         site: Option<String>,
@@ -871,6 +874,9 @@ impl Ai {
         let engine = workspace.shared_engine();
         let policy = self.policy(run, &engine);
         let started = self.system.now();
+        // Made before the wait shows, so a takeover that ends at once
+        // still counts.
+        let handed_back = found.pages.handed_back();
         let (sender, answers) = std::sync::mpsc::channel();
         {
             let mut state = lock(&self.state);
@@ -883,6 +889,7 @@ impl Ai {
             known.browser_wait = Some(WaitState {
                 wait: AiBrowserWait {
                     run: run.to_owned(),
+                    call: call.to_owned(),
                     orb: policy.orb_id.clone(),
                     orb_title: policy.orb_title().to_owned(),
                     run_title: policy.run_title().to_owned(),
@@ -897,9 +904,8 @@ impl Ai {
         }
         self.changed();
         self.redraw_run(run);
-        let pages = found.pages.clone();
         let watcher = self.commands.runtime().spawn(async move {
-            if pages.handed_back().await.is_ok() {
+            if handed_back.await.is_ok() {
                 let _ = sender.send(true);
             }
         });

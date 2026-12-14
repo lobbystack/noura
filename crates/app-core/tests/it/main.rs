@@ -28,6 +28,7 @@ mod approval;
 mod approvals;
 mod ask;
 mod broken_notes;
+mod browser_tools;
 mod budgets;
 mod calendar_calendars;
 mod calendar_entries;

@@ -262,6 +262,8 @@ struct Inner {
     tabs: Mutex<Tabs>,
     active: watch::Sender<Option<TabId>>,
     control: watch::Sender<Control>,
+    /// How many times you handed control back.
+    handbacks: watch::Sender<u64>,
     last_use: Mutex<SystemTime>,
     notes: Mutex<Vec<Note>>,
     events: broadcast::Sender<BrowserEvent>,
@@ -389,6 +391,7 @@ impl OrbBrowser {
             tabs: Mutex::new(Tabs::default()),
             active: watch::Sender::new(None),
             control: watch::Sender::new(Control::Orb),
+            handbacks: watch::Sender::new(0),
             last_use: Mutex::new(now),
             notes: Mutex::new(Vec::new()),
             events: broadcast::Sender::new(256),
@@ -636,6 +639,7 @@ impl Drop for Takeover {
     fn drop(&mut self) {
         self.inner.touch();
         self.inner.control.send_replace(Control::Orb);
+        self.inner.handbacks.send_modify(|count| *count += 1);
         let _ = self.inner.events.send(BrowserEvent::Control(Control::Orb));
     }
 }

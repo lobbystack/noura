@@ -3,6 +3,7 @@
 #![allow(dead_code, reason = "each test file uses a different subset")]
 
 pub mod ai;
+pub mod browser;
 pub mod calendar;
 pub mod commands;
 pub mod counting;
