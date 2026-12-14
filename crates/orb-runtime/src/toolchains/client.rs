@@ -450,6 +450,9 @@ impl ToolchainClient {
                     toolchain.executable
                 ));
             }
+            if tool == Tool::Chrome {
+                configure_chrome_sandbox(&executable).await;
+            }
             rename_folder(&staging, &root.join(id))
                 .await
                 .map_err(|error| error.to_string())
@@ -663,6 +666,46 @@ impl Drop for RunToolchains {
             }
         }
     }
+}
+
+/// On Windows, Chrome runs its network service and other helpers in
+/// AppContainer sandboxes, which can read Chrome's folder only when its
+/// ACL lets them. Chrome's installer grants that, and an unpacked Chrome
+/// for Testing in your app data doesn't have it: the network service
+/// fails to start and no page loads. Chrome's own `setup.exe` applies the
+/// installer's grants to a folder, as Puppeteer does after it unpacks
+/// Chrome. It runs before the folder moves into place, so no run starts
+/// Chrome without them. A failure leaves Chrome as it is and is logged.
+async fn configure_chrome_sandbox(executable: &Path) {
+    #[cfg(windows)]
+    {
+        let Some(folder) = executable.parent() else {
+            return;
+        };
+        let setup = folder.join("setup.exe");
+        if !setup.is_file() {
+            return;
+        }
+        let run = tokio::process::Command::new(&setup)
+            .arg(format!(
+                "--configure-browser-in-directory={}",
+                folder.display()
+            ))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .status();
+        match tokio::time::timeout(std::time::Duration::from_secs(120), run).await {
+            Ok(Ok(status)) if status.success() => {}
+            outcome => tracing::warn!(
+                ?outcome,
+                "Chrome's setup.exe couldn't configure its sandbox's access"
+            ),
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = executable;
 }
 
 /// Adds `site` and `import site` to the embeddable Python's `._pth` file,

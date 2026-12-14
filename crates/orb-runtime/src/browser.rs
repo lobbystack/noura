@@ -1617,6 +1617,7 @@ mod tests {
                     .iter()
                     .any(|arg| arg.contains("mock-keychain") || arg.contains("password-store"))
             );
+            assert!(args.contains(&"--disable-features=AutoDeElevate".to_owned()));
         }
         for arg in &args {
             assert!(!arg.starts_with("--remote-debugging-port"), "{arg}");

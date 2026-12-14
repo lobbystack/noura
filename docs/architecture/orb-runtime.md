@@ -175,7 +175,7 @@ The client accepts a manifest only when its minisign signature verifies under th
 | uv | Astral's release | Astral's release |
 | Node | The official build from nodejs.org | The official build from nodejs.org |
 
-On Windows, Python, Node, uv and Chrome carry valid Authenticode signatures, so Smart App Control lets them run. The embeddable Python ignores `site-packages` until its `._pth` file names it, so the client adds `Lib\site-packages` and `import site` to that file when it unpacks Python.
+On Windows, Python, Node, uv and Chrome carry valid Authenticode signatures, so Smart App Control lets them run. Chrome runs its network service and other helpers in AppContainer sandboxes, which can read Chrome's folder only when its ACL allows it. Chrome's installer grants that; an unpacked Chrome for Testing in your app data doesn't have it, so the network service fails to start and no page loads. After unpacking Chrome on Windows, the client runs Chrome's own `setup.exe --configure-browser-in-directory=<folder>`, as Puppeteer does, which applies the installer's grants. It runs before the folder moves into place, and a failure is logged and leaves Chrome as it is. The embeddable Python ignores `site-packages` until its `._pth` file names it, so the client adds `Lib\site-packages` and `import site` to that file when it unpacks Python.
 
 ### The client
 
@@ -235,6 +235,7 @@ The controller starts Chrome with these flags and no others:
 | `--no-first-run`, `--no-default-browser-check`, `--disable-default-apps` | No first-run pages |
 | `--window-size=1280,800` | The viewport the live view shows |
 | `--use-mock-keychain` (macOS), `--password-store=basic` (Linux) | You never see a keychain or secret service prompt from an Orb's browser; see [Keeping the profile private](#keeping-the-profile-private) |
+| `--disable-features=AutoDeElevate` (Windows) | Chrome started from an elevated process relaunches itself unelevated and would leave the pipes behind; Playwright turns it off too |
 | `about:blank` | The first tab opens blank |
 
 On macOS and Linux, Chrome reads commands on file descriptor 3 and writes on 4, and leads a process group of its own, so stopping it ends every helper. On Windows, the two pipes are handles that `--remote-debugging-io-pipes` names, inherited through a handle list that holds only the pipes and `NUL`, so no other process the app starts at the same moment inherits them. Chrome runs in a job object assigned at creation and on a private desktop. That spawner comes from agent-browser ([provenance](../provenance/agent-browser.md)).

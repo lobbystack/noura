@@ -48,6 +48,12 @@ impl Launch {
                 .iter()
                 .map(|&arg| arg.to_owned()),
         );
+        // Chrome started from an elevated process on Windows relaunches
+        // itself unelevated, which would leave the pipes behind.
+        // Playwright turns that off too.
+        if cfg!(windows) {
+            args.push("--disable-features=AutoDeElevate".to_owned());
+        }
         // The first tab opens blank rather than on chrome://newtab.
         args.push("about:blank".to_owned());
         args
