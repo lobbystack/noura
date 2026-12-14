@@ -937,14 +937,14 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
             .accessibility_label(&title);
         ui.bounded_scope(builder, |ui| {
             ui.set_width(440.0);
-            let under = if prompt.run_title.trim().is_empty() || prompt.run_title == prompt.orb {
+            crate::common::dialog_title(ui, &title);
+            let under = if prompt.run_title.trim().is_empty() {
                 prompt.orb.clone()
             } else {
-                format!("{} \u{b7} {}", prompt.orb, prompt.run_title)
+                format!("{} · {}", prompt.orb, prompt.run_title)
             };
-            let badge = app.orb_badge(&prompt.asked.orb, &prompt.orb);
-            sheet_header(ui, &badge, &title, &under);
-            ui.add_space(SPACE_16);
+            crate::common::muted(ui, &under);
+            ui.add_space(SPACE_12);
             arguments(ui, &prompt);
             ui.add_space(SPACE_8);
             crate::common::muted(ui, &format!("{} · {}", prompt.plugin_name, prompt.tool));

@@ -76,12 +76,6 @@ impl App {
         self.session.ai.waiting()
     }
 
-    /// The badge of the Orb `id`: its name and avatar, or `name` and the
-    /// avatar its ID picks when Noura can't list it.
-    pub fn orb_badge(&self, id: &str, name: &str) -> crate::OrbBadge {
-        self.session.ai.orb_badge(id, name)
-    }
-
     /// The second line of `item` now: the Orb, the run and how long ago
     /// it asked, or why it waits.
     pub fn waiting_detail(&self, item: &WaitingItem) -> String {

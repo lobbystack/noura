@@ -179,15 +179,6 @@ fn parsed(time: Option<&str>, fallback: Timestamp) -> Timestamp {
 }
 
 impl Ai {
-    /// The badge of the Orb `id`, named `name` when Noura can't list it.
-    pub(crate) fn orb_badge(&self, id: &str, name: &str) -> OrbBadge {
-        self.orbs()
-            .unwrap_or_default()
-            .iter()
-            .find(|orb| orb.id == id)
-            .map_or_else(|| OrbBadge::new(id, name, None, None), OrbBadge::of)
-    }
-
     /// Everything that waits for you in the open workspace, newest first.
     pub(crate) fn waiting(&self) -> Vec<WaitingItem> {
         let now = self.system.now();

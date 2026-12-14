@@ -50,17 +50,16 @@ pub mod settings_section {
     /// The sync account: the server, this computer's sign-in, your devices
     /// and the recovery kit.
     pub const SYNC_ACCOUNT: &str = "sync-account";
-    /// The AI providers on this device, their keys and the web search
-    /// switch, which the AI plugin's page in Plugins shows. Opening it
-    /// opens that page.
+    /// The AI providers on this device, their keys, the web search switch,
+    /// the Skills list and Stop all Orbs, which the AI plugin's page in
+    /// Plugins shows. Opening it opens that page. A plugin's settings live
+    /// on its page there, never in a section of their own.
     pub const AI: &str = "ai-providers";
     /// The version, license, links and Copy diagnostics.
     pub const ABOUT: &str = "about";
     /// The MCP configuration that connects AI tools outside Noura, which
     /// shows once a client offers the MCP server.
     pub const AI_TOOLS: &str = "ai-tools";
-    /// The workspace's Orbs: for now, the Skills list.
-    pub const ORBS: &str = "orbs";
 }
 
 /// The plugin whose page in Plugins holds the AI settings when it's
@@ -144,13 +143,12 @@ impl SettingsSection {
 /// Where the kernel's sections and the sections later areas register by
 /// a known ID go, in the order Settings lists them. Other sections follow
 /// these in their group, in the order they register.
-const SECTION_ORDER: [&str; 10] = [
+const SECTION_ORDER: [&str; 9] = [
     settings_section::GENERAL,
     settings_section::EDITOR,
     settings_section::SHORTCUTS,
     settings_section::SYNC_ACCOUNT,
     settings_section::WORKSPACE,
-    settings_section::ORBS,
     settings_section::PLUGINS,
     settings_section::AI_TOOLS,
     settings_section::SYNC,
@@ -180,10 +178,10 @@ pub(crate) fn section_keywords(id: &str) -> &'static str {
         }
         settings_section::PLUGINS => "install tasks calendar projects dictation transcription",
         settings_section::AI => {
-            "ai providers models api keys openai anthropic gemini chatgpt plan web search internet"
+            "ai providers models api keys openai anthropic gemini chatgpt plan web search internet \
+             orbs skills agents stop"
         }
         settings_section::AI_TOOLS => "mcp claude cursor assistant model context protocol",
-        settings_section::ORBS => "skills agents ai",
         settings_section::SYNC => {
             "encryption recovery conflicts join devices invitations roles sharing access members people"
         }
@@ -220,7 +218,6 @@ pub(crate) fn kernel_sections() -> Vec<SettingsSection> {
             "Workspace",
             SettingsGroup::Workspace,
         ),
-        (settings_section::ORBS, "Orbs", SettingsGroup::Workspace),
         (
             settings_section::PLUGINS,
             "Plugins",
