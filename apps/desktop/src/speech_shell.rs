@@ -1,9 +1,11 @@
 //! The desktop side of speech (ADR 0006): the plugins' global shortcuts,
 //! registered with the system through `global-hotkey`, and Noura's menu
 //! in the macOS menu bar, the Windows notification area or the Linux tray
-//! through `tray-icon`, which holds the plugins' entries, Open Noura and
-//! Quit Noura. While the menu shows, closing the last window hides it and
-//! Noura keeps running there, so a shortcut and a recording keep working.
+//! through `tray-icon`, which holds Waiting for you and the Orbs' runs
+//! with where each runs, the plugins' entries, Open Noura, Stop all Orbs
+//! and Quit Noura. Its icon shows a dot while something waits for you.
+//! While the menu shows, closing the last window hides it and Noura keeps
+//! running there, so a shortcut, a recording and an Orb's run keep going.
 //!
 //! Under Wayland, `global-hotkey` can't see keys, so the shortcuts go
 //! through the XDG GlobalShortcuts portal, which asks you to confirm them
@@ -16,7 +18,7 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
-use app_core::{App, GlobalShortcut, MenuBarItems};
+use app_core::{App, GlobalShortcut, MenuBarItems, TrayAnswer, TrayMenu};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 use muda::{CheckMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{TrayIcon, TrayIconBuilder};
@@ -26,6 +28,9 @@ use tray_icon::{TrayIcon, TrayIconBuilder};
 pub const TRAY_PREFIX: &str = "tray:";
 const OPEN: &str = "tray:open";
 const QUIT: &str = "tray:quit";
+/// The prefix of the Orbs' entries, before what `App::choose_in_tray`
+/// takes.
+const ORBS: &str = "tray:orbs:";
 
 /// What the shell heard from the system.
 pub enum Heard {
@@ -59,6 +64,10 @@ pub struct SpeechShell {
     /// The plugin entries the tray shows, by item ID.
     entries: BTreeMap<String, (String, String)>,
     menus: Vec<MenuBarItems>,
+    /// The Orbs' part of the menu, as the app last gave it.
+    orbs: TrayMenu,
+    /// The Orbs' part the tray shows now.
+    shown_orbs: Option<TrayMenu>,
     heard: Receiver<Heard>,
     sender: Sender<Heard>,
 }
@@ -127,9 +136,19 @@ impl SpeechShell {
             tray: None,
             entries: BTreeMap::new(),
             menus: Vec::new(),
+            orbs: TrayMenu {
+                waiting: Vec::new(),
+                running: Vec::new(),
+            },
+            shown_orbs: None,
             heard,
             sender,
         }
+    }
+
+    /// Show `orbs` as the menu's Orbs part from the next pass.
+    pub fn set_orbs(&mut self, orbs: TrayMenu) {
+        self.orbs = orbs;
     }
 
     /// Where the menu event handler sends a tray item's ID.
@@ -151,6 +170,8 @@ impl SpeechShell {
         if key != self.followed || self.pause_changed(app) {
             self.followed = key;
             self.register(app);
+            self.update_tray(app);
+        } else if self.shown_orbs.as_ref() != Some(&self.orbs) {
             self.update_tray(app);
         }
         let mut asked = Asked::default();
@@ -182,6 +203,11 @@ impl SpeechShell {
                 }
                 Heard::Tray(id) if id == OPEN => asked.open = true,
                 Heard::Tray(id) if id == QUIT => asked.quit = true,
+                Heard::Tray(id) if id.starts_with(ORBS) => {
+                    if app.choose_in_tray(&id[ORBS.len()..]) == TrayAnswer::Forward {
+                        asked.open = true;
+                    }
+                }
                 Heard::Tray(id) => {
                     if let Some((plugin, entry)) = self.entries.get(&id) {
                         app.choose_menu_item(plugin, entry);
@@ -279,30 +305,52 @@ impl SpeechShell {
             return;
         }
         let menus = app.tray_menu();
-        // The plugins' shortcuts count while they step aside.
-        let wanted = !menus.is_empty() || !app.global_shortcuts().is_empty();
+        let orbs = self.orbs.clone();
+        // The plugins' shortcuts count while they step aside, and the Orbs
+        // while something waits or runs.
+        let wanted = !menus.is_empty()
+            || !app.global_shortcuts().is_empty()
+            || !orbs.waiting.is_empty()
+            || !orbs.running.is_empty();
         if !wanted {
             self.tray = None;
             self.menus.clear();
             self.entries.clear();
+            self.shown_orbs = Some(orbs);
             return;
         }
-        if self.tray.is_some() && menus == self.menus {
+        if self.tray.is_some() && menus == self.menus && self.shown_orbs.as_ref() == Some(&orbs) {
             return;
         }
-        let (menu, entries) = build_menu(&menus);
+        let dot_changed = self
+            .shown_orbs
+            .as_ref()
+            .is_none_or(|shown| shown.dot() != orbs.dot());
+        let (menu, entries) = build_menu(&menus, &orbs);
         self.entries = entries;
         self.menus = menus;
+        self.shown_orbs = Some(orbs.clone());
         match &self.tray {
-            Some(tray) => tray.set_menu(Some(Box::new(menu))),
+            Some(tray) => {
+                tray.set_menu(Some(Box::new(menu)));
+                if dot_changed {
+                    #[cfg(target_os = "macos")]
+                    let shown = tray.set_icon_templated(Some(icon(orbs.dot())));
+                    #[cfg(not(target_os = "macos"))]
+                    let shown = tray.set_icon(Some(icon(orbs.dot())));
+                    if let Err(error) = shown {
+                        tracing::warn!(%error, "the menu bar item's dot didn't change");
+                    }
+                }
+            }
             None => {
                 let builder = TrayIconBuilder::new()
                     .with_menu(Box::new(menu))
                     .with_tooltip("Noura");
                 #[cfg(target_os = "macos")]
-                let builder = builder.with_icon_templated(icon());
+                let builder = builder.with_icon_templated(icon(orbs.dot()));
                 #[cfg(not(target_os = "macos"))]
-                let builder = builder.with_icon(icon());
+                let builder = builder.with_icon(icon(orbs.dot()));
                 let built = builder.build();
                 match built {
                     Ok(tray) => self.tray = Some(tray),
@@ -321,10 +369,37 @@ fn tray_supported() -> bool {
     !cfg!(target_os = "linux")
 }
 
-/// The tray menu: each plugin's entries, then Open Noura and Quit Noura.
-fn build_menu(menus: &[MenuBarItems]) -> (Menu, BTreeMap<String, (String, String)>) {
+/// The tray menu: Waiting for you and Running, each under its heading,
+/// then each plugin's entries, then Open Noura, Stop all Orbs and Quit
+/// Noura.
+fn build_menu(
+    menus: &[MenuBarItems],
+    orbs: &TrayMenu,
+) -> (Menu, BTreeMap<String, (String, String)>) {
     let menu = Menu::new();
     let mut ids = BTreeMap::new();
+    for (heading, entries) in [
+        (app_core::TRAY_WAITING, &orbs.waiting),
+        (app_core::TRAY_RUNNING, &orbs.running),
+    ] {
+        if entries.is_empty() {
+            continue;
+        }
+        let _ = menu.append(&MenuItem::new(heading, false, None));
+        for entry in entries.iter() {
+            let label = match &entry.detail {
+                Some(detail) => format!("{} \u{b7} {detail}", entry.label),
+                None => entry.label.clone(),
+            };
+            let _ = menu.append(&MenuItem::with_id(
+                MenuId::new(format!("{ORBS}{}", entry.id)),
+                label,
+                true,
+                None,
+            ));
+        }
+        let _ = menu.append(&PredefinedMenuItem::separator());
+    }
     for items in menus {
         let mut submenus: BTreeMap<String, Submenu> = BTreeMap::new();
         for entry in &items.entries {
@@ -374,10 +449,18 @@ fn build_menu(menus: &[MenuBarItems]) -> (Menu, BTreeMap<String, (String, String
     }
     let _ = menu.append(&MenuItem::with_id(
         MenuId::new(OPEN),
-        "Open Noura",
+        app_core::TRAY_OPEN_LABEL,
         true,
         None,
     ));
+    if !orbs.waiting.is_empty() || !orbs.running.is_empty() {
+        let _ = menu.append(&MenuItem::with_id(
+            MenuId::new(format!("{ORBS}{}", app_core::TRAY_STOP_ALL)),
+            app_core::TRAY_STOP_ALL_LABEL,
+            true,
+            None,
+        ));
+    }
     let _ = menu.append(&MenuItem::with_id(
         MenuId::new(QUIT),
         "Quit Noura",
@@ -399,15 +482,44 @@ fn append(
     }
 }
 
-/// The tray icon. On macOS, Noura's glyph as a template image, which the
-/// system draws white or black to match the menu bar and highlights when
+/// The tray icon, with a dot at its top right while something waits for
+/// you. On macOS, Noura's glyph as a template image, which the system
+/// draws white or black to match the menu bar and highlights when
 /// clicked, as every other menu bar icon; elsewhere, the 32-pixel app
 /// icon.
-fn icon() -> tray_icon::Icon {
-    let (rgba, width, height) = icon_pixels().unwrap_or_else(|| (vec![0; 32 * 32 * 4], 32, 32));
+fn icon(dot: bool) -> tray_icon::Icon {
+    let (mut rgba, width, height) = icon_pixels().unwrap_or_else(|| (vec![0; 32 * 32 * 4], 32, 32));
+    if dot {
+        add_dot(&mut rgba, width, height);
+    }
     tray_icon::Icon::from_rgba(rgba, width, height).unwrap_or_else(|_| {
         tray_icon::Icon::from_rgba(vec![0; 32 * 32 * 4], 32, 32).expect("a blank icon")
     })
+}
+
+/// The dot's color: the template's black, which the system tints, or the
+/// orange of a waiting Orb.
+const DOT: [u8; 4] = if TEMPLATE_ICON {
+    [0, 0, 0, 255]
+} else {
+    [0xf5, 0x8a, 0x1f, 255]
+};
+
+/// Paint the dot over the icon's top right corner, a quarter of its side
+/// across.
+fn add_dot(rgba: &mut [u8], width: u32, height: u32) {
+    let radius = width.min(height) as f32 / 8.0;
+    let center = (width as f32 - radius - 1.0, radius + 1.0);
+    for y in 0..height {
+        for x in 0..width {
+            let distance =
+                ((x as f32 + 0.5 - center.0).powi(2) + (y as f32 + 0.5 - center.1).powi(2)).sqrt();
+            if distance <= radius {
+                let at = ((y * width + x) * 4) as usize;
+                rgba[at..at + 4].copy_from_slice(&DOT);
+            }
+        }
+    }
 }
 
 /// Whether [`icon`] is a template image.
@@ -507,6 +619,16 @@ mod tests {
             .filter(|pixel| pixel[3] > 0)
             .count();
         assert_eq!(shown, drawn);
+    }
+
+    #[test]
+    fn the_icon_shows_a_dot_while_something_waits() {
+        let (mut rgba, width, height) = icon_pixels().unwrap();
+        let before = rgba.clone();
+        add_dot(&mut rgba, width, height);
+        let corner = (((width / 8) * width + width - width / 8) * 4) as usize;
+        assert_eq!(rgba[corner..corner + 4], DOT);
+        assert_ne!(rgba, before);
     }
 
     #[test]
