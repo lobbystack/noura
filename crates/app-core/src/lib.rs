@@ -234,7 +234,7 @@ pub use pdf::{
     ZOOM_STEPS,
 };
 #[cfg(feature = "test-hooks")]
-pub use pdf::{PdfDrawFailure, PdfRenderHold};
+pub use pdf::{PdfDrawFailure, PdfRenderHold, PdfTileHold};
 pub use pdf_embed::{MAX_EMBED_TILE_BYTES, PdfEmbedArea, PdfEmbedState, PdfEmbedViewer};
 pub use pdf_links::{PdfDestination, PdfLink, PdfLinkTarget, PdfOutlineItem, PdfPageStep};
 /// A stand-in for GitHub's release servers, for

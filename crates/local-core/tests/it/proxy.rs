@@ -749,6 +749,22 @@ async fn private_addresses_fail() {
     assert!(ran.stdout.contains("local or private"), "{ran:?}");
 }
 
+/// Waits until nothing listens on `port`: the test binds it, and holds it so
+/// no other test takes it, or a connection to it is refused.
+async fn port_closes(port: SocketAddr) -> Option<std::net::TcpListener> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(listener) = std::net::TcpListener::bind(port) {
+            return Some(listener);
+        }
+        if TcpStream::connect(port).await.is_err() {
+            return None;
+        }
+        assert!(Instant::now() < deadline, "the port stayed open");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 /// Each command's pass is its own port, which works only while the pass
 /// is open and carries only its own run's grants; the sandbox lets a
 /// command reach no other pass's port.
@@ -769,15 +785,14 @@ async fn tokens_bind_a_command() {
     let (status, mut tunnel) = connect(&first, "granted.example:80").await;
     assert_eq!(status, 200);
     drop(first);
+    // The port closes once the pass's accept task ends. Another test may
+    // bind the freed port, so look at once, and hold it once it is free.
+    let _held = port_closes(stale).await;
     let mut rest = Vec::new();
     let closed = tokio::time::timeout(Duration::from_secs(10), tunnel.read_to_end(&mut rest)).await;
     assert!(
         closed.is_ok(),
         "the tunnel stayed open after its pass closed"
-    );
-    assert!(
-        TcpStream::connect(stale).await.is_err(),
-        "the port stayed open"
     );
 
     // A sandboxed command can't reach another command's port, even when

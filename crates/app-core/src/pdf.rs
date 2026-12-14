@@ -1203,15 +1203,32 @@ pub(crate) struct RenderGate(Arc<Gate>);
 
 #[derive(Default)]
 pub(crate) struct Gate {
-    held: Mutex<bool>,
+    held: Mutex<Holds>,
     changed: Condvar,
     failing: AtomicBool,
 }
 
+/// What a test holds back: every drawing, or only the sharp tiles.
+#[derive(Default)]
+struct Holds {
+    all: bool,
+    tiles: bool,
+}
+
 impl RenderGate {
     fn wait(&self) {
+        self.wait_while(|holds| holds.all);
+    }
+
+    /// Wait before drawing sharp tiles, which a test can hold on their own
+    /// so a preview drawn beside them shows first.
+    fn wait_for_tiles(&self) {
+        self.wait_while(|holds| holds.all || holds.tiles);
+    }
+
+    fn wait_while(&self, holding: impl Fn(&Holds) -> bool) {
         let mut held = self.0.held.lock().unwrap_or_else(PoisonError::into_inner);
-        while *held {
+        while holding(&held) {
             held = self
                 .0
                 .changed
@@ -1226,7 +1243,21 @@ impl RenderGate {
 
     #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
     pub(crate) fn set(&self, hold: bool) {
-        *self.0.held.lock().unwrap_or_else(PoisonError::into_inner) = hold;
+        self.0
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .all = hold;
+        self.0.changed.notify_all();
+    }
+
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+    pub(crate) fn set_tiles(&self, hold: bool) {
+        self.0
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tiles = hold;
         self.0.changed.notify_all();
     }
 
@@ -1244,6 +1275,18 @@ pub struct PdfRenderHold(pub(crate) RenderGate);
 impl Drop for PdfRenderHold {
     fn drop(&mut self) {
         self.0.set(false);
+    }
+}
+
+/// Holds the sharp tiles of every PDF before they draw, until dropped.
+/// Previews and thumbnails still draw.
+#[cfg(feature = "test-hooks")]
+pub struct PdfTileHold(pub(crate) RenderGate);
+
+#[cfg(feature = "test-hooks")]
+impl Drop for PdfTileHold {
+    fn drop(&mut self) {
+        self.0.set_tiles(false);
     }
 }
 
@@ -2716,7 +2759,7 @@ impl Worker {
             .page
             .checked_sub(1)
             .and_then(|index| pdf.pages().get(index));
-        self.gate.wait();
+        self.gate.wait_for_tiles();
         let drawn = page
             .filter(|_| !self.gate.failing())
             .and_then(|page| draw_rows(page, cache, &keys));
