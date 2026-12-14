@@ -721,6 +721,7 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
                         pos2(rect.left() + 17.0, rect.center().y),
                         super::avatar::SMALL,
                         avatar,
+                        Some(&row.label),
                     );
                 }
             }

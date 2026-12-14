@@ -1037,7 +1037,13 @@ fn sheet_header(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
         ui.spacing_mut().item_spacing.x = SPACE_12;
         let (rect, _) = ui.allocate_exact_size(vec2(SHEET_AVATAR, SHEET_AVATAR), Sense::hover());
         if ui.is_rect_visible(rect) {
-            crate::plugin_view::paint_avatar(ui, rect.center(), SHEET_AVATAR / 2.0, &prompt.avatar);
+            crate::plugin_view::paint_avatar(
+                ui,
+                rect.center(),
+                SHEET_AVATAR / 2.0,
+                &prompt.avatar,
+                Some(&prompt.orb),
+            );
         }
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = SPACE_4;
