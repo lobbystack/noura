@@ -397,6 +397,8 @@ fn orbs_and_their_runs_come_back_from_the_files_after_the_index_goes() {
 
 #[test]
 fn an_orb_rewritten_in_place_never_leaves_the_list() {
+    use std::sync::Mutex;
+
     // Another app rewrites the Orb's file 300 times, in place (truncate,
     // then write) or through a rename, while the windows poll and list the
     // Orbs.
@@ -405,14 +407,44 @@ fn an_orb_rewritten_in_place_never_leaves_the_list() {
     support::settle(&mut app);
     let path = fixture.root.join(MEETINGS_FILE);
     let original = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+    // An in-place rewrite leaves the file empty until its new bytes land.
+    // On a busy machine the writing thread can be held up longer than the
+    // index waits out an empty file, so the bytes land from the hook when a
+    // read of the empty file waits for them.
+    let pending: Arc<Mutex<Option<String>>> = Arc::default();
+    let landing = pending.clone();
+    app.set_rewrite_wait_hook_for_testing(Some(Box::new(move |path| {
+        let mut pending = landing.lock().unwrap();
+        if let Some(text) = pending.take() {
+            std::fs::write(path, text).unwrap();
+        }
+    })));
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let writer = {
-        let (done, path) = (done.clone(), path.clone());
+        let (done, path, pending) = (done.clone(), path.clone(), pending);
         std::thread::spawn(move || {
             for round in 0..300 {
                 let text = original.replace("follow-ups.", &format!("follow-ups, take {round}."));
                 if round % 2 == 0 {
-                    std::fs::write(&path, text).unwrap();
+                    *pending.lock().unwrap() = Some(text);
+                    std::fs::write(&path, b"").unwrap();
+                    // The hook lands the bytes when a read finds the file
+                    // empty; if nothing reads it for a while, land them here.
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                    loop {
+                        let mut slot = pending.lock().unwrap();
+                        if slot.is_none() {
+                            break;
+                        }
+                        if std::time::Instant::now() >= deadline {
+                            let text = slot.take().unwrap();
+                            drop(slot);
+                            std::fs::write(&path, text).unwrap();
+                            break;
+                        }
+                        drop(slot);
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
                 } else {
                     let temp = path.with_extension("md.tmp");
                     std::fs::write(&temp, text).unwrap();

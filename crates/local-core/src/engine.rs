@@ -42,6 +42,8 @@ mod own_writes;
 mod plugin_settings;
 mod raw_markdown;
 mod reconcile;
+#[cfg(any(test, feature = "test-hooks"))]
+pub use reconcile::RewriteWaitHook;
 #[cfg(test)]
 mod scale;
 mod scan;

@@ -729,6 +729,16 @@ impl App {
         })
     }
 
+    /// Test hook: run `hook` with a file's path when a read finds it cut
+    /// short and waits for another app's rewrite, as that app's write would
+    /// land.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_rewrite_wait_hook_for_testing(&self, hook: Option<local_core::RewriteWaitHook>) {
+        if let Some(workspace) = &self.workspace {
+            workspace.engine().set_rewrite_wait_hook(hook);
+        }
+    }
+
     pub fn tree(&self) -> Option<&FileTree> {
         self.tree.as_ref()
     }

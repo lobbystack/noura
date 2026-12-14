@@ -34,14 +34,19 @@ pub type RewriteWaitHook = Box<dyn Fn(&Path) + Send + Sync>;
 /// app's in-place rewrite finishes. Another app that truncates a file and
 /// then writes it leaves it empty for a moment, so a read that finds the
 /// file of an object cut short reads it again for up to 100 ms. A file
-/// that stays cut short counts as read.
-fn after_rewrite(path: &Path, bytes: Vec<u8>) -> Vec<u8> {
+/// that stays cut short counts as read. Each time the file is found cut
+/// short again, `found` runs: the test hook lands another app's write.
+fn after_rewrite(path: &Path, bytes: Vec<u8>, mut found: impl FnMut(&Path)) -> Vec<u8> {
+    let mut bytes = bytes;
     let until = std::time::Instant::now() + REWRITE_GRACE;
     while std::time::Instant::now() < until {
+        if cut_short(&bytes) {
+            found(path);
+        }
         std::thread::sleep(REWRITE_LOOK);
         match std::fs::read(path) {
             Ok(again) if !cut_short(&again) => return again,
-            Ok(_) => {}
+            Ok(again) => bytes = again,
             Err(_) => break,
         }
     }
@@ -134,17 +139,20 @@ impl WorkspaceEngine {
             return bytes;
         }
         #[cfg(any(test, feature = "test-hooks"))]
-        if let Ok(hook) = self.rewrite_wait_hook.lock()
-            && let Some(hook) = hook.as_ref()
-        {
-            hook(path);
-        }
-        after_rewrite(path, bytes)
+        let found = |path: &Path| {
+            if let Ok(hook) = self.rewrite_wait_hook.lock()
+                && let Some(hook) = hook.as_ref()
+            {
+                hook(path);
+            }
+        };
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        let found = |_: &Path| {};
+        after_rewrite(path, bytes, found)
     }
 
-    /// Test hook: run `hook` with a file's path when a read finds it cut
-    /// short and waits for another app's rewrite, as that app's write would
-    /// land.
+    /// Test hook: run `hook` with a file's path whenever a read that waits
+    /// finds the file cut short, as that app's write would land.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_rewrite_wait_hook(&self, hook: Option<RewriteWaitHook>) {
         if let Ok(mut slot) = self.rewrite_wait_hook.lock() {

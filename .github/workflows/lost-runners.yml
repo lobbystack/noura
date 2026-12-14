@@ -11,14 +11,26 @@ name: Lost runners
 # acquired by Runner of type hosted even after multiple attempts". Release
 # 0.4.4's CI lost three macOS jobs this way on 2026-12-07.
 #
-# When every failed or cancelled job of a CI run lost its runner, this
-# workflow runs those jobs again, once. "CI passed" fails whenever another job
-# does, so it doesn't count, and runs again with them. A run with another
-# failure stays failed, as does a run that a newer run of the same branch
-# replaced.
+# When every failed or cancelled job of a run lost its runner, this workflow
+# runs those jobs again, up to five times. It watches the workflows with
+# macOS jobs: CI, Release, Speech nightly and Toolchains. Hosted macOS arm64
+# runners have run short since November 2026 (GitHub community discussions
+# 211885, 212069 and 214701), and a job can strand again on the next attempt
+# while the others get their runners, as #114's and #115's did on
+# 2026-12-14. Every rerun after the first waits 10 minutes, since a job run
+# again at once tends to strand again during a shortage.
+#
+# A job whose runner died in the middle of it on two attempts in a row isn't
+# run again: that points to the job running out of memory or disk. A run
+# with another failure is left as it ended, as is a run that a newer run of
+# the same workflow, branch and event replaced. CI's "CI passed" fails
+# whenever another job does, so it doesn't count, and runs again with them;
+# the other workflows have no such job. A run that lost a runner can end as
+# failed or as cancelled, so both count. A rerun of a Release build waits
+# for the release environment's reviewer again.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Release, Speech nightly, Toolchains]
     types: [completed]
 
 permissions:
@@ -27,7 +39,9 @@ permissions:
 
 jobs:
   rerun:
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    if: >-
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
+      && github.event.workflow_run.run_attempt <= 5
     runs-on: ubuntu-latest
     steps:
       - name: Run again the jobs that lost their runner
@@ -35,31 +49,59 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           EVENT: ${{ github.event.workflow_run.event }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
-          ended="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
+          ended="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")
-              | select(.name != "CI passed") | .id')"
-          lost=0
-          for job in $ended; do
+              | select(.name != "CI passed") | "\(.id)\t\(.name)"')"
+          stranded=()
+          while IFS=$'\t' read -r job name; do
+            [ -n "$job" ] || continue
             messages="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"
-            if grep -qE '^(The hosted runner lost communication with the server|The job was not acquired by Runner of type hosted)' <<<"$messages"; then
-              lost=$((lost + 1))
+            if grep -q '^The job was not acquired by Runner of type hosted' <<<"$messages"; then
+              stranded+=("$job")
+            elif grep -q '^The hosted runner lost communication with the server' <<<"$messages"; then
+              # A runner that dies in the middle of the same job twice in a row
+              # most likely ran out of memory or disk in that job.
+              if [ "$ATTEMPT" -gt 1 ]; then
+                before="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$((ATTEMPT - 1))/jobs?per_page=100" \
+                  --jq '.jobs[] | "\(.id)\t\(.name)"' | awk -F'\t' -v name="$name" '$2 == name { print $1 }')"
+                if [ -n "$before" ] && gh api "repos/$GH_REPO/check-runs/$before/annotations" --jq '.[].message' \
+                  | grep -q '^The hosted runner lost communication with the server'; then
+                  echo "Job \"$name\" lost its runner in the middle of attempts $((ATTEMPT - 1)) and $ATTEMPT, which points to the job running out of memory or disk, so run $RUN is left as it ended."
+                  exit 0
+                fi
+              fi
+              stranded+=("$job")
             else
-              echo "Job $job ended on its own, so run $RUN stays failed."
+              echo "Job \"$name\" ended on its own, so run $RUN is left as it ended."
               exit 0
             fi
-          done
-          if [ "$lost" -eq 0 ]; then
+          done <<<"$ended"
+          if [ "${#stranded[@]}" -eq 0 ]; then
             echo "No job of run $RUN lost its runner."
             exit 0
           fi
-          latest="$(gh run list --workflow CI --branch "$BRANCH" --event "$EVENT" --limit 1 \
+          # Runners run short for a while: a job run again at once tends to wait in
+          # vain again, so every rerun after the first waits 10 minutes.
+          if [ "$ATTEMPT" -gt 1 ]; then
+            sleep 600
+          fi
+          latest="$(gh run list --workflow "$WORKFLOW" --branch "$BRANCH" --event "$EVENT" --limit 1 \
             --json databaseId --jq '.[0].databaseId')"
           if [ "$latest" != "$RUN" ]; then
             echo "Run $latest replaced run $RUN."
             exit 0
           fi
-          echo "::notice::$lost job(s) of run $RUN lost their runner. Running them again."
-          gh run rerun "$RUN" --failed
+          echo "::notice::${#stranded[@]} job(s) of run $RUN lost their runner on attempt $ATTEMPT. Running them again."
+          # A run takes one rerun at a time, so several stranded jobs go again
+          # together. Every other failed job lost its runner too, so the failed
+          # jobs are exactly these.
+          if [ "${#stranded[@]}" -eq 1 ]; then
+            gh run rerun "$RUN" --job "${stranded[0]}"
+          else
+            gh run rerun "$RUN" --failed
+          fi
