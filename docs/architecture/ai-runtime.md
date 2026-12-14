@@ -82,7 +82,7 @@ Before the run's first answer, its chat gets a record of the files: a completed 
 
 Each folder in `.agents/skills` with a valid `SKILL.md` is a skill (`crates/app-core/src/ai/skills.rs`, [the workspace format](../workspace-format/v1.md#skills)). Settings > Orbs lists each one with its name, description, short hash and an on or off switch, and its name opens its `SKILL.md` in this computer's app for Markdown. A new skill starts off. The kernel keeps the switches in `.noura/settings/noura.yaml`, which syncs with the workspace and which no plugin, model tool or MCP client can write.
 
-When a run starts, each valid skill that is on adds one line to the skills section, in name order, after Codex's catalog wording: `- <name>: <description> (file: .agents/skills/<name>/SKILL.md)`. The model reads a skill's files with `noura__read`, which reads any text file of a skill that is on, whatever an Orb's `reads` say, while the listing and search tools still skip dot folders. Editing a skill never pauses an Orb; the list marks it Changed. Skill scripts don't run in phase 1.
+When a run starts, each valid skill that is on adds one line to the skills section, in name order, after Codex's catalog wording: `- <name>: <description> (file: .agents/skills/<name>/SKILL.md)`. The model reads a skill's files with `noura__read`, which reads any text file of a skill that is on, whatever an Orb's `reads` say, while the listing and search tools still skip dot folders. Editing a skill never pauses an Orb; the list marks it Changed. A skill's scripts run as commands, as [Commands](#commands) describes.
 
 ### Sections and caching
 
@@ -155,7 +155,7 @@ Noura decides whether a call asks you first, in `app-core`, from what the tool d
 | Class | Calls | Auto | Ask | Full access |
 |---|---|---|---|---|
 | Read | The note tools, the web tools, `noura__plan`, `noura__ask`, and a plugin tool that declares `read` and that you approved as read-only | Runs | Runs | Runs |
-| Reversible change | `noura__remember`, `noura__write` and `noura__edit` inside the Orb's `writes`, a plugin tool that declares `change`, and later a sandboxed command | Runs | Asks | Runs |
+| Reversible change | `noura__remember`, `noura__write` and `noura__edit` inside the Orb's `writes`, a plugin tool that declares `change`, and `noura__run` on a computer that sandboxes commands | Runs | Asks | Runs |
 | Consequential | A plugin tool that declares `external`, `spend` or no effect, and any call that touches something on the list below | Asks | Asks | Runs, except spending money, which asks |
 
 A call is consequential, whatever its tool declares, when it:
@@ -168,6 +168,8 @@ A call is consequential, whatever its tool declares, when it:
 - takes the Orb's first action on a site in its browser
 
 A run that read a web page or a web search's results is tainted: after that, `noura__remember` and a fetch of an address that appeared nowhere in your messages or a trusted tool's result ask too. Noura works out the taint from the run's chat, so a run taken up after a quit keeps it.
+
+A run that read a command's output after the command reached the network is tainted too, as [Commands](#commands) describes.
 
 An Orb's `approval` field picks Auto or Ask, and new Orbs start in Auto. The default Orb has no file, so this device keeps its mode in `ai/chats.json` in the app data, Auto unless you turn on Ask before the AI changes your workspace. With `full_access: true`, nothing asks except a call that may spend money.
 
@@ -208,6 +210,56 @@ Four more of Noura's tools change things. `crates/app-core/src/ai/files.rs` hold
 **Refusals.** Both tools refuse with `path_not_writable` and a `reason`: an Orb's file or a run record (`protected_type`, also when its frontmatter is malformed), anything in `Chats` (`chat`), `AGENTS.md` or `AGENTS.override.md` at any level (`agents_md`), any hidden folder such as `.agents`, `.noura` or `.git` (`hidden`), `node_modules` and `target` (`reserved`), an absolute path, `..` or a name with control characters (`absolute`, `traversal`, `invalid`), a symlink (`symlink`), a file the Ignored files list hides (`ignored`), and anything but Markdown and plain text (`file_type`). A refused path fails without asking. Writing outside an Orb's `writes` asks first and runs only once you allow it; with Full access it runs.
 
 **Questions.** A question waits in Waiting for you, which the Inbox shows above Needs attention, with each choice as a button and Reply. `App::ai_waiting_questions` lists them and `App::answer_ai_question` answers one. Your answer is a message in the run's chat under the same run ID: Noura writes it, sets the record `running` again and takes the run up from its chat, as Continue does but without a new budget, so an answer continues the same run after a restart too. A message you send to that chat or thread is the answer, so a choice in the AI page sends its words. While an Orb's question waits, its triggers start nothing. When a workspace opens, Noura reads the waiting questions from the run records.
+
+## Commands
+
+An Orb whose `code` field is on, and every plain chat, runs commands with `noura__run` (ADR 0011). `crates/app-core/src/ai/commands.rs` serves the tool on `orb-runtime`'s sandbox, `local-core`'s stage and write-back, and the egress proxy, as [the Orb runtime](orb-runtime.md) describes. Phones run no commands.
+
+- `noura__run {command, timeout_ms?, background?: {name, restart?}}` runs the command with `/bin/sh -c` on macOS and Linux, and in Windows PowerShell on Windows, after the script imports the two modules PowerShell doesn't load by itself in the sandbox. The command starts in the run's scratch folder, `$NOURA_SCRATCH`, which is also `$HOME`. `timeout_ms` sets its time limit, 10 minutes unless it says otherwise, up to an hour.
+- `noura__run_poll {session, wait_ms?, input?, stop?}` follows a command that's still running: it writes `input` to the command's standard input, stops it with `stop`, and reads its output for up to `wait_ms`, 10 seconds by default and 30 at most.
+
+### What a call returns
+
+A call follows its command for 10 seconds. When the command ends sooner, the result holds its output, `exit_code`, and `signal`, `timed_out` or `stopped` when one applies. When it runs on, the result holds the output so far, `running: true` and a `session` such as `s1`, which `noura__run_poll` takes. Each call returns at most 16 KB of output: the first and last 8 KB, with a line between them that names the log. The whole output goes to `$NOURA_SCRATCH/.output/<call>.log`, which later commands can read, and the result names it as `log`.
+
+A command with `background` is a service, such as a web server: its call returns after a second with what it printed and its session, and it runs until the run ends. The run's record lists each service in `services`, with the command that starts it again, `restart` or the command itself, so a device that takes the run over can start it ([run records](../workspace-format/v1.md#run-records)).
+
+Stop ends the command the run is following. When a run ends, every command it still runs stops, its services leave its record, and its stage goes. A run that waits for you, at a budget or with a question, keeps its stage and stops its commands.
+
+### Files and the network
+
+Before each command, Noura refreshes the run's stage from the workspace (`$NOURA_WORKSPACE`), and after it ends, writes its changes back through the run's activity log, so Undo run takes them back. The stage holds what the Orb's `reads` and `writes` reach, the whole workspace for a plain chat, and two kinds of dot folder that commands only read:
+
+- the `.git` of each staged project, so `git status`, `log` and `diff` work. Every command gets `GIT_OPTIONAL_LOCKS=0`, so `git status` leaves the index alone, and the stage as a safe folder. A commit fails, and a `.git` a command creates never reaches the workspace. Commits and pushes need Full access.
+- the folder of each skill that's on, `.agents/skills/<name>`, so a skill's scripts run as `noura__run` commands, in the sandbox unless the Orb has Full access
+
+A `writes` link to a file that doesn't exist yet lets commands write its nearest folder that does; the write-back applies only that file and asks about anything else a command wrote there.
+
+The result's `changes` says what reached the workspace, what the write-back refused and why, and what you approved or declined. A removal, a write outside the Orb's `writes` and a write to an Orb's memory or heartbeat wait at write-back, and the call asks you about each one from inside, through the same approval records as any call: Once, This run, 1 hour, Today or, for a write outside `writes`, Always. What you decline goes back to the workspace's copy in the stage.
+
+Each command reaches the network only through its own proxy pass. A host the Orb's `network` doesn't list fails at once, and once the command ends, the call asks you about the host, once per run. When you allow it, the proxy lets it through for the rest of the run, Always adds it to the Orb's `network`, and the result's `network.allowed` tells the model to run the command again. PyPI and npm's registry pass without asking, as the toolchain manifest names them.
+
+On macOS, every command reads this computer's trusted roots from a file in its home folder, through `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE` and pip's settings, since the sandbox keeps it from the system's trust service. Node reaches the proxy with `NODE_USE_ENV_PROXY=1`.
+
+### Toolchains
+
+The desktop app opens the toolchain client at launch and keeps its manifest fresh. A command that names `python3`, `python`, `pip`, `node`, `npm`, `npx` or `uv`, or a `.py` or `.js` script, gets that toolchain installed on first use, its folder first on the `PATH`, and `pip` as `python3 -m pip`. When a toolchain isn't available, as offline, the command runs on this computer's own and the result's `notes` say so. On Windows, a failed command whose output shows Smart App Control's error gets the reason in `smart_app_control`.
+
+### Approvals and labels
+
+`noura__run` declares `change`, and each call touches its command line:
+
+| Computer and Orb | Auto | Ask |
+|---|---|---|
+| Sandboxes commands | Runs | Asks, with the whole command |
+| Can't sandbox commands | Asks, with the whole command | Asks, with the whole command |
+| Full access | Runs, without sandbox, stage or proxy | Runs, without sandbox, stage or proxy |
+
+`noura__run_poll` only reads. On a computer where `orb_runtime::probe()` reports no sandbox, a command you allow runs as you over the stage, and the environment section of the run's prompt says that each command asks first. Time a call waits for you from inside doesn't count against the run's time budget.
+
+With Full access, a command runs as you in the workspace folder itself, `$NOURA_WORKSPACE` names that folder, and its traffic skips the proxy. Its changes don't go through the stage, so the run's undo doesn't cover them and Noura sees them as outside edits. This differs from ADR 0011's text, which keeps the stage under Full access: a stage would refuse every write to `.git`, so commits and pushes could never reach the workspace.
+
+A command's output counts as workspace content unless the command reached the network, or ran without a sandbox, where Noura can't see its network. Then the result says `untrusted: true`, and the run is tainted, as after a web page.
 
 ## Orbs
 
