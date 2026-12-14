@@ -630,6 +630,28 @@ async fn drain(channel: &mut Channel, sync: &mut WorkspaceSync, service: &mut Sy
     }
 }
 
+/// Handles the frames `channel` brings until `done` holds, then as
+/// [`drain`] does. A frame that crosses to another server instance through
+/// PostgreSQL can take longer than [`drain`]'s 300 ms gap on a busy runner.
+async fn drain_until(
+    channel: &mut Channel,
+    sync: &mut WorkspaceSync,
+    service: &mut SyncService,
+    what: &str,
+    mut done: impl FnMut(&mut WorkspaceSync) -> bool,
+) {
+    let deadline = tokio::time::Instant::now() + app_core::patience(Duration::from_secs(20));
+    while !done(sync) {
+        let frame = tokio::time::timeout_at(deadline, channel.next())
+            .await
+            .unwrap_or_else(|_| panic!("{what} never came"));
+        sync.on_frame(service, &frame.expect("the channel stays open"))
+            .await
+            .expect("handled");
+    }
+    drain(channel, sync, service).await;
+}
+
 /// Both desktops hold the note open, each on its realtime channel.
 async fn cursors_ready<B: Backend>(
     pair: &mut Pair<B>,
@@ -780,8 +802,14 @@ async fn desktops_on_two_postgres_instances_co_edit_and_see_cursors() {
         .round(&mut pair.service, 0)
         .await
         .expect("a round");
-    drain(&mut channel_b, &mut pair.sync_b, &mut pair.desktop.service).await;
-    assert_eq!(read(&pair.b, PLAN), "# Plan laptop\n");
+    drain_until(
+        &mut channel_b,
+        &mut pair.sync_b,
+        &mut pair.desktop.service,
+        "the laptop's edit",
+        |_| read(&pair.b, PLAN) == "# Plan laptop\n",
+    )
+    .await;
     drain(&mut channel_a, &mut pair.sync_a, &mut pair.service).await;
     assert_eq!(b.poll().len(), 1);
     type_at(&mut b, 13, " desktop");
@@ -789,11 +817,24 @@ async fn desktops_on_two_postgres_instances_co_edit_and_see_cursors() {
         .round(&mut pair.desktop.service, 0)
         .await
         .expect("a round");
-    drain(&mut channel_a, &mut pair.sync_a, &mut pair.service).await;
-    assert_eq!(read(&pair.a, PLAN), "# Plan laptop desktop\n");
+    drain_until(
+        &mut channel_a,
+        &mut pair.sync_a,
+        &mut pair.service,
+        "the desktop's edit",
+        |_| read(&pair.a, PLAN) == "# Plan laptop desktop\n",
+    )
+    .await;
 
     send_selection(&mut pair, &mut channel_a, 3).await;
-    drain(&mut channel_b, &mut pair.sync_b, &mut pair.desktop.service).await;
+    drain_until(
+        &mut channel_b,
+        &mut pair.sync_b,
+        &mut pair.desktop.service,
+        "the cursor from the other instance",
+        |sync| !sync.cursors(PLAN, Instant::now()).is_empty(),
+    )
+    .await;
     let cursors = pair.sync_b.cursors(PLAN, Instant::now());
     assert_eq!(cursors.len(), 1, "the record crossed instances");
     assert_eq!(cursors[0].selections[0].head, 3);

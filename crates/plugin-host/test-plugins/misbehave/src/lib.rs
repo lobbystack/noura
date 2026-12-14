@@ -126,12 +126,15 @@ fn spin() -> ! {
     }
 }
 
-/// Allocates a mebibyte at a time, touching each, until the host's memory
-/// cap refuses more and the allocation fails.
+/// Allocates a mebibyte at a time until the host's memory cap refuses more
+/// and the allocation fails. The cap counts the memory as it grows, so the
+/// plugin leaves the bytes unwritten: writing 256 MB can take longer than
+/// the plugin's 1-second time limit on a busy machine, which then stops it
+/// first.
 fn allocate() -> ! {
     let mut held: Vec<Vec<u8>> = Vec::new();
     loop {
-        held.push(vec![1; 1 << 20]);
+        held.push(Vec::with_capacity(1 << 20));
         std::hint::black_box(&held);
     }
 }
