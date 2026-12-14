@@ -919,17 +919,34 @@ fn a_rebuilt_index_finds_what_came_back() {
     };
     let id = id.clone();
     drop(stage);
-    // Every index goes; the files rebuild the same workspace.
-    let workspace = workspace.reopen();
-    for entry in walk(workspace.root.path())
-        .into_iter()
-        .chain(walk(workspace.app_data.path()))
-    {
-        if entry.file_name().is_some_and(|name| name == "index.sqlite") {
+    // Every index goes while Noura is closed; the files rebuild the same
+    // workspace.
+    let Workspace {
+        root,
+        app_data,
+        runs,
+        engine,
+    } = workspace;
+    drop(engine);
+    let mut removed = 0;
+    for entry in walk(root.path()).into_iter().chain(walk(app_data.path())) {
+        if entry
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("index.sqlite"))
+        {
             std::fs::remove_file(&entry).unwrap();
+            removed += 1;
         }
     }
-    let workspace = workspace.reopen();
+    assert!(removed > 0);
+    let engine = WorkspaceEngine::open_with_app_data(root.path(), app_data.path()).unwrap();
+    let workspace = Workspace {
+        root,
+        app_data,
+        runs,
+        engine,
+    };
     assert_eq!(
         workspace.engine.read_object(&id).unwrap().relative_path,
         "Notes/Seeds.md"
