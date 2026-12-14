@@ -86,9 +86,21 @@ pub(crate) fn container_request(
             .map(|path| text(path))
             .collect()
     };
+    let mut readwrite_paths = vec![text(policy.folders().scratch())?];
+    let mut readonly_paths = paths(policy.read_and_run())?;
+    // The stage reads everywhere and writes only inside the Orb's
+    // `writes`: each backend lets the deepest path's grant win.
+    // An exact path in both lists counts as read-only, so a stage that's
+    // writable as a whole is only in the first.
+    if let Some(stage) = policy.stage() {
+        if !stage.writable.contains(&stage.root) {
+            readonly_paths.push(text(&stage.root)?);
+        }
+        readwrite_paths.extend(paths(&stage.writable)?);
+    }
     let filesystem = FilesystemPolicy {
-        readwrite_paths: vec![text(policy.folders().scratch())?],
-        readonly_paths: paths(policy.read_and_run())?,
+        readwrite_paths,
+        readonly_paths,
         denied_paths: paths(policy.denied())?,
         clear_policy_on_exit: None,
     };

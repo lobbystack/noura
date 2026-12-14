@@ -70,6 +70,12 @@ pub const OFFER_LIFE: Duration = Duration::from_secs(20 * 60);
 pub const REQUEST_LIFE: Duration = Duration::from_secs(10 * 60 + 5);
 
 impl InvitedCandidate {
+    /// Count this request's life from `posted`, on the clock its lapse is
+    /// judged by, which a test may run ahead of the real one.
+    pub(crate) fn posted_at(&mut self, posted: Instant) {
+        self.posted = posted;
+    }
+
     /// Whether this request lapses at `now` with nobody having finished
     /// it, so the device posts a fresh one (§7, §10).
     pub fn lapses(&self, now: Instant) -> bool {

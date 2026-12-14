@@ -341,7 +341,7 @@ pub fn read_only(folder: &Path, read_only: bool) {
 /// An app on the workspace `app_data` opens at launch, once it opened.
 pub fn launched(app_data: &Path) -> App {
     let mut app = App::launch(app_data);
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(120));
     while app.is_busy() || app.workspace().is_none() {
         app.poll();
         assert!(Instant::now() < deadline, "the workspace didn't open");
@@ -362,6 +362,8 @@ pub fn set_up_provider(app_data: &Path) {
             enabled: true,
             key: None,
             context_window: None,
+            shown_models: None,
+            hidden_models: None,
         })
         .unwrap();
 }

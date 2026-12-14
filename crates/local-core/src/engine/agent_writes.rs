@@ -69,7 +69,7 @@ pub struct TextWritten {
     pub object_id: Option<String>,
 }
 
-fn not_writable(reason: &str, message: &str) -> CoreError {
+pub(super) fn not_writable(reason: &str, message: &str) -> CoreError {
     let mut error = CoreError::new(
         PATH_NOT_WRITABLE,
         ErrorCategory::Permission,
@@ -152,7 +152,7 @@ pub fn agent_path_refusal(relative: &str) -> Option<(&'static str, &'static str)
 }
 
 /// Whether `bytes` declare a type no file tool writes.
-fn protected(bytes: &[u8]) -> bool {
+pub(super) fn protected(bytes: &[u8]) -> bool {
     workspace_format::declared_type(bytes)
         .is_some_and(|declared| PROTECTED_TYPES.contains(&declared.as_str()))
 }
@@ -239,7 +239,7 @@ impl WorkspaceEngine {
     /// `fill` allows and the frontmatter leaves them out. Fails when they
     /// name another identity, a protected type or an ID another file
     /// holds.
-    fn settle_identity(
+    pub(super) fn settle_identity(
         &self,
         relative: &str,
         before: Option<&[u8]>,
@@ -411,7 +411,7 @@ fn check_expected(current: Option<&[u8]>, expected: Option<&str>) -> Result<()> 
 /// The bytes that replace `current` with `text`: the same byte-order mark
 /// and line endings for the lines that stay, and for a managed note whose
 /// new text has no frontmatter, its frontmatter as it was.
-fn replaced(relative: &str, current: &[u8], text: &str) -> Result<Vec<u8>> {
+pub(super) fn replaced(relative: &str, current: &[u8], text: &str) -> Result<Vec<u8>> {
     let (old, layout) = split_raw_bytes(current)?;
     let text = text.replace("\r\n", "\n");
     let managed = crate::text_files::is_markdown_text(relative)
@@ -431,7 +431,7 @@ fn replaced(relative: &str, current: &[u8], text: &str) -> Result<Vec<u8>> {
 /// `bytes`, a Markdown file whose frontmatter leaves out `id` or `type`,
 /// with the missing ones added at its top, in the file's line ending.
 /// None when the file has no frontmatter to add them to.
-fn with_identity(bytes: &[u8], id: &str, object_type: &str) -> Option<Vec<u8>> {
+pub(super) fn with_identity(bytes: &[u8], id: &str, object_type: &str) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(bytes).ok()?;
     let (bom, text) = match text.strip_prefix('\u{feff}') {
         Some(rest) => ("\u{feff}", rest),

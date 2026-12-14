@@ -1,6 +1,7 @@
-//! The Orbs page's sidebar section: New Orb, then every Orb, the default
-//! Orb first, each with its avatar and a dot when it works, waits or
-//! failed. Selecting one opens its thread.
+//! The Orbs page's sidebar section: New Orb, Home with how many things
+//! wait for you, then every Orb, the default Orb first, each with its
+//! avatar and a dot when it works, waits or failed. Selecting Home opens
+//! Home, and selecting an Orb opens its thread.
 
 use plugin_sdk::{
     Event, Node, View,
@@ -12,6 +13,8 @@ use crate::{State, look, reason};
 /// The node IDs events name.
 const NEW_ORB: &str = "new-orb";
 const ORB_NAME: &str = "orb-new-name";
+const HOME: &str = "home-list";
+const HOME_ITEM: &str = "home-item";
 pub(crate) const ORBS: &str = "orbs";
 
 /// Whether the Orb's last run failed.
@@ -32,6 +35,14 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
     if let Some(notice) = &state.sidebar_notice {
         view.text(View::ROOT, "orbs-notice", notice);
     }
+    let waiting = ai::home().map(|home| home.waiting).unwrap_or_default();
+    let home = view.list(View::ROOT, HOME, "Home");
+    view.open_on_click(home);
+    let count = (waiting > 0).then(|| waiting.to_string());
+    view.item(home, HOME_ITEM, "Home", count.as_deref());
+    if state.home {
+        view.select(home, HOME_ITEM);
+    }
     match ai::orbs() {
         Ok(orbs) => {
             let list = view.list(View::ROOT, ORBS, "Orbs");
@@ -44,7 +55,7 @@ pub(crate) fn sidebar(state: &State) -> Vec<Node> {
                 }
             }
             let shown = state.orb.as_deref().unwrap_or(look::DEFAULT_ORB);
-            if orbs.iter().any(|orb| orb.id == shown) {
+            if !state.home && orbs.iter().any(|orb| orb.id == shown) {
                 view.select(list, shown);
             }
         }
@@ -66,6 +77,7 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             state.naming = false;
             match ai::create_orb(&naming.name) {
                 Ok(orb) => {
+                    state.home = false;
                     state.orb = Some(orb.id);
                     state.notice = None;
                     state.sidebar_notice = None;
@@ -76,7 +88,13 @@ pub(crate) fn handle(state: &mut State, event: &Event) -> bool {
             }
         }
         Event::Cancelled(node) if node == ORB_NAME => state.naming = false,
+        Event::Selected(target) | Event::Activated(target) if target.node == HOME => {
+            state.home = true;
+            state.home_notice = None;
+            state.renaming = None;
+        }
         Event::Selected(target) | Event::Activated(target) if target.node == ORBS => {
+            state.home = false;
             state.orb = (target.item != look::DEFAULT_ORB).then(|| target.item.clone());
             state.notice = None;
             state.panel_notice = None;

@@ -48,6 +48,8 @@ mod notes;
 mod objects;
 mod operations;
 mod page_kind;
+#[cfg(feature = "test-hooks")]
+mod patience;
 mod pdf;
 mod pdf_embed;
 mod pdf_links;
@@ -83,8 +85,9 @@ pub use agent::AgentWorkspace;
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::skills::SkillRow;
 pub use ai::{
-    AI_KEY_PROVIDERS, AiProviderChoice, AiProviderInput, AiProviderRow, AiQuestion, AiToolPrompt,
-    DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, WebSearchRow,
+    AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
+    AiProviderRow, AiQuestion, AiToolPrompt, DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, OrbsHome,
+    RunLocation, RunRow, WebSearchRow, ai_provider_catalog,
     chatgpt::{CHATGPT_USAGE_URL, ChatGptStatus},
     run::budgets::AiWaitingRun,
 };
@@ -185,6 +188,8 @@ pub mod note_save {
 pub use objects::ObjectRef;
 pub use operations::Imported;
 pub use page_kind::PageKind;
+#[cfg(feature = "test-hooks")]
+pub use patience::patience;
 pub use pdf::{
     EMBED_WIDTH, EmbedProblem, MAX_PDF_BYTES, MAX_THUMBNAILS, MAX_TILE_BYTES, PAGE_GAP, PdfArea,
     PdfHighlight, PdfJump, PdfMatch, PdfOutlineRow, PdfPicture, PdfSearch, PdfState, PdfTile,

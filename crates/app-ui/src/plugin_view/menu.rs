@@ -156,10 +156,16 @@ pub(super) fn styled_button(ui: &mut Ui, node: &ViewNode, label: &str, look: Loo
         None
     };
     let creates = label.starts_with("New ") || label.starts_with("Add ");
-    // A button named More that opens a menu shows as an ellipsis.
+    // A button named More that opens a menu shows as an ellipsis, and one
+    // named Repeat as a loop of arrows.
     let more = label == "More" && !node.children.is_empty();
+    let repeat = label == "Repeat" && !node.children.is_empty();
     let draw = |ui: &mut Ui| match (look, step) {
         _ if more => Btn::icon_only(icons::MORE, label).size(Size::Sm).show(ui),
+        _ if repeat => Btn::icon_only(icons::ARROWS_CLOCKWISE, label)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .show(ui),
         (Look::Ghost, Some(icon)) => Btn::icon_only(icon, label).size(Size::Sm).show(ui),
         (Look::Plain, _) => Btn::new(label).show(ui),
         (Look::Primary, _) => {

@@ -823,3 +823,159 @@ fn a_table_row_whose_first_cell_is_blank_is_named_by_its_next_cell() {
         .collect();
     assert_eq!(names, ["Pots", "Basil", "Bean", "Tomato"]);
 }
+
+/// Type `text` wherever the keyboard is.
+fn type_in(harness: &mut Ui, text: &str) {
+    harness
+        .input_mut()
+        .events
+        .push(Event::Text(text.to_owned()));
+    settle(harness);
+}
+
+/// The options the listbox `label` shows now, under each heading.
+fn sections(harness: &Ui, label: &str) -> Vec<(String, Vec<String>)> {
+    harness
+        .get_by_role_and_label(Role::ListBox, label)
+        .get_all_by_role(Role::Group)
+        .map(|group| {
+            (
+                group.accesskit_node().label().unwrap_or_default(),
+                labels(group.get_all_by_role(Role::ListBoxOption)),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_grouped_picker_filters_its_sections_and_picks_from_the_keyboard() {
+    let Some(kit) = plugins::built("kit_plugin") else {
+        return;
+    };
+    let mut opened = opened(&kit);
+    let harness = &mut opened.harness;
+    open_page(harness, "Pickers");
+
+    let picker = harness.get_by_role_and_label(Role::ComboBox, "Crop");
+    assert_eq!(picker.accesskit_node().value().as_deref(), Some("Bean"));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Crop")
+            .is_none()
+    );
+    picker.click();
+    settle(harness);
+
+    // The search field takes the keyboard, and screen readers follow the
+    // highlight, which starts on the chosen option. Only the rows in view
+    // draw: the 600 seeds start under the other sections.
+    harness.get_by_role_and_label(Role::TextInput, "Search crops");
+    assert_eq!(focused(harness).as_deref(), Some("Bean"));
+    let shown = sections(harness, "Crop");
+    assert_eq!(
+        shown[..3],
+        [
+            (
+                "Recent".to_owned(),
+                vec!["Basil".to_owned(), "Bean".to_owned()]
+            ),
+            (
+                "Vegetables".to_owned(),
+                vec!["Bean".to_owned(), "Carrot".to_owned(), "Pea".to_owned()]
+            ),
+            (
+                "Herbs".to_owned(),
+                vec!["Basil".to_owned(), "Dill".to_owned()]
+            ),
+        ]
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBoxOption, "Seed 600")
+            .is_none()
+    );
+    // Every row of the chosen option shows it chosen, and a recent row
+    // names its section.
+    let beans: Vec<_> = harness
+        .get_all_by_role_and_label(Role::ListBoxOption, "Bean")
+        .collect();
+    assert_eq!(beans.len(), 2);
+    assert!(beans.iter().all(is_selected));
+    assert_eq!(
+        beans[0].accesskit_node().description().as_deref(),
+        Some("Vegetables")
+    );
+    assert!(!is_selected(
+        &harness.get_by_role_and_label(Role::ListBoxOption, "Carrot")
+    ));
+    assert!(harness.unnamed_widgets().is_empty());
+
+    // Down moves the highlight on, and Return picks it.
+    press(harness, Key::ArrowDown);
+    press(harness, Key::ArrowDown);
+    assert_eq!(focused(harness).as_deref(), Some("Carrot"));
+    press(harness, Key::Enter);
+    assert_eq!(last_event(harness), "changed crop choice carrot");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Crop")
+            .is_none()
+    );
+    let picker = harness.get_by_role_and_label(Role::ComboBox, "Crop");
+    assert_eq!(picker.accesskit_node().value().as_deref(), Some("Carrot"));
+    assert!(picker.is_focused());
+
+    // Typing filters across sections, by label, detail or heading.
+    picker.click();
+    settle(harness);
+    type_in(harness, "herb");
+    assert_eq!(
+        sections(harness, "Crop"),
+        [
+            ("Recent".to_owned(), vec!["Basil".to_owned()]),
+            (
+                "Herbs".to_owned(),
+                vec!["Basil".to_owned(), "Dill".to_owned()]
+            ),
+        ]
+    );
+    type_in(harness, " di");
+    assert_eq!(
+        sections(harness, "Crop"),
+        [("Herbs".to_owned(), vec!["Dill".to_owned()])]
+    );
+    press(harness, Key::Enter);
+    assert_eq!(last_event(harness), "changed crop choice dill");
+
+    // A row far down the list shows once the search finds it, and a
+    // click picks it.
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Crop")
+        .click();
+    settle(harness);
+    type_in(harness, "seed 600");
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Seed 600")
+        .click();
+    settle(harness);
+    assert_eq!(last_event(harness), "changed crop choice seed-600");
+
+    // Escape closes the popup and sends nothing.
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Crop")
+        .click();
+    settle(harness);
+    press(harness, Key::ArrowDown);
+    press(harness, Key::Escape);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ListBox, "Crop")
+            .is_none()
+    );
+    assert_eq!(last_event(harness), "changed crop choice seed-600");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::ComboBox, "Crop")
+            .is_focused()
+    );
+}

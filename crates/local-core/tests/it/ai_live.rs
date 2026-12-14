@@ -45,6 +45,8 @@ async fn each_live_provider_answers_a_short_message() {
             credential_ref: None,
             enabled: true,
             context_window: None,
+            shown_models: Vec::new(),
+            hidden_models: Vec::new(),
         })
         .unwrap();
         ai.set_credential("local", &key).unwrap();

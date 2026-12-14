@@ -26,6 +26,9 @@
 //! `NOURA_SOAK_SEED` repeats a run's choices, and `NOURA_SCALE_REPORT` names
 //! the file the numbers go to.
 
+#[allow(dead_code)]
+#[path = "it/support/logs.rs"]
+mod logs;
 mod sync_scale_support;
 #[path = "it/sync_support/mod.rs"]
 mod sync_support;
@@ -586,6 +589,38 @@ where
     server_side.shutdown_background();
 }
 
+/// The reads held open longest in `held`, longest first, for a failure.
+fn longest_reads(held: &logs::Capture) -> String {
+    let text = held.text();
+    let mut lines: Vec<(Duration, &str)> = text
+        .lines()
+        .filter_map(|line| {
+            let held = line.split("held=").nth(1)?.split_whitespace().next()?;
+            Some((parse_held(held)?, line))
+        })
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    lines.sort_by_key(|(held, _)| std::cmp::Reverse(*held));
+    let longest: Vec<&str> = lines.iter().take(10).map(|(_, line)| *line).collect();
+    format!("\nthe reads held open longest:\n{}", longest.join("\n"))
+}
+
+/// A `Duration`'s debug text, such as `1.25s` or `640.5ms`.
+fn parse_held(text: &str) -> Option<Duration> {
+    let (number, unit) = text.split_at(text.find(|c: char| c.is_alphabetic())?);
+    let number: f64 = number.parse().ok()?;
+    let seconds = match unit {
+        "s" => number,
+        "ms" => number / 1e3,
+        "µs" => number / 1e6,
+        "ns" => number / 1e9,
+        _ => return None,
+    };
+    Some(Duration::from_secs_f64(seconds))
+}
+
 async fn drive<B: Backend, D: Database<B>>(
     store: &str,
     config: Config,
@@ -593,6 +628,11 @@ async fn drive<B: Backend, D: Database<B>>(
     server_side: tokio::runtime::Handle,
 ) {
     let seed = Seed::take("NOURA_SOAK_SEED");
+    // The store logs each read held open for half a second or more, with
+    // where it began, so a failed look at the log can name the read.
+    let held_reads = logs::Capture::of(
+        tracing_subscriber::filter::Targets::new().with_target("sync_store", tracing::Level::DEBUG),
+    );
     let mut report = Report::new("soak", store, seed.value);
     report.set("devices", config.devices);
     report.set("seconds", config.length.as_secs());
@@ -852,7 +892,11 @@ async fn drive<B: Backend, D: Database<B>>(
     report.set("quiet_waits", quiet_waits);
     report.set("reads_checked", read_checks.await.expect("the read checks"));
     let failures = shared.failures.lock().unwrap().clone();
-    assert!(failures.is_empty(), "{failures:?}");
+    assert!(
+        failures.is_empty(),
+        "{failures:?}{}",
+        longest_reads(&held_reads)
+    );
 
     // No read stays open across a wait on a quiet database either. A write
     // first gives the log frames, since a read on an empty log blocks
@@ -877,7 +921,11 @@ async fn drive<B: Backend, D: Database<B>>(
             .expect("a look at the log")
         };
         let (round, held) = tokio::join!(round, check);
-        assert!(!held, "a read stayed open across a wait");
+        assert!(
+            !held,
+            "a read stayed open across a wait{}",
+            longest_reads(&held_reads)
+        );
         round
     };
     pulling.expect("the pull ends");

@@ -1105,7 +1105,10 @@ impl Driver {
                 continue;
             }
             match service.request_reset_approval(workspace).await {
-                Ok(candidate) => waits.push(candidate),
+                Ok(mut candidate) => {
+                    candidate.posted_at(Instant::now() + self.request_clock_ahead);
+                    waits.push(candidate);
+                }
                 Err(error) => {
                     tracing::debug!(kind = ?error.code(), "no reset request for a workspace");
                 }
@@ -2041,7 +2044,7 @@ impl Driver {
             return Ok(());
         }
         match waiting.candidate.post_again().await {
-            Ok(()) => {}
+            Ok(()) => waiting.candidate.posted_at(now),
             // A server it can't reach leaves the request for the next poll.
             Err(error @ SyncError::Network(_)) => return Err(error),
             Err(error) => {
@@ -2118,9 +2121,10 @@ impl Driver {
         };
         invited.accepting = false;
         service.accept_invitation(&invited.link).await?;
-        let candidate = service
+        let mut candidate = service
             .request_invited_approval(&invited.link, &invited.opened)
             .await?;
+        candidate.posted_at(Instant::now() + self.request_clock_ahead);
         invited.candidate = Some(candidate);
         let shown = fingerprint(&service.credentials().card().fingerprint());
         self.invitation_stage(|stage| {
@@ -2197,7 +2201,10 @@ impl Driver {
             .request_invited_approval(&invited.link, &invited.opened)
             .await;
         match fresh {
-            Ok(candidate) => invited.candidate = Some(candidate),
+            Ok(mut candidate) => {
+                candidate.posted_at(now);
+                invited.candidate = Some(candidate);
+            }
             // A server it can't reach leaves the request for the next poll.
             Err(error @ SyncError::Network(_)) => return Err(error),
             Err(error) => {
@@ -2452,7 +2459,10 @@ impl Driver {
                     accepted.push(index);
                 } else {
                     match service.request_reset_approval(workspace).await {
-                        Ok(fresh) => *candidate = fresh,
+                        Ok(mut fresh) => {
+                            fresh.posted_at(now);
+                            *candidate = fresh;
+                        }
                         Err(error) => {
                             tracing::warn!(kind = ?error.code(), "a reset request lapsed");
                         }
@@ -2554,7 +2564,8 @@ impl Driver {
                 }
                 let state = self.state_dir(&device);
                 let heads = KeptHeads::open(&state, signed_in.account, device, &*self.store)?;
-                let candidate = Candidate::request(client, keys, signed_in.account).await?;
+                let mut candidate = Candidate::request(client, keys, signed_in.account).await?;
+                candidate.posted_at(self.request_clock());
                 let shown = fingerprint(&candidate.fingerprint());
                 self.candidate = Some(Waiting { candidate, heads });
                 self.shared.update(|screen| {

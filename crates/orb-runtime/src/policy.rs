@@ -3,6 +3,7 @@
 //! | Path | Access |
 //! |---|---|
 //! | The run's scratch folder | Read and write |
+//! | The staged workspace | Read, and write inside the Orb's `writes` |
 //! | The toolchain cache | Read and run |
 //! | System and application folders | Read and run |
 //! | Everything else | Denied |
@@ -20,6 +21,7 @@ use std::time::Duration;
 
 use crate::error::RuntimeError;
 use crate::folders::RunFolders;
+use crate::stage::StageGrant;
 
 /// How long a command may run before the runtime ends it.
 pub const DEFAULT_TIME_LIMIT: Duration = Duration::from_secs(10 * 60);
@@ -57,6 +59,7 @@ pub struct Policy {
     denied: Vec<PathBuf>,
     proxy: Option<SocketAddr>,
     limits: Limits,
+    stage: Option<StageGrant>,
 }
 
 impl Policy {
@@ -70,7 +73,20 @@ impl Policy {
             denied: secret_folders(),
             proxy: None,
             limits: Limits::default(),
+            stage: None,
         }
+    }
+
+    /// Lets commands read the run's staged workspace and write the paths
+    /// `grant` names in it ([`crate::Stage::grant`]), and points
+    /// `$NOURA_WORKSPACE` at it.
+    pub fn with_stage(mut self, grant: StageGrant) -> Self {
+        self.stage = Some(grant);
+        self
+    }
+
+    pub fn stage(&self) -> Option<&StageGrant> {
+        self.stage.as_ref()
     }
 
     /// Adds a folder commands may read and run from, such as the toolchain
@@ -148,8 +164,8 @@ impl Policy {
     }
 
     /// The environment of every command, sandboxed or not. `extra` comes
-    /// first, so the run's own variables (`HOME`, `NOURA_SCRATCH`, the
-    /// temporary folder and `PATH`) win over it.
+    /// first, so the run's own variables (`HOME`, `NOURA_SCRATCH`,
+    /// `NOURA_WORKSPACE`, the temporary folder and `PATH`) win over it.
     pub fn environment(&self, extra: &[(String, String)]) -> Vec<(String, String)> {
         let mut env: Vec<(String, String)> = Vec::new();
         let mut set = |key: &str, value: String| {
@@ -172,6 +188,9 @@ impl Policy {
         set("PATH", path);
         set("HOME", text(folders.home()));
         set("NOURA_SCRATCH", text(folders.scratch()));
+        if let Some(stage) = &self.stage {
+            set("NOURA_WORKSPACE", text(&stage.root));
+        }
         if cfg!(windows) {
             set("PSModulePath", self.powershell_modules());
             set("USERPROFILE", text(folders.home()));

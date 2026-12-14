@@ -636,8 +636,7 @@ fn a_reload_that_declares_a_capability_you_havent_approved_waits_for_approval() 
         plugins::HELLO_MANIFEST
     );
 
-    folder.write("hello_plugin.wasm", &probe);
-    folder.write("plugin.toml", wider.as_bytes());
+    folder.replace_build(&probe, &wider);
 
     let network = host_line("api.example.com");
     plugins::wait_until(&mut app, "the update asks for approval", |app| {
@@ -680,8 +679,7 @@ fn declining_an_update_keeps_the_installed_build_and_its_approvals() {
         "{}\n[[capabilities]]\nname = \"tools\"\n",
         plugins::HELLO_MANIFEST
     );
-    folder.write("hello_plugin.wasm", &probe);
-    folder.write("plugin.toml", wider.as_bytes());
+    folder.replace_build(&probe, &wider);
     plugins::wait_until(&mut app, "the update asks for approval", |app| {
         !row(&app.plugins(), "hello").update.is_empty()
     });

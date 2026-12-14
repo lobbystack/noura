@@ -202,6 +202,34 @@ fn kind(kind: &ViewKind) -> Value {
                 "chosen": chosen,
             }),
         ),
+        ViewKind::GroupedPicker {
+            label,
+            search,
+            sections,
+            chosen,
+        } => tagged(
+            "grouped-picker",
+            json!({
+                "label": label,
+                "search": search,
+                "sections": sections
+                    .iter()
+                    .map(|section| json!({
+                        "heading": section.heading,
+                        "options": section
+                            .options
+                            .iter()
+                            .map(|option| json!({
+                                "id": option.id,
+                                "label": option.label,
+                                "detail": option.detail,
+                            }))
+                            .collect::<Vec<_>>(),
+                    }))
+                    .collect::<Vec<_>>(),
+                "chosen": chosen,
+            }),
+        ),
         ViewKind::Conversation { label } => tagged("conversation", json!(label)),
         ViewKind::Message {
             author,
@@ -238,6 +266,27 @@ fn kind(kind: &ViewKind) -> Value {
         ViewKind::Popover { label, anchor } => {
             tagged("popover", json!({ "label": label, "anchor": anchor }))
         }
+        ViewKind::Column { width } => tagged("column", json!(width)),
+        ViewKind::Section { title, count, open } => tagged(
+            "section",
+            json!({ "title": title, "count": count, "open": open }),
+        ),
+        ViewKind::LinkRow {
+            title,
+            subtitle,
+            state,
+            chip,
+            detail,
+        } => tagged(
+            "link-row",
+            json!({
+                "title": title,
+                "subtitle": subtitle,
+                "state": state.map(activity_state),
+                "chip": chip,
+                "detail": detail,
+            }),
+        ),
     }
 }
 

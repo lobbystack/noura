@@ -11,6 +11,7 @@ WorkspaceEngine
 ├── scanner and rebuild path
 ├── watcher, self-write journal, and reconciliation
 ├── run activity log, undo copies, and Undo run
+├── write-back of commands' changes from a run's stage
 └── provider configuration and OS credential store
 ```
 
@@ -30,6 +31,7 @@ WorkspaceEngine
 | `durable.rs` | Path normalization, atomic writes, and fsync helpers |
 | `activity.rs` | Run records' activity log, undo copies, Undo run, and their retention |
 | `agent_writes.rs` | The paths a run's file tools may not write, and their revision-checked text writes |
+| `stage.rs` | What a run's stage holds, and the write-back of commands' changes from it |
 
 `src/ai.rs` holds the AI provider API. The `genai` adapter, stream operations, and input checks live in `src/ai/`.
 
@@ -84,6 +86,10 @@ A run's file tools, and later the write-back of commands that run on a staged co
 Each write names the revision the caller last read, or none for a new file. Under the write lock, a file that no longer holds that revision, one that appeared, or one that went fails with `file_changed` and `currentRevision` in the details. The atomic write checks the revision again just before it replaces the file, so an edit from another app in between still wins. An edit applies `workspace_format::text_edit::apply_edits`, which matches each old text with CRLF read as LF and splices the bytes on disk, so nothing outside the replaced ranges moves. A replacement keeps the byte-order mark and the endings of unchanged lines, and a managed note's frontmatter when the new text has none. A write that would change a note's `id` or `type` fails with `identity_changed`, and a new file whose `id` another file holds, as the index or a walk finds it, with `duplicate_id`.
 
 The change goes through the run's scope like any other: its undo copy and change line land before the bytes, which reach the disk before the call returns. A chat's `Plan.md` goes through `write_chat_plan` instead, which logs nothing, since the plan belongs to the chat.
+
+## Write back a command's changes
+
+Commands work in a staged copy of the workspace that `orb-runtime` keeps for each run (ADR 0011). `WorkspaceEngine::stage_sources` chooses the files to stage, as the file tree lists them, under the Orb's `reads` and `writes`. After each command, `WorkspaceEngine::write_back` refuses, holds or applies each change: it shares the name rules above, minus the file type rule, holds removals and writes outside `writes` for the run's approvals, and writes the rest through the same logged, revision-checked atomic writes. A file you changed while the command ran keeps your version, and the command's becomes a conflict copy beside it. [Orb runtime architecture](orb-runtime.md#the-staged-workspace) describes each rule, the conflict copies and how a write-back a quit cut short finishes.
 
 ## Reconcile external changes
 

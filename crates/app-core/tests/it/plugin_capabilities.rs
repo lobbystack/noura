@@ -815,7 +815,7 @@ fn a_package_ships_every_first_party_plugin_and_each_installs_at_launch() {
     assert_eq!(installed, SHIPPED_PLUGINS.map(|(_, name)| name));
     assert_eq!(
         rail_titles(&app),
-        ["Files", "AI", "Tasks", "Calendar", "Projects"]
+        ["Files", "Orbs", "Tasks", "Calendar", "Projects"]
     );
     // They install approved, so their read-only tools never ask.
     plugins::wait_until(&mut app, "the tools register", |app| {

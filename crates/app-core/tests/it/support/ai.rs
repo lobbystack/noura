@@ -306,6 +306,8 @@ pub fn provider(name: &str, kind: &str, model: &str, key: Option<&str>) -> AiPro
         enabled: true,
         key: key.map(str::to_owned),
         context_window: None,
+        shown_models: None,
+        hidden_models: None,
     }
 }
 
@@ -327,13 +329,45 @@ pub fn with_ai(app: &mut App, provider: &Arc<FakeProvider>) -> Option<PluginFold
     if let Some(Err(problem)) = app.plugin_frame().page(PAGE).cloned() {
         panic!("the AI page doesn't draw: {problem}");
     }
+    leave_home(app);
     open_panel(app);
     Some(folder)
+}
+
+/// Whether the Orbs page shows Home.
+fn on_home(app: &App) -> bool {
+    app.plugin_frame()
+        .page(PAGE)
+        .cloned()
+        .and_then(Result::ok)
+        .is_some_and(|view| find(view.root(), "home").is_some())
+}
+
+/// The Orbs page opens on Home: open the default Orb's thread from the
+/// sidebar.
+pub fn leave_home(app: &mut App) {
+    app.send_plugin_event(
+        &PluginPlace::Sidebar(PAGE.to_owned()),
+        &PluginEvent::Selected(Target {
+            node: "orbs".to_owned(),
+            item: workspace_format::orb::DEFAULT_ORB_ID.to_owned(),
+        }),
+    );
+    plugins::wait_until(app, "the default Orb's thread shows", |app| {
+        app.plugin_frame()
+            .page(PAGE)
+            .cloned()
+            .and_then(Result::ok)
+            .is_some_and(|view| find(view.root(), "home").is_none())
+    });
 }
 
 /// Open the open Orb's side panel, where the default Orb lists its
 /// chats, when it isn't open.
 pub fn open_panel(app: &mut App) {
+    if on_home(app) {
+        leave_home(app);
+    }
     let open = app
         .plugin_frame()
         .page(PAGE)
@@ -523,8 +557,10 @@ pub fn use_provider(app: &mut App, provider: &str) {
     let Some(panel) = side_panel(app) else {
         return;
     };
-    let Some(ViewKind::Input {
-        value: InputValue::Choice(Some(chosen)),
+    // The panel's Model control is a grouped picker; a pick sends the
+    // same `changed` event a choice input does.
+    let Some(ViewKind::GroupedPicker {
+        chosen: Some(chosen),
         ..
     }) = find(&panel, "orb-model").map(|node| node.kind.clone())
     else {
@@ -627,9 +663,13 @@ fn walk(folder: &std::path::Path, root: &std::path::Path, found: &mut Vec<(Strin
 /// panel once the page draws, as after a relaunch: the default Orb lists
 /// its chats there.
 pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let deadline =
+        std::time::Instant::now() + app_core::patience(std::time::Duration::from_secs(120));
     loop {
         super::settle(app);
+        if on_home(app) {
+            leave_home(app);
+        }
         let closed = app
             .plugin_frame()
             .page(PAGE)

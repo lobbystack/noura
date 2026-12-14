@@ -1,8 +1,9 @@
 //! The AI page, Noura's tool prompt and the AI providers section of
 //! Settings through AccessKit: an answer streaming in shows as Markdown,
 //! Stop ends it, a message goes out without a prompt, the tool prompt
-//! names the tool, its plugin and its input and starts on Deny, and the
-//! provider form labels each field and hides the key.
+//! names the tool, its plugin and its input and starts on Deny, the
+//! provider form labels each field and hides the key, and each model's
+//! switch turns it on and off.
 
 use crate::support;
 use std::{
@@ -26,7 +27,7 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use futures::StreamExt;
 use support::{
     FakePicker, FakeSystem, create_workspace, harness_with,
-    kit::{Ui, focused, open_page},
+    kit::{Ui, focused, open_orb},
     plugins::{self, AI, TASKS, TRANSCRIPTION},
     press, set_up_provider, settle, wait_until,
 };
@@ -95,7 +96,7 @@ fn opened() -> Option<Opened> {
         .app_mut()
         .set_ai_client(provider.clone());
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -462,6 +463,196 @@ fn a_listed_provider_connects_with_a_pasted_key() {
     assert!(!shown.contains(&"Connected".to_owned()), "{shown:?}");
 }
 
+/// As [`opened`], with Settings open on AI.
+fn ai_settings() -> Option<Opened> {
+    let mut opened = opened()?;
+    opened
+        .harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at("ai-providers");
+    settle(&mut opened.harness);
+    Some(opened)
+}
+
+const SEARCH: &str = "Search providers";
+
+/// Type `text` in Search providers.
+fn search(harness: &mut Ui, text: &str) {
+    harness
+        .get_by_role_and_label(Role::TextInput, SEARCH)
+        .focus();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::TextInput, SEARCH)
+        .type_text(text);
+    settle(harness);
+}
+
+/// Whether the provider list shows the provider `name`.
+fn lists(harness: &Ui, name: &str) -> bool {
+    harness.query_by_role_and_label(Role::Group, name).is_some()
+}
+
+/// Open the provider `name`, paste `key` and save it.
+fn connect(harness: &mut Ui, name: &str, key: &str) {
+    let group = (Role::Group, name);
+    click_in(harness, group, Role::Button, name);
+    type_in(harness, group, Role::PasswordInput, "API key", key);
+    click_in(harness, group, Role::Button, "Save key");
+}
+
+/// The app's choice with catalog ID `id`.
+fn choice(harness: &Ui, id: &str) -> app_core::AiProviderChoice {
+    harness
+        .state()
+        .app()
+        .ai_provider_choices()
+        .into_iter()
+        .find(|choice| choice.id == id)
+        .expect("the catalog lists it")
+}
+
+/// Settings offers every provider in the bundled catalog, and a search
+/// lists each one whose name or ID holds what you typed.
+#[test]
+fn search_finds_every_matching_provider_of_the_catalog() {
+    let Some(mut opened) = ai_settings() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let choices = harness.state().app().ai_provider_choices();
+    assert_eq!(choices.len(), app_core::ai_provider_catalog().len());
+    assert!(choices.len() >= 300, "{}", choices.len());
+
+    search(harness, "a");
+    let matching = choices
+        .iter()
+        .filter(|choice| choice.name.to_lowercase().contains('a') || choice.id.contains('a'))
+        .count();
+    assert!(matching > 200, "{matching}");
+    // Each provider's row is a group named for it; two providers may
+    // share a name, so count rows by each distinct name.
+    let names: std::collections::BTreeSet<&str> =
+        choices.iter().map(|choice| choice.name).collect();
+    let rows: usize = names
+        .iter()
+        .map(|name| {
+            harness
+                .query_all_by_role_and_label(Role::Group, name)
+                .count()
+        })
+        .sum();
+    assert_eq!(rows, matching);
+}
+
+#[test]
+fn an_empty_search_lists_the_featured_providers_only() {
+    let Some(mut opened) = ai_settings() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    assert!(lists(harness, "Anthropic"));
+    assert!(!lists(harness, "Neuralwatt"));
+    assert!(lists(harness, "Local or custom"));
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    search(harness, "no such provider");
+    assert!(harness.query_by_label("No providers").is_some());
+    assert!(!lists(harness, "Anthropic"));
+    assert!(lists(harness, "Local or custom"));
+}
+
+#[test]
+fn a_searched_provider_connects_and_stays_listed_once_the_search_clears() {
+    let Some(mut opened) = ai_settings() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    search(harness, "  NEURAL ");
+    assert!(lists(harness, "Neuralwatt"));
+    assert!(!lists(harness, "Anthropic"));
+    connect(harness, "Neuralwatt", "sk-neural");
+
+    let neuralwatt = choice(harness, "neuralwatt");
+    assert!(neuralwatt.connected);
+    let row = harness
+        .state()
+        .app()
+        .ai_providers()
+        .into_iter()
+        .find(|row| Some(&row.id) == neuralwatt.provider.as_ref())
+        .expect("Neuralwatt is set up");
+    assert_eq!(
+        row.endpoint.as_deref(),
+        Some("https://api.neuralwatt.com/v1/")
+    );
+
+    harness
+        .get_by_role_and_label(Role::TextInput, SEARCH)
+        .focus();
+    settle(harness);
+    for _ in 0.."  NEURAL ".len() {
+        press(harness, Key::Backspace);
+    }
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::TextInput, SEARCH)
+            .value()
+            .as_deref(),
+        Some("")
+    );
+    assert!(lists(harness, "Neuralwatt"));
+    assert!(lists(harness, "Anthropic"));
+}
+
+#[test]
+fn google_gemini_connects_by_its_catalog_id() {
+    let Some(mut opened) = ai_settings() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    connect(harness, "Google Gemini", "sk-gemini");
+    let google = choice(harness, "google");
+    assert!(google.connected);
+    let row = harness
+        .state()
+        .app()
+        .ai_providers()
+        .into_iter()
+        .find(|row| Some(&row.id) == google.provider.as_ref())
+        .expect("Google Gemini is set up");
+    assert_eq!(row.kind, "gemini");
+    assert!(harness.query_by_role(Role::Alert).is_none());
+}
+
+#[test]
+fn opening_one_openai_compatible_provider_leaves_the_others_closed() {
+    let Some(mut opened) = ai_settings() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    // Both speak OpenAI's interface.
+    search(harness, "open");
+    click_in(harness, (Role::Group, "OpenCode"), Role::Button, "OpenCode");
+    let expanded = |harness: &Ui, name: &str| {
+        harness
+            .get_by_role_and_label(Role::Group, name)
+            .get_by_role_and_label(Role::Button, name)
+            .accesskit_node()
+            .data()
+            .is_expanded()
+    };
+    assert_eq!(expanded(harness, "OpenCode"), Some(true));
+    assert_eq!(expanded(harness, "OpenAI"), Some(false));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "OpenAI")
+            .query_by_role_and_label(Role::PasswordInput, "API key")
+            .is_none()
+    );
+}
+
 #[test]
 fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key() {
     let Some(mut opened) = opened() else {
@@ -522,6 +713,180 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
         )
     );
     assert!(custom.has_key);
+}
+
+/// Neuralwatt connected, with Settings open on the AI plugin's page.
+fn neuralwatt_settings() -> Option<(Opened, String)> {
+    let mut opened = opened()?;
+    let id = opened
+        .harness
+        .state_mut()
+        .app_mut()
+        .connect_ai_provider("neuralwatt", "sk-neural")
+        .unwrap();
+    opened
+        .harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at("ai-providers");
+    settle(&mut opened.harness);
+    Some((opened, id))
+}
+
+const NEURALWATT_MODELS: (Role, &str) = (Role::Group, "Neuralwatt models");
+
+/// Whether Settings shows the switch for `model` on, and whether you can
+/// flip it.
+fn model_switch(harness: &Ui, model: &str) -> (bool, bool) {
+    let node = harness
+        .get_by_role_and_label(NEURALWATT_MODELS.0, NEURALWATT_MODELS.1)
+        .get_by_role_and_label(Role::Switch, model);
+    let node = node.accesskit_node();
+    (
+        node.toggled() == Some(egui::accesskit::Toggled::True),
+        !node.is_disabled(),
+    )
+}
+
+#[test]
+fn a_models_switch_turns_it_off_and_on_and_the_providers_own_stays_on() {
+    let Some((mut opened, id)) = neuralwatt_settings() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let models = harness.state().app().ai_provider_models(&id);
+    let own = models[0].clone();
+    let other = models[2].clone();
+    assert!(own.default);
+    // Closed, its models don't show.
+    assert!(
+        harness
+            .get_by_role_and_label(NEURALWATT_MODELS.0, NEURALWATT_MODELS.1)
+            .query_by_role(Role::Switch)
+            .is_none()
+    );
+    click_in(harness, NEURALWATT_MODELS, Role::Button, "Neuralwatt");
+    // The provider's own model says so, and stays on.
+    assert_eq!(model_switch(harness, &own.name), (true, false));
+    assert!(
+        harness
+            .get_by_role_and_label(NEURALWATT_MODELS.0, NEURALWATT_MODELS.1)
+            .query_by_label("Default")
+            .is_some()
+    );
+    let was = other.enabled;
+    assert_eq!(model_switch(harness, &other.name), (was, true));
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+
+    click_in(harness, NEURALWATT_MODELS, Role::Switch, &other.name);
+    assert_eq!(model_switch(harness, &other.name), (!was, true));
+    let enabled = |harness: &Ui, model: &str| {
+        harness
+            .state()
+            .app()
+            .ai_provider_models(&id)
+            .into_iter()
+            .find(|listed| listed.id == model)
+            .unwrap()
+            .enabled
+    };
+    assert_eq!(enabled(harness, &other.id), !was);
+    let picker = |harness: &Ui| -> bool {
+        harness
+            .state()
+            .app()
+            .ai_models()
+            .unwrap()
+            .into_iter()
+            .any(|model| model.id == other.id)
+    };
+    assert_eq!(picker(harness), !was);
+
+    click_in(harness, NEURALWATT_MODELS, Role::Switch, &other.name);
+    assert_eq!(model_switch(harness, &other.name), (was, true));
+    assert_eq!(enabled(harness, &other.id), was);
+    assert_eq!(picker(harness), was);
+}
+
+#[test]
+fn turn_all_off_leaves_the_providers_own_model_and_turn_all_on_brings_back_the_rest() {
+    let Some((mut opened, id)) = neuralwatt_settings() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let on = |harness: &Ui| -> Vec<bool> {
+        harness
+            .state()
+            .app()
+            .ai_provider_models(&id)
+            .into_iter()
+            .map(|model| model.enabled)
+            .collect()
+    };
+    click_in(harness, NEURALWATT_MODELS, Role::Button, "More");
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Turn all on")
+        .click();
+    settle(harness);
+    assert!(on(harness).iter().all(|on| *on));
+
+    click_in(harness, NEURALWATT_MODELS, Role::Button, "More");
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Turn all off")
+        .click();
+    settle(harness);
+    let after = on(harness);
+    assert!(after[0] && after[1..].iter().all(|on| !on), "{after:?}");
+}
+
+#[test]
+fn search_models_shows_the_matching_models_of_every_provider() {
+    let Some((mut opened, id)) = neuralwatt_settings() else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    let models = harness.state().app().ai_provider_models(&id);
+    let wanted = models[1].clone();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search models")
+        .focus();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search models")
+        .type_text(&wanted.name.to_uppercase());
+    settle(harness);
+    // The provider opens on its match; Local has none and leaves. Only
+    // rows in view draw, so scroll there.
+    harness
+        .get_by_role_and_label(NEURALWATT_MODELS.0, NEURALWATT_MODELS.1)
+        .get_by_role_and_label(Role::Button, "Neuralwatt")
+        .scroll_to_me();
+    settle(harness);
+    assert!(model_switch(harness, &wanted.name).1);
+    let switches = harness
+        .get_by_role_and_label(NEURALWATT_MODELS.0, NEURALWATT_MODELS.1)
+        .query_all_by_role(Role::Switch)
+        .count();
+    let matching = models
+        .iter()
+        .filter(|model| {
+            format!("{} {}", model.name, model.id)
+                .to_lowercase()
+                .contains(&wanted.name.to_lowercase())
+        })
+        .count();
+    assert_eq!(switches, matching);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Local models")
+            .is_none()
+    );
+
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search models")
+        .type_text("no such model");
+    settle(harness);
+    assert!(harness.query_by_label("No models").is_some());
 }
 
 /// A provider whose first answer asks to call the Tasks tool `tool` with
@@ -615,7 +980,7 @@ fn calling(tool: &'static str, arguments: serde_json::Value, ask: bool) -> Optio
     app.set_ai_client(provider.clone());
     app.set_ai_asks_before_changes(ask).unwrap();
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1019,7 +1384,7 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
     // which asks while the chat asks before changes.
     app.set_ai_asks_before_changes(true).unwrap();
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1275,7 +1640,7 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
         .app_mut()
         .set_ai_client(provider.clone());
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)
@@ -1346,7 +1711,7 @@ fn without_a_provider_the_page_offers_open_ai_settings_which_opens_settings_on_a
     let system = FakeSystem::new(Platform::current());
     let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Button, "Open AI settings")
@@ -1550,7 +1915,7 @@ fn the_chat_names_the_agents_md_files_a_run_loaded_in_one_closed_row() {
         .app_mut()
         .set_ai_client(provider.clone());
     settle(&mut harness);
-    open_page(&mut harness, "AI");
+    open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
             .query_by_role_and_label(Role::Form, MESSAGE)

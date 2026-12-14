@@ -269,6 +269,41 @@ fn always_asks() {
     );
 }
 
+/// A command's removal, its write outside `writes` and its write to an
+/// Orb's memory wait at write-back, then ask as a tool call that touches
+/// the same path does.
+#[test]
+fn held_changes_ask_as_tool_calls_do() {
+    use local_core::{HeldChange, HoldReason};
+    let cases = [
+        (
+            HoldReason::Delete,
+            Reason::Delete("Notes/Old.md".to_owned()),
+        ),
+        (
+            HoldReason::WriteOutside,
+            Reason::WriteOutside("Notes/Old.md".to_owned()),
+        ),
+        (
+            HoldReason::InstructionSurface,
+            Reason::InstructionSurface("Notes/Old.md".to_owned()),
+        ),
+    ];
+    for (held, reason) in cases {
+        let facts = approvals::held_change_facts(&HeldChange {
+            path: "Notes/Old.md".to_owned(),
+            reason: held,
+        });
+        for mode in [AUTO, ASK] {
+            assert_eq!(
+                approvals::decide(&facts, SANDBOX, mode),
+                Decision::Asks(reason.clone())
+            );
+        }
+        assert_eq!(approvals::decide(&facts, SANDBOX, FULL), Decision::Runs);
+    }
+}
+
 // The app: an Orb that reads a note outside its reads.
 
 const SECRET: &str = "Notes/Secret.md";

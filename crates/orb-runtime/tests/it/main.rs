@@ -11,6 +11,7 @@ mod process;
 mod programs;
 mod sandbox;
 mod sites;
+mod stage;
 mod support;
 mod telemetry;
 mod toolchains;

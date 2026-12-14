@@ -100,6 +100,12 @@ impl Candidate {
         })
     }
 
+    /// Count this request's life from `posted`, on the clock its lapse is
+    /// judged by, which a test may run ahead of the real one.
+    pub(crate) fn posted_at(&mut self, posted: Instant) {
+        self.posted = posted;
+    }
+
     /// Whether this attempt lapses at `now`, so the device posts a fresh
     /// request (§10).
     pub fn lapses(&self, now: Instant) -> bool {

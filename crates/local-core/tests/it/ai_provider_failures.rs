@@ -248,6 +248,8 @@ async fn a_hosted_provider_without_a_key_asks_for_one_and_sends_nothing() {
         credential_ref: None,
         enabled: true,
         context_window: None,
+        shown_models: Vec::new(),
+        hidden_models: Vec::new(),
     })
     .unwrap();
     let events = events(stream(&ai, vec![text("user", "Hello.")])).await;

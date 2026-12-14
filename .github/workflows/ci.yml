@@ -12,9 +12,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request or to main cancels the older run of the same
+# ref, so an intermediate commit on main may get no full run of its own; the
+# newer run tests the tree that includes it. A manual run never cancels one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   changes:
@@ -216,6 +219,11 @@ jobs:
         run: 'cargo test -p app-ui --release --locked --test it plugin_kit:: -- --ignored --nocapture'
         env:
           NOURA_REQUIRE_PLUGINS: '1'
+      # A report too: how long staging a 1 GB folder of 10,000 files for a
+      # run's commands takes, and how much disk the APFS clones use.
+      - name: Report the time and disk a run's stage takes
+        if: runner.os == 'macOS'
+        run: 'cargo test -p local-core --release --locked --test it stage::staging_a_large_folder -- --ignored --nocapture'
       # Also a report: the 95th-percentile keystroke-to-frame time of typing
       # in the 1 MB note, against the 16 ms budget.
       - name: Report the editor's typing time on a 1 MB note
