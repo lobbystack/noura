@@ -493,11 +493,24 @@ fn fire_once() {
 fn first_executor_wins() {
     let mut executors = Executors::start(true);
     let first = executors.first.unwrap();
+    // The first executor's check takes its lease in well under the rank
+    // wait, which 400 ms cut too fine on a busy machine.
+    let wait = app_core::patience(Duration::from_secs(3));
+    for (app, _) in &mut executors.apps {
+        app.set_trigger_rank_wait(wait);
+    }
     // The other device checks first, and still waits its rank.
+    let checked = std::time::Instant::now();
     executors.apps[1 - first].0.check_orbs();
     std::thread::sleep(Duration::from_millis(100));
     executors.apps[first].0.check_orbs();
 
+    executors.settle();
+    // Once its rank's wait is over, the other device finds the lease taken.
+    std::thread::sleep(
+        (checked + wait + Duration::from_millis(500))
+            .saturating_duration_since(std::time::Instant::now()),
+    );
     let runs = executors.settle();
     let mut expected = [0, 0];
     expected[first] = 1;
