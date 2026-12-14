@@ -56,7 +56,8 @@
         { "name": "seconds", "kind": "number", "default": 0 },
         { "name": "denials", "kind": "number", "default": 0 },
         { "name": "finished", "kind": "date", "nullable": true },
-        { "name": "undo", "kind": { "enum": ["undoing", "undone", "expired"] }, "nullable": true }
+        { "name": "undo", "kind": { "enum": ["undoing", "undone", "expired"] }, "nullable": true },
+        { "name": "services", "kind": { "list": "string" }, "default": [] }
       ]
     }
   },
@@ -454,7 +455,8 @@
         "output_tokens": 0,
         "seconds": 0,
         "denials": 0,
-        "undo": null
+        "undo": null,
+        "services": []
       }
     },
     {
@@ -479,7 +481,8 @@
         "output_tokens": 0,
         "seconds": 0,
         "denials": 0,
-        "undo": null
+        "undo": null,
+        "services": []
       }
     },
     {
@@ -504,8 +507,42 @@
         "output_tokens": 0,
         "seconds": 0,
         "denials": 0,
-        "undo": null
+        "undo": null,
+        "services": []
       }
+    },
+    {
+      "name": "a run lists the services it keeps running",
+      "path": "Orbs/Builder/Runs/2026-12-13/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8k.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8k\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nservices:\n- web · npm run dev -- --port 4173\n- worker.1 · python3 worker.py\n---\n",
+      "valid": true,
+      "run": {
+        "orb_id": "orb_01jd8x3k9q2m7v4c6b1n0p5r8t",
+        "chat_id": "chat_01jd8x3k9q2m7v4c6b1n0p5r8c",
+        "title": null,
+        "started_by": "you",
+        "status": "running",
+        "tool_calls": 0,
+        "quiet": false,
+        "resumed": 0,
+        "step": 0,
+        "executor": null,
+        "budgets": 1,
+        "limit": null,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "seconds": 0,
+        "denials": 0,
+        "undo": null,
+        "services": ["web · npm run dev -- --port 4173", "worker.1 · python3 worker.py"]
+      }
+    },
+    {
+      "name": "a service needs a name and a command",
+      "path": "Orbs/Builder/Runs/2026-12-13/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8m.md",
+      "markdown": "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8m\ntype: orb-run\norb_id: orb_01jd8x3k9q2m7v4c6b1n0p5r8t\nchat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\nstarted_by: you\nstatus: running\nservices:\n- npm run dev\n---\n",
+      "valid": false,
+      "problem": { "property": "services", "code": "invalid_service" }
     },
     {
       "name": "a run names its Orb by ID",
@@ -536,7 +573,8 @@
         "output_tokens": 1934,
         "seconds": 312,
         "denials": 0,
-        "undo": null
+        "undo": null,
+        "services": []
       }
     },
     {
@@ -575,7 +613,8 @@
         "output_tokens": 0,
         "seconds": 0,
         "denials": 0,
-        "undo": "undone"
+        "undo": "undone",
+        "services": []
       }
     },
     {
