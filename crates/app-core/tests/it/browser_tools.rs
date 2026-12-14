@@ -187,7 +187,10 @@ fn drive(
             panic!(
                 "the run never ended: waits {:?}, runs {:?}",
                 app.ai_browser_waits(),
-                app.orb_runs(BROWSER, 5).map(|runs| runs.iter().map(|run| format!("{:?}", run.status)).collect::<Vec<_>>())
+                app.orb_runs(BROWSER, 5).map(|runs| runs
+                    .iter()
+                    .map(|run| format!("{:?}", run.status))
+                    .collect::<Vec<_>>())
             );
         }
         std::thread::sleep(Duration::from_millis(10));
