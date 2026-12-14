@@ -145,7 +145,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'providers',
 				title: 'Bring your own AI',
-				body: 'Use keys from ten providers, run local models via Ollama, or sign in with your ChatGPT plan. Keys stay in your OS credential store.',
+				body: 'Use keys from ten providers, run local models via Ollama, or sign in with ChatGPT Plus or Pro. Keys stay in your OS credential store.',
 				href: '/product/ai/',
 				linkLabel: 'Explore AI',
 			},
@@ -342,7 +342,7 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 			{
 				id: 'providers',
 				title: 'Utilisez votre propre IA',
-				body: 'Branchez dix fournisseurs, exécutez des modèles locaux via Ollama ou utilisez votre forfait ChatGPT. Vos clés restent dans le trousseau du système.',
+				body: 'Branchez dix fournisseurs, exécutez des modèles locaux via Ollama ou utilisez votre forfait ChatGPT Plus ou Pro. Vos clés restent dans le trousseau du système.',
 				href: '/fr/product/ai/',
 				linkLabel: 'Explorer l’IA',
 			},
