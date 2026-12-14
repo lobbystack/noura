@@ -58,6 +58,7 @@ mod tabs;
 mod tasks;
 mod text_files;
 mod theme;
+mod title_bar;
 mod transcription;
 mod tree;
 mod tree_operations;
