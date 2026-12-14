@@ -238,7 +238,7 @@ The controller starts Chrome with these flags and no others:
 | `--disable-features=AutoDeElevate` (Windows) | Chrome started from an elevated process relaunches itself unelevated and would leave the pipes behind; Playwright turns it off too |
 | `about:blank` | The first tab opens blank |
 
-On macOS and Linux, Chrome reads commands on file descriptor 3 and writes on 4, and leads a process group of its own, so stopping it ends every helper. On Windows, the two pipes are handles that `--remote-debugging-io-pipes` names, inherited through a handle list that holds only the pipes and `NUL`, so no other process the app starts at the same moment inherits them. Chrome runs in a job object assigned at creation and on a private desktop. That spawner comes from agent-browser ([provenance](../provenance/agent-browser.md)).
+On macOS and Linux, Chrome reads commands on file descriptor 3 and writes on 4, and leads a process group of its own, so stopping it ends every helper. On Windows, the two pipes are handles that `--remote-debugging-io-pipes` names, inherited through a handle list that holds only the pipes and `NUL`, so no other process the app starts at the same moment inherits them. Chrome runs in a job object assigned at creation. That spawner comes from agent-browser ([provenance](../provenance/agent-browser.md)), without its private desktop: Chrome's network service runs in a low-privilege AppContainer sandbox and couldn't start on a desktop created with the default access list.
 
 The CDP client is the controller's own: two threads read and write NUL-ended JSON messages, and commands for a tab carry its flat `sessionId`. It types the 30 or so methods it sends by hand rather than through `chromiumoxide_cdp`, a 650 KB generated crate.
 

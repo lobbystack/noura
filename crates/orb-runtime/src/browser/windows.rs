@@ -1,14 +1,15 @@
-//! Starts Chrome on Windows in a job object, on a private desktop, with
-//! its two debugging pipes as inherited handles.
+//! Starts Chrome on Windows in a job object, with its two debugging pipes
+//! as inherited handles.
 //!
 //! Adapted from agent-browser's `cli/src/native/cdp/windows_process.rs`
 //! (`vercel-labs/agent-browser` at `8e9f220d`, Apache-2.0); see
 //! `docs/provenance/agent-browser.md`. Changes: the debugging pipes join
 //! the inherited handles and `--remote-debugging-io-pipes` names them;
-//! standard error goes to `NUL`; the desktop is always private, since the
-//! controller always runs Chrome headless; windows-sys 0.61 handle types;
-//! `kill` and `wait` take `&self` so a waiter thread and the controller
-//! share the child.
+//! standard error goes to `NUL`; no private desktop, because Chrome's
+//! network service, sandboxed in a low-privilege AppContainer, can't open
+//! one created with the default access list, and then no page loads;
+//! windows-sys 0.61 handle types; `kill` and `wait` take `&self` so a
+//! waiter thread and the controller share the child.
 //!
 //! The job is assigned at creation, so no Chrome process escapes it, and
 //! the handle list limits inheritance to the pipes and `NUL` even when
@@ -32,10 +33,6 @@ use windows_sys::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
 };
-use windows_sys::Win32::System::StationsAndDesktops::{
-    CloseDesktop, CreateDesktopW, DESKTOP_CREATEWINDOW, DESKTOP_READOBJECTS, DESKTOP_WRITEOBJECTS,
-    HDESK,
-};
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
     INFINITE, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
@@ -45,27 +42,16 @@ use windows_sys::Win32::System::Threading::{
 
 use super::process::Pipes;
 
-/// Chrome's main process, its job and its desktop. The job ends before
-/// the desktop and process handles close.
+/// Chrome's main process and its job.
 pub(crate) struct Child {
     process: OwnedHandle,
     job: OwnedHandle,
-    _desktop: Desktop,
     pid: u32,
 }
 
 // SAFETY: the handles are kernel object handles that any thread may use.
 unsafe impl Send for Child {}
 unsafe impl Sync for Child {}
-
-struct Desktop(HDESK);
-
-impl Drop for Desktop {
-    fn drop(&mut self) {
-        // SAFETY: our private desktop handle, never selected on a thread.
-        unsafe { CloseDesktop(self.0) };
-    }
-}
 
 impl Child {
     pub fn spawn(program: &Path, args: &[String]) -> io::Result<(Self, Pipes)> {
@@ -105,30 +91,6 @@ impl Child {
             )
         })?;
 
-        // Headless Chrome can still create hidden windows, which some
-        // versions let the desktop window manager draw on yours; a private
-        // desktop holds them.
-        let mut desktop_name = wide(OsStr::new(&format!(
-            "noura-browser-{}-{}",
-            std::process::id(),
-            unique()
-        )))?;
-        // SAFETY: the name ends in NUL; the default DACL applies.
-        let desktop = unsafe {
-            CreateDesktopW(
-                desktop_name.as_ptr(),
-                null(),
-                null(),
-                0,
-                DESKTOP_CREATEWINDOW | DESKTOP_READOBJECTS | DESKTOP_WRITEOBJECTS,
-                null(),
-            )
-        };
-        if desktop.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let desktop = Desktop(desktop);
-
         let null_file = OpenOptions::new().read(true).write(true).open("NUL")?;
         let null_handle = inheritable(null_file.as_raw_handle() as HANDLE)?;
         let handles = [raw(&null_handle), raw(&read_handle), raw(&write_handle)];
@@ -144,7 +106,6 @@ impl Child {
         startup.StartupInfo.hStdInput = raw(&null_handle);
         startup.StartupInfo.hStdOutput = raw(&null_handle);
         startup.StartupInfo.hStdError = raw(&null_handle);
-        startup.StartupInfo.lpDesktop = desktop_name.as_mut_ptr();
         startup.lpAttributeList = attributes.as_ptr();
         // SAFETY: zeroed is a valid value of this plain C struct.
         let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
@@ -174,7 +135,6 @@ impl Child {
             Self {
                 process,
                 job,
-                _desktop: desktop,
                 pid: info.dwProcessId,
             },
             Pipes {
@@ -255,12 +215,6 @@ impl Drop for AttributeList<'_> {
         // SAFETY: only initialized lists exist, and their storage lives.
         unsafe { DeleteProcThreadAttributeList(self.as_ptr()) };
     }
-}
-
-fn unique() -> u64 {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 fn check(result: i32) -> io::Result<()> {
