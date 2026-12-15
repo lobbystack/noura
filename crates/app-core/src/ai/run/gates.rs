@@ -30,6 +30,7 @@ use crate::{
 
 /// How often a call that asked from inside looks for an approval another
 /// device signed, and for Stop.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 const INSIDE_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// What every call of one step of a run is judged by.
@@ -340,11 +341,13 @@ fn decode(text: &str, form: bool) -> String {
 
 impl Policy {
     /// The Orb's name.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(crate) fn orb_title(&self) -> &str {
         &self.orb_title
     }
 
     /// The run's chat's title.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(crate) fn run_title(&self) -> &str {
         &self.run_title
     }
@@ -627,6 +630,7 @@ impl Ai {
     /// approval of yours that already covers it allows it at once, and
     /// Stop or the run's end denies it. The time it waits doesn't count
     /// against the run's time budget.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(crate) fn ask_inside(
         &self,
         engine: &WorkspaceEngine,

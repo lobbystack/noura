@@ -463,6 +463,7 @@ fn runs_on_writes_executors() {
         Platform::MacOs => "This Mac",
         Platform::Windows => "This PC",
         Platform::Linux => "This computer",
+        Platform::Ios | Platform::Android => "This device",
     };
     harness.get_by_label(here).click();
     settle(harness);

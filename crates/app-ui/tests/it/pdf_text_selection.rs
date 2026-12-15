@@ -26,7 +26,9 @@ fn pdf(name: &str) -> Vec<u8> {
 fn command_on(platform: Platform) -> Modifiers {
     match platform {
         Platform::MacOs => Modifiers::MAC_CMD | Modifiers::COMMAND,
-        Platform::Windows | Platform::Linux => Modifiers::CTRL | Modifiers::COMMAND,
+        Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
+            Modifiers::CTRL | Modifiers::COMMAND
+        }
     }
 }
 

@@ -13,7 +13,9 @@ use jiff::Timestamp;
 use plugin_host::{AiOrb, AiOrbState, Avatar};
 use workspace_format::orb::{self, Limit};
 
-use super::{Ai, AiToolPrompt, lock, orbs};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use super::lock;
+use super::{Ai, AiToolPrompt, orbs};
 
 /// An Orb as an item names it: its name and its avatar.
 #[derive(Debug, Clone, PartialEq, Eq)]

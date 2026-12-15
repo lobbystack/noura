@@ -1236,7 +1236,7 @@ mod tests {
         assert_eq!(cases.len(), 1);
         for backend in [
             Backend::Cranelift,
-            #[cfg(feature = "pulley")]
+            #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
             Backend::Pulley,
         ] {
             let pinned = Sandbox::new(backend).unwrap();

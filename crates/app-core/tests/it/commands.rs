@@ -186,7 +186,9 @@ fn command_for(app: &App, press: KeyPress) -> Option<String> {
 fn with_mod(platform: Platform, key: Key) -> KeyPress {
     match platform {
         Platform::MacOs => KeyPress::new(key).with_cmd(),
-        Platform::Windows | Platform::Linux => KeyPress::new(key).with_ctrl(),
+        Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
+            KeyPress::new(key).with_ctrl()
+        }
     }
 }
 

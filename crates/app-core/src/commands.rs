@@ -355,7 +355,9 @@ const PLATFORMS: [Platform; 3] = [Platform::MacOs, Platform::Windows, Platform::
 fn page_key(key: Key, platform: Platform) -> Shortcut {
     match platform {
         Platform::MacOs => Shortcut::command(key).with_ctrl(),
-        Platform::Windows | Platform::Linux => Shortcut::new(key).with_alt(),
+        Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
+            Shortcut::new(key).with_alt()
+        }
     }
 }
 

@@ -203,7 +203,9 @@ impl Shortcut {
     fn held(self, platform: Platform) -> (bool, bool) {
         match platform {
             Platform::MacOs => (self.command, self.ctrl),
-            Platform::Windows | Platform::Linux => (false, self.command || self.ctrl),
+            Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
+                (false, self.command || self.ctrl)
+            }
         }
     }
 
@@ -302,7 +304,9 @@ impl KeyPress {
     pub fn edits_text(&self, platform: Platform) -> bool {
         let (command, other) = match platform {
             Platform::MacOs => (self.cmd, self.ctrl),
-            Platform::Windows | Platform::Linux => (self.ctrl, self.cmd),
+            Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
+                (self.ctrl, self.cmd)
+            }
         };
         match (command, other, self.alt) {
             (false, false, false) => true,

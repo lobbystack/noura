@@ -203,7 +203,7 @@ pub(crate) fn menu_bar(platform: Platform, commands: &[Listed<'_>]) -> Vec<Menu>
                 ("Help", vec![help]),
             ]
         }
-        Platform::Windows | Platform::Linux => {
+        Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
             let mut file = file;
             file.push(vec![Kernel(Settings)]);
             file.push(vec![Kernel(Quit)]);

@@ -167,7 +167,10 @@ pub struct WorkspaceEngine {
     #[cfg(any(test, feature = "test-hooks"))]
     undo_fault: Mutex<Option<(usize, usize)>>,
     /// Steps a write-back may take before a test stops it.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(all(
+        any(test, feature = "test-hooks"),
+        not(any(target_os = "ios", target_os = "android"))
+    ))]
     write_back_fault: Mutex<Option<(usize, usize)>>,
     /// Test hook: how many changes runs logged.
     #[cfg(any(test, feature = "test-hooks"))]
@@ -357,7 +360,10 @@ impl WorkspaceEngine {
             stale_records: Mutex::new(HashSet::new()),
             #[cfg(any(test, feature = "test-hooks"))]
             undo_fault: Mutex::new(None),
-            #[cfg(any(test, feature = "test-hooks"))]
+            #[cfg(all(
+                any(test, feature = "test-hooks"),
+                not(any(target_os = "ios", target_os = "android"))
+            ))]
             write_back_fault: Mutex::new(None),
             #[cfg(any(test, feature = "test-hooks"))]
             run_changes_logged: AtomicU64::new(0),

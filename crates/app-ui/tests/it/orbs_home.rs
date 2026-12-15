@@ -351,6 +351,7 @@ fn this_device() -> &'static str {
         Platform::MacOs => "This Mac",
         Platform::Windows => "This PC",
         Platform::Linux => "This computer",
+        Platform::Ios | Platform::Android => "This device",
     }
 }
 

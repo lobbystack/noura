@@ -5,22 +5,28 @@
 
 use std::{io, path::Path};
 
-/// The desktop platform, which decides what the file tree's menu offers.
+/// The platform, which decides what the file tree's menu offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
     MacOs,
     Windows,
     Linux,
+    Ios,
+    Android,
 }
 
 impl Platform {
-    /// The platform this build runs on. Every system that isn't macOS or
-    /// Windows behaves as Linux.
+    /// The platform this build runs on. Every desktop system that isn't
+    /// macOS or Windows behaves as Linux.
     pub fn current() -> Self {
         if cfg!(target_os = "macos") {
             Self::MacOs
         } else if cfg!(target_os = "windows") {
             Self::Windows
+        } else if cfg!(target_os = "ios") {
+            Self::Ios
+        } else if cfg!(target_os = "android") {
+            Self::Android
         } else {
             Self::Linux
         }
@@ -32,6 +38,8 @@ impl Platform {
             Self::MacOs => "Reveal in Finder",
             Self::Windows => "Show in Explorer",
             Self::Linux => "Show in file manager",
+            Self::Ios => "Show in Files",
+            Self::Android => "Show in file manager",
         }
     }
 
@@ -41,16 +49,24 @@ impl Platform {
         matches!(self, Self::MacOs | Self::Windows)
     }
 
+    /// Whether the platform has a system trash for deleted items. Phones
+    /// have none, so deleted items go to the workspace's own trash folder.
+    pub fn has_trash(self) -> bool {
+        !matches!(self, Self::Ios | Self::Android)
+    }
+
     /// Whether the platform has a terminal Noura can rely on: Terminal on
     /// macOS, and Windows Terminal or PowerShell on Windows. Linux has no
-    /// one terminal, so Noura doesn't offer Open in Terminal there.
+    /// one terminal, so Noura doesn't offer Open in Terminal there, and
+    /// phones have none either.
     pub fn has_terminal(self) -> bool {
         matches!(self, Self::MacOs | Self::Windows)
     }
 
     /// Whether a tree row dragged out of the window can become a native
     /// drag that hands the file manager a copy. Linux can't, because the
-    /// window has no GTK side to start one from.
+    /// window has no GTK side to start one from, and phones have no
+    /// window-level file drag.
     pub fn drags_out(self) -> bool {
         matches!(self, Self::MacOs | Self::Windows)
     }

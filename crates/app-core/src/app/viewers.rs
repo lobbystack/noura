@@ -451,6 +451,8 @@ impl crate::Workspace {
                         Platform::MacOs => "Finder",
                         Platform::Windows => "Explorer",
                         Platform::Linux => "your file manager",
+                        Platform::Ios => "Files",
+                        Platform::Android => "your file manager",
                     };
                     return Err(AppError::new(
                         "open_not_allowed",

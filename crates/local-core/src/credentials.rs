@@ -25,10 +25,12 @@ pub trait CredentialStore: Send + Sync {
     fn delete(&self, reference: &str) -> Result<()>;
 }
 
-/// The operating system's credential store: Keychain on macOS, Credential
-/// Manager on Windows and the Secret Service on Linux.
+/// The operating system's credential store: Keychain on macOS, the Data
+/// Protection Keychain on iOS, Credential Manager on Windows and the Secret
+/// Service on Linux.
 pub struct SystemCredentials;
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 impl CredentialStore for SystemCredentials {
     fn set(&self, reference: &str, secret: &str) -> Result<()> {
         keyring::Entry::new(AI_SERVICE, reference)
@@ -48,6 +50,41 @@ impl CredentialStore for SystemCredentials {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err(credential_error("ai_credential_delete")),
         }
+    }
+}
+
+#[cfg(target_os = "ios")]
+impl CredentialStore for SystemCredentials {
+    fn set(&self, reference: &str, secret: &str) -> Result<()> {
+        crate::device_keychain::ios::write(AI_SERVICE, reference, secret.as_bytes())
+            .map_err(|_| credential_error("ai_credential_set"))
+    }
+
+    fn get(&self, reference: &str) -> Result<String> {
+        let bytes = crate::device_keychain::ios::read(AI_SERVICE, reference)
+            .map_err(|_| credential_error("ai_credential_get"))?
+            .ok_or_else(|| credential_error("ai_credential_get"))?;
+        String::from_utf8(bytes).map_err(|_| credential_error("ai_credential_get"))
+    }
+
+    fn delete(&self, reference: &str) -> Result<()> {
+        crate::device_keychain::ios::delete(AI_SERVICE, reference)
+            .map_err(|_| credential_error("ai_credential_delete"))
+    }
+}
+
+#[cfg(target_os = "android")]
+impl CredentialStore for SystemCredentials {
+    fn set(&self, _reference: &str, _secret: &str) -> Result<()> {
+        Err(credential_error("ai_credential_set"))
+    }
+
+    fn get(&self, _reference: &str) -> Result<String> {
+        Err(credential_error("ai_credential_get"))
+    }
+
+    fn delete(&self, _reference: &str) -> Result<()> {
+        Ok(())
     }
 }
 

@@ -3,13 +3,14 @@
 //! X-Wing seed and its session token, in items that never sync or migrate
 //! to another machine.
 //!
-//! On macOS each item is a data protection keychain item, accessible only
-//! while the Mac is unlocked and only on this device
+//! On macOS and iOS each item is a data protection keychain item, accessible
+//! only while the device is unlocked and only on this device
 //! (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`), with synchronization
 //! off, so neither iCloud Keychain nor a migration or backup restore to
-//! another Mac carries it. That keychain needs a keychain access group,
-//! which only a build with a provisioning profile holds. Any other build
-//! gets `errSecMissingEntitlement` and keeps the item in the login keychain
+//! another device carries it. On iOS that is the only store. On macOS the
+//! data protection keychain needs a keychain access group, which only a build
+//! with a provisioning profile holds. Any other build gets
+//! `errSecMissingEntitlement` and keeps the item in the login keychain
 //! instead, with the access list that trusts the app that made it. A login
 //! keychain item has no ThisDeviceOnly class, so a migration or a backup
 //! restore can carry it to another Mac. The data protection keychain stays
@@ -44,7 +45,7 @@ fn unavailable() -> crate::CoreError {
 }
 
 /// One keychain, whose failures are the `OSStatus` it answered.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "ios", test))]
 trait Keychain {
     fn read(&self, reference: &str) -> std::result::Result<Option<Vec<u8>>, i32>;
     fn write(&self, reference: &str, value: &[u8]) -> std::result::Result<(), i32>;
@@ -116,7 +117,7 @@ impl<P: Keychain, L: Keychain> Fallback<P, L> {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod platform {
     use security_framework::access_control::{ProtectionMode, SecAccessControl};
     use security_framework::passwords::{
@@ -124,20 +125,37 @@ mod platform {
     };
     use security_framework::passwords_options::PasswordOptions;
 
-    use super::{DEVICE_SERVICE, Fallback, Keychain};
+    #[cfg(target_os = "macos")]
+    use super::Fallback;
+    #[cfg(target_os = "ios")]
+    use super::unavailable;
+    use super::{DEVICE_SERVICE, Keychain};
     use crate::Result;
 
     /// `errSecItemNotFound`.
     const NOT_FOUND: i32 = -25300;
+    /// `errSecDuplicateItem`.
+    #[cfg(target_os = "ios")]
+    const DUPLICATE: i32 = -25299;
+    /// `errSecParam`: iOS rejects a `SecItemUpdate` whose search query holds
+    /// `kSecAttrAccessControl`.
+    #[cfg(target_os = "ios")]
+    const INVALID_PARAMETER: i32 = -50;
 
-    /// The data protection keychain: an item that never leaves this Mac.
+    /// The data protection keychain: an item that never leaves this Mac or
+    /// iPhone.
     struct Protected;
 
     /// The login keychain: an item whose access list trusts this app.
+    #[cfg(target_os = "macos")]
     struct Login;
 
     fn protected_options(reference: &str) -> PasswordOptions {
-        let mut options = PasswordOptions::new_generic_password(DEVICE_SERVICE, reference);
+        protected_options_in(DEVICE_SERVICE, reference)
+    }
+
+    fn protected_options_in(service: &str, reference: &str) -> PasswordOptions {
+        let mut options = PasswordOptions::new_generic_password(service, reference);
         options.use_protected_keychain();
         options.set_access_synchronized(Some(false));
         options
@@ -159,13 +177,9 @@ mod platform {
         }
     }
 
-    impl Keychain for Protected {
-        fn read(&self, reference: &str) -> std::result::Result<Option<Vec<u8>>, i32> {
-            read_item(protected_options(reference))
-        }
-
-        fn write(&self, reference: &str, value: &[u8]) -> std::result::Result<(), i32> {
-            let mut options = protected_options(reference);
+    fn write_item(service: &str, reference: &str, value: &[u8]) -> std::result::Result<(), i32> {
+        let write = || {
+            let mut options = protected_options_in(service, reference);
             let access = SecAccessControl::create_with_protection(
                 Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly),
                 0,
@@ -173,6 +187,28 @@ mod platform {
             .map_err(|error| error.code())?;
             options.set_access_control(access);
             set_generic_password_options(value, options).map_err(|error| error.code())
+        };
+        match write() {
+            Ok(()) => Ok(()),
+            // Updating an existing item on iOS can reject the access control
+            // in the match query. Replacing the item keeps its class and
+            // leaves no stale secret behind.
+            #[cfg(target_os = "ios")]
+            Err(code) if matches!(code, INVALID_PARAMETER | DUPLICATE) => {
+                delete_item(protected_options_in(service, reference))?;
+                write()
+            }
+            Err(code) => Err(code),
+        }
+    }
+
+    impl Keychain for Protected {
+        fn read(&self, reference: &str) -> std::result::Result<Option<Vec<u8>>, i32> {
+            read_item(protected_options(reference))
+        }
+
+        fn write(&self, reference: &str, value: &[u8]) -> std::result::Result<(), i32> {
+            write_item(DEVICE_SERVICE, reference, value)
         }
 
         fn delete(&self, reference: &str) -> std::result::Result<(), i32> {
@@ -180,6 +216,31 @@ mod platform {
         }
     }
 
+    /// The credential store item a phone app keeps under `service` in its
+    /// Data Protection Keychain, shareable with `credentials.rs`.
+    #[cfg(target_os = "ios")]
+    pub(super) fn read_in(
+        service: &str,
+        reference: &str,
+    ) -> std::result::Result<Option<Vec<u8>>, i32> {
+        read_item(protected_options_in(service, reference))
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(super) fn write_in(
+        service: &str,
+        reference: &str,
+        value: &[u8],
+    ) -> std::result::Result<(), i32> {
+        write_item(service, reference, value)
+    }
+
+    #[cfg(target_os = "ios")]
+    pub(super) fn delete_in(service: &str, reference: &str) -> std::result::Result<(), i32> {
+        delete_item(protected_options_in(service, reference))
+    }
+
+    #[cfg(target_os = "macos")]
     impl Keychain for Login {
         fn read(&self, reference: &str) -> std::result::Result<Option<Vec<u8>>, i32> {
             read_item(PasswordOptions::new_generic_password(
@@ -201,26 +262,63 @@ mod platform {
         }
     }
 
+    #[cfg(target_os = "macos")]
     static KEYCHAINS: Fallback<Protected, Login> = Fallback {
         protected: Protected,
         login: Login,
         noted: std::sync::atomic::AtomicBool::new(false),
     };
 
+    #[cfg(target_os = "macos")]
     pub fn read(reference: &str) -> Result<Option<Vec<u8>>> {
         KEYCHAINS.read(reference)
     }
 
+    #[cfg(target_os = "ios")]
+    pub fn read(reference: &str) -> Result<Option<Vec<u8>>> {
+        Protected.read(reference).map_err(|_| unavailable())
+    }
+
+    #[cfg(target_os = "macos")]
     pub fn write(reference: &str, value: &[u8]) -> Result<()> {
         KEYCHAINS.write(reference, value)
     }
 
+    #[cfg(target_os = "ios")]
+    pub fn write(reference: &str, value: &[u8]) -> Result<()> {
+        Protected.write(reference, value).map_err(|_| unavailable())
+    }
+
+    #[cfg(target_os = "macos")]
     pub fn delete(reference: &str) -> Result<()> {
         KEYCHAINS.delete(reference)
     }
+
+    #[cfg(target_os = "ios")]
+    pub fn delete(reference: &str) -> Result<()> {
+        Protected.delete(reference).map_err(|_| unavailable())
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "android")]
+mod platform {
+    use super::unavailable;
+    use crate::Result;
+
+    pub fn read(_reference: &str) -> Result<Option<Vec<u8>>> {
+        Err(unavailable())
+    }
+
+    pub fn write(_reference: &str, _value: &[u8]) -> Result<()> {
+        Err(unavailable())
+    }
+
+    pub fn delete(_reference: &str) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
 mod platform {
     use super::{DEVICE_SERVICE, unavailable};
     use crate::Result;
@@ -270,6 +368,32 @@ mod platform {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err(unavailable()),
         }
+    }
+}
+
+/// The same Data Protection Keychain item class for another service's
+/// secrets, such as the AI provider keys in `credentials.rs`.
+#[cfg(target_os = "ios")]
+pub(crate) mod ios {
+    use super::platform;
+
+    pub(crate) fn read(
+        service: &str,
+        reference: &str,
+    ) -> std::result::Result<Option<Vec<u8>>, i32> {
+        platform::read_in(service, reference)
+    }
+
+    pub(crate) fn write(
+        service: &str,
+        reference: &str,
+        value: &[u8],
+    ) -> std::result::Result<(), i32> {
+        platform::write_in(service, reference, value)
+    }
+
+    pub(crate) fn delete(service: &str, reference: &str) -> std::result::Result<(), i32> {
+        platform::delete_in(service, reference)
     }
 }
 
@@ -420,5 +544,30 @@ mod tests {
         store.delete(reference).unwrap();
         assert_eq!(read.unwrap(), "throwaway");
         assert!(store.read_optional(reference).unwrap().is_none());
+    }
+
+    /// iOS updates an existing item through `SecItemUpdate` with
+    /// `kSecAttrAccessControl`, which the Simulator and devices can refuse;
+    /// the store replaces the item through a delete and add instead.
+    #[cfg(target_os = "ios")]
+    #[test]
+    fn the_real_store_rotates_an_item_on_ios() {
+        let reference = format!("noura-device-keychain-test-{}", std::process::id());
+        let store = DeviceKeychain;
+        let _ = store.delete(&reference);
+        store.write(&reference, "first").unwrap();
+        assert_eq!(
+            store.read(&reference).unwrap().to_string(),
+            "first",
+            "the first secret lands"
+        );
+        store.write(&reference, "rotated").unwrap();
+        assert_eq!(
+            store.read(&reference).unwrap().to_string(),
+            "rotated",
+            "a new secret replaces the old one"
+        );
+        store.delete(&reference).unwrap();
+        assert!(store.read_optional(&reference).unwrap().is_none());
     }
 }

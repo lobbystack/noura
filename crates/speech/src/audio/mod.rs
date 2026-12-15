@@ -18,6 +18,7 @@ use crate::{Result, SpeechError};
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod in_use;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod mic;
 mod resample;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -78,7 +79,17 @@ pub struct SystemAudio;
 
 impl AudioBackend for SystemAudio {
     fn microphones(&self) -> Result<Vec<Microphone>> {
-        mic::microphones()
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        {
+            mic::microphones()
+        }
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            Err(SpeechError::failed(
+                "microphone_unavailable",
+                "Noura can't record the microphone on this computer.",
+            ))
+        }
     }
 
     fn open(
@@ -89,7 +100,16 @@ impl AudioBackend for SystemAudio {
         failed: FailureSink,
     ) -> Result<Box<dyn Capture>> {
         match source {
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             Source::Microphone => mic::open(microphone.map(str::to_owned), sink, failed),
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            Source::Microphone => {
+                let _ = (microphone, sink, failed);
+                Err(SpeechError::failed(
+                    "microphone_unavailable",
+                    "Noura can't record the microphone on this computer.",
+                ))
+            }
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             Source::SystemAudio => system::open(sink, failed),
             #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]

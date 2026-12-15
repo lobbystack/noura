@@ -172,6 +172,8 @@ fn reveal_label(path: &str, platform: Platform) -> String {
         Platform::MacOs => "Finder",
         Platform::Windows => "Explorer",
         Platform::Linux => "the file manager",
+        Platform::Ios => "the Files app",
+        Platform::Android => "the file manager",
     };
     format!("Show {path} in {manager}")
 }

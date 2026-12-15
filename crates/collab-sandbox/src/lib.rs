@@ -111,7 +111,7 @@ pub const VARIABLE_COSTS: [(&str, u8); 16] = [
 pub fn test_backend() -> Backend {
     match std::env::var("NOURA_SANDBOX_BACKEND").as_deref() {
         Err(_) | Ok("" | "cranelift") => Backend::Cranelift,
-        #[cfg(feature = "pulley")]
+        #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
         Ok("pulley") => Backend::Pulley,
         Ok(other) => panic!(
             "NOURA_SANDBOX_BACKEND={other} names no backend this build runs: \

@@ -19,7 +19,7 @@ use sync_protocol::types::{Id, from_hex};
 pub fn sandbox() -> &'static Sandbox {
     match collab_sandbox::test_backend() {
         Backend::Cranelift => cranelift(),
-        #[cfg(feature = "pulley")]
+        #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
         Backend::Pulley => pulley(),
     }
 }
@@ -31,7 +31,7 @@ pub fn cranelift() -> &'static Sandbox {
 }
 
 /// The sandbox on Pulley, compiled once per test binary.
-#[cfg(feature = "pulley")]
+#[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
 pub fn pulley() -> &'static Sandbox {
     static SANDBOX: OnceLock<Sandbox> = OnceLock::new();
     SANDBOX.get_or_init(|| Sandbox::new(Backend::Pulley).expect("the sandbox starts"))
@@ -42,7 +42,7 @@ pub fn pulley() -> &'static Sandbox {
 pub fn backends() -> Vec<(&'static str, &'static Sandbox)> {
     #[allow(unused_mut)]
     let mut all = vec![("cranelift", cranelift())];
-    #[cfg(feature = "pulley")]
+    #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
     all.push(("pulley", pulley()));
     all
 }

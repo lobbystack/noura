@@ -33,6 +33,7 @@ pub const FAILED_PRESS_TIMEOUT: Duration = Duration::from_millis(500);
 /// Where Noura can't tell when an app read the clipboard.
 pub const FIXED_WAIT: Duration = Duration::from_millis(500);
 /// How long the paste keys stay down.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 const HOLD: Duration = Duration::from_millis(100);
 
 /// Pastes and copies. The kernel uses [`SystemPaste`]; tests a fake.
@@ -89,15 +90,25 @@ impl Transaction {
     }
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn clipboard_failed() -> SpeechError {
     SpeechError::failed("clipboard_failed", "Noura couldn't use the clipboard.")
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn keys_failed() -> SpeechError {
     SpeechError::failed(
         "paste_keys_failed",
         "Noura couldn't press keys in the other app. Allow Noura in your system's \
          accessibility settings.",
+    )
+}
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn unavailable() -> SpeechError {
+    SpeechError::failed(
+        "paste_unavailable",
+        "Noura can't paste into other apps on this computer.",
     )
 }
 
@@ -107,33 +118,50 @@ pub struct SystemPaste;
 
 impl Paster for SystemPaste {
     fn paste(&self, text: &str, typing: bool) -> Result<()> {
-        if typing {
-            // macOS traps when enigo looks up keys off the main thread.
-            #[cfg(target_os = "macos")]
-            {
-                let text = text.to_owned();
-                return crate::main_thread::run(move |_| type_text(&text))
-                    .map_err(|_| busy("paste"))?;
-            }
-            #[cfg(not(target_os = "macos"))]
-            return type_text(text);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            let _ = (text, typing);
+            return Err(unavailable());
         }
-        platform::paste(text)
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        {
+            if typing {
+                // macOS traps when enigo looks up keys off the main thread.
+                #[cfg(target_os = "macos")]
+                {
+                    let text = text.to_owned();
+                    return crate::main_thread::run(move |_| type_text(&text))
+                        .map_err(|_| busy("paste"))?;
+                }
+                #[cfg(not(target_os = "macos"))]
+                return type_text(text);
+            }
+            platform::paste(text)
+        }
     }
 
     fn copy(&self, text: &str) -> Result<()> {
-        // The pasteboard belongs to the main thread on macOS. Windows and
-        // Linux take the clipboard from any thread.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "ios", target_os = "android"))]
         {
-            let text = text.to_owned();
-            crate::main_thread::run(move |_| set_clipboard(&text)).map_err(|_| busy("copy"))?
+            let _ = text;
+            return Err(unavailable());
         }
-        #[cfg(not(target_os = "macos"))]
-        set_clipboard(text)
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        {
+            // The pasteboard belongs to the main thread on macOS. Windows and
+            // Linux take the clipboard from any thread.
+            #[cfg(target_os = "macos")]
+            {
+                let text = text.to_owned();
+                crate::main_thread::run(move |_| set_clipboard(&text)).map_err(|_| busy("copy"))?
+            }
+            #[cfg(not(target_os = "macos"))]
+            set_clipboard(text)
+        }
     }
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn set_clipboard(text: &str) -> Result<()> {
     let mut clipboard = arboard::Clipboard::new().map_err(|_| clipboard_failed())?;
     clipboard.set_text(text).map_err(|_| clipboard_failed())
@@ -148,6 +176,7 @@ fn busy(doing: &str) -> SpeechError {
     )
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn enigo() -> Result<enigo::Enigo> {
     enigo::Enigo::new(&enigo::Settings::default()).map_err(|error| {
         tracing::warn!(%error, "enigo didn't start");
@@ -155,6 +184,7 @@ fn enigo() -> Result<enigo::Enigo> {
     })
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn type_text(text: &str) -> Result<()> {
     use enigo::Keyboard;
     #[cfg(target_os = "linux")]
@@ -165,6 +195,7 @@ fn type_text(text: &str) -> Result<()> {
 }
 
 /// Press `modifier` and `key` together.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn chord(modifier: enigo::Key, key: enigo::Key) -> Result<()> {
     use enigo::{Direction, Keyboard};
     let mut enigo = enigo()?;
@@ -926,7 +957,13 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "linux",
+    target_os = "ios",
+    target_os = "android"
+)))]
 mod platform {
     use super::*;
 

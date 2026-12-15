@@ -86,7 +86,9 @@ impl TreeKey {
         let mac = platform == Platform::MacOs;
         let (command, control) = match platform {
             Platform::MacOs => (press.cmd, press.ctrl),
-            Platform::Windows | Platform::Linux => (press.ctrl, press.cmd),
+            Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
+                (press.ctrl, press.cmd)
+            }
         };
         if control || press.alt {
             return None;

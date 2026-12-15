@@ -80,7 +80,9 @@ const PAYLOAD_OVERHEAD: usize = 128;
 fn sandbox() -> Result<&'static Sandbox, SyncError> {
     static SANDBOX: OnceLock<Result<Sandbox, String>> = OnceLock::new();
     SANDBOX
-        .get_or_init(|| Sandbox::new(Backend::Cranelift).map_err(|error| error.to_string()))
+        .get_or_init(|| {
+            Sandbox::new(Backend::default_for_host()).map_err(|error| error.to_string())
+        })
         .as_ref()
         .map_err(|error| {
             crate::sync::local_failure("Live editing stopped on this computer.", error)

@@ -25,7 +25,7 @@ pub fn backend() -> Backend {
     #[cfg(feature = "pulley")]
     return Backend::Pulley;
     #[cfg(not(feature = "pulley"))]
-    Backend::Cranelift
+    Backend::default_for_host()
 }
 
 /// A host on [`backend`] whose library is `library`.

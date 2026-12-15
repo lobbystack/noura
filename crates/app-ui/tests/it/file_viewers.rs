@@ -521,7 +521,9 @@ fn the_page_field_follows_the_top_of_the_view_and_goes_to_the_page_you_type() {
 fn command_on(platform: Platform) -> Modifiers {
     match platform {
         Platform::MacOs => Modifiers::MAC_CMD | Modifiers::COMMAND,
-        Platform::Windows | Platform::Linux => Modifiers::CTRL | Modifiers::COMMAND,
+        Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
+            Modifiers::CTRL | Modifiers::COMMAND
+        }
     }
 }
 
