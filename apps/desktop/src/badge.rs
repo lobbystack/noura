@@ -35,7 +35,9 @@ impl<S: BadgeSink> Badge<S> {
     }
 }
 
-/// The badge's text: none at zero, the count up to 99, then `99+`.
+/// The badge's text: none at zero, the count up to 99, then `99+`. The
+/// Dock and the taskbar draw it; a Linux launcher takes the count itself.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub fn label(count: u32) -> Option<String> {
     match count {
         0 => None,
