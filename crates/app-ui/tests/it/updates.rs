@@ -239,3 +239,48 @@ fn every_screen_offers_restart_until_you_choose_later() {
     assert!(harness.query_by_label("Noura 0.3.0 is ready").is_none());
     assert_eq!(*source.log.lock().unwrap(), ["check", "download"]);
 }
+
+#[test]
+fn the_restart_offer_sits_above_a_notice_without_overlapping() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    support::create_workspace(app_data.path(), &folder);
+    std::fs::write(folder.join("Plan.md"), "See [[Missing]] soon.\n").unwrap();
+    let source = FakeSource::default();
+    *source.release.lock().unwrap() = Some("0.3.0".into());
+    let app = app_with(&source, app_data.path());
+    let mut harness = support::test_window(
+        app,
+        app_core::Platform::current(),
+        FakePicker::default(),
+        (),
+    );
+    support::settle(&mut harness);
+    harness.state_mut().app_mut().check_for_updates();
+    wait_for(&mut harness, "Noura 0.3.0 is ready");
+
+    harness
+        .state_mut()
+        .app_mut()
+        .open_file("Plan.md", app_core::OpenAs::Kept);
+    support::settle(&mut harness);
+    let tab = harness
+        .state()
+        .app()
+        .active_tab()
+        .expect("the note opened")
+        .id();
+    harness
+        .state_mut()
+        .app_mut()
+        .follow_note_link(tab, "Missing", app_core::OpenAs::Preview);
+    harness.run();
+    harness.get_by_label("Couldn't open the link");
+    let notice_top = harness.get_by_label("Couldn't open the link").rect().top();
+    let later = harness.get_by_role_and_label(Role::Button, "Later").rect();
+    assert!(
+        later.bottom() < notice_top,
+        "the update offer {later:?} overlaps the notice at {notice_top}"
+    );
+}

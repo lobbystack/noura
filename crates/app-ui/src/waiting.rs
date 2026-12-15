@@ -43,7 +43,7 @@ pub(crate) fn list(ui: &mut Ui, app: &mut App) {
     }
     note_drawn(ui);
     let count = u32::try_from(items.len()).ok();
-    crate::plugin_view::section_header(ui, TITLE, count, None);
+    crate::plugin_view::section_header_with_icon(ui, TITLE, count, None, Some(crate::icons::AI));
     let details: Vec<String> = items.iter().map(|item| app.waiting_detail(item)).collect();
     let mut pressed = None;
     let builder = UiBuilder::new()

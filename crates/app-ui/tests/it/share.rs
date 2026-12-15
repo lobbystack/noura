@@ -13,8 +13,11 @@ use app_core::shares::{
     WorkspaceLinkEntry,
 };
 use app_ui::NouraUi;
-use egui::accesskit::Role;
-use egui_kittest::{Harness, kittest::Queryable};
+use egui::{Key, accesskit::Role};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use support::FakePicker;
 
 #[derive(Default)]
@@ -91,20 +94,24 @@ fn the_dialog_creates_copies_and_revokes_links() {
         workspace_links: vec![
             WorkspaceLinkEntry {
                 token_hash: own,
-                label: "Link 01010101 from this computer, expires 2026-11-29 10:00".into(),
+                label: "Link 01010101 from this computer".into(),
+                expires: "2026-11-30 10:00".into(),
                 expires_at: 1,
                 own: true,
                 creator_removed: false,
             },
             WorkspaceLinkEntry {
                 token_hash: orphan,
-                label: "Link 02020202 from device abcdabcd, which left the workspace, expires 2026-11-02 08:00".into(),
+                label: "Link 02020202 from device abcdabcd, which left the workspace".into(),
+                expires: "2026-11-02 08:00".into(),
                 expires_at: 1,
                 own: false,
                 creator_removed: true,
             },
         ],
-        copy: Some(LinkText("https://sync.example.com/s/token#keys".to_owned().into())),
+        copy: Some(LinkText(
+            "https://sync.example.com/s/token#keys".to_owned().into(),
+        )),
         ..ShareScreen::default()
     };
     let mut harness = harness(app_data.path(), shares.clone());
@@ -114,10 +121,36 @@ fn the_dialog_creates_copies_and_revokes_links() {
         "the new link is copied once"
     );
     harness.get_by_label("Share \u{201c}Plan\u{201d}");
-    harness.get_by_label("Expires 2026-11-29 10:00, version 2");
-    harness.get_by_label(
-        "Link 02020202 from device abcdabcd, which left the workspace, expires 2026-11-02 08:00",
+    let note_expiry = harness
+        .query_all_by_label("Expires 2026-11-29 10:00")
+        .next()
+        .expect("the note's link shows its expiry");
+    assert_eq!(
+        note_expiry.accesskit_node().description().as_deref(),
+        Some("Version 2")
     );
+    let workspace_expiry = harness.get_by_label("Expires 2026-11-30 10:00");
+    assert_eq!(
+        workspace_expiry.accesskit_node().description().as_deref(),
+        Some("Link 01010101 from this computer")
+    );
+    harness.get_by_label("Expires 2026-11-02 08:00");
+    assert_eq!(
+        harness.get_all_by_label("Created on this computer").count(),
+        2
+    );
+    harness.get_by_label("Created on another device");
+    assert!(
+        harness.query_by_label_contains("01010101").is_none(),
+        "internal ids stay out of visible text"
+    );
+    let slider = harness.get_by_role_and_label(Role::Slider, "Link expiry");
+    assert_eq!(slider.accesskit_node().numeric_value(), Some(30.0));
+    slider.focus();
+    harness.run();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(shares.taken(), vec![ShareAction::SetDays(29)]);
     harness
         .get_by_role_and_label(Role::Button, "Copy link")
         .click();
@@ -133,6 +166,28 @@ fn the_dialog_creates_copies_and_revokes_links() {
         .collect::<Vec<_>>();
     assert_eq!(revokes.len(), 3);
     revokes[2].click();
+    harness.run();
+    assert!(shares.taken().is_empty(), "revoking asks first");
+    let confirm = harness.get_by_role_and_label(Role::Dialog, "Revoke link");
+    confirm
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    assert!(shares.taken().is_empty());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Revoke link")
+            .is_none()
+    );
+    let revokes = harness
+        .get_all_by_role_and_label(Role::Button, "Revoke")
+        .collect::<Vec<_>>();
+    revokes[2].click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Dialog, "Revoke link")
+        .get_by_role_and_label(Role::Button, "Revoke")
+        .click();
     harness.run();
     assert_eq!(shares.taken(), vec![ShareAction::Revoke(orphan)]);
 }

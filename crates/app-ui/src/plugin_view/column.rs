@@ -74,6 +74,18 @@ pub(super) fn section(
 /// section. Returns whether you pressed it. Waiting for you, which Noura
 /// draws itself, heads its list with the same title.
 pub(crate) fn header(ui: &mut Ui, title: &str, count: Option<u32>, open: Option<bool>) -> bool {
+    header_with_icon(ui, title, count, open, None)
+}
+
+/// [`header`] with an optional icon before its title, as the Inbox's
+/// sections use.
+pub(crate) fn header_with_icon(
+    ui: &mut Ui,
+    title: &str,
+    count: Option<u32>,
+    open: Option<bool>,
+    icon: Option<icons::Icon>,
+) -> bool {
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Heading)
@@ -99,7 +111,12 @@ pub(crate) fn header(ui: &mut Ui, title: &str, count: Option<u32>, open: Option<
                 icons::CARET_RIGHT
             }
         });
-        let mut width = title_galley.size().x;
+        let icon_room = if icon.is_some() {
+            crate::theme::ICON_SMALL + crate::theme::spacing(ui.ctx()).gap_icon
+        } else {
+            0.0
+        };
+        let mut width = icon_room + title_galley.size().x;
         if let Some(galley) = &count_galley {
             width += 8.0 + galley.size().x;
         }
@@ -135,6 +152,14 @@ pub(crate) fn header(ui: &mut Ui, title: &str, count: Option<u32>, open: Option<
             }
             let mut x = rect.left();
             let y = rect.center().y;
+            if let Some(icon) = icon {
+                let square = Rect::from_center_size(
+                    pos2(x + crate::theme::ICON_SMALL / 2.0, y),
+                    vec2(crate::theme::ICON_SMALL, crate::theme::ICON_SMALL),
+                );
+                icons::paint(painter, icon, square, palette.muted_foreground, false);
+                x += icon_room;
+            }
             let title_width = title_galley.size().x;
             painter.galley(
                 pos2(x, y - title_galley.size().y / 2.0),

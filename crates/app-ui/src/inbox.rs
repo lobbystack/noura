@@ -26,6 +26,9 @@ const GREETING_SIZE: f32 = LARGE_TITLE_SIZE;
 const COLUMN_WIDTH: f32 = 672.0 - 48.0;
 /// The space between the Inbox's parts.
 const GAP: f32 = SPACE_24;
+/// The size of the Inbox's section headings, shared with its plugin
+/// sections.
+const SECTION_SIZE: f32 = BODY_SIZE + 2.0;
 
 /// A link you chose, and how to open what it names.
 enum Follow {
@@ -94,6 +97,18 @@ fn heading(ui: &mut Ui, text: &str, level: usize, size: f32) {
     });
 }
 
+/// A section heading in the Inbox: one size, weight and icon treatment
+/// for Waiting for you, Needs attention, Recent and plugin sections.
+fn section_heading(ui: &mut Ui, text: &str, icon: icons::Icon) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
+        let palette = Palette::of(ui.ctx());
+        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+        icons::paint(ui.painter(), icon, rect, palette.muted_foreground, false);
+        heading(ui, text, 1, SECTION_SIZE);
+    });
+}
+
 /// A bordered box that holds a part's rows.
 fn rows<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let palette = Palette::of(ui.ctx());
@@ -131,7 +146,7 @@ fn opened_as(ui: &Ui, response: &Response) -> Option<OpenAs> {
 fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
     let palette = Palette::of(ui.ctx());
     let mut follow = None;
-    heading(ui, "Needs attention", 1, BODY_SIZE);
+    section_heading(ui, "Needs attention", icons::WARNING);
     ui.add_space(SPACE_8);
     let list = UiBuilder::new()
         .accessibility_role(Role::List)
@@ -177,7 +192,9 @@ fn plugin_section(ui: &mut Ui, app: &mut App, window: Id, section: &InboxSection
             .any(|child| matches!(child.kind, ViewKind::Heading { .. }))
     });
     if !own_heading {
-        heading(ui, &section.title, 1, BODY_SIZE);
+        let icon = icons::of_kind(app_core::PageKind::of_plugin(&section.plugin_id))
+            .unwrap_or(icons::PUZZLE_PIECE);
+        section_heading(ui, &section.title, icon);
         ui.add_space(SPACE_8);
     }
     let empty = section
@@ -193,18 +210,7 @@ fn plugin_section(ui: &mut Ui, app: &mut App, window: Id, section: &InboxSection
 }
 
 fn recent(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
-    ui.horizontal(|ui| {
-        let palette = Palette::of(ui.ctx());
-        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-        icons::paint(
-            ui.painter(),
-            icons::NEW_NOTE,
-            rect,
-            palette.muted_foreground,
-            false,
-        );
-        heading(ui, "Recent", 1, BODY_SIZE);
-    });
+    section_heading(ui, "Recent", icons::NEW_NOTE);
     ui.add_space(SPACE_8);
     if inbox.recent.is_empty() {
         rows(ui, |ui| {

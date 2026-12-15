@@ -190,6 +190,32 @@ fn a_menu_button_opens_its_menu_from_the_keyboard() {
     assert_eq!(focused(harness).as_deref(), Some("More"));
 }
 
+#[test]
+fn a_list_rows_more_button_shows_on_keyboard_focus_without_hover() {
+    let Some(kit) = plugins::built("kit_plugin") else {
+        return;
+    };
+    let mut opened = opened(&kit);
+    let harness = &mut opened.harness;
+    open_page(harness, "Lists");
+
+    assert!(harness.query_by_label("More actions").is_none());
+    option(harness, "South bed").focus();
+    settle(harness);
+    assert!(option(harness, "South bed").is_focused());
+    let more = harness.get_by_role_and_label(Role::Button, "More actions");
+    assert_eq!(
+        more.accesskit_node().description().as_deref(),
+        Some("Actions for South bed")
+    );
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Button, "More actions")
+            .count(),
+        1
+    );
+}
+
 /// The text of each cell in the table, row by row.
 fn cells(harness: &Ui) -> Vec<String> {
     labels(
@@ -343,10 +369,12 @@ fn form_inputs_are_labeled_and_reached_by_tab_in_order() {
         labels(sun.get_all_by_role(Role::RadioButton)),
         ["Full sun", "Partial shade", "Shade"]
     );
-    form_field(harness, Role::TextInput, "Sown on");
-    form_field(harness, Role::TextInput, "Transplant at, date");
+    harness.get_by_role_and_label(Role::Label, "Sown on");
+    harness.get_by_role_and_label(Role::Label, "Transplant at");
+    form_field(harness, Role::Button, "Sown on");
+    form_field(harness, Role::Button, "Transplant at, date");
     assert_eq!(
-        form_field(harness, Role::TextInput, "Transplant at, time").value(),
+        form_field(harness, Role::Button, "Transplant at, time").value(),
         Some("09:30".into())
     );
     form_field(harness, Role::Button, "Add plant");
@@ -390,17 +418,31 @@ fn form_changes_and_submits_reach_the_plugin_with_typed_values() {
     retype(harness, "Chard");
     assert_eq!(last_event(harness), "changed name text \"Chard\"");
 
-    form_field(harness, Role::TextInput, "Sown on").focus();
+    let tomorrow = harness
+        .state()
+        .app()
+        .today()
+        .tomorrow()
+        .unwrap()
+        .to_string();
+    form_field(harness, Role::Button, "Sown on").click();
     settle(harness);
-    retype(harness, "2026-10-2");
-    // Half a date isn't a date, so the plugin hears nothing yet.
-    assert_eq!(last_event(harness), "changed name text \"Chard\"");
-    retype(harness, "2026-10-21");
-    assert_eq!(last_event(harness), "changed sown date 2026-10-21");
+    harness
+        .get_by_role_and_label(Role::Button, "Tomorrow")
+        .click();
+    settle(harness);
+    assert_eq!(last_event(harness), format!("changed sown date {tomorrow}"));
 
-    form_field(harness, Role::TextInput, "Transplant at, time").focus();
+    form_field(harness, Role::Button, "Transplant at, time").click();
     settle(harness);
-    retype(harness, "10:15");
+    harness
+        .get_by_role_and_label(Role::MenuItemRadio, "10:15")
+        .scroll_to_me();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::MenuItemRadio, "10:15")
+        .click();
+    settle(harness);
     assert_eq!(
         last_event(harness),
         "changed transplant date-time 2026-10-21T10:15:00-04:00"
@@ -426,8 +468,10 @@ fn form_changes_and_submits_reach_the_plugin_with_typed_values() {
     press(harness, Key::Enter);
     assert_eq!(
         last_event(harness),
-        "submitted new-plant: name text \"Chard\", notes multiline \"\", indoors checkbox true, \
-         sun choice partial, sown date 2026-10-21, transplant date-time 2026-10-21T10:15:00-04:00"
+        format!(
+            "submitted new-plant: name text \"Chard\", notes multiline \"\", indoors checkbox true, \
+             sun choice partial, sown date {tomorrow}, transplant date-time 2026-10-21T10:15:00-04:00"
+        )
     );
 }
 
@@ -700,31 +744,35 @@ fn each_window_keeps_its_own_selection_menu_and_typing_on_a_page() {
     assert!(harness.query_by_label("Actions for North bed").is_some());
     press(harness, Key::Escape);
     open_page(harness, "Form");
-    form_field(harness, Role::TextInput, "Sown on").focus();
+    form_field(harness, Role::Button, "Sown on").click();
     settle(harness);
-    // Half a date stays in this window's field and never reaches the
-    // plugin.
-    retype(harness, "2026-10");
-    assert!(
-        harness
-            .query_by_label("Type a date as YYYY-MM-DD.")
-            .is_some()
-    );
+    // The open date picker belongs to this window.
+    harness.get_by_role_and_label(Role::Button, "Today");
 
     show(harness, 1);
     open_page(harness, "Form");
-    let sown = form_field(harness, Role::TextInput, "Sown on").value();
-    assert_eq!(sown.as_deref().unwrap_or_default(), "");
     assert!(
         harness
-            .query_by_label("Type a date as YYYY-MM-DD.")
+            .query_by_role_and_label(Role::Button, "Today")
             .is_none()
     );
+    let sown = form_field(harness, Role::Button, "Sown on").value();
+    assert_eq!(sown.as_deref().unwrap_or_default(), "");
 
     show(harness, 0);
+    harness.get_by_role_and_label(Role::Button, "Today");
+    harness.get_by_role_and_label(Role::Button, "Today").click();
+    settle(harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Today")
+            .is_none()
+    );
     assert_eq!(
-        form_field(harness, Role::TextInput, "Sown on").value(),
-        Some("2026-10".into())
+        form_field(harness, Role::Button, "Sown on")
+            .value()
+            .as_deref(),
+        Some("Today")
     );
 }
 

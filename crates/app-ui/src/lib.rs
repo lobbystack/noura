@@ -90,6 +90,8 @@ pub struct NouraUi {
     plugin_install: plugins::InstallView,
     /// The prompt that asks before a tool call the model wants runs.
     tool_prompt: ai::ToolPromptView,
+    /// The workspace whose options menu is open in the switcher.
+    switcher_options: Option<String>,
     orb_review: ai::OrbReviewView,
     tab_bar: tab_bar::TabBarView,
     side_panel: side_panel::SidePanelView,
@@ -132,6 +134,7 @@ impl NouraUi {
             settings: settings::SettingsView::default(),
             plugin_install: plugins::InstallView::default(),
             tool_prompt: ai::ToolPromptView::default(),
+            switcher_options: None,
             orb_review: ai::OrbReviewView::default(),
             tab_bar: tab_bar::TabBarView::default(),
             side_panel: side_panel::SidePanelView::default(),

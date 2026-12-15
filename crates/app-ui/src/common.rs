@@ -9,7 +9,7 @@ use egui::{
 };
 
 use crate::theme::{
-    HAIRLINE, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_48, margin,
+    HAIRLINE, SPACE_0, SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_48, margin,
 };
 use crate::{
     NouraUi,
@@ -111,11 +111,47 @@ pub(crate) fn muted(ui: &mut Ui, text: &str) -> Response {
     )
 }
 
+/// The inset of a corner toast from the window's edges.
+pub(crate) const TOAST_INSET: f32 = SPACE_24;
+
+/// The width a corner toast's frame takes.
+pub(crate) const TOAST_WIDTH: f32 = 356.0;
+
+/// The frame of a corner toast: the legacy toast's rounded popover, with
+/// the same soft shadow and radius as the notice and update offer.
+pub(crate) fn toast_frame(ctx: &egui::Context) -> Frame {
+    let palette = Palette::of(ctx);
+    Frame::new()
+        .fill(palette.popover)
+        .stroke(Stroke::new(1.0, palette.border))
+        .corner_radius(radius(0.8))
+        .inner_margin(margin(SPACE_16))
+        .shadow(egui::Shadow {
+            offset: [0, 4],
+            blur: 12,
+            spread: 0,
+            color: Color32::from_black_alpha(26),
+        })
+}
+
+fn notice_height_id() -> Id {
+    Id::unique("notice-height")
+}
+
+/// The height of the notice drawn this frame, so another corner toast can
+/// sit above it.
+pub(crate) fn notice_height(ctx: &egui::Context) -> f32 {
+    ctx.data(|data| data.get_temp::<f32>(notice_height_id()))
+        .unwrap_or(0.0)
+}
+
 /// The current notice, if any, as the legacy toast in the window's
 /// bottom right corner: its icon, title and message, with Remove from
 /// recents or Create when the notice offers it, and Dismiss.
 pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
     let Some(notice) = state.app.notice().cloned() else {
+        ui.ctx()
+            .data_mut(|data| data.remove_temp::<f32>(notice_height_id()));
         return;
     };
     let busy = state.app.is_busy();
@@ -126,85 +162,74 @@ pub(crate) fn notice(state: &mut NouraUi, ui: &mut Ui) {
         NoticeKind::Problem => (Role::Alert, icons::FAILED),
         NoticeKind::Done => (Role::Status, icons::DONE),
     };
-    egui::Area::new(Id::unique("notice"))
+    let shown = egui::Area::new(Id::unique("notice"))
         .order(egui::Order::Foreground)
-        .anchor(egui::Align2::RIGHT_BOTTOM, [-24.0, -24.0])
+        .anchor(egui::Align2::RIGHT_BOTTOM, [-TOAST_INSET, -TOAST_INSET])
         .show(ui.ctx(), |ui| {
             let builder = UiBuilder::new().accessibility_role(role);
             ui.bounded_scope(builder, |ui| {
-                Frame::new()
-                    .fill(palette.popover)
-                    .stroke(Stroke::new(1.0, palette.border))
-                    .corner_radius(radius(0.8))
-                    .inner_margin(margin(SPACE_16))
-                    .shadow(egui::Shadow {
-                        offset: [0, 4],
-                        blur: 12,
-                        spread: 0,
-                        color: Color32::from_black_alpha(26),
-                    })
-                    .show(ui, |ui| {
-                        ui.set_width(356.0 - 32.0);
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x =
-                                crate::theme::spacing(ui.ctx()).gap_icon;
-                            let (rect, _) =
-                                ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
-                            let square =
-                                egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
-                            icons::paint(ui.painter(), icon, square, palette.foreground, false);
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y =
-                                    crate::theme::spacing(ui.ctx()).gap_tight;
-                                ui.label(RichText::new(&notice.title).font(font(
-                                    ui.ctx(),
-                                    BODY_SIZE,
-                                    Weight::Medium,
-                                )));
-                                if !notice.message.is_empty() {
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(&notice.message).size(SUPPORTING_SIZE),
-                                        )
-                                        .wrap(),
-                                    );
-                                }
-                                ui.add_space(SPACE_6); // half-step: a notice's text to its buttons
-                                ui.horizontal(|ui| {
-                                    if let Some(workspace_id) = &notice.remove_recent
-                                        && Btn::new("Remove from recents")
-                                            .variant(Variant::Default)
-                                            .size(Size::Sm)
-                                            .enabled(!busy)
-                                            .show(ui)
-                                            .clicked()
-                                    {
-                                        state.app.remove_recent(workspace_id);
-                                    }
-                                    if notice.create_note.is_some()
-                                        && Btn::new("Create")
-                                            .variant(Variant::Default)
-                                            .size(Size::Sm)
-                                            .enabled(!busy)
-                                            .show(ui)
-                                            .clicked()
-                                    {
-                                        state.app.create_linked_note();
-                                    }
-                                    if Btn::new("Dismiss")
-                                        .variant(Variant::Ghost)
+                toast_frame(ui.ctx()).show(ui, |ui| {
+                    ui.set_width(TOAST_WIDTH - 2.0 * SPACE_16);
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_icon;
+                        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
+                        let square = egui::Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
+                        icons::paint(ui.painter(), icon, square, palette.foreground, false);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y =
+                                crate::theme::spacing(ui.ctx()).gap_tight;
+                            ui.label(RichText::new(&notice.title).font(font(
+                                ui.ctx(),
+                                BODY_SIZE,
+                                Weight::Medium,
+                            )));
+                            if !notice.message.is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&notice.message).size(SUPPORTING_SIZE),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                            ui.add_space(SPACE_6); // half-step: a notice's text to its buttons
+                            ui.horizontal(|ui| {
+                                if let Some(workspace_id) = &notice.remove_recent
+                                    && Btn::new("Remove from recents")
+                                        .variant(Variant::Default)
                                         .size(Size::Sm)
+                                        .enabled(!busy)
                                         .show(ui)
                                         .clicked()
-                                    {
-                                        state.app.dismiss_notice();
-                                    }
-                                });
+                                {
+                                    state.app.remove_recent(workspace_id);
+                                }
+                                if notice.create_note.is_some()
+                                    && Btn::new("Create")
+                                        .variant(Variant::Default)
+                                        .size(Size::Sm)
+                                        .enabled(!busy)
+                                        .show(ui)
+                                        .clicked()
+                                {
+                                    state.app.create_linked_note();
+                                }
+                                if Btn::new("Dismiss")
+                                    .variant(Variant::Ghost)
+                                    .size(Size::Sm)
+                                    .show(ui)
+                                    .clicked()
+                                {
+                                    state.app.dismiss_notice();
+                                }
                             });
                         });
                     });
+                });
             });
         });
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(notice_height_id(), shown.response.rect.height());
+    });
 }
 
 /// What a [`Btn`] looks like: the legacy app's button variants.
@@ -267,7 +292,6 @@ pub(crate) struct Btn<'a> {
     enabled: bool,
     icon_only: bool,
     width: Option<f32>,
-    selected: Option<bool>,
     current: bool,
     fill: Option<Color32>,
 }
@@ -282,7 +306,6 @@ impl<'a> Btn<'a> {
             enabled: true,
             icon_only: false,
             width: None,
-            selected: None,
             current: false,
             fill: None,
         }
@@ -329,12 +352,6 @@ impl<'a> Btn<'a> {
     /// as a nav item does.
     pub(crate) fn current(mut self, current: bool) -> Self {
         self.current = current;
-        self
-    }
-
-    /// Read as a toggle that is on when `on`, as a filter does.
-    pub(crate) fn selected(mut self, on: bool) -> Self {
-        self.selected = Some(on);
         self
     }
 
@@ -413,11 +430,7 @@ impl<'a> Btn<'a> {
         };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
         let label = self.text;
-        let selected = self.selected;
-        response.widget_info(|| match selected {
-            Some(selected) => WidgetInfo::selected(Role::Button, enabled, selected, label),
-            None => WidgetInfo::labeled(Role::Button, enabled, label),
-        });
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
         if self.current {
             ui.ctx().accesskit_node_builder(response.id, |node| {
                 node.set_aria_current(egui::accesskit::AriaCurrent::Page);
@@ -654,6 +667,25 @@ pub(crate) fn segmented_with_icons<T: Clone + PartialEq>(
     segmented_responses(ui, options, chosen).0
 }
 
+/// How wide [`segmented_toggles`] draws `options`, so a row can leave it
+/// room.
+pub(crate) fn segmented_toggles_width<T>(ui: &Ui, options: &[(T, &str, Option<Icon>)]) -> f32 {
+    let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
+    options
+        .iter()
+        .map(|(_, label, icon)| {
+            let text = ui
+                .painter()
+                .layout_no_wrap((*label).to_owned(), font.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x;
+            let icon_width = if icon.is_some() { 20.0 } else { 0.0 };
+            (text + icon_width + 16.0).max(28.0) - 1.0
+        })
+        .sum::<f32>()
+        + 1.0
+}
+
 /// [`segmented_with_icons`], with each option's response, so a caller can
 /// open a menu from one, in the options' order.
 pub(crate) fn segmented_responses<T: Clone + PartialEq>(
@@ -668,19 +700,7 @@ pub(crate) fn segmented_responses<T: Clone + PartialEq>(
     let last = options.len().saturating_sub(1);
     // Measure first, so the row lays out left to right even inside a
     // right-to-left layout, such as a heading's end.
-    let width: f32 = options
-        .iter()
-        .map(|(_, label, icon)| {
-            let text = ui
-                .painter()
-                .layout_no_wrap((*label).to_owned(), font.clone(), Color32::PLACEHOLDER)
-                .size()
-                .x;
-            let icon_width = if icon.is_some() { 20.0 } else { 0.0 };
-            (text + icon_width + 16.0).max(28.0) - 1.0
-        })
-        .sum::<f32>()
-        + 1.0;
+    let width = segmented_toggles_width(ui, options);
     let layout = egui::Layout::left_to_right(egui::Align::Center);
     ui.allocate_ui_with_layout(vec2(width, 28.0), layout, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -746,6 +766,79 @@ pub(crate) fn segmented_responses<T: Clone + PartialEq>(
         None => false,
     };
     (changed, responses)
+}
+
+/// A joined group of toggle buttons, one per option, each staying filled
+/// while it is on: the segmented control's shape for independent filters.
+/// Each reads as a toggle button named for its label. Returns whether any
+/// flipped.
+pub(crate) fn segmented_toggles<T: Clone + PartialEq>(
+    ui: &mut Ui,
+    options: &[(T, &str, Option<Icon>)],
+    on: &mut [bool],
+) -> bool {
+    let palette = Palette::of(ui.ctx());
+    let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
+    let width = segmented_toggles_width(ui, options);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut changed = false;
+    ui.allocate_ui_with_layout(vec2(width, 28.0), layout, |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let last = options.len().saturating_sub(1);
+        for (index, (_, label, icon)) in options.iter().enumerate() {
+            let selected = on.get(index).copied().unwrap_or(false);
+            let galley = ui.painter().layout_no_wrap(
+                (*label).to_owned(),
+                font.clone(),
+                Color32::PLACEHOLDER,
+            );
+            let icon_width = if icon.is_some() { 16.0 + 4.0 } else { 0.0 };
+            let size = vec2((galley.size().x + icon_width + 16.0).max(28.0), 28.0);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+            response.widget_info(|| {
+                WidgetInfo::selected(Role::Button, ui.is_enabled(), selected, *label)
+            });
+            if ui.is_rect_visible(rect) {
+                let painter = ui.painter();
+                let round = 14;
+                let corner = egui::CornerRadius {
+                    nw: if index == 0 { round } else { 0 },
+                    sw: if index == 0 { round } else { 0 },
+                    ne: if index == last { round } else { 0 },
+                    se: if index == last { round } else { 0 },
+                };
+                if selected || response.hovered() {
+                    painter.rect_filled(rect, corner, palette.muted);
+                }
+                let stroke = Stroke::new(1.0, palette.input);
+                painter.rect_stroke(rect, corner, stroke, egui::StrokeKind::Inside);
+                if response.has_focus() {
+                    focus_ring(painter, rect, corner, &palette);
+                }
+                let mut x = rect.center().x - (galley.size().x + icon_width) / 2.0;
+                if let Some(icon) = icon {
+                    let square = egui::Rect::from_min_size(
+                        egui::pos2(x, rect.center().y - 8.0),
+                        vec2(16.0, 16.0),
+                    );
+                    icons::paint(painter, *icon, square, palette.foreground, false);
+                    x += icon_width;
+                }
+                let y = rect.center().y - galley.size().y / 2.0;
+                painter.galley(egui::pos2(x, y), galley, palette.foreground);
+            }
+            if response.clicked()
+                && let Some(state) = on.get_mut(index)
+            {
+                *state = !selected;
+                changed = true;
+            }
+            if index != last {
+                ui.add_space(-HAIRLINE);
+            }
+        }
+    });
+    changed
 }
 
 /// A Settings field's label: 14 px medium.
@@ -944,6 +1037,15 @@ pub(crate) fn menu_item(
     menu_item_with(ui, leading, text, detail, checked, enabled)
 }
 
+/// An icon-only button at a menu row's trailing end.
+pub(crate) struct MenuAction<'a> {
+    pub(crate) icon: Icon,
+    pub(crate) label: &'a str,
+    pub(crate) enabled: bool,
+    /// The button stays filled while its menu is open.
+    pub(crate) active: bool,
+}
+
 /// [`menu_item`] with a workspace's square or an icon before its text.
 pub(crate) fn menu_item_with(
     ui: &mut Ui,
@@ -953,6 +1055,32 @@ pub(crate) fn menu_item_with(
     checked: bool,
     enabled: bool,
 ) -> Response {
+    menu_row(ui, leading, text, detail, checked, enabled, None).0
+}
+
+/// [`menu_item_with`] with an icon-only button at its trailing end, in the
+/// slot the checkmark uses. Returns the row's response and the button's.
+pub(crate) fn menu_item_with_action(
+    ui: &mut Ui,
+    leading: Leading<'_>,
+    text: &str,
+    detail: Option<&str>,
+    enabled: bool,
+    action: MenuAction<'_>,
+) -> (Response, Response) {
+    let (row, action) = menu_row(ui, leading, text, detail, false, enabled, Some(action));
+    (row, action.expect("the row drew its action"))
+}
+
+fn menu_row(
+    ui: &mut Ui,
+    leading: Leading<'_>,
+    text: &str,
+    detail: Option<&str>,
+    checked: bool,
+    enabled: bool,
+    action: Option<MenuAction<'_>>,
+) -> (Response, Option<Response>) {
     let palette = Palette::of(ui.ctx());
     let roles = crate::theme::spacing(ui.ctx());
     let icon_room = crate::theme::ICON_SMALL + roles.gap_icon;
@@ -968,7 +1096,14 @@ pub(crate) fn menu_item_with(
             Weight::Regular
         },
     );
-    let text_width = width - 16.0 - if has_leading { icon_room } else { 0.0 } - 24.0;
+    let text_width = match action {
+        Some(_) => {
+            let trail =
+                crate::theme::ICON_SMALL + crate::theme::ROW_HEIGHT / 2.0 + roles.gap_inline;
+            width - roles.inset_row - if has_leading { icon_room } else { SPACE_0 } - trail
+        }
+        None => width - 16.0 - if has_leading { icon_room } else { 0.0 } - 24.0,
+    };
     let title = egui::WidgetText::from(RichText::new(text).font(title_font)).into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
@@ -1049,7 +1184,31 @@ pub(crate) fn menu_item_with(
             icons::paint(painter, icons::CHECK, square, palette.foreground, false);
         }
     }
-    response
+    let action = action.map(|action| {
+        let slot = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - crate::theme::ICON_SMALL, rect.center().y),
+            vec2(crate::theme::ROW_HEIGHT, crate::theme::ROW_HEIGHT),
+        );
+        let mut slot_ui = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("menu-action", action.label))
+                .max_rect(slot),
+        );
+        let mut button = Btn::icon_only(action.icon, action.label)
+            .variant(Variant::Ghost)
+            .size(Size::Sm)
+            .enabled(action.enabled);
+        if action.active {
+            let fill = if ui.visuals().dark_mode {
+                palette.muted.gamma_multiply(0.5)
+            } else {
+                palette.muted
+            };
+            button = button.fill(fill);
+        }
+        button.show(&mut slot_ui)
+    });
+    (response, action)
 }
 
 /// Paint a workspace's square in `rect`: its initial in white on its

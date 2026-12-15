@@ -8,9 +8,12 @@ use egui::{
 
 use app_core::{App, UpdateStatus};
 
-use crate::theme::{SPACE_12, margin};
+use crate::theme::{SPACE_0, SPACE_8, SPACE_12, SPACE_16, margin};
 use crate::{
-    common::{Btn, NodeBounds, Variant, description, primary_button},
+    common::{
+        Btn, NodeBounds, TOAST_INSET, TOAST_WIDTH, Variant, description, notice_height,
+        primary_button, toast_frame,
+    },
     theme::{Palette, radius},
 };
 
@@ -114,30 +117,32 @@ pub(crate) fn restart_offer(ui: &mut Ui, app: &mut App) {
     };
     let busy = app.updates().is_busy();
     let palette = Palette::of(ui.ctx());
+    let notice = notice_height(ui.ctx());
+    let gap = if notice > 0.0 { SPACE_8 } else { SPACE_0 };
     Area::new(Id::unique("update-offer"))
         .order(Order::Foreground)
-        .anchor(Align2::RIGHT_BOTTOM, [-16.0, -16.0])
+        .anchor(
+            Align2::RIGHT_BOTTOM,
+            [-TOAST_INSET, -(TOAST_INSET + notice + gap)],
+        )
         .show(ui.ctx(), |ui| {
             let builder = UiBuilder::new().accessibility_role(Role::Status);
             ui.bounded_scope(builder, |ui| {
-                Frame::popup(ui.style())
-                    .fill(palette.popover)
-                    .inner_margin(margin(SPACE_12))
-                    .show(ui, |ui| {
-                        ui.set_max_width(320.0);
-                        ui.label(RichText::new(format!("Noura {version} is ready")).strong());
-                        if let Some(problem) = &problem {
-                            alert(ui, problem, &palette);
+                toast_frame(ui.ctx()).show(ui, |ui| {
+                    ui.set_width(TOAST_WIDTH - 2.0 * SPACE_16);
+                    ui.label(RichText::new(format!("Noura {version} is ready")).strong());
+                    if let Some(problem) = &problem {
+                        alert(ui, problem, &palette);
+                    }
+                    ui.horizontal(|ui| {
+                        if primary_button(ui, "Restart", !busy).clicked() {
+                            app.restart_to_update();
                         }
-                        ui.horizontal(|ui| {
-                            if primary_button(ui, "Restart", !busy).clicked() {
-                                app.restart_to_update();
-                            }
-                            if Btn::new("Later").variant(Variant::Ghost).show(ui).clicked() {
-                                app.hide_update_offer();
-                            }
-                        });
+                        if Btn::new("Later").variant(Variant::Ghost).show(ui).clicked() {
+                            app.hide_update_offer();
+                        }
                     });
+                });
             });
         });
 }

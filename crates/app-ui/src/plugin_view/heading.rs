@@ -80,12 +80,16 @@ pub(super) fn heading(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
             // A heading in a popover is its title, as large as an
             // editable title. Every page header shares LARGE_TITLE_SIZE.
+            let inbox_section =
+                matches!(kit.place, super::Place::Section(..)) && !page && !kit.in_popover;
             let (size, weight) = if kit.in_popover {
                 (TITLE_SIZE + 2.0, Weight::Semibold)
             } else if period {
                 (PERIOD_TITLE_SIZE, Weight::Semibold)
             } else if page {
                 (LARGE_TITLE_SIZE, Weight::Semibold)
+            } else if inbox_section {
+                (BODY_SIZE + 2.0, Weight::Medium)
             } else {
                 (BODY_SIZE, Weight::Medium)
             };

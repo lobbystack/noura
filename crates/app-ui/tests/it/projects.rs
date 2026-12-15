@@ -177,19 +177,19 @@ fn a_project_opens_in_the_full_page_workspace_with_board_list_files_and_inspecto
     // Toggling the inner side panel menu opens the active side tab's own menu
     // (the Projects sidebar here) without cluttering the panel by default.
     harness
-        .get_by_role_and_label(Role::Button, "Show side panel menu")
+        .get_by_role_and_label(Role::Button, "Show side panel navigation")
         .click();
     settle(&mut harness);
-    let menu = harness.get_by_role_and_label(Role::Navigation, "Side panel menu");
+    let menu = harness.get_by_role_and_label(Role::Navigation, "Side panel navigation");
     menu.get_by_role_and_label(Role::ListBox, "Projects");
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
     harness
-        .get_by_role_and_label(Role::Button, "Hide side panel menu")
+        .get_by_role_and_label(Role::Button, "Hide side panel navigation")
         .click();
     settle(&mut harness);
     assert!(
         harness
-            .query_by_role_and_label(Role::Navigation, "Side panel menu")
+            .query_by_role_and_label(Role::Navigation, "Side panel navigation")
             .is_none()
     );
 

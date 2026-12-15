@@ -1,7 +1,7 @@
 //! The workspace switcher in the sidebar, through AccessKit.
 
 use crate::support;
-use egui::accesskit::Role;
+use egui::accesskit::{HasPopup, Role};
 use egui_kittest::kittest::{NodeT, Queryable};
 use support::{FakePicker, create_workspace, harness, settle};
 
@@ -28,7 +28,17 @@ fn the_switcher_lists_recent_workspaces_and_opens_another() {
     );
     harness.get_by_role_and_label(Role::MenuItem, "Open folder…");
     harness.get_by_role_and_label(Role::MenuItem, "New workspace…");
-    harness.get_by_label("Remove from recents");
+    assert!(harness.query_by_label("Remove from recents").is_none());
+    let options = harness.get_by_role_and_label(Role::Button, "Options for First");
+    assert_eq!(
+        options.accesskit_node().data().has_popup(),
+        Some(HasPopup::Menu)
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Options for Second")
+            .is_none()
+    );
     assert!(harness.unnamed_widgets().is_empty());
 
     harness
@@ -87,18 +97,62 @@ fn remove_from_recents_in_the_switcher_drops_the_entry() {
         .click();
     harness.run();
 
-    harness.get_by_label("Remove from recents").click();
+    harness
+        .get_by_role_and_label(Role::Button, "Options for First")
+        .click();
     harness.run();
-    let entries: Vec<_> = harness.get_all_by_label("First").collect();
-    entries.last().unwrap().click();
+    harness.get_by_role_and_label(Role::Button, "Workspace: Second");
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Remove from recents")
+        .click();
     harness.run();
 
+    assert!(harness.query_by_label("First").is_none());
+    assert!(harness.query_by_label("Remove from recents").is_none());
+    assert!(first.join(".noura/workspace.yaml").is_file());
     harness
         .get_by_role_and_label(Role::Button, "Workspace: Second")
         .click();
     harness.run();
     assert!(harness.query_by_label("First").is_none());
-    assert!(first.join(".noura/workspace.yaml").is_file());
+}
+
+#[test]
+fn a_workspace_options_menu_removes_only_that_workspace() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    for name in ["First", "Second", "Third"] {
+        create_workspace(app_data.path(), &parent.path().join(name));
+    }
+    let mut harness = harness(app_data.path(), FakePicker::default());
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Workspace: Third")
+        .click();
+    harness.run();
+
+    harness
+        .get_by_role_and_label(Role::Button, "Options for Second")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Remove from recents")
+        .click();
+    harness.run();
+
+    assert!(harness.query_by_label("Second").is_none());
+    harness
+        .get_by_role_and_label(Role::Button, "Workspace: Third")
+        .click();
+    harness.run();
+    assert!(harness.query_by_label("Second").is_none());
+    harness.get_by_role_and_label(Role::MenuItem, "First");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Third")
+            .accesskit_node()
+            .is_disabled()
+    );
 }
 
 #[test]

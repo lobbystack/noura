@@ -60,44 +60,27 @@ fn people_text(people: usize) -> String {
     }
 }
 
-/// Set up sync again for an owner of a running workspace, behind a
-/// confirmation: a member's device may be the only one that found a loss,
-/// so the owner's own device can start over without a stop of its own
-/// (§14).
-fn set_up_again(ui: &mut Ui, busy: bool, actions: &mut Vec<FolderSyncAction>) {
-    let id = ui.scope_id().with("set_up_again_confirm");
-    let asked = ui.data(|data| data.get_temp::<bool>(id).unwrap_or(false));
+/// The button that asks to set a workspace up again, for an owner of a
+/// running workspace: a member's device may be the only one that found a
+/// loss, so the owner's own device can start over without a stop of its
+/// own (§14). Returns whether you pressed it.
+fn set_up_again(ui: &mut Ui, busy: bool) -> bool {
+    let mut asked = false;
     group(ui, "Start this workspace over", |ui| {
         ui.label(
             "If the server lost part of this workspace, start it over from this folder. You invite members again, and restricted folders, share links and history reset.",
         );
-        if !asked {
-            if primary_button(ui, "Set up sync again", !busy).clicked() {
-                ui.data_mut(|data| data.insert_temp(id, true));
-            }
-            return;
-        }
-        alert(
-            ui,
-            "It closes on the server for every member. Their files stay on their computers.",
-        );
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = SPACE_8;
-            if primary_button(ui, "Close it and set up again", !busy).clicked() {
-                actions.push(FolderSyncAction::SetUpAgain);
-                ui.data_mut(|data| data.remove_temp::<bool>(id));
-            }
-            if btn(ui, "Keep this workspace", Variant::Ghost, true) {
-                ui.data_mut(|data| data.remove_temp::<bool>(id));
-            }
-        });
+        asked = primary_button(ui, "Set up sync again", !busy).clicked();
     });
+    asked
 }
 
 /// Draws the Sync section.
 pub(crate) fn section(ui: &mut Ui, app: &mut App) {
     let screen = app.folder_sync();
     let mut actions = Vec::new();
+    let confirm_id = ui.make_persistent_id("folder-sync-set-up-again");
+    let mut confirm = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
     if let Some(error) = &screen.last_error {
         alert(ui, error);
     }
@@ -131,7 +114,7 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
             if notice.set_up_again
                 && primary_button(ui, "Set up sync again", !screen.busy).clicked()
             {
-                actions.push(FolderSyncAction::SetUpAgain);
+                confirm = true;
             }
             if !notice.reset_devices
                 && !notice.set_up_again
@@ -415,8 +398,8 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     }
                 });
             }
-            if screen.can_set_up_again {
-                set_up_again(ui, screen.busy, &mut actions);
+            if screen.can_set_up_again && set_up_again(ui, screen.busy) {
+                confirm = true;
             }
         }
         // The restore notice above offers the way back.
@@ -431,6 +414,50 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 }
             });
         }
+    }
+    if confirm {
+        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("sync-set-up-again")).show(
+            ui.ctx(),
+            |ui| {
+                let builder = UiBuilder::new()
+                    .accessibility_role(Role::Dialog)
+                    .accessibility_label("Set up sync again");
+                ui.bounded_scope(builder, |ui| {
+                    ui.set_width(380.0);
+                    crate::common::dialog_title(ui, "Set up sync again?");
+                    description(
+                        ui,
+                        "It closes on the server for every member; their files stay on their computers.",
+                    );
+                    let pressed = crate::common::dialog_footer(
+                        ui,
+                        vec![
+                            Btn::new("Cancel"),
+                            Btn::new("Close it and set up again")
+                                .variant(Variant::Destructive)
+                                .enabled(!screen.busy),
+                        ],
+                    );
+                    if pressed[1].clicked() {
+                        actions.push(FolderSyncAction::SetUpAgain);
+                        confirm = false;
+                    }
+                    if pressed[0].clicked() {
+                        confirm = false;
+                    }
+                });
+            },
+        );
+        // Escape closes this question, not the Settings under it.
+        crate::escape::keep(ui.ctx(), modal.response.layer_id);
+        if modal.should_close() {
+            confirm = false;
+        }
+    }
+    if confirm {
+        ui.data_mut(|data| data.insert_temp(confirm_id, true));
+    } else {
+        ui.data_mut(|data| data.remove::<bool>(confirm_id));
     }
     for action in actions {
         app.folder_sync_action(action);

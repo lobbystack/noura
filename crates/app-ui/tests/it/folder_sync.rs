@@ -596,6 +596,15 @@ fn a_restore_notice_offers_the_way_back() {
         .get_by_role_and_label(Role::Button, "Set up sync again")
         .click();
     support::idle(&mut harness);
+    assert!(
+        fake.taken().is_empty(),
+        "it asks before closing the workspace"
+    );
+    harness
+        .get_by_role_and_label(Role::Dialog, "Set up sync again")
+        .get_by_role_and_label(Role::Button, "Close it and set up again")
+        .click();
+    support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);
 }
 
@@ -617,16 +626,23 @@ fn an_owner_sets_up_sync_again_from_a_running_workspace() {
     support::idle(&mut harness);
     assert!(fake.taken().is_empty());
     harness
-        .get_by_role_and_label(Role::Button, "Keep this workspace")
+        .get_by_role_and_label(Role::Dialog, "Set up sync again")
+        .get_by_role_and_label(Role::Button, "Cancel")
         .click();
     support::idle(&mut harness);
     assert!(fake.taken().is_empty());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Set up sync again")
+            .is_none()
+    );
 
     harness
         .get_by_role_and_label(Role::Button, "Set up sync again")
         .click();
     support::idle(&mut harness);
     harness
+        .get_by_role_and_label(Role::Dialog, "Set up sync again")
         .get_by_role_and_label(Role::Button, "Close it and set up again")
         .click();
     support::idle(&mut harness);
@@ -665,6 +681,11 @@ fn a_folder_whose_account_the_server_lost_offers_a_new_workspace() {
     let mut harness = harness(app_data.path(), fake.clone());
     harness
         .get_by_role_and_label(Role::Button, "Set up sync again")
+        .click();
+    support::idle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Dialog, "Set up sync again")
+        .get_by_role_and_label(Role::Button, "Close it and set up again")
         .click();
     support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);

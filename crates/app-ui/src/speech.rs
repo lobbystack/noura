@@ -13,10 +13,12 @@ use egui::{
     UiBuilder, WidgetInfo, accesskit::Role, vec2,
 };
 
-use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_24, margin_xy};
+use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin_xy};
 use crate::{
     ai::alert,
-    common::{Btn, NodeBounds, Size, Variant, badge, description, field_label, focus_ring, muted},
+    common::{
+        self, Btn, NodeBounds, Size, Variant, badge, description, field_label, focus_ring, muted,
+    },
     icons::{self, Icon},
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, Weight, font, radius},
 };
@@ -34,6 +36,8 @@ pub(crate) struct SpeechSettingsView {
     /// The models page last built, with the speech version, filter and
     /// language it was built for.
     page: Option<ModelsPage>,
+    /// The installed model the delete confirmation names, by ID and name.
+    confirm_delete: Option<(String, String)>,
 }
 
 /// A built models page and what it was built for.
@@ -110,7 +114,7 @@ enum Action {
     Select(String),
     Download(String),
     Cancel(String),
-    Delete(String),
+    Delete { id: String, name: String },
 }
 
 /// A box of `size` that reads as `role` named `label` with `value`, or
@@ -404,7 +408,10 @@ fn model_row(ui: &mut Ui, row: &SpeechModelRow, languages: &[String], action: &m
                                 .on_hover_text("Delete")
                                 .clicked()
                             {
-                                *action = Some(Action::Delete(row.id.clone()));
+                                *action = Some(Action::Delete {
+                                    id: row.id.clone(),
+                                    name: row.name.clone(),
+                                });
                             }
                         }
                         (false, None) => {
@@ -475,55 +482,30 @@ fn section_head(ui: &mut Ui, title: &str, columns: Option<&[String]>) {
 
 /// The search field and the two filters.
 fn search_bar(ui: &mut Ui, filter: &mut SpeechModelFilter) {
-    let palette = Palette::of(ui.ctx());
     Frame::new()
         .inner_margin(margin_xy(SPACE_12, SPACE_8))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(28.0);
-                ui.spacing_mut().item_spacing.x = GAP;
-                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-                icons::paint(
-                    ui.painter(),
-                    icons::SEARCH,
-                    rect,
-                    palette.muted_foreground,
-                    false,
-                );
-                let filters = Btn::new("Live preview").measure(ui)
-                    + Btn::new("Translates").measure(ui)
-                    + 64.0;
+                ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
+                let options = [
+                    (0usize, "Live preview", Some(icons::BROADCAST)),
+                    (1usize, "Translates", Some(icons::TRANSLATE)),
+                ];
+                let filters = common::segmented_toggles_width(ui, &options);
+                let search =
+                    (ui.available_width() - filters - ui.spacing().item_spacing.x).max(80.0);
                 ui.add(
                     TextEdit::singleline(&mut filter.search)
                         .hint_text("Search models")
-                        .frame(egui::Frame::NONE)
-                        .align(egui::Align2::LEFT_CENTER)
-                        .min_size(vec2(0.0, 28.0))
-                        .desired_width((ui.available_width() - filters).max(80.0)),
+                        .desired_width(search),
                 )
                 .accessible_name("Search models");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    for (label, icon, on) in [
-                        ("Translates", icons::TRANSLATE, &mut filter.translates),
-                        ("Live preview", icons::BROADCAST, &mut filter.live_preview),
-                    ] {
-                        let variant = if *on {
-                            Variant::Secondary
-                        } else {
-                            Variant::Ghost
-                        };
-                        if Btn::new(label)
-                            .icon(icon)
-                            .variant(variant)
-                            .selected(*on)
-                            .size(Size::Sm)
-                            .show(ui)
-                            .clicked()
-                        {
-                            *on = !*on;
-                        }
-                    }
-                });
+                let mut states = [filter.live_preview, filter.translates];
+                if common::segmented_toggles(ui, &options, &mut states) {
+                    filter.live_preview = states[0];
+                    filter.translates = states[1];
+                }
             });
         });
 }
@@ -535,17 +517,45 @@ fn title_row(ui: &mut Ui, app: &mut App) -> Option<Result<(), app_core::AppError
     ui.horizontal(|ui| {
         field_label(ui, "Models");
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            egui::ComboBox::from_id_salt("speech-language")
-                .selected_text(speech_language_name(&language))
-                .show_ui(ui, |ui| {
+            let current = speech_language_name(&language);
+            let button = Btn::new(current).size(Size::Sm);
+            let width = button.measure(ui) + SPACE_16;
+            let trigger = button.width(width).show(ui);
+            let palette = Palette::of(ui.ctx());
+            let caret = egui::Rect::from_center_size(
+                egui::pos2(trigger.rect.right() - SPACE_16, trigger.rect.center().y),
+                vec2(12.0, 12.0),
+            );
+            icons::paint(
+                ui.painter(),
+                icons::CARET_DOWN,
+                caret,
+                palette.muted_foreground,
+                false,
+            );
+            let value = current.to_owned();
+            ui.ctx().accesskit_node_builder(trigger.id, |node| {
+                node.set_role(Role::ComboBox);
+                node.set_label("Language");
+                node.set_value(value);
+                node.set_has_popup(egui::accesskit::HasPopup::Listbox);
+            });
+            egui::Popup::menu(&trigger)
+                .frame(common::menu_frame(ui.ctx()))
+                .align(egui::RectAlign::BOTTOM_END)
+                .gap(SPACE_4)
+                .width(180.0)
+                .show(|ui| {
+                    ui.set_min_width(180.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     for (code, name) in SPEECH_LANGUAGES {
-                        if ui.selectable_label(code == language, name).clicked() {
+                        let on = code == language;
+                        if common::menu_item(ui, None, name, None, on, true).clicked() {
                             chosen = Some(code);
+                            ui.close();
                         }
                     }
-                })
-                .response
-                .accessible_name("Language");
+                });
         });
     });
     chosen.map(|code| app.set_speech_language(Some(code)))
@@ -628,15 +638,48 @@ pub(crate) fn settings(ui: &mut Ui, app: &mut App, view: &mut SpeechSettingsView
     shortcuts_group(ui, app, view);
 
     if let Some(action) = action {
-        changed = Some(match action {
-            Action::Select(id) => app.select_speech_model(&id),
-            Action::Download(id) => app.download_speech_model(&id),
+        match action {
+            Action::Select(id) => changed = Some(app.select_speech_model(&id)),
+            Action::Download(id) => changed = Some(app.download_speech_model(&id)),
             Action::Cancel(id) => {
                 app.cancel_speech_download(&id);
-                Ok(())
+                changed = Some(Ok(()));
             }
-            Action::Delete(id) => app.delete_speech_model(&id),
-        });
+            Action::Delete { id, name } => view.confirm_delete = Some((id, name)),
+        }
+    }
+    if let Some((id, name)) = view.confirm_delete.clone() {
+        let modal = crate::common::dialog(ui.ctx(), egui::Id::unique("speech-delete-model")).show(
+            ui.ctx(),
+            |ui| {
+                let builder = UiBuilder::new()
+                    .accessibility_role(Role::Dialog)
+                    .accessibility_label(format!("Delete {name}"));
+                ui.bounded_scope(builder, |ui| {
+                    ui.set_width(380.0);
+                    crate::common::dialog_title(ui, &format!("Delete {name}?"));
+                    description(ui, "It leaves this computer. You can download it again.");
+                    let pressed = crate::common::dialog_footer(
+                        ui,
+                        vec![
+                            Btn::new("Cancel"),
+                            Btn::new("Delete").variant(Variant::Destructive),
+                        ],
+                    );
+                    if pressed[1].clicked() {
+                        changed = Some(app.delete_speech_model(&id));
+                        view.confirm_delete = None;
+                    }
+                    if pressed[0].clicked() {
+                        view.confirm_delete = None;
+                    }
+                });
+            },
+        );
+        crate::escape::keep(ui.ctx(), modal.response.layer_id);
+        if modal.should_close() {
+            view.confirm_delete = None;
+        }
     }
     if let Some(changed) = changed {
         view.problem = changed.err().map(|error| error.message);

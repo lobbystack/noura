@@ -50,9 +50,11 @@ pub struct NoteLinkEntry {
 pub struct WorkspaceLinkEntry {
     /// The token's hash, which revoking names.
     pub token_hash: Digest,
-    /// What the list shows: the token hash's start, the folder and device
-    /// it came from, and the expiry.
+    /// The internal description for screen readers: the token hash's start
+    /// and the device it came from.
     pub label: String,
+    /// When it expires, as local date and time.
+    pub expires: String,
     /// When it expires, in Unix seconds.
     pub expires_at: u64,
     /// Whether this device created it.

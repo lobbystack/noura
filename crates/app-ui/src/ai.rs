@@ -817,24 +817,22 @@ fn custom_form(
                     );
                 });
                 form.compatible = compatible;
-                let hint = if form.compatible {
-                    "https://"
-                } else {
-                    "http://localhost:11434/v1/"
-                };
+                crate::common::field_label(ui, "Address");
+                let hint = if form.compatible { "https://" } else { "" };
                 ui.add(
                     TextEdit::singleline(&mut form.address)
                         .hint_text(hint)
                         .desired_width(f32::INFINITY),
                 )
                 .accessible_name("Address");
-                ui.add(
-                    TextEdit::singleline(&mut form.model)
-                        .hint_text("Model")
-                        .desired_width(f32::INFINITY),
-                )
-                .accessible_name("Model");
+                if !form.compatible {
+                    crate::common::description(ui, "Uses http://localhost:11434/v1/ when empty.");
+                }
+                crate::common::field_label(ui, "Model");
+                ui.add(TextEdit::singleline(&mut form.model).desired_width(f32::INFINITY))
+                    .accessible_name("Model");
                 if form.compatible {
+                    crate::common::field_label(ui, "API key");
                     ui.add(
                         TextEdit::singleline(&mut *form.key)
                             .password(true)

@@ -320,3 +320,77 @@ fn the_plugins_page_shows_a_shipped_plugin_and_what_it_may_use() {
         .is_some()
     );
 }
+
+#[test]
+fn uninstalling_a_plugin_asks_first_and_back_returns_to_the_list() {
+    let Some(hello) = plugins::built("hello_plugin") else {
+        return;
+    };
+    let (mut harness, _folders) = opened(|app_data, parent| {
+        let folder = plugins::folder(parent, HELLO_MANIFEST, "hello_plugin.wasm", &hello);
+        install_and_enable(app_data, &folder, "hello");
+    });
+    open_settings_section(&mut harness, "Plugins");
+    open_plugin_details(&mut harness, "Hello");
+    dialog(&harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Back to plugins")
+        .click();
+    harness.run();
+    dialog(&harness, "Settings")
+        .get_by_role_and_label(Role::Button, "Hello settings")
+        .click();
+    harness.run();
+
+    let uninstall = |harness: &mut Ui| {
+        let button = dialog(harness, "Settings")
+            .get_by_role_and_label(Role::Group, "Hello")
+            .get_by_role_and_label(Role::Button, "Uninstall");
+        button.scroll_to_me();
+        harness.run();
+        dialog(harness, "Settings")
+            .get_by_role_and_label(Role::Button, "Uninstall")
+            .focus();
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+    };
+    uninstall(&mut harness);
+    assert!(
+        harness
+            .state()
+            .app()
+            .plugins()
+            .iter()
+            .any(|row| row.id == "hello" && row.installed),
+        "uninstalling asks first"
+    );
+    harness
+        .get_by_role_and_label(Role::Dialog, "Uninstall Hello")
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .app()
+            .plugins()
+            .iter()
+            .any(|row| row.id == "hello" && row.installed)
+    );
+
+    uninstall(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Dialog, "Uninstall Hello")
+        .get_by_role_and_label(Role::Button, "Uninstall")
+        .click();
+    harness.run();
+    settle(&mut harness);
+    assert!(
+        harness
+            .state()
+            .app()
+            .plugins()
+            .iter()
+            .all(|row| row.id != "hello" || !row.installed)
+    );
+}

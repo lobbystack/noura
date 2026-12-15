@@ -7,8 +7,9 @@
 //!
 //! What you type stays until the plugin draws the input with a value other
 //! than the one it drew before, so a plugin that ignores a change doesn't
-//! wipe your typing. A date field sends nothing until it holds a whole
-//! `YYYY-MM-DD` date, and says so meanwhile.
+//! wipe your typing. A date or date-and-time field uses the date picker's
+//! popover and a menu of times, and sends a canonical value only when you
+//! pick one.
 //!
 //! A name field takes the keyboard each time it appears, holding the name
 //! the plugin drew it with. Enter or leaving it sends the name it holds,
@@ -19,7 +20,7 @@
 
 use app_core::{
     Choice, Field, InputValue, PluginEvent, PluginNaming, Submission, ViewKind, ViewNode,
-    date_time_fields, date_time_value, date_value,
+    date_time_fields, date_time_value,
 };
 use egui::{
     Id, Key, Modifiers, RichText, TextEdit, Ui, UiBuilder, accesskit::Role,
@@ -27,11 +28,8 @@ use egui::{
 };
 
 use super::{Kit, boxed};
+use crate::common::{self, NodeBounds, primary_button};
 use crate::theme::{SPACE_4, SPACE_12, margin_xy};
-use crate::{
-    common::{self, NodeBounds, primary_button},
-    theme::{Palette, SUPPORTING_SIZE},
-};
 
 /// What an input remembers between frames, in egui's memory under its ID.
 #[derive(Clone)]
@@ -424,71 +422,72 @@ pub(super) fn input(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
             }
         }
         InputValue::Date(_) => {
-            ui.label(RichText::new(label).strong());
-            let response = ui
-                .add(
-                    TextEdit::singleline(&mut draft.text)
-                        .id(id.with("date"))
-                        .hint_text("YYYY-MM-DD")
-                        .desired_width(120.0),
-                )
-                .accessible_name(label);
-            if response.changed() {
-                match date_value(&draft.text) {
-                    Some(date) => {
-                        draft.invalid = false;
-                        draft.shown = InputValue::Date(date);
-                    }
-                    None => draft.invalid = true,
+            common::field_label(ui, label);
+            let held = match &draft.shown {
+                InputValue::Date(date) => date.clone(),
+                _ => None,
+            };
+            if let Some(day) = super::edit::date_control(
+                ui,
+                kit,
+                id.with("date"),
+                label,
+                "Choose a date",
+                held.as_deref(),
+            ) {
+                let next = InputValue::Date(day.map(|day| day.to_string()));
+                if next != draft.shown {
+                    draft.shown = next;
                 }
-            }
-            if draft.invalid {
-                problem(ui, response.id, "Type a date as YYYY-MM-DD.");
             }
         }
         InputValue::DateTime(_) => {
-            ui.label(RichText::new(label).strong());
+            common::field_label(ui, label);
             let held = match &draft.shown {
                 InputValue::DateTime(at) => at.clone(),
                 _ => None,
             };
-            let (date, time) = ui
-                .horizontal(|ui| {
-                    let date = ui
-                        .add(
-                            TextEdit::singleline(&mut draft.text)
-                                .id(id.with("date"))
-                                .hint_text("YYYY-MM-DD")
-                                .desired_width(120.0),
-                        )
-                        .accessible_name(format!("{label}, date"));
-                    let time = ui
-                        .add(
-                            TextEdit::singleline(&mut draft.time)
-                                .id(id.with("time"))
-                                .hint_text("HH:MM")
-                                .desired_width(64.0),
-                        )
-                        .accessible_name(format!("{label}, time"));
-                    (date, time)
-                })
-                .inner;
-            if date.changed() || time.changed() {
-                match date_time_value(&draft.text, &draft.time, held.as_deref()) {
-                    Some(at) => {
-                        draft.invalid = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = crate::theme::spacing(ui.ctx()).gap_inline;
+                let date_label = format!("{label}, date");
+                if let Some(day) = super::edit::date_control(
+                    ui,
+                    kit,
+                    id.with("date"),
+                    &date_label,
+                    "Choose date",
+                    (!draft.text.is_empty()).then_some(draft.text.as_str()),
+                ) {
+                    match day {
+                        Some(day) => {
+                            draft.text = day.to_string();
+                            if let Some(at) =
+                                date_time_value(&draft.text, &draft.time, held.as_deref())
+                            {
+                                draft.shown = InputValue::DateTime(at);
+                            }
+                        }
+                        None => {
+                            draft.text.clear();
+                            draft.time.clear();
+                            draft.shown = InputValue::DateTime(None);
+                        }
+                    }
+                }
+                let time_label = format!("{label}, time");
+                if let Some(time) = super::edit::time_control(
+                    ui,
+                    id.with("time"),
+                    &time_label,
+                    "Choose time",
+                    (!draft.time.is_empty()).then_some(draft.time.as_str()),
+                ) {
+                    draft.time = time;
+                    if let Some(at) = date_time_value(&draft.text, &draft.time, held.as_deref()) {
                         draft.shown = InputValue::DateTime(at);
                     }
-                    None => draft.invalid = true,
                 }
-            }
-            if draft.invalid {
-                problem(
-                    ui,
-                    date.id,
-                    "Type a date as YYYY-MM-DD and a time as HH:MM.",
-                );
-            }
+            });
         }
     }
     if draft.shown != before {
@@ -580,18 +579,4 @@ pub(super) fn name_field(ui: &mut Ui, node: &ViewNode, label: &str, value: &str,
         kit.events.push(event);
     }
     ui.data_mut(|data| data.insert_temp(id, draft));
-}
-
-/// Why a field's text isn't a value yet, under the field and in its
-/// description for screen readers.
-fn problem(ui: &mut Ui, field: Id, text: &str) {
-    let palette = Palette::of(ui.ctx());
-    ui.label(
-        RichText::new(text)
-            .size(SUPPORTING_SIZE)
-            .color(palette.destructive),
-    );
-    let text = text.to_owned();
-    ui.ctx()
-        .accesskit_node_builder(field, |node| node.set_description(text));
 }

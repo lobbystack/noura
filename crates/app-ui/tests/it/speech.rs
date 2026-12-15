@@ -121,11 +121,17 @@ fn another_language_adds_its_column_and_grades() {
     let (mut harness, _parent) =
         speech_settings(app_data.path(), FakeSystem::new(Platform::current()));
     harness
-        .state_mut()
-        .app_mut()
-        .set_speech_language(Some("fr"))
-        .unwrap();
+        .get_by_role_and_label(Role::ComboBox, "Language")
+        .click();
     settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "French")
+        .click();
+    settle(&mut harness);
+    assert_eq!(
+        harness.state().app().speech_language().as_deref(),
+        Some("fr")
+    );
 
     harness
         .get_by_role_and_label(Role::Group, "For your languages")
@@ -211,6 +217,28 @@ fn the_radio_picks_the_model_in_use_and_delete_removes_its_file() {
         .get_by_role_and_label(Role::Button, "Delete Whisper Small")
         .click_accesskit();
     settle(&mut harness);
+    assert!(small.exists(), "deleting asks first");
+    harness
+        .get_by_role_and_label(Role::Dialog, "Delete Whisper Small")
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    settle(&mut harness);
+    assert!(small.exists());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Delete Whisper Small")
+            .is_none()
+    );
+
+    harness
+        .get_by_role_and_label(Role::Button, "Delete Whisper Small")
+        .click_accesskit();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Dialog, "Delete Whisper Small")
+        .get_by_role_and_label(Role::Button, "Delete")
+        .click();
+    settle(&mut harness);
     assert!(!small.exists());
     assert!(ultra.exists());
     assert_eq!(rows_in(&harness, "On this computer"), ["Parakeet Ultra"]);
@@ -219,6 +247,11 @@ fn the_radio_picks_the_model_in_use_and_delete_removes_its_file() {
     harness
         .get_by_role_and_label(Role::Button, "Delete Parakeet Ultra")
         .click_accesskit();
+    settle(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Dialog, "Delete Parakeet Ultra")
+        .get_by_role_and_label(Role::Button, "Delete")
+        .click();
     settle(&mut harness);
     assert!(!ultra.exists());
     assert!(labels_in(&harness, "On this computer").contains(&"No models yet".to_owned()));

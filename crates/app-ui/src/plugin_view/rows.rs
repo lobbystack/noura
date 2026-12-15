@@ -732,13 +732,14 @@ fn rows(ui: &mut Ui, kit: &mut Kit, list: &ViewNode, source: &Source, kind: Kind
             name_field_in(ui, rect, row, field, kit);
         }
         // A list item's menu also opens from a button at the row's end,
-        // which shows while you point at the row or its menu is open.
+        // which shows while you point at the row, its row has the keyboard,
+        // or its menu is open.
         if let Some(menu_node) = row
             .menu
             .filter(|_| columns.is_none() && row.name_field.is_none())
         {
             let open = state.menu.as_ref().is_some_and(|open| open.row == row.id);
-            if open || ui.rect_contains_pointer(rect) {
+            if open || response.has_focus() || ui.rect_contains_pointer(rect) {
                 let sidebar = matches!(kit.place, super::Place::Sidebar(_));
                 if let Some(at) = more_button(ui, rect, id, menu_node, sidebar, &palette) {
                     more_clicked = Some((index, Some(at)));
@@ -1140,6 +1141,11 @@ fn paint_row(
     }
     let painter = ui.painter();
     let inner = rect.shrink2(vec2(if sidebar { 0.0 } else { 2.0 }, 1.0));
+    let menu_room = if row.menu.is_some() && !table {
+        crate::theme::SPACE_24 + crate::theme::spacing(ui.ctx()).gap_inline
+    } else {
+        crate::theme::SPACE_0
+    };
     let corner = if sidebar {
         crate::theme::pill()
     } else {
@@ -1182,13 +1188,13 @@ fn paint_row(
         let label = egui::WidgetText::from(egui::RichText::new(&row.label).font(font)).into_galley(
             ui,
             Some(egui::TextWrapMode::Truncate),
-            inner.width() - start - 12.0 - count_width,
+            inner.width() - start - 12.0 - count_width - menu_room,
             egui::TextStyle::Small,
         );
         let at = Align2::LEFT_CENTER
             .anchor_size(pos2(inner.left() + start, rect.center().y), label.size());
         painter.galley(at.min, label, palette.foreground);
-        let mut end = inner.right() - 8.0;
+        let mut end = inner.right() - 8.0 - menu_room;
         if let Some(status) = &row.status {
             status_dot(ui, pos2(end - 4.0, rect.center().y), status);
             end -= 16.0;
@@ -1217,7 +1223,7 @@ fn paint_row(
         + if row.status.is_some() { 16.0 } else { 0.0 };
     let start = if row.leads() { 32.0 } else { 8.0 };
     // The label comes first: the detail takes the room it leaves.
-    let room = inner.width() - start - 8.0 - warning_width;
+    let room = inner.width() - start - 8.0 - warning_width - menu_room;
     let wants = |words: &str, size: f32| text(ui, words, f32::INFINITY, size).size().x;
     let (label_width, detail_width) = label_and_detail(
         room,
@@ -1255,7 +1261,7 @@ fn paint_row(
     }
     // The status dot ends the row, the warning comes before it, as an
     // overdue date does, and the detail before that.
-    let mut end = inner.right() - 8.0;
+    let mut end = inner.right() - 8.0 - menu_room;
     if let Some(status) = &row.status {
         status_dot(ui, pos2(end - 4.0, rect.center().y), status);
         end -= 16.0;

@@ -28,7 +28,7 @@ mod rows;
 
 /// An Orb's or a profile's avatar, which the approval sheet draws too.
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
-pub(crate) use column::header as section_header;
+pub(crate) use column::header_with_icon as section_header_with_icon;
 
 use std::ops::Range;
 

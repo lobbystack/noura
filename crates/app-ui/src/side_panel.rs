@@ -56,10 +56,10 @@ pub(crate) fn toggle_button(ui: &mut Ui, app: &mut App) {
         node.set_label(label);
     });
     if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.75), palette.accent);
+        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, radius(0.75), &palette);
+        common::focus_ring(ui.painter(), rect, radius(0.8), &palette);
     }
     let color = if open || response.hovered() {
         palette.foreground
@@ -81,19 +81,19 @@ fn menu_toggle_button(ui: &mut Ui, view: &mut SidePanelView) {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ICON_BTN_SIZE, ICON_BTN_SIZE), Sense::click());
     let label = if open {
-        "Hide side panel menu"
+        "Hide side panel navigation"
     } else {
-        "Show side panel menu"
+        "Show side panel navigation"
     };
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(Role::Button);
         node.set_label(label);
     });
     if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.75), palette.accent);
+        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, radius(0.75), &palette);
+        common::focus_ring(ui.painter(), rect, radius(0.8), &palette);
     }
     let color = if open || response.hovered() {
         palette.foreground
@@ -343,7 +343,7 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
     if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.75), palette.accent);
+        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
     }
     let color = if response.hovered() {
         palette.foreground
@@ -472,7 +472,7 @@ fn body(state: &mut NouraUi, ui: &mut Ui) {
 fn inner_menu(state: &mut NouraUi, ui: &mut Ui, active: Option<&TabContent>) {
     let builder = UiBuilder::new()
         .accessibility_role(Role::Navigation)
-        .accessibility_label("Side panel menu");
+        .accessibility_label("Side panel navigation");
     let frame = state.plugin_frame.clone();
     let pass = crate::plugin_view::Pass {
         window: state.window,
@@ -579,9 +579,9 @@ fn draw_browser_row(ui: &mut Ui, row: &SideFileRow, selected: bool, palette: &Pa
     });
     if selected {
         ui.painter()
-            .rect_filled(rect, radius(0.75), palette.sidebar_accent);
+            .rect_filled(rect, radius(0.8), palette.sidebar_accent);
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.75), palette.accent);
+        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
     }
     let indent = 6.0 + row.depth as f32 * 12.0;
     let icon_color = if selected {
@@ -645,23 +645,28 @@ fn empty(state: &mut NouraUi, ui: &mut Ui) {
         .collect();
     let mut open_page = None;
     Frame::new().inner_margin(margin(SPACE_24)).show(ui, |ui| {
-        ui.add_space((ui.available_height() * 0.35).max(24.0));
-        ui.vertical_centered(|ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(SPACE_8, SPACE_8);
-                for (id, title) in &pages {
-                    if Btn::new(title)
-                        .icon(page_icon(id))
-                        .variant(Variant::Outline)
-                        .size(Size::Sm)
-                        .show(ui)
-                        .clicked()
-                    {
-                        open_page = Some(id.clone());
+        common::empty_state_with(
+            ui,
+            Some(icons::FILES),
+            "Open a page",
+            Some("Choose a page to show in the side panel."),
+            Some(|ui: &mut Ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(SPACE_8, SPACE_8);
+                    for (id, title) in &pages {
+                        if Btn::new(title)
+                            .icon(page_icon(id))
+                            .variant(Variant::Outline)
+                            .size(Size::Sm)
+                            .show(ui)
+                            .clicked()
+                        {
+                            open_page = Some(id.clone());
+                        }
                     }
-                }
-            });
-        });
+                });
+            }),
+        );
     });
     if let Some(page_id) = open_page {
         state.app.open_page_in_side_panel(&page_id);

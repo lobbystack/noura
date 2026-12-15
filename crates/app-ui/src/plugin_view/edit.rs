@@ -18,8 +18,8 @@ use app_core::{
     EditableStyle, Field, InputValue, PickerOption, PluginColor, PluginEvent, PluginIcon, ViewNode,
 };
 use egui::{
-    Align2, Color32, FontId, Frame, Key, Margin, Modifiers, Popup, PopupCloseBehavior, PopupKind,
-    Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
+    Align2, Color32, FontId, Frame, Id, Key, Margin, Modifiers, Popup, PopupCloseBehavior,
+    PopupKind, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
     accesskit::{HasPopup, Role},
     pos2, vec2,
 };
@@ -391,6 +391,29 @@ pub(super) fn date_picker(
     kit: &mut Kit,
 ) {
     let id = kit.id(&node.id);
+    let chosen: Option<Date> = value.and_then(|value| value.parse().ok());
+    if let Some(day) = date_control(ui, kit, id, label, label, value)
+        && day != chosen
+    {
+        kit.events.push(PluginEvent::Changed(Field {
+            node: node.id.clone(),
+            value: InputValue::Date(day.map(|day| day.to_string())),
+        }));
+    }
+}
+
+/// A date button with the date picker's popover, shared by details' date
+/// pickers and forms' date and date-time inputs. `label` names the control
+/// for screen readers, and `placeholder` shows while no date is chosen.
+/// Returns the date picked, or `Some(None)` when cleared, only on a pick.
+pub(super) fn date_control(
+    ui: &mut Ui,
+    kit: &mut Kit,
+    id: Id,
+    label: &str,
+    placeholder: &str,
+    value: Option<&str>,
+) -> Option<Option<Date>> {
     let today = kit.app.today();
     let chosen: Option<Date> = value.and_then(|value| value.parse().ok());
     let words = chosen.map(|day| date_words(day, today));
@@ -400,7 +423,7 @@ pub(super) fn date_picker(
     let response = chip(
         ui,
         Some(&Mark::Icon(icons::CALENDAR_BLANK)),
-        words.as_deref().unwrap_or(label),
+        words.as_deref().unwrap_or(placeholder),
         chosen.is_none(),
         false,
     );
@@ -419,7 +442,7 @@ pub(super) fn date_picker(
     );
     let Some(mut month) = shown else {
         ui.data_mut(|data| data.remove::<Date>(id));
-        return;
+        return None;
     };
     let names = DateNames::of(kit.app.locale().as_deref());
     let mut open = true;
@@ -476,14 +499,8 @@ pub(super) fn date_picker(
                 }
             }
         });
-    if let Some(day) = picked {
+    if picked.is_some() {
         open = false;
-        if day != chosen {
-            kit.events.push(PluginEvent::Changed(Field {
-                node: node.id.clone(),
-                value: InputValue::Date(day.map(|day| day.to_string())),
-            }));
-        }
     }
     if open {
         ui.data_mut(|data| data.insert_temp(id, month));
@@ -491,6 +508,92 @@ pub(super) fn date_picker(
         ui.data_mut(|data| data.remove::<Date>(id));
         response.request_focus();
     }
+    picked
+}
+
+/// How far apart the times a time picker offers are.
+const TIME_STEP_MINUTES: u16 = 15;
+
+/// A button that shows a `HH:MM` time and opens a menu of times, shared by
+/// forms' date-time inputs. Returns the time picked, only on a pick.
+pub(super) fn time_control(
+    ui: &mut Ui,
+    id: Id,
+    label: &str,
+    placeholder: &str,
+    value: Option<&str>,
+) -> Option<String> {
+    let held = value.filter(|time| !time.is_empty());
+    let mut open: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
+    let response = chip(ui, None, held.unwrap_or(placeholder), held.is_none(), true);
+    if response.clicked() {
+        open = !open;
+    }
+    let opening = response.clicked() && open;
+    describe(
+        ui,
+        &response,
+        (label, held.unwrap_or_default()),
+        HasPopup::Menu,
+        open,
+    );
+    if !open {
+        ui.data_mut(|data| data.remove::<bool>(id));
+        return None;
+    }
+    let mut times: Vec<String> = (0..24 * 60 / TIME_STEP_MINUTES)
+        .map(|step| {
+            let minutes = step * TIME_STEP_MINUTES;
+            format!("{:02}:{:02}", minutes / 60, minutes % 60)
+        })
+        .collect();
+    if let Some(held) = held
+        && !times.iter().any(|time| time == held)
+    {
+        times.push(held.to_owned());
+        times.sort();
+    }
+    let mut picked = None;
+    Popup::from_response(&response)
+        .id(id.with("menu"))
+        .kind(PopupKind::Menu)
+        .style(crate::theme::menu_style)
+        .frame(common::menu_frame(ui.ctx()))
+        .open_bool(&mut open)
+        .accessible_name(label.to_owned())
+        .width(120.0)
+        .show(|ui| {
+            ui.set_width(120.0);
+            egui::ScrollArea::vertical()
+                .max_height(MENU_HEIGHT)
+                .show(ui, |ui| {
+                    for time in &times {
+                        let on = held == Some(time.as_str());
+                        let option = PickerOption {
+                            id: time.clone(),
+                            label: time.clone(),
+                            color: None,
+                        };
+                        let row = option_row(ui, &option, on, false);
+                        if on && opening {
+                            row.scroll_to_me(Some(egui::Align::Center));
+                        }
+                        if row.clicked() {
+                            picked = Some(time.clone());
+                        }
+                    }
+                });
+        });
+    if picked.is_some() {
+        open = false;
+    }
+    if open {
+        ui.data_mut(|data| data.insert_temp(id, true));
+    } else {
+        ui.data_mut(|data| data.remove::<bool>(id));
+        response.request_focus();
+    }
+    picked
 }
 
 /// The size of a day in the picker's month.

@@ -24,7 +24,9 @@ use crate::{
     FolderPicker,
     common::{Btn, NodeBounds, Size, Variant, description, muted, settings_card, settings_group},
     icons,
-    theme::{BODY_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius},
+    theme::{
+        BODY_SIZE, LARGE_TITLE_SIZE, Palette, SUPPORTING_SIZE, TITLE_SIZE, Weight, font, radius,
+    },
 };
 
 /// What the install dialog remembers between frames.
@@ -219,17 +221,18 @@ fn details_page(
     pages: &mut PluginPages<'_>,
 ) {
     let palette = Palette::of(ui.ctx());
-    if Btn::new("Plugins")
-        .icon(icons::BACK)
-        .variant(Variant::Ghost)
-        .size(Size::Sm)
-        .show(ui)
-        .clicked()
-    {
+    let mut back = false;
+    ui.horizontal(|ui| {
+        back = Btn::icon_only(icons::BACK, "Back to plugins")
+            .size(Size::Sm)
+            .show(ui)
+            .clicked();
+    });
+    if back {
         app.show_plugin_details(None);
         return;
     }
-    ui.add_space(SPACE_24);
+    ui.add_space(SPACE_8);
     let mut enabled = row.enabled;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_16;
@@ -245,7 +248,11 @@ fn details_page(
         ui.vertical(|ui| {
             ui.set_width(ui.available_width() - 48.0);
             ui.spacing_mut().item_spacing.y = SPACE_4;
-            ui.label(RichText::new(&row.name).font(font(ui.ctx(), TITLE_SIZE, Weight::Semibold)));
+            ui.label(RichText::new(&row.name).font(font(
+                ui.ctx(),
+                LARGE_TITLE_SIZE,
+                Weight::Semibold,
+            )));
             description(ui, &plugin_summary(row));
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -332,6 +339,8 @@ fn install_groups(ui: &mut Ui, app: &mut App, picker: &mut dyn FolderPicker, add
 /// version, source, waiting updates, and Uninstall.
 fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
     let mut action = None;
+    let confirm_id = ui.make_persistent_id(("plugin-uninstall-confirm", &row.id));
+    let mut confirm_uninstall = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
     let builder = UiBuilder::new()
         .accessibility_role(Role::Group)
         .accessibility_label(&row.name);
@@ -417,7 +426,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                     .show(ui)
                                     .clicked()
                             {
-                                action = Some(PluginAction::Uninstall);
+                                confirm_uninstall = true;
                             }
                             let checking = row.update_check == Some(UpdateCheck::Checking);
                             if row.installed
@@ -436,6 +445,45 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
             });
         });
     });
+    if confirm_uninstall {
+        let modal = crate::common::dialog(ui.ctx(), Id::unique(("plugin-uninstall", &row.id)))
+            .show(ui.ctx(), |ui| {
+                let builder = UiBuilder::new()
+                    .accessibility_role(Role::Dialog)
+                    .accessibility_label(format!("Uninstall {}", row.name));
+                ui.bounded_scope(builder, |ui| {
+                    ui.set_width(380.0);
+                    crate::common::dialog_title(ui, &format!("Uninstall {}?", row.name));
+                    description(
+                        ui,
+                        "Its code and permissions leave this computer. Its settings stay in the workspace.",
+                    );
+                    let pressed = crate::common::dialog_footer(
+                        ui,
+                        vec![
+                            Btn::new("Cancel"),
+                            Btn::new("Uninstall").variant(Variant::Destructive),
+                        ],
+                    );
+                    if pressed[1].clicked() {
+                        action = Some(PluginAction::Uninstall);
+                        confirm_uninstall = false;
+                    }
+                    if pressed[0].clicked() {
+                        confirm_uninstall = false;
+                    }
+                });
+            });
+        crate::escape::keep(ui.ctx(), modal.response.layer_id);
+        if modal.should_close() {
+            confirm_uninstall = false;
+        }
+    }
+    if confirm_uninstall {
+        ui.data_mut(|data| data.insert_temp(confirm_id, true));
+    } else {
+        ui.data_mut(|data| data.remove::<bool>(confirm_id));
+    }
     if let Some(action) = action {
         app.act_on_plugin(&row.id, action);
     }

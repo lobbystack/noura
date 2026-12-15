@@ -671,6 +671,20 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
         "Local or custom",
     );
     let form = || "Add a local or custom provider";
+    let labels = |harness: &Ui| {
+        texts(
+            harness
+                .get_by_role_and_label(Role::Form, form())
+                .query_all(By::new().role(Role::Label)),
+        )
+    };
+    let shown = labels(harness);
+    assert!(shown.contains(&"Address".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"Model".to_owned()), "{shown:?}");
+    assert!(
+        shown.contains(&"Uses http://localhost:11434/v1/ when empty.".to_owned()),
+        "{shown:?}"
+    );
     // Ollama needs no key.
     assert!(
         harness
@@ -690,6 +704,10 @@ fn local_or_custom_takes_only_an_address_a_model_and_for_a_custom_server_a_key()
         (Role::PasswordInput, "API key", "sk-custom"),
     ] {
         type_in(harness, (Role::Form, form()), role, field, text);
+    }
+    let shown = labels(harness);
+    for expected in ["Address", "Model", "API key"] {
+        assert!(shown.contains(&expected.to_owned()), "{shown:?}");
     }
     click_in(harness, (Role::Form, form()), Role::Button, "Save provider");
 

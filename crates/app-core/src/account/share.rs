@@ -246,11 +246,8 @@ impl Sharing {
                 };
                 WorkspaceLinkEntry {
                     token_hash: l.token_hash,
-                    label: format!(
-                        "Link {} from {from}, expires {}",
-                        short(&l.token_hash.0),
-                        local_time(l.expires_at)
-                    ),
+                    label: format!("Link {} from {from}", short(&l.token_hash.0)),
+                    expires: local_time(l.expires_at),
                     expires_at: l.expires_at,
                     own: l.device == own,
                     creator_removed: l.creator_removed,

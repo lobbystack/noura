@@ -3,8 +3,8 @@
 
 use app_core::{FILES_PAGE, Platform, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, TabContent, TabPlace};
 use egui::{
-    Button, CentralPanel, Color32, CornerRadius, Frame, Id, IdSalt, Margin, Panel, Pos2, Rect,
-    RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
+    CentralPanel, Color32, CornerRadius, Frame, Id, IdSalt, Margin, Panel, Pos2, Rect, RichText,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
     accesskit::Role,
     containers::panel::PanelState,
     pos2,
@@ -356,10 +356,10 @@ fn sidebar_toggle_button(ui: &mut Ui, app: &mut app_core::App, rect: Rect) {
     let label = if open { "Hide sidebar" } else { "Show sidebar" };
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     if response.hovered() {
-        ui.painter().rect_filled(rect, radius(0.75), palette.accent);
+        ui.painter().rect_filled(rect, radius(0.8), palette.accent);
     }
     if response.has_focus() && common::focus_visible(ui.ctx()) {
-        common::focus_ring(ui.painter(), rect, radius(0.75), &palette);
+        common::focus_ring(ui.painter(), rect, radius(0.8), &palette);
     }
     let color = if response.hovered() {
         palette.foreground
@@ -529,6 +529,10 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
     let menu_open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&trigger));
+    if !menu_open {
+        state.switcher_options = None;
+    }
+    let mut options_for = state.switcher_options.take();
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if trigger.hovered() || menu_open {
@@ -565,6 +569,7 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
         .frame(common::menu_frame(ui.ctx()))
         .align(egui::RectAlign::BOTTOM_START)
         .gap(roles.inset_popover)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_width(312.0);
             ui.spacing_mut().item_spacing.y = SPACE_0;
@@ -572,18 +577,91 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
             for recent in &recents {
                 let is_current = recent.workspace_id == current;
                 let recent_mark = app_core::workspace_mark(&recent.name);
-                let item = common::menu_item_with(
-                    ui,
-                    common::Leading::Mark(&recent_mark),
-                    &recent.name,
-                    Some(&recent.path),
-                    is_current,
-                    !is_current && !busy,
-                );
+                let (item, options) = if is_current {
+                    let item = common::menu_item_with(
+                        ui,
+                        common::Leading::Mark(&recent_mark),
+                        &recent.name,
+                        Some(&recent.path),
+                        true,
+                        false,
+                    );
+                    (item, None)
+                } else {
+                    let label = format!("Options for {}", recent.name);
+                    let active = options_for.as_deref() == Some(recent.workspace_id.as_str());
+                    let (item, options) = common::menu_item_with_action(
+                        ui,
+                        common::Leading::Mark(&recent_mark),
+                        &recent.name,
+                        Some(&recent.path),
+                        !busy,
+                        common::MenuAction {
+                            icon: crate::icons::MORE,
+                            label: &label,
+                            enabled: !busy,
+                            active,
+                        },
+                    );
+                    (item, Some(options))
+                };
                 let path = recent.path.clone();
                 ui.ctx()
                     .accesskit_node_builder(item.id, |node| node.set_description(path));
-                if item.on_hover_text(&recent.path).clicked() {
+                let item = item.on_hover_text(&recent.path);
+                let mut options_clicked = false;
+                if let Some(options) = options {
+                    options_clicked = options.clicked();
+                    if options_clicked {
+                        options_for =
+                            if options_for.as_deref() == Some(recent.workspace_id.as_str()) {
+                                None
+                            } else {
+                                Some(recent.workspace_id.clone())
+                            };
+                    }
+                    let options_open = options_for.as_deref() == Some(recent.workspace_id.as_str());
+                    ui.ctx().accesskit_node_builder(options.id, |node| {
+                        node.set_has_popup(egui::accesskit::HasPopup::Menu);
+                        node.set_expanded(options_open);
+                    });
+                    if options_open {
+                        let mut options_open = true;
+                        egui::Popup::menu(&options)
+                            .width(220.0)
+                            .frame(common::menu_frame(ui.ctx()))
+                            .align(egui::RectAlign::RIGHT_START)
+                            .align_alternatives(&[
+                                egui::RectAlign::RIGHT_START,
+                                egui::RectAlign::LEFT_START,
+                                egui::RectAlign::BOTTOM_END,
+                            ])
+                            .gap(SPACE_4)
+                            .open_bool(&mut options_open)
+                            .show(|ui| {
+                                ui.set_width(212.0);
+                                ui.spacing_mut().item_spacing.y = SPACE_0;
+                                if common::menu_item(
+                                    ui,
+                                    Some(crate::icons::CLOSE),
+                                    "Remove from recents",
+                                    None,
+                                    false,
+                                    !busy,
+                                )
+                                .clicked()
+                                {
+                                    remove = Some(recent.workspace_id.clone());
+                                    options_for = None;
+                                    ui.close();
+                                }
+                            });
+                        if !options_open {
+                            options_for = None;
+                        }
+                    }
+                }
+                if item.clicked() && !options_clicked {
                     open = Some(recent.workspace_id.clone());
                     ui.close();
                 }
@@ -628,22 +706,11 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
                 reveal = true;
                 ui.close();
             }
-            let others: Vec<_> = recents
-                .iter()
-                .filter(|recent| recent.workspace_id != current)
-                .collect();
-            if !others.is_empty() {
-                let button = Button::new("Remove from recents");
-                egui::containers::menu::SubMenuButton::from_button(button).ui(ui, |ui| {
-                    for recent in others {
-                        if common::menu_item(ui, None, &recent.name, None, false, !busy).clicked() {
-                            remove = Some(recent.workspace_id.clone());
-                            ui.close();
-                        }
-                    }
-                });
+            if remove.is_some() {
+                ui.close();
             }
         });
+    state.switcher_options = options_for;
     if let Some(workspace_id) = open {
         state.app.open_recent(&workspace_id);
     }

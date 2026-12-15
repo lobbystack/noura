@@ -25,7 +25,7 @@ fn opened(app_data: &std::path::Path, folder: &std::path::Path) -> Ui {
 /// The names the side panel's menu lists.
 fn listed(harness: &Ui) -> Vec<String> {
     harness
-        .get_by_role_and_label(Role::Navigation, "Side panel menu")
+        .get_by_role_and_label(Role::Navigation, "Side panel navigation")
         .query_all(By::new().role(Role::Button))
         .filter_map(|node| node.accesskit_node().label())
         .collect()
@@ -41,15 +41,17 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
         .get_by_role_and_label(Role::Button, "Show side panel")
         .click();
     settle(&mut harness);
+    harness.get_by_label("Open a page");
+    harness.get_by_label("Choose a page to show in the side panel.");
     harness
-        .get_by_role_and_label(Role::Button, "Show side panel menu")
+        .get_by_role_and_label(Role::Button, "Show side panel navigation")
         .click();
     settle(&mut harness);
     assert_eq!(listed(&harness), ["Plans", "Inbox"]);
 
     // A folder opens in the side panel only.
     harness
-        .get_by_role_and_label(Role::Navigation, "Side panel menu")
+        .get_by_role_and_label(Role::Navigation, "Side panel navigation")
         .get_by_role_and_label(Role::Button, "Plans")
         .click();
     settle(&mut harness);
@@ -68,7 +70,7 @@ fn the_side_panel_browses_and_filters_files_and_opens_one_beside_the_note() {
     assert_eq!(listed(&harness), ["Garden"]);
 
     harness
-        .get_by_role_and_label(Role::Navigation, "Side panel menu")
+        .get_by_role_and_label(Role::Navigation, "Side panel navigation")
         .get_by_role_and_label(Role::Button, "Garden")
         .click();
     settle(&mut harness);
