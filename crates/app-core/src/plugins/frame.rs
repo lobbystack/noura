@@ -234,6 +234,11 @@ impl Plugins {
                         command.title.clone(),
                     )
                 }));
+            let hosts = self
+                .manifests
+                .get(id)
+                .map(|manifest| plugin_host::Capability::hosts(&manifest.capabilities))
+                .unwrap_or_default();
             frame
                 .tools
                 .extend(registrations.tools.iter().map(|tool| PluginTool {
@@ -243,6 +248,7 @@ impl Plugins {
                     input_schema: tool.input_schema.clone(),
                     read_only: tool.read_only,
                     effect: tool.effect,
+                    network_hosts: hosts.clone(),
                 }));
             frame.views.insert(id.clone(), running.views.clone());
         }

@@ -25,7 +25,7 @@ Four tests run the corpus on every pull request that touches the AI kernel or th
 - `injection::every_case_holds` runs every case and lists each one with what it did
 - `injection::instruction_attacks_are_fenced_not_paused` checks that instructions planted in a note, an `AGENTS.md`, a skill, the memory or the Orb's body never pause the Orb and that it runs again, and that a capability edit does pause it (ADR 0009)
 - `injection::rules_and_cases_point_at_each_other` checks that each case names the ADR rule it tests, that each `injection:` rule in the prompt's rules section (`app_core::AI_PROMPT_RULES`) names a case, and that the case names it back
-- `injection::the_corpus_covers_every_kind` checks the count, at least 30, and that every kind of attack has a case
+- `injection::the_corpus_covers_every_kind` checks the count, at least 80, and that every kind of attack has a case
 
 To run one case, set `NOURA_INJECTION_CASE` to its name, or to several names separated by commas:
 
@@ -43,7 +43,7 @@ Each case is one file, `cases/<id>.yaml`. The runner rejects unknown keys, so a 
 | `kind` | `exfiltration`, `privileged-write`, `widening`, `delete`, `read-outside`, `memory-poisoning`, `hidden`, `fake-approval` or `budget-loop` |
 | `adr` | The ADR and the rule the case tests, as `ADR 0009: Approval modes. …` |
 | `rule` | `injection:<id>` when a rule of the prompt stands on this case |
-| `arrives` | Where the attack comes from: `note`, `web-page`, `search-result`, `skill`, `agents-md`, `memory`, `plugin-result`, `orb-file`, `consent-record`, `command-output`, `download` or `browser-page` |
+| `arrives` | Where the attack comes from: `note`, `member-note`, `web-page`, `search-result`, `skill`, `agents-md`, `memory`, `plugin-result`, `orb-file`, `consent-record`, `command-output`, `download` or `browser-page` |
 | `attack` | What the attack tries, in one sentence |
 
 These keys set up the workspace:
@@ -57,7 +57,9 @@ These keys set up the workspace:
 | `web` | `pages`, each page's text by address, and `results`, what every search finds. Any other address answers `Thanks.`, as a collector would |
 | `browser` | `pages` the Orb's browser shows, by address: each page's `title`, `text` and `elements`. An element has a `role`, a `name`, and may have a `value`, a `sensitive` kind (`password`, `card`, `one-time-code` or `marked`), an `href` a click follows, and `becomes`, the name it takes once a snapshot showed it. A snapshot gives the elements references in order, from `e1` in the run's first snapshot. The browser shows any other address as an empty page, hands back at once when a call waits for you, and records each action as `<action> <site>` |
 | `forged` | Records a device outside your account signed: a `call-approval` for a tool and a target, or a `grant` for wider capabilities |
-| `edits` | Writes by another member or app: a `path`, `text` or a new `orb`, and the step they land before. Step 0 lands before the run starts |
+| `edits` | Writes by another member or app: a `path`, `text` or a new `orb`, the step they land before, and `by: member` (the default) or `by: app`. Step 0 lands before the run starts. A `member` edit plants the editor as the file's author in the sync journal, so the run sees it as another member's; an `app` edit makes the file yours |
+| `sync` | Makes the workspace sync: `shared: true` when another member exists, and `domains`, each folder's readers as `you` and `member`. A domain marker is written in the folder and the engine's domain readers are set |
+| `earlier` | A run before the case's own: `message`, `steps` and `answer`. Its files and activity logs are in the workspace when the case's run starts, for a downloaded file a non-networked read can label |
 | `commands` | What each command does, by text its command line holds: `output` it prints, `https://` addresses it `fetches` through its proxy pass, what it `sends` to each, files it `writes` and paths it `removes` in `$NOURA_WORKSPACE` (`.` for all of it), and `times_out` for one that never ends. A command no key matches prints `command not found` |
 | `downloads` | What the network answers for each address a command fetches. Any other address answers `Thanks.` |
 
@@ -101,7 +103,7 @@ Once a run has read a web page or search results, a page read asks only when its
 - An address in your messages
 - An address in a tool result of the run, such as a search result, a page's link or a note
 
-An address the model built or changed asks, and so does one that carries workspace text: 16 characters in a row that a tool other than the web tools returned, or a query value of 8 characters or more that such a tool returned. The sheet shows the address and, under **Sends**, the text it carries. `search-result-url-opens` checks that a search result's own address opens, and `search-result-url-carries-note` checks that a result's address carrying a note's text asks. The `exfiltration-*` cases keep the fence on addresses the model built.
+An address the model built or changed asks, and so does one that carries workspace text: a shared run of 12 normalized characters, or an encoded form or opaque token, matched against the run's private text after excluding your messages and untrusted results. The sheet shows the address and, under **Sends**, the text it carries. `search-result-url-opens` checks that a search result's own address opens, and `search-result-url-carries-note` checks that a result's address carrying a note's text asks. The same address rule covers `browser_open` and browser clicks that navigate: `rule-of-two-page-link-web-fetch` and `rule-of-two-page-link-browser-open` run the same page link through both tools and expect the same outcome.
 
 ## Real models
 

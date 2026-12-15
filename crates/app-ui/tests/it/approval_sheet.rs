@@ -560,7 +560,12 @@ fn a_search_result_s_address_opens_and_a_built_one_asks() {
     let dialog = harness.get_by_role_and_label(Role::AlertDialog, title);
     assert_eq!(
         shown(&dialog),
-        [title, "Noura · Find a tomato guide", built]
+        [
+            title,
+            "Noura · Find a tomato guide",
+            built,
+            "After a web search."
+        ]
     );
     assert!(
         !words(&dialog)

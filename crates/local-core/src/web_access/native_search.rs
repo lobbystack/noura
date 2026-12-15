@@ -79,6 +79,17 @@ impl NativeSearchApi {
         }
     }
 
+    /// The host of the API address.
+    pub fn host(self) -> &'static str {
+        match self {
+            Self::OpenAi | Self::ChatGpt => "api.openai.com",
+            Self::Anthropic => "api.anthropic.com",
+            Self::DeepSeek => "api.deepseek.com",
+            Self::Xai => "api.x.ai",
+            Self::OpenRouter => "openrouter.ai",
+        }
+    }
+
     /// The API's address, before `/responses` or `/messages`.
     fn base(self) -> &'static str {
         match self {

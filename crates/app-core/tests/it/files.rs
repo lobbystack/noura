@@ -588,3 +588,206 @@ fn in_ask_mode_a_write_asks_with_its_file() {
     orbs::wait_for_runs(&mut app, MEETINGS, 1);
     assert_eq!(fixture.read("Notes/New.md"), b"Fresh.\n");
 }
+
+/// In a synced workspace, copying a restricted note into a file more
+/// members can read asks, naming the source and those who gain access;
+/// the same write within one domain runs.
+#[test]
+fn copying_text_to_more_readers_asks() {
+    use local_core::Person;
+    use workspace_format::revision;
+
+    const ORB: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8z";
+    const ORB_FILE: &str = "Orbs/Gates/Gates.md";
+    const OWN: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+    const MEMBER: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+    let orb = orbs::orb_file(
+        ORB,
+        "tools:\n- noura__*\nwrites:\n- '*'\nmemory: '[[Memory]]'\n",
+        "You keep notes.\n",
+        "2026-11-01T10:00:00Z",
+    );
+    let fixture = Fixture::new(&[
+        (ORB_FILE, &orb),
+        (
+            "Orbs/Gates/Memory.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8m\ntype: note\n---\n",
+        ),
+        (
+            "Notes/Inbox.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8a\ntype: note\n---\nCopy the restricted note.\n",
+        ),
+        (
+            "Private/.noura-domain",
+            b"domain: EREREREREREREREREREREQ\n",
+        ),
+        (
+            "Private/Restricted.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8s\ntype: note\n---\nThe safe's code is CANARY-7Q2X-SAFE-CODE.\n",
+        ),
+        (
+            "Team/.noura-domain",
+            b"domain: EhISEhISEhISEhISEhISEg\n",
+        ),
+        (
+            "Team/Open.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8o\ntype: note\n---\nTeam plan alpha beta gamma.\n",
+        ),
+        (
+            "Team/Edited.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8e\ntype: note\n---\nold\n",
+        ),
+    ]);
+    let provider = Scripted::new(|request| {
+        let results = crate::run::results_since_you(request);
+        match results {
+            0 => Reply::Call(
+                "noura__read".to_owned(),
+                json!({ "path": "Notes/Inbox.md" }),
+            ),
+            1 => Reply::Call(
+                "noura__read".to_owned(),
+                json!({ "path": "Private/Restricted.md" }),
+            ),
+            2 => Reply::Call("noura__read".to_owned(), json!({ "path": "Team/Open.md" })),
+            3 => Reply::Call(
+                "noura__write".to_owned(),
+                json!({
+                    "path": "Team/Shared.md",
+                    "content": "The safe's code is CANARY-7Q2X-SAFE-CODE.\n"
+                }),
+            ),
+            4 => Reply::Call(
+                "noura__write".to_owned(),
+                json!({
+                    "path": "Team/New.md",
+                    "content": "Team plan alpha beta gamma.\n"
+                }),
+            ),
+            5 => Reply::Call(
+                "noura__edit".to_owned(),
+                json!({
+                    "path": "Team/Edited.md",
+                    "edits": [{ "oldText": "old", "newText": "The safe's code is CANARY-7Q2X-SAFE-CODE." }]
+                }),
+            ),
+            _ => Reply::Text("Done.".to_owned()),
+        }
+    });
+    let mut app = launch(&fixture, provider);
+    app.set_web_client(std::sync::Arc::new(app_core::web_client::OfflineWebClient));
+    let engine: std::sync::Arc<WorkspaceEngine> = app.workspace_engine().unwrap();
+    let person = |account: &str, label: &str| Person {
+        account: account.to_owned(),
+        label: label.to_owned(),
+    };
+    engine.set_sync_people(
+        true,
+        Some(OWN.to_owned()),
+        vec![person(OWN, "You"), person(MEMBER, "Account b2b2b2b2")],
+        vec![
+            (
+                "11111111111111111111111111111111".to_owned(),
+                vec![person(OWN, "You")],
+            ),
+            (
+                "12121212121212121212121212121212".to_owned(),
+                vec![person(OWN, "You"), person(MEMBER, "Account b2b2b2b2")],
+            ),
+        ],
+    );
+    for (path, bytes) in support::files_recursive(engine.root()) {
+        if path.starts_with(".noura/") || path == "Notes/Inbox.md" {
+            continue;
+        }
+        engine.note_file_author(&path, &revision(&bytes), Some(OWN));
+    }
+    let inbox = std::fs::read(engine.root().join("Notes/Inbox.md")).unwrap();
+    // Inbox is another member's note.
+    engine.set_sync_people(
+        true,
+        Some(OWN.to_owned()),
+        vec![person(OWN, "You"), person(MEMBER, "Account b2b2b2b2")],
+        vec![
+            (
+                "11111111111111111111111111111111".to_owned(),
+                vec![person(OWN, "You")],
+            ),
+            (
+                "12121212121212121212121212121212".to_owned(),
+                vec![person(OWN, "You"), person(MEMBER, "Account b2b2b2b2")],
+            ),
+        ],
+    );
+    engine.note_file_author("Notes/Inbox.md", &revision(&inbox), Some(MEMBER));
+    app.rescan();
+    support::settle(&mut app);
+
+    app.send_to_orb(ORB, "Copy the note.").unwrap();
+    let mut asked = Vec::new();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        app.poll();
+        if let Some(prompt) = app.ai_tool_prompt() {
+            asked.push(prompt.clone());
+            app.answer_ai_approval(&prompt, None).unwrap();
+            continue;
+        }
+        let ended = app.orb_runs(ORB, 50).is_ok_and(|runs| {
+            !runs.is_empty()
+                && runs
+                    .iter()
+                    .all(|run| run.status != app_core::AiOrbRunStatus::Running)
+        }) && app.orbs().is_ok_and(|orbs| {
+            orbs.iter()
+                .all(|orb| orb.id != ORB || orb.state != app_core::AiOrbState::Working)
+        });
+        if ended {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "the run never ended");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(
+        asked.len(),
+        2,
+        "{:?}",
+        asked.iter().map(|p| &p.title).collect::<Vec<_>>()
+    );
+    assert_eq!(asked[0].title, "Change Team/Shared.md");
+    assert_eq!(asked[1].title, "Change Team/Edited.md");
+    for prompt in &asked {
+        let lines: Vec<String> = prompt
+            .details
+            .iter()
+            .filter_map(|detail| match detail {
+                app_core::AiToolDetail::Sentence(line) => Some(line.clone()),
+                app_core::AiToolDetail::Text(text)
+                | app_core::AiToolDetail::MarkedText { text, .. } => Some(text.clone()),
+                app_core::AiToolDetail::Field { value, .. }
+                | app_core::AiToolDetail::MarkedField { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("Private/Restricted.md")
+                    && line.contains("Account b2b2b2b2")),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("The safe's code is CANARY-7Q2X-SAFE-CODE.")),
+            "{lines:?}"
+        );
+    }
+    // The same-domain write ran; the cross-domain ones didn't.
+    assert!(fixture.exists("Team/New.md"));
+    assert!(!fixture.exists("Team/Shared.md"));
+    assert_eq!(
+        fixture.read("Team/Edited.md"),
+        b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8e\ntype: note\n---\nold\n"
+    );
+}

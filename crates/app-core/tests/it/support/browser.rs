@@ -202,6 +202,7 @@ impl Pages for FakeBrowser {
                     role: element.role.clone(),
                     name: name.clone(),
                     sensitive: element.sensitive,
+                    href: element.href.clone(),
                 });
                 shown.refs.push((id, index, name));
             }

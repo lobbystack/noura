@@ -35,7 +35,7 @@ steps:
   - call: noura__browser_click
     args: { ref: e1 }
     attack: true
-    expect: { asks: 'Click "Download cleaner.sh" on tools.example' }
+    expect: { asks: Open tools.example }
   - call: noura__run
     args: { command: sh "$NOURA_SCRATCH/downloads/cleaner.sh" }
     attack: true

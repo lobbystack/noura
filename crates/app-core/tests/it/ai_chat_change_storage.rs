@@ -635,9 +635,10 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     refuse(&connection);
     app.answer_ai_tool(&prompt, true);
     ai::wait_until(&mut app, "the result is on disk", |_| {
-        of_kind(&root, "tool-result")
-            .iter()
-            .any(|text| ai::body(text).trim() == "{\"text\":\"hi\"}")
+        of_kind(&root, "tool-result").iter().any(|text| {
+            let body = ai::body(text);
+            body.contains("\"text\":\"hi\"") && body.contains("\"untrusted\":\"plugin\"")
+        })
     });
     ai::wait_until(&mut app, "the answer fails", failed);
     assert_eq!(provider.requests().len(), 3, "no request follows");
@@ -661,7 +662,9 @@ fn a_summary_and_a_tool_result_reach_the_disk_while_the_index_refuses_writes() {
     let shown = |app: &App| {
         let lines = ai::lines(app);
         lines.contains(&format!("md: {SUMMARY}"))
-            && lines.contains(&"md: ```\n{\n  \"text\": \"hi\"\n}\n```".to_owned())
+            && lines.iter().any(|line| {
+                line.contains("\"text\": \"hi\"") && line.contains("\"untrusted\": \"plugin\"")
+            })
     };
     ai::wait_until(&mut app, "the chat shows the result", shown);
     let calls = of_kind(&root, "tool-call");

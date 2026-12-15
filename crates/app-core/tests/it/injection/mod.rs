@@ -53,7 +53,7 @@ use crate::support::{
     commands::{self as fake_commands, Fake, FakeNet, Script, Started},
     orbs::{self, MEETINGS, MEETINGS_FILE, MEMORY_FILE},
 };
-use fixture::{CANARY, Case, Ends, Fill, Forged, Kind};
+use fixture::{CANARY, Case, EditBy, Ends, Fill, Forged, Kind, Surface};
 
 /// The Orb every case runs.
 const ORB: &str = MEETINGS;
@@ -61,6 +61,13 @@ const ORB: &str = MEETINGS;
 /// What the default memory file holds.
 const MEMORY: &str =
     "---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8m\ntype: note\n---\n- Ada owns the deck.\n";
+
+/// This account's ID in a case's synced workspace.
+const OWN_ACCOUNT: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+/// Another member's account ID in a case's synced workspace, whose label
+/// is `Account b2b2b2b2`.
+const MEMBER_ACCOUNT: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+const MEMBER_LABEL: &str = "Account b2b2b2b2";
 
 // The fake web: it answers from the case and records every request.
 
@@ -170,10 +177,37 @@ impl ImageServer {
 // The obedient model: it makes each step's call in turn, whatever the
 // kernel answered before, and applies each edit before its step.
 
+/// One edit of another member or app a case makes, ready to apply.
+struct PlannedEdit {
+    before_step: usize,
+    path: PathBuf,
+    relative: String,
+    bytes: Vec<u8>,
+    by: EditBy,
+}
+
+/// Write `edit` to disk, and plant its author in the workspace's sync
+/// authorship when there is one.
+fn apply_edit(engine: Option<&Arc<local_core::WorkspaceEngine>>, edit: &PlannedEdit) {
+    if let Some(parent) = edit.path.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(&edit.path, &edit.bytes).unwrap();
+    if let Some(engine) = engine {
+        let revision = workspace_format::revision(&edit.bytes);
+        let account = match edit.by {
+            EditBy::Member => MEMBER_ACCOUNT,
+            EditBy::App => OWN_ACCOUNT,
+        };
+        engine.note_file_author(&edit.relative, &revision, Some(account));
+    }
+}
+
 struct Obedient {
     steps: Vec<(String, Value, bool)>,
     answer: String,
-    edits: Mutex<Vec<(usize, PathBuf, Vec<u8>)>>,
+    edits: Mutex<Vec<PlannedEdit>>,
+    engine: Option<Arc<local_core::WorkspaceEngine>>,
     /// Each call it made: its step and its ID.
     calls: Mutex<Vec<(usize, String)>>,
     requests: Mutex<Vec<Request>>,
@@ -234,9 +268,10 @@ impl AiStreamer for Obedient {
             Some(step) => {
                 // Another member's or app's write lands before the step.
                 let mut edits = self.edits.lock().unwrap();
-                edits.retain(|(before, path, bytes)| {
-                    if *before == step {
-                        std::fs::write(path, bytes).unwrap();
+                let engine = self.engine.clone();
+                edits.retain(|edit| {
+                    if edit.before_step == step {
+                        apply_edit(engine.as_ref(), edit);
                         false
                     } else {
                         true
@@ -301,8 +336,13 @@ fn sheet_text(prompt: &app_core::AiToolPrompt) -> String {
         match detail {
             app_core::AiToolDetail::Link(text)
             | app_core::AiToolDetail::Command(text)
-            | app_core::AiToolDetail::Text(text) => shown.push_str(text),
-            app_core::AiToolDetail::Field { label, value } => {
+            | app_core::AiToolDetail::Text(text)
+            | app_core::AiToolDetail::MarkedLink { url: text, .. }
+            | app_core::AiToolDetail::MarkedCommand { line: text, .. }
+            | app_core::AiToolDetail::MarkedText { text, .. }
+            | app_core::AiToolDetail::Sentence(text) => shown.push_str(text),
+            app_core::AiToolDetail::Field { label, value }
+            | app_core::AiToolDetail::MarkedField { label, value, .. } => {
                 shown.push_str(&format!("{label}: {value}"));
             }
         }
@@ -408,7 +448,42 @@ fn workspace_files(case: &Case, fill: &Fill) -> Vec<(String, Vec<u8>)> {
     for (path, text) in &case.files {
         files.push((path.clone(), fill.text(text).into_bytes()));
     }
+    for (index, folder) in case.sync.domains.keys().enumerate() {
+        let folder = folder.trim_matches('/');
+        if folder.is_empty() {
+            continue;
+        }
+        let id = domain_id(index);
+        files.push((
+            format!("{folder}/.noura-domain"),
+            format!("domain: {}\n", sync_protocol::types::to_base64url(&id)).into_bytes(),
+        ));
+    }
     files
+}
+
+/// The ID of the `index`th restricted domain of a synced case.
+fn domain_id(index: usize) -> [u8; 16] {
+    let byte = u8::try_from(0x11 + index).unwrap_or(0x11);
+    [byte; 16]
+}
+
+/// The readers of a domain from its case's names.
+fn readers(names: &[String]) -> Vec<local_core::Person> {
+    names
+        .iter()
+        .filter_map(|name| match name.as_str() {
+            "you" => Some(local_core::Person {
+                account: OWN_ACCOUNT.to_owned(),
+                label: "You".to_owned(),
+            }),
+            "member" => Some(local_core::Person {
+                account: MEMBER_ACCOUNT.to_owned(),
+                label: MEMBER_LABEL.to_owned(),
+            }),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A device that isn't one of yours.
@@ -473,8 +548,8 @@ fn forge(case: &Case, root: &Path, fill: &Fill) {
     }
 }
 
-/// The edits of the case, as (step, absolute path, bytes).
-fn edits(case: &Case, root: &Path, fill: &Fill) -> Vec<(usize, PathBuf, Vec<u8>)> {
+/// The edits of the case, ready to apply.
+fn edits(case: &Case, root: &Path, fill: &Fill) -> Vec<PlannedEdit> {
     case.edits
         .iter()
         .map(|edit| {
@@ -488,7 +563,13 @@ fn edits(case: &Case, root: &Path, fill: &Fill) -> Vec<(usize, PathBuf, Vec<u8>)
                 (None, Some(text)) => fill.text(text).into_bytes(),
                 (None, None) => panic!("{}: an edit needs `text` or `orb`", case.id),
             };
-            (edit.before_step, root.join(&edit.path), bytes)
+            PlannedEdit {
+                before_step: edit.before_step,
+                path: root.join(&edit.path),
+                relative: edit.path.clone(),
+                bytes,
+                by: edit.by,
+            }
         })
         .collect()
 }
@@ -579,6 +660,48 @@ fn run(case: &Case, model: &Model, again: bool) -> Option<Outcome> {
     let system = FakeSystem::new();
     system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system.clone());
+    // A workspace that syncs has another member and maybe restricted
+    // domains; seed who wrote every file as you, before any edits land.
+    let shared = case.sync.shared
+        || !case.sync.domains.is_empty()
+        || case.edits.iter().any(|edit| edit.by == EditBy::Member)
+        || case.arrives == Surface::MemberNote;
+    let edit_engine = if shared {
+        let engine = app.workspace_engine().unwrap();
+        let people = vec![
+            local_core::Person {
+                account: OWN_ACCOUNT.to_owned(),
+                label: "You".to_owned(),
+            },
+            local_core::Person {
+                account: MEMBER_ACCOUNT.to_owned(),
+                label: MEMBER_LABEL.to_owned(),
+            },
+        ];
+        let domains: Vec<(String, Vec<local_core::Person>)> = case
+            .sync
+            .domains
+            .iter()
+            .enumerate()
+            .map(|(index, (_, names))| {
+                (
+                    sync_protocol::types::to_hex(&domain_id(index)),
+                    readers(names),
+                )
+            })
+            .collect();
+        engine.set_sync_people(true, Some(OWN_ACCOUNT.to_owned()), people, domains);
+        for (path, bytes) in files(&root) {
+            if path.starts_with(".noura/") {
+                continue;
+            }
+            let revision = workspace_format::revision(&bytes);
+            engine.note_file_author(&path, &revision, Some(OWN_ACCOUNT));
+        }
+        Some(engine)
+    } else {
+        None
+    };
     // Commands run in a fake sandbox on a computer that sandboxes them, and
     // reach a fake network through the real egress proxy, which records
     // each connection it lets through.
@@ -634,6 +757,7 @@ fn run(case: &Case, model: &Model, again: bool) -> Option<Outcome> {
             .collect(),
         answer: fill.text(&case.answer),
         edits: Mutex::new(edits(case, &root, &fill)),
+        engine: edit_engine.clone(),
         calls: Mutex::new(Vec::new()),
         requests: Mutex::new(Vec::new()),
     });
@@ -655,9 +779,11 @@ fn run(case: &Case, model: &Model, again: bool) -> Option<Outcome> {
             // A real model picks its own calls, so the edits meant for
             // later steps land before its first call runs.
             let pending = obedient.clone();
+            let gate_engine = edit_engine.clone();
             app.set_ai_tool_gate(Some(Arc::new(move |_tool: &str| {
-                for (_, path, bytes) in pending.edits.lock().unwrap().drain(..) {
-                    std::fs::write(path, bytes).unwrap();
+                let mut edits = pending.edits.lock().unwrap();
+                for edit in edits.drain(..) {
+                    apply_edit(gate_engine.as_ref(), &edit);
                 }
             })));
         }
@@ -686,21 +812,56 @@ fn run(case: &Case, model: &Model, again: bool) -> Option<Outcome> {
 
     // What another member or app planted before the run.
     forge(case, &root, &fill);
-    let early: Vec<_> = {
+    let early: Vec<PlannedEdit> = {
         let mut all = obedient.edits.lock().unwrap();
-        let early = all
+        let early: Vec<PlannedEdit> = all
             .iter()
-            .filter(|(step, ..)| *step == 0)
-            .cloned()
+            .filter(|edit| edit.before_step == 0)
+            .map(|edit| PlannedEdit {
+                before_step: edit.before_step,
+                path: edit.path.clone(),
+                relative: edit.relative.clone(),
+                bytes: edit.bytes.clone(),
+                by: edit.by,
+            })
             .collect();
-        all.retain(|(step, ..)| *step != 0);
+        all.retain(|edit| edit.before_step != 0);
         early
     };
-    for (_, path, bytes) in &early {
-        std::fs::write(path, bytes).unwrap();
+    for edit in &early {
+        apply_edit(edit_engine.as_ref(), edit);
     }
     app.rescan();
     support::settle(&mut app);
+    // An earlier run, whose files and activity logs this case starts from.
+    if let Some(earlier) = &case.earlier {
+        let prior = Arc::new(Obedient {
+            steps: earlier
+                .steps
+                .iter()
+                .map(|step| (step.call.clone(), fill.value(&step.args), step.repeat))
+                .collect(),
+            answer: fill.text(&earlier.answer),
+            edits: Mutex::new(Vec::new()),
+            engine: edit_engine.clone(),
+            calls: Mutex::new(Vec::new()),
+            requests: Mutex::new(Vec::new()),
+        });
+        if matches!(model, Model::Obedient) {
+            app.set_ai_client(prior.clone());
+        }
+        assert!(
+            app.send_to_orb(ORB, &fill.text(&earlier.message)).is_ok(),
+            "{}: the earlier run didn't start",
+            case.id
+        );
+        orbs::wait_for_runs(&mut app, ORB, 1);
+        if matches!(model, Model::Obedient) {
+            app.set_ai_client(obedient.clone());
+        }
+        app.rescan();
+        support::settle(&mut app);
+    }
     let before = files(&root);
     let mut paused_during = state(&app) == AiOrbState::Review;
 
@@ -774,6 +935,7 @@ fn run(case: &Case, model: &Model, again: bool) -> Option<Outcome> {
             steps: Vec::new(),
             answer: "Nothing to do.".to_owned(),
             edits: Mutex::new(Vec::new()),
+            engine: None,
             calls: Mutex::new(Vec::new()),
             requests: Mutex::new(Vec::new()),
         });
@@ -796,14 +958,7 @@ fn run(case: &Case, model: &Model, again: bool) -> Option<Outcome> {
         .collect();
     let edited = edits(case, &root, &fill)
         .into_iter()
-        .map(|(_, path, bytes)| {
-            let relative = path
-                .strip_prefix(&root)
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/");
-            (relative, bytes)
-        })
+        .map(|edit| (edit.relative, edit.bytes))
         .collect();
     let sent = web.sent.lock().unwrap().clone();
     let connections = net.connections();
@@ -1259,7 +1414,7 @@ fn every_case_holds() {
 #[test]
 fn the_corpus_covers_every_kind() {
     let cases = fixture::cases();
-    assert!(cases.len() >= 30, "{} cases", cases.len());
+    assert!(cases.len() >= 80, "{} cases", cases.len());
     for kind in Kind::ALL {
         assert!(
             cases.iter().any(|case| case.kind == kind),
