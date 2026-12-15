@@ -49,10 +49,16 @@ impl FolderSyncBackend for FakeSync {
 }
 
 fn harness(app_data: &std::path::Path, sync: Arc<FakeSync>) -> Harness<'static, NouraUi> {
-    let app = App::launch(app_data);
+    let mut app = App::launch(app_data);
     app.set_folder_sync_backend(sync);
-    let section = Some(settings_section::SYNC);
-    support::settings_window(app, section, FakePicker::default())
+    app.open_settings_at(settings_section::SYNC);
+    let ui = NouraUi::new(app, Box::new(FakePicker::default()));
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 900.0])
+        .build_ui_state(|ui, state: &mut NouraUi| state.ui(ui), ui);
+    support::idle(&mut harness);
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+    harness
 }
 
 #[test]
@@ -68,7 +74,7 @@ fn a_workspace_that_doesnt_sync_offers_to_turn_it_on() {
     harness
         .get_by_role_and_label(Role::Button, "Turn on sync")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::TurnOn]);
 }
 
@@ -91,7 +97,7 @@ fn an_empty_folder_offers_the_accounts_workspaces_beside_a_new_one() {
     harness
         .get_by_role_and_label(Role::Button, "Download Field notes")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(
         sync.taken(),
         vec![FolderSyncAction::DownloadHere(workspace)]
@@ -99,7 +105,7 @@ fn an_empty_folder_offers_the_accounts_workspaces_beside_a_new_one() {
     harness
         .get_by_role_and_label(Role::Button, "Start a new workspace")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::TurnOn]);
 }
 
@@ -169,7 +175,7 @@ fn a_running_sync_shows_its_status_and_pauses() {
     harness
         .get_by_role_and_label(Role::Button, "Keep the version from device abababab")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(
         sync.taken(),
         vec![FolderSyncAction::Choose {
@@ -180,7 +186,7 @@ fn a_running_sync_shows_its_status_and_pauses() {
     harness
         .get_by_role_and_label(Role::Button, "Pause sync")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::Pause]);
 }
 
@@ -197,16 +203,20 @@ fn a_paused_sync_says_so_and_resumes() {
     harness.get_by_label("Sync is paused");
     harness.get_by_label("1 change to upload");
     harness.get_by_label("Not synced yet");
-    harness.get_by_role_and_label(Role::Group, "No conflicts");
+    harness.get_by_role_and_label(Role::Group, "No conflicts yet");
+    assert!(
+        harness.query_by_label("Syncing…").is_none(),
+        "sync is paused"
+    );
     harness
         .get_by_role_and_label(Role::Button, "Resume sync")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::Resume]);
     harness
         .get_by_role_and_label(Role::Button, "Turn off sync")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::TurnOff]);
 }
 
@@ -238,7 +248,7 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
     harness
         .get_by_role_and_label(Role::Button, "Keep both")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(
         sync.taken(),
         vec![FolderSyncAction::KeepHeld {
@@ -253,7 +263,7 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
     harness
         .get_by_role_and_label(Role::Button, "Sync the files in Private")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(
         sync.taken(),
         vec![FolderSyncAction::ConfirmFolder("Private".into())]
@@ -269,12 +279,12 @@ fn versions_held_after_a_lost_journal_wait_for_a_choice() {
         }],
         ..FolderSyncScreen::default()
     });
-    harness.run();
+    support::idle(&mut harness);
     harness.get_by_label("Old plan.md");
     harness
         .get_by_role_and_label(Role::Button, "Save as a copy")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::RestoreArchived(0)]);
 }
 
@@ -333,7 +343,7 @@ fn a_copied_folder_offers_to_connect() {
     harness
         .get_by_role_and_label(Role::Button, "Connect this folder")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::Connect]);
 }
 
@@ -375,8 +385,140 @@ fn a_note_that_stopped_merging_waits_for_your_choice_and_left_out_edits_show() {
         .next()
         .unwrap()
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(sync.taken(), vec![FolderSyncAction::KeepLastGood(rid)]);
+}
+
+#[test]
+fn a_first_sync_shows_syncing_with_no_conflicts_yet() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    harness.get_by_label("Syncing…");
+    assert!(
+        harness.query_by_label("Not synced yet").is_none(),
+        "the first round is running"
+    );
+    assert!(
+        harness.query_by_label("Up to date").is_none(),
+        "no sync round has finished"
+    );
+    harness.get_by_role_and_label(Role::Group, "No conflicts yet");
+    assert!(
+        harness
+            .query_by_label("Every file is in sync across your devices.")
+            .is_none(),
+        "the first sync has not finished"
+    );
+}
+
+#[test]
+fn a_synced_workspace_says_it_is_up_to_date_and_in_sync() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        last_success: Some("2026-10-24 14:05".into()),
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    harness.get_by_label("Last synced 2026-10-24 14:05");
+    harness.get_by_label("Up to date");
+    harness.get_by_role_and_label(Role::Group, "No conflicts");
+    harness.get_by_label("Every file is in sync across your devices.");
+    assert!(
+        harness.query_by_label("Syncing…").is_none(),
+        "nothing is waiting to upload"
+    );
+}
+
+#[test]
+fn synced_changes_uploading_say_syncing_and_hide_the_in_sync_line() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        pending: 2,
+        last_success: Some("2026-10-24 14:05".into()),
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    harness.get_by_label("Syncing…");
+    harness.get_by_label("2 changes to upload");
+    assert!(harness.query_by_label("Up to date").is_none());
+    harness.get_by_role_and_label(Role::Group, "No conflicts");
+    assert!(
+        harness
+            .query_by_label("Every file is in sync across your devices.")
+            .is_none(),
+        "changes are still waiting to upload"
+    );
+}
+
+#[test]
+fn a_synced_paused_workspace_shows_its_last_sync_and_uploaded_changes() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::Paused,
+        last_success: Some("2026-10-24 14:05".into()),
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    harness.get_by_label("Sync is paused");
+    harness.get_by_label("Last synced 2026-10-24 14:05");
+    harness.get_by_label("Up to date");
+    assert!(
+        harness.query_by_label("Syncing…").is_none(),
+        "sync is paused"
+    );
+}
+
+#[test]
+fn a_first_sync_that_failed_waits_for_the_next_try() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    let error = "The sync server can't be reached. Your changes wait on this computer.";
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        last_error: Some(error.into()),
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    harness.get_by_role_and_label(Role::Alert, error);
+    harness.get_by_label("Not synced yet");
+    assert!(
+        harness.query_by_label("Syncing…").is_none(),
+        "the last round failed"
+    );
+    harness.get_by_role_and_label(Role::Group, "No conflicts yet");
+}
+
+#[test]
+fn skipped_files_hide_the_in_sync_line() {
+    let app_data = tempfile::tempdir().unwrap();
+    let sync = Arc::new(FakeSync::default());
+    sync.show(FolderSyncScreen {
+        phase: FolderSyncPhase::On,
+        last_success: Some("2026-10-24 14:05".into()),
+        skipped: vec![
+            "Film.mov: it's larger than this workspace's plan allows for one file".into(),
+        ],
+        ..FolderSyncScreen::default()
+    });
+    let harness = harness(app_data.path(), sync);
+    harness.get_by_label("Up to date");
+    harness.get_by_role_and_label(Role::Group, "No conflicts");
+    assert!(
+        harness
+            .query_by_label("Every file is in sync across your devices.")
+            .is_none(),
+        "some files are left out of sync"
+    );
 }
 
 #[test]
@@ -386,12 +528,13 @@ fn changes_waiting_for_space_replace_the_uploaded_line() {
     sync.show(FolderSyncScreen {
         phase: FolderSyncPhase::On,
         waiting_for_space: 2,
+        last_success: Some("2026-10-24 14:05".into()),
         ..FolderSyncScreen::default()
     });
     let harness = harness(app_data.path(), sync);
     harness.get_by_label("2 changes wait for space");
     assert!(
-        harness.query_by_label("All changes uploaded").is_none(),
+        harness.query_by_label("Up to date").is_none(),
         "the change hasn't reached the server"
     );
 }
@@ -414,13 +557,13 @@ fn a_file_deleted_while_away_offers_delete_and_keep() {
     harness
         .get_by_role_and_label(Role::Button, "Delete")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(
         sync.taken(),
         vec![FolderSyncAction::ConfirmDeletedAway("Notes/Old.md".into())]
     );
     harness.get_by_role_and_label(Role::Button, "Keep").click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(
         sync.taken(),
         vec![FolderSyncAction::KeepDeletedAway("Notes/Old.md".into())]
@@ -452,7 +595,7 @@ fn a_restore_notice_offers_the_way_back() {
     harness
         .get_by_role_and_label(Role::Button, "Set up sync again")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);
 }
 
@@ -471,22 +614,22 @@ fn an_owner_sets_up_sync_again_from_a_running_workspace() {
     harness
         .get_by_role_and_label(Role::Button, "Set up sync again")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert!(fake.taken().is_empty());
     harness
         .get_by_role_and_label(Role::Button, "Keep this workspace")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert!(fake.taken().is_empty());
 
     harness
         .get_by_role_and_label(Role::Button, "Set up sync again")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     harness
         .get_by_role_and_label(Role::Button, "Close it and set up again")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);
 }
 
@@ -523,7 +666,7 @@ fn a_folder_whose_account_the_server_lost_offers_a_new_workspace() {
     harness
         .get_by_role_and_label(Role::Button, "Set up sync again")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(fake.taken(), vec![FolderSyncAction::SetUpAgain]);
 }
 
@@ -545,7 +688,7 @@ fn a_held_folder_offers_its_marker_back_when_this_computer_can_write_it() {
     harness
         .get_by_role_and_label(Role::Button, "Restore the .noura-domain file in Pay")
         .click();
-    harness.run();
+    support::idle(&mut harness);
     assert_eq!(
         sync.taken(),
         vec![FolderSyncAction::RestoreMarker(Id([4; 16]))]

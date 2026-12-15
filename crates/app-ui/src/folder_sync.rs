@@ -38,7 +38,7 @@ fn alert(ui: &mut Ui, text: &str) {
 /// How many changes wait, in words.
 pub(crate) fn pending_text(pending: usize) -> String {
     match pending {
-        0 => "All changes uploaded".to_owned(),
+        0 => "Up to date".to_owned(),
         1 => "1 change to upload".to_owned(),
         n => format!("{n} changes to upload"),
     }
@@ -192,17 +192,39 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                     "A device left, but this workspace has 512 devices, its limit. That device reads new changes until someone leaves.",
                 );
             }
+            let syncing = !paused
+                && screen.last_error.is_none()
+                && (screen.last_success.is_none()
+                    || (screen.pending > 0
+                        && screen.waiting_for_space == 0
+                        && screen.over_plan.is_none()));
             group(ui, "Status", |ui| {
                 ui.label(if paused {
                     "Sync is paused"
                 } else {
                     "Sync is on"
                 });
-                if screen.pending > 0 || screen.waiting_for_space == 0 {
+                if syncing {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        description(ui, "Syncing…");
+                    });
+                } else if let Some(when) = &screen.last_success {
+                    ui.label(format!("Last synced {when}"));
+                } else {
+                    description(ui, "Not synced yet");
+                }
+                if screen.pending > 0 && screen.waiting_for_space == 0 {
                     ui.label(pending_text(screen.pending));
                 }
                 if screen.waiting_for_space > 0 {
                     ui.label(waiting_text(screen.waiting_for_space));
+                }
+                if screen.last_success.is_some()
+                    && screen.pending == 0
+                    && screen.waiting_for_space == 0
+                {
+                    ui.label(pending_text(0));
                 }
                 if let Some(usage) = &screen.usage {
                     ui.label(usage);
@@ -213,10 +235,6 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 if let Some(line) = &screen.over_plan {
                     ui.label(line);
                 }
-                match &screen.last_success {
-                    Some(when) => ui.label(format!("Last synced {when}")),
-                    None => description(ui, "Not synced yet"),
-                };
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     if paused {
@@ -232,12 +250,18 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App) {
                 });
             });
             let title = match screen.conflicts.len() {
+                0 if screen.last_success.is_none() => "No conflicts yet".to_owned(),
                 0 => "No conflicts".to_owned(),
                 1 => "1 conflict".to_owned(),
                 n => format!("{n} conflicts"),
             };
             group(ui, &title, |ui| {
-                if screen.conflicts.is_empty() {
+                if screen.conflicts.is_empty()
+                    && screen.last_success.is_some()
+                    && screen.pending == 0
+                    && screen.waiting_for_space == 0
+                    && screen.skipped.is_empty()
+                {
                     description(ui, "Every file is in sync across your devices.");
                 }
                 for conflict in &screen.conflicts {
@@ -419,7 +443,7 @@ mod tests {
 
     #[test]
     fn the_pending_count_reads_as_words() {
-        assert_eq!(pending_text(0), "All changes uploaded");
+        assert_eq!(pending_text(0), "Up to date");
         assert_eq!(pending_text(1), "1 change to upload");
         assert_eq!(pending_text(3), "3 changes to upload");
         assert_eq!(waiting_text(1), "1 change waits for space");
