@@ -84,6 +84,9 @@ targets:
   NouraTests:
     type: bundle.unit-test
     platform: iOS
+    configFiles:
+      Debug: Config/MobileFFI.xcconfig
+      Release: Config/MobileFFI.xcconfig
     sources:
       - path: Tests/NouraTests
     dependencies:
@@ -94,17 +97,34 @@ targets:
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Noura.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Noura
         BUNDLE_LOADER: $(TEST_HOST)
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS:
+          - $(inherited)
+          - $(MOBILE_FFI_ENABLED)
+  NouraUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/NouraUITests
+    dependencies:
+      - target: Noura
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.noura.ios.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: Noura
 schemes:
   Noura:
     build:
       targets:
         Noura: all
         NouraTests: [test]
+        NouraUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - NouraTests
+        - NouraUITests
     archive:
       config: Release

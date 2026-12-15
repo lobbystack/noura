@@ -1,9 +1,5 @@
-// Mobile FFI build settings.
-//
-// The checked-in values keep the app on the in-memory DemoNouraStore and the
-// native Markdown editor. When crates/mobile-ffi has been built for iOS, run
-// apps/ios/scripts/sync-mobile-ffi.sh to copy the generated bindings and
-// rewrite this file with the linker flags and MOBILE_FFI_ENABLED condition.
-
-MOBILE_FFI_LDFLAGS =
-MOBILE_FFI_ENABLED =
+// Written by scripts/sync-mobile-ffi.sh. Re-run with --reset to use the demo store.
+MOBILE_FFI_LDFLAGS = -force_load "$(SRCROOT)/.build/libmobile_ffi.a" -framework Security -framework SystemConfiguration
+MOBILE_FFI_ENABLED = MOBILE_FFI_ENABLED
+SWIFT_INCLUDE_PATHS = $(inherited) "$(SRCROOT)/.build/include"
+LIBRARY_SEARCH_PATHS = $(inherited) "$(SRCROOT)/.build"

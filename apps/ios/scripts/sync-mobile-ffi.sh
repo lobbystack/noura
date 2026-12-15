@@ -72,7 +72,7 @@ cp "${SWIFT_BINDINGS}" "${IOS_DIR}/Generated/MobileFFI/MobileFFI.swift"
 
 cat > "${IOS_DIR}/Config/MobileFFI.xcconfig" <<'EOF'
 // Written by scripts/sync-mobile-ffi.sh. Re-run with --reset to use the demo store.
-MOBILE_FFI_LDFLAGS = -force_load "$(SRCROOT)/.build/libmobile_ffi.a" -framework Security
+MOBILE_FFI_LDFLAGS = -force_load "$(SRCROOT)/.build/libmobile_ffi.a" -framework Security -framework SystemConfiguration
 MOBILE_FFI_ENABLED = MOBILE_FFI_ENABLED
 SWIFT_INCLUDE_PATHS = $(inherited) "$(SRCROOT)/.build/include"
 LIBRARY_SEARCH_PATHS = $(inherited) "$(SRCROOT)/.build"

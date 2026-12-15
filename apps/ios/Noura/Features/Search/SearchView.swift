@@ -27,6 +27,13 @@ struct SearchView: View {
         .onChange(of: query) { _, newValue in
             scheduleSearch(newValue)
         }
+        .onChange(of: router.path) { _, newPath in
+            // Leaving for a result drops focus so the keyboard stays closed
+            // when the note or folder is popped back to the results list.
+            if !newPath.isEmpty {
+                isFocused = false
+            }
+        }
         .onAppear { consumePendingSearch() }
         .onChange(of: app.pendingSearchQuery) { _, _ in consumePendingSearch() }
     }
@@ -139,7 +146,7 @@ struct SearchView: View {
     @ViewBuilder
     private func resultRow(_ result: SearchResult) -> some View {
         switch result.kind {
-        case .note, .folder:
+        case .note, .folder, .attachment:
             NavigationLink(value: route(for: result)) {
                 SearchResultContent(result: result, query: trimmedQuery)
             }
@@ -160,16 +167,20 @@ struct SearchView: View {
     }
 
     private func route(for result: SearchResult) -> FileRoute {
-        if result.kind == .folder {
+        switch result.kind {
+        case .folder:
             return .folder(result.targetID)
+        case .attachment:
+            return .attachment(result.targetID)
+        case .note, .task, .project:
+            return .note(result.targetID)
         }
-        return .note(result.targetID)
     }
 
     private func recentDetail(_ node: FileNode) -> String {
         let folder = app.folderPathNames(for: node.parentID)
-        let when = DateText.relative(node.modifiedAt)
-        return folder.isEmpty ? when : "\(folder) · \(when)"
+        let when = node.modifiedAt.map { DateText.relative($0) }
+        return [folder.isEmpty ? nil : folder, when].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func scheduleSearch(_ value: String) {
@@ -227,6 +238,7 @@ private struct SearchResultContent: View {
         switch result.kind {
         case .note: return "doc.text"
         case .folder: return "folder.fill"
+        case .attachment: return "paperclip"
         case .task: return "checklist"
         case .project: return "square.stack.3d.up"
         }
@@ -236,6 +248,7 @@ private struct SearchResultContent: View {
         switch result.kind {
         case .note: return .secondary
         case .folder: return Theme.brand
+        case .attachment: return Theme.tint(named: "orange")
         case .task: return Theme.tint(named: "green")
         case .project: return Theme.tint(named: "indigo")
         }

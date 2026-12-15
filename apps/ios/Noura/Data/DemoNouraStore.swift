@@ -7,6 +7,7 @@ import Foundation
 @MainActor
 final class DemoNouraStore: NouraStore {
     let isDemo = true
+    var onChange: (() -> Void)?
 
     private let defaults: UserDefaults
     private let storageKey: String
@@ -112,7 +113,7 @@ final class DemoNouraStore: NouraStore {
 
     // MARK: - Inbox and files
 
-    func inbox() async -> InboxSnapshot {
+    func inbox() async -> InboxState {
         let workspace = ws
         let calendar = Calendar.current
 
@@ -162,7 +163,7 @@ final class DemoNouraStore: NouraStore {
             workspace.files.first { $0.id == note.id }
         }
 
-        return InboxSnapshot(needsAttention: Array(attention), recent: Array(recent))
+        return InboxState(needsAttention: Array(attention), recent: Array(recent))
     }
 
     func fileTree() async -> [FileNode] {

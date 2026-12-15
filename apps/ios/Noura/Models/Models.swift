@@ -39,7 +39,8 @@ struct FileNode: Identifiable, Codable, Hashable, Sendable {
     var parentID: String?
     var title: String
     var kind: FileKind
-    var modifiedAt: Date
+    /// Nil when the store doesn't report timestamps, such as the kernel tree.
+    var modifiedAt: Date?
     var byteSize: Int?
 }
 
@@ -80,7 +81,7 @@ struct InboxItem: Identifiable, Codable, Hashable, Sendable {
     var projectName: String?
 }
 
-struct InboxSnapshot: Codable, Hashable, Sendable {
+struct InboxState: Codable, Hashable, Sendable {
     var needsAttention: [InboxItem]
     var recent: [FileNode]
 }
@@ -90,6 +91,7 @@ struct InboxSnapshot: Codable, Hashable, Sendable {
 enum SearchResultKind: String, Codable, Hashable, Sendable {
     case note
     case folder
+    case attachment
     case task
     case project
 }

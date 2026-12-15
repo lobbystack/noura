@@ -112,6 +112,8 @@ final class AppModel {
     var pendingProjectID: String?
     var pendingSettingsPage: String?
 
+    @ObservationIgnored private var externalRefreshTask: Task<Void, Never>?
+
     init(store: any NouraStore) {
         self.store = store
     }
@@ -120,8 +122,21 @@ final class AppModel {
 
     func start() async {
         guard !isLoaded else { return }
+        store.onChange = { [weak self] in
+            self?.handleExternalChange()
+        }
         await refreshAll()
         isLoaded = true
+    }
+
+    /// Coalesces kernel wakeups and external file changes into one refresh.
+    func handleExternalChange() {
+        externalRefreshTask?.cancel()
+        externalRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.refreshAll()
+        }
     }
 
     func refreshAll() async {
@@ -213,7 +228,7 @@ final class AppModel {
             selectedTab = .files
             sidebarSelection = .files
             if parts.count >= 2 {
-                let id = parts[1]
+                let id = parts.dropFirst().joined(separator: "/")
                 switch parts[0] {
                 case "folder": pendingFileRoute = .folder(id)
                 case "note": pendingFileRoute = .note(id)
@@ -223,10 +238,10 @@ final class AppModel {
             }
             return true
         case "note":
-            guard let id = parts.first else { return false }
+            guard !parts.isEmpty else { return false }
             selectedTab = .inbox
             sidebarSelection = .inbox
-            pendingNoteID = id
+            pendingNoteID = parts.joined(separator: "/")
             return true
         case "new":
             selectedTab = .inbox

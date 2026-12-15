@@ -274,7 +274,7 @@ struct FileBrowserScreen: View {
             let count = app.files.filter { $0.parentID == node.id }.count
             return count == 0 ? "Empty" : "\(count) item\(count == 1 ? "" : "s")"
         case .note, .image, .pdf:
-            return DateText.relative(node.modifiedAt)
+            return node.modifiedAt.map { DateText.relative($0) } ?? ""
         }
     }
 

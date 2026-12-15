@@ -58,6 +58,7 @@ struct SettingsView: View {
                                 .foregroundStyle(.primary)
                         }
                     }
+                    .accessibilityIdentifier("settings-plugins-link")
                 }
 
                 Section("Appearance") {

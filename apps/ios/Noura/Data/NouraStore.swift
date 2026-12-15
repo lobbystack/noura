@@ -10,6 +10,10 @@ import Foundation
 protocol NouraStore: AnyObject {
     var isDemo: Bool { get }
 
+    /// Called on the main actor when the store changes outside the app's own
+    /// calls, such as a kernel wakeup or an external file edit.
+    var onChange: (() -> Void)? { get set }
+
     // Profile and workspaces
     func profile() async -> UserProfile
     func workspaces() async -> [WorkspaceSummary]
@@ -18,7 +22,7 @@ protocol NouraStore: AnyObject {
     func createWorkspace(name: String) async throws -> WorkspaceSummary
 
     // Inbox and files
-    func inbox() async -> InboxSnapshot
+    func inbox() async -> InboxState
     func fileTree() async -> [FileNode]
     func fileData(id: String) async -> Data?
     func note(id: String) async -> NoteDocument?

@@ -1,24 +1,32 @@
 # Noura for iOS
 
-Native SwiftUI app for Noura on iPhone and iPad. The shell and data layer work offline with a demo workspace today. The Rust kernel (`crates/mobile-ffi`) and the `editor-egui` Metal host plug into interfaces that already exist in this folder.
+Native SwiftUI app for Noura on iPhone and iPad. It launches the shared Rust kernel through `crates/mobile-ffi` when the bridge is linked and keeps the offline demo workspace as a fallback when kernel launch fails. The embedded `editor-egui` Metal host plugs into the native editor seam once its static library exists.
 
 ## Requirements
 
 - Xcode 27 or newer with the iOS 26 simulator runtime
 - XcodeGen (`brew install xcodegen`)
 - iOS 17 or newer deployment target
+- Rust with the `aarch64-apple-ios` and `aarch64-apple-ios-sim` targets, to build the bridge
 
 ## Generate, build, run
+
+Build the Rust bridge for the simulator and sync it into the app:
+
+```sh
+RUSTC_WRAPPER=sccache CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 scripts/build-ios-ffi.sh sim
+apps/ios/scripts/sync-mobile-ffi.sh
+```
+
+`scripts/build-ios-ffi.sh sim` writes `target/ios-ffi/sim/` (static library, module map, header, and Swift bindings). The sync script copies them into `apps/ios/.build` and `Generated/MobileFFI/MobileFFI.swift`, and rewrites `Config/MobileFFI.xcconfig` with `MOBILE_FFI_ENABLED` and the linker flags. Without the sync (or after `sync-mobile-ffi.sh --reset`) the app builds with `DemoNouraStore`.
+
+Generate the project, then build, install, and launch on the iPhone 17 Pro simulator:
 
 ```sh
 cd apps/ios
 xcodegen generate
-open Noura.xcodeproj
-```
+cd ../..
 
-Command line build, install, and launch on the iPhone 17 Pro simulator:
-
-```sh
 xcodebuild -project apps/ios/Noura.xcodeproj -scheme Noura \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   -configuration Debug -derivedDataPath apps/ios/.derived build
@@ -29,7 +37,7 @@ xcrun simctl launch booted org.noura.ios
 xcrun simctl io booted screenshot apps/ios/.screenshots/inbox.png
 ```
 
-Run the unit tests:
+Run the tests (unit tests plus the XCUITest kernel flow):
 
 ```sh
 xcodebuild -project apps/ios/Noura.xcodeproj -scheme Noura \
@@ -37,7 +45,7 @@ xcodebuild -project apps/ios/Noura.xcodeproj -scheme Noura \
   -configuration Debug -derivedDataPath apps/ios/.derived test
 ```
 
-`project.yml` is the source of truth for the project. `Noura.xcodeproj` and `Config/Info.plist` are generated and checked in so the project opens without running XcodeGen first.
+`project.yml` is the source of truth for the project. `Noura.xcodeproj` and `Config/Info.plist` are generated and checked in so the project opens without running XcodeGen first. After adding source files, run `xcodegen generate` again.
 
 ## Layout
 
@@ -46,7 +54,7 @@ apps/ios/
   project.yml                 XcodeGen spec: app target, test target, mobile-ffi xcconfig
   Config/MobileFFI.xcconfig   Linker flags and MOBILE_FFI_ENABLED, written by the sync script
   Config/Info.plist           Generated from project.yml
-  Generated/MobileFFI/        Placeholder replaced by the UniFFI Swift bindings
+  Generated/MobileFFI/        UniFFI Swift bindings copied by the sync script (placeholder when demo-only)
   scripts/sync-mobile-ffi.sh  Copies target/ios-ffi/<platform> into .build and enables the adapter
   Noura/
     App/                      NouraApp, RootView (TabView on iPhone, NavigationSplitView on iPad), AppModel
@@ -63,7 +71,8 @@ apps/ios/
       Settings/               Workspaces, Sync and account, Plugins, Appearance, About, reset demo data
       Viewers/                Image zoom viewer and PDFKit viewer
     Resources/Assets.xcassets Brand icon and accent color for light and dark appearance
-  Tests/NouraTests/           Demo store, persistence, search, inbox, plugin data tests
+  Tests/NouraTests/           Demo store tests plus real-kernel FFI tests
+  Tests/NouraUITests/         XCUITest flow: create, edit, rename, search, plugins settings
 ```
 
 ## What works in this build
@@ -81,36 +90,28 @@ apps/ios/
 
 ## Data layer and mobile-ffi
 
-Views and `AppModel` depend on the `NouraStore` protocol in `Noura/Data/NouraStore.swift`. `DemoNouraStore` implements it in memory with `UserDefaults` persistence. `FFINouraStore.swift` is the adapter for `crates/mobile-ffi`, compiled only when `MOBILE_FFI_ENABLED` is set, so it stays dormant until the Rust crate builds for iOS.
+Views and `AppModel` depend on the `NouraStore` protocol in `Noura/Data/NouraStore.swift`. `NouraApp` shows a launch screen while `StoreFactory.makeAsync()` runs. When `MOBILE_FFI_ENABLED` is set, the factory starts `FFINouraStore.launch()` and falls back to `DemoNouraStore` only if kernel launch throws. `DemoNouraStore` remains the store for previews and the offline fallback, with JSON persistence in `UserDefaults`.
 
-The adapter follows the exported Swift API from `crates/mobile-ffi/README.md`:
+The kernel adapter follows the exported Swift API from `crates/mobile-ffi/README.md`:
 
-- `MobileApp.launch(config:platform:)` runs off the main actor on a serial queue with explicit `appDataPath` and `documentsPath` container paths.
-- An `AppListener` subscription hops `onChange` wakeups to the main actor and calls `FFINouraStore.onChange`.
-- Snapshot and command calls use the blocking API inside `FFIKernelQueue.run`, then map results on the main actor.
-- Notes open with `openFile(relativePath:kept:)`, edit through `saveNote(tabId:text:expectedRevision:)`, and keep each tab's revision for conflict reporting (`revision_conflict` maps to `NouraStoreError.conflict`).
-- File operations call `newNote`/`createNamedNote`, `createFolder`, `renameItem`, `moveItem`, and `deleteItem`.
-- Search calls `quickOpen(query:limit:)` and `search(request:)`; Inbox maps `inbox()`, and workspaces map `snapshot().workspace` and `snapshot().recents`.
-- Task, project, calendar, and AI thread screens wait on the Phase 4 plugin view bridge and Orbs projection; the adapter returns empty lists and explains that in error messages until those commands land.
+- `MobileApp.launch(config:platform:)` runs on a serial background queue with explicit paths: Application Support for kernel state and indexes, Documents for workspaces. `waitForReady` waits for the first screen.
+- On first launch, when no workspace is open, the adapter opens or creates `Documents/Noura` through `openWorkspace(folderPath:)`, so the app starts inside a real workspace in its container.
+- An `AppListener` subscription hops `onChange` wakeups to the main actor. `FFINouraStore.onChange` feeds `AppModel.handleExternalChange()`, which coalesces wakeups into `refreshAll()`.
+- Snapshot and command calls use the blocking `MobileApp` API inside `FFIKernelQueue.run`, then map results on the main actor.
+- Notes open with `openFile(relativePath:kept:)` and save through `saveNote(tabId:text:expectedRevision:)`, keeping each tab's revision. A stale revision maps `revision_conflict` to `NouraStoreError.conflict`. Renames and moves keep an alias from the old note ID to the new relative path so an open editor keeps saving.
+- The kernel file tree starts with folders closed, so `fileTree()` expands folders through `activateTreeRow(rowIndex:kept:)` once and maps the complete visible tree. Kernel rows don't carry modification times, so the UI omits relative times when the store reports none.
+- File operations call `createNamedNote` (picking a unique title like the demo store), `createFolder`, `renameItem`, `moveItem`, and `deleteItem(confirmed: true)`.
+- Search calls `quickOpen(query:limit:)` and `search(request:)`; Inbox maps `inbox()`, workspaces map `snapshot().workspace` and `snapshot().recents`, plugins map the shipped plugin list onto the catalog, and sync status maps `settings().sync.phase`.
+- Plugin pages (Tasks, Projects, Calendar) and AI threads wait on the Phase 4 plugin view bridge and the Orbs projection. The adapter returns empty lists and reports the kernel's reason when an action is attempted.
 
-### Sync the Rust build
+Remaining integration work:
 
-```sh
-scripts/build-ios-ffi.sh sim          # from the repo root, writes target/ios-ffi/sim
-apps/ios/scripts/sync-mobile-ffi.sh   # copies lib, headers, modulemap, Swift bindings
-xcodebuild -project apps/ios/Noura.xcodeproj -scheme Noura ... build
-```
-
-The sync script copies `libmobile_ffi.a`, `include/mobile_ffiFFI`, and `mobile_ffi.swift` into `apps/ios/.build` and `Generated/MobileFFI/MobileFFI.swift`, then rewrites `Config/MobileFFI.xcconfig` with `-force_load`, `SWIFT_INCLUDE_PATHS`, and `MOBILE_FFI_ENABLED`. Add any extra system frameworks the kernel needs to `MOBILE_FFI_LDFLAGS`. Run the script with `--reset` to return to the demo store.
-
-Remaining wiring once the kernel builds on iOS:
-
-1. Launch `FFINouraStore.launch()` from an async bootstrap before building `AppModel`, with a workspace chooser when `snapshot().workspace` is nil. `StoreFactory.make()` still returns `DemoNouraStore` because kernel launch is async.
-2. Forward `onChange` into `AppModel.refreshAll()` so kernel wakeups refresh snapshots.
-3. Replace the editor save path with `editNote` plus revision-checked `saveNote` if live buffer updates should reach the kernel before the debounce fires.
-4. Map plugin view trees and events into `PluginViewRenderer` for Tasks, Projects, and Calendar, and map Orbs threads for AI.
-5. Wire `setAppearance` and the other preferences commands to Settings, and `shareFile`/`openFile` to the platform bridge.
-6. Handle renames and moves while a note is open: `NouraStore.renameFile` keeps the note ID stable in the demo store, while the kernel adapter currently updates its session map best-effort. Returning the renamed node from the protocol would let the editor follow the new path.
+1. Replace the settings demo rows with kernel-backed preferences (`setAppearance`, text size, spell check) and section list from `settings()`.
+2. Map `PluginSnapshot` rows and the Phase 4 `PluginViewRenderer` view trees into the Tasks, Projects, and Calendar screens, and send events through `MobileApp.actOnPlugin`.
+3. Map `orbs()` threads, messages, and `sendOrbMessage` into the AI screen once app-core exposes Orbs on mobile.
+4. Expose attachment bytes or a viewer command so images and PDFs open from the kernel workspace, and `shareFile`/`openFile` through the platform bridge.
+5. Replace the native note editor with the `editor-egui` host when its static library lands.
+6. Add a workspace chooser for opening folders outside `Documents/Noura`.
 
 ## Editor host seam
 

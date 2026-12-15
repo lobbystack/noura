@@ -64,7 +64,7 @@ struct NoteEditorView: View {
                 noteID: noteID,
                 title: title,
                 text: text,
-                modifiedAt: app.file(id: noteID)?.modifiedAt ?? Date()
+                modifiedAt: app.file(id: noteID)?.modifiedAt
             ) { newTitle in
                 try await app.renameFile(id: noteID, to: newTitle)
                 if let document = await app.loadNote(id: noteID) {
@@ -273,7 +273,7 @@ struct NotePropertiesSheet: View {
     let noteID: String
     let title: String
     let text: String
-    let modifiedAt: Date
+    let modifiedAt: Date?
     let onRename: (String) async throws -> Void
 
     @Environment(AppModel.self) private var app
@@ -286,7 +286,7 @@ struct NotePropertiesSheet: View {
     @State private var errorMessage: String?
     @State private var isSaving = false
 
-    init(noteID: String, title: String, text: String, modifiedAt: Date, onRename: @escaping (String) async throws -> Void) {
+    init(noteID: String, title: String, text: String, modifiedAt: Date?, onRename: @escaping (String) async throws -> Void) {
         self.noteID = noteID
         self.title = title
         self.text = text
@@ -311,7 +311,9 @@ struct NotePropertiesSheet: View {
                     if let createdAt {
                         LabeledContent("Created", value: createdAt.formatted(.dateTime.day().month(.abbreviated).year()))
                     }
-                    LabeledContent("Modified", value: DateText.relative(modifiedAt))
+                    if let modifiedAt {
+                        LabeledContent("Modified", value: DateText.relative(modifiedAt))
+                    }
                     LabeledContent("Words", value: "\(wordCount)")
                 }
 

@@ -35,6 +35,20 @@
                ReferencedContainer = "container:Noura.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "680B789DBFA512F10164A8F0"
+               BuildableName = "NouraUITests.xctest"
+               BlueprintName = "NouraUITests"
+               ReferencedContainer = "container:Noura.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -61,6 +75,17 @@
                BlueprintIdentifier = "89FB3A5E8E782E14A4244948"
                BuildableName = "NouraTests.xctest"
                BlueprintName = "NouraTests"
+               ReferencedContainer = "container:Noura.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "680B789DBFA512F10164A8F0"
+               BuildableName = "NouraUITests.xctest"
+               BlueprintName = "NouraUITests"
                ReferencedContainer = "container:Noura.xcodeproj">
             </BuildableReference>
          </TestableReference>

@@ -133,6 +133,9 @@ final class FFINouraStore: NouraStore {
     }
 
     private var sessions: [String: NoteSession] = [:]
+    /// Maps a note ID the shell still holds (for example an editor opened
+    /// before a rename or move) to the note's current relative path.
+    private var aliases: [String: String] = [:]
 
     private init(app: MobileApp, documentsPath: String, appDataPath: String) {
         self.box = KernelBox(app)
@@ -182,9 +185,19 @@ final class FFINouraStore: NouraStore {
         listenerID = try? await FFIKernelQueue.run { [box] in
             box.app.subscribe(listener: listener)
         }
-        // If the kernel restored no workspace, open the demo folder or the
-        // first recent here once the workspace chooser exists.
-        _ = await refreshedSnapshot()
+        snapshot = await refreshedSnapshot()
+
+        // First launch has no last workspace. Open or create "Noura" inside the
+        // app's Documents container so the app starts in a real local workspace.
+        if snapshot?.workspace == nil {
+            let folder = URL(fileURLWithPath: documentsPath).appendingPathComponent("Noura", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if let opened = try? await FFIKernelQueue.run({ [box] in
+                try box.app.openWorkspace(folderPath: folder.path)
+            }) {
+                snapshot = opened
+            }
+        }
     }
 
     // MARK: - Helpers
@@ -205,14 +218,14 @@ final class FFINouraStore: NouraStore {
             return error
         }
         switch ffiError {
-        case .core(let code, let message):
+        case .Core(let code, let message):
             if code == "revision_conflict" {
                 return NouraStoreError.conflict(message.isEmpty ? "The note changed since you opened it. Reopen it to see the latest text." : message)
             }
             return NouraStoreError.kernel(message)
-        case .invalidInput(let message):
+        case .InvalidInput(let message):
             return message.lowercased().contains("name") ? NouraStoreError.invalidName : NouraStoreError.kernel(message)
-        case .notReady(let message), .timeout(let message), .unsupported(let message):
+        case .NotReady(let message), .Timeout(let message), .Unsupported(let message):
             return NouraStoreError.kernel(message)
         }
     }
@@ -249,25 +262,33 @@ final class FFINouraStore: NouraStore {
                 parentID: parentPath(of: row.relativePath),
                 title: kind == .note ? displayTitle(row.name) : row.name,
                 kind: kind,
-                modifiedAt: Date(),
+                modifiedAt: nil,
                 byteSize: nil
             )
         }
     }
 
+    private func resolvedPath(for id: String) -> String {
+        aliases[id] ?? id
+    }
+
     private func openSession(for id: String) async throws -> NoteSession {
-        if let session = sessions[id] {
-            if let fetched = try? await FFIKernelQueue.run({ [box] in box.app.note(tabId: session.tabId) }),
-               let snapshot = fetched {
-                let updated = NoteSession(snapshot)
-                sessions[id] = updated
-                return updated
+        let path = resolvedPath(for: id)
+        if let session = sessions[path] {
+            do {
+                if let snapshot = try await FFIKernelQueue.run({ [box] in box.app.note(tabId: session.tabId) }) {
+                    let updated = NoteSession(snapshot)
+                    sessions[path] = updated
+                    return updated
+                }
+            } catch {
+                // Fall through and reopen the file below.
             }
         }
         let result: OpenFileResult
         do {
             result = try await FFIKernelQueue.run { [box] in
-                try box.app.openFile(relativePath: id, kept: true)
+                try box.app.openFile(relativePath: path, kept: true)
             }
         } catch {
             throw mapError(error)
@@ -276,7 +297,7 @@ final class FFINouraStore: NouraStore {
             throw NouraStoreError.notFound
         }
         let session = NoteSession(note)
-        sessions[id] = session
+        sessions[path] = session
         return session
     }
 
@@ -368,17 +389,17 @@ final class FFINouraStore: NouraStore {
 
     // MARK: - Inbox and files
 
-    func inbox() async -> InboxSnapshot {
+    func inbox() async -> InboxState {
         guard let inbox = try? await FFIKernelQueue.run({ [box] in box.app.inbox() }) else {
-            return InboxSnapshot(needsAttention: [], recent: [])
+            return InboxState(needsAttention: [], recent: [])
         }
         let attention: [InboxItem] = inbox.needsAttention.enumerated().map { index, item in
-            let link = item.links.first
+            let link = item.links.first { $0.action == .open }
             return InboxItem(
                 id: "attention-\(index)",
                 kind: .note,
                 title: link?.label ?? item.message,
-                detail: item.message,
+                detail: link == nil ? "" : item.message,
                 symbol: link == nil ? "exclamationmark.circle" : "link",
                 noteID: link?.relativePath,
                 taskID: nil,
@@ -391,15 +412,28 @@ final class FFINouraStore: NouraStore {
                 parentID: parentPath(of: note.relativePath),
                 title: note.title,
                 kind: .note,
-                modifiedAt: Date(),
+                modifiedAt: nil,
                 byteSize: nil
             )
         }
-        return InboxSnapshot(needsAttention: attention, recent: recent)
+        return InboxState(needsAttention: attention, recent: recent)
     }
 
     func fileTree() async -> [FileNode] {
-        guard let tree = try? await FFIKernelQueue.run({ [box] in box.app.fileTree() }) else {
+        // The kernel tree lists visible rows and starts with every folder
+        // closed. The SwiftUI browser navigates folders itself, so expand all
+        // folders once here and map the complete tree.
+        guard let tree = try? await FFIKernelQueue.run({ [box] () throws -> FileTreeSnapshot in
+            var tree = box.app.fileTree()
+            var passes = 0
+            while passes < 200,
+                  let index = tree.rows.firstIndex(where: { $0.kind == .folder && $0.expanded == false }) {
+                _ = try box.app.activateTreeRow(rowIndex: UInt32(index), kept: false)
+                tree = box.app.fileTree()
+                passes += 1
+            }
+            return tree
+        }) else {
             return []
         }
         return mapTree(tree)
@@ -429,23 +463,38 @@ final class FFINouraStore: NouraStore {
     }
 
     func saveNote(id: String, body: String) async throws {
-        let session = try await openSession(for: id)
+        let path = resolvedPath(for: id)
+        let session = try await openSession(for: path)
         do {
             let saved: NoteSnapshot = try await FFIKernelQueue.run { [box] in
                 try box.app.saveNote(tabId: session.tabId, text: body, expectedRevision: session.revision)
             }
-            sessions[id] = NoteSession(saved)
+            sessions[path] = NoteSession(saved)
         } catch {
             throw mapError(error)
         }
     }
 
+    /// The kernel refuses a title that already exists in the folder. Match the
+    /// demo store by picking "Title 2", "Title 3", and so on.
+    private func uniqueTitle(_ base: String, parentID: String?, kind: FileKind) async -> String {
+        let siblings = await fileTree().filter { $0.parentID == parentID && $0.kind == kind }
+        let taken = Set(siblings.map { $0.title.lowercased() })
+        if !taken.contains(base.lowercased()) { return base }
+        var suffix = 2
+        while taken.contains("\(base.lowercased()) \(suffix)") {
+            suffix += 1
+        }
+        return "\(base) \(suffix)"
+    }
+
     func createNote(parentID: String?, title: String, body: String) async throws -> NoteDocument {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw NouraStoreError.invalidName }
+        let unique = await uniqueTitle(trimmed, parentID: parentID, kind: .note)
         do {
             let details: NoteDetails = try await FFIKernelQueue.run { [box] in
-                try box.app.createNamedNote(folder: parentID ?? "", title: trimmed, body: body)
+                try box.app.createNamedNote(folder: parentID ?? "", title: unique, body: body)
             }
             return NoteDocument(
                 id: details.relativePath,
@@ -463,20 +512,21 @@ final class FFINouraStore: NouraStore {
     func createFolder(parentID: String?, name: String) async throws -> FileNode {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw NouraStoreError.invalidName }
+        let unique = await uniqueTitle(trimmed, parentID: parentID, kind: .folder)
         let before = await fileTree()
         do {
             let tree: FileTreeSnapshot = try await FFIKernelQueue.run { [box] in
-                try box.app.createFolder(folder: parentID, name: trimmed)
+                try box.app.createFolder(folder: parentID, name: unique)
             }
             let rows = mapTree(tree)
             let beforeIDs = Set(before.map(\.id))
             let created = rows.first { $0.parentID == parentID && !beforeIDs.contains($0.id) && $0.kind == .folder }
             return created ?? FileNode(
-                id: parentID.map { "\($0)/\(trimmed)" } ?? trimmed,
+                id: parentID.map { "\($0)/\(unique)" } ?? unique,
                 parentID: parentID,
-                title: trimmed,
+                title: unique,
                 kind: .folder,
-                modifiedAt: Date(),
+                modifiedAt: nil,
                 byteSize: nil
             )
         } catch {
@@ -487,28 +537,39 @@ final class FFINouraStore: NouraStore {
     func renameFile(id: String, to newTitle: String) async throws {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw NouraStoreError.invalidName }
+        let oldPath = resolvedPath(for: id)
+        // Rename selects the row in the kernel tree, so every folder must be
+        // open for rows inside folders to be selectable.
+        _ = await fileTree()
         do {
             let tree: FileTreeSnapshot = try await FFIKernelQueue.run { [box] in
-                try box.app.renameItem(relativePath: id, name: trimmed)
+                try box.app.renameItem(relativePath: oldPath, name: trimmed)
             }
             // A renamed tab keeps its tab ID. Move the session to the row the
-            // kernel now reports under the same parent with the new name.
-            if let session = sessions.removeValue(forKey: id) {
-                let oldParent = parentPath(of: id)
-                let newPath = othersPath(in: tree, parent: oldParent, title: trimmed, excluding: id)
-                if let newPath {
-                    var moved = session
-                    moved.relativePath = newPath
-                    moved.title = trimmed
-                    sessions[newPath] = moved
-                }
+            // kernel now reports under the same parent with the new name, and
+            // keep the old path as an alias for an editor that is still open.
+            let oldParent = parentPath(of: oldPath)
+            let oldName = oldPath.split(separator: "/").last.map(String.init) ?? oldPath
+            let ext = (oldName as NSString).pathExtension
+            let newName = ext.isEmpty ? trimmed : "\(trimmed).\(ext)"
+            let fallbackPath = oldParent.map { "\($0)/\(newName)" } ?? newName
+            let newPath = renamedPath(in: tree, parent: oldParent, title: trimmed, excluding: oldPath) ?? fallbackPath
+            if let session = sessions.removeValue(forKey: oldPath) {
+                var moved = session
+                moved.relativePath = newPath
+                moved.title = trimmed
+                sessions[newPath] = moved
+            }
+            if newPath != oldPath {
+                aliases[oldPath] = newPath
+                aliases[id] = newPath
             }
         } catch {
             throw mapError(error)
         }
     }
 
-    private func othersPath(in tree: FileTreeSnapshot, parent: String?, title: String, excluding oldPath: String) -> String? {
+    private func renamedPath(in tree: FileTreeSnapshot, parent: String?, title: String, excluding oldPath: String) -> String? {
         let candidates = tree.rows.filter { row in
             row.relativePath != oldPath && parentPath(of: row.relativePath) == parent
         }
@@ -520,22 +581,24 @@ final class FFINouraStore: NouraStore {
     }
 
     func moveFile(id: String, toParent parentID: String?) async throws {
+        let oldPath = resolvedPath(for: id)
+        _ = await fileTree()
         do {
-            let tree: FileTreeSnapshot = try await FFIKernelQueue.run { [box] in
-                try box.app.moveItem(relativePath: id, folder: parentID ?? "")
+            _ = try await FFIKernelQueue.run { [box] in
+                try box.app.moveItem(relativePath: oldPath, folder: parentID ?? "")
             }
-            if let session = sessions.removeValue(forKey: id) {
-                let oldName = id.split(separator: "/").last.map(String.init) ?? id
-                let newPath = tree.rows.first { row in
-                    parentPath(of: row.relativePath) == parentID
-                        && (row.name == oldName || row.name.lowercased() == oldName.lowercased() + ".md"
-                            || row.name.lowercased() == session.title.lowercased() + ".md")
-                }?.relativePath
-                if let newPath {
-                    var moved = session
-                    moved.relativePath = newPath
-                    sessions[newPath] = moved
-                }
+            // Moving keeps the file name, and the kernel refuses collisions,
+            // so the new path follows from the destination folder.
+            let oldName = oldPath.split(separator: "/").last.map(String.init) ?? oldPath
+            let newPath = parentID.map { "\($0)/\(oldName)" } ?? oldName
+            if let session = sessions.removeValue(forKey: oldPath) {
+                var moved = session
+                moved.relativePath = newPath
+                sessions[newPath] = moved
+            }
+            if newPath != oldPath {
+                aliases[oldPath] = newPath
+                aliases[id] = newPath
             }
         } catch {
             throw mapError(error)
@@ -543,13 +606,15 @@ final class FFINouraStore: NouraStore {
     }
 
     func deleteFile(id: String) async throws {
+        let path = resolvedPath(for: id)
         do {
             // The shell already confirmed the delete with the person, so the
             // kernel applies it in one step.
             _ = try await FFIKernelQueue.run { [box] () throws -> DeleteOutcome in
-                try box.app.deleteItem(relativePath: id, confirmed: true)
+                try box.app.deleteItem(relativePath: path, confirmed: true)
             }
-            sessions.removeValue(forKey: id)
+            sessions = sessions.filter { $0.key != path && !$0.key.hasPrefix(path + "/") }
+            aliases = aliases.filter { $0.key != id && $0.value != path && !$0.value.hasPrefix(path + "/") }
         } catch {
             throw mapError(error)
         }
@@ -576,12 +641,13 @@ final class FFINouraStore: NouraStore {
         }), !quick.isEmpty {
             let results: [SearchResult] = quick.map { match in
                 quickPaths.insert(match.relativePath)
-                let kind: SearchResultKind = match.name.lowercased().hasSuffix(".md") ? .note : .folder
-                let title = kind == .note ? displayTitle(match.name) : match.name
+                // Quick Open names already drop the .md suffix.
+                let lowerPath = match.relativePath.lowercased()
+                let isNote = lowerPath.hasSuffix(".md") || lowerPath.hasSuffix(".markdown")
                 return SearchResult(
                     id: "quick-\(match.relativePath)",
-                    kind: kind,
-                    title: title,
+                    kind: isNote ? .note : .attachment,
+                    title: match.name,
                     detail: match.folder.isEmpty ? "Workspace" : match.folder,
                     snippet: nil,
                     targetID: match.relativePath
@@ -603,9 +669,18 @@ final class FFINouraStore: NouraStore {
             try box.app.search(request: request)
         }) {
             let hits = results.hits.filter { !quickPaths.contains($0.relativePath) }.map { hit in
-                SearchResult(
+                let lowerPath = hit.relativePath.lowercased()
+                let kind: SearchResultKind
+                if hit.objectType == "folder" {
+                    kind = .folder
+                } else if lowerPath.hasSuffix(".md") || lowerPath.hasSuffix(".markdown") || hit.objectType != nil {
+                    kind = .note
+                } else {
+                    kind = .attachment
+                }
+                return SearchResult(
                     id: "hit-\(hit.relativePath)",
-                    kind: "folder" == hit.objectType ? .folder : .note,
+                    kind: kind,
                     title: hit.title,
                     detail: hit.folder.isEmpty ? "Workspace" : hit.folder,
                     snippet: hit.snippet.isEmpty ? nil : hit.snippet,
@@ -636,14 +711,31 @@ final class FFINouraStore: NouraStore {
         } else {
             shipped = []
         }
-        return catalog.map { plugin in
+        // Platform support and availability come from the shipped manifests and
+        // the mobile spec, not from whether a plugin is enabled in this
+        // workspace. The shipped list supplies display names and catches plugins
+        // not listed in the catalog above.
+        var merged = catalog.map { plugin -> PluginInfo in
             var updated = plugin
             if let match = shipped.first(where: { $0.id == plugin.id }) {
                 updated.name = match.name
-                updated.availability = match.enabled ? .available : .desktopOnly
             }
             return updated
         }
+        for match in shipped where !merged.contains(where: { $0.id == match.id }) {
+            merged.append(
+                PluginInfo(
+                    id: match.id,
+                    name: match.name,
+                    summary: "",
+                    symbol: "puzzlepiece.extension",
+                    platforms: [.mobile],
+                    availability: .available,
+                    tint: "indigo"
+                )
+            )
+        }
+        return merged
     }
 
     // Plugin pages (Tasks, Projects, Calendar) are driven by plugin views.
@@ -752,6 +844,25 @@ final class FFINouraStore: NouraStore {
     func resetDemo() async {
         // A kernel-backed store has no demo data to reset.
     }
+
+    #if DEBUG
+    /// Test hook: attempts a save with a stale revision so tests can verify
+    /// that the kernel reports a revision conflict and the adapter maps it.
+    func debugAttemptStaleSave(noteID: String, body: String) async throws {
+        let session = try await openSession(for: noteID)
+        do {
+            _ = try await FFIKernelQueue.run { [box] in
+                try box.app.saveNote(
+                    tabId: session.tabId,
+                    text: body,
+                    expectedRevision: session.revision + "-stale"
+                )
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+    #endif
 }
 
 #endif
@@ -759,13 +870,22 @@ final class FFINouraStore: NouraStore {
 // MARK: - Store selection
 
 enum StoreFactory {
+    /// Synchronous store used by previews and tests that do not launch a kernel.
     @MainActor
     static func make() -> any NouraStore {
+        DemoNouraStore()
+    }
+
+    /// Launches the Rust kernel when the bridge is linked. The demo workspace
+    /// is the fallback only when the kernel can't start.
+    @MainActor
+    static func makeAsync() async -> any NouraStore {
         #if MOBILE_FFI_ENABLED
-        // Kernel launch is blocking and async, so wiring swaps this factory for
-        // an async bootstrap that awaits FFINouraStore.launch() and falls back
-        // to DemoNouraStore if the kernel can't start. Until that swap, the
-        // demo store keeps the app interactive.
+        do {
+            return try await FFINouraStore.launch()
+        } catch {
+            NSLog("Noura: mobile-ffi launch failed, using the demo workspace: \(error.localizedDescription)")
+        }
         #endif
         return DemoNouraStore()
     }

@@ -307,7 +307,7 @@ struct ProjectDetailView: View {
                 } else {
                     ForEach(noteNodes) { node in
                         NavigationLink(value: FileRoute.note(node.id)) {
-                            FileRowContent(node: node, detail: DateText.relative(node.modifiedAt))
+                            FileRowContent(node: node, detail: node.modifiedAt.map { DateText.relative($0) })
                         }
                     }
                 }
