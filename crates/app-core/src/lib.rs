@@ -289,6 +289,24 @@ pub use writes::{PendingWork, PendingWrite, PendingWrites, WriteFailure};
 
 /// Where Noura keeps per-device state, such as indexes and the recent
 /// list: the operating system's local app data folder.
+///
+/// Mobile hosts pass their own container paths instead. The iOS app passes
+/// `Application Support/Noura` as `app_data` to [`App::launch_with`] and
+/// `Documents/Noura` as the workspace folder; Android passes its
+/// `filesDir` for `app_data` and its `filesDir/workspaces` for workspaces.
+/// Neither calls this function, and it returns `None` there because the
+/// `directories` crate has no mobile app-data folder.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn default_app_data_dir() -> Option<std::path::PathBuf> {
+    None
+}
+
+/// Where Noura keeps per-device state, such as indexes and the recent
+/// list: the operating system's local app data folder.
+///
+/// Mobile hosts pass explicit container paths; see the mobile variant's
+/// documentation for what each app supplies.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn default_app_data_dir() -> Option<std::path::PathBuf> {
     directories::ProjectDirs::from("org", "noura", "Noura")
         .map(|dirs| dirs.data_local_dir().to_owned())
@@ -299,7 +317,7 @@ pub fn default_app_data_dir() -> Option<std::path::PathBuf> {
 /// smoke run checks this, since the system decides whether a process may
 /// run the code Wasmtime compiles.
 pub fn check_collab_sandbox() -> Result<(), String> {
-    let sandbox = collab_sandbox::Sandbox::new(collab_sandbox::Backend::Cranelift)
+    let sandbox = collab_sandbox::Sandbox::new(collab_sandbox::Backend::default_for_host())
         .map_err(|error| error.to_string())?;
     sandbox
         .first_document("Noura")

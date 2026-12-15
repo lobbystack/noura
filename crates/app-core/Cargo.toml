@@ -75,6 +75,12 @@ zeroize.workspace = true
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 orb-runtime = { version = "0.4.8", path = "../orb-runtime" }
 
+# Phones run plugins and collaboration verdicts on Pulley's interpreter
+# only, where apps may not generate native executable pages.
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+collab-sandbox = { version = "0.4.8", path = "../collab-sandbox", features = ["pulley"] }
+plugin-host = { version = "0.4.8", path = "../plugin-host", features = ["pulley"] }
+
 # The trusted roots commands read on macOS, where the sandbox keeps them
 # from the system's trust service.
 [target.'cfg(target_os = "macos")'.dependencies]

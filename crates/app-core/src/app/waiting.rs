@@ -94,7 +94,10 @@ pub(super) struct Seen {
 impl App {
     /// Add a browser wait for a test, as a browser tool's sensitive field
     /// raises it.
-    #[cfg(feature = "test-hooks")]
+    #[cfg(all(
+        feature = "test-hooks",
+        not(any(target_os = "ios", target_os = "android"))
+    ))]
     pub fn add_browser_wait(&self, wait: crate::AiBrowserWait) {
         self.session.ai.add_test_browser_wait(wait);
     }

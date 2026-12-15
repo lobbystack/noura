@@ -448,6 +448,7 @@ impl App {
                 Platform::MacOs => "macOS",
                 Platform::Windows => "Windows",
                 Platform::Linux => "Your desktop",
+                Platform::Ios | Platform::Android => "Your device",
             };
             return Err(AppError::new(
                 "keys_reserved",
@@ -721,5 +722,6 @@ fn system_keys(platform: Platform) -> &'static [&'static str] {
             "Cmd+Space",
         ],
         Platform::Linux => &["Alt+Tab", "Alt+Shift+Tab", "Alt+F4", "Ctrl+Alt+Delete"],
+        Platform::Ios | Platform::Android => &[],
     }
 }

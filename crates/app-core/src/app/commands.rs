@@ -189,7 +189,7 @@ fn kernel_commands() -> [KernelCommand; 27] {
             .label_on(|platform| match platform {
                 Platform::MacOs => "Quit Noura",
                 Platform::Windows => "Exit",
-                Platform::Linux => "Quit",
+                Platform::Linux | Platform::Ios | Platform::Android => "Quit",
             })
             .keys(|_| vec![Shortcut::command(Key::Q)])
             .menu(MenuGroup::Quit)

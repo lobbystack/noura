@@ -27,12 +27,7 @@ impl App {
     pub fn browser_pane(&self, run: &str) -> Option<BrowserPane> {
         let session = self.session.ai.pane(run)?;
         let snapshot = session.snapshot();
-        let wait = self.session.ai.browser_wait_for(run).map(|wait| {
-            crate::ai::browser_pane::BrowserWait {
-                host: wait.site.clone(),
-                pays: wait.pays,
-            }
-        });
+        let wait = self.session.ai.browser_wait_for(run);
         let orb = self.session.ai.orb_badge(run);
         Some(BrowserPane {
             run: run.to_owned(),

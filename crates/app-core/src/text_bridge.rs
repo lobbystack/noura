@@ -525,7 +525,7 @@ impl TextBridge {
     #[cfg(feature = "test-hooks")]
     pub fn document_for_testing(rid: Id, text: &str) -> (TextDocument, collab_sandbox::SharedNote) {
         use collab_sandbox::{Backend, NoteHandle, Sandbox};
-        let sandbox = Sandbox::new(Backend::Cranelift).expect("the sandbox compiles");
+        let sandbox = Sandbox::new(Backend::default_for_host()).expect("the sandbox compiles");
         let first = sandbox.first_document(text).expect("a first document");
         let mut load = 0;
         let ids: collab_sandbox::ClientIds = Box::new(move || {

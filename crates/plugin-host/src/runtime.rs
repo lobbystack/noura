@@ -39,8 +39,28 @@ pub enum Backend {
     Cranelift,
     /// Bytecode for Wasmtime's Pulley interpreter, which Cranelift also
     /// compiles. The host never runs native code it generated.
-    #[cfg(feature = "pulley")]
+    #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
     Pulley,
+}
+
+impl Backend {
+    /// The code generator this host runs on: Pulley on iOS and Android,
+    /// where apps may not generate native code, and Cranelift on desktop.
+    #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
+    pub fn default_for_host() -> Self {
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            Self::Pulley
+        } else {
+            Self::Cranelift
+        }
+    }
+
+    /// The code generator this host runs on: Pulley on iOS and Android,
+    /// where apps may not generate native code, and Cranelift on desktop.
+    #[cfg(not(any(feature = "pulley", target_os = "ios", target_os = "android")))]
+    pub fn default_for_host() -> Self {
+        Self::Cranelift
+    }
 }
 
 /// What one plugin instance may use.
@@ -86,7 +106,7 @@ pub fn wasmtime_config(backend: Backend) -> wasmtime::Result<Config> {
     config.wasm_component_model(true);
     match backend {
         Backend::Cranelift => {}
-        #[cfg(feature = "pulley")]
+        #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
         Backend::Pulley => {
             let target = match (
                 cfg!(target_pointer_width = "64"),
@@ -98,6 +118,14 @@ pub fn wasmtime_config(backend: Backend) -> wasmtime::Result<Config> {
                 (false, true) => "pulley32be",
             };
             config.target(target)?;
+            // Phones have no Mach exception ports to spare for traps, and
+            // their address space is too small for Wasmtime's default
+            // multi-GiB guard reservations beside the app.
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            {
+                config.signals_based_traps(false);
+                config.memory_guard_size(0);
+            }
         }
     }
     Ok(config)
@@ -363,5 +391,35 @@ mod tests {
 
         assert!(limiter.cap_hit);
         assert_eq!(limiter.memory_bytes + limiter.table_bytes, 2 * PAGE);
+    }
+
+    #[test]
+    fn default_for_host_uses_pulley_only_on_phones() {
+        #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            assert_eq!(Backend::default_for_host(), Backend::Pulley);
+            return;
+        }
+        assert_eq!(Backend::default_for_host(), Backend::Cranelift);
+    }
+
+    #[test]
+    fn mobile_pulley_config_avoids_signals_and_guard_reservations() {
+        #[cfg(any(feature = "pulley", target_os = "ios", target_os = "android"))]
+        {
+            let config = wasmtime_config(Backend::Pulley).expect("the Pulley config builds");
+            let engine = Engine::new(&config).expect("the Pulley engine starts");
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            {
+                assert!(!engine.get_signals_based_traps());
+                assert_eq!(engine.get_memory_guard_size(), 0);
+            }
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            let _ = &engine;
+        }
+        #[cfg(not(any(feature = "pulley", target_os = "ios", target_os = "android")))]
+        {
+            wasmtime_config(Backend::Cranelift).expect("the Cranelift config builds");
+        }
     }
 }

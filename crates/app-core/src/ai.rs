@@ -346,6 +346,7 @@ struct Run {
     inside_asks: HashMap<String, std::sync::mpsc::Sender<bool>>,
     /// How many approvals its calls asked from inside, which names the
     /// next one.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     asked_inside: u32,
     /// The milliseconds its calls waited inside for your answers, which
     /// its time budget doesn't count.
@@ -401,6 +402,7 @@ impl Run {
             usage: run::machine::Usage::default(),
             step: None,
             inside_asks: HashMap::new(),
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             asked_inside: 0,
             paused_millis: 0,
             stopping: false,
@@ -558,6 +560,7 @@ pub(crate) struct Ai {
     /// A test's browser pane controller, in place of each run's browser.
     pane_controller: Mutex<Option<Arc<dyn browser_pane::PaneController>>>,
     /// Each run's pane session.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pane_sessions: Mutex<HashMap<String, Arc<dyn browser_pane::PaneSession>>>,
     /// Browser waits a test added, in place of a browser tool's sensitive
     /// field.
@@ -666,6 +669,7 @@ impl Ai {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browsers: browser::Browsers::default(),
             pane_controller: Mutex::new(None),
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             pane_sessions: Mutex::new(HashMap::new()),
             #[cfg(all(
                 feature = "test-hooks",

@@ -1241,7 +1241,10 @@ fn tab_history_goes_back_and_forward_per_tab_and_follows_renames_and_deletes() {
     let platform = app.platform();
     let mod_key = |key| match platform {
         app_core::Platform::MacOs => KeyPress::new(key).with_cmd(),
-        app_core::Platform::Windows | app_core::Platform::Linux => KeyPress::new(key).with_ctrl(),
+        app_core::Platform::Windows
+        | app_core::Platform::Linux
+        | app_core::Platform::Ios
+        | app_core::Platform::Android => KeyPress::new(key).with_ctrl(),
     };
     assert!(app.press_key(&mod_key(Key::OpenBracket), None, Instant::now()));
     assert_eq!(active(&app).as_deref(), Some("Renamed"));

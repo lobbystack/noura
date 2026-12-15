@@ -180,7 +180,7 @@ pub(crate) fn press(
     }
     let (cmd, ctrl) = match platform {
         Platform::MacOs => (modifiers.mac_cmd || modifiers.command, modifiers.ctrl),
-        Platform::Windows | Platform::Linux => {
+        Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
             (modifiers.mac_cmd, modifiers.ctrl || modifiers.command)
         }
     };

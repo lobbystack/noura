@@ -48,6 +48,12 @@ workspace-format = { version = "0.4.8", path = "../workspace-format" }
 # stand-in release server.
 zip.workspace = true
 
+# Phones run components only on Wasmtime's Pulley interpreter. Cranelift
+# stays enabled to compile components to Pulley bytecode without generating
+# native executable pages.
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+wasmtime = { workspace = true, features = ["parallel-compilation", "pulley"] }
+
 # process_memory: proc_pid_rusage on macOS, sysconf on Linux, and
 # GetProcessMemoryInfo on Windows.
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]

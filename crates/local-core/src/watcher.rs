@@ -9,8 +9,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(any(not(target_os = "ios"), test))]
+use notify::EventKind;
+#[cfg(not(target_os = "ios"))]
 use notify::event::{AccessKind, AccessMode};
-use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+#[cfg(not(target_os = "ios"))]
+use notify::{Config, RecursiveMode, Watcher};
+use notify::{Event, RecommendedWatcher};
 
 use crate::{CoreError, ErrorCategory, Result};
 
@@ -88,47 +93,58 @@ impl WatchCoordinator {
     pub fn new(root: &Path, on_event: impl Fn(&Event) + Send + 'static) -> Self {
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
         let overflowed = Arc::new(AtomicBool::new(false));
-        let flag = overflowed.clone();
         #[cfg(any(test, feature = "test-hooks"))]
         let injector = sender.clone();
         #[cfg(any(test, feature = "test-hooks"))]
         let fault = Arc::new(std::sync::atomic::AtomicU8::new(NO_FAULT));
-        #[cfg(any(test, feature = "test-hooks"))]
-        let forced = fault.clone();
-        let watcher = RecommendedWatcher::new(
-            move |event: notify::Result<Event>| {
-                #[cfg(any(test, feature = "test-hooks"))]
-                match forced.load(Ordering::SeqCst) {
-                    LOSE_AND_REPORT => return flag.store(true, Ordering::SeqCst),
-                    LOSE_SILENTLY => return,
-                    _ => {}
-                }
-                if event.as_ref().is_ok_and(only_read) {
-                    return;
-                }
-                // A rescan request is noticed when the poller drains it.
-                match &event {
-                    Ok(event) => on_event(event),
-                    Err(_) => flag.store(true, Ordering::SeqCst),
-                }
-                if sender.try_send(event).is_err() {
-                    flag.store(true, Ordering::SeqCst);
-                }
-            },
-            Config::default(),
-        )
-        .and_then(|mut watcher| {
-            watcher.watch(root, RecursiveMode::Recursive)?;
-            Ok(watcher)
-        });
-        let watcher = watcher
+        // notify's kqueue watcher opens one file descriptor per watched file
+        // and folder, and iOS keeps a soft limit near 256 descriptors for the
+        // whole app. Skip it there and run in reduced mode, where periodic
+        // rescans and the host's file presenter notice changes.
+        #[cfg(not(target_os = "ios"))]
+        let watcher = {
+            let flag = overflowed.clone();
+            #[cfg(any(test, feature = "test-hooks"))]
+            let forced = fault.clone();
+            RecommendedWatcher::new(
+                move |event: notify::Result<Event>| {
+                    #[cfg(any(test, feature = "test-hooks"))]
+                    match forced.load(Ordering::SeqCst) {
+                        LOSE_AND_REPORT => return flag.store(true, Ordering::SeqCst),
+                        LOSE_SILENTLY => return,
+                        _ => {}
+                    }
+                    if event.as_ref().is_ok_and(only_read) {
+                        return;
+                    }
+                    // A rescan request is noticed when the poller drains it.
+                    match &event {
+                        Ok(event) => on_event(event),
+                        Err(_) => flag.store(true, Ordering::SeqCst),
+                    }
+                    if sender.try_send(event).is_err() {
+                        flag.store(true, Ordering::SeqCst);
+                    }
+                },
+                Config::default(),
+            )
+            .and_then(|mut watcher| {
+                watcher.watch(root, RecursiveMode::Recursive)?;
+                Ok(watcher)
+            })
             .inspect_err(|error| {
                 tracing::warn!(
                     %error,
                     "filesystem watcher unavailable; relying on periodic rescans"
                 );
             })
-            .ok();
+            .ok()
+        };
+        #[cfg(target_os = "ios")]
+        let watcher = {
+            let _ = (root, on_event, &sender);
+            None::<RecommendedWatcher>
+        };
         Self {
             available: AtomicBool::new(watcher.is_some()),
             settle: SETTLE,
@@ -312,6 +328,7 @@ impl WatchCoordinator {
 
 /// Whether `event` only says something opened or read a file. Linux reports
 /// each open, and treating Noura's own reads as changes would rescan forever.
+#[cfg(not(target_os = "ios"))]
 fn only_read(event: &Event) -> bool {
     matches!(event.kind, EventKind::Access(access) if access != AccessKind::Close(AccessMode::Write))
 }

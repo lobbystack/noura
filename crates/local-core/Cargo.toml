@@ -28,7 +28,6 @@ html2text.workspace = true
 html5ever.workspace = true
 httparse.workspace = true
 jiff.workspace = true
-keyring.workspace = true
 notify.workspace = true
 parking_lot.workspace = true
 ring.workspace = true
@@ -56,6 +55,9 @@ trash.workspace = true
 # Each run's staged workspace, whose changes the write-back brings in
 # (ADR 0011).
 orb-runtime = { version = "0.4.8", path = "../orb-runtime" }
+# keyring refuses to build for iOS and has no Android backend in this
+# version; phones use the platform keychain directly.
+keyring.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 atomicwrites = "=0.4.4"
@@ -65,10 +67,10 @@ atomicwrites = "=0.4.4"
 keyring-core = "=1.0.0"
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 # The data protection keychain (`kSecUseDataProtectionKeychain`) holds the v2
-# device secrets, with the login keychain as the fallback for a build without
-# a keychain access group; it needs the macOS 10.15 API.
+# device secrets, with the login keychain as the fallback on macOS for a build
+# without a keychain access group. API availability flags need 10.15 symbols.
 security-framework = { version = "=3.7.0", features = ["OSX_10_15"] }
 
 [lints]

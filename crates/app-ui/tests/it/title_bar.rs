@@ -498,6 +498,8 @@ fn platform_name(platform: Platform) -> &'static str {
         Platform::MacOs => "macos",
         Platform::Windows => "windows",
         Platform::Linux => "linux",
+        Platform::Ios => "ios",
+        Platform::Android => "android",
     }
 }
 

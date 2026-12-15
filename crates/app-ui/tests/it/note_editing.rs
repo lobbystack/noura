@@ -117,7 +117,9 @@ fn the_toolbar_shows_the_platform_s_shortcuts() {
         // Mod-B is ⌘B on macOS and Ctrl+B elsewhere.
         let mod_key = match platform {
             Platform::MacOs => Modifiers::MAC_CMD | Modifiers::COMMAND,
-            Platform::Windows | Platform::Linux => Modifiers::CTRL | Modifiers::COMMAND,
+            Platform::Windows | Platform::Linux | Platform::Ios | Platform::Android => {
+                Modifiers::CTRL | Modifiers::COMMAND
+            }
         };
         press_with(&mut harness, mod_key, egui::Key::A);
         press_with(&mut harness, mod_key, egui::Key::B);

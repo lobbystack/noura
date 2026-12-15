@@ -24,6 +24,7 @@ pub fn this_device(platform: Platform) -> &'static str {
         Platform::MacOs => "This Mac",
         Platform::Windows => "This PC",
         Platform::Linux => "This computer",
+        Platform::Ios | Platform::Android => "This device",
     }
 }
 
@@ -34,6 +35,7 @@ fn this_device_in_a_sentence(platform: Platform) -> &'static str {
         Platform::MacOs => "this Mac",
         Platform::Windows => "this PC",
         Platform::Linux => "this computer",
+        Platform::Ios | Platform::Android => "this device",
     }
 }
 
@@ -266,16 +268,19 @@ pub fn done(tool: &str, arguments: &str) -> Option<String> {
 /// `arguments` runs, naming the element by `element`, its name as the
 /// snapshot showed it: `Clicking "Subscribe"`, `Typing in "Email"`. Never
 /// the text typed. None for a tool that isn't the browser's.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn browser_doing(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
     browser_words(tool, arguments, element, false)
 }
 
 /// What a run did once a call to the browser tool `tool` ended:
 /// `Clicked "Subscribe"`, `Typed in "Email"`, `Opened twilio.com/pricing`.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn browser_done(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
     browser_words(tool, arguments, element, true)
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn browser_words(tool: &str, arguments: &str, element: Option<&str>, done: bool) -> Option<String> {
     let tool = tool.strip_prefix("noura__browser_")?;
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
@@ -459,6 +464,7 @@ mod tests {
         done(tool, arguments).unwrap()
     }
 
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     #[test]
     fn browser_steps_name_the_element_and_never_the_text() {
         let typed = r#"{"ref":"e3","text":"hunter2"}"#;

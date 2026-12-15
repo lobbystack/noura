@@ -364,6 +364,7 @@ pub(crate) fn is_web_tool(tool: &str) -> bool {
 /// own, then the command tools when its `code` field is on.
 pub(super) fn allowed_tools(orb: &Orb, offered: &[PluginTool], web: bool) -> Vec<AiToolDefinition> {
     let patterns: &[ToolPattern] = &orb.tools;
+    #[allow(unused_mut)]
     let mut allowed: Vec<AiToolDefinition> = tools::definitions(offered)
         .into_iter()
         .chain(kernel_tools(web))

@@ -9,7 +9,9 @@
 //! frames and records input.
 
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use std::sync::Mutex;
 
 use super::{Ai, lock};
 
@@ -216,13 +218,19 @@ impl Ai {
     }
 
     /// Add a browser wait for a test.
-    #[cfg(feature = "test-hooks")]
+    #[cfg(all(
+        feature = "test-hooks",
+        not(any(target_os = "ios", target_os = "android"))
+    ))]
     pub(crate) fn add_test_browser_wait(&self, wait: crate::AiBrowserWait) {
         lock(&self.test_browser_waits).push(wait);
     }
 
     /// Serve panes from `controller` from now on, for tests.
-    #[cfg(feature = "test-hooks")]
+    #[cfg(all(
+        feature = "test-hooks",
+        not(any(target_os = "ios", target_os = "android"))
+    ))]
     pub(crate) fn set_pane_controller(&self, controller: Arc<dyn PaneController>) {
         *lock(&self.pane_controller) = Some(controller);
         lock(&self.pane_sessions).clear();
@@ -259,23 +267,32 @@ impl Ai {
     }
 
     /// Forgets the pane of the run `run`, when its run ends.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(crate) fn close_pane(&self, run: &str) {
         lock(&self.pane_sessions).remove(run);
     }
 
     /// The sign-in or payment the run `run` waits for.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    pub(crate) fn browser_wait_for(&self, run: &str) -> Option<crate::AiBrowserWait> {
+    pub(crate) fn browser_wait_for(&self, run: &str) -> Option<BrowserWait> {
         self.browser_waits()
             .into_iter()
             .find(|wait| wait.run == run)
+            .map(|wait| BrowserWait {
+                host: wait.site,
+                pays: wait.pays,
+            })
     }
 
     /// A phone has no browser pane.
     #[cfg(any(target_os = "ios", target_os = "android"))]
-    pub(crate) fn browser_wait_for(&self, _run: &str) -> Option<()> {
+    pub(crate) fn browser_wait_for(&self, _run: &str) -> Option<BrowserWait> {
         None
     }
+
+    /// A phone has no browser wait to finish.
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    pub(crate) fn finish_browser_wait(&self, _run: &str) {}
 }
 
 // ---- The real controller, over each run's OrbBrowser ----------------------

@@ -120,6 +120,7 @@ impl WorkspaceEngine {
     }
 
     /// The run and the call key of the scope open on this thread.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(super) fn run_scope_ids(&self) -> Option<(String, String)> {
         self.run_scope().map(|scope| (scope.run, scope.key))
     }
@@ -128,6 +129,7 @@ impl WorkspaceEngine {
     /// `relative` from `before` to `after` that never landed, as when a
     /// quit came between the line and the write. The write that follows
     /// logs it again. Called under the write lock.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub(super) fn forget_unapplied_change(
         &self,
         relative: &str,
