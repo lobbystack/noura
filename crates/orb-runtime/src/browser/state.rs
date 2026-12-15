@@ -18,7 +18,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::cdp::Event;
+use super::cdp::{CdpError, Event};
 use super::{BrowserError, Inner, MAX_STORAGE_ORIGINS, Result, Session, TabId};
 
 /// The format version this build writes.
@@ -211,11 +211,26 @@ pub(super) async fn import(inner: &Arc<Inner>, state: &StorageState) -> Result<(
     let session = inner.ensure_session().await?;
     let cookies: Vec<Value> = state.cookies.iter().map(cookie_param).collect();
     if !cookies.is_empty() {
-        session
-            .cdp
-            .call("Storage.setCookies", json!({"cookies": cookies}), None)
-            .await
-            .map_err(BrowserError::cdp("Storage.setCookies"))?;
+        // A browser process that just started can be slow to take its
+        // first browser-wide command, as Chrome on Windows Server is; a
+        // timeout tries again before giving up.
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            match session
+                .cdp
+                .call("Storage.setCookies", json!({"cookies": cookies}), None)
+                .await
+            {
+                Ok(_) => break,
+                Err(CdpError::Timeout) if attempt < 3 => {
+                    tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
+                }
+                Err(error) => {
+                    return Err(BrowserError::cdp("Storage.setCookies")(error));
+                }
+            }
+        }
     }
     let with_items: Vec<&OriginStorage> = state
         .origins
