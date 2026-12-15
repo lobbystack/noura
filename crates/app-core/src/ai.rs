@@ -111,9 +111,9 @@ use plugin_host::{
     AiRetention, AiRun, AiRunStatus, AiToolCall, AiToolDefinition, AiToolResult, ServiceError,
 };
 pub use questions::AiQuestion;
-pub use tools::AiToolPrompt;
 use tools::PLUGIN_DISABLED;
 pub(crate) use tools::ToolBox;
+pub use tools::{AiToolDetail, AiToolPrompt};
 
 use crate::{
     AppError, System, Workspace,
@@ -1132,6 +1132,10 @@ impl Ai {
     /// The tool call waiting for your answer, if one is: the oldest run's
     /// call that the run waits on.
     pub(crate) fn tool_prompt(&self) -> Option<AiToolPrompt> {
+        #[cfg(feature = "test-hooks")]
+        if let Some(shown) = lock(&self.hooks).shown.clone() {
+            return Some(shown);
+        }
         let state = lock(&self.state);
         state
             .approvals
@@ -1145,6 +1149,10 @@ impl Ai {
     /// it already. An Orb's call waits in Waiting for you until you open
     /// it.
     pub(crate) fn sheet_prompt(&self) -> Option<AiToolPrompt> {
+        #[cfg(feature = "test-hooks")]
+        if let Some(shown) = lock(&self.hooks).shown.clone() {
+            return Some(shown);
+        }
         let state = lock(&self.state);
         let opened = lock(&self.approval_sheet).clone();
         if let Some((run, call)) = opened {
@@ -1191,6 +1199,13 @@ impl Ai {
     /// chat's call waits there rather than on a sheet of its own.
     pub(crate) fn set_waiting_on_screen(&self, shown: bool) {
         self.waiting_on_screen.store(shown, Ordering::SeqCst);
+    }
+
+    /// Show `prompt` as the approval sheet until you answer it.
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn show_prompt(&self, prompt: AiToolPrompt) {
+        lock(&self.hooks).shown = Some(prompt);
+        self.changed();
     }
 
     /// Every call that waits for your answer, the newest first.
@@ -1243,6 +1258,20 @@ impl Ai {
         call: &str,
         scope: Option<ApprovalScope>,
     ) -> Result<(), AppError> {
+        #[cfg(feature = "test-hooks")]
+        {
+            let mut hooks = lock(&self.hooks);
+            if hooks
+                .shown
+                .as_ref()
+                .is_some_and(|shown| shown.run == run && shown.call == call)
+            {
+                hooks.shown = None;
+                drop(hooks);
+                self.changed();
+                return Ok(());
+            }
+        }
         let ask = {
             let state = lock(&self.state);
             let Some(found) = state.runs.get(run) else {
@@ -2513,16 +2542,11 @@ fn answer_again(
 /// titles a run your message starts.
 pub(crate) fn chat_title(message: &str) -> String {
     let line = message.trim().lines().next().unwrap_or_default();
-    let title: String = line
-        .chars()
-        .filter(|character| !character.is_control())
-        .take(TITLE_CHARS)
-        .collect();
-    let title = title.trim();
+    let title = copy::short_title(line, TITLE_CHARS);
     if title.is_empty() {
         NEW_CHAT_TITLE.to_owned()
     } else {
-        title.to_owned()
+        title
     }
 }
 
@@ -2708,11 +2732,13 @@ fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
         .find(|tool| tool.name == asked.name)
         .map(|tool| tool.input_schema.as_str())
         .unwrap_or("{}");
+    let heading = tools::heading(&ask.action, &target.plugin, &target.tool, &asked.arguments);
     Some(AiToolPrompt {
         run: run.id.clone(),
         chat: run.chat.clone(),
         call: call.clone(),
         title: ask.action.clone(),
+        heading: heading.clone(),
         orb: ask.orb_title.clone(),
         run_title: ask.run_title.clone(),
         tool: target.tool.clone(),
@@ -2723,6 +2749,30 @@ fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
         scopes: ask.scopes.clone(),
         since: ask.since,
         asked: ask.asked.clone(),
+        avatar: match &run.orb {
+            Some(job) => tools::orb_avatar(
+                &job.orb_id,
+                &job.title,
+                job.avatar.as_deref(),
+                job.color.as_deref(),
+            ),
+            None => tools::orb_avatar(
+                workspace_format::orb::DEFAULT_ORB_ID,
+                orbs::DEFAULT_ORB_TITLE,
+                None,
+                None,
+            ),
+        },
+        details: tools::details(
+            &ask.reason,
+            (&target.plugin, &target.tool),
+            &asked.arguments,
+            schema,
+            &heading,
+        ),
+        always: approvals::widens(&ask.reason)
+            .filter(|_| ask.scopes.contains(&approvals::ApprovalScope::Always))
+            .map(|(_, entry)| entry),
     })
 }
 
@@ -2893,7 +2943,16 @@ mod tests {
         );
         assert_eq!(chat_title("\n\n"), NEW_CHAT_TITLE);
         assert_eq!(chat_title(&"a".repeat(100)).chars().count(), TITLE_CHARS);
-        assert_eq!(chat_title("Tabs\tgo"), "Tabsgo");
+        assert_eq!(chat_title("Tabs\tgo"), "Tabs go");
+        // A long line is cut between words, with an ellipsis.
+        let long = "Compare the Italian number providers and draft the email to the board about \
+                    pricing";
+        let title = chat_title(long);
+        assert_eq!(
+            title,
+            "Compare the Italian number providers and draft the email to the\u{2026}"
+        );
+        assert!(title.chars().count() <= TITLE_CHARS);
     }
 
     /// A run of `plugin` with `status`, in a service with no workspace.

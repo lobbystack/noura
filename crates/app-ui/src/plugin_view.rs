@@ -26,6 +26,7 @@ mod menu;
 mod popover;
 mod rows;
 
+/// An Orb's or a profile's avatar, which the approval sheet draws too.
 pub(crate) use avatar::{SMALL as SMALL_AVATAR, paint as paint_avatar};
 pub(crate) use column::header as section_header;
 

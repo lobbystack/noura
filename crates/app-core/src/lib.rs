@@ -98,9 +98,10 @@ pub use ai::skills::SkillRow;
 pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
     AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
-    AiProviderRow, AiQuestion, AiToolPrompt, DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, OrbsHome,
-    RunLocation, RunRow, WebSearchRow, ai_provider_catalog,
+    AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE,
+    OrbsHome, RunLocation, RunRow, WebSearchRow, ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
+    copy::{short_title, shorten},
     run::budgets::AiWaitingRun,
 };
 #[cfg(feature = "test-hooks")]

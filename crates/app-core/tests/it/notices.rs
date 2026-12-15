@@ -60,6 +60,7 @@ fn which_events_notify() {
         chat: run.chat.clone(),
         call: "call_1".to_owned(),
         title: "Send an email to anna@acme.co".to_owned(),
+        heading: "Send an email".to_owned(),
         orb: "Client mail".to_owned(),
         run_title: run.title.clone(),
         tool: "send_message".to_owned(),
@@ -77,6 +78,12 @@ fn which_events_notify() {
             target: "tool".to_owned(),
             arguments: app_core::approvals::arguments_hash("{}"),
         },
+        avatar: app_core::PluginAvatar {
+            text: Some("C".to_owned()),
+            color: Some(app_core::PluginColor::Green),
+        },
+        details: Vec::new(),
+        always: None,
     };
     for (kind, body) in [
         (

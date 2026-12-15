@@ -160,6 +160,7 @@ fn avatar(ui: &mut Ui, item: &WaitingItem) {
             rect.center(),
             crate::plugin_view::SMALL_AVATAR,
             &item.orb.avatar,
+            Some(&item.orb.name),
         );
     }
 }

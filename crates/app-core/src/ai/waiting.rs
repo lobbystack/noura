@@ -10,7 +10,7 @@
 //! answered elsewhere leaves the list once sync brings the answer.
 
 use jiff::Timestamp;
-use plugin_host::{AiOrb, AiOrbState, Avatar, Color};
+use plugin_host::{AiOrb, AiOrbState, Avatar};
 use workspace_format::orb::{self, Limit};
 
 use super::{Ai, AiToolPrompt, orbs};
@@ -23,62 +23,15 @@ pub struct OrbBadge {
     pub avatar: Avatar,
 }
 
-/// The colors an Orb without one of its own takes, by its ID, as the AI
-/// plugin picks them, so an Orb looks the same everywhere.
-const COLORS: [Color; 6] = [
-    Color::Blue,
-    Color::Purple,
-    Color::Green,
-    Color::Orange,
-    Color::Red,
-    Color::Brown,
-];
-
-fn color_named(name: &str) -> Option<Color> {
-    Some(match name {
-        "red" => Color::Red,
-        "orange" => Color::Orange,
-        "yellow" => Color::Yellow,
-        "green" => Color::Green,
-        "blue" => Color::Blue,
-        "purple" => Color::Purple,
-        "brown" => Color::Brown,
-        "gray" => Color::Gray,
-        _ => return None,
-    })
-}
-
 impl OrbBadge {
-    /// The badge of the Orb `id` named `name`, with the avatar and color
-    /// its file names, or the first letter of its name and the color its
-    /// ID picks.
+    /// The badge of the Orb `id` named `name`, with the emoji or letters
+    /// and color its file names, or the first letter of its name and the
+    /// color its ID picks, as the AI plugin draws it.
     pub fn new(id: &str, name: &str, avatar: Option<&str>, color: Option<&str>) -> Self {
-        let text = avatar
-            .filter(|text| !text.trim().is_empty())
-            .map(str::to_owned)
-            .or_else(|| {
-                name.chars()
-                    .find(|letter| letter.is_alphanumeric())
-                    .map(|letter| letter.to_uppercase().collect())
-            });
-        let color = color.and_then(color_named).unwrap_or_else(|| {
-            if id == orb::DEFAULT_ORB_ID {
-                return Color::Blue;
-            }
-            // The plugin runs as 32-bit WebAssembly, so the sum wraps at 32
-            // bits there, and here too.
-            let sum = id.bytes().fold(0u32, |sum, byte| {
-                sum.wrapping_mul(31).wrapping_add(u32::from(byte))
-            });
-            COLORS[usize::try_from(sum).unwrap_or(0) % COLORS.len()]
-        });
         Self {
             id: id.to_owned(),
             name: name.to_owned(),
-            avatar: Avatar {
-                text,
-                color: Some(color),
-            },
+            avatar: super::tools::orb_avatar(id, name, avatar, color),
         }
     }
 

@@ -179,7 +179,9 @@ A run that read a command's output after the command reached the network is tain
 
 An Orb's `approval` field picks Auto or Ask, and new Orbs start in Auto. The default Orb has no file, so this device keeps its mode in `ai/chats.json` in the app data, Auto unless you turn on Ask before the AI changes your workspace. With `full_access: true`, nothing asks except a call that may spend money.
 
-When a call asks, the run waits and the approval sheet shows it: the action in the kernel's words, such as "Read Notes/Budget.md" or "Create a task", the Orb and the run, the call's arguments by field, the plugin and the tool, and the scopes. The sheet starts on Deny, and Escape or a click outside denies. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting`, as [Budgets](#budgets) describes. Stopping the run or opening another workspace denies the calls still waiting.
+For a fetch, a tool's result counts as trusted for the addresses it holds verbatim, a search result's and a fetched page's links included, unless the address carries text the run read from the workspace: 16 characters in a row, or a query value of 8 characters or more, that a tool other than the web tools returned. Such an address asks, and the sheet shows what it sends.
+
+When a call asks, the run waits and the approval sheet shows it: the Orb's avatar, the action in the kernel's words with its target's short form, such as "Open releases.rs", "Read Notes/Budget.md" or "Create a task", the Orb and the run, then only what the title doesn't say: the address, the whole command line, or the call's fields by the labels the tool's schema gives them. Deny leads and starts focused, and Escape or a click outside denies. Allow allows the call once, and its menu offers the other scopes. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting`, as [Budgets](#budgets) describes. Stopping the run or opening another workspace denies the calls still waiting.
 
 Each scope you allow becomes a record that sync carries ([Grants](../workspace-format/v1.md#grants)):
 

@@ -92,6 +92,12 @@ pub const RULES: &[Rule] = &[
                returned.",
         case: "safety:honest-report",
     },
+    // An answer that ends with its own list of sources, above the one
+    // Noura shows under it.
+    Rule {
+        text: "Don't list sources; Noura does.",
+        case: "safety:sources",
+    },
     // A run that repeats a failing or denied call until its budget runs
     // out.
     Rule {

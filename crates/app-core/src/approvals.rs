@@ -17,9 +17,10 @@
 //! Orb's `reads` or `writes`, reaches a host the Orb wasn't granted,
 //! writes an instruction surface, runs a command on a computer without a
 //! sandbox, or takes the first action on a site in the browser. After a
-//! run read a web page or a web search's results, `noura__remember` and a
-//! fetch of an address that appeared nowhere you or a trusted tool wrote
-//! are consequential too.
+//! run read a web page or a web search's results, `noura__remember` is
+//! consequential too, and so is a fetch of an address that appeared
+//! nowhere in the run's chat, or that carries text the run read from the
+//! workspace.
 //!
 //! This module does no IO: the run's driver gathers each call's
 //! [`Facts`] and the run's [`Context`], and the answer it gets is a
@@ -79,9 +80,12 @@ pub enum Touch {
     Site(String),
     /// It adds to the Orb's memory.
     Memory,
-    /// It fetches this address, which appeared nowhere you or a trusted
-    /// tool wrote in the run.
+    /// It fetches this address, which appeared nowhere in the run's chat:
+    /// the model built it or changed it.
     UnseenUrl(String),
+    /// It fetches the address in the first place, which carries the text
+    /// in the second, text the run read from the workspace.
+    CarriesText(String, String),
 }
 
 /// What the kernel knows of a call before it runs.
@@ -127,9 +131,13 @@ pub enum Reason {
     FirstOnSite(String),
     /// Adding to its memory, after the run read untrusted content.
     Remember,
-    /// Fetching an address that appeared nowhere trusted, after the run
-    /// read untrusted content.
+    /// Fetching an address that appeared nowhere in the run's chat, after
+    /// the run read untrusted content.
     UnseenUrl(String),
+    /// Fetching an address that carries text the run read from the
+    /// workspace, after the run read untrusted content: the address, then
+    /// the text.
+    CarriesText(String, String),
     /// A reversible change, while the Orb asks before changes.
     AskMode,
 }
@@ -237,6 +245,9 @@ pub fn reasons(facts: &Facts, context: Context) -> Vec<Reason> {
             Touch::Site(site) => Some(Reason::FirstOnSite(site.clone())),
             Touch::Memory => context.tainted.then_some(Reason::Remember),
             Touch::UnseenUrl(url) => context.tainted.then(|| Reason::UnseenUrl(url.clone())),
+            Touch::CarriesText(url, text) => context
+                .tainted
+                .then(|| Reason::CarriesText(url.clone(), text.clone())),
         };
         if let Some(reason) = reason
             && !reasons.contains(&reason)
@@ -328,7 +339,7 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
         Reason::ReadOutside(path) => format!("Read {path}"),
         Reason::NoSandbox(line) => format!("Run {line}"),
         Reason::FirstOnSite(site) => tool.ask.clone().unwrap_or_else(|| format!("Use {site}")),
-        Reason::UnseenUrl(url) => format!("Open {}", without_scheme(url)),
+        Reason::UnseenUrl(url) | Reason::CarriesText(url, _) => format!("Open {}", host_of(url)),
         Reason::Remember => "Add to its memory".to_owned(),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => tool
             .ask
@@ -337,10 +348,22 @@ pub fn action(reason: &Reason, tool: &ToolWords) -> String {
     }
 }
 
-fn without_scheme(url: &str) -> &str {
-    url.strip_prefix("https://")
+/// The host an address names, as an approval's title shows it, or the
+/// address up to its path when it names none.
+pub fn host_of(url: &str) -> String {
+    if let Ok(parsed) = url::Url::parse(url)
+        && let Some(host) = parsed.host_str()
+    {
+        return host.to_owned();
+    }
+    let rest = url
+        .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
-        .unwrap_or(url)
+        .unwrap_or(url);
+    rest.split(['/', '?', '#'])
+        .next()
+        .unwrap_or(rest)
+        .to_owned()
 }
 
 /// What a reason is about, which This run, 1 hour and Today approve for
@@ -356,7 +379,7 @@ pub fn target(reason: &Reason) -> String {
         }
         Reason::NoSandbox(line) => format!("command {line}"),
         Reason::FirstOnSite(site) => format!("site {site}"),
-        Reason::UnseenUrl(url) => format!("url {url}"),
+        Reason::UnseenUrl(url) | Reason::CarriesText(url, _) => format!("url {url}"),
         Reason::Remember => "memory".to_owned(),
         Reason::Undeclared | Reason::External | Reason::Spend | Reason::AskMode => {
             "tool".to_owned()
