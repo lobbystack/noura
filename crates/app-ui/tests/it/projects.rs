@@ -356,6 +356,68 @@ fn new_project_fits_the_header_in_narrow_and_wide_windows() {
     }
 }
 
+/// A long project title is cut short with an ellipsis instead of running
+/// under the header's controls at a narrow width.
+#[test]
+fn a_long_project_title_truncates_before_the_header_controls() {
+    let title = "Lancement de l'application mobile";
+    let stage = Stage::workspace("Garden");
+    stage.write(
+        &format!("projects/{title}/{title}.md"),
+        &project("h", "Overview.\n"),
+    );
+    if stage.install(&[TASKS, PROJECTS], true).is_none() {
+        return;
+    }
+    let Scene { mut harness, .. } = stage.draw(Draw::Test);
+    harness.set_size(vec2(900.0, 700.0));
+    settle(&mut harness);
+    open_rail_page(&mut harness, "Projects", Role::Heading, title);
+    settle(&mut harness);
+
+    let heading = page(&harness).get_by_role_and_label(Role::Heading, title);
+    let title_rect = heading.rect();
+    let font = app_ui::theme::font(
+        &harness.ctx,
+        app_ui::theme::LARGE_TITLE_SIZE,
+        app_ui::theme::Weight::Semibold,
+    );
+    let full_width = harness.ctx.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(title.to_owned(), font, egui::Color32::WHITE)
+            .size()
+            .x
+    });
+    assert!(
+        title_rect.width() < full_width,
+        "the title {title_rect:?} should be cut short from its full width {full_width}"
+    );
+    let mut controls = vec![
+        harness
+            .get_by_role_and_label(Role::Button, "New project")
+            .rect(),
+        harness
+            .get_by_role_and_label(Role::Button, "Add task")
+            .rect(),
+        harness.get_by_role_and_label(Role::Button, "More").rect(),
+        harness.get_by_role_and_label(Role::Button, "Status").rect(),
+    ];
+    for label in ["Board", "List", "Files"] {
+        controls.push(
+            harness
+                .get_by_role_and_label(Role::RadioButton, label)
+                .rect(),
+        );
+    }
+    for control in controls {
+        assert!(
+            !title_rect.intersects(control),
+            "the title {title_rect:?} overlaps control {control:?}"
+        );
+    }
+    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+}
+
 /// New project in the command palette opens Projects with the name field
 /// ready.
 #[test]

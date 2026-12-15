@@ -161,14 +161,6 @@ fn projects() -> Result<Vec<Project>, Error> {
     Ok(projects)
 }
 
-/// `count` tasks, in words.
-pub(crate) fn task_count(count: usize) -> String {
-    match count {
-        1 => "1 task".to_owned(),
-        count => format!("{count} tasks"),
-    }
-}
-
 /// Pick the active project: the user's current choice when it still exists,
 /// or else the first active project, or else the first project.
 fn active_project(list: &[Project]) -> Option<String> {

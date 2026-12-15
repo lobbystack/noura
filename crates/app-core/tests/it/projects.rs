@@ -331,7 +331,7 @@ fn a_new_project_gets_a_folder_of_its_own_starts_planned_and_opens() {
 }
 
 #[test]
-fn the_projects_page_lists_every_project_with_its_status_and_task_count() {
+fn the_projects_page_lists_every_project_with_its_status() {
     let in_garden = "status: todo\npriority: medium\nproject: '[[Garden]]'\n".to_owned();
     let fixture = Fixture::new(&[
         (
@@ -376,11 +376,11 @@ fn the_projects_page_lists_every_project_with_its_status_and_task_count() {
             ("Kitchen".to_owned(), Some("1".to_owned())),
         ]
     );
-    // Garden is selected first; its heading shows its status and task count.
+    // Garden is selected first; its heading names only the project, since
+    // the status picker and columns already show its state.
     assert!(matches!(
         find(projects::page(&app).root(), "title").map(|node| &node.kind),
-        Some(ViewKind::Heading { text, detail: Some(detail), .. })
-            if text == "Garden" && detail == "On hold · 2 tasks"
+        Some(ViewKind::Heading { text, detail: None, .. }) if text == "Garden"
     ));
 
     // A project made outside Noura joins the sidebar list.
@@ -396,8 +396,7 @@ fn the_projects_page_lists_every_project_with_its_status_and_task_count() {
     select_project(&mut app, &format!("project_{D}"));
     assert!(matches!(
         find(projects::page(&app).root(), "title").map(|node| &node.kind),
-        Some(ViewKind::Heading { text, detail: Some(detail), .. })
-            if text == "Attic" && detail == "Active · 0 tasks"
+        Some(ViewKind::Heading { text, detail: None, .. }) if text == "Attic"
     ));
 }
 

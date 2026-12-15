@@ -1922,6 +1922,38 @@ fn the_polish_screens_render() {
         save(&mut harness, "polish-ai-form", theme);
     }
 
+    for theme in [Theme::Light, Theme::Dark] {
+        let title = "Lancement de l'application mobile";
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        stage.write(
+            &format!("projects/{title}/{title}.md"),
+            &support::files::project("h", "Overview.\n"),
+        );
+        stage.write(
+            "tasks/Book the photographer.md",
+            &support::files::task(
+                "b",
+                &format!("status: todo\npriority: high\nproject: '[[{title}]]'\n"),
+                "",
+            ),
+        );
+        if stage
+            .install(&[support::plugins::TASKS, support::plugins::PROJECTS], true)
+            .is_none()
+        {
+            return;
+        }
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        open_rail_page(&mut harness, "Projects", Role::Heading, title);
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "polish-projects-heading", theme);
+        harness.set_size(egui::vec2(900.0, 780.0));
+        settle(&mut harness);
+        leave(&mut harness);
+        save(&mut harness, "polish-projects-heading-narrow", theme);
+    }
+
     let theme = Theme::Light;
     let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
     let shares = std::sync::Arc::new(PolishShares(std::sync::Mutex::new(

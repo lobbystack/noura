@@ -512,8 +512,6 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
     let mut remove = None;
     let mut pick = false;
     let mut create = false;
-    let mut reveal = false;
-    let reveal_label = state.app.platform().reveal_label();
     let label = format!("Workspace: {name}");
     let palette = Palette::of(ui.ctx());
     let roles = crate::theme::spacing(ui.ctx());
@@ -693,19 +691,6 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
                 create = true;
                 ui.close();
             }
-            if common::menu_item(
-                ui,
-                Some(crate::icons::REVEAL),
-                reveal_label,
-                None,
-                false,
-                true,
-            )
-            .clicked()
-            {
-                reveal = true;
-                ui.close();
-            }
             if remove.is_some() {
                 ui.close();
             }
@@ -722,9 +707,6 @@ fn switcher(state: &mut NouraUi, ui: &mut Ui, rect: Rect) {
     }
     if create {
         state.pick_and_create();
-    }
-    if reveal {
-        state.app.reveal_workspace();
     }
 }
 

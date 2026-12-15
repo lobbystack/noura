@@ -28,6 +28,12 @@ fn the_switcher_lists_recent_workspaces_and_opens_another() {
     );
     harness.get_by_role_and_label(Role::MenuItem, "Open folder…");
     harness.get_by_role_and_label(Role::MenuItem, "New workspace…");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItem, app_core::Platform::current().reveal_label())
+            .is_none(),
+        "the switcher offers no reveal item"
+    );
     assert!(harness.query_by_label("Remove from recents").is_none());
     let options = harness.get_by_role_and_label(Role::Button, "Options for First");
     assert_eq!(

@@ -74,14 +74,6 @@ impl Project {
     }
 }
 
-/// The name people see for a status.
-pub(crate) fn status_label(value: &str) -> String {
-    STATUSES
-        .iter()
-        .find(|(id, _)| *id == value)
-        .map_or_else(|| value.to_owned(), |(_, label)| (*label).to_owned())
-}
-
 /// The system color for a project status.
 pub(crate) fn status_color(value: &str) -> Color {
     match value {

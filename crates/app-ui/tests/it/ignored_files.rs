@@ -1,5 +1,5 @@
-//! The workspace switcher's Reveal item and Settings' Ignored files
-//! section, through AccessKit.
+//! The workspace switcher and Settings' Ignored files section, through
+//! AccessKit.
 
 use crate::support;
 use app_core::Platform;
@@ -10,7 +10,7 @@ use support::{FakePicker, FakeSystem, create_workspace, harness_with, settle};
 const SWITCHER: &str = "Workspace: Garden";
 
 #[test]
-fn the_switcher_reveals_the_workspace_folder() {
+fn the_switcher_offers_no_reveal_item() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let folder = parent.path().join("Garden");
@@ -23,13 +23,14 @@ fn the_switcher_reveals_the_workspace_folder() {
         .get_by_role_and_label(Role::Button, SWITCHER)
         .click();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Show in Explorer")
-        .click();
-    harness.run();
-
-    let root = std::fs::canonicalize(&folder).unwrap();
-    assert_eq!(system.calls(), [format!("reveal {}", root.display())]);
+    harness.get_by_role_and_label(Role::MenuItem, "Open folder…");
+    harness.get_by_role_and_label(Role::MenuItem, "New workspace…");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItem, "Show in Explorer")
+            .is_none()
+    );
+    assert!(system.calls().is_empty());
 }
 
 #[test]
