@@ -88,7 +88,7 @@ Each `[[capabilities]]` table asks for one capability:
 | `commands`, optionally with `targets` | Offer commands to the palette and other plugins, and run the commands its targets name | [`commands`](interfaces/commands.md), [`command-calls`](interfaces/command-calls.md) |
 | `inbox-sections` | Add sections to the Inbox | [`inbox`](interfaces/inbox.md) |
 | `settings` | Add a page to Settings | [`settings`](interfaces/settings.md) |
-| `tools`, optionally with `read-only` | Offer tools to AI assistants, and name the ones that only read the workspace | [`tools`](interfaces/tools.md) |
+| `tools`, optionally with `read-only` and `words` | Offer tools to AI assistants, name the ones that only read the workspace, and give the words Noura shows for each call | [`tools`](interfaces/tools.md) |
 | `ai` | Chat with the AI providers you set up, keep the chats in the workspace, complete one-off prompts, and reach the workspace's Orbs | [`ai`](interfaces/ai.md) |
 | `speech` | Record the microphone and the system audio, and turn speech into text on this device | [`speech`](interfaces/speech.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `global-shortcuts` with `shortcuts` | Answer the keyboard shortcuts it lists in any app | [`global-shortcuts`](interfaces/global-shortcuts.md), [`kernel-events`](interfaces/kernel-events.md) |
@@ -96,6 +96,8 @@ Each `[[capabilities]]` table asks for one capability:
 | `menu-bar-items` | Add items to Noura's menu bar or tray menu | [`menu-bar`](interfaces/menu-bar.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `notifications` | Show notifications with actions in the system's notification center | [`notifications`](interfaces/notifications.md), [`kernel-events`](interfaces/kernel-events.md) |
 | `events` with `events` | Tell Noura when the events it lists happen, so Orbs can act on them | [`events`](interfaces/events.md) |
+
+A `tools` capability can give each tool its `ask`, `doing` and `done` words under `words`, for example `words = { send = { ask = "Send an email to {to}", doing = "Sending an email", done = "Sent an email" } }`. Each word is 1 to 60 characters on one line; `{field}` fills from the call's arguments. Noura shows `ask` on the approval, `doing` while the step runs and `done` once it ends, and falls back to `Use Plugin: tool` and `Using Plugin: tool` / `Used Plugin: tool` without them. See [Offer tools to AI assistants](interfaces/tools.md#words-noura-shows).
 
 A call the manifest doesn't cover fails with `capability-not-declared`, naming the capability, and Noura runs nothing for it. The [`clock`](interfaces/clock.md) and [`config`](interfaces/config.md), which keeps your plugin's own settings, need no capability. You approve each capability, network host, command target and read-only tool on each device, and you can revoke any of them in Settings > Plugins. An update that asks for more waits for your approval.
 

@@ -19,6 +19,7 @@ mod image_decoders;
 mod image_view;
 mod inbox;
 mod keys;
+mod location;
 mod markdown;
 mod members;
 mod note;

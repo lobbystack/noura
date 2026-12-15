@@ -46,7 +46,7 @@ pub struct SkillRow {
 
 /// The kernel's settings in the workspace, and the revision they were
 /// read at, or none when the file doesn't exist.
-fn read_settings(
+pub(crate) fn read_settings(
     engine: &WorkspaceEngine,
 ) -> Result<(Map<String, Value>, SyncedExpect), CoreError> {
     match engine.read_plugin_settings(KERNEL_SETTINGS_ID)? {
@@ -183,6 +183,33 @@ pub(crate) fn set_on(engine: &WorkspaceEngine, name: &str, on: bool) -> Result<(
     })?;
     engine.write_plugin_settings(KERNEL_SETTINGS_ID, &bytes, &expected)?;
     Ok(())
+}
+
+/// A boolean setting of the kernel's workspace settings, such as
+/// `suggestions`, with `default` when the file or key is missing or isn't
+/// a boolean. A file that can't be read yields `default`.
+pub(crate) fn workspace_switch(engine: &WorkspaceEngine, key: &str, default: bool) -> bool {
+    read_settings(engine)
+        .ok()
+        .and_then(|(settings, _)| settings.get(key).and_then(Value::as_bool))
+        .unwrap_or(default)
+}
+
+/// Set the kernel's workspace setting `key` to `value`. Fails with
+/// `revision_conflict` when the settings file changed since it was read.
+pub(crate) fn set_workspace_setting(
+    engine: &WorkspaceEngine,
+    key: &str,
+    value: Value,
+) -> Result<(), CoreError> {
+    let (mut settings, expected) = read_settings(engine)?;
+    settings.insert(key.to_owned(), value);
+    let bytes = workspace_format::serialize_plugin_settings(&settings).map_err(|_| {
+        CoreError::validation("settings_invalid", "Noura's settings can't be written", key)
+    })?;
+    engine
+        .write_plugin_settings(KERNEL_SETTINGS_ID, &bytes, &expected)
+        .map(|_| ())
 }
 
 /// Whether `path` is a file of one of the skills in `on`, by name, which

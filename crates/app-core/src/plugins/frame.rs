@@ -234,16 +234,21 @@ impl Plugins {
                         command.title.clone(),
                     )
                 }));
-            frame
-                .tools
-                .extend(registrations.tools.iter().map(|tool| PluginTool {
+            frame.tools.extend(registrations.tools.iter().map(|tool| {
+                PluginTool {
                     plugin_id: id.clone(),
                     name: tool.name.clone(),
                     description: tool.description.clone(),
                     input_schema: tool.input_schema.clone(),
                     read_only: tool.read_only,
                     effect: tool.effect,
-                }));
+                    words: self
+                        .manifests
+                        .get(id)
+                        .and_then(|manifest| manifest.tool_words.get(&tool.name))
+                        .cloned(),
+                }
+            }));
             frame.views.insert(id.clone(), running.views.clone());
         }
         frame

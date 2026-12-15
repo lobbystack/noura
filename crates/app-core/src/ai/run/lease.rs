@@ -367,10 +367,6 @@ impl Ai {
     /// Hand the run `run` to the device `to` at the lease's next epoch, so
     /// it takes the run up from its files (ticket 31). This device lets
     /// the run go once the server accepts the record.
-    #[cfg_attr(
-        not(feature = "test-hooks"),
-        expect(dead_code, reason = "moving a run hands its lease over")
-    )]
     pub(crate) fn hand_over_lease(&self, run: &str, to: Id) -> Result<(), LeaseError> {
         let Some(holding) = lock(&self.leases).held.get(run).cloned() else {
             return Err(LeaseError::Refused("not_held".to_owned()));

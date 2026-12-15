@@ -692,6 +692,12 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ViewKind::Host(app_core::HostKind::BrowserPane(run)) => {
             crate::browser_pane::part(ui, kit.app, run);
         }
+        ViewKind::Host(app_core::HostKind::RunLocation(run)) => {
+            crate::location::run_chip(ui, kit.app, run);
+        }
+        ViewKind::Host(app_core::HostKind::ComposerLocation) => {
+            crate::location::composer_chip(ui, kit.app, &node.id);
+        }
         ViewKind::Popover { .. }
         | ViewKind::Item { .. }
         | ViewKind::Row { .. }

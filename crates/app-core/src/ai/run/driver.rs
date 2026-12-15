@@ -1103,9 +1103,20 @@ impl Ai {
                     }
                     Err(_) => None,
                 };
+                let plugin = info
+                    .target
+                    .as_ref()
+                    .filter(|target| target.plugin != plugin_host::KERNEL_PLUGIN_ID)
+                    .map(|target| copy::PluginWords {
+                        plugin_name: &target.plugin_name,
+                        tool: &target.tool,
+                        words: target.words.as_ref(),
+                    });
                 let doing = ai
                     .browser_step(&run, &info.call.name, &info.call.arguments, false)
-                    .or_else(|| copy::doing(&info.call.name, &info.call.arguments));
+                    .or_else(|| {
+                        copy::doing_with(&info.call.name, &info.call.arguments, plugin.as_ref())
+                    });
                 if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
@@ -1140,9 +1151,17 @@ impl Ai {
                 if stopped.load(Ordering::SeqCst) {
                     return;
                 }
+                let result = settled.content();
                 let done = ai
                     .browser_step(&run, &info.call.name, &info.call.arguments, true)
-                    .or_else(|| copy::done(&info.call.name, &info.call.arguments));
+                    .or_else(|| {
+                        copy::done_with(
+                            &info.call.name,
+                            &info.call.arguments,
+                            Some(&result),
+                            plugin.as_ref(),
+                        )
+                    });
                 if let Some(words) = done {
                     ai.set_step(&run, words);
                 }
@@ -1801,6 +1820,7 @@ fn target_of(
             tool: name.to_owned(),
             read_only: notes::is_note_tool(name) || orbs::is_web_tool(name),
             effect: None,
+            words: None,
         });
     }
     tools::find(&call.name, offered).map(|tool| Target {
@@ -1812,6 +1832,7 @@ fn target_of(
         tool: tool.name.clone(),
         read_only: tool.read_only,
         effect: tool.effect,
+        words: tool.words.clone(),
     })
 }
 

@@ -51,7 +51,6 @@ mod links;
 mod mcp;
 mod notes;
 mod notices;
-#[cfg(feature = "test-hooks")]
 mod orbs;
 mod palette;
 mod plugins;

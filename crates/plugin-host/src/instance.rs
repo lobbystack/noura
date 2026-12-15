@@ -45,13 +45,17 @@ use bindings::exports::noura::plugin::{
     tools as tools_export, view as view_export,
 };
 pub use bindings::noura::plugin::ai::{
-    Chat as AiChat, ChatRun as AiChatRun, Completion as AiCompletion,
+    ChangeKind as AiChangeKind, Chat as AiChat, ChatRun as AiChatRun, Completion as AiCompletion,
     CompletionRequest as AiCompletionRequest, Effort as AiEffort, Failure as AiFailure,
-    Message as AiMessage, MessageKind as AiMessageKind, MessageStatus as AiMessageStatus,
-    Model as AiModel, Orb as AiOrb, OrbChanges as AiOrbChanges, OrbRun as AiOrbRun,
-    OrbRunStatus as AiOrbRunStatus, OrbStart as AiOrbStart, OrbState as AiOrbState,
-    OrbsHome as AiOrbsHome, Place as AiPlace, Provider as AiProvider, Request as AiRequest,
-    Retention as AiRetention, Run as AiRun, RunRow as AiRunRow, RunStatus as AiRunStatus,
+    FileChange as AiFileChange, Message as AiMessage, MessageKind as AiMessageKind,
+    MessageStatus as AiMessageStatus, Model as AiModel, Orb as AiOrb, OrbChanges as AiOrbChanges,
+    OrbRun as AiOrbRun, OrbRunStatus as AiOrbRunStatus, OrbStart as AiOrbStart,
+    OrbState as AiOrbState, OrbsHome as AiOrbsHome, Place as AiPlace, PlanItem as AiPlanItem,
+    PlanState as AiPlanState, Provider as AiProvider, Request as AiRequest,
+    Retention as AiRetention, Run as AiRun, RunAuthor as AiRunAuthor, RunMessage as AiRunMessage,
+    RunRow as AiRunRow, RunStatus as AiRunStatus, RunStep as AiRunStep, RunView as AiRunView,
+    ScheduleRow as AiScheduleRow, Source as AiSource, StepIcon as AiStepIcon,
+    StepState as AiStepState, Suggestion as AiSuggestion, ThreadItem as AiThreadItem,
     ToolCall as AiToolCall, ToolDefinition as AiToolDefinition, ToolResult as AiToolResult,
     WebPage as AiWebPage, WebResult as AiWebResult,
 };
@@ -812,6 +816,20 @@ impl navigation::Host for HostState {
             .map_err(wit_error)
     }
 
+    fn open_path(
+        &mut self,
+        path: String,
+        placement: navigation::Placement,
+    ) -> Result<(), types::Error> {
+        self.navigation()?
+            .open_path(&path, placement)
+            .map_err(wit_error)
+    }
+
+    fn open_url(&mut self, url: String) -> Result<(), types::Error> {
+        self.navigation()?.open_url(&url).map_err(wit_error)
+    }
+
     fn open_page(&mut self, page: String) -> Result<(), types::Error> {
         self.navigation()?.open_page(&page).map_err(wit_error)
     }
@@ -992,6 +1010,48 @@ impl ai::Host for HostState {
         place: String,
     ) -> Result<ai::Run, types::Error> {
         self.with_ai(|ai| ai.start_run(&orb, &message, &place))
+    }
+
+    fn read_run_view(&mut self, run: String) -> Result<ai::RunView, types::Error> {
+        self.with_ai(|ai| ai.read_run_view(&run))
+    }
+
+    fn suggestions(&mut self) -> Result<Vec<ai::Suggestion>, types::Error> {
+        self.with_ai(|ai| ai.suggestions())
+    }
+
+    fn start_suggestion(&mut self, id: String) -> Result<ai::Run, types::Error> {
+        self.with_ai(|ai| ai.start_suggestion(&id))
+    }
+
+    fn hide_suggestion(&mut self, id: String) -> Result<(), types::Error> {
+        self.with_ai(|ai| ai.hide_suggestion(&id))
+    }
+
+    fn create_orb_from_request(
+        &mut self,
+        request: String,
+        schedule: String,
+    ) -> Result<ai::Orb, types::Error> {
+        self.with_ai(|ai| ai.create_orb_from_request(&request, &schedule))
+    }
+
+    fn suggestions_due(&mut self) -> Result<(), types::Error> {
+        self.with_ai(|ai| ai.suggestions_due())
+    }
+
+    fn tool_ask(&mut self, name: String, arguments: String) -> Result<String, types::Error> {
+        self.with_ai(|ai| ai.tool_ask(&name, &arguments))
+    }
+
+    fn tool_step(
+        &mut self,
+        name: String,
+        arguments: String,
+        output: Option<String>,
+        done: bool,
+    ) -> Result<String, types::Error> {
+        self.with_ai(|ai| ai.tool_step(&name, &arguments, output.as_deref(), done))
     }
 
     fn sign_in_with_chatgpt(&mut self) -> Result<(), types::Error> {

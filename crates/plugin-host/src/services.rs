@@ -6,10 +6,10 @@ use std::fmt;
 
 use crate::{
     AiChat, AiChatRun, AiCompletion, AiCompletionRequest, AiFailure, AiMessage, AiModel, AiOrb,
-    AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest, AiRetention, AiRun,
-    AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope, MenuBarEntry,
-    Notification, PasteMethod, Recording, RecordingOptions, ShortcutState, SpeechMicrophone,
-    SpeechModel, SpeechPreferences,
+    AiOrbChanges, AiOrbRun, AiOrbsHome, AiProvider, AiRequest, AiRetention, AiRun, AiRunView,
+    AiSuggestion, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, ConfigError, ConfigScope,
+    MenuBarEntry, Notification, PasteMethod, Recording, RecordingOptions, ShortcutState,
+    SpeechMicrophone, SpeechModel, SpeechPreferences,
 };
 
 /// A workspace-relative path that crossed the plugin boundary: not empty,
@@ -303,6 +303,12 @@ pub trait Navigation: Send + Sync {
     /// Open the object with the stable ID `id` in the note editor.
     fn open_object(&self, id: &str, placement: crate::Placement) -> Result<(), ServiceError>;
 
+    /// Open the file at this workspace-relative path in the editor.
+    fn open_path(&self, path: &str, placement: crate::Placement) -> Result<(), ServiceError>;
+
+    /// Open this `https` address in the computer's default browser.
+    fn open_url(&self, url: &str) -> Result<(), ServiceError>;
+
     /// Show the plugin's own page `page`.
     fn open_page(&self, page: &str) -> Result<(), ServiceError>;
 
@@ -532,6 +538,61 @@ pub trait AiChats: Send + Sync {
     fn sign_in_with_chatgpt(&self) -> Result<(), ServiceError> {
         Err(ServiceError::Failed(
             "Noura can't sign in to ChatGPT here.".to_owned(),
+        ))
+    }
+
+    /// What the run `run` shows now.
+    fn read_run_view(&self, run: &str) -> Result<AiRunView, ServiceError> {
+        Err(ServiceError::NotFound(run.to_owned()))
+    }
+
+    /// All suggestions in `Orbs/Suggested.md`.
+    fn suggestions(&self) -> Result<Vec<AiSuggestion>, ServiceError> {
+        Ok(Vec::new())
+    }
+
+    /// Start the Default Orb on the suggestion `id`.
+    fn start_suggestion(&self, id: &str) -> Result<AiRun, ServiceError> {
+        Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    /// Hide the suggestion `id`.
+    fn hide_suggestion(&self, id: &str) -> Result<(), ServiceError> {
+        Err(ServiceError::NotFound(id.to_owned()))
+    }
+
+    /// Make an Orb from a request and a schedule.
+    fn create_orb_from_request(
+        &self,
+        _request: &str,
+        _schedule: &str,
+    ) -> Result<AiOrb, ServiceError> {
+        Err(no_orbs())
+    }
+
+    /// Note that Orbs Home drew, which may start the daily suggestions
+    /// run.
+    fn suggestions_due(&self) -> Result<(), ServiceError> {
+        Ok(())
+    }
+
+    /// What a call asks to do before it runs or once denied.
+    fn tool_ask(&self, _name: &str, _arguments: &str) -> Result<String, ServiceError> {
+        Err(ServiceError::Failed(
+            "Noura can't word a step here.".to_owned(),
+        ))
+    }
+
+    /// The words of a run step for the tool `name`.
+    fn tool_step(
+        &self,
+        _name: &str,
+        _arguments: &str,
+        _result: Option<&str>,
+        _done: bool,
+    ) -> Result<String, ServiceError> {
+        Err(ServiceError::Failed(
+            "Noura can't word a step here.".to_owned(),
         ))
     }
 }

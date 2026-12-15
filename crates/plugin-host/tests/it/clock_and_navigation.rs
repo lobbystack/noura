@@ -54,6 +54,18 @@ impl Navigation for Opener {
         self.answer(format!("object {id} {placement}"))
     }
 
+    fn open_path(&self, path: &str, placement: Placement) -> Result<(), ServiceError> {
+        let placement = match placement {
+            Placement::Preview => "preview",
+            Placement::NewTab => "new-tab",
+        };
+        self.answer(format!("path {path} {placement}"))
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), ServiceError> {
+        self.answer(format!("url {url}"))
+    }
+
     fn open_page(&self, page: &str) -> Result<(), ServiceError> {
         self.answer(format!("page {page}"))
     }

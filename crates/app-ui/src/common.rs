@@ -1110,6 +1110,7 @@ fn menu_row(
         text_width,
         egui::TextStyle::Body,
     );
+    let description = detail;
     let detail = detail.map(|detail| {
         egui::WidgetText::from(RichText::new(detail).size(SUPPORTING_SIZE)).into_galley(
             ui,
@@ -1129,6 +1130,15 @@ fn menu_row(
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::MenuItem, enabled, text));
+    if let Some(detail) = description {
+        ui.ctx().accesskit_node_builder(response.id, |builder| {
+            builder.set_description(detail);
+        });
+    }
+    if checked {
+        ui.ctx()
+            .accesskit_node_builder(response.id, |builder| builder.set_selected(true));
+    }
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         if enabled && (response.hovered() || response.has_focus()) {

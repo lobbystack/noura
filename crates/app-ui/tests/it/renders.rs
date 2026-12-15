@@ -2021,3 +2021,117 @@ fn the_polish_screens_render() {
         save(&mut harness, "polish-switcher-menu", theme);
     }
 }
+
+/// Orbs Home with Scheduled and Suggested, a run's view with its location
+/// chip, and the AI plugin's page with Keep running and Suggestions, in
+/// light and dark.
+#[test]
+#[ignore = "draws Orbs' new screens to PNG files, which needs a GPU"]
+fn orbs_next_screens_render_in_light_and_dark() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        if stage.install(&[support::plugins::AI], true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write(
+            "Orbs/Suggested.md",
+            "---\nhidden: []\n---\n- [ ] Draft the launch email\n  Due Thursday\n\
+             - [ ] Summarize the call\n  Transcript from Friday\n\
+             - [ ] Water the plants\n  No rain this week\n\
+             - [ ] Review notes\n  New notes\n",
+        );
+        let run = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b";
+        let chat = "chat_01jd8x3k9q2m7v4c6b1n0p5r8c";
+        stage.write(
+            &format!("Chats/garden--5r8c0c/Runs/2026-12-12/{run}.md"),
+            &done_record(run, "Tidy the garden", false),
+        );
+        let app_data = stage.app_data().to_owned();
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        // Today's suggestions already ran, so opening Home stays offline.
+        let today = jiff::Timestamp::now()
+            .to_zoned(jiff::tz::TimeZone::system())
+            .date()
+            .to_string();
+        let workspace_id = harness.state().app().workspace().unwrap().id().to_owned();
+        let seen = app_data.join("ai/suggestions.json");
+        std::fs::create_dir_all(seen.parent().unwrap()).unwrap();
+        std::fs::write(
+            &seen,
+            serde_json::json!({ workspace_id: today }).to_string(),
+        )
+        .unwrap();
+        support::kit::open_page(&mut harness, "Orbs");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Home")
+            .get_by_role_and_label(Role::ListBoxOption, "Home")
+            .click();
+        settle(&mut harness);
+        harness
+            .state_mut()
+            .app_mut()
+            .create_orb_from_request("Weekly planning", "every Wednesday at 9:00")
+            .unwrap();
+        settle(&mut harness);
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Heading, "Suggested")
+                .is_some()
+                && harness
+                    .query_by_role_and_label(Role::Heading, "Scheduled")
+                    .is_some()
+        });
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(
+            &image,
+            &format!("orbs-scheduled-suggested-{}", theme_name(theme)),
+        );
+
+        // The run view with its location chip.
+        harness.state_mut().app_mut().open_ai_run(
+            support::orbs::DEFAULT_ORB,
+            Some(&app_core::RunRef {
+                run: run.to_owned(),
+                chat: chat.to_owned(),
+                title: "Tidy the garden".to_owned(),
+            }),
+            false,
+        );
+        settle(&mut harness);
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Complementary, "Run")
+                .is_some()
+        });
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(&image, &format!("orbs-run-{}", theme_name(theme)));
+
+        // The AI plugin's page at Keep running, Runners and Suggestions.
+        harness
+            .state_mut()
+            .app_mut()
+            .open_settings_at(app_core::settings_section::AI);
+        settle(&mut harness);
+        wait_until(&mut harness, |harness| {
+            harness
+                .query_by_role_and_label(Role::Group, "Keep running")
+                .is_some()
+        });
+        harness
+            .get_by_role_and_label(Role::Button, "Stop all Orbs")
+            .scroll_to_me();
+        settle(&mut harness);
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(
+            &image,
+            &format!("settings-ai-orbs-next-{}", theme_name(theme)),
+        );
+    }
+}

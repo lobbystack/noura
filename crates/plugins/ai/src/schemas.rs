@@ -85,5 +85,8 @@ pub(crate) const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"denials","kind":"number","default":0},
   {"name":"finished","kind":"date","nullable":true},
   {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true},
-  {"name":"services","kind":{"list":"string"},"default":[]}
+  {"name":"services","kind":{"list":"string"},"default":[]},
+  {"name":"place","kind":"string","nullable":true},
+  {"name":"moved_line","kind":"string","nullable":true},
+  {"name":"continued_line","kind":"string","nullable":true}
 ]}"#;

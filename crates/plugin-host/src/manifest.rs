@@ -3,6 +3,7 @@
 //! platforms.
 
 use std::{
+    collections::BTreeMap,
     ops::Range,
     path::{Component, Path},
 };
@@ -46,7 +47,32 @@ pub struct PluginManifest {
     /// Every capability the plugin may use, in the order the manifest
     /// lists them.
     pub capabilities: Vec<Capability>,
+    /// The words each tool of the plugin's `tools` capability shows while
+    /// it asks, runs and finishes, by tool name.
+    pub tool_words: BTreeMap<String, ToolWord>,
 }
+
+/// The words a plugin's manifest gives for one of its tools: what an
+/// approval asks with, what a run step reads while it runs and once it
+/// finished. Each is 1 to 60 characters on one line.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolWord {
+    /// What an approval asks with, such as `Send an email to {to}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+    /// What a run step reads while the call runs, such as `Sending an
+    /// email`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
+    /// What a run step reads once the call ended, such as `Sent an
+    /// email`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<String>,
+}
+
+/// The longest a manifest's tool word runs, in characters.
+pub const MAX_TOOL_WORD_CHARS: usize = 60;
 
 /// Where a plugin runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -615,6 +641,7 @@ struct RawCapability {
     events: Option<Spanned<Vec<Spanned<EventDeclaration>>>>,
     #[serde(rename = "read-only")]
     read_only: Option<Spanned<Vec<Spanned<String>>>>,
+    words: Option<Spanned<BTreeMap<String, ToolWord>>>,
 }
 
 impl RawManifest {
@@ -698,6 +725,7 @@ impl RawManifest {
         }
         let platforms = platforms(&self.platforms, text)?;
         let mut capabilities = Vec::with_capacity(self.capabilities.len());
+        let mut tool_words = BTreeMap::new();
         for raw in self.capabilities {
             let span = raw.name.span();
             let capability = raw.check(text)?;
@@ -713,6 +741,49 @@ impl RawManifest {
                     ),
                 ));
             }
+            if let Some(words) = raw.words {
+                let span = words.span();
+                if capability.name() != "tools" {
+                    return Err(invalid(
+                        span,
+                        format!("The {} capability doesn't take words.", capability.name()),
+                    ));
+                }
+                for (tool, word) in words.get_ref() {
+                    if !valid_tool_name(tool) {
+                        return Err(invalid(
+                            span.clone(),
+                            format!(
+                                "The tool name \u{201c}{tool}\u{201d} in words must start with a \
+                                 lowercase letter and hold only lowercase letters, digits, \
+                                 hyphens and underscores."
+                            ),
+                        ));
+                    }
+                    for (field, word) in [
+                        ("ask", &word.ask),
+                        ("doing", &word.doing),
+                        ("done", &word.done),
+                    ] {
+                        let Some(word) = word else {
+                            continue;
+                        };
+                        if word.is_empty()
+                            || word.chars().count() > MAX_TOOL_WORD_CHARS
+                            || word.contains(['\n', '\r'])
+                        {
+                            return Err(invalid(
+                                span.clone(),
+                                format!(
+                                    "The {field} word of {tool} must be 1 to \
+                                     {MAX_TOOL_WORD_CHARS} characters on one line."
+                                ),
+                            ));
+                        }
+                    }
+                    tool_words.insert(tool.clone(), word.clone());
+                }
+            }
             capabilities.push(capability);
         }
         Ok(PluginManifest {
@@ -723,6 +794,7 @@ impl RawManifest {
             entry: entry.clone(),
             platforms,
             capabilities,
+            tool_words,
         })
     }
 }

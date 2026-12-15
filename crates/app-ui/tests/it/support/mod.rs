@@ -5,6 +5,7 @@
 pub mod files;
 pub mod images;
 pub mod kit;
+pub mod orbs;
 pub mod pane;
 pub mod plugins;
 pub mod scenes;
@@ -93,6 +94,9 @@ pub fn harness_on(
     let mut app = App::launch_with(app_data, system);
     // No test reaches the network: a web search or page read fails.
     app.set_web_client(Arc::new(app_core::web_client::OfflineWebClient));
+    // A test that wants the daily suggestions run turns it on itself;
+    // most drive a scripted model one call at a time.
+    app.set_ai_suggestions_auto(false);
     register(&mut app);
     test_window(app, platform, picker, ())
 }

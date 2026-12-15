@@ -796,6 +796,7 @@ mod tests {
             input_schema: "{}".to_owned(),
             read_only: false,
             effect: None,
+            words: None,
         }
     }
 

@@ -542,7 +542,7 @@ fn check_node(node: &Node) -> Result<(), ViewError> {
         NodeKind::Host(HostKind::OrbCapabilities(orb)) if blank(orb) => {
             invalid(format!("The host part {id} names no Orb."))
         }
-        NodeKind::Host(HostKind::BrowserPane(run))
+        NodeKind::Host(HostKind::BrowserPane(run) | HostKind::RunLocation(run))
             if !workspace_format::valid_object_id(run, workspace_format::orb::ORB_RUN_TYPE) =>
         {
             invalid(format!("The host part {id} names no run."))
@@ -993,7 +993,9 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
                     &child.kind,
                     NodeKind::Input(input) if matches!(input.value, Value::Choice(_))
                 );
-                if !matches!(child.kind, NodeKind::Button(_)) && !choice {
+                let composer_location =
+                    matches!(child.kind, NodeKind::Host(HostKind::ComposerLocation));
+                if !matches!(child.kind, NodeKind::Button(_)) && !choice && !composer_location {
                     return misplaced(format!(
                         "The {kind} {id} holds {}, which isn't a button or a choice.",
                         child.id

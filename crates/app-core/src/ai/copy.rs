@@ -29,7 +29,7 @@ pub fn this_device(platform: Platform) -> &'static str {
 
 /// `This Mac`, `This PC` or `This computer` in the middle of a sentence:
 /// `this Mac`.
-fn this_device_in_a_sentence(platform: Platform) -> &'static str {
+pub(crate) fn this_device_in_a_sentence(platform: Platform) -> &'static str {
     match platform {
         Platform::MacOs => "this Mac",
         Platform::Windows => "this PC",
@@ -85,6 +85,53 @@ pub fn pause_reason(
         ),
         PauseReason::NotApproved => "Not approved yet.".to_owned(),
         PauseReason::Other(pause) => pause.reason().to_owned(),
+    }
+}
+
+/// How long a run took, in a short form: `42 s`, `14 min`, or `1 h 5 min`.
+pub fn duration(seconds: u64) -> String {
+    if seconds < 60 {
+        return format!("{seconds} s");
+    }
+    let minutes = seconds / 60;
+    if minutes < 60 {
+        return format!("{minutes} min");
+    }
+    let hours = minutes / 60;
+    let rest = minutes % 60;
+    if rest == 0 {
+        format!("{hours} h")
+    } else {
+        format!("{hours} h {rest} min")
+    }
+}
+
+/// The day `at` falls on relative to `now`, in `zone`, as Schedule rows
+/// show it: `Today`, `Tomorrow`, a weekday within the week, or a date.
+pub fn day_label(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+    const WEEKDAYS: [&str; 7] = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ];
+    let date = at.to_zoned(zone.clone()).date();
+    let today = now.to_zoned(zone.clone()).date();
+    let days = date
+        .since(today)
+        .map(|span| i64::from(span.get_days()))
+        .unwrap_or(i64::MAX);
+    match days {
+        0 => "Today".to_owned(),
+        1 => "Tomorrow".to_owned(),
+        2..=6 => {
+            let index = usize::try_from(date.weekday().to_monday_zero_offset()).unwrap_or(0);
+            WEEKDAYS.get(index).copied().unwrap_or("Soon").to_owned()
+        }
+        _ => day(at, now, zone),
     }
 }
 
@@ -180,13 +227,146 @@ pub fn run_status(status: RunStatus, quiet: bool) -> &'static str {
     }
 }
 
+/// A plugin tool's names for the step table: its plugin's display name,
+/// its tool name and the words its manifest gives, when any.
+#[derive(Debug, Clone, Copy)]
+pub struct PluginWords<'a> {
+    pub plugin_name: &'a str,
+    pub tool: &'a str,
+    pub words: Option<&'a plugin_host::ToolWord>,
+}
+
+/// The icon a run step shows for `tool`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepIcon {
+    Web,
+    Read,
+    Write,
+    Edit,
+    Ask,
+    Command,
+    Browser,
+    Notes,
+    Memory,
+    Plugin,
+}
+
+/// The icon of the step for `tool`.
+pub fn step_icon(tool: &str) -> StepIcon {
+    match tool {
+        "noura__web_search" | "noura__web_fetch" | "web_search" | "web_fetch" => StepIcon::Web,
+        "noura__read" => StepIcon::Read,
+        "noura__write" => StepIcon::Write,
+        "noura__edit" => StepIcon::Edit,
+        "noura__ask" => StepIcon::Ask,
+        "noura__run" => StepIcon::Command,
+        "noura__search_notes" | "noura__list_notes" => StepIcon::Notes,
+        "noura__remember" => StepIcon::Memory,
+        name if name.starts_with("noura__browser_") => StepIcon::Browser,
+        _ => StepIcon::Plugin,
+    }
+}
+
+/// Fill the `{field}` placeholders of a manifest's words from the call's
+/// JSON `arguments`, such as `Send an email to {to}`. None when the
+/// arguments aren't an object holding every field as text.
+pub fn fill(template: &str, arguments: &str) -> Option<String> {
+    if !template.contains('{') && !template.contains('}') {
+        return Some(template.to_owned());
+    }
+    let arguments: Value = serde_json::from_str(arguments).ok()?;
+    let object = arguments.as_object()?;
+    let mut filled = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        filled.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let end = after.find('}')?;
+        let name = &after[..end];
+        let value = object.get(name)?.as_str()?;
+        filled.push_str(&one_line(value));
+        rest = &after[end + 1..];
+    }
+    if rest.contains('}') {
+        return None;
+    }
+    filled.push_str(rest);
+    Some(filled)
+}
+
 /// What a run does while a call to `tool` with `arguments`, JSON text,
 /// runs: `Searching the web`, `Reading twilio.com/pricing`. None for a
 /// call that shows no step, as `noura__plan`'s, whose plan shows itself.
 pub fn doing(tool: &str, arguments: &str) -> Option<String> {
+    doing_with(tool, arguments, None)
+}
+
+/// What a tool call asks to do while it waits for your approval, or once
+/// you denied it: a plugin tool's manifest `ask` words, or `Use Plugin:
+/// tool`, and for Noura's own tools the words its approval names them by.
+pub fn ask_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> String {
+    if let Some(plugin) = plugin {
+        if let Some(words) = plugin.words
+            && let Some(ask) = words
+                .ask
+                .as_ref()
+                .and_then(|template| fill(template, arguments))
+        {
+            return ask;
+        }
+        return format!("Use {}: {}", plugin.plugin_name, spaced(plugin.tool));
+    }
+    let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
+    let field = |name: &str| arguments[name].as_str().map(one_line);
+    match tool {
+        "noura__search_notes" => "Searched notes".to_owned(),
+        "noura__list_notes" => "Listed notes".to_owned(),
+        "noura__read" => "Read a note".to_owned(),
+        "noura__remember" => "Add to memory".to_owned(),
+        "noura__write" => match field("path") {
+            Some(path) => format!("Writing {path}"),
+            None => "Writing a file".to_owned(),
+        },
+        "noura__edit" => match field("path") {
+            Some(path) => format!("Editing {path}"),
+            None => "Editing a file".to_owned(),
+        },
+        "noura__web_search" | "web_search" => match field("query") {
+            Some(query) => format!("Searched the web for \u{201c}{query}\u{201d}"),
+            None => "Searched the web".to_owned(),
+        },
+        "noura__web_fetch" | "web_fetch" => match field("url") {
+            Some(url) => format!("Read {url}"),
+            None => "Read a page".to_owned(),
+        },
+        _ => format!("Use {}", plugin_tool(tool)),
+    }
+}
+
+/// [`doing`], with a plugin tool's manifest words when it has them.
+pub fn doing_with(tool: &str, arguments: &str, plugin: Option<&PluginWords>) -> Option<String> {
     // Following a command keeps the step its command showed.
     if matches!(tool, "noura__plan" | "noura__run_poll") {
         return None;
+    }
+    if tool.starts_with("noura__browser_") {
+        return browser_words(tool, arguments, None, false);
+    }
+    if let Some(plugin) = plugin
+        && let Some(words) = plugin.words
+        && let Some(doing) = words
+            .doing
+            .as_ref()
+            .and_then(|template| fill(template, arguments))
+    {
+        return Some(doing);
+    }
+    if let Some(plugin) = plugin {
+        return Some(format!(
+            "Using {}: {}",
+            plugin.plugin_name,
+            spaced(plugin.tool)
+        ));
     }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
@@ -213,19 +393,48 @@ pub fn doing(tool: &str, arguments: &str) -> Option<String> {
         "noura__remember" => "Remembering".to_owned(),
         "noura__ask" => "Waiting for you".to_owned(),
         "noura__run" => match field("command") {
-            Some(command) => format!("Running {command}"),
+            Some(command) => format!("Running `{command}`"),
             None => "Running a command".to_owned(),
         },
         _ => format!("Using {}", plugin_tool(tool)),
     })
 }
 
-/// What a run did once a call to `tool` with `arguments` ended:
-/// `Searched the web for "query"`, `Opened twilio.com/pricing`. None for a
-/// call that shows no step.
+/// What a run did once a call to `tool` with `arguments` ended, from its
+/// `result` JSON text when it has one: `Searched the web for "query"`,
+/// `Opened twilio.com/pricing`. None for a call that shows no step.
 pub fn done(tool: &str, arguments: &str) -> Option<String> {
+    done_with(tool, arguments, None, None)
+}
+
+/// [`done`], with the call's result and a plugin tool's manifest words.
+pub fn done_with(
+    tool: &str,
+    arguments: &str,
+    result: Option<&str>,
+    plugin: Option<&PluginWords>,
+) -> Option<String> {
     if matches!(tool, "noura__plan" | "noura__run_poll") {
         return None;
+    }
+    if tool.starts_with("noura__browser_") {
+        return browser_words(tool, arguments, None, true);
+    }
+    if let Some(plugin) = plugin
+        && let Some(words) = plugin.words
+        && let Some(done) = words
+            .done
+            .as_ref()
+            .and_then(|template| fill(template, arguments))
+    {
+        return Some(done);
+    }
+    if let Some(plugin) = plugin {
+        return Some(format!(
+            "Used {}: {}",
+            plugin.plugin_name,
+            spaced(plugin.tool)
+        ));
     }
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
     let field = |name: &str| arguments[name].as_str().map(one_line);
@@ -243,7 +452,12 @@ pub fn done(tool: &str, arguments: &str) -> Option<String> {
             None => "Read a note".to_owned(),
         },
         "noura__write" => match field("path") {
-            Some(path) => format!("Wrote {path}"),
+            Some(path) => match write_verb(result) {
+                Some("Created") => format!("Created {path}"),
+                Some("Replaced") => format!("Replaced {path}"),
+                Some(verb) => format!("{verb} {path}"),
+                None => format!("Wrote {path}"),
+            },
             None => "Wrote a file".to_owned(),
         },
         "noura__edit" => match field("path") {
@@ -255,11 +469,26 @@ pub fn done(tool: &str, arguments: &str) -> Option<String> {
         "noura__remember" => "Remembered".to_owned(),
         "noura__ask" => "Asked you".to_owned(),
         "noura__run" => match field("command") {
-            Some(command) => format!("Ran {command}"),
+            Some(command) => format!("Ran `{command}`"),
             None => "Ran a command".to_owned(),
         },
         _ => format!("Used {}", plugin_tool(tool)),
     })
+}
+
+/// What a `noura__write` call did, as its result JSON says: `Created`
+/// when it made the file, `Replaced` when it overwrote one, and `Wrote`
+/// when the call didn't return a revision.
+fn write_verb(result: Option<&str>) -> Option<&'static str> {
+    let result: Value = serde_json::from_str(result?).ok()?;
+    if result.get("revision").and_then(Value::as_str).is_none() {
+        return Some("Wrote");
+    }
+    if result.get("created").and_then(Value::as_bool) == Some(true) {
+        Some("Created")
+    } else {
+        Some("Replaced")
+    }
 }
 
 /// What a run does while a call to the browser tool `tool` with
@@ -329,6 +558,12 @@ fn browser_words(tool: &str, arguments: &str, element: Option<&str>, done: bool)
         _ => return None,
     };
     Some(if done { did } else { doing })
+}
+
+/// A plugin's tool name with its separators as spaces: `add_ingredient`
+/// reads as `add ingredient`.
+fn spaced(tool: &str) -> String {
+    tool.replace(['_', '-'], " ")
 }
 
 /// The longest a step's words run, in characters, so a long address or
