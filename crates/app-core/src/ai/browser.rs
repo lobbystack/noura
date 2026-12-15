@@ -274,12 +274,12 @@ struct RefFacts {
 }
 
 /// One run's browser.
-struct RunBrowser {
+pub(super) struct RunBrowser {
     pages: Arc<dyn Pages>,
     /// The run's pass through the proxy's URL, for a restart that keeps it.
     proxy_url: String,
     /// The Orb's browser, when it's Chrome.
-    browser: Option<Arc<OrbBrowser>>,
+    pub(super) browser: Option<Arc<OrbBrowser>>,
     /// The run's pass through the proxy, which closes when the run ends.
     _pass: Option<ProxyPass>,
     scratch: PathBuf,
@@ -304,7 +304,7 @@ impl Browsers {
         lock(&self.orbs).clear();
     }
 
-    fn run(&self, run: &str) -> Option<Arc<RunBrowser>> {
+    pub(super) fn run(&self, run: &str) -> Option<Arc<RunBrowser>> {
         lock(&self.runs).get(run).cloned()
     }
 }
@@ -653,6 +653,7 @@ impl Ai {
     /// Chrome stays open until it idles.
     pub(crate) fn end_browser(&self, run: &str) {
         lock(&self.browsers.runs).remove(run);
+        self.close_pane(run);
         let ended = {
             let mut state = lock(&self.state);
             state.browser_waits.retain(|waiting| waiting != run);
@@ -1069,12 +1070,16 @@ impl Ai {
                     .map(|wait| wait.wait.clone())
             })
             .collect();
+        #[cfg(feature = "test-hooks")]
+        waits.extend(lock(&self.test_browser_waits).iter().cloned());
         waits.sort_by_key(|wait| std::cmp::Reverse(wait.since));
         waits
     }
 
     /// You finished the sign-in or payment the run `run` waits for.
     pub(crate) fn finish_browser_wait(&self, run: &str) {
+        #[cfg(feature = "test-hooks")]
+        lock(&self.test_browser_waits).retain(|wait| wait.run != run);
         let state = lock(&self.state);
         if let Some(wait) = state
             .runs

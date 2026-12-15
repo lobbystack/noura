@@ -3474,6 +3474,11 @@ no plugin can fake or press what it holds.
   Ask before changes and Full access, for the Orb with this ID. The
   default Orb shows Ask before changes alone.
 
+- <a id="host_kind.browser_pane"></a>`browser-pane`: `string`
+  <p>The run's browser: its live view, Take over and the sign-in or
+  payment wait, for the run with this ID. Draws nothing for a run
+  that hasn't used its browser.
+
 
 #### <a id="node_kind"></a>`variant node-kind`
 

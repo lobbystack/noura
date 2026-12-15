@@ -212,6 +212,9 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
 /// The default Orb's ID, whose switch the Host page places.
 const DEFAULT_ORB: &str = "orb_00000000000000000000000000";
 
+/// The run whose browser pane the Host page places.
+const PANE_RUN: &str = "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b";
+
 struct Kit;
 
 impl Plugin for Kit {
@@ -263,6 +266,7 @@ impl Plugin for Kit {
                     view.button(View::ROOT, "mine", "Mine");
                     view.waiting(View::ROOT, "waiting");
                     view.orb_capabilities(View::ROOT, "capabilities", DEFAULT_ORB);
+                    view.browser_pane(View::ROOT, "pane", PANE_RUN);
                 }
                 "broken-rows" => {
                     let asked = if state.broken_asks.is_empty() {

@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use plugin_host::{AiOrb, AiOrbState, Avatar};
 use workspace_format::orb::{self, Limit};
 
-use super::{Ai, AiToolPrompt, orbs};
+use super::{Ai, AiToolPrompt, lock, orbs};
 
 /// An Orb as an item names it: its name and its avatar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +84,9 @@ pub enum WaitingKind {
     /// The run reached the budget `limit`: what ran out, such as "Ran for
     /// 30 minutes".
     Limit { limit: Limit, line: String },
+    /// The Orb's browser waits for you to sign in or pay on `host` in the
+    /// live view. `pays` is true for a payment field.
+    BrowserWait { host: String, pays: bool },
 }
 
 impl WaitingItem {
@@ -98,6 +101,13 @@ impl WaitingItem {
                 .run
                 .as_ref()
                 .map_or_else(|| self.orb.name.clone(), |run| run.title.clone()),
+            WaitingKind::BrowserWait { host, pays } => {
+                if *pays {
+                    format!("Pay on {host}")
+                } else {
+                    format!("Sign in to {host}")
+                }
+            }
         }
     }
 
@@ -119,6 +129,17 @@ impl WaitingItem {
             }
             WaitingKind::Review { reason } => reason.clone(),
             WaitingKind::Limit { line, .. } => line.clone(),
+            WaitingKind::BrowserWait { .. } => {
+                let mut parts = vec![self.orb.name.clone()];
+                if let Some(run) = &self.run
+                    && !run.title.trim().is_empty()
+                    && run.title != self.orb.name
+                {
+                    parts.push(run.title.clone());
+                }
+                parts.push(crate::inbox::ago(self.since, now));
+                parts.join(" \u{b7} ")
+            }
         }
     }
 
@@ -233,6 +254,28 @@ impl Ai {
                 kind: WaitingKind::Limit {
                     limit: waiting.limit,
                     line: waiting.line,
+                },
+            });
+        }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        for waiting in self.browser_waits() {
+            let chat = lock(&self.state)
+                .runs
+                .get(&waiting.run)
+                .map(|run| run.chat.clone())
+                .unwrap_or_default();
+            items.push(WaitingItem {
+                id: format!("browser-wait:{}:{}", waiting.run, waiting.call),
+                orb: badge(&waiting.orb, &waiting.orb_title),
+                run: Some(RunRef {
+                    run: waiting.run.clone(),
+                    chat,
+                    title: waiting.run_title.clone(),
+                }),
+                since: waiting.since,
+                kind: WaitingKind::BrowserWait {
+                    host: waiting.site.clone(),
+                    pays: waiting.pays,
                 },
             });
         }

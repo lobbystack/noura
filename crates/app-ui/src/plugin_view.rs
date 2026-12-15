@@ -689,6 +689,9 @@ fn node(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         ViewKind::Host(app_core::HostKind::OrbCapabilities(orb)) => {
             crate::orb_capabilities::controls(ui, kit.app, orb);
         }
+        ViewKind::Host(app_core::HostKind::BrowserPane(run)) => {
+            crate::browser_pane::part(ui, kit.app, run);
+        }
         ViewKind::Popover { .. }
         | ViewKind::Item { .. }
         | ViewKind::Row { .. }

@@ -177,6 +177,7 @@ fn button(action: &WaitingAction) -> Btn<'_> {
         WaitingAction::AlwaysAllow | WaitingAction::Details | WaitingAction::Reply => {
             Variant::Ghost
         }
+        WaitingAction::SignIn | WaitingAction::Pay => Variant::Default,
     };
     Btn::new(action.label()).variant(variant).size(Size::Sm)
 }

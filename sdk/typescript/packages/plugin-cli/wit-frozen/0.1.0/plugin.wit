@@ -1806,6 +1806,10 @@ interface ui {
     // Ask before changes and Full access, for the Orb with this ID. The
     // default Orb shows Ask before changes alone.
     orb-capabilities(string),
+    // The run's browser: its live view, Take over and the sign-in or
+    // payment wait, for the run with this ID. Draws nothing for a run
+    // that hasn't used its browser.
+    browser-pane(string),
   }
 
   variant node-kind {

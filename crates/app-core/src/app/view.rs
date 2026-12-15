@@ -1051,6 +1051,9 @@ impl App {
                             Restored::Open(file, tab.preview)
                         })
                 }
+                // A browser pane open larger belongs to a run's browser,
+                // which a relaunch doesn't keep.
+                (None, Some(page_id)) if page_id.starts_with("browser-pane:") => Restored::Gone,
                 (None, Some(page_id)) if !page_id.is_empty() => {
                     // Before 0.4.4 the Inbox had a page of its own, which
                     // the Files page's overview replaced.

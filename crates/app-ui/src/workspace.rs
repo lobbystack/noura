@@ -680,6 +680,10 @@ fn page_content(state: &mut NouraUi, ui: &mut Ui, content: &TabContent, is_inbox
         }
         TabContent::Page { .. } if is_inbox => inbox::show(ui, &mut state.app, pass),
         TabContent::Page { title, page_id } => {
+            if let Some(run) = crate::browser_pane::run_of_page(page_id) {
+                crate::browser_pane::larger(ui, &mut state.app, run);
+                return;
+            }
             // A plugin page that draws its own heading gets no other.
             let plugin = state.app.is_plugin_page(page_id);
             if !(plugin && crate::plugin_view::has_page_heading(&frame, page_id)) {

@@ -1480,6 +1480,18 @@ impl View {
         )
     }
 
+    /// Place the browser of the run `run`: its live view, Take over, Done,
+    /// Open larger and the sign-in or payment wait, which Noura draws and
+    /// answers itself. The plugin hears nothing of what you do in it. It
+    /// draws nothing for a run that hasn't used its browser.
+    pub fn browser_pane(&mut self, parent: u32, id: &str, run: &str) -> u32 {
+        self.add(
+            parent,
+            id,
+            NodeKind::Host(HostKind::BrowserPane(run.to_owned())),
+        )
+    }
+
     /// Add an item to the menu at `menu`. Choosing it sends
     /// [`Event::Chosen`] with `id`.
     pub fn menu_item(&mut self, menu: u32, id: &str, label: &str, enabled: bool) -> u32 {

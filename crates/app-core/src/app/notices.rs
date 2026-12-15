@@ -126,6 +126,12 @@ impl App {
             }
             WaitingKind::Question { .. } => self.open_ai_run(&item.orb.id, item.run.as_ref(), true),
             WaitingKind::Limit { .. } => self.open_ai_run(&item.orb.id, item.run.as_ref(), false),
+            WaitingKind::BrowserWait { .. } => {
+                if let Some(run) = item.run_id() {
+                    let _ = self.browser_take_over(run);
+                }
+                self.open_ai_run(&item.orb.id, item.run.as_ref(), false);
+            }
         }
     }
 

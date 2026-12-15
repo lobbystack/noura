@@ -84,6 +84,10 @@ mod writes;
 pub use agent::AgentWorkspace;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use ai::browser::{AiBrowserWait, BrowserHost, BrowserNeed, MakePages};
+pub use ai::browser_pane::{
+    BrowserControl, BrowserPane, BrowserWait, PaneButton, PaneController, PaneFrame, PaneInput,
+    PaneKey, PaneMouse, PaneSession, PaneSnapshot, page_id as browser_pane_page_id,
+};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use ai::commands::{
     CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,

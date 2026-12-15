@@ -37,6 +37,7 @@ use crate::{
 
 mod account;
 mod ai;
+mod browser_pane;
 mod commands;
 mod drops;
 mod file_actions;

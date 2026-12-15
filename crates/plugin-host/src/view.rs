@@ -542,6 +542,11 @@ fn check_node(node: &Node) -> Result<(), ViewError> {
         NodeKind::Host(HostKind::OrbCapabilities(orb)) if blank(orb) => {
             invalid(format!("The host part {id} names no Orb."))
         }
+        NodeKind::Host(HostKind::BrowserPane(run))
+            if !workspace_format::valid_object_id(run, workspace_format::orb::ORB_RUN_TYPE) =>
+        {
+            invalid(format!("The host part {id} names no run."))
+        }
         NodeKind::Host(_) => Ok(()),
         NodeKind::Avatar(avatar) => check_avatar(id, avatar),
         NodeKind::Pill(pill) if blank(&pill.label) => Err(unlabeled()),

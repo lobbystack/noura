@@ -291,6 +291,9 @@ fn kind(kind: &ViewKind) -> Value {
         ViewKind::Host(HostKind::OrbCapabilities(orb)) => {
             tagged("host", json!({ "tag": "orb-capabilities", "val": orb }))
         }
+        ViewKind::Host(HostKind::BrowserPane(run)) => {
+            tagged("host", json!({ "tag": "browser-pane", "val": run }))
+        }
     }
 }
 

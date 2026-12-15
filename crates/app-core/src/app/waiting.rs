@@ -24,6 +24,10 @@ pub enum WaitingAction {
     Review,
     /// Give a run that reached a limit another budget.
     Continue,
+    /// Take over the browser to sign in on the site.
+    SignIn,
+    /// Take over the browser to pay on the site.
+    Pay,
 }
 
 impl WaitingItem {
@@ -46,6 +50,11 @@ impl WaitingItem {
                 .collect(),
             WaitingKind::Review { .. } => vec![WaitingAction::Review],
             WaitingKind::Limit { .. } => vec![WaitingAction::Continue],
+            WaitingKind::BrowserWait { pays, .. } => vec![if *pays {
+                WaitingAction::Pay
+            } else {
+                WaitingAction::SignIn
+            }],
         }
     }
 }
@@ -62,6 +71,8 @@ impl WaitingAction {
             Self::Reply => "Reply",
             Self::Review => "Review",
             Self::Continue => "Continue",
+            Self::SignIn => "Sign in",
+            Self::Pay => "Pay",
         }
     }
 }
@@ -81,6 +92,13 @@ pub(super) struct Seen {
 }
 
 impl App {
+    /// Add a browser wait for a test, as a browser tool's sensitive field
+    /// raises it.
+    #[cfg(feature = "test-hooks")]
+    pub fn add_browser_wait(&self, wait: crate::AiBrowserWait) {
+        self.session.ai.add_test_browser_wait(wait);
+    }
+
     /// Everything that waits for you in the open workspace, newest first.
     /// Reads the files only after the AI service or the files changed, so
     /// a window can draw it every frame, even while a save holds the
@@ -157,6 +175,10 @@ impl App {
             (WaitingKind::Limit { .. }, _) => {
                 let run = item.run_id().ok_or_else(gone)?.to_owned();
                 self.continue_ai_run(&run)
+            }
+            (WaitingKind::BrowserWait { .. }, _) => {
+                let run = item.run_id().ok_or_else(gone)?.to_owned();
+                self.browser_take_over(&run)
             }
         }
     }

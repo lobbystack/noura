@@ -7,6 +7,7 @@ mod account;
 mod ai;
 mod ai_tools;
 mod approval_sheet;
+mod browser_pane;
 mod calendar;
 mod chooser;
 mod commands;

@@ -5,6 +5,7 @@
 
 mod account;
 mod ai;
+mod browser_pane;
 mod chooser;
 mod common;
 mod dates;

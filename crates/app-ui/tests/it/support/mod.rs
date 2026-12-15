@@ -5,6 +5,7 @@
 pub mod files;
 pub mod images;
 pub mod kit;
+pub mod pane;
 pub mod plugins;
 pub mod scenes;
 mod steps;

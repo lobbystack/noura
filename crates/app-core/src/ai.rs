@@ -47,6 +47,7 @@ mod activity;
 mod agents_md;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod browser;
+pub mod browser_pane;
 mod catalog;
 pub(crate) mod chatgpt;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -554,6 +555,17 @@ pub(crate) struct Ai {
     /// Orbs' browsers, and each run's.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browsers: browser::Browsers,
+    /// A test's browser pane controller, in place of each run's browser.
+    pane_controller: Mutex<Option<Arc<dyn browser_pane::PaneController>>>,
+    /// Each run's pane session.
+    pane_sessions: Mutex<HashMap<String, Arc<dyn browser_pane::PaneSession>>>,
+    /// Browser waits a test added, in place of a browser tool's sensitive
+    /// field.
+    #[cfg(all(
+        feature = "test-hooks",
+        not(any(target_os = "ios", target_os = "android"))
+    ))]
+    test_browser_waits: Mutex<Vec<browser::AiBrowserWait>>,
     /// What tests hook into the runs.
     #[cfg(feature = "test-hooks")]
     hooks: Mutex<run::driver::RunHooks>,
@@ -653,6 +665,13 @@ impl Ai {
             commands,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browsers: browser::Browsers::default(),
+            pane_controller: Mutex::new(None),
+            pane_sessions: Mutex::new(HashMap::new()),
+            #[cfg(all(
+                feature = "test-hooks",
+                not(any(target_os = "ios", target_os = "android"))
+            ))]
+            test_browser_waits: Mutex::new(Vec::new()),
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
         })
@@ -1223,6 +1242,19 @@ impl Ai {
         }
         for question in &state.questions {
             question.run.hash(&mut hasher);
+        }
+        for run in &state.browser_waits {
+            run.hash(&mut hasher);
+        }
+        #[cfg(all(
+            feature = "test-hooks",
+            not(any(target_os = "ios", target_os = "android"))
+        ))]
+        for wait in lock(&self.test_browser_waits).iter() {
+            wait.run.hash(&mut hasher);
+            wait.call.hash(&mut hasher);
+            wait.site.hash(&mut hasher);
+            wait.pays.hash(&mut hasher);
         }
         hasher.finish()
     }

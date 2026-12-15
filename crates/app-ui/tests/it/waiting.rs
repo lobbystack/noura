@@ -562,6 +562,26 @@ fn host_nodes_keep_their_events() {
         .get_by_role_and_label(Role::Button, "June")
         .click();
     settle(harness);
+    // Take over and the page belong to Noura too: the plugin gets nothing
+    // of what you do in the browser pane.
+    let fake_pane = support::pane::FakePane::for_run();
+    fake_pane.send_frame("https://shop.example/", [255, 0, 0]);
+    harness
+        .state_mut()
+        .app_mut()
+        .set_browser_pane_controller(Arc::new(fake_pane.clone()));
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Take over")
+        .click();
+    settle(harness);
+    harness
+        .get_by_role_and_label(Role::Image, "Noura's browser, https://shop.example/")
+        .click();
+    settle(harness);
+    assert_eq!(last_event(harness), "none");
+    assert_eq!(fake_pane.take_overs(), 1);
+    assert!(!fake_pane.inputs().is_empty());
     harness
         .get_by_role_and_label(Role::Switch, "Ask before changes")
         .click();
