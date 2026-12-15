@@ -1214,7 +1214,7 @@ impl WorkspaceSync {
                 && !object.delete_again
                 && !self.state.held.contains_key(&rid)
                 && hash(loaded) == local.revision
-                && super::stat(self.engine.root(), &local.path).is_some()
+                && super::stat(&self.engine, &local.path).is_some()
         });
         if unsent && from_editor.is_none() {
             return Ok(Entered::NotYet);

@@ -21,8 +21,9 @@
 #   once on Pulley, as NOURA_SANDBOX_BACKEND picks, and in each run the
 #   fixtures and near-limit records reach the same verdicts and fuel on
 #   both;
-# - release: the previous Noura release reaches the same verdicts and fuel on
-#   the current fixture's cases, skipped while no release holds the sandbox.
+# - release: the previous Noura release reaches the same verdicts on the
+#   current fixture's cases, with the near-limit fuel it pinned in its own
+#   fixture, skipped while no release holds the sandbox.
 #
 #   scripts/check-collab-sandbox.sh                 # every check
 #   scripts/check-collab-sandbox.sh backends        # some of them
@@ -142,9 +143,32 @@ for check in "${checks[@]}"; do
       git worktree add --detach "$dir" "$previous" >/dev/null
       cp "$fixture" "$dir/$fixture"
       # The previous release pins its own module, so its hash test can't
-      # pass against a fixture that pins a newer one; every verdict and fuel
-      # count must still agree. Releases before the tests joined one binary
-      # build the fixture tests as a binary of their own.
+      # pass against a fixture that pins a newer one; every verdict must
+      # still agree. A module change can change the fuel a near-limit record
+      # takes, so the copied fixture keeps the previous release's own fuel
+      # counts for cases it knows. Releases before the tests joined one
+      # binary build the fixture tests as a binary of their own.
+      git show "$previous:$fixture" > "$dir/previous-collaboration.json"
+      python3 - "$dir/$fixture" "$dir/previous-collaboration.json" <<'PY'
+import json, sys
+current_path, previous_path = sys.argv[1:3]
+with open(current_path) as file:
+    current = json.load(file)
+with open(previous_path) as file:
+    previous = json.load(file)
+old_fuel = {
+    case["name"]: case["fuel"]
+    for case in previous["cases"]
+    if case.get("kind") == "verdict_limit"
+}
+for case in current["cases"]:
+    if case.get("kind") == "verdict_limit" and case["name"] in old_fuel:
+        case["fuel"] = old_fuel[case["name"]]
+with open(current_path, "w") as file:
+    json.dump(current, file, indent="\t", sort_keys=True)
+    file.write("\n")
+PY
+      rm -f "$dir/previous-collaboration.json"
       if [ -f "$dir/crates/collab-sandbox/tests/it/main.rs" ]; then
         fixture_tests=(--test it -- fixtures::)
       else

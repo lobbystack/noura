@@ -70,11 +70,7 @@ pub fn is_in_plugin_settings_folder(path: &str) -> bool {
     path.strip_prefix(PLUGIN_SETTINGS_FOLDER)
         .and_then(|rest| rest.strip_prefix('/'))
         .is_some_and(|name| {
-            !name.is_empty()
-                && !name.starts_with('.')
-                && !name
-                    .chars()
-                    .any(|c| c.is_control() || "/\\:<>\"|?*".contains(c))
+            !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\0'])
         })
 }
 
@@ -226,8 +222,10 @@ mod tests {
         assert!(!is_in_plugin_settings_folder(".noura/settings/.DS_Store"));
         assert!(!is_in_plugin_settings_folder(".noura/settings/a/b.yaml"));
         assert!(!is_in_plugin_settings_folder(".noura/settings/"));
-        assert!(!is_in_plugin_settings_folder(".noura/settings/a\\..\\x"));
-        assert!(!is_in_plugin_settings_folder(".noura/settings/a.yaml:x"));
+        assert!(!is_in_plugin_settings_folder(".noura/settings/a\0b.yaml"));
+        assert!(is_in_plugin_settings_folder(".noura/settings/a.yaml:x"));
+        assert!(is_in_plugin_settings_folder(".noura/settings/a\\..\\x"));
+        assert!(is_in_plugin_settings_folder(".noura/settings/CON"));
     }
 
     #[test]

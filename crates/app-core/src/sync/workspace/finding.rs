@@ -39,14 +39,14 @@ pub(super) struct Finding {
 impl Finding {
     /// Takes the reports waiting. False when a report can't be followed,
     /// so only a walk tells what changed.
-    fn drain(&mut self) -> bool {
+    fn drain(&mut self, engine: &local_core::WorkspaceEngine) -> bool {
         let Some(events) = self.events.as_mut() else {
             return false;
         };
         let mut complete = true;
         loop {
             match events.try_recv() {
-                Ok(event) => match paths_of(&event) {
+                Ok(event) => match paths_of(&event, engine) {
                     Some(paths) => self.named.extend(paths),
                     None => complete &= !changes_files(&event),
                 },
@@ -57,12 +57,13 @@ impl Finding {
     }
 }
 
-/// The paths a report names, outside `.noura` but for the plugins'
-/// workspace settings and the consent records, or `None` for a report that names none and for a
-/// walk's, which lists only what it touched.
-fn paths_of(event: &CoreEvent) -> Option<Vec<String>> {
+/// The paths a report names in canonical sync terms, outside `.noura` but
+/// for the plugins' workspace settings and the consent records, or `None`
+/// for a report that names none, a walk's, which lists only what it
+/// touched, or a local name that isn't a valid alias.
+fn paths_of(event: &CoreEvent, engine: &local_core::WorkspaceEngine) -> Option<Vec<String>> {
     let payload = &event.payload;
-    let paths: Vec<String> = if event.event_type == "file:changed" {
+    let local: Vec<String> = if event.event_type == "file:changed" {
         if payload.get("rescanned").is_some() {
             return None;
         }
@@ -79,6 +80,10 @@ fn paths_of(event: &CoreEvent) -> Option<Vec<String>> {
     } else {
         return None;
     };
+    let paths: Vec<String> = local
+        .into_iter()
+        .map(|path| engine.sync_canonical_path(&path))
+        .collect::<Option<_>>()?;
     Some(
         paths
             .into_iter()
@@ -123,7 +128,7 @@ impl WorkspaceSync {
     /// the journal rather than a walk.
     pub(super) fn local_listing(&mut self) -> Result<(SyncedListing, bool), SyncError> {
         let every = self.finding.every.unwrap_or(WALK_EVERY);
-        let complete = self.finding.drain();
+        let complete = self.finding.drain(&self.engine);
         let fresh = self
             .finding
             .walked

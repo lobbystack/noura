@@ -175,6 +175,37 @@ pub(crate) struct StaleLink {
 }
 
 impl WorkspaceEngine {
+    /// `path` in canonical sync terms. A local alias becomes its canonical
+    /// path; a canonical path already is one. Identity on POSIX.
+    fn canonical_link_path(&self, path: &str) -> String {
+        if self.windows_sync_names() {
+            self.sync_canonical_path(path)
+                .unwrap_or_else(|| path.to_owned())
+        } else {
+            path.to_owned()
+        }
+    }
+
+    /// A canonical file path in local terms, for the paths this module
+    /// returns to its callers. Identity on POSIX.
+    fn local_link_path(&self, path: &str) -> String {
+        if path.is_empty() {
+            return String::new();
+        }
+        self.sync_local_path(path)
+    }
+
+    /// A link target as canonical text, accepting either the canonical
+    /// spelling or a Windows local alias. Identity on POSIX.
+    fn canonical_link_target(&self, target: &str) -> String {
+        if self.windows_sync_names() {
+            self.sync_canonical_path(target)
+                .unwrap_or_else(|| target.to_owned())
+        } else {
+            target.to_owned()
+        }
+    }
+
     /// The workspace's Markdown files, ready to resolve links against.
     /// They're listed again only after the index changed.
     pub fn link_targets(&self) -> Result<Arc<LinkTargets>> {
@@ -192,7 +223,11 @@ impl WorkspaceEngine {
         }
         let paths = index.markdown_paths()?;
         drop(index);
-        let targets = Arc::new(LinkTargets::new(paths.iter().map(String::as_str)));
+        let canonical: Vec<String> = paths
+            .iter()
+            .map(|path| self.canonical_link_path(path))
+            .collect();
+        let targets = Arc::new(LinkTargets::new(canonical.iter().map(String::as_str)));
         *cached = Some((stamp, targets.clone()));
         Ok(targets)
     }
@@ -202,16 +237,21 @@ impl WorkspaceEngine {
     /// written with its brackets, `[[Garden]]`, or without, `Garden`.
     pub fn resolve_link(&self, source: Option<&str>, link: &str) -> Result<Option<String>> {
         let target = workspace_format::links::property_link(link).unwrap_or(link);
-        Ok(self.link_targets()?.resolve(source.unwrap_or(""), target))
+        let target = self.canonical_link_target(target);
+        let source = self.canonical_link_path(source.unwrap_or(""));
+        Ok(self
+            .link_targets()?
+            .resolve(&source, &target)
+            .map(|found| self.local_link_path(&found)))
     }
 
     /// The link Noura writes for the file at `path` from the file at
     /// `source`, or from the top of the workspace: `[[Title]]`, or
     /// `[[Folder/Title]]` when another file shares the title.
     pub fn link_to_path(&self, source: Option<&str>, path: &str) -> Result<String> {
-        Ok(link(
-            &self.link_targets()?.link_for(source.unwrap_or(""), path),
-        ))
+        let source = self.canonical_link_path(source.unwrap_or(""));
+        let path = self.canonical_link_path(path);
+        Ok(link(&self.link_targets()?.link_for(&source, &path)))
     }
 
     /// The link Noura writes for the object with the stable ID `id`.
@@ -234,18 +274,23 @@ impl WorkspaceEngine {
     /// path order. The index finds them, so a rebuilt index finds the same.
     pub fn backlinks(&self, path: &str) -> Result<Vec<String>> {
         let targets = self.link_targets()?;
+        let wanted = self.canonical_link_path(path);
         let sources = self
             .index
             .lock()
             .map_err(|_| lock_error("links_read"))?
-            .link_sources(&names_of(path))?;
+            .link_sources(&names_of(&wanted))?;
         Ok(sources
             .into_iter()
             .filter(|(source, _, links)| {
-                source != path
-                    && links
-                        .iter()
-                        .any(|target| targets.resolve(source, target).as_deref() == Some(path))
+                source != path && {
+                    let source_canonical = self.canonical_link_path(source);
+                    links.iter().any(|target| {
+                        let target = self.canonical_link_target(target);
+                        targets.resolve(&source_canonical, &target).as_deref()
+                            == Some(wanted.as_str())
+                    })
+                }
             })
             .map(|(source, ..)| source)
             .collect())
@@ -263,11 +308,12 @@ impl WorkspaceEngine {
     pub fn backlink_details(&self, path: &str) -> Result<Vec<Backlink>> {
         const OPERATION: &str = "links_read";
         let targets = self.link_targets_with(path, OPERATION)?;
+        let wanted = self.canonical_link_path(path);
         let sources = self
             .index
             .lock()
             .map_err(|_| lock_error(OPERATION))?
-            .link_sources(&names_of(path))?;
+            .link_sources(&names_of(&wanted))?;
         let mut found = Vec::new();
         for (source, ..) in sources {
             if source == path {
@@ -276,9 +322,13 @@ impl WorkspaceEngine {
             let Some(file) = self.read_link_file(&source, OPERATION) else {
                 continue;
             };
+            let source_canonical = self.canonical_link_path(&source);
             let mentions: Vec<LinkMention> = file_links(&source, &file)
                 .into_iter()
-                .filter(|link| targets.resolve(&source, &link.target).as_deref() == Some(path))
+                .filter(|link| {
+                    let target = self.canonical_link_target(&link.target);
+                    targets.resolve(&source_canonical, &target).as_deref() == Some(wanted.as_str())
+                })
                 .map(|link| LinkMention {
                     place: link.place,
                     range: link.range,
@@ -327,10 +377,13 @@ impl WorkspaceEngine {
                 ));
             }
         };
+        let source_canonical = self.canonical_link_path(path);
         let mut links = file_links(path, &file);
         for link in &mut links {
+            let target = self.canonical_link_target(&link.target);
             link.resolved = targets
-                .resolve(path, &link.target)
+                .resolve(&source_canonical, &target)
+                .map(|found| self.local_link_path(&found))
                 .or_else(|| self.attachment_at(path, &link.target));
         }
         Ok(links)
@@ -362,11 +415,12 @@ impl WorkspaceEngine {
         const OPERATION: &str = "links_read";
         self.reconcile_if_needed()?;
         let names = self.link_names(path, OPERATION)?;
+        let wanted_path = self.canonical_link_path(path);
         let (candidates, mut complete) = self
             .index
             .lock()
             .map_err(|_| lock_error(OPERATION))?
-            .mention_candidates(&names, path, &names_of(path), MAX_MENTION_READS)?;
+            .mention_candidates(&names, path, &names_of(&wanted_path), MAX_MENTION_READS)?;
         let wanted: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut found = Vec::new();
         let mut sources = 0;
@@ -412,7 +466,8 @@ impl WorkspaceEngine {
                 operation,
             ));
         }
-        let mut names = vec![link_title(path).to_owned()];
+        let canonical_path = self.canonical_link_path(path);
+        let mut names = vec![link_title(&canonical_path).to_owned()];
         if is_markdown_path(path)
             && let LinkRead::File(file) = self.load_link_file(path, operation)?
         {
@@ -431,9 +486,10 @@ impl WorkspaceEngine {
     fn link_targets_with(&self, path: &str, operation: &str) -> Result<Arc<LinkTargets>> {
         let file = resolve_for_write(&self.root, path, operation)?;
         let targets = self.link_targets()?;
-        if !is_markdown_path(path) && !targets.contains(path) && file.is_file() {
+        let canonical = self.canonical_link_path(path);
+        if !is_markdown_path(path) && !targets.contains(&canonical) && file.is_file() {
             let mut targets = LinkTargets::clone(&targets);
-            targets.insert(path);
+            targets.insert(&canonical);
             return Ok(Arc::new(targets));
         }
         Ok(targets)
@@ -443,21 +499,36 @@ impl WorkspaceEngine {
     /// the file at `source`, names by its path from `source`'s folder or
     /// from the top of the workspace, if one is there.
     fn attachment_at(&self, source: &str, target: &str) -> Option<String> {
-        let wanted = link_path(target);
+        let target = self.canonical_link_target(target);
+        let wanted = link_path(&target);
         let wanted = wanted.trim_start_matches('/');
         if wanted.is_empty() || is_markdown_path(wanted) || Path::new(wanted).extension().is_none()
         {
             return None;
         }
+        let source = self.canonical_link_path(source);
         let folder = source.rfind('/').map_or("", |cut| &source[..cut]);
         let mut candidates = Vec::new();
-        if !link_path(target).starts_with('/') && !folder.is_empty() {
+        if !link_path(&target).starts_with('/') && !folder.is_empty() {
             candidates.push(format!("{folder}/{wanted}"));
         }
         candidates.push(wanted.to_owned());
-        candidates.into_iter().find(|candidate| {
-            resolve_for_write(&self.root, candidate, "links_read")
+        candidates.into_iter().find_map(|candidate| {
+            let mut parts: Vec<&str> = Vec::new();
+            for part in candidate.split('/') {
+                match part {
+                    "" | "." => {}
+                    ".." => {
+                        parts.pop()?;
+                    }
+                    part => parts.push(part),
+                }
+            }
+            let normalized = parts.join("/");
+            let local = self.sync_local_path(&normalized);
+            resolve_for_write(&self.root, &local, "links_read")
                 .is_ok_and(|file| std::fs::symlink_metadata(&file).is_ok_and(|meta| meta.is_file()))
+                .then(|| self.local_link_path(&normalized))
         })
     }
 
@@ -570,11 +641,24 @@ impl WorkspaceEngine {
         if moved.is_empty() {
             return Ok(());
         }
-        let (now_paths, sources) = {
+        let moved: BTreeMap<String, String> = moved
+            .into_iter()
+            .map(|(from, to)| {
+                (
+                    self.canonical_link_path(&from),
+                    self.canonical_link_path(&to),
+                )
+            })
+            .collect();
+        let (now_paths_local, sources) = {
             let index = self.index.lock().map_err(|_| lock_error(OPERATION))?;
             let names: Vec<String> = moved.keys().flat_map(|from| names_of(from)).collect();
             (index.markdown_paths()?, index.link_sources(&names)?)
         };
+        let now_paths: Vec<String> = now_paths_local
+            .iter()
+            .map(|path| self.canonical_link_path(path))
+            .collect();
         let back: HashMap<&str, &str> = moved
             .iter()
             .map(|(from, to)| (to.as_str(), from.as_str()))
@@ -586,19 +670,28 @@ impl WorkspaceEngine {
         );
         let after = LinkTargets::new(now_paths.iter().map(String::as_str));
         for (source, _, links) in sources {
-            let was = back.get(source.as_str()).copied().unwrap_or(&source);
+            let source_canonical = self.canonical_link_path(&source);
+            let was = back
+                .get(source_canonical.as_str())
+                .copied()
+                .unwrap_or(&source_canonical);
             let mut renames: HashMap<String, String> = HashMap::new();
             for target in links {
-                let Some(old) = before.resolve(was, &target) else {
+                let target_canonical = self.canonical_link_target(&target);
+                let Some(old) = before.resolve(was, &target_canonical) else {
                     continue;
                 };
                 let Some(new) = moved.get(&old) else {
                     continue;
                 };
-                if after.resolve(&source, &target).as_deref() == Some(new) {
+                if after
+                    .resolve(&source_canonical, &target_canonical)
+                    .as_deref()
+                    == Some(new.as_str())
+                {
                     continue;
                 }
-                renames.insert(target, after.link_for(&source, new));
+                renames.insert(target, after.link_for(&source_canonical, new));
             }
             if renames.is_empty() {
                 continue;
@@ -961,5 +1054,78 @@ mod tests {
         );
         let error = engine.link_to_object(&new_object_id("note")).unwrap_err();
         assert_eq!(error.code, "object_not_found");
+    }
+
+    #[test]
+    fn links_resolve_canonical_targets_to_windows_aliases_and_write_canonical_targets() {
+        let workspace = tempfile::tempdir().unwrap();
+        let app_data = tempfile::tempdir().unwrap();
+        let engine =
+            WorkspaceEngine::create_with_app_data(workspace.path(), app_data.path()).unwrap();
+        engine.set_windows_sync_names(true);
+        engine
+            .write_synced(
+                "Notes/HEC: Lecture.md",
+                b"# Lecture\n",
+                &crate::SyncedExpect::Absent,
+            )
+            .unwrap();
+        engine
+            .write_synced(
+                "Notes/Source.md",
+                b"# Source\n\n[[HEC: Lecture]]\n![[../PDFs/diagram?.png]]\n",
+                &crate::SyncedExpect::Absent,
+            )
+            .unwrap();
+        engine
+            .write_synced("PDFs/diagram?.png", b"png", &crate::SyncedExpect::Absent)
+            .unwrap();
+        let target_local = engine.sync_local_path("Notes/HEC: Lecture.md");
+        let source_local = "Notes/Source.md";
+        assert_eq!(
+            engine
+                .resolve_link(Some(source_local), "HEC: Lecture")
+                .unwrap()
+                .as_deref(),
+            Some(target_local.as_str())
+        );
+        assert_eq!(
+            engine
+                .resolve_link(Some(source_local), &target_local)
+                .unwrap()
+                .as_deref(),
+            Some(target_local.as_str())
+        );
+        assert_eq!(
+            engine
+                .link_to_path(Some(source_local), &target_local)
+                .unwrap(),
+            "[[HEC: Lecture]]"
+        );
+        assert_eq!(
+            engine.backlinks(&target_local).unwrap(),
+            vec![source_local.to_owned()]
+        );
+        let details = engine.backlink_details(&target_local).unwrap();
+        assert_eq!(details.len(), 1);
+        assert_eq!(details[0].source, source_local);
+        let outgoing = engine.outgoing_links(source_local).unwrap();
+        assert_eq!(outgoing[0].resolved.as_deref(), Some(target_local.as_str()));
+        let asset_local = engine.sync_local_path("PDFs/diagram?.png");
+        assert_eq!(outgoing[1].resolved.as_deref(), Some(asset_local.as_str()));
+        let (asset, bytes) = engine
+            .read_local_asset(source_local, "../PDFs/diagram?.png", 1024)
+            .unwrap();
+        assert_eq!(asset, asset_local);
+        assert_eq!(bytes, b"png");
+        // A moved file rewrites its links to canonical target names.
+        engine
+            .move_file(
+                &target_local,
+                &engine.sync_local_path("Notes/HEC: Moved.md"),
+            )
+            .unwrap();
+        let source = engine.read_raw_markdown(source_local).unwrap();
+        assert!(source.body.contains("[[HEC: Moved]]"), "{}", source.body);
     }
 }

@@ -172,6 +172,11 @@ pub struct WorkspaceEngine {
     /// Test hook: how many changes runs logged.
     #[cfg(any(test, feature = "test-hooks"))]
     run_changes_logged: AtomicU64,
+    /// Whether sync maps canonical paths to Windows-safe local aliases.
+    /// Production builds follow the target; test hooks can force the
+    /// mapping to exercise it on another platform.
+    #[cfg(any(test, feature = "test-hooks"))]
+    windows_sync_names: AtomicBool,
 }
 
 impl WorkspaceEngine {
@@ -361,6 +366,8 @@ impl WorkspaceEngine {
             write_back_fault: Mutex::new(None),
             #[cfg(any(test, feature = "test-hooks"))]
             run_changes_logged: AtomicU64::new(0),
+            #[cfg(any(test, feature = "test-hooks"))]
+            windows_sync_names: AtomicBool::new(cfg!(windows)),
         };
         engine.recover_pending_chat_mutations()?;
         if rebuild {
@@ -377,6 +384,52 @@ impl WorkspaceEngine {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Whether this engine maps canonical sync paths to Windows-safe local
+    /// aliases.
+    fn windows_sync_names(&self) -> bool {
+        #[cfg(any(test, feature = "test-hooks"))]
+        {
+            self.windows_sync_names.load(Ordering::Relaxed)
+        }
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        {
+            cfg!(windows)
+        }
+    }
+
+    /// Test hook: make the sync path mapping act as on Windows, or as on
+    /// POSIX, so tests can exercise the Windows aliases on any platform.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_windows_sync_names(&self, windows: bool) {
+        self.windows_sync_names.store(windows, Ordering::Relaxed);
+    }
+
+    /// The local relative path for a canonical sync path. On POSIX this is
+    /// `canonical` itself; on Windows it is the reversible alias.
+    pub fn sync_local_path(&self, canonical: &str) -> String {
+        if self.windows_sync_names() {
+            crate::sync_names::encode_path(canonical)
+        } else {
+            canonical.to_owned()
+        }
+    }
+
+    /// The canonical sync path for a local relative path. On POSIX this is
+    /// `local` itself; on Windows it is `None` when the local name isn't a
+    /// valid alias.
+    pub fn sync_canonical_path(&self, local: &str) -> Option<String> {
+        if self.windows_sync_names() {
+            crate::sync_names::decode_path(local)
+        } else {
+            Some(local.to_owned())
+        }
+    }
+
+    /// The absolute local path in the workspace for a canonical sync path.
+    pub fn sync_local_join(&self, canonical: &str) -> PathBuf {
+        self.root.join(self.sync_local_path(canonical))
     }
     /// Resolve a workspace-managed relative path for a native desktop action.
     ///

@@ -18,6 +18,7 @@ mod markdown;
 mod model;
 mod path;
 mod remote_images;
+mod sync_names;
 mod text_files;
 pub use remote_images::{
     MAX_REMOTE_IMAGE_BYTES, MAX_REMOTE_IMAGE_REDIRECTS, REMOTE_IMAGE_TIMEOUT, RemoteImage,
