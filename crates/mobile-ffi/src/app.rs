@@ -1,0 +1,1195 @@
+//! The UniFFI object SwiftUI drives.
+//!
+//! Every command takes the app lock, adapts the request to `app-core`'s
+//! typed API, and projects the result back into owned FFI records. Waiting
+//! commands call `App::poll` until the kernel settles or a deadline passes.
+
+use std::{
+    collections::HashMap,
+    path::{Component, Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use app_core::{
+    App, AppError, Appearance as CoreAppearance, LineWidth as CoreLineWidth, NoteChanges, OpenAs,
+    SearchQuery, TextSize as CoreTextSize, Workspace,
+};
+use serde_json::Value;
+
+use crate::{
+    notifier::{self, ListenerRegistry},
+    snapshot::{self, TabMap},
+    system::MobileSystem,
+    types::*,
+};
+
+const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+const SAVE_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_SEARCH_LIMIT: u32 = app_core::SEARCH_LIMIT;
+
+struct Inner {
+    app: App,
+    tabs: TabMap,
+    versions: HashMap<app_core::TabId, usize>,
+}
+
+impl Inner {
+    fn next_version(&mut self, tab: app_core::TabId) -> usize {
+        let version = self.versions.entry(tab).or_insert(0);
+        *version += 1;
+        *version
+    }
+
+    fn workspace(&self) -> Result<&Workspace, MobileError> {
+        self.app.workspace().ok_or_else(|| MobileError::NotReady {
+            message: "Open a workspace first.".to_owned(),
+        })
+    }
+}
+
+/// The mobile kernel facade: one app window and its wakeup stream.
+#[derive(uniffi::Object)]
+pub struct MobileApp {
+    inner: Mutex<Inner>,
+    config: MobileConfig,
+    platform: Arc<dyn PlatformBridge>,
+    listeners: Arc<ListenerRegistry>,
+    next_listener: AtomicU64,
+}
+
+#[uniffi::export]
+impl MobileApp {
+    /// Launch the kernel with explicit container paths and the native
+    /// platform bridge. The last workspace, when there is one, starts
+    /// reopening in the background; [`MobileApp::wait_for_ready`] waits
+    /// for that first screen.
+    #[uniffi::constructor]
+    pub fn launch(
+        config: MobileConfig,
+        platform: Arc<dyn PlatformBridge>,
+    ) -> Result<Arc<Self>, MobileError> {
+        if config.app_data_path.trim().is_empty() {
+            return Err(MobileError::InvalidInput {
+                message: "app_data_path is empty.".to_owned(),
+            });
+        }
+        let app_data = PathBuf::from(&config.app_data_path);
+        std::fs::create_dir_all(&app_data).map_err(|error| MobileError::Core {
+            code: "app_data_unavailable".to_owned(),
+            message: format!("Noura couldn't create its app data folder: {}", error),
+        })?;
+        let system = Arc::new(MobileSystem::new(config.clone(), platform.clone()));
+        let app = App::launch_with(&app_data, system);
+        let listeners = Arc::new(ListenerRegistry::default());
+        notifier::start(&app, listeners.clone());
+        Ok(Arc::new(Self {
+            inner: Mutex::new(Inner {
+                app,
+                tabs: TabMap::default(),
+                versions: HashMap::new(),
+            }),
+            config,
+            platform,
+            listeners,
+            next_listener: AtomicU64::new(1),
+        }))
+    }
+
+    /// Register a listener for coalesced change wakeups. Returns the
+    /// listener's handle for [`MobileApp::unsubscribe`].
+    pub fn subscribe(&self, listener: Arc<dyn AppListener>) -> u64 {
+        let id = self.next_listener.fetch_add(1, Ordering::Relaxed);
+        self.listeners.insert(id, listener);
+        id
+    }
+
+    /// Remove a wakeup listener.
+    pub fn unsubscribe(&self, id: u64) {
+        self.listeners.remove(id);
+    }
+
+    /// Apply finished background work now. Called by snapshots too; Swift
+    /// may call it from a timer when it wants plugin or AI progress even
+    /// without a wakeup.
+    pub fn poll(&self) -> bool {
+        let mut inner = self.lock();
+        inner.app.poll()
+    }
+
+    /// A full snapshot of the window after applying pending background
+    /// work.
+    pub fn snapshot(&self) -> AppSnapshot {
+        let mut inner = self.lock();
+        inner.app.poll();
+        {
+            let Inner { app, tabs, .. } = &mut *inner;
+            snapshot::app_snapshot(app, &self.config, tabs)
+        }
+    }
+
+    /// The first screen's state: recents, the current workspace, platform
+    /// info and preferences.
+    pub fn initial_state(&self) -> InitialState {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::initial_state(&inner.app, &self.config)
+    }
+
+    /// Wait for the launch reopening to settle, up to `timeout_ms`
+    /// (30 seconds by default), and return the initial state.
+    pub fn wait_for_ready(&self, timeout_ms: Option<u32>) -> Result<InitialState, MobileError> {
+        let mut inner = self.lock();
+        let deadline = deadline(timeout_ms, OPEN_TIMEOUT);
+        loop {
+            inner.app.poll();
+            if !matches!(inner.app.screen(), app_core::Screen::Loading) {
+                break;
+            }
+            if Instant::now() >= deadline {
+                return Err(MobileError::Timeout {
+                    message: "The workspace didn't finish opening in time.".to_owned(),
+                });
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(snapshot::initial_state(&inner.app, &self.config))
+    }
+
+    /// Open the workspace in `folder_path`, or make a new one in a plain
+    /// folder, and wait until it is ready.
+    pub fn open_workspace(&self, folder_path: String) -> Result<AppSnapshot, MobileError> {
+        let target = parse_folder(&folder_path)?;
+        let mut inner = self.lock();
+        inner.app.poll();
+        if inner
+            .app
+            .workspace()
+            .is_some_and(|workspace| same_folder(Path::new(workspace.root()), &target))
+        {
+            return Ok(self.snapshot_locked(&mut inner));
+        }
+        inner.app.dismiss_notice();
+        inner.app.open_folder(target.clone());
+        self.wait_for_workspace(&mut inner, Some(&target), None)?;
+        Ok(self.snapshot_locked(&mut inner))
+    }
+
+    /// Create a workspace in `folder_path` if needed and open it. A folder
+    /// that already holds a workspace is refused; use `open_workspace`.
+    pub fn create_workspace(&self, folder_path: String) -> Result<AppSnapshot, MobileError> {
+        let target = parse_folder(&folder_path)?;
+        let mut inner = self.lock();
+        inner.app.dismiss_notice();
+        inner.app.create_workspace(target.clone());
+        self.wait_for_workspace(&mut inner, Some(&target), None)?;
+        Ok(self.snapshot_locked(&mut inner))
+    }
+
+    /// Open a workspace from the recent list.
+    pub fn open_recent(&self, workspace_id: String) -> Result<AppSnapshot, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        if inner
+            .app
+            .workspace()
+            .is_some_and(|workspace| workspace.id() == workspace_id)
+        {
+            return Ok(self.snapshot_locked(&mut inner));
+        }
+        let name = inner
+            .app
+            .recents()
+            .iter()
+            .find(|recent| recent.workspace_id == workspace_id)
+            .map_or_else(String::new, |recent| recent.name.clone());
+        inner.app.dismiss_notice();
+        inner.app.open_recent(&workspace_id);
+        let before = inner.app.notice().cloned();
+        let deadline = Instant::now() + OPEN_TIMEOUT;
+        let mut failure = None;
+        loop {
+            inner.app.poll();
+            if inner
+                .app
+                .workspace()
+                .is_some_and(|workspace| workspace.id() == workspace_id)
+            {
+                break;
+            }
+            if let Some(notice) = inner.app.notice()
+                && notice.kind == app_core::NoticeKind::Problem
+                && Some(notice) != before.as_ref()
+            {
+                failure = Some(notice.message.clone());
+                break;
+            }
+            if Instant::now() >= deadline {
+                return Err(MobileError::Timeout {
+                    message: format!("Couldn't open \u{201c}{name}\u{201d} in time."),
+                });
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        if let Some(message) = failure {
+            return Err(MobileError::Core {
+                code: "open_failed".to_owned(),
+                message,
+            });
+        }
+        Ok(self.snapshot_locked(&mut inner))
+    }
+
+    /// Retry the workspace the launch couldn't reopen.
+    pub fn try_again(&self) -> Result<AppSnapshot, MobileError> {
+        let mut inner = self.lock();
+        inner.app.try_again();
+        let deadline = Instant::now() + OPEN_TIMEOUT;
+        loop {
+            inner.app.poll();
+            if !matches!(inner.app.screen(), app_core::Screen::Loading) && !inner.app.is_busy() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                return Err(MobileError::Timeout {
+                    message: "The workspace didn't finish opening in time.".to_owned(),
+                });
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(self.snapshot_locked(&mut inner))
+    }
+
+    /// Drop a workspace from the recent list. Its folder stays as it is.
+    pub fn remove_recent(&self, workspace_id: String) -> AppSnapshot {
+        let mut inner = self.lock();
+        inner.app.remove_recent(&workspace_id);
+        self.snapshot_locked(&mut inner)
+    }
+
+    /// Dismiss the current notice.
+    pub fn dismiss_notice(&self) {
+        let mut inner = self.lock();
+        inner.app.dismiss_notice();
+    }
+
+    /// The visible file tree, open folders and inline rename.
+    pub fn file_tree(&self) -> FileTreeSnapshot {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::file_tree(&inner.app)
+    }
+
+    /// The window's open tabs.
+    pub fn tabs(&self) -> Vec<TabSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        tabs_snapshot(&mut inner)
+    }
+
+    /// Show the tab `tab_id`.
+    pub fn activate_tab(&self, tab_id: u64) -> Result<Vec<TabSnapshot>, MobileError> {
+        let mut inner = self.lock();
+        let tab = tab(&inner, tab_id)?;
+        inner.app.activate_tab(tab);
+        Ok(tabs_snapshot(&mut inner))
+    }
+
+    /// Close the tab `tab_id`, saving its note first when it has unsaved
+    /// edits.
+    pub fn close_tab(&self, tab_id: u64) -> Result<Vec<TabSnapshot>, MobileError> {
+        let mut inner = self.lock();
+        let tab = tab(&inner, tab_id)?;
+        inner.app.close_tab(tab);
+        let deadline = Instant::now() + SAVE_TIMEOUT;
+        loop {
+            inner.app.poll();
+            if inner.app.tabs().iter().all(|open| open.id() != tab) {
+                break;
+            }
+            if let Some(prompt) = inner.app.unsaved_prompt() {
+                return Err(MobileError::Core {
+                    code: "save_failed".to_owned(),
+                    message: prompt.message.clone(),
+                });
+            }
+            if Instant::now() >= deadline {
+                return Err(MobileError::Timeout {
+                    message: "The tab didn't close in time.".to_owned(),
+                });
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(tabs_snapshot(&mut inner))
+    }
+
+    /// Open the file at `relative_path`, which may be a note, a PDF or
+    /// image tab, or a file the system opens. `kept` opens a kept tab
+    /// instead of the preview tab.
+    pub fn open_file(
+        &self,
+        relative_path: String,
+        kept: bool,
+    ) -> Result<OpenFileResult, MobileError> {
+        let mut inner = self.lock();
+        let before = inner.app.notice().cloned();
+        let how = open_as(kept);
+        inner.app.open_file(&relative_path, how);
+        open_result(&mut inner, &relative_path, before)
+    }
+
+    /// Activate a row of the file tree: open or close a folder, or open a
+    /// file. Returns the opened file's projection when the row is a file.
+    pub fn activate_tree_row(
+        &self,
+        row_index: u32,
+        kept: bool,
+    ) -> Result<Option<OpenFileResult>, MobileError> {
+        let mut inner = self.lock();
+        let row = {
+            let tree = inner.app.tree().ok_or_else(|| MobileError::NotReady {
+                message: "Open a workspace first.".to_owned(),
+            })?;
+            tree.rows()
+                .get(usize::try_from(row_index).unwrap_or(usize::MAX))
+                .cloned()
+                .ok_or_else(|| MobileError::InvalidInput {
+                    message: "That file tree row doesn't exist.".to_owned(),
+                })?
+        };
+        let before = inner.app.notice().cloned();
+        inner.app.click_tree_row(
+            usize::try_from(row_index).unwrap_or(usize::MAX),
+            open_as(kept),
+        );
+        if row.kind == app_core::EntryKind::Folder {
+            return Ok(None);
+        }
+        open_result(&mut inner, &row.relative_path, before).map(Some)
+    }
+
+    /// The note open in `tab_id`, when that tab shows a readable note.
+    pub fn note(&self, tab_id: u64) -> Option<NoteSnapshot> {
+        let mut inner = self.lock();
+        let tab = inner.tabs.resolve(tab_id)?;
+        let id = inner.tabs.id(tab);
+        snapshot::note(&inner.app, id, tab)
+    }
+
+    /// Update the note in `tab_id` to `text` without waiting for its
+    /// autosave. Call [`MobileApp::save_note`] to write it durably.
+    pub fn edit_note(&self, tab_id: u64, text: String) -> Result<NoteSnapshot, MobileError> {
+        let mut inner = self.lock();
+        let tab = tab(&inner, tab_id)?;
+        let version = inner.next_version(tab);
+        inner.app.edit_note(tab, version, &text, Instant::now());
+        let id = inner.tabs.id(tab);
+        snapshot::note(&inner.app, id, tab).ok_or_else(|| MobileError::Core {
+            code: "note_unavailable".to_owned(),
+            message: "That note isn't open in an editor.".to_owned(),
+        })
+    }
+
+    /// Replace the note's text and wait until the durable, revision-checked
+    /// write finishes. `expected_revision` must match the note's current
+    /// revision from the snapshot; another app's edit that conflicts with
+    /// this text returns a `revision_conflict` error.
+    pub fn save_note(
+        &self,
+        tab_id: u64,
+        text: String,
+        expected_revision: String,
+    ) -> Result<NoteSnapshot, MobileError> {
+        let mut inner = self.lock();
+        let tab = tab(&inner, tab_id)?;
+        {
+            let session = inner.app.note(tab).ok_or_else(|| MobileError::Core {
+                code: "note_unavailable".to_owned(),
+                message: "That note isn't open in an editor.".to_owned(),
+            })?;
+            if session.revision() != expected_revision {
+                return Err(MobileError::Core {
+                    code: "revision_conflict".to_owned(),
+                    message: "The note changed since you opened it. Reload the note and try again."
+                        .to_owned(),
+                });
+            }
+        }
+        let version = inner.next_version(tab);
+        inner.app.edit_note(tab, version, &text, Instant::now());
+        inner.app.save_note_now(tab);
+        let deadline = Instant::now() + SAVE_TIMEOUT;
+        loop {
+            inner.app.poll();
+            let Some(session) = inner.app.note(tab) else {
+                return Err(MobileError::Core {
+                    code: "note_unavailable".to_owned(),
+                    message: "The note closed while saving.".to_owned(),
+                });
+            };
+            if let Some(conflict) = session.conflict() {
+                return Err(MobileError::Core {
+                    code: "revision_conflict".to_owned(),
+                    message: conflict.problem().map_or_else(
+                        || "The file changed in another app. Reload it and try again.".to_owned(),
+                        str::to_owned,
+                    ),
+                });
+            }
+            if session.is_deleted() {
+                let message = session.restore_problem().unwrap_or(
+                    "The file was moved or deleted outside Noura. Reopen the note to restore it.",
+                );
+                return Err(MobileError::Core {
+                    code: "note_missing".to_owned(),
+                    message: message.to_owned(),
+                });
+            }
+            if let Some(problem) = session.save_problem() {
+                return Err(MobileError::Core {
+                    code: "save_failed".to_owned(),
+                    message: problem.reason.clone(),
+                });
+            }
+            if !session.is_saving() && !session.is_unsaved() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                return Err(MobileError::Timeout {
+                    message: "The note didn't finish saving in time.".to_owned(),
+                });
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let id = inner.tabs.id(tab);
+        snapshot::note(&inner.app, id, tab).ok_or_else(|| MobileError::Core {
+            code: "note_unavailable".to_owned(),
+            message: "The note isn't open in an editor.".to_owned(),
+        })
+    }
+
+    /// Read a file's metadata, properties and body through `app-core`.
+    pub fn read_note_details(&self, relative_path: String) -> Result<NoteDetails, MobileError> {
+        let inner = self.lock();
+        let workspace = inner.workspace()?;
+        let item = workspace.read_item_at(&relative_path).map_err(core_error)?;
+        Ok(note_details(item))
+    }
+
+    /// Update a managed note's title, body and properties against
+    /// `expected_revision`, durably through `app-core`.
+    pub fn update_note_details(
+        &self,
+        id: String,
+        expected_revision: String,
+        title: Option<String>,
+        body: Option<String>,
+        properties: Vec<PropertyUpdate>,
+    ) -> Result<NoteDetails, MobileError> {
+        let mut properties_map = std::collections::BTreeMap::new();
+        for property in properties {
+            let value = match property.value_json {
+                Some(json) => serde_json::from_str::<Value>(&json).map_err(|error| {
+                    MobileError::InvalidInput {
+                        message: format!(
+                            "The property \u{201c}{}\u{201d} isn't valid JSON: {error}",
+                            property.name
+                        ),
+                    }
+                })?,
+                None => Value::Null,
+            };
+            properties_map.insert(property.name, value);
+        }
+        let mut inner = self.lock();
+        let updated = {
+            let workspace = inner.workspace()?;
+            workspace
+                .update_note(
+                    &id,
+                    &NoteChanges {
+                        title,
+                        body,
+                        properties: properties_map,
+                        expected_revision,
+                    },
+                )
+                .map_err(core_error)?
+        };
+        inner.app.rescan();
+        inner.app.poll();
+        Ok(note_details(updated))
+    }
+
+    /// Create an empty managed note in `folder` (`None` uses the current
+    /// tree selection), select it and open it in a kept tab.
+    pub fn new_note(&self, folder: Option<String>) -> Result<OpenFileResult, MobileError> {
+        let mut inner = self.lock();
+        require_workspace(&inner)?;
+        inner.app.new_note(folder.as_deref());
+        if let Some(error) = problem_notice(&inner.app) {
+            return Err(error);
+        }
+        let path = inner
+            .app
+            .active_tab()
+            .and_then(|tab| tab.file().map(|file| file.relative_path.clone()))
+            .ok_or_else(|| MobileError::Core {
+                code: "note_not_created".to_owned(),
+                message: "Noura didn't open the new note.".to_owned(),
+            })?;
+        open_result_now(&mut inner, &path)
+    }
+
+    /// Create a managed note with a chosen title and body, through
+    /// `app-core`, and refresh the tree.
+    pub fn create_named_note(
+        &self,
+        folder: String,
+        title: String,
+        body: String,
+    ) -> Result<NoteDetails, MobileError> {
+        let mut inner = self.lock();
+        let item = {
+            let workspace = inner.workspace()?;
+            workspace
+                .create_named_note(&folder, &title, &body)
+                .map_err(core_error)?
+        };
+        inner.app.rescan();
+        inner.app.poll();
+        Ok(note_details(item))
+    }
+
+    /// Create a folder in `folder` (`None` uses the current tree
+    /// selection), name it `name` when given, or leave the default name
+    /// in the inline rename state.
+    pub fn create_folder(
+        &self,
+        folder: Option<String>,
+        name: Option<String>,
+    ) -> Result<FileTreeSnapshot, MobileError> {
+        let mut inner = self.lock();
+        require_workspace(&inner)?;
+        inner.app.new_folder(folder.as_deref());
+        if let Some(error) = problem_notice(&inner.app) {
+            return Err(error);
+        }
+        match name {
+            Some(name) if !name.trim().is_empty() => {
+                inner.app.finish_rename(&name);
+                if let Some(error) = problem_notice(&inner.app) {
+                    return Err(error);
+                }
+            }
+            _ => inner.app.cancel_rename(),
+        }
+        inner.app.poll();
+        Ok(snapshot::file_tree(&inner.app))
+    }
+
+    /// Rename a file or folder, keeping a managed note's stable ID and a
+    /// Markdown file's `.md`.
+    pub fn rename_item(
+        &self,
+        relative_path: String,
+        name: String,
+    ) -> Result<FileTreeSnapshot, MobileError> {
+        let mut inner = self.lock();
+        require_workspace(&inner)?;
+        inner.app.start_rename(&relative_path);
+        let started = inner
+            .app
+            .renaming()
+            .is_some_and(|rename| rename.relative_path == relative_path);
+        if !started {
+            return Err(MobileError::InvalidInput {
+                message: format!("{relative_path} isn't in the file tree."),
+            });
+        }
+        inner.app.finish_rename(&name);
+        if let Some(error) = problem_notice(&inner.app) {
+            return Err(error);
+        }
+        inner.app.poll();
+        Ok(snapshot::file_tree(&inner.app))
+    }
+
+    /// Move a file or folder into `folder` (`""` is the top of the
+    /// workspace).
+    pub fn move_item(
+        &self,
+        relative_path: String,
+        folder: String,
+    ) -> Result<FileTreeSnapshot, MobileError> {
+        let mut inner = self.lock();
+        require_workspace(&inner)?;
+        inner.app.move_into(&relative_path, &folder);
+        if let Some(error) = problem_notice(&inner.app) {
+            return Err(error);
+        }
+        inner.app.poll();
+        Ok(snapshot::file_tree(&inner.app))
+    }
+
+    /// Move a file or folder to the trash. A folder asks for confirmation
+    /// first: call again with `confirmed` true after showing the returned
+    /// prompt.
+    pub fn delete_item(
+        &self,
+        relative_path: String,
+        confirmed: bool,
+    ) -> Result<DeleteOutcome, MobileError> {
+        let mut inner = self.lock();
+        require_workspace(&inner)?;
+        if !confirmed && let Some(question) = inner.app.trash_question(&relative_path) {
+            return Ok(DeleteOutcome {
+                deleted: false,
+                needs_confirmation: Some(ConfirmationPrompt {
+                    title: question.title,
+                    message: question.message,
+                }),
+            });
+        }
+        inner.app.trash(&relative_path);
+        if let Some(error) = problem_notice(&inner.app) {
+            return Err(error);
+        }
+        inner.app.poll();
+        Ok(DeleteOutcome {
+            deleted: true,
+            needs_confirmation: None,
+        })
+    }
+
+    /// The confirmation prompt a delete would ask, if any.
+    pub fn trash_question(&self, relative_path: String) -> Option<ConfirmationPrompt> {
+        let inner = self.lock();
+        inner
+            .app
+            .trash_question(&relative_path)
+            .map(|question| ConfirmationPrompt {
+                title: question.title.clone(),
+                message: question.message.clone(),
+            })
+    }
+
+    /// Full-text search through `local-core`'s rebuildable SQLite index.
+    pub fn search(&self, request: SearchRequest) -> Result<SearchResults, MobileError> {
+        let inner = self.lock();
+        let workspace = inner.workspace()?;
+        let limit = request.limit.unwrap_or(DEFAULT_SEARCH_LIMIT);
+        let offset = request.offset.unwrap_or(0);
+        let query = SearchQuery {
+            text: request.text,
+            object_type: request.object_type,
+            folder: request.folder.unwrap_or_default(),
+            tag: request.tag.unwrap_or_default(),
+        };
+        let hits = workspace
+            .search_page(
+                &query,
+                usize::try_from(offset).unwrap_or(usize::MAX),
+                usize::try_from(limit).unwrap_or(usize::MAX),
+            )
+            .map_err(core_error)?;
+        let total = workspace.search_count(&query).map_err(core_error)?;
+        Ok(SearchResults {
+            hits: hits
+                .into_iter()
+                .map(|hit| SearchHitSnapshot {
+                    relative_path: hit.relative_path,
+                    title: hit.title,
+                    object_type: hit.object_type,
+                    folder: hit.folder,
+                    snippet: hit.snippet,
+                })
+                .collect(),
+            total: u32::try_from(total).unwrap_or(u32::MAX),
+            offset,
+            limit,
+        })
+    }
+
+    /// The object types the workspace index holds, for search filters.
+    pub fn search_types(&self) -> Result<Vec<String>, MobileError> {
+        let inner = self.lock();
+        inner.workspace()?.search_types().map_err(core_error)
+    }
+
+    /// Rank files by name as Quick Open does.
+    pub fn quick_open(
+        &self,
+        query: String,
+        limit: Option<u32>,
+    ) -> Result<Vec<QuickOpenMatchSnapshot>, MobileError> {
+        let mut inner = self.lock();
+        require_workspace(&inner)?;
+        Ok(snapshot::quick_open(
+            &mut inner.app,
+            &query,
+            limit.unwrap_or(30),
+        ))
+    }
+
+    /// The Inbox: greeting, Waiting for you, Needs attention, plugin
+    /// sections and Recent notes.
+    pub fn inbox(&self) -> InboxSnapshot {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::inbox(&inner.app)
+    }
+
+    /// Settings' sections, preferences and account/sync summary.
+    pub fn settings(&self) -> SettingsSnapshot {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::settings(&inner.app)
+    }
+
+    /// The plugin rows: installed on this device or enabled in the open
+    /// workspace.
+    pub fn plugins(&self) -> Vec<PluginSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::plugins(&inner.app)
+    }
+
+    /// The plugins that ship with the app package, with whether each is
+    /// installed, enabled and running.
+    pub fn shipped_plugins(&self) -> Vec<ShippedPluginSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::shipped_plugins(&inner.app)
+    }
+
+    /// Point the plugins service at the bundled plugins folder in the app
+    /// package.
+    pub fn set_shipped_plugins(&self, folder_path: String) -> Vec<ShippedPluginSnapshot> {
+        let mut inner = self.lock();
+        inner.app.set_shipped_plugins(PathBuf::from(folder_path));
+        inner.app.poll();
+        snapshot::shipped_plugins(&inner.app)
+    }
+
+    /// Carry out a Settings > Plugins action for the plugin `id`.
+    pub fn act_on_plugin(&self, id: String, action: PluginAction) -> Result<bool, MobileError> {
+        let mut inner = self.lock();
+        let ok = inner.app.act_on_plugin(&id, core_plugin_action(action));
+        inner.app.poll();
+        Ok(ok)
+    }
+
+    /// Open Settings, optionally on one section.
+    pub fn open_settings(&self, section_id: Option<String>) -> SettingsSnapshot {
+        let mut inner = self.lock();
+        match section_id {
+            Some(id) => inner.app.open_settings_at(&id),
+            None => inner.app.open_settings(),
+        }
+        snapshot::settings(&inner.app)
+    }
+
+    /// Close Settings.
+    pub fn close_settings(&self) {
+        let mut inner = self.lock();
+        inner.app.close_settings();
+    }
+
+    /// Show the Settings section `id`.
+    pub fn select_settings_section(&self, id: String) -> SettingsSnapshot {
+        let mut inner = self.lock();
+        inner.app.select_settings_section(&id);
+        snapshot::settings(&inner.app)
+    }
+
+    /// Search Settings' sections.
+    pub fn set_settings_query(&self, query: String) -> SettingsSnapshot {
+        let mut inner = self.lock();
+        inner.app.set_settings_query(&query);
+        snapshot::settings(&inner.app)
+    }
+
+    pub fn set_appearance(&self, appearance: Appearance) -> PreferencesSnapshot {
+        let mut inner = self.lock();
+        inner.app.set_appearance(match appearance {
+            Appearance::Light => CoreAppearance::Light,
+            Appearance::Dark => CoreAppearance::Dark,
+            Appearance::MatchSystem => CoreAppearance::MatchSystem,
+        });
+        snapshot::preferences(&inner.app)
+    }
+
+    pub fn set_text_size(&self, text_size: TextSize) -> PreferencesSnapshot {
+        let mut inner = self.lock();
+        inner.app.set_text_size(match text_size {
+            TextSize::Small => CoreTextSize::Small,
+            TextSize::Default => CoreTextSize::Default,
+            TextSize::Large => CoreTextSize::Large,
+        });
+        snapshot::preferences(&inner.app)
+    }
+
+    pub fn set_line_width(&self, line_width: LineWidth) -> PreferencesSnapshot {
+        let mut inner = self.lock();
+        inner.app.set_line_width(match line_width {
+            LineWidth::Narrow => CoreLineWidth::Narrow,
+            LineWidth::Default => CoreLineWidth::Default,
+            LineWidth::Full => CoreLineWidth::Full,
+        });
+        snapshot::preferences(&inner.app)
+    }
+
+    pub fn set_spell_check(&self, on: bool) -> PreferencesSnapshot {
+        let mut inner = self.lock();
+        inner.app.set_spell_check(on);
+        snapshot::preferences(&inner.app)
+    }
+
+    pub fn zoom_in(&self) -> PreferencesSnapshot {
+        let mut inner = self.lock();
+        inner.app.zoom_in();
+        snapshot::preferences(&inner.app)
+    }
+
+    pub fn zoom_out(&self) -> PreferencesSnapshot {
+        let mut inner = self.lock();
+        inner.app.zoom_out();
+        snapshot::preferences(&inner.app)
+    }
+
+    pub fn actual_size(&self) -> PreferencesSnapshot {
+        let mut inner = self.lock();
+        inner.app.actual_size();
+        snapshot::preferences(&inner.app)
+    }
+
+    /// Orbs threads and messages. Returns an unavailable projection until
+    /// the mobile kernel exposes Orbs (Phase 3/4).
+    pub fn orbs(&self) -> OrbsSnapshot {
+        snapshot::orbs()
+    }
+
+    /// Send a message to an Orb. Unavailable until the mobile kernel
+    /// exposes Orbs (Phase 3/4).
+    pub fn send_orb_message(
+        &self,
+        _orb_id: String,
+        _message: String,
+    ) -> Result<OrbMessageSummary, MobileError> {
+        Err(MobileError::Unsupported {
+            message: snapshot::orbs()
+                .reason
+                .unwrap_or_else(|| "Orbs are not available on mobile yet.".to_owned()),
+        })
+    }
+
+    /// Open an `http` or `https` link through the platform bridge, with
+    /// `app-core`'s validation.
+    pub fn open_url(&self, url: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        let before = inner.app.notice().cloned();
+        inner.app.open_link(&url);
+        if let Some(notice) = inner.app.notice()
+            && notice.kind == app_core::NoticeKind::Problem
+            && Some(notice) != before.as_ref()
+        {
+            return Err(MobileError::Core {
+                code: "open_link_failed".to_owned(),
+                message: notice.message.clone(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Put plain text on the clipboard through the platform bridge.
+    pub fn copy_text(&self, text: String) {
+        self.platform.copy_text(text);
+    }
+
+    /// Share a file in the open workspace by its workspace-relative path.
+    /// The path is checked so links and traversal can't escape the
+    /// workspace.
+    pub fn share_file(&self, relative_path: String) -> Result<String, MobileError> {
+        let inner = self.lock();
+        let workspace = inner.workspace()?;
+        let root = canonical_root(Path::new(workspace.root()))?;
+        let relative = validated_relative(&relative_path)?;
+        let target = root.join(&relative);
+        let target = std::fs::canonicalize(&target).map_err(|_| MobileError::Core {
+            code: "file_missing".to_owned(),
+            message: format!("{relative_path} isn't in the workspace anymore."),
+        })?;
+        if !target.starts_with(&root) {
+            return Err(MobileError::InvalidInput {
+                message: "Noura only shares files inside this workspace.".to_owned(),
+            });
+        }
+        if !target.is_file() {
+            return Err(MobileError::InvalidInput {
+                message: "Noura can only share a file.".to_owned(),
+            });
+        }
+        let path = target.to_str().ok_or_else(|| MobileError::InvalidInput {
+            message: "This file's path can't be represented as text.".to_owned(),
+        })?;
+        self.platform.share_file(path.to_owned());
+        Ok(path.to_owned())
+    }
+
+    /// Save every open note and wait for pending durable writes, as the
+    /// app does before it goes to the background or exits.
+    pub fn flush(&self) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        let writes = inner.app.pending_writes().clone();
+        if !inner.app.save_notes_before_exit() {
+            return Err(MobileError::Core {
+                code: "save_failed".to_owned(),
+                message: "A note couldn't save. Keep Noura open and try again.".to_owned(),
+            });
+        }
+        writes.flush().map_err(|failure| MobileError::Core {
+            code: "write_failed".to_owned(),
+            message: failure.message,
+        })?;
+        inner.app.poll();
+        Ok(())
+    }
+}
+
+impl MobileApp {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn snapshot_locked(&self, inner: &mut Inner) -> AppSnapshot {
+        inner.app.poll();
+        {
+            let Inner { app, tabs, .. } = &mut *inner;
+            snapshot::app_snapshot(app, &self.config, tabs)
+        }
+    }
+
+    fn wait_for_workspace(
+        &self,
+        inner: &mut Inner,
+        target: Option<&Path>,
+        workspace_id: Option<&str>,
+    ) -> Result<(), MobileError> {
+        let deadline = Instant::now() + OPEN_TIMEOUT;
+        loop {
+            inner.app.poll();
+            if let Some(workspace) = inner.app.workspace() {
+                let matches_target =
+                    target.is_some_and(|target| same_folder(Path::new(workspace.root()), target));
+                let matches_id = workspace_id.is_some_and(|id| workspace.id() == id);
+                if matches_target || matches_id {
+                    return Ok(());
+                }
+            }
+            if let Some(notice) = inner.app.notice()
+                && notice.kind == app_core::NoticeKind::Problem
+            {
+                return Err(MobileError::Core {
+                    code: "open_failed".to_owned(),
+                    message: notice.message.clone(),
+                });
+            }
+            if Instant::now() >= deadline {
+                return Err(MobileError::Timeout {
+                    message: "The workspace didn't finish opening in time.".to_owned(),
+                });
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+fn tabs_snapshot(inner: &mut MutexGuard<'_, Inner>) -> Vec<TabSnapshot> {
+    let Inner { app, tabs, .. } = &mut **inner;
+    snapshot::tabs(app, tabs)
+}
+
+fn deadline(timeout_ms: Option<u32>, default: Duration) -> Instant {
+    let duration = timeout_ms.map_or(default, |ms| Duration::from_millis(u64::from(ms)));
+    Instant::now() + duration
+}
+
+fn parse_folder(path: &str) -> Result<PathBuf, MobileError> {
+    if path.trim().is_empty() {
+        return Err(MobileError::InvalidInput {
+            message: "The folder path is empty.".to_owned(),
+        });
+    }
+    Ok(PathBuf::from(path))
+}
+
+fn same_folder(left: &Path, right: &Path) -> bool {
+    if left == right {
+        return true;
+    }
+    match (std::fs::canonicalize(left), std::fs::canonicalize(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
+fn core_error(error: AppError) -> MobileError {
+    MobileError::Core {
+        code: error.code,
+        message: error.message,
+    }
+}
+
+fn problem_notice(app: &App) -> Option<MobileError> {
+    app.notice()
+        .filter(|notice| notice.kind == app_core::NoticeKind::Problem)
+        .map(|notice| MobileError::Core {
+            code: "action_failed".to_owned(),
+            message: notice.message.clone(),
+        })
+}
+
+fn require_workspace(inner: &Inner) -> Result<(), MobileError> {
+    if inner.app.workspace().is_some() {
+        Ok(())
+    } else {
+        Err(MobileError::NotReady {
+            message: "Open a workspace first.".to_owned(),
+        })
+    }
+}
+
+fn tab(inner: &Inner, tab_id: u64) -> Result<app_core::TabId, MobileError> {
+    inner
+        .tabs
+        .resolve(tab_id)
+        .ok_or_else(|| MobileError::InvalidInput {
+            message: "That tab isn't open.".to_owned(),
+        })
+}
+
+fn open_as(kept: bool) -> OpenAs {
+    if kept { OpenAs::Kept } else { OpenAs::Preview }
+}
+
+fn open_result(
+    inner: &mut Inner,
+    relative_path: &str,
+    before: Option<app_core::Notice>,
+) -> Result<OpenFileResult, MobileError> {
+    let tab = inner
+        .app
+        .active_tab()
+        .filter(|tab| {
+            tab.file()
+                .is_some_and(|file| file.relative_path == relative_path)
+        })
+        .or_else(|| {
+            inner.app.tabs().iter().find(|tab| {
+                tab.file()
+                    .is_some_and(|file| file.relative_path == relative_path)
+            })
+        });
+    let Some(tab) = tab else {
+        if let Some(notice) = inner.app.notice()
+            && notice.kind == app_core::NoticeKind::Problem
+            && Some(notice) != before.as_ref()
+        {
+            return Err(MobileError::Core {
+                code: "open_failed".to_owned(),
+                message: notice.message.clone(),
+            });
+        }
+        return Ok(OpenFileResult {
+            tab: None,
+            note: None,
+            unreadable: None,
+            opened_externally: true,
+        });
+    };
+    let tab_id = tab.id();
+    let ffi_id = inner.tabs.id(tab_id);
+    let tab_snapshot = snapshot::tab_snapshot(&inner.app, tab, ffi_id);
+    let note = snapshot::note(&inner.app, ffi_id, tab_id);
+    let unreadable = inner.app.note_unreadable(tab_id).map(|error| ErrorInfo {
+        code: error.code.clone(),
+        message: error.message.clone(),
+    });
+    Ok(OpenFileResult {
+        tab: Some(tab_snapshot),
+        note,
+        unreadable,
+        opened_externally: false,
+    })
+}
+
+fn open_result_now(inner: &mut Inner, relative_path: &str) -> Result<OpenFileResult, MobileError> {
+    open_result(inner, relative_path, None)
+}
+
+fn note_details(item: app_core::Item) -> NoteDetails {
+    NoteDetails {
+        id: item.id,
+        object_type: item.object_type,
+        title: item.title,
+        relative_path: item.relative_path,
+        revision: item.revision,
+        properties: item
+            .properties
+            .into_iter()
+            .map(|(name, value)| PropertyEntry {
+                name,
+                value_json: value.to_string(),
+            })
+            .collect(),
+        body: item.body,
+    }
+}
+
+fn core_plugin_action(action: PluginAction) -> app_core::PluginAction {
+    match action {
+        PluginAction::SetEnabled { enabled } => app_core::PluginAction::SetEnabled(enabled),
+        PluginAction::Uninstall => app_core::PluginAction::Uninstall,
+        PluginAction::ApproveUpdate => app_core::PluginAction::ApproveUpdate,
+        PluginAction::DeclineUpdate => app_core::PluginAction::DeclineUpdate,
+        PluginAction::CheckForUpdate => app_core::PluginAction::CheckForUpdate,
+        PluginAction::Restart => app_core::PluginAction::Restart,
+    }
+}
+
+fn canonical_root(root: &Path) -> Result<PathBuf, MobileError> {
+    std::fs::canonicalize(root).map_err(|error| MobileError::Core {
+        code: "workspace_unavailable".to_owned(),
+        message: format!("Noura couldn't find the workspace folder: {error}"),
+    })
+}
+
+fn validated_relative(relative_path: &str) -> Result<PathBuf, MobileError> {
+    if relative_path.is_empty() || relative_path.starts_with('/') || relative_path.contains('\\') {
+        return Err(MobileError::InvalidInput {
+            message: "Noura only uses workspace-relative paths.".to_owned(),
+        });
+    }
+    let mut relative = PathBuf::new();
+    for component in Path::new(relative_path).components() {
+        match component {
+            Component::Normal(part) => relative.push(part),
+            _ => {
+                return Err(MobileError::InvalidInput {
+                    message: "Noura only uses workspace-relative paths.".to_owned(),
+                });
+            }
+        }
+    }
+    if relative.as_os_str().is_empty() {
+        return Err(MobileError::InvalidInput {
+            message: "Noura only uses workspace-relative paths.".to_owned(),
+        });
+    }
+    Ok(relative)
+}

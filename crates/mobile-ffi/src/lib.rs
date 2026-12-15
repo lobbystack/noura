@@ -1,0 +1,17 @@
+//! The Rust-to-Swift/UniFFI bridge for Noura mobile.
+//!
+//! `mobile-ffi` adapts `app-core`'s `App` view state and commands into
+//! owned, Swift-friendly records and a small object facade. It contains no
+//! workspace logic: files, indexing, saving, search, plugins and settings
+//! all run through `app-core` and `local-core` exactly as on desktop.
+
+mod app;
+mod notifier;
+mod snapshot;
+mod system;
+mod types;
+
+pub use app::MobileApp;
+pub use types::*;
+
+uniffi::setup_scaffolding!();
