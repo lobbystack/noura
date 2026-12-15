@@ -12,6 +12,7 @@ members = [
     "crates/live-tests",
     "crates/local-core",
     "crates/mcp-server",
+    "crates/mobile-ffi",
     "crates/orb-runtime",
     "crates/plugin-host",
     "crates/plugin-host/test-plugins/kit",
@@ -265,6 +266,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 ulid = { version = "1", default-features = false }
 unicode-normalization = "0.1.25"
+# Rust-to-Swift/Kotlin bindings for the mobile bridge. MPL-2.0.
+uniffi = "0.33.0"
 uuid = { version = "1", features = ["v4", "serde"] }
 # Stays on the 48.x LTS line. cargo deny fails the build on an unpatched advisory.
 wasmtime = { version = "48.0.11", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }

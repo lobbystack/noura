@@ -1,0 +1,33 @@
+[package]
+name = "mobile-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "mobile_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+# The bindgen CLI and Swift/Kotlin binding generation. Not needed in the app build.
+cli = ["uniffi/cli"]
+
+[dependencies]
+app-core = { version = "0.4.8", path = "../app-core" }
+local-core = { version = "0.4.8", path = "../local-core" }
+jiff = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uniffi = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
