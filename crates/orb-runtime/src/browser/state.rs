@@ -437,29 +437,33 @@ impl<'a> StoragePage<'a> {
     /// empty answer lands on instead.
     async fn visit(&self, origin: &str) -> bool {
         *self.expected.lock().expect("origin") = origin.to_owned();
-        let navigated = self
-            .session
-            .cdp
-            .call_within(
-                "Page.navigate",
-                json!({"url": format!("{origin}/")}),
-                Some(&self.id),
-                Duration::from_secs(10),
-            )
-            .await;
-        if !navigated.is_ok_and(|result| result["errorText"].as_str().is_none_or(str::is_empty)) {
-            return false;
+        // Chrome on a slow machine, as under emulation on Windows on Arm,
+        // may not land on the page within one try; a miss tries again.
+        for attempt in 0..3 {
+            let navigated = self
+                .session
+                .cdp
+                .call_within(
+                    "Page.navigate",
+                    json!({"url": format!("{origin}/")}),
+                    Some(&self.id),
+                    Duration::from_secs(10),
+                )
+                .await;
+            if navigated.is_ok_and(|result| result["errorText"].as_str().is_none_or(str::is_empty))
+                && let Ok(location) = self
+                    .call(
+                        "Runtime.evaluate",
+                        json!({"expression": "location.origin", "returnByValue": true}),
+                    )
+                    .await
+                && location["result"]["value"].as_str() == Some(origin)
+            {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(300 * (attempt + 1))).await;
         }
-        let Ok(location) = self
-            .call(
-                "Runtime.evaluate",
-                json!({"expression": "location.origin", "returnByValue": true}),
-            )
-            .await
-        else {
-            return false;
-        };
-        location["result"]["value"].as_str() == Some(origin)
+        false
     }
 
     /// Closes the tab and waits until Chrome has let it go, so a listing
