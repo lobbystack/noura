@@ -26,6 +26,16 @@ services:
       # Empty keeps SQLite in the volume. A URL needs the secret too.
       NOURA_DATABASE_URL: ${NOURA_DATABASE_URL:-}
       NOURA_SERVER_SECRET: ${NOURA_SERVER_SECRET:-}
+      # Blob segments go to S3-compatible storage when NOURA_S3_BUCKET is set;
+      # otherwise they stay in /data. NOURA_S3_VIRTUAL_HOSTED=true addresses
+      # the bucket as a subdomain of the endpoint's host. The AWS_* variables
+      # give the bucket's credentials and region.
+      NOURA_S3_BUCKET: ${NOURA_S3_BUCKET:-}
+      NOURA_S3_ENDPOINT: ${NOURA_S3_ENDPOINT:-}
+      NOURA_S3_VIRTUAL_HOSTED: ${NOURA_S3_VIRTUAL_HOSTED:-}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       # Traefik overwrites this header on every request.
       NOURA_TRUSTED_PROXY_HEADER: ${NOURA_TRUSTED_PROXY_HEADER:-x-real-ip}
     ulimits:

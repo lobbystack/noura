@@ -234,18 +234,73 @@ impl Objects {
 
     /// Segments in the S3 bucket `bucket`, configured from the standard
     /// `AWS_*` variables, at `endpoint` when one is given, such as an
-    /// S3-compatible service.
-    pub fn s3(bucket: &str, endpoint: Option<&str>) -> io::Result<Self> {
-        let mut builder = object_store::aws::AmazonS3Builder::from_env().with_bucket_name(bucket);
-        if let Some(endpoint) = endpoint {
-            builder = builder
-                .with_endpoint(endpoint)
-                .with_allow_http(endpoint.starts_with("http://"))
-                .with_virtual_hosted_style_request(false);
-        }
+    /// S3-compatible service. Path-style requests address the bucket under
+    /// the endpoint; `virtual_hosted` addresses it as a subdomain of the
+    /// endpoint's host instead.
+    pub fn s3(bucket: &str, endpoint: Option<&str>, virtual_hosted: bool) -> io::Result<Self> {
+        let builder = s3_builder(bucket, endpoint, virtual_hosted)?;
         let store = builder.build().map_err(io::Error::other)?;
         Ok(Self::new(Arc::new(store)))
     }
+}
+
+/// An `AmazonS3Builder` for `bucket`, with `endpoint` and addressing style.
+fn s3_builder(
+    bucket: &str,
+    endpoint: Option<&str>,
+    virtual_hosted: bool,
+) -> io::Result<object_store::aws::AmazonS3Builder> {
+    let mut builder = object_store::aws::AmazonS3Builder::from_env().with_bucket_name(bucket);
+    if let Some(endpoint) = endpoint {
+        let endpoint = if virtual_hosted {
+            virtual_hosted_endpoint(bucket, endpoint)?
+        } else {
+            endpoint.to_owned()
+        };
+        builder = builder
+            .with_endpoint(endpoint.clone())
+            .with_allow_http(endpoint.starts_with("http://"))
+            .with_virtual_hosted_style_request(virtual_hosted);
+    } else if virtual_hosted {
+        builder = builder.with_virtual_hosted_style_request(true);
+    }
+    Ok(builder)
+}
+
+/// The endpoint `object_store` takes for a virtual-hosted bucket: it uses
+/// the endpoint as the bucket's own URL, so the bucket goes first in the
+/// host name. An endpoint that already names the bucket is left as it is.
+fn virtual_hosted_endpoint(bucket: &str, endpoint: &str) -> io::Result<String> {
+    let mut url = url::Url::parse(endpoint).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("the S3 endpoint isn't a URL: {e}"),
+        )
+    })?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the S3 endpoint must use http or https",
+        ));
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the S3 endpoint has no host"))?
+        .to_owned();
+    if !host.starts_with(&format!("{bucket}.")) {
+        url.set_host(Some(&format!("{bucket}.{host}")))
+            .map_err(|e| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("the S3 bucket can't be made part of the endpoint's host: {e}"),
+                )
+            })?;
+    }
+    let mut endpoint = url.to_string();
+    while endpoint.ends_with('/') {
+        endpoint.pop();
+    }
+    Ok(endpoint)
 }
 
 fn object_error(error: object_store::Error) -> io::Error {
@@ -450,5 +505,90 @@ pub mod conformance {
             .expect("put");
         assert!(migrate(from, to).await.is_err());
         assert_eq!(from.list().await.expect("list"), vec![bad]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use object_store::aws::AmazonS3ConfigKey;
+
+    #[test]
+    fn virtual_hosted_endpoint_puts_the_bucket_in_the_host() {
+        assert_eq!(
+            virtual_hosted_endpoint("noura-sync", "https://s3.us-east-va.io.cloud.ovh.us").unwrap(),
+            "https://noura-sync.s3.us-east-va.io.cloud.ovh.us"
+        );
+        assert_eq!(
+            virtual_hosted_endpoint(
+                "noura-sync",
+                "https://noura-sync.s3.us-east-va.io.cloud.ovh.us/"
+            )
+            .unwrap(),
+            "https://noura-sync.s3.us-east-va.io.cloud.ovh.us"
+        );
+        assert!(
+            virtual_hosted_endpoint("noura-sync", "https://other.s3.example/").unwrap()
+                == "https://noura-sync.other.s3.example"
+        );
+        assert!(virtual_hosted_endpoint("noura-sync", "not a URL").is_err());
+        assert!(virtual_hosted_endpoint("noura-sync", "ftp://s3.example").is_err());
+    }
+
+    #[test]
+    fn the_s3_builder_sets_the_addressing_style() {
+        let builder = s3_builder(
+            "noura-sync",
+            Some("https://s3.us-east-va.io.cloud.ovh.us"),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            builder
+                .get_config_value(&AmazonS3ConfigKey::Endpoint)
+                .as_deref(),
+            Some("https://noura-sync.s3.us-east-va.io.cloud.ovh.us")
+        );
+        assert_eq!(
+            builder
+                .get_config_value(&AmazonS3ConfigKey::VirtualHostedStyleRequest)
+                .as_deref(),
+            Some("true")
+        );
+
+        // Path-style, as R2 uses, keeps the endpoint as written.
+        let builder = s3_builder(
+            "noura-sync",
+            Some("https://account.r2.cloudflarestorage.com"),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            builder
+                .get_config_value(&AmazonS3ConfigKey::Endpoint)
+                .as_deref(),
+            Some("https://account.r2.cloudflarestorage.com")
+        );
+        assert_eq!(
+            builder
+                .get_config_value(&AmazonS3ConfigKey::VirtualHostedStyleRequest)
+                .as_deref(),
+            Some("false")
+        );
+
+        let builder = s3_builder("bucket", None, true).unwrap();
+        assert_eq!(
+            builder
+                .get_config_value(&AmazonS3ConfigKey::VirtualHostedStyleRequest)
+                .as_deref(),
+            Some("true")
+        );
+        let builder = s3_builder("bucket", None, false).unwrap();
+        assert_eq!(
+            builder
+                .get_config_value(&AmazonS3ConfigKey::VirtualHostedStyleRequest)
+                .as_deref(),
+            Some("false")
+        );
     }
 }
