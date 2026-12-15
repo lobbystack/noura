@@ -816,6 +816,7 @@ impl Plugins {
             }
             KernelEvent::MenuItemChosen(_) => "menu-bar-items",
             KernelEvent::NotificationChosen(_) => "notifications",
+            KernelEvent::RunOpened(_) => "ai",
             _ => "speech",
         };
         let targets: Vec<String> = if id.is_empty() {

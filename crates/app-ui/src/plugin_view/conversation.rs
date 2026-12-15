@@ -617,8 +617,13 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                                     .desired_width(f32::INFINITY),
                             )
                             .accessible_name(parts.label);
-                        // Clicking the card's empty room writes in the box.
-                        if response.clicked() {
+                        // Clicking the card's empty room writes in the box,
+                        // and Reply in Waiting for you hands it the keyboard.
+                        let replying = match kit.place {
+                            super::Place::Page(page) => kit.app.take_composer_focus(page),
+                            _ => false,
+                        };
+                        if response.clicked() || replying {
                             response.request_focus();
                         }
                     });

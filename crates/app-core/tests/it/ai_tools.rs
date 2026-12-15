@@ -838,7 +838,7 @@ fn turning_off_a_plugin_while_its_call_waits_interrupts_the_call_and_never_runs_
     });
     assert_eq!(
         provider.requests()[0].tools,
-        ai::chat_tools(&["echoer__echo"])
+        ai::chat_tools(&["echoer__echo", "echoer__widen"])
     );
     provider.call_tools(
         0,

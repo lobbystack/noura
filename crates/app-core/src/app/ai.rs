@@ -283,6 +283,13 @@ impl App {
         self.session.ai.tool_prompt()
     }
 
+    /// The call the approval sheet shows now, if one: the one you opened
+    /// with Details, or a plain chat's call while Waiting for you doesn't
+    /// show. An Orb's call waits in Waiting for you until you open it.
+    pub fn approval_sheet(&self) -> Option<AiToolPrompt> {
+        self.session.ai.sheet_prompt()
+    }
+
     /// Answer the prompt about `prompt`'s tool call: run it once, or not.
     /// Noura writes the call's result to the chat either way, and an answer
     /// to a prompt that's no longer showing changes nothing.

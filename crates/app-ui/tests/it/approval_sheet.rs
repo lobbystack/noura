@@ -476,6 +476,19 @@ fn always_allow_adds_the_path_to_the_orb_s_file() {
     support::kit::open_page(harness, "Orbs");
     meetings_reads_garden(harness, &sheet.workspace, "Read the secret note.");
     let title = "Read Notes/Secret.md";
+    // The Orb's call waits in Waiting for you, and Details opens the sheet.
+    let line = "Read Notes/Secret.md, Meetings";
+    wait_until(harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::List, "Waiting for you")
+            .and_then(|list| list.query_by_role_and_label(Role::Group, line))
+            .is_some()
+    });
+    harness
+        .get_by_role_and_label(Role::Group, line)
+        .get_by_role_and_label(Role::Button, "Details")
+        .click();
+    settle(harness);
     wait_for_sheet(harness, title);
     // The sheet gives the Orb the color the AI plugin's sidebar gives it.
     let frame = harness.state().app().plugin_frame();

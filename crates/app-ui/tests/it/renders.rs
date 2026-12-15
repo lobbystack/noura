@@ -1352,6 +1352,147 @@ fn orbs_home_renders_in_light_and_dark() {
     }
 }
 
+/// Orbs Home with Waiting for you, the review sheet over it, an Orb's
+/// panel with Runs on, Ask before changes and Full access, and the AI
+/// plugin's page in Settings with its Orbs part, in light and dark, in a
+/// macOS window, to set beside the design's mockups 09, 11 and 12.
+#[test]
+#[ignore = "draws Orbs' Waiting for you and sheets to PNG files, which needs a GPU"]
+fn orbs_waiting_and_sheets_render_in_light_and_dark() {
+    for theme in [Theme::Light, Theme::Dark] {
+        let stage = scenes::Stage::workspace("Studio").platform(app_core::Platform::MacOs);
+        if stage.install(&[support::plugins::AI], true).is_none() {
+            return;
+        }
+        support::set_up_provider(stage.app_data());
+        stage.write(
+            "Projects/Plants/Plants.md",
+            "---\nid: project_01jd8x3k9q2m7v4c6b1n0p5r8g\ntype: project\nstatus: active\n---\nGrow.\n",
+        );
+        stage.write(
+            crate::waiting::SECRET,
+            "---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8s\ntype: note\n---\nThe safe's code.\n",
+        );
+        let folder = stage.folder().to_owned();
+        let stage = stage.on_launch(|app| {
+            app.set_ai_client(std::sync::Arc::new(crate::waiting::Script));
+        });
+        let Scene { mut harness, .. } = stage.draw(Draw::Window { theme, gpu: true });
+        let mut ids = std::collections::HashMap::new();
+        for orb in ["Client mail", "Research", "Weekly report", "Bookkeeping"] {
+            let made = harness.state_mut().app_mut().create_orb(orb).unwrap();
+            ids.insert(orb, made.id);
+        }
+        // Client mail reads only Plants, so a read outside asks; it wears
+        // an emoji avatar.
+        let path = folder.join("Orbs/Client mail/Client mail.md");
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("avatar: null", "avatar: ✉")
+            .replace("reads: []", "reads:\n- '[[Plants]]'");
+        std::fs::write(&path, text).unwrap();
+        // Another app widens Bookkeeping, which wears an emoji avatar too.
+        let path = folder.join("Orbs/Bookkeeping/Bookkeeping.md");
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("avatar: null", "avatar: 📒")
+            .replace("network: []", "network:\n- api.stripe.com")
+            .replace("full_access: false", "full_access: true");
+        std::fs::write(&path, text).unwrap();
+        // Research's run waits on its question, as its record says.
+        let then = jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ");
+        let runs = folder.join("Chats/research--5r8c0c/Runs/2026-12-12");
+        std::fs::create_dir_all(&runs).unwrap();
+        std::fs::write(
+            runs.join("orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b.md"),
+            format!(
+                "---\nid: orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b\ntype: orb-run\norb_id: {}\n\
+                 chat_id: chat_01jd8x3k9q2m7v4c6b1n0p5r8c\ntitle: Compare Italian number providers\n\
+                 started_by: you\nstatus: waiting\nlimit: question\nfinished: {then}\n\
+                 created: {then}\nupdated: {then}\n---\n",
+                ids["Research"]
+            ),
+        )
+        .unwrap();
+        harness.state_mut().app_mut().rescan();
+        settle(&mut harness);
+        harness
+            .state_mut()
+            .app_mut()
+            .add_ai_question(app_core::AiQuestion {
+                run: "orb-run_01jd8x3k9q2m7v4c6b1n0p5r8b".to_owned(),
+                chat: "chat_01jd8x3k9q2m7v4c6b1n0p5r8c".to_owned(),
+                orb_id: ids["Research"].clone(),
+                orb: "Research".to_owned(),
+                run_title: "Compare Italian number providers".to_owned(),
+                question: "Compare against the 2025 or the 2026 prices?".to_owned(),
+                choices: vec!["2025".to_owned(), "2026".to_owned()],
+                since: jiff::Timestamp::now(),
+            });
+        harness
+            .state_mut()
+            .app_mut()
+            .send_to_orb(&ids["Client mail"], "Read it.")
+            .unwrap();
+        open_rail_page(&mut harness, "Orbs", Role::ListBox, "Home");
+        harness
+            .get_by_role_and_label(Role::ListBox, "Home")
+            .get_by_role_and_label(Role::ListBoxOption, "Home")
+            .click();
+        settle(&mut harness);
+        wait_until(&mut harness, |harness| {
+            harness.state().app().waiting().len() == 3
+                && harness
+                    .query_by_role_and_label(Role::List, "Waiting for you")
+                    .is_some()
+        });
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(&image, &format!("orbs-waiting-{}", theme_name(theme)));
+
+        // The review sheet over Home.
+        harness
+            .state_mut()
+            .app_mut()
+            .review_orb(&ids["Bookkeeping"])
+            .unwrap();
+        settle(&mut harness);
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(&image, &format!("orbs-review-{}", theme_name(theme)));
+        harness.key_press(Key::Escape);
+        settle(&mut harness);
+
+        // Research's thread with its panel.
+        support::kit::open_orb(&mut harness, "Research");
+        harness
+            .get_by_role_and_label(Role::Button, "Research")
+            .click();
+        settle(&mut harness);
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(&image, &format!("orbs-panel-{}", theme_name(theme)));
+
+        // The AI plugin's page in Settings, at its Orbs part.
+        harness
+            .state_mut()
+            .app_mut()
+            .open_settings_at(app_core::settings_section::AI);
+        settle(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Button, "Stop all Orbs")
+            .scroll_to_me();
+        settle(&mut harness);
+        leave(&mut harness);
+        let mut image = harness.render().expect("the window renders");
+        paint_window_buttons(&mut image, harness.ctx.pixels_per_point());
+        write_png(&image, &format!("settings-ai-orbs-{}", theme_name(theme)));
+    }
+}
+
 /// The screens the spacing scale changes visibly, in light, for a before
 /// and after look: the Inbox and the rail, each Settings section, a
 /// plugin's details, the ignored files list, the board, a calendar

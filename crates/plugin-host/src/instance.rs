@@ -34,7 +34,7 @@ use bindings::Plugin;
 pub use bindings::exports::noura::plugin::commands::Command;
 pub use bindings::exports::noura::plugin::inbox::Section as InboxSection;
 pub use bindings::exports::noura::plugin::kernel_events::{
-    KernelEvent, MicrophoneUse, NotificationChoice, ShortcutEvent,
+    KernelEvent, MicrophoneUse, NotificationChoice, RunOpening, ShortcutEvent,
 };
 pub use bindings::exports::noura::plugin::object_types::ObjectType;
 pub use bindings::exports::noura::plugin::tools::{Effect as ToolEffect, Tool};
@@ -70,9 +70,9 @@ pub(crate) use bindings::noura::plugin::types::Error as CallError;
 pub use bindings::noura::plugin::ui::{
     Activity, ActivityState, Avatar, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
     Column, ColumnPress, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
-    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, Icon, Input, Item, ItemList,
-    LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind, Picker,
-    PickerOption, PickerSection, Pill, Popover, Section, SidePanel, SortOrder,
+    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, Input, Item,
+    ItemList, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind,
+    Picker, PickerOption, PickerSection, Pill, Popover, Section, SidePanel, SortOrder,
     Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
@@ -1542,6 +1542,7 @@ impl PluginInstance {
             KernelEvent::MicrophoneInUse(_)
             | KernelEvent::MicrophoneFree
             | KernelEvent::RecordingChanged(_) => "speech",
+            KernelEvent::RunOpened(_) => "ai",
         })?;
         let events = self
             .exports

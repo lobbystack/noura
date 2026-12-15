@@ -4,7 +4,7 @@
 use super::{App, Change};
 use crate::{
     FileLink, Inbox, LinkAction, OpenAs, PluginFrame,
-    inbox::{Attention, RecentNote, WaitingQuestion, greeting, ordered},
+    inbox::{Attention, RecentNote, greeting, ordered},
 };
 
 impl App {
@@ -14,11 +14,7 @@ impl App {
         let platform = self.platform();
         Inbox {
             greeting: greeting(self.system.local_hour()),
-            waiting: self
-                .ai_waiting_questions()
-                .into_iter()
-                .map(|question| WaitingQuestion::of(question, self.system.now()))
-                .collect(),
+            waiting: self.waiting(),
             needs_attention: self
                 .problems
                 .iter()
@@ -27,13 +23,6 @@ impl App {
             sections: ordered(&self.rail.ordered(), self.plugin_sections(frame)),
             recent: RecentNote::list(&self.recent),
         }
-    }
-
-    /// Reply to a question in Waiting for you in words of your own: open
-    /// the AI page, where the run's chat takes your answer.
-    pub fn reply_to_ai_question(&mut self, _question: &crate::AiQuestion) {
-        let page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
-        self.open_page(&page, OpenAs::Kept);
     }
 
     /// Follow a link from the Inbox: open its file as `how` says, the way

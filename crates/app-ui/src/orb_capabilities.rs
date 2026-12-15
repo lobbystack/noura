@@ -1,0 +1,176 @@
+//! The part of an Orb's panel that widens what it may do: Runs on, Ask
+//! before changes and Full access (ADR 0009, as changed on 2026-12-13).
+//! The AI plugin places it and Noura draws it and answers it, so no
+//! plugin can flip these switches. A change here signs a new grant in the
+//! same step, with no screen of its own. The default Orb shows Ask before
+//! changes alone.
+
+use app_core::{App, CapabilityChoice, OrbCapabilities};
+use egui::{Layout, RichText, Ui, UiBuilder, accesskit::Role, vec2};
+
+use crate::{
+    ai::alert,
+    common::{self, Btn, NodeBounds, Size, Variant},
+    theme::{BODY_SIZE, Palette, SPACE_4, SPACE_12, SUPPORTING_SIZE},
+};
+
+/// The switches' labels, which name them for screen readers.
+pub(crate) const ASK_BEFORE_CHANGES: &str = "Ask before changes";
+pub(crate) const FULL_ACCESS: &str = "Full access";
+/// The one line under Full access, which is also its description.
+pub(crate) const FULL_ACCESS_LINE: &str =
+    "Acts without asking, outside the workspace too. Payments still ask.";
+/// Runs on's label.
+pub(crate) const RUNS_ON: &str = "Runs on";
+
+/// The height of a setting's line, as the panel's other settings have.
+const LINE: f32 = 28.0;
+
+/// The controls for the Orb `orb`.
+pub(crate) fn controls(ui: &mut Ui, app: &mut App, orb: &str) {
+    let problem_id = egui::Id::unique(("orb-capabilities-problem", orb));
+    let shown = match app.orb_capabilities(orb) {
+        Ok(shown) => shown,
+        Err(error) => {
+            alert(ui, &error.message);
+            return;
+        }
+    };
+    let builder = UiBuilder::new().accessibility_role(Role::Group);
+    let choice = ui
+        .bounded_scope(builder, |ui| {
+            let mut choice = None;
+            ui.spacing_mut().item_spacing.y = SPACE_12;
+            let problem: Option<String> = ui.data(|data| data.get_temp(problem_id));
+            if let Some(problem) = problem {
+                alert(ui, &problem);
+            }
+            if !shown.runs_on.is_empty() {
+                choice = choice.or(runs_on(ui, &shown));
+            }
+            let mut ask = shown.ask_before_changes;
+            if switch_line(ui, ASK_BEFORE_CHANGES, None, &mut ask) {
+                choice = Some(CapabilityChoice::AskBeforeChanges(ask));
+            }
+            if !shown.default {
+                let mut full = shown.full_access;
+                if switch_line(ui, FULL_ACCESS, Some(FULL_ACCESS_LINE), &mut full) {
+                    choice = Some(CapabilityChoice::FullAccess(full));
+                }
+            }
+            choice
+        })
+        .inner;
+    if let Some(choice) = choice {
+        let problem = app
+            .choose_orb_capability(orb, &choice)
+            .err()
+            .map(|error| error.message);
+        ui.data_mut(|data| match problem {
+            Some(problem) => {
+                data.insert_temp(problem_id, problem);
+            }
+            None => data.remove::<String>(problem_id),
+        });
+    }
+}
+
+/// A switch with its label at the start of its line, and `line` under the
+/// label when it has one, which also describes the switch.
+fn switch_line(ui: &mut Ui, label: &str, line: Option<&str>, on: &mut bool) -> bool {
+    let palette = Palette::of(ui.ctx());
+    let mut flipped = false;
+    ui.horizontal_top(|ui| {
+        let switch_width = 32.0;
+        let width = (ui.available_width() - switch_width - SPACE_12).max(0.0);
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = SPACE_4;
+            ui.set_min_height(LINE);
+            ui.label(
+                RichText::new(label)
+                    .size(BODY_SIZE)
+                    .color(palette.foreground),
+            );
+            if let Some(line) = line {
+                ui.label(
+                    RichText::new(line)
+                        .size(SUPPORTING_SIZE)
+                        .color(palette.muted_foreground),
+                );
+            }
+        });
+        ui.with_layout(Layout::right_to_left(egui::Align::Min), |ui| {
+            ui.allocate_ui(vec2(switch_width, LINE), |ui| {
+                ui.centered_and_justified(|ui| {
+                    let response = common::switch(ui, on, label, true);
+                    if let Some(line) = line {
+                        let line = line.to_owned();
+                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                            node.set_description(line);
+                        });
+                    }
+                    flipped = response.changed();
+                });
+            });
+        });
+    });
+    flipped
+}
+
+/// Runs on: its label, then a button with the place the Orb runs on that
+/// opens a menu of the places it may run on.
+fn runs_on(ui: &mut Ui, shown: &OrbCapabilities) -> Option<CapabilityChoice> {
+    let palette = Palette::of(ui.ctx());
+    let current = shown.runs_on.iter().find(|place| place.current);
+    let label = current.map_or("Anywhere", |place| place.name.as_str());
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.set_min_height(LINE);
+        ui.label(
+            RichText::new(RUNS_ON)
+                .size(BODY_SIZE)
+                .color(palette.foreground),
+        );
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            let button = Btn::new(label).variant(Variant::Secondary).size(Size::Sm);
+            let width = button.measure(ui) + 16.0;
+            let trigger = button.width(width).show(ui);
+            let caret = egui::Rect::from_center_size(
+                egui::pos2(trigger.rect.right() - 16.0, trigger.rect.center().y),
+                vec2(12.0, 12.0),
+            );
+            crate::icons::paint(
+                ui.painter(),
+                crate::icons::CARET_DOWN,
+                caret,
+                palette.muted_foreground,
+                false,
+            );
+            let value = label.to_owned();
+            ui.ctx().accesskit_node_builder(trigger.id, |node| {
+                node.set_role(Role::ComboBox);
+                node.set_label(RUNS_ON);
+                node.set_value(value);
+                node.set_has_popup(egui::accesskit::HasPopup::Listbox);
+            });
+            egui::Popup::menu(&trigger)
+                .frame(common::menu_frame(ui.ctx()))
+                .align(egui::RectAlign::BOTTOM_END)
+                .gap(SPACE_4)
+                .show(|ui| {
+                    ui.set_min_width(200.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for place in &shown.runs_on {
+                        if common::menu_item(ui, None, &place.name, None, place.current, true)
+                            .clicked()
+                        {
+                            picked = Some(CapabilityChoice::RunsOn(place.id.clone()));
+                            ui.close();
+                        }
+                    }
+                });
+        });
+    });
+    picked
+}

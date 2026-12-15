@@ -4,15 +4,15 @@
 
 use std::time::Duration;
 
-use app_core::{App, FileLink, Inbox, InboxSection, OpenAs, ViewKind, WaitingQuestion};
+use app_core::{App, FileLink, Inbox, InboxSection, OpenAs, ViewKind};
 use egui::{
     Align, Frame, Id, Label, Layout, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder,
     accesskit::Role, pos2, vec2,
 };
 
-use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin_xy};
+use crate::theme::{SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, margin_xy};
 use crate::{
-    common::{Btn, NodeBounds, Variant},
+    common::NodeBounds,
     icons,
     plugin_view::{self, Pass},
     theme::{
@@ -27,14 +27,10 @@ const COLUMN_WIDTH: f32 = 672.0 - 48.0;
 /// The space between the Inbox's parts.
 const GAP: f32 = SPACE_24;
 
-/// A link you chose, and how to open what it names, or what you did in
-/// Waiting for you.
+/// A link you chose, and how to open what it names.
 enum Follow {
     Link(FileLink, OpenAs),
     Note(String, OpenAs),
-    /// A question's choice, by its run.
-    Answer(String, String),
-    Reply(Box<WaitingQuestion>),
 }
 
 /// The Inbox, with the plugins' sections as `pass` shows them.
@@ -58,11 +54,6 @@ pub(crate) fn show(ui: &mut Ui, app: &mut App, pass: Pass) {
     match follow {
         Some(Follow::Link(link, how)) => app.follow_link(&link, how),
         Some(Follow::Note(path, how)) => app.open_file(&path, how),
-        // A failure shows as a notice.
-        Some(Follow::Answer(run, answer)) => {
-            let _ = app.answer_ai_question(&run, &answer);
-        }
-        Some(Follow::Reply(waiting)) => app.reply_to_ai_question(&waiting.question),
         None => {}
     }
 }
@@ -73,7 +64,7 @@ fn page(ui: &mut Ui, app: &mut App, window: Id, inbox: &Inbox) -> Option<Follow>
     ui.add_space(SPACE_4);
     if !inbox.waiting.is_empty() {
         ui.add_space(GAP);
-        follow = waiting(ui, inbox);
+        crate::waiting::list(ui, app);
     }
     if !inbox.needs_attention.is_empty() {
         ui.add_space(GAP);
@@ -135,55 +126,6 @@ fn opened_as(ui: &Ui, response: &Response) -> Option<OpenAs> {
     } else {
         None
     }
-}
-
-/// Waiting for you: each question a run asked, with its choices and
-/// Reply. Noura draws it, so no plugin can answer for you.
-fn waiting(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {
-    let mut follow = None;
-    heading(ui, "Waiting for you", 1, BODY_SIZE);
-    ui.add_space(SPACE_8);
-    let list = UiBuilder::new()
-        .accessibility_role(Role::List)
-        .accessibility_label("Waiting for you");
-    ui.bounded_scope(list, |ui| {
-        rows(ui, |ui| {
-            for (index, item) in inbox.waiting.iter().enumerate() {
-                if index > 0 {
-                    ui.separator();
-                }
-                let question = &item.question;
-                let row = UiBuilder::new()
-                    .accessibility_role(Role::Group)
-                    .accessibility_label(format!("{}, {}", question.question, question.orb));
-                ui.push_id(&question.run, |ui| {
-                    ui.bounded_scope(row, |ui| {
-                        ui.add(
-                            Label::new(RichText::new(&question.question).size(BODY_SIZE)).wrap(),
-                        );
-                        crate::common::muted(ui, &item.detail);
-                        ui.add_space(SPACE_6); // half-step: a question to its answers
-                        ui.horizontal_wrapped(|ui| {
-                            for choice in &question.choices {
-                                if Btn::new(choice)
-                                    .variant(Variant::Outline)
-                                    .show(ui)
-                                    .clicked()
-                                {
-                                    follow =
-                                        Some(Follow::Answer(question.run.clone(), choice.clone()));
-                                }
-                            }
-                            if Btn::new("Reply").variant(Variant::Ghost).show(ui).clicked() {
-                                follow = Some(Follow::Reply(Box::new(item.clone())));
-                            }
-                        });
-                    });
-                });
-            }
-        });
-    });
-    follow
 }
 
 fn needs_attention(ui: &mut Ui, inbox: &Inbox) -> Option<Follow> {

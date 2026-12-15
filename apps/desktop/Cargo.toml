@@ -56,13 +56,14 @@ drag.workspace = true
 # pointer is, since winit doesn't say. A row dragged out of a window other
 # than the first starts its drag from AppKit's key window.
 #
-# Notifications go through the User Notifications framework.
+# Notifications go through the User Notifications framework, and the
+# Dock icon shows the count of Waiting for you.
 #
 # The window's close, minimize and zoom buttons move into the rail.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["std", "NSApplication", "NSButton", "NSControl", "NSEvent", "NSPanel", "NSResponder", "NSScreen", "NSView", "NSWindow"] }
+objc2-app-kit = { workspace = true, features = ["std", "NSApplication", "NSButton", "NSControl", "NSDockTile", "NSEvent", "NSPanel", "NSResponder", "NSScreen", "NSView", "NSWindow"] }
 objc2-foundation = { workspace = true, features = ["std", "block2", "NSArray", "NSBundle", "NSError", "NSGeometry", "NSNotification", "NSOperation", "NSSet", "NSString", "NSUserDefaults"] }
 objc2-user-notifications = { workspace = true, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
@@ -73,8 +74,9 @@ objc2-user-notifications = { workspace = true, features = ["std", "block2", "UNN
 # to the front.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
-# Notifications are toasts through WinRT.
-windows = { workspace = true, features = ["Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_System_Registry", "Win32_UI_Shell"] }
+# Notifications are toasts through WinRT. The taskbar button's count is an
+# overlay icon through ITaskbarList3.
+windows = { workspace = true, features = ["Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # Under Wayland the shortcuts go through the XDG GlobalShortcuts portal.
 # Notifications go to the desktop's notification server over D-Bus.

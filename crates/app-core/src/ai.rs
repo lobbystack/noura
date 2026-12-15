@@ -45,7 +45,6 @@
 
 mod activity;
 mod agents_md;
-mod asking;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod browser;
 mod catalog;
@@ -60,6 +59,7 @@ mod history;
 pub(crate) mod home;
 pub(crate) mod models;
 mod notes;
+pub(crate) mod notices;
 pub(crate) mod orbs;
 pub mod prompt;
 mod questions;
@@ -67,6 +67,7 @@ pub(crate) mod run;
 pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
 pub(crate) mod skills;
 mod tools;
+pub(crate) mod waiting;
 mod web;
 
 pub use catalog::{AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
@@ -507,12 +508,22 @@ pub(crate) struct Ai {
     orb_checking: Mutex<()>,
     /// What the default Orb asks with, as this device keeps it.
     default_orb: Mutex<orbs::settings::Settings>,
-    /// Whether a chat asks before the AI changes your workspace.
-    asking: Mutex<asking::Asking>,
+    /// Who widened each Orb from this device without signing for it.
+    orb_edits: orbs::edits::Edits,
     /// This device's signed grants for Orbs.
     grants: crate::grants::Grants,
     /// The Orb whose grant the approval sheet shows.
     orb_review: Mutex<Option<String>>,
+    /// The call you opened on the approval sheet with Details: its run and
+    /// its ID.
+    approval_sheet: Mutex<Option<(String, String)>>,
+    /// A window you work in shows Waiting for you.
+    waiting_on_screen: std::sync::atomic::AtomicBool,
+    /// What Orbs' notifications already told you.
+    notices: Mutex<notices::Sent>,
+    /// What you clicked in Orbs' notifications, oldest first, for the next
+    /// pass to open.
+    chosen_notices: Arc<Mutex<Vec<notices::NoticeTarget>>>,
     /// Continue with ChatGPT's sign-in under way, and what it left to say.
     chatgpt: Mutex<chatgpt::Flow>,
     /// Says this device's ID in the open workspace's sync, which run
@@ -621,9 +632,13 @@ impl Ai {
             orb_threads: Mutex::new(HashMap::new()),
             orb_checking: Mutex::new(()),
             default_orb: Mutex::new(orbs::settings::Settings::load(app_data)),
-            asking: Mutex::new(asking::Asking::load(app_data)),
+            orb_edits: orbs::edits::Edits::load(app_data),
             grants: crate::grants::Grants::new(app_data, device_secrets),
             orb_review: Mutex::new(None),
+            approval_sheet: Mutex::new(None),
+            waiting_on_screen: std::sync::atomic::AtomicBool::new(false),
+            notices: Mutex::new(notices::Sent::default()),
+            chosen_notices: Arc::new(Mutex::new(Vec::new())),
             chatgpt: Mutex::new(chatgpt::Flow::default()),
             executor: Mutex::new(None),
             lease_sites: Mutex::new(None),
@@ -1069,24 +1084,26 @@ impl Ai {
         Ok(())
     }
 
-    /// Whether a chat asks before each call to a tool that may change the
-    /// workspace. On by default.
+    /// Whether the default Orb, which runs plain chats, asks before each
+    /// change it could undo (ADR 0009's `ask`). Off by default.
     pub(crate) fn asks_before_changes(&self) -> bool {
-        lock(&self.asking).ask_before_changes()
+        lock(&self.default_orb).current().asks_before_changes()
     }
 
-    /// Ask before each call to a tool that may change the workspace, or
-    /// don't. Turned off, the calls the prompt waits on run.
+    /// Make the default Orb ask before each change it could undo, or
+    /// not. Turned off, the calls the prompt waits on run.
     pub(crate) fn set_asks_before_changes(&self, on: bool) -> Result<(), AppError> {
-        lock(&self.asking)
-            .set_ask_before_changes(on)
-            .map_err(|error| {
-                tracing::warn!(%error, "the AI chat setting wasn't saved");
-                AppError::new(
-                    "ai_settings_unsaved",
-                    "Noura couldn't save this setting. Try again.",
-                )
-            })?;
+        let mut settings = lock(&self.default_orb);
+        let mut next = settings.current().clone();
+        next.set_asks_before_changes(on);
+        settings.save(next).map_err(|error| {
+            tracing::warn!(%error, "the AI chat setting wasn't saved");
+            AppError::new(
+                "ai_settings_unsaved",
+                "Noura couldn't save this setting. Try again.",
+            )
+        })?;
+        drop(settings);
         if !on {
             // A plain chat's change that waited only because you asked
             // before changes runs now; any other ask stays.
@@ -1126,6 +1143,64 @@ impl Ai {
             .find_map(|id| prompt_of(state.runs.get(id)?))
     }
 
+    /// The call the approval sheet shows, if one does: the one you opened
+    /// with Details while it still waits, or else the oldest call a plain
+    /// chat waits on, unless Waiting for you shows on screen, which holds
+    /// it already. An Orb's call waits in Waiting for you until you open
+    /// it.
+    pub(crate) fn sheet_prompt(&self) -> Option<AiToolPrompt> {
+        #[cfg(feature = "test-hooks")]
+        if let Some(shown) = lock(&self.hooks).shown.clone() {
+            return Some(shown);
+        }
+        let state = lock(&self.state);
+        let opened = lock(&self.approval_sheet).clone();
+        if let Some((run, call)) = opened {
+            let prompt = state
+                .runs
+                .get(&run)
+                .and_then(prompt_of)
+                .filter(|prompt| prompt.call == call);
+            if prompt.is_some() {
+                return prompt;
+            }
+            *lock(&self.approval_sheet) = None;
+        }
+        if self.waiting_on_screen.load(Ordering::SeqCst) {
+            return None;
+        }
+        state
+            .approvals
+            .iter()
+            .filter_map(|id| state.runs.get(id))
+            .filter(|run| run.orb.is_none())
+            .find_map(prompt_of)
+    }
+
+    /// Show the call `call` of the run `run` on the approval sheet, as
+    /// Details in Waiting for you does. Returns whether it still waits.
+    pub(crate) fn open_approval_sheet(&self, run: &str, call: &str) -> bool {
+        let waits = {
+            let state = lock(&self.state);
+            state
+                .runs
+                .get(run)
+                .and_then(prompt_of)
+                .is_some_and(|prompt| prompt.call == call)
+        };
+        if waits {
+            *lock(&self.approval_sheet) = Some((run.to_owned(), call.to_owned()));
+            self.changed();
+        }
+        waits
+    }
+
+    /// Note whether a window you work in shows Waiting for you, so a plain
+    /// chat's call waits there rather than on a sheet of its own.
+    pub(crate) fn set_waiting_on_screen(&self, shown: bool) {
+        self.waiting_on_screen.store(shown, Ordering::SeqCst);
+    }
+
     /// Show `prompt` as the approval sheet until you answer it.
     #[cfg(feature = "test-hooks")]
     pub(crate) fn show_prompt(&self, prompt: AiToolPrompt) {
@@ -1134,6 +1209,24 @@ impl Ai {
     }
 
     /// Every call that waits for your answer, the newest first.
+    /// A number that changes whenever the calls and questions that wait
+    /// for you do, read from memory alone.
+    pub(crate) fn waiting_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let state = lock(&self.state);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for id in &state.approvals {
+            id.hash(&mut hasher);
+            if let Some(prompt) = state.runs.get(id).and_then(prompt_of) {
+                prompt.call.hash(&mut hasher);
+            }
+        }
+        for question in &state.questions {
+            question.run.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     pub(crate) fn waiting_prompts(&self) -> Vec<AiToolPrompt> {
         let state = lock(&self.state);
         let mut prompts: Vec<AiToolPrompt> = state
@@ -2291,7 +2384,12 @@ impl AiChats for Access {
         changes: plugin_host::AiOrbChanges,
         expected_revision: &str,
     ) -> Result<plugin_host::AiOrb, ServiceError> {
-        self.ai.update_orb(id, changes, expected_revision)
+        self.ai.update_orb(
+            id,
+            changes,
+            expected_revision,
+            &orbs::Editor::Plugin(self.plugin.clone()),
+        )
     }
 
     fn set_orb_paused(
@@ -2637,6 +2735,7 @@ fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
     let heading = tools::heading(&ask.action, &target.plugin, &target.tool, &asked.arguments);
     Some(AiToolPrompt {
         run: run.id.clone(),
+        chat: run.chat.clone(),
         call: call.clone(),
         title: ask.action.clone(),
         heading: heading.clone(),

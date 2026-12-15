@@ -1795,6 +1795,19 @@ interface ui {
     detail: option<string>,
   }
 
+  // A part of a page that Noura draws and answers itself, wherever the
+  // plugin places it. The plugin hears nothing of what you do in it, so
+  // no plugin can fake or press what it holds.
+  variant host-kind {
+    // Waiting for you: what runs and Orbs wait on you for, newest first,
+    // each with its actions. Draws nothing while nothing waits.
+    waiting,
+    // The part of an Orb's panel that widens what it may do: Runs on,
+    // Ask before changes and Full access, for the Orb with this ID. The
+    // default Orb shows Ask before changes alone.
+    orb-capabilities(string),
+  }
+
   variant node-kind {
     // Lays out its children from top to bottom. The label names the panel
     // for screen readers.
@@ -1944,6 +1957,8 @@ interface ui {
     // link named by its title, with its subtitle and chip as its
     // description.
     link-row(link-row),
+    // A part Noura draws itself, which holds no children.
+    host(host-kind),
   }
 
   record node {
@@ -2447,6 +2462,18 @@ interface kernel-events {
     action: option<string>,
   }
 
+  // A run Noura asks the plugin to show, as when you choose Reply in
+  // Waiting for you or click a notification about it.
+  record run-opening {
+    // The run's ID, as `read-run` takes it.
+    run: string,
+    // The chat its messages are in: the Orb's thread, or a plain chat of
+    // the default Orb.
+    chat: string,
+    // The Orb it runs for.
+    orb: string,
+  }
+
   variant kernel-event {
     // A shortcut's keys went down. Needs `global-shortcuts`.
     shortcut-pressed(shortcut-event),
@@ -2466,6 +2493,8 @@ interface kernel-events {
     // The recording with this ID changed state, as when it finished
     // after `stop`. Needs `speech`.
     recording-changed(string),
+    // Show this run: Noura opened the plugin's page for it. Needs `ai`.
+    run-opened(run-opening),
   }
 
   // Answer `event`. Noura draws the plugin's views again afterwards.

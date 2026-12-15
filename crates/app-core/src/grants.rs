@@ -308,8 +308,8 @@ pub enum Pause {
     UnknownDevice,
     /// The grant's signature doesn't verify.
     BadSignature,
-    /// The grant's time ran out.
-    Expired,
+    /// The grant's time ran out, at this time.
+    Expired(Timestamp),
     /// The grant names other devices to run it.
     NotHere,
     /// You revoked it, as Stop all Orbs does.
@@ -329,7 +329,7 @@ impl Pause {
             Self::RemovedDevice => "grant_removed_device",
             Self::UnknownDevice => "grant_unknown_device",
             Self::BadSignature => "grant_bad_signature",
-            Self::Expired => "grant_expired",
+            Self::Expired(_) => "grant_expired",
             Self::NotHere => "grant_not_here",
             Self::Revoked => "grant_revoked",
             Self::Older => "grant_older",
@@ -346,7 +346,7 @@ impl Pause {
             Self::RemovedDevice => "A device you removed approved it.",
             Self::UnknownDevice => "A device this computer doesn't know yet approved it.",
             Self::BadSignature => "Its approval doesn't check out.",
-            Self::Expired => "Your approval ended.",
+            Self::Expired(_) => "Your approval ended.",
             Self::NotHere => "It isn't set to run on this computer.",
             Self::Revoked => "You stopped it.",
             Self::Older => "An older copy replaced its approval.",
@@ -572,7 +572,7 @@ pub fn judge(
     };
     match signed.record.scope {
         Scope::Revoked => return Err(Pause::Revoked),
-        Scope::Until(until) if until <= now => return Err(Pause::Expired),
+        Scope::Until(until) if until <= now => return Err(Pause::Expired(until)),
         _ => {}
     }
     if !orb.capabilities().fits_within(allows) {
@@ -703,6 +703,35 @@ pub fn sign(
     consent: Consent,
     time_zone: &str,
 ) -> Result<Mark, GrantError> {
+    sign_for(
+        engine,
+        workspace,
+        orb,
+        allows,
+        &Executors::Any,
+        identity,
+        mark,
+        consent,
+        time_zone,
+    )
+}
+
+/// Signs as [`sign`] does, for a grant that lets `executors` run the Orb.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a grant names its workspace, its Orb, what it allows, who runs it, its signer, its seq, its kind and its time zone"
+)]
+pub fn sign_for(
+    engine: &WorkspaceEngine,
+    workspace: &str,
+    orb: &Orb,
+    allows: &Capabilities,
+    executors: &Executors,
+    identity: &Identity,
+    mark: Option<Mark>,
+    consent: Consent,
+    time_zone: &str,
+) -> Result<Mark, GrantError> {
     let files = engine
         .read_consent_records(&grant_folder(&orb.id))
         .map_err(|error| {
@@ -722,7 +751,7 @@ pub fn sign(
             orb: orb.id.clone(),
             capabilities: Digest(allows.hash()),
             allows: allows.clone(),
-            executors: Executors::Any,
+            executors: executors.clone(),
             time_zone: time_zone.to_owned(),
         },
         scope: match consent {
@@ -833,7 +862,8 @@ impl Grants {
     }
 
     /// Sign `consent` for `orb` in the workspace `engine` opens: a grant
-    /// of `allows`, or a revocation.
+    /// of `allows`, or a revocation. The Orb keeps the executors its
+    /// newest grant names, or any device of the account without one.
     pub(crate) fn sign(
         &self,
         engine: &WorkspaceEngine,
@@ -842,15 +872,32 @@ impl Grants {
         consent: Consent,
         time_zone: &str,
     ) -> Result<(), GrantError> {
+        let executors = self
+            .executors(engine, orb)
+            .map_or(Executors::Any, |(executors, _)| executors);
+        self.sign_for(engine, orb, allows, &executors, consent, time_zone)
+    }
+
+    /// Sign as [`Self::sign`] does, letting `executors` run the Orb.
+    pub(crate) fn sign_for(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+        allows: &Capabilities,
+        executors: &Executors,
+        consent: Consent,
+        time_zone: &str,
+    ) -> Result<(), GrantError> {
         let workspaces = self.workspaces(engine);
         let workspace = engine.manifest().id;
         let identity = self.identity()?;
         let mut marks = lock(&self.marks);
-        let mark = sign(
+        let mark = sign_for(
             engine,
             &workspaces[0],
             orb,
             allows,
+            executors,
             &identity,
             marks.get(&workspace, &orb.id),
             consent,
@@ -987,127 +1034,121 @@ impl Grants {
     }
 }
 
-/// One change to what an Orb may do, in plain words, for the review
-/// sheet.
+/// Who changed an Orb's capabilities without signing for them, when
+/// Noura knows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Author {
+    /// A person or a plugin, by name.
+    Named(String),
+    /// One of the Orb's own runs.
+    Orb,
+}
+
+/// Why an Orb waits for review, as its review sheet and Waiting for you
+/// say it. [`crate::ai::copy::pause_reason`] gives the words.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReviewLine {
-    pub text: String,
+pub enum PauseReason {
+    /// Someone named changed what it may do: another member, or a plugin.
+    ChangedBy(String),
+    /// One of its own runs changed what it may do.
+    ChangedByItself,
+    /// What it may do changed, and Noura doesn't know who changed it.
+    ChangedBySomeone,
+    /// Your approval ended at this time.
+    Ended(Timestamp),
+    /// Its grant names other devices than this one.
+    NotHere,
+    /// No grant names it.
+    NotApproved,
+    /// Any other reason, as [`Pause::reason`] words it.
+    Other(Pause),
+}
+
+impl PauseReason {
+    /// The reason in one sentence on `platform`, with days in `zone` as
+    /// of `now`.
+    pub fn words(
+        &self,
+        platform: crate::Platform,
+        now: Timestamp,
+        zone: &jiff::tz::TimeZone,
+    ) -> String {
+        crate::ai::copy::pause_reason(self, platform, now, zone)
+    }
+
+    /// The reason for `pause`, with `author` when Noura knows who widened
+    /// the Orb.
+    pub fn of(pause: Pause, author: Option<&Author>) -> Self {
+        match (pause, author) {
+            (Pause::Widened, Some(Author::Named(name))) => Self::ChangedBy(name.clone()),
+            (Pause::Widened, Some(Author::Orb)) => Self::ChangedByItself,
+            (Pause::Widened, None) => Self::ChangedBySomeone,
+            (Pause::Expired(until), _) => Self::Ended(until),
+            (Pause::NotHere, _) => Self::NotHere,
+            (Pause::Missing, _) => Self::NotApproved,
+            (pause, _) => Self::Other(pause),
+        }
+    }
+}
+
+/// One change to what an Orb may do, in plain words: a line of the
+/// review sheet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapabilityChange {
     /// It adds to what your devices approved; otherwise it removes.
     pub added: bool,
+    pub words: String,
 }
 
 /// What the review sheet shows for an Orb that waits for review.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OrbReview {
+pub struct ReviewSheet {
     pub orb_id: String,
+    /// The Orb's name, its avatar and its color, as its file holds them.
     pub title: String,
-    /// Why it waits, in one sentence.
-    pub reason: String,
-    /// What changed against the newest grant that counts, additions first,
-    /// or everything its file asks for when no grant counts.
-    pub lines: Vec<ReviewLine>,
+    pub avatar: Option<String>,
+    pub color: Option<String>,
+    pub reason: PauseReason,
+    /// The reason in one sentence.
+    pub because: String,
+    /// What changed against the newest grant that counts, additions
+    /// first, each part in the order ADR 0009 lists the fields, or
+    /// everything its file asks for when no grant counts.
+    pub changes: Vec<CapabilityChange>,
 }
 
-/// What `capabilities` allow, one plain line each. `provider` names each
-/// provider, and `plugin_name` each plugin.
-fn plain_lines(
-    capabilities: &Capabilities,
+/// What `asked` changes against `allowed`, the newest grant that counts:
+/// each line `asked` holds and `allowed` doesn't, then each the other
+/// way round. With no grant, everything `asked` holds is an addition.
+/// `provider` names each provider, and `plugin_name` each plugin.
+pub fn capability_changes(
+    asked: &Capabilities,
+    allowed: Option<&Capabilities>,
     provider: &dyn Fn(&str) -> String,
     plugin_name: &dyn Fn(&str) -> String,
-) -> Vec<String> {
-    let mut lines = Vec::new();
-    for tool in &capabilities.tools {
-        if let Some((plugin, name)) = tool.split_once("__") {
-            let plugin = plugin_name(plugin);
-            lines.push(if name == "*" {
-                format!("Use {plugin}")
-            } else {
-                format!("Use {plugin}: {name}")
-            });
-        }
-    }
-    if capabilities.reads.is_empty() {
-        lines.push("Read the whole workspace".to_owned());
-    }
-    for read in &capabilities.reads {
-        lines.push(format!("Read {read}"));
-    }
-    for write in &capabilities.writes {
-        lines.push(if write == workspace_format::orb::EVERYTHING {
-            "Change files in the whole workspace".to_owned()
-        } else {
-            format!("Change files in {write}")
-        });
-    }
-    for trigger in &capabilities.triggers {
-        lines.push(match trigger.split_once(' ') {
-            Some(("schedule", pattern)) => format!("Run on a schedule: {pattern}"),
-            Some((_, event)) => format!("Run when {event}"),
-            None => trigger.clone(),
-        });
-    }
-    for host in &capabilities.network {
-        lines.push(format!("Reach {host}"));
-    }
-    for connector in &capabilities.connectors {
-        lines.push(format!("Use {connector}"));
-    }
-    if capabilities.code {
-        lines.push("Run code".to_owned());
-    }
-    if capabilities.browser {
-        lines.push("Use a browser".to_owned());
-    }
-    if capabilities.full_access {
-        lines.push("Full access".to_owned());
-    }
-    if capabilities.approval == workspace_format::orb::ApprovalMode::Auto {
-        lines.push("Stop asking before changes".to_owned());
-    }
-    if let Some(id) = &capabilities.provider {
-        lines.push(format!("Use {}", provider(id)));
-    }
-    lines
-}
-
-impl OrbReview {
-    /// The review of `orb`, which waits for `pause`, against what its
-    /// newest grant `allowed`, if one counts. `provider` names each
-    /// provider, and `plugin_name` each plugin.
-    pub fn new(
-        orb: &Orb,
-        pause: Pause,
-        allowed: Option<&Capabilities>,
-        provider: &dyn Fn(&str) -> String,
-        plugin_name: &dyn Fn(&str) -> String,
-    ) -> Self {
-        let asked = plain_lines(&orb.capabilities(), provider, plugin_name);
-        let had = allowed
-            .map(|allowed| plain_lines(allowed, provider, plugin_name))
-            .unwrap_or_default();
-        let mut lines: Vec<ReviewLine> = asked
-            .iter()
-            .filter(|line| !had.contains(line))
-            .map(|text| ReviewLine {
-                text: text.clone(),
-                added: true,
-            })
-            .collect();
-        lines.extend(
-            had.iter()
-                .filter(|line| !asked.contains(line))
-                .map(|text| ReviewLine {
-                    text: text.clone(),
-                    added: false,
-                }),
-        );
-        Self {
-            orb_id: orb.id.clone(),
-            title: orb.title.clone(),
-            reason: pause.reason().to_owned(),
-            lines,
-        }
-    }
+) -> Vec<CapabilityChange> {
+    let asked = crate::ai::copy::capability_lines(asked, provider, plugin_name);
+    let had = allowed
+        .map(|allowed| crate::ai::copy::capability_lines(allowed, provider, plugin_name))
+        .unwrap_or_default();
+    let mut changes: Vec<CapabilityChange> = asked
+        .iter()
+        .filter(|line| !had.contains(line))
+        .map(|words| CapabilityChange {
+            added: true,
+            words: words.clone(),
+        })
+        .collect();
+    changes.extend(
+        had.iter()
+            .filter(|line| !asked.contains(line))
+            .map(|words| CapabilityChange {
+                added: false,
+                words: words.clone(),
+            }),
+    );
+    changes
 }
 
 /// Helpers for tests of other crates, which reach no workspace crate.

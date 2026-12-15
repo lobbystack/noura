@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The radius of a list item's or a pill's avatar.
-pub(super) const SMALL: f32 = 9.0;
+pub(crate) const SMALL: f32 = 9.0;
 
 /// The radius of a large avatar.
 const LARGE: f32 = 36.0;

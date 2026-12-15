@@ -1403,42 +1403,6 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
     });
 }
 
-/// The AI plugin's page in Settings has the switch, off until you turn it
-/// on, as plain chats start in Auto mode, and the choice reaches the app.
-#[test]
-fn the_ai_plugin_s_page_has_the_asking_switch_off_by_default() {
-    let app_data = tempfile::tempdir().unwrap();
-    let parent = tempfile::tempdir().unwrap();
-    create_workspace(app_data.path(), &parent.path().join("Garden"));
-    if plugins::install_shipped(app_data.path(), parent.path(), &[AI], true).is_none() {
-        return;
-    }
-    let system = FakeSystem::new(Platform::current());
-    let mut harness = harness_with(app_data.path(), FakePicker::default(), system);
-    settle(&mut harness);
-    harness
-        .state_mut()
-        .app_mut()
-        .open_settings_at("ai-providers");
-    settle(&mut harness);
-    let toggled = |harness: &Ui| {
-        harness
-            .get_by_role_and_label(Role::Switch, ASK_BEFORE_CHANGES)
-            .accesskit_node()
-            .toggled()
-    };
-    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::False));
-    harness
-        .get_by_role_and_label(Role::Switch, ASK_BEFORE_CHANGES)
-        .click_accesskit();
-    settle(&mut harness);
-    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::True));
-    assert!(harness.state().app().ai_asks_before_changes());
-    assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
-}
-
-const ASK_BEFORE_CHANGES: &str = "Ask before the AI changes your workspace";
-
 #[test]
 fn tab_and_enter_allow_the_call_once() {
     let Some(mut tooled) = asking_for_a_tool() else {

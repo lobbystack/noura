@@ -59,7 +59,7 @@ pub mod __private {
 pub use exports::noura::plugin::commands::Command;
 pub use exports::noura::plugin::inbox::Section as InboxSection;
 pub use exports::noura::plugin::kernel_events::{
-    KernelEvent, MicrophoneUse, NotificationChoice, ShortcutEvent,
+    KernelEvent, MicrophoneUse, NotificationChoice, RunOpening, ShortcutEvent,
 };
 pub use exports::noura::plugin::object_types::ObjectType;
 pub use exports::noura::plugin::tools::{Effect as ToolEffect, Tool};
@@ -68,10 +68,10 @@ pub use noura::plugin::types::{Error, PropertyError};
 pub use noura::plugin::ui::{
     Activity, ActivityState, Avatar, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
     Column, ColumnPress, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
-    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, Icon, Input, Item, ItemList,
-    LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind, Picker,
-    PickerOption, PickerSection, Pill, Popover, Section, SidePanel, SortOrder, Status, Submission,
-    Table, Target, Value, VirtualList, VirtualRow,
+    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, Input, Item,
+    ItemList, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind,
+    Picker, PickerOption, PickerSection, Pill, Popover, Section, SidePanel, SortOrder, Status,
+    Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 
 /// Reading the open workspace. Needs the `workspace-read` capability.
@@ -1460,6 +1460,24 @@ impl View {
     /// `detail` at its end. A click sends [`Event::Pressed`] with `id`.
     pub fn link_row(&mut self, parent: u32, id: &str, row: LinkRow) -> u32 {
         self.add(parent, id, NodeKind::LinkRow(row))
+    }
+
+    /// Place Waiting for you: what runs and Orbs wait on you for, which
+    /// Noura draws and answers itself. The plugin hears nothing of what
+    /// you do in it. It draws nothing while nothing waits.
+    pub fn waiting(&mut self, parent: u32, id: &str) -> u32 {
+        self.add(parent, id, NodeKind::Host(HostKind::Waiting))
+    }
+
+    /// Place the switches that widen what the Orb `orb` may do: Runs on,
+    /// Ask before changes and Full access, which Noura draws and answers
+    /// itself. The plugin hears nothing of what you do in them.
+    pub fn orb_capabilities(&mut self, parent: u32, id: &str, orb: &str) -> u32 {
+        self.add(
+            parent,
+            id,
+            NodeKind::Host(HostKind::OrbCapabilities(orb.to_owned())),
+        )
     }
 
     /// Add an item to the menu at `menu`. Choosing it sends

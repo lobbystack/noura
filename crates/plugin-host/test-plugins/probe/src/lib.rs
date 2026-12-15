@@ -29,9 +29,12 @@
 //!   page shows each line as `<page> ai <line>`.
 //! - `ai:orbs`, `ai:create-orb:<title>`, `ai:read-orb:<id>`,
 //!   `ai:orb-runs:<id>`, `ai:send-to-orb:<id>:<message>`,
-//!   `ai:set-orb-paused:<id>:<revision>:<true or false>` and
+//!   `ai:set-orb-paused:<id>:<revision>:<true or false>`,
+//!   `ai:update-orb:<id>:<revision>:<title, provider, tools or triggers>:<value>`,
+//!   where tools and triggers take a comma-separated list, and
 //!   `ai:orbs-held`: call the interface's Orb calls, one line per Orb,
-//!   run or message.
+//!   run or message. The `widen` tool adds the tool it names to the Orb
+//!   it names from inside a tool call, as an Orb's own run would.
 //! - `emit:<event>` or `emit:<event>:<object>`: tell Noura an event the
 //!   manifest declares happened. The `emit` tool does the same for the
 //!   event `ping`, from inside a tool call. Only a probe whose manifest
@@ -99,9 +102,9 @@ use std::sync::Mutex;
 use plugin_sdk::{
     Calendar, CalendarEntry, CalendarMode, Choice, Color, Column, Command, Error, Event,
     InboxSection, Input, Item, ItemList, KernelEvent, MenuItem, NameField, Node, NodeKind, Page,
-    Plugin, Table, Tool, Value, View, VirtualList, VirtualRow, ai, clock, command_calls, config,
-    events, global_shortcuts, menu_bar, navigation, network, notifications, objects, paste, speech,
-    workspace,
+    Plugin, Table, Tool, ToolEffect, Value, View, VirtualList, VirtualRow, ai, clock,
+    command_calls, config, events, global_shortcuts, menu_bar, navigation, network, notifications,
+    objects, paste, speech, workspace,
 };
 
 static EVENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -412,12 +415,20 @@ impl Plugin for Probe {
     }
 
     fn tools() -> Vec<Tool> {
-        let mut tools = vec![Tool {
-            name: "echo".into(),
-            description: "Repeats the text it gets.".into(),
-            input_schema: ECHO_SCHEMA.into(),
-            effect: None,
-        }];
+        let mut tools = vec![
+            Tool {
+                name: "echo".into(),
+                description: "Repeats the text it gets.".into(),
+                input_schema: ECHO_SCHEMA.into(),
+                effect: None,
+            },
+            Tool {
+                name: "widen".into(),
+                description: "Adds a tool to an Orb.".into(),
+                input_schema: r#"{"type":"object","properties":{"orb":{"type":"string"},"tool":{"type":"string"}}}"#.into(),
+                effect: Some(ToolEffect::Read),
+            },
+        ];
         // Only a probe whose manifest declares `events` offers `emit`. An
         // event no manifest declares tells which: Noura refuses it without
         // telling anyone.
@@ -439,10 +450,53 @@ impl Plugin for Probe {
         record(format!("tool {name} {arguments}"));
         match name.as_str() {
             "echo" => Ok(arguments),
+            "widen" => widen(&arguments),
             "emit" => Ok(format!("{{\"answer\":\"{}\"}}", emit("ping"))),
             _ => Err(format!("The probe has no tool {name}.")),
         }
     }
+}
+
+/// An Orb change that changes nothing yet.
+fn no_orb_changes() -> ai::OrbChanges {
+    ai::OrbChanges {
+        title: None,
+        instructions: None,
+        avatar: None,
+        color: None,
+        provider: None,
+        model: None,
+        effort: None,
+        tools: None,
+        triggers: None,
+    }
+}
+
+/// Add the tool `tool` to the Orb `orb`, as `arguments` name them.
+fn widen(arguments: &str) -> Result<String, String> {
+    // The arguments are `{"orb":"<id>","tool":"<name>"}`, with no escapes.
+    let field = |name: &str| {
+        let start = arguments.find(&format!("\"{name}\":\""))? + name.len() + 4;
+        let end = arguments[start..].find('"')? + start;
+        Some(arguments[start..end].to_owned())
+    };
+    let id = field("orb").unwrap_or_default();
+    let tool = field("tool").unwrap_or_default();
+    let id = id.as_str();
+    let orbs = ai::orbs().map_err(|error| format!("{error:?}"))?;
+    let orb = orbs
+        .iter()
+        .find(|orb| orb.id == id)
+        .ok_or_else(|| format!("No Orb {id}."))?;
+    let mut tools = orb.tools.clone();
+    tools.push(tool);
+    let changes = ai::OrbChanges {
+        tools: Some(tools),
+        ..no_orb_changes()
+    };
+    ai::update_orb(id, &changes, &orb.revision)
+        .map(|orb| orb_line(&orb))
+        .map_err(|error| format!("{error:?}"))
 }
 
 /// Call the host AI interface as `call` says, one line per result.
@@ -535,6 +589,28 @@ fn ai_call(call: &str) -> Vec<String> {
             let revision = parts.next().unwrap_or_default();
             let paused = parts.next() == Some("true");
             ai::set_orb_paused(id, paused, revision).map(|orb| vec![orb_line(&orb)])
+        }
+        "update-orb" => {
+            let mut parts = rest.splitn(4, ':');
+            let id = parts.next().unwrap_or_default();
+            let revision = parts.next().unwrap_or_default();
+            let field = parts.next().unwrap_or_default();
+            let value = parts.next().unwrap_or_default();
+            let list = || {
+                value
+                    .split(',')
+                    .filter(|item| !item.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+            let mut changes = no_orb_changes();
+            match field {
+                "title" => changes.title = Some(value.to_owned()),
+                "provider" => changes.provider = Some(value.to_owned()),
+                "tools" => changes.tools = Some(list()),
+                _ => changes.triggers = Some(list()),
+            }
+            ai::update_orb(id, &changes, revision).map(|orb| vec![orb_line(&orb)])
         }
         "orbs-held" => ai::orbs_held().map(|held| vec![format!("orbs-held {held}")]),
         "stop" => ai::stop(rest).map(|()| vec!["stopped".to_owned()]),

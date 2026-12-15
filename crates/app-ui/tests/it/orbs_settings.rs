@@ -1,26 +1,51 @@
-//! Settings > Orbs through AccessKit: the Skills list names each skill in
+//! The Orbs part of the AI plugin's page under Settings > Plugins,
+//! through AccessKit: Settings has no section of its own for Orbs; the
+//! AI plugin's page holds the Skills list, which names each skill in
 //! `.agents/skills`, shows a changed one as Changed and an invalid one as
 //! Invalid, turns a skill on with a switch named after it, and opens its
-//! `SKILL.md` from its name.
+//! `SKILL.md` from its name, then Stop all Orbs.
 
 use crate::support;
+use std::path::Path;
 
-use app_core::Platform;
+use app_core::{AiOrbState, Platform};
 use egui::accesskit::Role;
 use egui_kittest::kittest::{By, NodeT, Queryable};
-use support::{FakePicker, FakeSystem, create_workspace, harness_with, kit::Ui, settle};
+use support::{
+    FakePicker, FakeSystem, create_workspace, harness_with,
+    kit::Ui,
+    plugins::{self, AI},
+    settle,
+};
 
+/// A workspace in `root` with the AI plugin on, or `None` when the
+/// plugin isn't built.
+fn with_ai(app_data: &Path, root: &Path) -> Option<()> {
+    create_workspace(app_data, root);
+    plugins::install_shipped(app_data, root.parent().unwrap(), &[AI], true)
+}
+
+/// Open Settings on the AI plugin's page, after checking that Settings
+/// lists no Orbs section of its own.
 fn open_orbs(harness: &mut Ui) {
     harness
         .get_by_role_and_label(Role::Button, "Settings")
         .click();
     harness.run();
-    harness
+    let sections: Vec<String> = harness
         .get_by_role_and_label(Role::Dialog, "Settings")
         .get_by_role_and_label(Role::Navigation, "Settings sections")
-        .get_by_role_and_label(Role::Button, "Orbs")
-        .click();
+        .query_all(By::new().role(Role::Button))
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert!(sections.contains(&"Plugins".to_owned()), "{sections:?}");
+    assert!(!sections.contains(&"Orbs".to_owned()), "{sections:?}");
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at(app_core::settings_section::AI);
     harness.run();
+    settle(harness);
 }
 
 fn labels_in(harness: &Ui, group: &str) -> Vec<String> {
@@ -36,7 +61,9 @@ fn the_skills_list_turns_a_skill_on_and_opens_its_skill_md() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("Garden");
-    create_workspace(app_data.path(), &root);
+    if with_ai(app_data.path(), &root).is_none() {
+        return;
+    }
     let skills = root.join(".agents/skills");
     std::fs::create_dir_all(skills.join("pdf-forms")).unwrap();
     std::fs::write(
@@ -86,9 +113,10 @@ fn the_skills_list_turns_a_skill_on_and_opens_its_skill_md() {
             .is_disabled()
     );
 
+    // The page is long, so these sit below its fold.
     harness
         .get_by_role_and_label(Role::Switch, "pdf-forms")
-        .click();
+        .click_accesskit();
     settle(&mut harness);
     assert!(
         harness
@@ -106,7 +134,7 @@ fn the_skills_list_turns_a_skill_on_and_opens_its_skill_md() {
 
     harness
         .get_by_role_and_label(Role::Link, "pdf-forms")
-        .click();
+        .click_accesskit();
     settle(&mut harness);
     let opened = std::path::Path::new("Garden/.agents/skills/pdf-forms/SKILL.md");
     assert!(
@@ -123,7 +151,9 @@ fn the_skills_list_turns_a_skill_on_and_opens_its_skill_md() {
 fn without_skills_the_list_says_where_they_go() {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
-    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    if with_ai(app_data.path(), &parent.path().join("Garden")).is_none() {
+        return;
+    }
     let mut harness = harness_with(
         app_data.path(),
         FakePicker::default(),
@@ -136,4 +166,41 @@ fn without_skills_the_list_says_where_they_go() {
         labels_in(&harness, "Skills"),
         ["Skills", "No skills", "Add skills to .agents/skills."]
     );
+}
+
+/// Stop all Orbs sits under Skills on the AI plugin's page, and stops
+/// every Orb until you approve each again.
+#[test]
+fn stop_all_orbs_sits_on_the_ai_plugins_page() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    if with_ai(app_data.path(), &parent.path().join("Garden")).is_none() {
+        return;
+    }
+    let mut harness = harness_with(
+        app_data.path(),
+        FakePicker::default(),
+        FakeSystem::new(Platform::current()),
+    );
+    settle(&mut harness);
+    let research = harness
+        .state_mut()
+        .app_mut()
+        .create_orb("Research")
+        .unwrap();
+    open_orbs(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Stop all Orbs")
+        .click_accesskit();
+    settle(&mut harness);
+    let state = harness
+        .state()
+        .app()
+        .orbs()
+        .unwrap()
+        .into_iter()
+        .find(|orb| orb.id == research.id)
+        .unwrap()
+        .state;
+    assert_eq!(state, AiOrbState::Review);
 }

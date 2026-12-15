@@ -54,6 +54,26 @@ pub(super) fn section(
     (title, count, open): (&str, Option<u32>, Option<bool>),
     kit: &mut Kit,
 ) {
+    if header(ui, title, count, open) {
+        kit.events.push(PluginEvent::Pressed(node.id.clone()));
+    }
+    if open != Some(false) && !node.children.is_empty() {
+        ui.add_space(-ui.spacing().item_spacing.y + 4.0);
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Group)
+            .accessibility_label(title);
+        ui.bounded_scope(builder, |ui| {
+            ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
+            children(ui, &node.children, kit);
+        });
+    }
+}
+
+/// A section's title, with its count after it, as a heading at level 1.
+/// With `open` set, the title is a button that opens and closes the
+/// section. Returns whether you pressed it. Waiting for you, which Noura
+/// draws itself, heads its list with the same title.
+pub(crate) fn header(ui: &mut Ui, title: &str, count: Option<u32>, open: Option<bool>) -> bool {
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Heading)
@@ -142,20 +162,9 @@ pub(super) fn section(
                 icons::paint(painter, caret, square, color, false);
             }
         }
-        if open.is_some() && response.clicked() {
-            kit.events.push(PluginEvent::Pressed(node.id.clone()));
-        }
-    });
-    if open != Some(false) && !node.children.is_empty() {
-        ui.add_space(-ui.spacing().item_spacing.y + 4.0);
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Group)
-            .accessibility_label(title);
-        ui.bounded_scope(builder, |ui| {
-            ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-            children(ui, &node.children, kit);
-        });
-    }
+        open.is_some() && response.clicked()
+    })
+    .inner
 }
 
 /// The mark before a row's title for how far it has come.

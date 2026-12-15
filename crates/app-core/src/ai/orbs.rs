@@ -16,6 +16,8 @@
 //! Noura never runs a call again by itself, and any other answers again
 //! once. [`triggers`] starts runs from schedules and plugin events.
 
+pub(super) mod edits;
+pub(crate) mod panel;
 pub(super) mod settings;
 pub(super) mod triggers;
 
@@ -43,6 +45,15 @@ use workspace_format::{
 use super::{Ai, Ask, Record, Run, lock, notes, run::machine::Limits, service_error, tools};
 use crate::PluginTool;
 use crate::grants::Pause;
+
+/// Who changes an Orb's file through [`Ai::update_orb`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Editor {
+    /// Noura's own screens, on this device.
+    Kernel,
+    /// A plugin, by its ID, through the `ai` interface's `update-orb`.
+    Plugin(String),
+}
 
 /// The plugin whose views draw Orbs, which draw again as a run a trigger
 /// started changes. A run you send from a plugin redraws that plugin.
@@ -394,7 +405,7 @@ pub(super) fn record_properties(entries: &[(&str, Value)]) -> BTreeMap<String, V
 
 impl Ai {
     /// The open workspace's engine, for the Orb calls.
-    fn orb_engine(&self) -> Result<Arc<WorkspaceEngine>, ServiceError> {
+    pub(super) fn orb_engine(&self) -> Result<Arc<WorkspaceEngine>, ServiceError> {
         self.engine()
     }
 
@@ -471,10 +482,10 @@ impl Ai {
     }
 
     fn public_orb(&self, orb: &Orb, thread: Option<String>, held: bool) -> AiOrb {
-        let review = self
-            .orb_engine()
-            .ok()
-            .and_then(|engine| self.grants.check(&engine, orb, self.system.now()).err());
+        let engine = self.orb_engine().ok();
+        let review = engine
+            .as_ref()
+            .and_then(|engine| self.grants.check(engine, orb, self.system.now()).err());
         let state = if self.orb_busy(&orb.id) {
             AiOrbState::Working
         } else if orb.paused {
@@ -501,7 +512,8 @@ impl Ai {
             triggers: orb.triggers.iter().map(orb::Trigger::canonical).collect(),
             problem: review
                 .filter(|_| state == AiOrbState::Review)
-                .map(|pause| pause.reason().to_owned()),
+                .zip(engine.as_ref())
+                .map(|(pause, engine)| self.pause_words(engine, orb, pause)),
         }
     }
 
@@ -655,7 +667,7 @@ impl Ai {
     }
 
     /// What the review sheet shows, while it's open.
-    pub(crate) fn orb_review(&self) -> Option<crate::grants::OrbReview> {
+    pub(crate) fn orb_review(&self) -> Option<crate::grants::ReviewSheet> {
         let id = lock(&self.orb_review).clone()?;
         let engine = self.orb_engine().ok()?;
         let Ok(orb) = read(&engine, &id) else {
@@ -663,7 +675,17 @@ impl Ai {
             return None;
         };
         let pause = self.grants.check(&engine, &orb, self.system.now()).err()?;
-        let allowed = self.grants.allowed(&engine, &orb);
+        Some(self.review_sheet(&engine, &orb, pause))
+    }
+
+    /// The review sheet of `orb`, which waits for `pause`.
+    pub(crate) fn review_sheet(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+        pause: Pause,
+    ) -> crate::grants::ReviewSheet {
+        let allowed = self.grants.allowed(engine, orb);
         let providers = self.providers().unwrap_or_default();
         let provider = |id: &str| {
             providers
@@ -671,23 +693,66 @@ impl Ai {
                 .find(|provider| provider.id == id)
                 .map_or_else(|| id.to_owned(), |provider| provider.name.clone())
         };
-        let plugins = self.toolbox();
-        let plugin_name = |plugin: &str| {
-            if plugin == KERNEL_PLUGIN_ID {
-                return "Noura".to_owned();
-            }
-            plugins
-                .as_ref()
-                .and_then(|toolbox| toolbox.plugin_name(plugin))
-                .unwrap_or_else(|| plugin.to_owned())
-        };
-        Some(crate::grants::OrbReview::new(
-            &orb,
-            pause,
-            allowed.as_ref(),
-            &provider,
-            &plugin_name,
-        ))
+        let plugin_name = |plugin: &str| self.plugin_display_name(plugin);
+        let reason = self.pause_reason(engine, orb, pause);
+        crate::grants::ReviewSheet {
+            orb_id: orb.id.clone(),
+            title: orb.title.clone(),
+            avatar: orb.avatar.clone(),
+            color: orb.color.clone(),
+            because: self.reason_words(&reason),
+            reason,
+            changes: crate::grants::capability_changes(
+                &orb.capabilities(),
+                allowed.as_ref(),
+                &provider,
+                &plugin_name,
+            ),
+        }
+    }
+
+    /// The name of the plugin `plugin`, as its manifest gives it, or
+    /// Noura for the kernel's own tools.
+    pub(crate) fn plugin_display_name(&self, plugin: &str) -> String {
+        if plugin == KERNEL_PLUGIN_ID {
+            return "Noura".to_owned();
+        }
+        self.toolbox()
+            .as_ref()
+            .and_then(|toolbox| toolbox.plugin_name(plugin))
+            .unwrap_or_else(|| plugin.to_owned())
+    }
+
+    /// Why `orb` waits for `pause`, with who widened it when this device
+    /// noted it.
+    pub(crate) fn pause_reason(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+        pause: Pause,
+    ) -> crate::grants::PauseReason {
+        let author = (pause == Pause::Widened)
+            .then(|| {
+                self.orb_edits
+                    .author(&engine.manifest().id, &orb.id, &orb.capabilities())
+            })
+            .flatten();
+        crate::grants::PauseReason::of(pause, author.as_ref())
+    }
+
+    /// `reason` in one sentence, for this device.
+    pub(crate) fn reason_words(&self, reason: &crate::grants::PauseReason) -> String {
+        super::copy::pause_reason(
+            reason,
+            self.system.platform(),
+            self.system.now(),
+            &self.system.time_zone(),
+        )
+    }
+
+    /// Why `orb` waits for `pause`, in one sentence, for this device.
+    pub(crate) fn pause_words(&self, engine: &WorkspaceEngine, orb: &Orb, pause: Pause) -> String {
+        self.reason_words(&self.pause_reason(engine, orb, pause))
     }
 
     /// Answer the review sheet: Approve signs a grant of what the Orb's
@@ -962,7 +1027,7 @@ impl Ai {
         if let Err(pause) = self.grants.check(engine, &start.orb, self.system.now()) {
             return Err(ServiceError::Failed(format!(
                 "{} Review it before it runs.",
-                pause.reason()
+                self.pause_words(engine, &start.orb, pause)
             )));
         }
         let provider = self.orb_provider(&start.orb)?;
@@ -1452,12 +1517,17 @@ impl Ai {
         caused_by(run, call)
     }
 
-    /// Change the Orb `id`'s file as `changes` say.
+    /// Change the Orb `id`'s file as `changes` say, for `editor`. Only the
+    /// kernel signs for what a change adds (ADR 0009): a widening that a
+    /// plugin sends is written, and the Orb waits for review until you
+    /// approve it. Narrowing, and changes to fields that aren't
+    /// capabilities, need no grant from anyone.
     pub(crate) fn update_orb(
         &self,
         id: &str,
         changes: AiOrbChanges,
         expected_revision: &str,
+        editor: &Editor,
     ) -> Result<AiOrb, ServiceError> {
         if id == orb::DEFAULT_ORB_ID {
             return self.update_default_orb(changes);
@@ -1503,15 +1573,19 @@ impl Ai {
                 properties.insert(name.to_owned(), value);
             }
         }
-        // An Orb in good standing that you change here keeps running: this
-        // device signs for what you gave it. A change an Orb's run makes
-        // signs nothing.
-        let signs = current_cause().is_none()
+        // An Orb in good standing that you change from Noura's own screens
+        // keeps running: this device signs for what you gave it. A change a
+        // plugin makes signs only a new provider, as choosing a model in
+        // the Orb's panel does: the providers are the ones you set up on
+        // this device. A change an Orb's run makes signs nothing.
+        let by_orb = current_cause().is_some();
+        let granted = !by_orb
             && orb::read_orb(&object).is_ok_and(|before| {
                 self.grants
                     .check(&engine, &before, self.system.now())
                     .is_ok()
             });
+        let signs = granted && *editor == Editor::Kernel;
         // Check the Orb the changes make before any byte moves.
         let mut changed = object.clone();
         changed.properties.extend(properties.clone());
@@ -1544,11 +1618,34 @@ impl Ai {
             _ => written,
         };
         let orb = orb::read_orb(&written).map_err(|problem| problem_error(&problem))?;
-        if signs
-            && self.grants.check(&engine, &orb, self.system.now()) == Err(Pause::Widened)
-            && let Err(error) = self.grant_orb(&engine, &orb)
-        {
-            tracing::warn!(?error, "a changed Orb's grant wasn't signed");
+        let provider_only = || {
+            self.grants.allowed(&engine, &orb).filter(|allowed| {
+                let mut with_provider = allowed.clone();
+                with_provider.provider.clone_from(&orb.provider);
+                orb.capabilities().fits_within(&with_provider)
+            })
+        };
+        if self.grants.check(&engine, &orb, self.system.now()) == Err(Pause::Widened) {
+            if signs {
+                if let Err(error) = self.grant_orb(&engine, &orb) {
+                    tracing::warn!(?error, "a changed Orb's grant wasn't signed");
+                }
+            } else if let Some(mut allowed) = provider_only().filter(|_| granted) {
+                allowed.provider.clone_from(&orb.provider);
+                if let Err(error) = self.sign_orb_grant(&engine, &orb, &allowed) {
+                    tracing::warn!(?error, "a changed Orb's grant wasn't signed");
+                }
+            } else {
+                let author = match editor {
+                    _ if by_orb => crate::grants::Author::Orb,
+                    Editor::Plugin(plugin) => {
+                        crate::grants::Author::Named(self.plugin_display_name(plugin))
+                    }
+                    Editor::Kernel => crate::grants::Author::Orb,
+                };
+                self.orb_edits
+                    .note(&engine.manifest().id, &orb.id, &orb.capabilities(), author);
+            }
         }
         self.changed();
         let thread = self.thread_of(&engine, id)?;

@@ -15,6 +15,7 @@
 // a pipe, so the smoke run's report does too.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod badge;
 mod dock;
 mod file_drag;
 #[cfg(target_os = "windows")]
@@ -41,6 +42,8 @@ mod window_buttons;
 #[cfg(target_os = "linux")]
 mod window_controls;
 mod windows;
+#[cfg(target_os = "windows")]
+mod windows_badge;
 
 use std::{
     ffi::OsStr,

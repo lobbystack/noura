@@ -90,12 +90,9 @@ fn an_answer_continues_the_run() {
     // The Inbox shows it in Waiting for you.
     let inbox = app.inbox(&app.plugin_frame());
     assert_eq!(inbox.waiting.len(), 1);
-    assert_eq!(inbox.waiting[0].question.run, question.run);
-    assert!(
-        inbox.waiting[0].detail.starts_with("Meetings · "),
-        "{}",
-        inbox.waiting[0].detail
-    );
+    assert_eq!(inbox.waiting[0].run_id(), Some(question.run.as_str()));
+    let detail = app.waiting_detail(&inbox.waiting[0]);
+    assert!(detail.starts_with("Meetings · "), "{detail}");
 
     // After a restart, the question still waits, and the answer continues
     // the same run.

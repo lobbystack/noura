@@ -146,7 +146,6 @@ fn the_rail_s_settings_button_opens_settings_with_its_sections_by_group() {
                 "Workspace".to_owned(),
                 vec![
                     "Workspace".to_owned(),
-                    "Orbs".to_owned(),
                     "Plugins".to_owned(),
                     "Sync".to_owned(),
                 ]
@@ -213,7 +212,6 @@ fn every_section_and_control_carries_a_label() {
         "Keyboard shortcuts",
         "Account",
         "Workspace",
-        "Orbs",
         "Plugins",
         "Sync",
         "About Noura",
@@ -691,5 +689,51 @@ fn without_a_system_spell_checker_settings_offers_no_spell_check() {
         dialog(&harness)
             .query_by_role_and_label(Role::Switch, "Check spelling")
             .is_none()
+    );
+}
+
+/// The AI plugin's page in Settings no longer holds "Ask before the AI
+/// changes your workspace": the default Orb's panel holds Ask before
+/// changes instead.
+#[test]
+fn ai_has_no_ask_switch() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    create_workspace(app_data.path(), &parent.path().join("Garden"));
+    if support::plugins::install_shipped(
+        app_data.path(),
+        parent.path(),
+        &[support::plugins::AI],
+        true,
+    )
+    .is_none()
+    {
+        return;
+    }
+    let mut harness = support::harness_with(
+        app_data.path(),
+        FakePicker::default(),
+        FakeSystem::new(Platform::current()),
+    );
+    settle(&mut harness);
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at("ai-providers");
+    settle(&mut harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Switch, "Ask before the AI changes your workspace")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Switch, "Ask before changes")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(egui::accesskit::Role::Group, "Skills")
+            .is_some()
     );
 }

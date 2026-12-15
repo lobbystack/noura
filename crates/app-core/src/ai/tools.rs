@@ -33,8 +33,9 @@ pub(crate) trait ToolBox: Send + Sync {
 /// the tool and the call's arguments, never from the model's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiToolPrompt {
-    /// The run that asked, and the model's ID for the call.
+    /// The run that asked, its chat, and the model's ID for the call.
     pub run: String,
+    pub chat: String,
     pub call: String,
     /// The action, such as "Reach example.com" or "Create a task".
     pub title: String,
@@ -93,6 +94,7 @@ impl AiToolPrompt {
         }
         Self {
             run: "sample-run".to_owned(),
+            chat: "sample-chat".to_owned(),
             call: "sample-call".to_owned(),
             title: heading.to_owned(),
             heading: heading.to_owned(),

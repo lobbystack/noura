@@ -317,7 +317,13 @@ fn plugin_tools_list_while_the_plugin_is_on_and_arguments_that_fail_the_schema_n
     plugins::install_and_enable(&mut app, folder.path(), "probe");
 
     let tools = app.plugin_tools();
-    assert_eq!(tools.len(), 1);
+    assert_eq!(
+        tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>(),
+        ["echo", "widen"]
+    );
     let PluginTool {
         plugin_id,
         name,
