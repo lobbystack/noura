@@ -6,6 +6,7 @@ mod support;
 mod account;
 mod ai;
 mod ai_tools;
+mod approval_sheet;
 mod calendar;
 mod chooser;
 mod commands;

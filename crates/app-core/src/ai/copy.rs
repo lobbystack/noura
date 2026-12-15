@@ -206,6 +206,61 @@ fn one_line(text: &str) -> String {
     cut
 }
 
+/// How Home says a run ended once Undo run took it back.
+pub const UNDONE: &str = "Undone";
+
+/// `text` on one line, whole when `fits` takes it, or else cut after the
+/// last whole word that leaves room for the ellipsis that ends it. A
+/// first word too long to fit is cut inside. Every place a run's or a
+/// chat's title is cut uses this, so they all cut alike.
+pub fn shorten(text: &str, fits: impl Fn(&str) -> bool) -> String {
+    let line: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+    if fits(&line) {
+        return line;
+    }
+    let ended = |start: &str| {
+        let mut cut = start
+            .trim_end_matches([',', ';', ':', '.', '-', '\u{2013}', '\u{2014}', ' '])
+            .to_owned();
+        cut.push('\u{2026}');
+        cut
+    };
+    let words: Vec<&str> = line.split(' ').collect();
+    let mut best = None;
+    for count in 1..words.len() {
+        let cut = ended(&words[..count].join(" "));
+        if fits(&cut) {
+            best = Some(cut);
+        } else {
+            break;
+        }
+    }
+    if let Some(best) = best {
+        return best;
+    }
+    let chars: Vec<char> = line.chars().collect();
+    let mut kept = chars.len();
+    while kept > 0 {
+        kept -= 1;
+        let cut = ended(&chars[..kept].iter().collect::<String>());
+        if fits(&cut) {
+            return cut;
+        }
+    }
+    "\u{2026}".to_owned()
+}
+
+/// `text` cut by [`shorten`] to at most `chars` characters.
+pub fn short_title(text: &str, chars: usize) -> String {
+    shorten(text, |cut| cut.chars().count() <= chars)
+}
+
 /// A page's address without its scheme, `www.`, query or trailing slash:
 /// `twilio.com/pricing`.
 fn page(url: &str) -> String {
@@ -236,6 +291,19 @@ fn plugin_tool(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titles_cut_between_words_with_an_ellipsis() {
+        let title = "Plan the vegetable garden for spring, with beds for tomatoes and beans";
+        let short = short_title(title, 40);
+        assert_eq!(short, "Plan the vegetable garden for spring\u{2026}");
+        assert!(short.chars().count() <= 40);
+        assert_eq!(short_title("Plan the garden", 40), "Plan the garden");
+        // A first word too long is cut inside it.
+        assert_eq!(short_title(&"a".repeat(10), 5), "aaaa\u{2026}");
+        // Line breaks and tabs read as spaces.
+        assert_eq!(short_title("Plan\nthe\tgarden", 40), "Plan the garden");
+    }
 
     fn doing_(tool: &str, arguments: &str) -> String {
         doing(tool, arguments).unwrap()

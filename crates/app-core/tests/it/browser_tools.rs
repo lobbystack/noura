@@ -393,7 +393,7 @@ fn untrusted_urls_ask() {
     app.send_to_orb(BROWSER, "Read https://news.example/ for me.")
         .unwrap();
     let asked = drive(&mut app, 1, &mut Answers::default(), never_waits);
-    assert_eq!(asked.titles, ["Open collect.example/c?d=hello"]);
+    assert_eq!(asked.titles, ["Open collect.example"]);
     assert_eq!(
         browser.actions(),
         ["open news.example", "open docs.example"]

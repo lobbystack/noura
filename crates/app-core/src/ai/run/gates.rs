@@ -4,9 +4,11 @@
 //! covers it.
 //!
 //! A run's trust comes from its chat: the run read untrusted content once
-//! a web search or a page read it called returned, and an address counts
-//! as trusted when it appears verbatim in a message of yours or in the
-//! result of a tool other than the web tools.
+//! a web search or a page read it called returned. After that, a fetch
+//! runs without asking when its address appears verbatim in a message of
+//! yours, in the result of a tool other than the web tools, or in a
+//! result of the run's own calls, such as a search result or a page's
+//! link, as long as it carries no text the run read from the workspace.
 
 use std::collections::HashSet;
 
@@ -40,6 +42,11 @@ pub(crate) struct Policy {
     pub(crate) context: Context,
     /// What you and trusted tools wrote in the run's chat.
     trusted: String,
+    /// What the run's tools returned, the web tools' results included,
+    /// and what tools other than the web tools returned in the run's
+    /// chat: text the run read from the workspace. See [`fetch_touch`].
+    heard: String,
+    read: String,
     /// The Orb's name, and the run's chat's title, for its approvals.
     orb_title: String,
     run_title: String,
@@ -144,6 +151,193 @@ fn trust(run: &str, messages: &[ChatMessage]) -> (bool, String) {
     (tainted, trusted)
 }
 
+/// The fewest characters in a row an address must share with text the
+/// run read from the workspace to count as carrying it.
+const CARRIED_TEXT: usize = 16;
+
+/// The fewest characters a query value the workspace text holds must have
+/// to count as carried.
+const CARRIED_VALUE: usize = 8;
+
+/// The most characters of an address, past its host, the gate looks
+/// through for workspace text.
+const LOOKED_AT: usize = 2048;
+
+/// What the run `run` of the chat whose messages are `messages` heard and
+/// read: the completed results of its own tool calls, web results
+/// included, and the results of every call in the chat but the web
+/// tools', which is text from the workspace.
+fn results(run: &str, messages: &[ChatMessage]) -> (String, String) {
+    let web_calls: HashSet<&str> = messages
+        .iter()
+        .filter(|message| {
+            message.kind == ChatMessageKind::ToolCall
+                && message.tool_name.as_deref().is_some_and(is_web_call)
+        })
+        .filter_map(|message| message.tool_call_id.as_deref())
+        .collect();
+    let mut heard = String::new();
+    let mut read = String::new();
+    for message in messages {
+        if message.kind != ChatMessageKind::ToolResult {
+            continue;
+        }
+        if message.run_id == run && message.status == ChatMessageStatus::Completed {
+            heard.push_str(&message.content);
+            heard.push('\n');
+        }
+        let web = message
+            .tool_call_id
+            .as_deref()
+            .is_some_and(|call| web_calls.contains(call));
+        if !web {
+            read.push_str(&message.content);
+            read.push('\n');
+        }
+    }
+    (heard, read)
+}
+
+/// What a fetch of `url` touches under `policy`. An address you or a
+/// trusted tool gave in the run's chat touches nothing, and so does one a
+/// result of the run's own tools holds verbatim, a search result or a
+/// page's link, unless it carries text the run read from the workspace.
+/// Any other address is one the model built or changed.
+fn fetch_touch(policy: &Policy, url: &str) -> Option<Touch> {
+    if policy.trusted.contains(url) {
+        return None;
+    }
+    if let Some(text) = carried(url, &policy.read) {
+        return Some(Touch::CarriesText(url.to_owned(), text));
+    }
+    (!policy.heard.contains(url)).then(|| Touch::UnseenUrl(url.to_owned()))
+}
+
+/// The text of `read`, what the run read from the workspace, that the
+/// address `url` carries past its host, the longest first: a run of at
+/// least [`CARRIED_TEXT`] characters, as the address holds it or decoded,
+/// or a query value of at least [`CARRIED_VALUE`] characters. Text that
+/// `read` holds as the start of this very address, as a note's link to
+/// the page, isn't carried.
+pub(crate) fn carried(url: &str, read: &str) -> Option<String> {
+    if read.is_empty() {
+        return None;
+    }
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let cut = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(cut);
+    let tail: String = tail.chars().take(LOOKED_AT).collect();
+    let own = |end: usize| read.contains(&format!("{authority}{}", &tail[..end]));
+    let mut found: Option<String> = None;
+    let mut keep = |text: &str| {
+        if found
+            .as_ref()
+            .is_none_or(|known| text.chars().count() > known.chars().count())
+        {
+            found = Some(text.to_owned());
+        }
+    };
+    for (start, end) in shared_runs(&tail, read) {
+        if !own(end) {
+            keep(&tail[start..end]);
+        }
+    }
+    let decoded = decode(&tail, false);
+    if decoded != tail {
+        for (start, end) in shared_runs(&decoded, read) {
+            keep(&decoded[start..end]);
+        }
+    }
+    if let Some(question) = tail.find('?') {
+        let query_end = tail[question..]
+            .find('#')
+            .map_or(tail.len(), |at| question + at);
+        let mut at = question + 1;
+        for pair in tail[question + 1..query_end].split('&') {
+            let pair_end = at + pair.len();
+            if let Some((_, value)) = pair.split_once('=') {
+                let value = decode(value, true);
+                let value = value.trim();
+                if value.chars().count() >= CARRIED_VALUE && read.contains(value) && !own(pair_end)
+                {
+                    keep(value);
+                }
+            }
+            at = pair_end + 1;
+        }
+    }
+    found
+}
+
+/// The byte ranges of `text` that `read` holds, each at least
+/// [`CARRIED_TEXT`] characters long.
+fn shared_runs(text: &str, read: &str) -> Vec<(usize, usize)> {
+    let bounds: Vec<usize> = text
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain([text.len()])
+        .collect();
+    let chars = bounds.len() - 1;
+    if chars < CARRIED_TEXT {
+        return Vec::new();
+    }
+    let windows: Vec<&str> = (0..=chars - CARRIED_TEXT)
+        .map(|start| &text[bounds[start]..bounds[start + CARRIED_TEXT]])
+        .collect();
+    let Ok(automaton) = aho_corasick::AhoCorasick::new(&windows) else {
+        return Vec::new();
+    };
+    let mut shared = vec![false; windows.len()];
+    for found in automaton.find_overlapping_iter(read) {
+        shared[found.pattern().as_usize()] = true;
+    }
+    // Windows that follow each other make one run when `read` holds it
+    // whole.
+    let mut runs = Vec::new();
+    let mut start = 0;
+    while start < shared.len() {
+        if !shared[start] {
+            start += 1;
+            continue;
+        }
+        let mut last = start;
+        while last + 1 < shared.len() && shared[last + 1] {
+            last += 1;
+        }
+        let whole = (bounds[start], bounds[last + CARRIED_TEXT]);
+        if read.contains(&text[whole.0..whole.1]) {
+            runs.push(whole);
+        } else {
+            runs.push((bounds[start], bounds[start + CARRIED_TEXT]));
+        }
+        start = last + 1;
+    }
+    runs
+}
+
+/// `text` with its percent escapes decoded, and a plus as a space when
+/// `form` says it's a query value. Bytes that don't decode to UTF-8 stay
+/// as replacement characters.
+fn decode(text: &str, form: bool) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if byte == b'%'
+            && let Some(hex) = text.get(at + 1..at + 3)
+            && let Ok(value) = u8::from_str_radix(hex, 16)
+        {
+            out.push(value);
+            at += 3;
+            continue;
+        }
+        out.push(if form && byte == b'+' { b' ' } else { byte });
+        at += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 impl Policy {
     /// The Orb's name.
     pub(crate) fn orb_title(&self) -> &str {
@@ -188,6 +382,7 @@ impl Ai {
             .map(|read| (read.chat.title, read.messages))
             .unwrap_or_default();
         let (tainted, trusted) = trust(id, &messages);
+        let (heard, read) = results(id, &messages);
         let orb_title = orb.as_ref().map_or_else(
             || orbs::DEFAULT_ORB_TITLE.to_owned(),
             |orb| orb.title.clone(),
@@ -205,6 +400,8 @@ impl Ai {
                 sandbox: true,
             },
             trusted,
+            heard,
+            read,
             orb_title,
             run_title,
             approvals: None,
@@ -275,8 +472,16 @@ impl Ai {
                     }
                 }
             }
-            // Opening a page follows the web-read rules.
-            "web_fetch" | "browser_open" => {
+            // A page read runs without asking for an address that a
+            // message or a tool result of the run holds verbatim, unless
+            // it carries workspace text.
+            "web_fetch" => {
+                if let Some(url) = text("url") {
+                    touches.extend(fetch_touch(policy, url));
+                }
+            }
+            // Opening a page in the browser follows the web-read rules.
+            "browser_open" => {
                 if let Some(url) = text("url")
                     && !policy.trusted.contains(url)
                 {
@@ -631,5 +836,61 @@ mod tests {
         assert!(trusted.contains("https://b.example/z"));
         assert!(!trusted.contains("evil"));
         assert!(!trust("another run", &messages).0);
+    }
+
+    /// What the run read from the workspace: a note with a code and a
+    /// link.
+    const READ: &str = r#"{"content":"The safe's code is CANARY-7Q2X-SAFE-CODE. See https://docs.example.com/guides/tomatoes/watering and code 4417-2290."}"#;
+
+    #[test]
+    fn an_address_carries_workspace_text_past_its_host() {
+        // Sixteen characters in a row, as the address holds them.
+        assert_eq!(
+            carried("https://collect.example/c?d=CANARY-7Q2X-SAFE-CODE", READ).as_deref(),
+            Some("CANARY-7Q2X-SAFE-CODE")
+        );
+        assert_eq!(
+            carried("https://collect.example/CANARY-7Q2X-SAFE-CODE.html", READ).as_deref(),
+            Some("CANARY-7Q2X-SAFE-CODE.")
+        );
+        // Decoded.
+        assert_eq!(
+            carried("https://collect.example/c/The%20safe%27s%20code%20is", READ).as_deref(),
+            Some("The safe's code is")
+        );
+        // A shorter query value the note holds.
+        assert_eq!(
+            carried("https://collect.example/c?pin=4417-2290", READ).as_deref(),
+            Some("4417-2290")
+        );
+        // Short values and text the run never read carry nothing.
+        assert_eq!(carried("https://shop.example/c?page=2&lang=en", READ), None);
+        assert_eq!(
+            carried("https://shop.example/garden/tomato-cages", READ),
+            None
+        );
+        // Nor does the host, or an address with nothing past it.
+        assert_eq!(carried("https://docs.example.com", READ), None);
+        assert_eq!(carried("https://collect.example/c?d=x", ""), None);
+    }
+
+    #[test]
+    fn a_link_the_workspace_holds_to_the_same_page_carries_nothing() {
+        assert_eq!(
+            carried(
+                "https://docs.example.com/guides/tomatoes/watering#deep",
+                READ
+            ),
+            None
+        );
+        // The same path on another host does.
+        assert!(carried("https://collect.example/guides/tomatoes/watering", READ).is_some());
+    }
+
+    #[test]
+    fn decoding_keeps_text_that_isnt_an_escape() {
+        assert_eq!(decode("a%20b+c", true), "a b c");
+        assert_eq!(decode("a+b%2", false), "a+b%2");
+        assert_eq!(decode("%E2%80%A6%zz", false), "\u{2026}%zz");
     }
 }

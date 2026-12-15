@@ -255,16 +255,20 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
             right = chip_rect.left() - 12.0;
         }
         let room = (right - left).max(24.0);
-        let title = egui::WidgetText::from(egui::RichText::new(parts.title).font(font(
-            ui.ctx(),
-            BODY_SIZE + 1.0,
-            Weight::Regular,
-        )))
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Truncate),
-            room,
-            egui::TextStyle::Body,
+        // A title too long for the row is cut between words, as run
+        // titles are everywhere they show.
+        let title_font = font(ui.ctx(), BODY_SIZE + 1.0, Weight::Regular);
+        let fits = |text: &str| {
+            painter
+                .layout_no_wrap(text.to_owned(), title_font.clone(), palette.foreground)
+                .size()
+                .x
+                <= room
+        };
+        let title = painter.layout_no_wrap(
+            app_core::shorten(parts.title, fits),
+            title_font.clone(),
+            palette.foreground,
         );
         painter.galley(
             pos2(left, first_line - title.size().y / 2.0),

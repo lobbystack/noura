@@ -2,8 +2,9 @@
 //! Parallel over MCP, and Tavily over its JSON API. Each takes the query
 //! and answers with titles, addresses and excerpts. They limit how often
 //! one address may search, so the pool keeps one service while it answers
-//! and moves to another when one fails. A service that says its limit or
-//! its free quota is used up rests: for as long as it asks, or 15 minutes.
+//! and moves to another when one fails. A service that says its limit is
+//! reached rests for as long as it asks, a minute at most, and one whose
+//! free quota is used up rests 15 minutes.
 //! Each request goes through the host request boundary to the service's
 //! one host. Exa refuses requests that reach it over IPv6, so its
 //! requests use IPv4.
@@ -26,6 +27,11 @@ const OPERATION: &str = "web_search";
 
 /// How long a service that says it is busy rests when it doesn't say.
 const BUSY_REST: Duration = Duration::from_secs(60);
+
+/// The longest a service rests for what its `retry-after` header asks,
+/// as long as the sync client sits out a rate limit, so no header can
+/// keep a service away for good or overflow the clock.
+const LONGEST_RETRY_AFTER: Duration = Duration::from_secs(60);
 
 /// The longest one service may take to answer before the pool tries
 /// another.
@@ -60,8 +66,9 @@ impl From<CoreError> for ServiceFailure {
 }
 
 /// What a service refusing with `status` means, and how long it rests: a
-/// 429 for as long as its `retry-after` header says, or a minute, and a
-/// 402 or 432, which say a quota is used up, for 15 minutes.
+/// 429 for as long as its `retry-after` header says, up to a minute, or a
+/// minute when it says nothing, and a 402 or 432, which say a quota is
+/// used up, for 15 minutes.
 pub(crate) fn refused_for_status(status: u16, headers: &[(String, String)]) -> ServiceFailure {
     tracing::warn!(status, "a web search service refused a search");
     match status {
@@ -82,16 +89,27 @@ pub(crate) fn refused_for_status(status: u16, headers: &[(String, String)]) -> S
     }
 }
 
-/// How long a `retry-after` header asks to wait: a number of seconds, or
-/// until an HTTP date.
+/// How long a `retry-after` header asks to wait, a number of seconds or
+/// until an HTTP date, up to [`LONGEST_RETRY_AFTER`].
 fn retry_after(value: &str) -> Option<Duration> {
     let value = value.trim();
-    if let Ok(seconds) = value.parse::<u64>() {
-        return Some(Duration::from_secs(seconds));
-    }
-    let until = jiff::fmt::rfc2822::parse(value).ok()?.timestamp();
-    let wait = until.duration_since(jiff::Timestamp::now());
-    Some(Duration::try_from(wait).unwrap_or(Duration::ZERO))
+    let wait = match value.parse::<u64>() {
+        Ok(seconds) => Duration::from_secs(seconds),
+        Err(_) => {
+            let until = jiff::fmt::rfc2822::parse(value).ok()?.timestamp();
+            let wait = until.duration_since(jiff::Timestamp::now());
+            Duration::try_from(wait).unwrap_or(Duration::ZERO)
+        }
+    };
+    Some(wait.min(LONGEST_RETRY_AFTER))
+}
+
+/// When a service that rests `rest` from `now` is free again: a rest the
+/// clock can't hold ends after [`LONGEST_RETRY_AFTER`].
+fn rested_until(now: Instant, rest: Duration) -> Instant {
+    now.checked_add(rest)
+        .or_else(|| now.checked_add(LONGEST_RETRY_AFTER))
+        .unwrap_or(now)
 }
 
 fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -496,7 +514,9 @@ impl KeylessPool {
                         "a web search service failed, so Noura tries another"
                     );
                     if let Some(rest) = failure.rest {
-                        state.resting.insert(service, (self.clock)() + rest);
+                        state
+                            .resting
+                            .insert(service, rested_until((self.clock)(), rest));
                     }
                     if state.current == Some(service) {
                         state.current = None;
@@ -809,9 +829,14 @@ mod tests {
     async fn refusals_set_how_long_a_service_rests() {
         for (answer, code, rest) in [
             (
+                status(429, &[("retry-after", "45")]),
+                "web_search_rate_limited",
+                Some(Duration::from_secs(45)),
+            ),
+            (
                 status(429, &[("retry-after", "120")]),
                 "web_search_rate_limited",
-                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(60)),
             ),
             (
                 status(429, &[]),
@@ -870,9 +895,75 @@ mod tests {
         let header = jiff::fmt::rfc2822::DateTimePrinter::new()
             .timestamp_to_rfc9110_string(&later)
             .unwrap();
+        assert_eq!(retry_after(&header), Some(LONGEST_RETRY_AFTER));
+        let soon = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(40);
+        let header = jiff::fmt::rfc2822::DateTimePrinter::new()
+            .timestamp_to_rfc9110_string(&soon)
+            .unwrap();
         let wait = retry_after(&header).unwrap();
-        assert!(wait > Duration::from_secs(290) && wait <= Duration::from_secs(300));
+        assert!(wait > Duration::from_secs(30) && wait <= Duration::from_secs(40));
         assert_eq!(retry_after("soon"), None);
+    }
+
+    /// The last instant an HTTP date can name, as a `retry-after` header.
+    fn far_future() -> String {
+        jiff::fmt::rfc2822::DateTimePrinter::new()
+            .timestamp_to_rfc9110_string(&jiff::Timestamp::MAX)
+            .unwrap()
+    }
+
+    #[test]
+    fn no_retry_after_waits_past_a_minute_or_overflows_the_clock() {
+        assert_eq!(
+            retry_after("18446744073709551615"),
+            Some(LONGEST_RETRY_AFTER)
+        );
+        assert_eq!(retry_after(&far_future()), Some(LONGEST_RETRY_AFTER));
+        assert_eq!(
+            retry_after("Mon, 01 Jan 2001 00:00:00 GMT"),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(retry_after("99999999999999999999999"), None);
+        assert_eq!(retry_after("whenever you like"), None);
+        let now = Instant::now();
+        assert_eq!(rested_until(now, Duration::MAX), now + LONGEST_RETRY_AFTER);
+    }
+
+    /// Whatever a `retry-after` says, a huge number, a far date, a past
+    /// date or nothing Noura can read, the search goes on with another
+    /// service, and the one that asked rests a minute at most.
+    #[tokio::test]
+    async fn a_service_rests_a_minute_at_most_for_its_retry_after() {
+        let far = far_future();
+        for (value, rests) in [
+            ("18446744073709551615", true),
+            ("99999999999999999999999", true),
+            (far.as_str(), true),
+            ("Mon, 01 Jan 2001 00:00:00 GMT", false),
+            ("whenever you like", true),
+        ] {
+            let (clock, seconds) = clock();
+            let services = vec![KeylessService::Exa, KeylessService::Parallel];
+            let pool = KeylessPool::new(services, clock, false);
+            let busy = FakeServer::new(vec![
+                (EXA, status(429, &[("retry-after", value)])),
+                (PARALLEL, parallel_answer()),
+            ]);
+            let (_, service) = pool
+                .search(busy, &request("tokio", 2), deadline())
+                .await
+                .unwrap();
+            assert_eq!(service, KeylessService::Parallel, "{value}");
+            let others = HashSet::from([KeylessService::Parallel]);
+            seconds.store(59, Ordering::SeqCst);
+            assert_eq!(
+                pool.next(&others),
+                (!rests).then_some(KeylessService::Exa),
+                "{value}"
+            );
+            seconds.store(61, Ordering::SeqCst);
+            assert_eq!(pool.next(&others), Some(KeylessService::Exa), "{value}");
+        }
     }
 
     /// A clock tests move by hand.

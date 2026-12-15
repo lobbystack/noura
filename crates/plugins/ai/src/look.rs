@@ -62,10 +62,13 @@ pub(crate) fn color(orb: &Orb) -> Color {
     if orb.id == DEFAULT_ORB {
         return Color::Blue;
     }
-    let sum = orb.id.bytes().fold(0usize, |sum, byte| {
-        sum.wrapping_mul(31).wrapping_add(usize::from(byte))
+    // 32-bit arithmetic, as WebAssembly computes it, here and in tests on
+    // a 64-bit computer alike; the kernel's approval sheet computes the
+    // same.
+    let sum = orb.id.bytes().fold(0u32, |sum, byte| {
+        sum.wrapping_mul(31).wrapping_add(u32::from(byte))
     });
-    COLORS[sum % COLORS.len()]
+    COLORS[usize::try_from(sum % COLORS.len() as u32).unwrap_or(0)]
 }
 
 /// The Orb's avatar: its color, with its own emoji or letters, or the
@@ -151,10 +154,11 @@ pub(crate) fn ago(then: &str, now: &str) -> Option<String> {
 }
 
 /// How long a run has run, from `started` to `now`, both in RFC 3339:
-/// `1 min`, `21 min`, `3 h` or `2 d`.
+/// `Just now` in its first minute, then `1 min`, `21 min`, `3 h` or `2 d`.
 pub(crate) fn lasted(started: &str, now: &str) -> Option<String> {
-    let minutes = ((seconds(now)? - seconds(started)?) / 60).max(1);
+    let minutes = ((seconds(now)? - seconds(started)?) / 60).max(0);
     Some(match minutes {
+        0 => "Just now".to_owned(),
         1..=59 => format!("{minutes} min"),
         60..=1439 => format!("{} h", minutes / 60),
         _ => format!("{} d", minutes / 1440),
@@ -246,7 +250,16 @@ mod tests {
         let now = "2026-11-21T12:00:00Z";
         assert_eq!(
             lasted("2026-11-21T11:59:50Z", now).as_deref(),
+            Some("Just now")
+        );
+        assert_eq!(
+            lasted("2026-11-21T11:59:00Z", now).as_deref(),
             Some("1 min")
+        );
+        // A clock a little behind the run's own still reads as just now.
+        assert_eq!(
+            lasted("2026-11-21T12:00:05Z", now).as_deref(),
+            Some("Just now")
         );
         assert_eq!(
             lasted("2026-11-21T11:39:00Z", now).as_deref(),
@@ -254,6 +267,26 @@ mod tests {
         );
         assert_eq!(lasted("2026-11-21T09:00:00Z", now).as_deref(), Some("3 h"));
         assert_eq!(lasted("2026-11-19T12:00:00Z", now).as_deref(), Some("2 d"));
+    }
+
+    /// The colors Orbs without one of their own take, as the kernel's
+    /// approval sheet's test lists them.
+    #[test]
+    fn an_orb_s_color_follows_its_id() {
+        for (id, expected) in [
+            ("orb_01jd8x3k9q2m7v4c6b1n0p5r8t", Color::Green),
+            ("orb_01jbcdefghjkmnpqrstvwxyz9z", Color::Purple),
+            ("orb_01k00000000000000000000001", Color::Orange),
+            ("orb_01kfx2m9q7r3t5v8w0y2z4a6c8", Color::Red),
+            ("orb_01j0000000000000000000000a", Color::Red),
+            ("orb_01hzzzzzzzzzzzzzzzzzzzzzzz", Color::Brown),
+        ] {
+            let orb = Orb {
+                id: id.to_owned(),
+                ..default_orb()
+            };
+            assert_eq!(color(&orb), expected, "{id}");
+        }
     }
 
     #[test]

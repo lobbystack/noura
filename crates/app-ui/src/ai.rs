@@ -18,7 +18,7 @@ use egui::{
 };
 use zeroize::Zeroizing;
 
-use crate::theme::{SPACE_4, SPACE_6, SPACE_8, SPACE_12, SPACE_16, SPACE_32, margin_xy};
+use crate::theme::{SPACE_0, SPACE_4, SPACE_8, SPACE_12, SPACE_16, SPACE_24, SPACE_32, margin_xy};
 use crate::{
     common::{Btn, NodeBounds, Size, Variant, badge},
     icons,
@@ -936,21 +936,25 @@ pub(crate) fn asking(ui: &mut Ui, app: &mut App, view: &mut AiSettingsView) {
 pub(crate) struct ToolPromptView {
     /// The run and the call the sheet asked about last frame.
     asking: Option<(String, String)>,
-    /// The scope picked, Once until you pick another.
-    scope: Option<ApprovalScope>,
-    /// What the timed segment reads: 1 hour, or Today from its menu.
-    timed: Option<ApprovalScope>,
 }
 
-/// The tallest the sheet draws a call's arguments before they scroll.
+/// The tallest the sheet draws a call's details before they scroll.
 const TOOL_INPUT_HEIGHT: f32 = 240.0;
 
+/// How wide the approval sheet is, its inset included.
+const SHEET_WIDTH: f32 = 440.0;
+
+/// The side of the Orb's avatar at the top of the sheet.
+const SHEET_AVATAR: f32 = 32.0;
+
 /// The approval sheet (ADR 0009): a kernel dialog that asks before a tool
-/// call runs. Its title is the action in the kernel's words, with the Orb
-/// and the run under it, then the call's full arguments, the plugin and
-/// the tool, and the scope to allow it for: Once, This run, 1 hour (with
-/// Today in its menu) and, when the Orb's file can hold what it asks for,
-/// Always. It opens on Deny, and Escape or a click outside it denies.
+/// call runs. The Orb's avatar leads its title, the action in the
+/// kernel's words, with the Orb and the run under it, then only the
+/// details the title doesn't say: an address, a command line, or the
+/// call's fields by their labels for people. Deny leads, focused, and
+/// Escape or a click outside the sheet denies. Allow allows this call
+/// once, and its menu allows it for the run, for an hour, for today or,
+/// when the Orb's file can hold it, always.
 pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView) {
     let Some(prompt) = app.ai_tool_prompt() else {
         view.asking = None;
@@ -958,48 +962,17 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
     };
     let asking = (prompt.run.clone(), prompt.call.clone());
     let opened = view.asking.as_ref() != Some(&asking);
-    if opened {
-        view.scope = Some(ApprovalScope::Once);
-        view.timed = Some(ApprovalScope::Hour);
-    }
     view.asking = Some(asking);
-    let title = prompt.title.clone();
+    let title = prompt.heading.clone();
     let mut answer = None;
     let modal = crate::common::dialog(ui.ctx(), Id::unique("ai-tool")).show(ui.ctx(), |ui| {
         let builder = UiBuilder::new()
             .accessibility_role(Role::AlertDialog)
             .accessibility_label(&title);
         ui.bounded_scope(builder, |ui| {
-            ui.set_width(440.0);
-            crate::common::dialog_title(ui, &title);
-            let under = if prompt.run_title.trim().is_empty() {
-                prompt.orb.clone()
-            } else {
-                format!("{} · {}", prompt.orb, prompt.run_title)
-            };
-            crate::common::muted(ui, &under);
-            ui.add_space(SPACE_12);
-            arguments(ui, &prompt);
-            ui.add_space(SPACE_8);
-            crate::common::muted(ui, &format!("{} · {}", prompt.plugin_name, prompt.tool));
-            ui.add_space(SPACE_12);
-            scope_control(ui, &prompt, view);
-            let pressed = crate::common::dialog_footer(
-                ui,
-                vec![
-                    Btn::new("Deny"),
-                    Btn::new("Allow").variant(Variant::Default),
-                ],
-            );
-            if opened {
-                pressed[0].request_focus();
-            }
-            if pressed[0].clicked() {
-                answer = Some(None);
-            }
-            if pressed[1].clicked() {
-                answer = Some(Some(view.scope.unwrap_or(ApprovalScope::Once)));
-            }
+            let inset = crate::theme::spacing(ui.ctx()).inset_page;
+            ui.set_width(SHEET_WIDTH - inset * 2.0);
+            answer = sheet(ui, &prompt, opened);
         });
     });
     if answer.is_none() && crate::common::clicked_outside(&modal) {
@@ -1012,95 +985,329 @@ pub(crate) fn tool_prompt(ui: &mut Ui, app: &mut App, view: &mut ToolPromptView)
     }
 }
 
-/// The call's full arguments: one field each, by the names the tool's
-/// schema gives them, or the arguments as JSON when it names none.
-fn arguments(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
-    egui::ScrollArea::vertical()
-        .id_salt("ai-tool-input")
-        .max_height(TOOL_INPUT_HEIGHT)
-        .show(ui, |ui| {
-            if prompt.fields.is_empty() {
-                ui.add(egui::Label::new(RichText::new(&prompt.input).monospace()).wrap())
-                    .accessible_name(&prompt.input);
-                return;
-            }
-            ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-            for (index, (name, value)) in prompt.fields.iter().enumerate() {
-                if index > 0 {
-                    ui.add_space(SPACE_6); // half-step: between two fields of one prompt
+/// The sheet's contents for `prompt`, and your answer when you gave one:
+/// the scope you allowed the call for, or none when you denied it.
+/// `opened` says the sheet opened this frame, which focuses Deny.
+fn sheet(
+    ui: &mut Ui,
+    prompt: &app_core::AiToolPrompt,
+    opened: bool,
+) -> Option<Option<ApprovalScope>> {
+    let roles = crate::theme::spacing(ui.ctx());
+    sheet_header(ui, prompt);
+    if !prompt.details.is_empty() {
+        ui.add_space(SPACE_16);
+        egui::ScrollArea::vertical()
+            .id_salt("ai-tool-input")
+            .max_height(TOOL_INPUT_HEIGHT)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = roles.gap_stack;
+                for detail in &prompt.details {
+                    sheet_detail(ui, detail);
                 }
-                crate::common::muted(ui, name);
-                ui.add(egui::Label::new(value).wrap())
-                    .accessible_name(format!("{name}: {value}"));
-            }
-        });
+            });
+    }
+    ui.add_space((SPACE_24 - ui.spacing().item_spacing.y).max(SPACE_0));
+    let choices = allow_choices(prompt);
+    let mut answer = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = roles.gap_inline;
+        let deny = Btn::new("Deny");
+        let widths = deny.measure(ui) + split_width(ui, !choices.is_empty());
+        ui.add_space((ui.available_width() - widths - roles.gap_inline * 2.0).max(SPACE_0));
+        let denied = deny.show(ui);
+        if opened {
+            denied.request_focus();
+        }
+        if denied.clicked() {
+            answer = Some(None);
+        }
+        if let Some(scope) = allow_button(ui, &choices) {
+            answer = Some(Some(scope));
+        }
+    });
+    answer
 }
 
-/// The scope control: a radio group named "Allow for", whose timed
-/// segment opens a menu with 1 hour and Today once it's picked.
-fn scope_control(ui: &mut Ui, prompt: &app_core::AiToolPrompt, view: &mut ToolPromptView) {
-    let timed = view.timed.unwrap_or(ApprovalScope::Hour);
-    let mut options: Vec<(ApprovalScope, &str, Option<crate::icons::Icon>)> = Vec::new();
-    for scope in &prompt.scopes {
-        match scope {
-            ApprovalScope::Hour => {
-                options.push((timed, timed.label(), Some(crate::icons::CARET_DOWN)));
+/// The sheet's header: the Orb's avatar, then the title, with the Orb and
+/// the run under it on one line, cut between words to fit.
+fn sheet_header(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
+    let palette = Palette::of(ui.ctx());
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = SPACE_12;
+        let (rect, _) = ui.allocate_exact_size(vec2(SHEET_AVATAR, SHEET_AVATAR), Sense::hover());
+        if ui.is_rect_visible(rect) {
+            crate::plugin_view::paint_avatar(
+                ui,
+                rect.center(),
+                SHEET_AVATAR / 2.0,
+                &prompt.avatar,
+                Some(&prompt.orb),
+            );
+        }
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = SPACE_4;
+            crate::common::dialog_title(ui, &prompt.heading);
+            let context = if prompt.run_title.trim().is_empty() {
+                prompt.orb.clone()
+            } else {
+                format!("{} · {}", prompt.orb, prompt.run_title)
+            };
+            let font = font(ui.ctx(), SUPPORTING_SIZE, Weight::Regular);
+            let width = ui.available_width();
+            let shown = app_core::shorten(&context, |text| {
+                ui.painter()
+                    .layout_no_wrap(text.to_owned(), font.clone(), palette.muted_foreground)
+                    .size()
+                    .x
+                    <= width
+            });
+            let response = ui
+                .add(
+                    egui::Label::new(
+                        RichText::new(&shown)
+                            .font(font.clone())
+                            .color(palette.muted_foreground),
+                    )
+                    .truncate(),
+                )
+                .accessible_name(&context);
+            if shown != context {
+                response.on_hover_text(&context);
             }
-            ApprovalScope::Today => {}
-            other => options.push((*other, other.label(), None)),
+        });
+    });
+}
+
+/// One detail of the call, as [`app_core::AiToolDetail`] describes it.
+fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
+    let palette = Palette::of(ui.ctx());
+    match detail {
+        app_core::AiToolDetail::Link(url) => {
+            let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
+            let width = ui.available_width();
+            let shown = middle_cut(url, |text| {
+                ui.painter()
+                    .layout_no_wrap(text.to_owned(), font.clone(), palette.muted_foreground)
+                    .size()
+                    .x
+                    <= width
+            });
+            let response = ui
+                .add(
+                    egui::Label::new(
+                        RichText::new(&shown)
+                            .font(font)
+                            .color(palette.muted_foreground),
+                    )
+                    .sense(Sense::click()),
+                )
+                .accessible_name(url);
+            let response = if shown == *url {
+                response
+            } else {
+                response.on_hover_text(url)
+            };
+            response.context_menu(|ui| {
+                if crate::common::menu_item(ui, None, "Copy", None, false, true).clicked() {
+                    ui.ctx().copy_text(url.clone());
+                    ui.close();
+                }
+            });
+        }
+        app_core::AiToolDetail::Command(line) => {
+            Frame::new()
+                .fill(palette.muted)
+                .corner_radius(radius(0.8))
+                .inner_margin(crate::theme::margin(SPACE_8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.add(egui::Label::new(RichText::new(line).monospace()).wrap())
+                        .accessible_name(line);
+                });
+        }
+        app_core::AiToolDetail::Text(text) => {
+            ui.add(egui::Label::new(text).wrap()).accessible_name(text);
+        }
+        app_core::AiToolDetail::Field { label, value } => {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
+                crate::common::muted(ui, label);
+                ui.add(egui::Label::new(value).wrap())
+                    .accessible_name(format!("{label}: {value}"));
+            });
         }
     }
-    let mut chosen = view.scope.unwrap_or(ApprovalScope::Once);
-    // The timed segment stands for whichever time you picked last.
-    if matches!(chosen, ApprovalScope::Hour | ApprovalScope::Today) {
-        chosen = timed;
+}
+
+/// `text` whole when `fits` takes it, or else its start and its end with
+/// an ellipsis between them, as long as `fits` allows.
+fn middle_cut(text: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(text) {
+        return text.to_owned();
     }
-    let was = chosen;
-    let builder = UiBuilder::new()
-        .accessibility_role(Role::RadioGroup)
-        .accessibility_label("Allow for");
-    let responses = ui
-        .bounded_scope(builder, |ui| {
-            crate::common::segmented_responses(ui, &options, &mut chosen).1
-        })
-        .inner;
-    view.scope = Some(chosen);
-    let Some(index) = options
-        .iter()
-        .position(|(scope, _, _)| matches!(scope, ApprovalScope::Hour | ApprovalScope::Today))
-    else {
-        return;
+    let chars: Vec<char> = text.chars().collect();
+    let cut = |kept: usize| {
+        let end = kept / 2;
+        let start = kept - end;
+        let mut shown: String = chars[..start].iter().collect();
+        shown.push('\u{2026}');
+        shown.extend(&chars[chars.len() - end..]);
+        shown
     };
-    let segment = &responses[index];
-    ui.ctx().accesskit_node_builder(segment.id, |node| {
+    // The most characters that fit, found by halving.
+    let (mut low, mut high) = (0, chars.len());
+    while low < high {
+        let middle = (low + high).div_ceil(2);
+        if fits(&cut(middle)) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    cut(low)
+}
+
+/// The ways Allow's menu offers to allow the call beyond this once, each
+/// with its words, in the order of `prompt`'s scopes.
+fn allow_choices(prompt: &app_core::AiToolPrompt) -> Vec<(ApprovalScope, String)> {
+    prompt
+        .scopes
+        .iter()
+        .filter_map(|scope| {
+            let words = match scope {
+                ApprovalScope::Once => return None,
+                ApprovalScope::Run => "Allow for this run".to_owned(),
+                ApprovalScope::Hour => "Allow for 1 hour".to_owned(),
+                ApprovalScope::Today => "Allow today".to_owned(),
+                ApprovalScope::Always => format!("Always allow {}", prompt.always.as_deref()?),
+            };
+            Some((*scope, words))
+        })
+        .collect()
+}
+
+/// The accessible name of the part of Allow that opens its menu.
+pub(crate) const ALLOW_MENU: &str = "More ways to allow";
+
+/// How wide Allow draws: its text, and the part that opens its menu when
+/// `menu` says it has one.
+fn split_width(ui: &Ui, menu: bool) -> f32 {
+    Btn::new("Allow").measure(ui)
+        + if menu {
+            crate::theme::CONTROL_HEIGHT
+        } else {
+            SPACE_0
+        }
+}
+
+/// Allow, a split button: its text allows the call once, and the arrow at
+/// its end opens a menu of `choices`. Returns the scope you allowed for.
+fn allow_button(ui: &mut Ui, choices: &[(ApprovalScope, String)]) -> Option<ApprovalScope> {
+    let main = Btn::new("Allow").variant(Variant::Default);
+    if choices.is_empty() {
+        return main.show(ui).clicked().then_some(ApprovalScope::Once);
+    }
+    let palette = Palette::of(ui.ctx());
+    let height = crate::theme::CONTROL_HEIGHT;
+    let text_width = main.measure(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(text_width + height, height), Sense::hover());
+    let left = Rect::from_min_size(rect.min, vec2(text_width, height));
+    let right = Rect::from_min_max(pos2(left.right(), rect.top()), rect.max);
+    let allow = ui.interact(left, ui.make_persistent_id("allow-once"), Sense::click());
+    allow.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, "Allow"));
+    let more = ui.interact(right, ui.make_persistent_id("allow-more"), Sense::click());
+    more.widget_info(|| egui::WidgetInfo::labeled(Role::Button, true, ALLOW_MENU));
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&more));
+    ui.ctx().accesskit_node_builder(more.id, |node| {
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
+        node.set_expanded(open);
     });
-    let mut picked = None;
-    // A click on the timed segment once it's picked opens its menu.
-    let open = segment.clicked() && matches!(was, ApprovalScope::Hour | ApprovalScope::Today);
-    egui::Popup::from_response(segment)
-        .kind(egui::PopupKind::Menu)
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let corner = crate::theme::pill();
+        painter.rect_filled(rect, corner, palette.primary);
+        let lighter = palette.primary_foreground.gamma_multiply(0.15);
+        let (start, end) = (
+            egui::CornerRadius {
+                ne: 0,
+                se: 0,
+                ..corner
+            },
+            egui::CornerRadius {
+                nw: 0,
+                sw: 0,
+                ..corner
+            },
+        );
+        if allow.hovered() {
+            painter.rect_filled(left, start, lighter);
+        }
+        if more.hovered() || open {
+            painter.rect_filled(right, end, lighter);
+        }
+        let font = font(ui.ctx(), BODY_SIZE, Weight::Medium);
+        painter.text(
+            left.center(),
+            egui::Align2::CENTER_CENTER,
+            "Allow",
+            font,
+            palette.primary_foreground,
+        );
+        painter.vline(
+            left.right(),
+            left.y_range().shrink(SPACE_8),
+            Stroke::new(
+                crate::theme::HAIRLINE,
+                palette.primary_foreground.gamma_multiply(0.3),
+            ),
+        );
+        let arrow = Rect::from_center_size(
+            right.center(),
+            vec2(crate::theme::ICON_SMALL, crate::theme::ICON_SMALL),
+        );
+        icons::paint(
+            painter,
+            icons::CARET_DOWN,
+            arrow,
+            palette.primary_foreground,
+            false,
+        );
+        if allow.has_focus() {
+            crate::common::focus_ring(painter, left, start, &palette);
+        }
+        if more.has_focus() {
+            crate::common::focus_ring(painter, right, end, &palette);
+        }
+    }
+    let mut allowed = allow.clicked().then_some(ApprovalScope::Once);
+    let roles = crate::theme::spacing(ui.ctx());
+    let label_font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
+    let widest = choices
+        .iter()
+        .map(|(_, words)| {
+            ui.painter()
+                .layout_no_wrap(words.clone(), label_font.clone(), palette.foreground)
+                .size()
+                .x
+        })
+        .fold(SPACE_0, f32::max);
+    egui::Popup::menu(&more)
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
-        .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
         .frame(crate::common::menu_frame(ui.ctx()))
-        .align(egui::RectAlign::BOTTOM_START)
+        .align(egui::RectAlign::BOTTOM_END)
         .gap(SPACE_4)
         .show(|ui| {
-            ui.set_width(140.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for scope in [ApprovalScope::Hour, ApprovalScope::Today] {
-                if crate::common::menu_item(ui, None, scope.label(), None, scope == timed, true)
-                    .clicked()
-                {
-                    picked = Some(scope);
+            ui.set_width(widest + roles.inset_row * 2.0 + SPACE_24);
+            ui.spacing_mut().item_spacing.y = SPACE_0;
+            for (scope, words) in choices {
+                if crate::common::menu_item(ui, None, words, None, false, true).clicked() {
+                    allowed = Some(*scope);
                     ui.close();
                 }
             }
         });
-    if let Some(scope) = picked {
-        view.timed = Some(scope);
-        view.scope = Some(scope);
-    }
+    allowed
 }
 
 /// What the Orb review sheet remembers between frames.

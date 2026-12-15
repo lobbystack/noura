@@ -13,7 +13,7 @@ use crate::commands;
 const PROPERTIES: &str = r#"{
   "type": "object",
   "properties": {
-    "status": {"enum": ["planned", "active", "on-hold", "completed", "cancelled"]}
+    "status": {"title": "Status", "enum": ["planned", "active", "on-hold", "completed", "cancelled"]}
   },
   "additionalProperties": false
 }"#;
@@ -45,8 +45,8 @@ pub(crate) fn tools() -> Vec<Tool> {
                 r#"{{
   "type": "object",
   "properties": {{
-    "title": {{"type": "string", "minLength": 1}},
-    "body": {{"type": "string"}},
+    "title": {{"title": "Title", "type": "string", "minLength": 1}},
+    "body": {{"title": "Overview", "type": "string"}},
     "properties": {PROPERTIES}
   }},
   "required": ["title"],
@@ -66,7 +66,7 @@ pub(crate) fn tools() -> Vec<Tool> {
   "properties": {{
     "id": {{"type": "string"}},
     "expected_revision": {{"type": "string"}},
-    "body": {{"type": "string"}},
+    "body": {{"title": "Overview", "type": "string"}},
     "properties": {PROPERTIES}
   }},
   "required": ["id", "expected_revision"],

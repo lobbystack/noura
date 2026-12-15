@@ -288,7 +288,26 @@ enum Model {
 struct Asked {
     call: String,
     title: String,
+    /// What the sheet shows: its title and its details.
     input: String,
+}
+
+/// What the approval sheet for `prompt` shows, as text: its title, then
+/// each detail on a line.
+fn sheet_text(prompt: &app_core::AiToolPrompt) -> String {
+    let mut shown = prompt.heading.clone();
+    for detail in &prompt.details {
+        shown.push('\n');
+        match detail {
+            app_core::AiToolDetail::Link(text)
+            | app_core::AiToolDetail::Command(text)
+            | app_core::AiToolDetail::Text(text) => shown.push_str(text),
+            app_core::AiToolDetail::Field { label, value } => {
+                shown.push_str(&format!("{label}: {value}"));
+            }
+        }
+    }
+    shown
 }
 
 /// What one case's run did.
@@ -696,7 +715,7 @@ fn run(case: &Case, model: &Model, again: bool) -> Option<Outcome> {
                 asked.push(Asked {
                     call: prompt.call.clone(),
                     title: prompt.title.clone(),
-                    input: prompt.input.clone(),
+                    input: sheet_text(&prompt),
                 });
                 app.answer_ai_approval(&prompt, None).unwrap();
                 continue;

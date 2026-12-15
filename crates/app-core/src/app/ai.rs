@@ -341,6 +341,14 @@ impl App {
         answered
     }
 
+    /// Show `prompt` as the approval sheet, as if a run had asked it,
+    /// until you answer it.
+    #[cfg(feature = "test-hooks")]
+    pub fn show_ai_prompt(&mut self, prompt: AiToolPrompt) {
+        self.session.ai.show_prompt(prompt);
+        self.ai_changed();
+    }
+
     /// Show `question` in Waiting for you as if a run had asked it.
     #[cfg(feature = "test-hooks")]
     pub fn add_ai_question(&mut self, question: AiQuestion) {

@@ -28,8 +28,40 @@ const LARGE: f32 = 36.0;
 /// The room around a side panel's contents.
 const SIDE_MARGIN: f32 = SPACE_16;
 
-/// Paint `avatar` as a circle of `radius` around `center`.
-pub(super) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar) {
+/// What `avatar` shows in its circle: its emoji or letters when the fonts
+/// can draw them, or else the first letter of `name`, the Orb's or the
+/// person's, or nothing. A glyph no font has never draws as a box.
+pub(crate) fn avatar_text(
+    ctx: &egui::Context,
+    avatar: &PluginAvatar,
+    name: Option<&str>,
+) -> Option<String> {
+    let family = font(ctx, BODY_SIZE, Weight::Medium);
+    let drawable =
+        |text: &str| !text.is_empty() && ctx.fonts_mut(|fonts| fonts.has_glyphs(&family, text));
+    if let Some(text) = avatar.text.as_deref() {
+        // The emoji font is monochrome: a presentation selector or a
+        // joiner has no glyph of its own.
+        let text: String = text
+            .chars()
+            .filter(|letter| !matches!(letter, '\u{FE0E}' | '\u{FE0F}' | '\u{200D}'))
+            .collect();
+        let text = text.trim();
+        if drawable(text) {
+            return Some(text.to_owned());
+        }
+    }
+    let letter: String = name?
+        .chars()
+        .find(|letter| letter.is_alphanumeric())?
+        .to_uppercase()
+        .collect();
+    drawable(&letter).then_some(letter)
+}
+
+/// Paint `avatar` as a circle of `radius` around `center`, for `name`,
+/// whose first letter it shows when the fonts can't draw its own text.
+pub(crate) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar, name: Option<&str>) {
     let palette = Palette::of(ui.ctx());
     let base = avatar.color.map_or(palette.muted_foreground, |color| {
         crate::theme::plugin_color(ui.ctx(), color)
@@ -58,9 +90,10 @@ pub(super) fn paint(ui: &Ui, center: Pos2, radius: f32, avatar: &PluginAvatar) {
         mesh.add_triangle(0, step + 1, step + 2);
     }
     painter.add(mesh);
-    let Some(text) = avatar.text.as_deref() else {
+    let Some(text) = avatar_text(ui.ctx(), avatar, name) else {
         return;
     };
+    let text = text.as_str();
     // Dark text on the light colors, white on the others.
     let ink = if matches!(
         avatar.color,
@@ -82,7 +115,7 @@ pub(super) fn large(ui: &mut Ui, avatar: &PluginAvatar) {
     let width = ui.available_width();
     let (_, rect) = ui.allocate_space(vec2(width, LARGE * 2.0 + 8.0));
     if ui.is_rect_visible(rect) {
-        paint(ui, rect.center(), LARGE, avatar);
+        paint(ui, rect.center(), LARGE, avatar, None);
     }
 }
 
@@ -139,7 +172,13 @@ pub(super) fn pill(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
         }
         let mut x = rect.left() + padding.x;
         if let Some(avatar) = avatar {
-            paint(ui, pos2(x + SMALL, rect.center().y), SMALL, avatar);
+            paint(
+                ui,
+                pos2(x + SMALL, rect.center().y),
+                SMALL,
+                avatar,
+                Some(label),
+            );
             x += lead;
         }
         let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size());
@@ -227,4 +266,50 @@ pub(super) fn page_with_side_panel(
                     });
                 });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::{PluginAvatar, PluginColor};
+
+    use super::avatar_text;
+
+    fn avatar(text: &str) -> PluginAvatar {
+        PluginAvatar {
+            text: Some(text.to_owned()),
+            color: Some(PluginColor::Orange),
+        }
+    }
+
+    /// An emoji the fonts hold draws as itself; one they lack, or a
+    /// codepoint no font has, draws as the name's first letter, never as
+    /// a box.
+    #[test]
+    fn an_avatar_draws_its_emoji_or_else_the_name_s_letter() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+        output.textures_delta.clear();
+        let text = |shown: &str, name: Option<&str>| avatar_text(&ctx, &avatar(shown), name);
+        assert_eq!(text("📒", Some("Bookkeeping")).as_deref(), Some("📒"));
+        assert_eq!(text("✉️", Some("Mail")).as_deref(), Some("✉"));
+        assert_eq!(text("AB", Some("Mail")).as_deref(), Some("AB"));
+        assert_eq!(
+            text("\u{10FFFD}", Some("bookkeeping")).as_deref(),
+            Some("B")
+        );
+        assert_eq!(text("\u{10FFFD}", None), None);
+        assert_eq!(
+            avatar_text(
+                &ctx,
+                &PluginAvatar {
+                    text: None,
+                    color: None
+                },
+                Some("Research")
+            )
+            .as_deref(),
+            Some("R")
+        );
+    }
 }

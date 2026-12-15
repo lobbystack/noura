@@ -90,6 +90,10 @@ pub(super) struct OrbJob {
     pub(super) model: Option<String>,
     /// How hard the model reasons, or none for its own default.
     pub(super) effort: Option<Effort>,
+    /// The emoji or letters and the color its file gives, for its
+    /// approvals.
+    pub(super) avatar: Option<String>,
+    pub(super) color: Option<String>,
 }
 
 /// Why an Orb's file doesn't make an Orb, for the plugin.
@@ -1038,6 +1042,8 @@ impl Ai {
             title: start.orb.title.clone(),
             model: start.orb.model.clone(),
             effort: start.orb.effort,
+            avatar: start.orb.avatar.clone(),
+            color: start.orb.color.clone(),
         };
         // A new message moves the thread on: a run that waited in it
         // won't continue.
@@ -1126,6 +1132,8 @@ impl Ai {
             title: orb.title.clone(),
             model: orb.model.clone(),
             effort: orb.effort,
+            avatar: orb.avatar.clone(),
+            color: orb.color.clone(),
         };
         self.add_orb_run(
             &record.id,
