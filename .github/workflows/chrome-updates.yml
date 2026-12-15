@@ -1,0 +1,115 @@
+name: Chrome updates
+
+# Checks Chrome for Testing's Stable channel every 6 hours. When Stable
+# moved, this opens one pull request that moves toolchains/source.json to
+# the new builds, or pushes to that same pull request when it is still
+# open. A release whose notes call it a security fix raises min_chrome in
+# the same pull request. When no signed manifest follows a security
+# release within 2 working days, it opens an issue for the maintainers.
+# docs/releasing.md describes the cadence and what maintainers do.
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: chrome-updates
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Build noura-toolchains
+        run: cargo build --locked -p orb-runtime --features manifest-tool --bin noura-toolchains
+      - name: Read the feeds and the published manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/chrome"
+          mkdir -p "$work/published"
+          curl -sSfL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json -o "$work/cft.json"
+          curl -sSfL -A "Noura chrome updates" https://chromereleases.googleblog.com/feeds/posts/default -o "$work/releases.xml"
+          if gh release download toolchain-manifest --pattern manifest.json --dir "$work/published" 2>/dev/null; then
+            gh api "repos/$GH_REPO/releases/tags/toolchain-manifest" \
+              --jq '.assets[] | select(.name == "manifest.json") | .updated_at' > "$work/published-at"
+          fi
+      - name: Plan the update
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/chrome"
+          source_file=toolchains/source.json
+          open_pr=false
+          if gh pr list --state open --head toolchain-chrome-update --json number --jq '.[0].number' | grep -q .; then
+            open_pr=true
+            git fetch -q origin toolchain-chrome-update
+            git show FETCH_HEAD:toolchains/source.json > "$work/branch-source.json"
+            source_file="$work/branch-source.json"
+          fi
+          args=("$source_file" "$work/cft.json" "$work/releases.xml"
+            --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            --out "$work/source.json"
+            --report "$work/report.json"
+            --open-pr "$open_pr")
+          if [ -f "$work/published/manifest.json" ]; then
+            args+=(--published "$work/published/manifest.json" --published-at "$(cat "$work/published-at")")
+          fi
+          target/debug/noura-toolchains chrome-update "${args[@]}"
+          action="$(jq -r .pullRequest "$work/report.json")"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "issue=$(jq -r '.issue.title // empty' "$work/report.json")" >> "$GITHUB_OUTPUT"
+      - name: Open or update the pull request
+        if: steps.plan.outputs.action != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/chrome"
+          action="$(jq -r .pullRequest "$work/report.json")"
+          jq -r .body "$work/report.json" > "$work/body.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -B toolchain-chrome-update
+          cp "$work/source.json" toolchains/source.json
+          git add toolchains/source.json
+          git commit -q -m "$(jq -r .title "$work/report.json")"
+          git push -q --force origin toolchain-chrome-update
+          if [ "$action" = "create" ]; then
+            gh pr create --base main --head toolchain-chrome-update \
+              --title "$(jq -r .title "$work/report.json")" --body-file "$work/body.md"
+          else
+            number="$(gh pr list --state open --head toolchain-chrome-update --json number --jq '.[0].number')"
+            gh pr edit "$number" --title "$(jq -r .title "$work/report.json")" --body-file "$work/body.md"
+          fi
+      - name: Open an issue when a security release waited too long
+        if: steps.plan.outputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/chrome"
+          title="$(jq -r .issue.title "$work/report.json")"
+          existing="$(TITLE="$title" gh issue list --state open --json title --jq '.[] | select(.title == env.TITLE) | .title' 2>/dev/null || true)"
+          if [ -n "$existing" ]; then
+            exit 0
+          fi
+          jq -r .issue.body "$work/report.json" > "$work/issue.md"
+          gh issue create --title "$title" --body-file "$work/issue.md"

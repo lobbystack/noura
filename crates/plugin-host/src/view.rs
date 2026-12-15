@@ -14,15 +14,15 @@
 //! composer that isn't a conversation's last node or holds anything but
 //! choices and buttons, a popover in another popover or pointing at
 //! anything but an item, a card, an entry or a button of the view, a
-//! column too narrow or too wide, an untitled section or link row, or a
-//! view too large or deep to draw.
+//! column too narrow or too wide, an untitled section or link row, a
+//! host part for no Orb, or a view too large or deep to draw.
 //! [`check_rows`] does the same for the rows of a virtual list.
 
 use std::collections::HashSet;
 
 use crate::{
     ActivityState, Avatar, CalendarEntry, CalendarMode, Choice, Color, Column, EditableStyle,
-    HeadingLevel, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind, PickerOption,
+    HeadingLevel, HostKind, Icon, Item, ItemStatus, MessageAuthor, Node, NodeKind, PickerOption,
     PickerSection, Value, VirtualRow,
 };
 
@@ -297,6 +297,9 @@ pub enum ViewKind {
         chip: Option<String>,
         detail: Option<String>,
     },
+    /// A part Noura draws and answers itself, such as Waiting for you. The
+    /// plugin hears nothing of what you do in it.
+    Host(HostKind),
 }
 
 /// The narrowest and widest a split's first pane may be, in points.
@@ -484,6 +487,7 @@ fn kind_name(kind: &NodeKind) -> &'static str {
         NodeKind::Column(_) => "column",
         NodeKind::Section(_) => "section",
         NodeKind::LinkRow(_) => "link row",
+        NodeKind::Host(_) => "host part",
     }
 }
 
@@ -535,6 +539,10 @@ fn check_node(node: &Node) -> Result<(), ViewError> {
         NodeKind::Section(_) => Ok(()),
         NodeKind::LinkRow(row) if blank(&row.title) => Err(unlabeled()),
         NodeKind::LinkRow(_) => Ok(()),
+        NodeKind::Host(HostKind::OrbCapabilities(orb)) if blank(orb) => {
+            invalid(format!("The host part {id} names no Orb."))
+        }
+        NodeKind::Host(_) => Ok(()),
         NodeKind::Avatar(avatar) => check_avatar(id, avatar),
         NodeKind::Pill(pill) if blank(&pill.label) => Err(unlabeled()),
         NodeKind::Pill(pill) => pill
@@ -1169,7 +1177,8 @@ fn check_children(parent: &Node, nodes: &[Node]) -> Result<(), ViewError> {
         | NodeKind::GroupedPicker(_)
         | NodeKind::Avatar(_)
         | NodeKind::Pill(_)
-        | NodeKind::LinkRow(_) => {
+        | NodeKind::LinkRow(_)
+        | NodeKind::Host(_) => {
             if parent.children.is_empty() {
                 Ok(())
             } else {
@@ -1387,6 +1396,7 @@ fn build(
             chip: row.chip.clone().filter(|chip| !blank(chip)),
             detail: row.detail.clone().filter(|detail| !blank(detail)),
         },
+        NodeKind::Host(kind) => ViewKind::Host(kind.clone()),
     };
     let children: Vec<ViewNode> = node
         .children

@@ -40,17 +40,18 @@ pub use instance::{
     AiRunStatus, AiToolCall, AiToolDefinition, AiToolResult, AiWebPage, AiWebResult, Avatar,
     Calendar, CalendarEntry, CalendarMode, Check, Choice, Color, Column, ColumnPress, Command,
     Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field, Form, GroupedPicker,
-    GroupedPickerOption, Heading, HeadingLevel, Icon, InboxSection, Input, Item, ItemList,
-    ItemStatus, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind,
-    ObjectType, Page, Picker, PickerOption, PickerSection, Pill, Placement, PluginError, Popover,
-    Registration, Section, Services, SettingsSection, SidePanel, SortOrder, Submission, Table,
-    Target, Tool, ToolEffect, Value, VirtualList, VirtualRow,
+    GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, InboxSection, Input, Item,
+    ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node,
+    NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection, Pill, Placement, PluginError,
+    Popover, Registration, Section, Services, SettingsSection, SidePanel, SortOrder, Submission,
+    Table, Target, Tool, ToolEffect, Value, VirtualList, VirtualRow,
 };
 pub use instance::{
     AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,
     MenuBarEntryKind, MicrophoneUse, Notification, NotificationAction, NotificationChoice,
-    PasteMethod, Recording, RecordingOptions, RecordingState, ShortcutEvent, ShortcutState,
-    SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment, SpeechSource,
+    PasteMethod, Recording, RecordingOptions, RecordingState, RunOpening, ShortcutEvent,
+    ShortcutState, SpeechChannel, SpeechMicrophone, SpeechModel, SpeechPreferences, SpeechSegment,
+    SpeechSource,
 };
 pub use manifest::{
     Capability, EventDeclaration, Grant, INTERFACE_VERSIONS, KERNEL_PLUGIN_ID, MANIFEST_FILE,

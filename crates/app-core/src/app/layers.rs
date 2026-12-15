@@ -21,7 +21,7 @@ impl App {
         if self.share_screen().open {
             layers.push(Layer::Share);
         }
-        if self.ai_tool_prompt().is_some() {
+        if self.approval_sheet().is_some() {
             layers.push(Layer::ToolPrompt);
         }
         if self.orb_review().is_some() {
@@ -59,7 +59,7 @@ impl App {
             Layer::UnsavedPrompt => self.keep_editing(),
             Layer::Share => self.share_action(ShareAction::Close),
             Layer::ToolPrompt => {
-                if let Some(prompt) = self.ai_tool_prompt() {
+                if let Some(prompt) = self.approval_sheet() {
                     self.answer_ai_tool(&prompt, false);
                 }
             }

@@ -49,6 +49,7 @@ mod layers;
 mod links;
 mod mcp;
 mod notes;
+mod notices;
 #[cfg(feature = "test-hooks")]
 mod orbs;
 mod palette;
@@ -60,12 +61,17 @@ mod skills;
 mod speech;
 mod view;
 mod viewers;
+mod waiting;
 mod web;
 
 pub use drops::DragOut;
 pub use file_actions::{Question, Rename};
 pub use ignored_files::IgnoredFiles;
 pub use notes::UnsavedPrompt;
+pub use notices::{
+    TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING, TRAY_STOP_ALL, TRAY_STOP_ALL_LABEL, TRAY_WAITING,
+    TrayAnswer, TrayEntry, TrayMenu,
+};
 pub use palette::{
     EMPTY_COMMANDS, GROUP_LIMIT, Palette, PaletteGroup, PaletteItem, PaletteStatus, SearchScope,
 };
@@ -75,6 +81,7 @@ pub use speech::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
     SpeechModelsPage, SpeechShortcut, speech_language_name,
 };
+pub use waiting::WaitingAction;
 
 /// What the window shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,6 +278,11 @@ pub struct App {
     plugins_seen: u64,
     /// The version of the AI service this window shows.
     ai_seen: u64,
+    /// Waiting for you as the AI service and the files last showed it,
+    /// so drawing it reads no file.
+    waiting: std::sync::Mutex<Option<waiting::Seen>>,
+    /// The versions the Orbs' notifications last followed.
+    notices_seen: Option<waiting::Versions>,
     /// How many times running plugins ran code that may write files, as
     /// far as this window's open notes looked at their files.
     plugin_acts_seen: u64,
@@ -373,6 +385,9 @@ pub struct App {
     test_inbox_sections: Vec<crate::plugins::PluginSection>,
     /// What you typed in plugins' name fields that hasn't reached them.
     name_drafts: Vec<NameDraft>,
+    /// The plugin page whose composer takes the keyboard next, as after
+    /// Reply in Waiting for you.
+    composer_focus: Option<String>,
     /// The MCP server AI tools start, once a client offers it.
     mcp: Option<crate::mcp_setup::McpServer>,
     /// Where Test connection stands.
@@ -435,6 +450,8 @@ impl App {
             preferences_seen: 0,
             plugins_seen: 0,
             ai_seen: 0,
+            waiting: std::sync::Mutex::default(),
+            notices_seen: None,
             plugin_acts_seen: 0,
             types_seen: 0,
             closed: false,
@@ -489,6 +506,7 @@ impl App {
             #[cfg(feature = "test-hooks")]
             test_inbox_sections: Vec::new(),
             name_drafts: Vec::new(),
+            composer_focus: None,
             mcp: None,
             mcp_test: crate::mcp_setup::McpTest::default(),
             mcp_answer: None,

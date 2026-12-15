@@ -35,7 +35,9 @@ mod triggers;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
-use plugin_sdk::{Error, Event, Node, ObjectType, Page, Plugin, View, navigation, objects};
+use plugin_sdk::{
+    Error, Event, KernelEvent, Node, ObjectType, Page, Plugin, View, navigation, objects,
+};
 
 use schemas::{
     CHAT, CHAT_MESSAGE, CHAT_MESSAGE_SCHEMA, CHAT_SCHEMA, ORB, ORB_RUN, ORB_RUN_SCHEMA, ORB_SCHEMA,
@@ -175,6 +177,19 @@ impl Plugin for Ai {
             }
         }
         view.into_nodes()
+    }
+
+    /// Noura opened the page on a run, as from Reply in Waiting for you or
+    /// a notification: show its chat.
+    fn handle_kernel_event(event: KernelEvent) {
+        if let KernelEvent::RunOpened(opening) = event {
+            let mut state = state();
+            page::open_chat(&mut state, &opening.chat);
+            if opening.orb != look::DEFAULT_ORB {
+                state.orb = Some(opening.orb);
+            }
+            state.notice = None;
+        }
     }
 
     fn handle_panel_event(object: String, event: Event) {

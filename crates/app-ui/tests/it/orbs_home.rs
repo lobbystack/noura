@@ -708,7 +708,7 @@ fn running_rows_follow_the_run() {
     assert_eq!(sections(harness), ["Running"]);
     assert_eq!(
         row_detail(harness, "When do we launch?").as_deref(),
-        Some("1 min")
+        Some("Just now")
     );
 
     gate.let_go("noura__search_notes");
@@ -815,6 +815,43 @@ fn done_lists_the_week() {
             .data()
             .is_expanded(),
         Some(true)
+    );
+}
+
+/// A run Undo run took back says Undone, not how it ended or how many
+/// files it changed.
+#[test]
+fn an_undone_run_says_undone() {
+    let (path, mut undone) = record(
+        "orb-run_01jd8x3k9q2m7v4c6b1n0p5r81",
+        "Tidy the client list",
+        "succeeded",
+        false,
+        &days_ago(1),
+    );
+    undone = undone.replacen("quiet: false\n", "quiet: false\nundo: undone\n", 1);
+    let key = "534f".repeat(16);
+    let rev = "9f86".repeat(16);
+    undone.push_str(&format!(
+        "- created `Clients/Acme.md` \u{b7} to {rev} \u{b7} key {key}\n"
+    ));
+    let Some(mut opened) = opened(Setup {
+        provider: true,
+        files: vec![(path, undone)],
+        ..Setup::default()
+    }) else {
+        return;
+    };
+    let harness = &mut opened.harness;
+    wait_until(harness, |harness| sections(harness) == ["Done"]);
+    harness.get_by_role_and_label(Role::Button, "Done").click();
+    settle(harness);
+    assert_eq!(
+        rows(harness),
+        [(
+            "Tidy the client list".to_owned(),
+            format!("Undone, {}", this_device())
+        )]
     );
 }
 

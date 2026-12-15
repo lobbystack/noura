@@ -76,8 +76,13 @@ fn a_plugin_registers_commands_inbox_sections_a_settings_page_and_tools() {
         Some("Probe settings".to_owned())
     );
     let tools = plugin.tools().unwrap();
-    assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].name, "echo");
+    assert_eq!(
+        tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>(),
+        ["echo", "widen"]
+    );
     assert_eq!(tools[0].description, "Repeats the text it gets.");
     let schema: serde_json::Value = serde_json::from_str(&tools[0].input_schema).unwrap();
     assert_eq!(schema["required"], serde_json::json!(["text"]));

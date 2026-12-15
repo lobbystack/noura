@@ -1,0 +1,205 @@
+//! Waiting for you, as every screen shows it: Orbs Home, the Inbox and any
+//! plugin page that places it, the menu bar and notifications all read
+//! [`App::waiting`], and every button in it comes back through
+//! [`App::act_on_waiting`], so no plugin answers for you.
+
+use super::App;
+use crate::{AppError, OpenAs, WaitingItem, WaitingKind, approvals::ApprovalScope};
+
+/// What you did to an item in Waiting for you.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WaitingAction {
+    /// Run this call once.
+    Allow,
+    /// Add the call's target to the Orb's file and sign a grant for it.
+    AlwaysAllow,
+    Deny,
+    /// Open the approval sheet, with the call's full arguments.
+    Details,
+    /// Answer a question with one of its choices.
+    Choose(String),
+    /// Open the run, with its message box ready for your words.
+    Reply,
+    /// Open the review sheet of a paused Orb.
+    Review,
+    /// Give a run that reached a limit another budget.
+    Continue,
+}
+
+impl WaitingItem {
+    /// The actions its buttons offer, in the order they show.
+    pub fn actions(&self) -> Vec<WaitingAction> {
+        match &self.kind {
+            WaitingKind::Approval { prompt, .. } => {
+                let mut actions = vec![WaitingAction::Deny, WaitingAction::Allow];
+                if prompt.scopes.contains(&ApprovalScope::Always) {
+                    actions.push(WaitingAction::AlwaysAllow);
+                }
+                actions.push(WaitingAction::Details);
+                actions
+            }
+            WaitingKind::Question { choices, .. } => choices
+                .iter()
+                .cloned()
+                .map(WaitingAction::Choose)
+                .chain([WaitingAction::Reply])
+                .collect(),
+            WaitingKind::Review { .. } => vec![WaitingAction::Review],
+            WaitingKind::Limit { .. } => vec![WaitingAction::Continue],
+        }
+    }
+}
+
+impl WaitingAction {
+    /// Its button's label.
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Allow => "Allow",
+            Self::AlwaysAllow => "Always allow",
+            Self::Deny => "Deny",
+            Self::Details => "Details",
+            Self::Choose(choice) => choice,
+            Self::Reply => "Reply",
+            Self::Review => "Review",
+            Self::Continue => "Continue",
+        }
+    }
+}
+
+fn gone() -> AppError {
+    AppError::new("waiting_gone", "This was answered already.")
+}
+
+/// The AI service's version, the files' listing version and the calls
+/// and questions that wait: what Waiting for you follows.
+pub(super) type Versions = (u64, u64, u64);
+
+/// Waiting for you as `versions` showed it.
+pub(super) struct Seen {
+    versions: Versions,
+    items: Vec<WaitingItem>,
+}
+
+impl App {
+    /// Everything that waits for you in the open workspace, newest first.
+    /// Reads the files only after the AI service or the files changed, so
+    /// a window can draw it every frame, even while a save holds the
+    /// workspace.
+    pub fn waiting(&self) -> Vec<WaitingItem> {
+        let versions = self.waiting_versions();
+        let mut seen = self
+            .waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(seen) = seen.as_ref().filter(|seen| seen.versions == versions) {
+            return seen.items.clone();
+        }
+        let items = self.session.ai.waiting();
+        *seen = Some(Seen {
+            versions,
+            items: items.clone(),
+        });
+        items
+    }
+
+    /// What Waiting for you follows now.
+    pub(super) fn waiting_versions(&self) -> Versions {
+        (
+            self.session.ai.version(),
+            self.session.listing_version(),
+            self.session.ai.waiting_fingerprint(),
+        )
+    }
+
+    /// The second line of `item` now: the Orb, the run and how long ago
+    /// it asked, or why it waits.
+    pub fn waiting_detail(&self, item: &WaitingItem) -> String {
+        item.detail(self.system.now())
+    }
+
+    /// Do `action` to `item`, as its button in Waiting for you does.
+    pub fn act_on_waiting(
+        &mut self,
+        item: &WaitingItem,
+        action: &WaitingAction,
+    ) -> Result<(), AppError> {
+        if !item.actions().contains(action) {
+            return Err(gone());
+        }
+        match (&item.kind, action) {
+            (WaitingKind::Approval { prompt, .. }, WaitingAction::Details) => {
+                if !self
+                    .session
+                    .ai
+                    .open_approval_sheet(&prompt.run, &prompt.call)
+                {
+                    return Err(gone());
+                }
+                Ok(())
+            }
+            (WaitingKind::Approval { prompt, .. }, _) => {
+                let scope = match action {
+                    WaitingAction::Allow => Some(ApprovalScope::Once),
+                    WaitingAction::AlwaysAllow => Some(ApprovalScope::Always),
+                    _ => None,
+                };
+                self.answer_ai_approval(prompt, scope)
+            }
+            (WaitingKind::Question { .. }, WaitingAction::Choose(choice)) => {
+                let run = item.run_id().ok_or_else(gone)?.to_owned();
+                self.answer_ai_question(&run, choice)
+            }
+            (WaitingKind::Question { .. }, _) => {
+                self.open_ai_run(&item.orb.id, item.run.as_ref(), true);
+                Ok(())
+            }
+            (WaitingKind::Review { .. }, _) => self.review_orb(&item.orb.id),
+            (WaitingKind::Limit { .. }, _) => {
+                let run = item.run_id().ok_or_else(gone)?.to_owned();
+                self.continue_ai_run(&run)
+            }
+        }
+    }
+
+    /// Open the Orbs page on the run `run` of the Orb `orb`, and with
+    /// `reply` get its message box ready for your words. The AI plugin
+    /// hears which run to show; Noura opens the page.
+    pub fn open_ai_run(&mut self, orb: &str, run: Option<&crate::RunRef>, reply: bool) {
+        let page = crate::plugins::page_id(crate::ai::orbs::ORB_PLUGIN, "ai");
+        self.open_page(&page, OpenAs::Kept);
+        let Some(run) = run else {
+            return;
+        };
+        let event = plugin_host::KernelEvent::RunOpened(plugin_host::RunOpening {
+            run: run.run.clone(),
+            chat: run.chat.clone(),
+            orb: orb.to_owned(),
+        });
+        self.session
+            .plugins()
+            .send(crate::plugins::PluginInput::Kernel {
+                plugin: crate::ai::orbs::ORB_PLUGIN,
+                event,
+            });
+        if reply {
+            self.composer_focus = Some(page);
+        }
+    }
+
+    /// Whether the composer of the plugin page `page` should take the
+    /// keyboard now, as after Reply. Asking takes the request.
+    pub fn take_composer_focus(&mut self, page: &str) -> bool {
+        if self.composer_focus.as_deref() == Some(page) {
+            self.composer_focus = None;
+            return true;
+        }
+        false
+    }
+
+    /// Note whether a window you work in shows Waiting for you this frame.
+    /// While one does, a plain chat's call waits there instead of opening
+    /// its sheet, and nothing it lists sends a notification.
+    pub fn set_waiting_on_screen(&mut self, shown: bool) {
+        self.session.ai.set_waiting_on_screen(shown);
+    }
+}

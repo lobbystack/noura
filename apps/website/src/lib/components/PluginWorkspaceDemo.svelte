@@ -256,12 +256,12 @@
 			.map((p) => p.aiAction);
 		if (locale === 'fr') {
 			return extras.length === 0
-				? 'L’IA lit et modifie vos notes Markdown après votre accord.'
-				: `L’IA lit vos notes et peut ${extras.join(', ')} après votre accord.`;
+				? 'L’IA lit et modifie vos notes Markdown; Noura demande avant toute action conséquente.'
+				: `L’IA lit vos notes et peut ${extras.join(', ')}; Noura demande avant toute action conséquente.`;
 		}
 		return extras.length === 0
-			? 'AI reads and edits Markdown notes after you approve each change.'
-			: `AI reads notes and can ${extras.join(', ')} after you approve each change.`;
+			? 'AI reads and edits Markdown notes, and Noura asks before consequential actions.'
+			: `AI reads notes and can ${extras.join(', ')}; Noura asks before consequential actions.`;
 	});
 
 	const ui = $derived(

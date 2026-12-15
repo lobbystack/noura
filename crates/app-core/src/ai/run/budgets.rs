@@ -28,6 +28,8 @@ pub struct AiWaitingRun {
     pub orb: String,
     /// The chat or thread its messages are in.
     pub chat: String,
+    /// Its title, when its record has one.
+    pub title: Option<String>,
     /// The budget it reached.
     pub limit: Limit,
     /// What ran out, in words, such as "Took 50 steps".
@@ -103,6 +105,7 @@ impl Ai {
                     run: record.id,
                     orb: record.orb_id,
                     chat: record.chat_id,
+                    title: record.title.filter(|title| !title.trim().is_empty()),
                     limit,
                     since: record.finished,
                 }

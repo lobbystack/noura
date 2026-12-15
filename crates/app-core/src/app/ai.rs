@@ -251,10 +251,43 @@ impl App {
         continued
     }
 
+    /// Every sign-in or payment a run waits for you to finish in its
+    /// browser, the newest first: "Sign in to example.com" or "Pay on
+    /// example.com". Taking over the run's browser and handing it back
+    /// finishes it.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub fn ai_browser_waits(&self) -> Vec<crate::AiBrowserWait> {
+        self.session.ai.browser_waits()
+    }
+
+    /// You finished the sign-in or payment the run `run` waits for, and
+    /// it goes on.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub fn finish_ai_browser_wait(&mut self, run: &str) {
+        self.session.ai.finish_browser_wait(run);
+    }
+
+    /// The Orb's browser the run `run` uses, for its live view and
+    /// takeover, once the run used it.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub fn ai_run_browser(
+        &self,
+        run: &str,
+    ) -> Option<std::sync::Arc<orb_runtime::browser::OrbBrowser>> {
+        self.session.ai.run_browser(run)
+    }
+
     /// The tool call waiting for your answer, if one is: the model asked to
     /// run a plugin's tool with this input.
     pub fn ai_tool_prompt(&self) -> Option<AiToolPrompt> {
         self.session.ai.tool_prompt()
+    }
+
+    /// The call the approval sheet shows now, if one: the one you opened
+    /// with Details, or a plain chat's call while Waiting for you doesn't
+    /// show. An Orb's call waits in Waiting for you until you open it.
+    pub fn approval_sheet(&self) -> Option<AiToolPrompt> {
+        self.session.ai.sheet_prompt()
     }
 
     /// Answer the prompt about `prompt`'s tool call: run it once, or not.
@@ -313,6 +346,14 @@ impl App {
         }
         self.ai_changed();
         answered
+    }
+
+    /// Show `prompt` as the approval sheet, as if a run had asked it,
+    /// until you answer it.
+    #[cfg(feature = "test-hooks")]
+    pub fn show_ai_prompt(&mut self, prompt: AiToolPrompt) {
+        self.session.ai.show_prompt(prompt);
+        self.ai_changed();
     }
 
     /// Show `question` in Waiting for you as if a run had asked it.

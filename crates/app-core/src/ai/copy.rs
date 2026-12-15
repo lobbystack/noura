@@ -1,12 +1,18 @@
 //! The words Orbs show that Noura, not the AI plugin, decides: how a run
-//! stands, what it does now, and where it runs. Every client takes them
-//! from here, so a phone and the desktop say the same thing. They follow
-//! the Strings table of the Orbs interface design.
+//! stands, what it does now, where it runs, why an Orb waits for review
+//! and what changed in what it may do. Every client takes them from here,
+//! so a phone and the desktop say the same thing. They follow the Strings
+//! table of the Orbs interface design.
 
+mod triggers;
+
+use jiff::{Timestamp, tz::TimeZone};
 use serde_json::Value;
-use workspace_format::orb::RunStatus;
+use workspace_format::orb::{ApprovalMode, Capabilities, EVERYTHING, RunStatus};
 
-use crate::Platform;
+use crate::{Platform, grants::PauseReason};
+
+pub use triggers::words as trigger_words;
 
 /// The ID of the place that is this device.
 pub const THIS_DEVICE: &str = "this-device";
@@ -19,6 +25,146 @@ pub fn this_device(platform: Platform) -> &'static str {
         Platform::Windows => "This PC",
         Platform::Linux => "This computer",
     }
+}
+
+/// `This Mac`, `This PC` or `This computer` in the middle of a sentence:
+/// `this Mac`.
+fn this_device_in_a_sentence(platform: Platform) -> &'static str {
+    match platform {
+        Platform::MacOs => "this Mac",
+        Platform::Windows => "this PC",
+        Platform::Linux => "this computer",
+    }
+}
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// A day as a sentence names it: `3 December`, with its year when it
+/// isn't the year of `now`, in `zone`.
+fn day(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+    let date = at.to_zoned(zone.clone()).date();
+    let month = MONTHS[usize::try_from(date.month() - 1).unwrap_or(0)];
+    if date.year() == now.to_zoned(zone.clone()).date().year() {
+        format!("{} {month}", date.day())
+    } else {
+        format!("{} {month} {}", date.day(), date.year())
+    }
+}
+
+/// Why an Orb waits for review, in one sentence, as its review sheet and
+/// Waiting for you say it on `platform`, with days in `zone`.
+pub fn pause_reason(
+    reason: &PauseReason,
+    platform: Platform,
+    now: Timestamp,
+    zone: &TimeZone,
+) -> String {
+    match reason {
+        PauseReason::ChangedBy(name) => format!("{name} changed what it can do."),
+        PauseReason::ChangedByItself => "It changed what it can do.".to_owned(),
+        PauseReason::ChangedBySomeone => "Someone changed what it can do.".to_owned(),
+        PauseReason::Ended(until) => {
+            format!("Your approval ended on {}.", day(*until, now, zone))
+        }
+        PauseReason::NotHere => format!(
+            "It isn't set to run on {}.",
+            this_device_in_a_sentence(platform)
+        ),
+        PauseReason::NotApproved => "Not approved yet.".to_owned(),
+        PauseReason::Other(pause) => pause.reason().to_owned(),
+    }
+}
+
+/// A folder or an object a capability names, as a line names it: its
+/// last part without `.md` or a trailing slash, as `Finance` for
+/// `Work/Finance/`.
+fn place_name(target: &str) -> &str {
+    let target = target.trim_end_matches('/');
+    let last = target.rsplit('/').next().unwrap_or(target);
+    last.strip_suffix(".md").unwrap_or(last)
+}
+
+/// What `capabilities` allow, one line each, in the order ADR 0009 lists
+/// the fields, as the review sheet words them. `provider` names each
+/// provider, and `plugin_name` each plugin.
+pub fn capability_lines(
+    capabilities: &Capabilities,
+    provider: &dyn Fn(&str) -> String,
+    plugin_name: &dyn Fn(&str) -> String,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    for tool in &capabilities.tools {
+        if let Some((plugin, name)) = tool.split_once("__") {
+            let plugin = plugin_name(plugin);
+            lines.push(if name == "*" {
+                format!("Use {plugin}")
+            } else {
+                format!("Use {plugin}: {name}")
+            });
+        }
+    }
+    if capabilities.reads.is_empty() {
+        lines.push("Read the whole workspace".to_owned());
+    }
+    for read in &capabilities.reads {
+        lines.push(format!("Read {}", place_name(read)));
+    }
+    for write in &capabilities.writes {
+        lines.push(if write == EVERYTHING {
+            "Change files in the whole workspace".to_owned()
+        } else {
+            format!("Change files in {}", place_name(write))
+        });
+    }
+    for trigger in &capabilities.triggers {
+        let words = trigger_words(trigger);
+        lines.push(if trigger.trim_start().starts_with("schedule ") {
+            format!("Run on a schedule: {words}")
+        } else {
+            // `When a meeting ends` reads `Run when a meeting ends`.
+            let mut letters = words.chars();
+            let words: String = letters
+                .next()
+                .map(|first| first.to_lowercase().chain(letters).collect())
+                .unwrap_or_default();
+            format!("Run {words}")
+        });
+    }
+    for host in &capabilities.network {
+        lines.push(format!("Reach {host}"));
+    }
+    for connector in &capabilities.connectors {
+        lines.push(format!("Use {connector}"));
+    }
+    if capabilities.code {
+        lines.push("Run code".to_owned());
+    }
+    if capabilities.browser {
+        lines.push("Use a browser".to_owned());
+    }
+    if capabilities.full_access {
+        lines.push("Full access".to_owned());
+    }
+    if capabilities.approval == ApprovalMode::Auto {
+        lines.push("Stop asking before changes".to_owned());
+    }
+    if let Some(id) = &capabilities.provider {
+        lines.push(format!("Use {}", provider(id)));
+    }
+    lines
 }
 
 /// How a run stands or ended, in a word or two. `quiet` says it found
@@ -116,6 +262,75 @@ pub fn done(tool: &str, arguments: &str) -> Option<String> {
     })
 }
 
+/// What a run does while a call to the browser tool `tool` with
+/// `arguments` runs, naming the element by `element`, its name as the
+/// snapshot showed it: `Clicking "Subscribe"`, `Typing in "Email"`. Never
+/// the text typed. None for a tool that isn't the browser's.
+pub fn browser_doing(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
+    browser_words(tool, arguments, element, false)
+}
+
+/// What a run did once a call to the browser tool `tool` ended:
+/// `Clicked "Subscribe"`, `Typed in "Email"`, `Opened twilio.com/pricing`.
+pub fn browser_done(tool: &str, arguments: &str, element: Option<&str>) -> Option<String> {
+    browser_words(tool, arguments, element, true)
+}
+
+fn browser_words(tool: &str, arguments: &str, element: Option<&str>, done: bool) -> Option<String> {
+    let tool = tool.strip_prefix("noura__browser_")?;
+    let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();
+    let field = |name: &str| arguments[name].as_str().map(one_line);
+    let quoted = |text: &str| format!("\u{201c}{}\u{201d}", one_line(text));
+    let named = element.map(quoted);
+    let (doing, did) = match tool {
+        "open" => {
+            let url = field("url").map_or_else(|| "a page".to_owned(), |url| page(&url));
+            return Some(if done {
+                format!("Opened {url}")
+            } else {
+                format!("Reading {url}")
+            });
+        }
+        "snapshot" => ("Reading the page".to_owned(), "Read the page".to_owned()),
+        "click" => {
+            let what = named.unwrap_or_else(|| "on the page".to_owned());
+            (format!("Clicking {what}"), format!("Clicked {what}"))
+        }
+        "type" => {
+            let what = named.unwrap_or_else(|| "a field".to_owned());
+            (format!("Typing in {what}"), format!("Typed in {what}"))
+        }
+        "select" => {
+            let what =
+                field("value").map_or_else(|| "an option".to_owned(), |value| quoted(&value));
+            (format!("Picking {what}"), format!("Picked {what}"))
+        }
+        "press" => {
+            let key = field("key").unwrap_or_else(|| "a key".to_owned());
+            (format!("Pressing {key}"), format!("Pressed {key}"))
+        }
+        "scroll" => ("Scrolling".to_owned(), "Scrolled".to_owned()),
+        "back" => ("Going back".to_owned(), "Went back".to_owned()),
+        "tabs" => ("Looking at tabs".to_owned(), "Looked at tabs".to_owned()),
+        "screenshot" => (
+            "Taking a screenshot".to_owned(),
+            "Took a screenshot".to_owned(),
+        ),
+        "upload" => {
+            let file = field("path")
+                .and_then(|path| {
+                    std::path::Path::new(&path)
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                })
+                .unwrap_or_else(|| "a file".to_owned());
+            (format!("Uploading {file}"), format!("Uploaded {file}"))
+        }
+        _ => return None,
+    };
+    Some(if done { did } else { doing })
+}
+
 /// The longest a step's words run, in characters, so a long address or
 /// query can't fill a row.
 const STEP_CHARS: usize = 80;
@@ -135,6 +350,61 @@ fn one_line(text: &str) -> String {
     let mut cut: String = line.chars().take(STEP_CHARS - 1).collect();
     cut.push('\u{2026}');
     cut
+}
+
+/// How Home says a run ended once Undo run took it back.
+pub const UNDONE: &str = "Undone";
+
+/// `text` on one line, whole when `fits` takes it, or else cut after the
+/// last whole word that leaves room for the ellipsis that ends it. A
+/// first word too long to fit is cut inside. Every place a run's or a
+/// chat's title is cut uses this, so they all cut alike.
+pub fn shorten(text: &str, fits: impl Fn(&str) -> bool) -> String {
+    let line: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+    if fits(&line) {
+        return line;
+    }
+    let ended = |start: &str| {
+        let mut cut = start
+            .trim_end_matches([',', ';', ':', '.', '-', '\u{2013}', '\u{2014}', ' '])
+            .to_owned();
+        cut.push('\u{2026}');
+        cut
+    };
+    let words: Vec<&str> = line.split(' ').collect();
+    let mut best = None;
+    for count in 1..words.len() {
+        let cut = ended(&words[..count].join(" "));
+        if fits(&cut) {
+            best = Some(cut);
+        } else {
+            break;
+        }
+    }
+    if let Some(best) = best {
+        return best;
+    }
+    let chars: Vec<char> = line.chars().collect();
+    let mut kept = chars.len();
+    while kept > 0 {
+        kept -= 1;
+        let cut = ended(&chars[..kept].iter().collect::<String>());
+        if fits(&cut) {
+            return cut;
+        }
+    }
+    "\u{2026}".to_owned()
+}
+
+/// `text` cut by [`shorten`] to at most `chars` characters.
+pub fn short_title(text: &str, chars: usize) -> String {
+    shorten(text, |cut| cut.chars().count() <= chars)
 }
 
 /// A page's address without its scheme, `www.`, query or trailing slash:
@@ -168,12 +438,51 @@ fn plugin_tool(name: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn titles_cut_between_words_with_an_ellipsis() {
+        let title = "Plan the vegetable garden for spring, with beds for tomatoes and beans";
+        let short = short_title(title, 40);
+        assert_eq!(short, "Plan the vegetable garden for spring\u{2026}");
+        assert!(short.chars().count() <= 40);
+        assert_eq!(short_title("Plan the garden", 40), "Plan the garden");
+        // A first word too long is cut inside it.
+        assert_eq!(short_title(&"a".repeat(10), 5), "aaaa\u{2026}");
+        // Line breaks and tabs read as spaces.
+        assert_eq!(short_title("Plan\nthe\tgarden", 40), "Plan the garden");
+    }
+
     fn doing_(tool: &str, arguments: &str) -> String {
         doing(tool, arguments).unwrap()
     }
 
     fn done_(tool: &str, arguments: &str) -> String {
         done(tool, arguments).unwrap()
+    }
+
+    #[test]
+    fn browser_steps_name_the_element_and_never_the_text() {
+        let typed = r#"{"ref":"e3","text":"hunter2"}"#;
+        assert_eq!(
+            browser_doing("noura__browser_type", typed, Some("Password")).unwrap(),
+            "Typing in \u{201c}Password\u{201d}"
+        );
+        let done = browser_done("noura__browser_type", typed, Some("Password")).unwrap();
+        assert_eq!(done, "Typed in \u{201c}Password\u{201d}");
+        assert!(!done.contains("hunter2"));
+        assert_eq!(
+            browser_done("noura__browser_click", r#"{"ref":"e2"}"#, Some("Subscribe")).unwrap(),
+            "Clicked \u{201c}Subscribe\u{201d}"
+        );
+        assert_eq!(
+            browser_done(
+                "noura__browser_open",
+                r#"{"url":"https://www.twilio.com/pricing"}"#,
+                None
+            )
+            .unwrap(),
+            "Opened twilio.com/pricing"
+        );
+        assert_eq!(browser_doing("noura__read", "{}", None), None);
     }
 
     #[test]

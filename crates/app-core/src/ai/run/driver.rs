@@ -113,6 +113,9 @@ pub(crate) struct RunHooks {
     pub(crate) starts: HashMap<String, Vec<String>>,
     /// The runs a test stopped as a quit would.
     pub(crate) stopped: Vec<String>,
+    /// An approval sheet no run asked for, which shows until you answer
+    /// it.
+    pub(crate) shown: Option<crate::AiToolPrompt>,
 }
 
 impl Ai {
@@ -127,6 +130,9 @@ impl Ai {
         // The default Orb runs commands (ADR 0011).
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         tools.extend(super::super::commands::definitions());
+        // And browses in its own browser.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        tools.extend(super::super::browser::definitions());
         Ok(tools)
     }
 
@@ -491,6 +497,10 @@ impl Ai {
             Effect::Request { .. } => Some(self.request_step(id, engine, local)),
             Effect::AskApproval { call } => self.ask_approval(id, engine, local, &call),
             Effect::RunTool { call, key } => {
+                // A step boundary: an Orb's browser older than the
+                // manifest's floor restarts on the newest build first.
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                self.upgrade_browser_if_below_floor(id);
                 self.start_tool(id, engine, local, &call, &key);
                 None
             }
@@ -1093,7 +1103,10 @@ impl Ai {
                     }
                     Err(_) => None,
                 };
-                if let Some(words) = copy::doing(&info.call.name, &info.call.arguments) {
+                let doing = ai
+                    .browser_step(&run, &info.call.name, &info.call.arguments, false)
+                    .or_else(|| copy::doing(&info.call.name, &info.call.arguments));
+                if let Some(words) = doing {
                     ai.set_step(&run, words);
                 }
                 ai.gate(&info.call.name);
@@ -1127,7 +1140,10 @@ impl Ai {
                 if stopped.load(Ordering::SeqCst) {
                     return;
                 }
-                if let Some(words) = copy::done(&info.call.name, &info.call.arguments) {
+                let done = ai
+                    .browser_step(&run, &info.call.name, &info.call.arguments, true)
+                    .or_else(|| copy::done(&info.call.name, &info.call.arguments));
+                if let Some(words) = done {
                     ai.set_step(&run, words);
                 }
                 if let Err(error) = written {
@@ -1310,9 +1326,13 @@ impl Ai {
     /// Show the run as ended with `ending`, and write how it ended to its
     /// record.
     fn end_run(&self, id: &str, ending: &Ending) {
-        // Its commands stop; a run that only waits keeps its stage.
+        // Its browser's network pass closes and its commands stop; a run
+        // that only waits keeps its stage.
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        self.end_commands(id, matches!(ending, Ending::Waiting(_)));
+        {
+            self.end_browser(id);
+            self.end_commands(id, matches!(ending, Ending::Waiting(_)));
+        }
         {
             let mut state = lock(&self.state);
             state.approvals.retain(|waiting| waiting != id);
@@ -1801,7 +1821,9 @@ fn target_of(
 /// Whether a call to `target` may send something outside the workspace:
 /// a web tool, or any plugin's tool.
 fn leaves_the_workspace(target: &Target) -> bool {
-    target.plugin != KERNEL_PLUGIN_ID || crate::ai::orbs::is_web_tool(&target.tool)
+    target.plugin != KERNEL_PLUGIN_ID
+        || crate::ai::orbs::is_web_tool(&target.tool)
+        || target.tool.starts_with("browser_")
 }
 
 fn reach_of(target: Option<&Target>) -> Reach {

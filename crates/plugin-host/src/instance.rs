@@ -34,7 +34,7 @@ use bindings::Plugin;
 pub use bindings::exports::noura::plugin::commands::Command;
 pub use bindings::exports::noura::plugin::inbox::Section as InboxSection;
 pub use bindings::exports::noura::plugin::kernel_events::{
-    KernelEvent, MicrophoneUse, NotificationChoice, ShortcutEvent,
+    KernelEvent, MicrophoneUse, NotificationChoice, RunOpening, ShortcutEvent,
 };
 pub use bindings::exports::noura::plugin::object_types::ObjectType;
 pub use bindings::exports::noura::plugin::tools::{Effect as ToolEffect, Tool};
@@ -70,9 +70,9 @@ pub(crate) use bindings::noura::plugin::types::Error as CallError;
 pub use bindings::noura::plugin::ui::{
     Activity, ActivityState, Avatar, Calendar, CalendarEntry, CalendarMode, Check, Choice, Color,
     Column, ColumnPress, Composer, DatePicker, Editable, EditableStyle, EmptyState, Event, Field,
-    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, Icon, Input, Item, ItemList,
-    LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind, Picker,
-    PickerOption, PickerSection, Pill, Popover, Section, SidePanel, SortOrder,
+    Form, GroupedPicker, GroupedPickerOption, Heading, HeadingLevel, HostKind, Icon, Input, Item,
+    ItemList, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node, NodeKind,
+    Picker, PickerOption, PickerSection, Pill, Popover, Section, SidePanel, SortOrder,
     Status as ItemStatus, Submission, Table, Target, Value, VirtualList, VirtualRow,
 };
 use bindings::noura::plugin::{
@@ -200,21 +200,20 @@ impl Clock {
         }
     }
 
-    /// The limit the call has passed, if any: its own work's deadline
-    /// first, then the whole call's.
-    fn passed(&self) -> Option<Duration> {
-        if self.used() >= self.deadline {
-            Some(self.deadline)
-        } else if self.started.elapsed() >= self.max_time {
-            Some(self.max_time)
-        } else {
-            None
+    /// Where the call stands once `elapsed` has gone by since it started:
+    /// the limit it passed, its own work's deadline first, or else the
+    /// time its own work has left. It reads no clock, so the check and
+    /// what's left come from one reading, however slowly the call runs.
+    fn at(&self, elapsed: Duration) -> Result<Duration, Duration> {
+        let used = elapsed.saturating_sub(self.waited);
+        let left = match self.deadline.checked_sub(used) {
+            Some(left) if !left.is_zero() => left,
+            _ => return Err(self.deadline),
+        };
+        if elapsed >= self.max_time {
+            return Err(self.max_time);
         }
-    }
-
-    /// The plugin's own time in the call so far.
-    fn used(&self) -> Duration {
-        self.started.elapsed().saturating_sub(self.waited)
+        Ok(left)
     }
 }
 
@@ -1370,14 +1369,12 @@ impl PluginInstance {
         // spent waiting for the network or another plugin buys more ticks.
         store.epoch_deadline_callback(|mut store| {
             let clock = &mut store.data_mut().clock;
-            match clock.passed() {
-                Some(limit) => {
+            match clock.at(clock.started.elapsed()) {
+                Err(limit) => {
                     clock.passed = Some(limit);
                     Ok(UpdateDeadline::Interrupt)
                 }
-                None => Ok(UpdateDeadline::Continue(deadline_ticks(
-                    clock.deadline - clock.used(),
-                ))),
+                Ok(left) => Ok(UpdateDeadline::Continue(deadline_ticks(left))),
             }
         });
         let mut linker = Linker::new(engine);
@@ -1542,6 +1539,7 @@ impl PluginInstance {
             KernelEvent::MicrophoneInUse(_)
             | KernelEvent::MicrophoneFree
             | KernelEvent::RecordingChanged(_) => "speech",
+            KernelEvent::RunOpened(_) => "ai",
         })?;
         let events = self
             .exports
@@ -1760,5 +1758,46 @@ fn failure(
         },
         Failure::MemoryCap { cap_bytes } => PluginError::MemoryCap { cap_bytes },
         Failure::Other(message) => other(message),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clock() -> Clock {
+        Clock {
+            started: Instant::now(),
+            waited: Duration::from_millis(50),
+            deadline: Duration::from_millis(200),
+            max_time: Duration::from_millis(1_000),
+            passed: None,
+        }
+    }
+
+    /// The deadline check works from one reading of the clock: a call that
+    /// reaches its deadline, or runs past it before the check reads the
+    /// time, ends at its deadline instead of subtracting past zero.
+    #[test]
+    fn a_call_at_or_past_its_deadline_ends_there() {
+        let clock = clock();
+        let ms = Duration::from_millis;
+        assert_eq!(clock.at(ms(0)), Ok(ms(200)));
+        // Waiting for the network or another plugin doesn't count.
+        assert_eq!(clock.at(ms(249)), Ok(ms(1)));
+        assert_eq!(clock.at(ms(250)), Err(ms(200)));
+        assert_eq!(clock.at(ms(251)), Err(ms(200)));
+        assert_eq!(clock.at(Duration::MAX), Err(ms(200)));
+    }
+
+    /// Past the whole call's limit, a call ends there even with its own
+    /// work's time left.
+    #[test]
+    fn a_call_that_waits_past_its_whole_limit_ends_there() {
+        let mut clock = clock();
+        clock.waited = Duration::from_millis(950);
+        let ms = Duration::from_millis;
+        assert_eq!(clock.at(ms(999)), Ok(ms(151)));
+        assert_eq!(clock.at(ms(1_000)), Err(ms(1_000)));
     }
 }

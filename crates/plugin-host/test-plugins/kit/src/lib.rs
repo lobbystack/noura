@@ -35,6 +35,9 @@
 //!   Bean from Vegetables, then Vegetables, with Bean, Carrot and Pea, then
 //!   Herbs, with Basil and Dill, then Seeds, with Seed 1 to Seed 600. It
 //!   shows the crop each pick chose, Bean at first.
+//! - `host`, titled Host: the button Mine, then Waiting for you and the
+//!   default Orb's Ask before changes, which Noura draws and answers
+//!   itself, so the plugin hears only of Mine.
 
 use std::sync::Mutex;
 
@@ -206,6 +209,9 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
     f(state)
 }
 
+/// The default Orb's ID, whose switch the Host page places.
+const DEFAULT_ORB: &str = "orb_00000000000000000000000000";
+
 struct Kit;
 
 impl Plugin for Kit {
@@ -219,6 +225,7 @@ impl Plugin for Kit {
             ("board", "Board"),
             ("calendar", "Calendar"),
             ("pickers", "Pickers"),
+            ("host", "Host"),
         ]
         .into_iter()
         .map(|(id, title)| Page {
@@ -238,6 +245,7 @@ impl Plugin for Kit {
                 "board" => "Board",
                 "calendar" => "Calendar",
                 "pickers" => "Pickers",
+                "host" => "Host",
                 _ => "Seeds",
             };
             let mut view = View::panel("root", Some(title));
@@ -249,6 +257,13 @@ impl Plugin for Kit {
                 "board" => board(&mut view, state),
                 "calendar" => calendar(&mut view, state),
                 "pickers" => pickers(&mut view, state),
+                // Parts Noura draws itself, beside a button of the
+                // plugin's own, so a press there is the only event.
+                "host" => {
+                    view.button(View::ROOT, "mine", "Mine");
+                    view.waiting(View::ROOT, "waiting");
+                    view.orb_capabilities(View::ROOT, "capabilities", DEFAULT_ORB);
+                }
                 "broken-rows" => {
                     let asked = if state.broken_asks.is_empty() {
                         "none".to_owned()

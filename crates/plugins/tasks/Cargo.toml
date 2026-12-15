@@ -23,3 +23,6 @@ serde_json.workspace = true
 # against the schema the plugin declares. Tests only: the plugin reaches
 # files through the host.
 workspace-format = { version = "0.4.8", path = "../../workspace-format" }
+
+[lints]
+workspace = true

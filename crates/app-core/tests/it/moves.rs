@@ -182,7 +182,7 @@ fn resting_on_a_closed_folder_for_a_second_opens_it() {
     assert_eq!(tree.spring_open_at(), Some(start + SPRING_OPEN_DELAY));
     tree.drag_over(
         DropSpot::Row(docs),
-        start + SPRING_OPEN_DELAY - Duration::from_millis(1),
+        start + SPRING_OPEN_DELAY.saturating_sub(Duration::from_millis(1)),
     );
     assert_eq!(expanded(&app, "Docs"), Some(false));
 

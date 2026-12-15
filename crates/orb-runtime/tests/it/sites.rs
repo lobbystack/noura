@@ -28,21 +28,29 @@ use crate::support;
 /// the toolchains workflow signs it. `NOURA_BROWSER_TEST_CACHE` names an
 /// app data folder to keep the cache in between runs.
 pub fn chrome() -> PathBuf {
-    static CHROME: OnceLock<PathBuf> = OnceLock::new();
-    CHROME
-        .get_or_init(|| {
-            std::thread::spawn(|| {
-                tokio::runtime::Runtime::new()
-                    .unwrap()
-                    .block_on(install_chrome())
-            })
-            .join()
-            .unwrap()
-        })
-        .clone()
+    installed().0.clone()
 }
 
-async fn install_chrome() -> PathBuf {
+/// The toolchain folder Chrome for Testing was unpacked into; [`chrome`]
+/// is a program inside it.
+pub fn chrome_folder() -> PathBuf {
+    installed().1.clone()
+}
+
+fn installed() -> &'static (PathBuf, PathBuf) {
+    static CHROME: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+    CHROME.get_or_init(|| {
+        std::thread::spawn(|| {
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(install_chrome())
+        })
+        .join()
+        .unwrap()
+    })
+}
+
+async fn install_chrome() -> (PathBuf, PathBuf) {
     let folder = PathBuf::from(std::env::var("NOURA_TOOLCHAIN_TEST_MANIFEST").expect(
         "NOURA_TOOLCHAIN_TEST_MANIFEST names a folder with a signed manifest; see the toolchains workflow",
     ));
@@ -73,12 +81,8 @@ async fn install_chrome() -> PathBuf {
     };
     let client = ToolchainClient::open(&cache, options).unwrap();
     client.refresh().await.unwrap();
-    client
-        .open_run()
-        .ensure(Tool::Chrome)
-        .await
-        .unwrap()
-        .executable
+    let installed = client.open_run().ensure(Tool::Chrome).await.unwrap();
+    (installed.executable, installed.folder)
 }
 
 // ---- A web server -----------------------------------------------------
@@ -344,7 +348,7 @@ pub struct Harness {
     pub net: Arc<FakeNet>,
     _app_data: support::AppData,
     pub folders: RunFolders,
-    pub browser: OrbBrowser,
+    pub browser: Arc<OrbBrowser>,
     pub pass: ProxyPass,
     _run: ProxyRun,
     _proxy: EgressProxy,
@@ -390,7 +394,7 @@ impl Harness {
         let folders = RunFolders::create(&app_data.path, "run-1").unwrap();
         let mut config = BrowserConfig::new(&app_data.path, options.orb_id);
         (options.config)(&mut config);
-        let browser = OrbBrowser::open(config).unwrap();
+        let browser = Arc::new(OrbBrowser::open(config).unwrap());
         browser
             .use_run(BrowserRun {
                 run_id: "run-1".into(),

@@ -5,8 +5,8 @@
 
 use app_core::{
     ActivityState, CalendarMode, Choice, Column, ColumnPress, EditableStyle, Field, HeadingLevel,
-    InputValue, MessageAuthor, PluginAvatar, PluginCheck, PluginColor, PluginEvent, PluginIcon,
-    PluginMove, PluginNaming, SortOrder, Submission, Target, ViewKind, ViewNode,
+    HostKind, InputValue, MessageAuthor, PluginAvatar, PluginCheck, PluginColor, PluginEvent,
+    PluginIcon, PluginMove, PluginNaming, SortOrder, Submission, Target, ViewKind, ViewNode,
 };
 use serde_json::{Value, json};
 
@@ -287,6 +287,10 @@ fn kind(kind: &ViewKind) -> Value {
                 "detail": detail,
             }),
         ),
+        ViewKind::Host(HostKind::Waiting) => tagged("host", json!({ "tag": "waiting" })),
+        ViewKind::Host(HostKind::OrbCapabilities(orb)) => {
+            tagged("host", json!({ "tag": "orb-capabilities", "val": orb }))
+        }
     }
 }
 

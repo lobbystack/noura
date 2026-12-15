@@ -3457,6 +3457,24 @@ A row that opens something, as a link does, such as a run.
   <p>Quiet text at the row's end, such as how long a run has taken.
 
 
+#### <a id="host_kind"></a>`variant host-kind`
+
+A part of a page that Noura draws and answers itself, wherever the
+plugin places it. The plugin hears nothing of what you do in it, so
+no plugin can fake or press what it holds.
+
+##### Variant Cases
+
+- <a id="host_kind.waiting"></a>`waiting`
+  <p>Waiting for you: what runs and Orbs wait on you for, newest first,
+  each with its actions. Draws nothing while nothing waits.
+
+- <a id="host_kind.orb_capabilities"></a>`orb-capabilities`: `string`
+  <p>The part of an Orb's panel that widens what it may do: Runs on,
+  Ask before changes and Full access, for the Orb with this ID. The
+  default Orb shows Ask before changes alone.
+
+
 #### <a id="node_kind"></a>`variant node-kind`
 
 
@@ -3648,6 +3666,9 @@ A row that opens something, as a link does, such as a run.
   keyboard, sends `pressed` naming it. Screen readers read it as a
   link named by its title, with its subtitle and chip as its
   description.
+
+- <a id="node_kind.host"></a>`host`: [`host-kind`](#host_kind)
+  <p>A part Noura draws itself, which holds no children.
 
 
 #### <a id="node"></a>`record node`
@@ -4272,6 +4293,24 @@ You chose a notification the plugin showed.
   <p>The action you chose, or none when you chose the notification.
 
 
+#### <a id="run_opening"></a>`record run-opening`
+
+A run Noura asks the plugin to show, as when you choose Reply in
+Waiting for you or click a notification about it.
+
+##### Record Fields
+
+- <a id="run_opening.run"></a>`run`: `string`
+  <p>The run's ID, as `read-run` takes it.
+
+- <a id="run_opening.chat"></a>`chat`: `string`
+  <p>The chat its messages are in: the Orb's thread, or a plain chat of
+  the default Orb.
+
+- <a id="run_opening.orb"></a>`orb`: `string`
+  <p>The Orb it runs for.
+
+
 #### <a id="kernel_event"></a>`variant kernel-event`
 
 
@@ -4302,6 +4341,9 @@ You chose a notification the plugin showed.
 - <a id="kernel_event.recording_changed"></a>`recording-changed`: `string`
   <p>The recording with this ID changed state, as when it finished
   after `stop`. Needs `speech`.
+
+- <a id="kernel_event.run_opened"></a>`run-opened`: [`run-opening`](#run_opening)
+  <p>Show this run: Noura opened the plugin's page for it. Needs `ai`.
 
 
 ----

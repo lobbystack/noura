@@ -72,14 +72,15 @@ jobs:
       - run: bun run build:website
 
   # Formatting and Clippy on each platform, since some code compiles on one
-  # platform only.
+  # platform only. macOS runs Clippy in its tests job, which saves a job
+  # waiting for a scarce macOS runner.
   lint:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -102,7 +103,7 @@ jobs:
             choco install nasm --no-progress -y
             echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           else
-            sudo apt-get update && sudo apt-get install -y nasm
+            scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
         if: runner.os == 'Windows'
@@ -113,8 +114,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked --keep-going -- -D warnings
 
   # Each platform builds the workspace and its tests once, then runs them
-  # in shards, in .github/workflows/rust-tests.yml. The account runs five
-  # macOS jobs at a time, so macOS gets two shards.
+  # in shards, in .github/workflows/rust-tests.yml. macOS lints, builds and
+  # runs every test in one job instead: hosted macOS arm64 runners have run
+  # short since November 2026, each job waits for one of its own, and one
+  # that never gets one fails the run. The account also runs five macOS
+  # jobs at a time, across all runs.
   tests-linux:
     name: tests (ubuntu-latest)
     needs: changes
@@ -142,13 +146,15 @@ jobs:
     uses: ./.github/workflows/rust-tests.yml
     with:
       os: macos-latest
-      shards: '[1, 2]'
+      shards: '[1]'
       test: ${{ needs.changes.outputs.rust == 'true' }}
+      inline: true
 
   # The test runs that need a build of their own: the plugin host on
   # Wasmtime's Pulley interpreter, the collaboration sandbox on both
   # backends, the editor's large note in release mode, and the macOS
-  # reports.
+  # reports. On macOS it also runs the packages job's checks, after its own
+  # release builds, so macOS needs one job for both.
   extras:
     needs: changes
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.warm == 'true'
@@ -177,7 +183,7 @@ jobs:
             choco install nasm --no-progress -y
             echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           else
-            sudo apt-get update && sudo apt-get install -y nasm
+            scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
         if: runner.os == 'Windows'
@@ -229,6 +235,37 @@ jobs:
       - name: Report the editor's typing time on a 1 MB note
         if: runner.os == 'macOS'
         run: cargo bench -p editor-egui --locked --bench typing
+      # The packages job's checks, for macOS, which that job leaves out.
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        if: runner.os == 'macOS' && needs.changes.outputs.rust == 'true'
+        with: { tool: 'cargo-packager@0.11.8,cargo-about@0.9.2' }
+      - name: Build and sign the macOS packages
+        if: runner.os == 'macOS' && needs.changes.outputs.rust == 'true'
+        shell: bash
+        run: |
+          password="$(openssl rand -hex 16)"
+          cargo packager signer generate --ci --password "$password" --path "$RUNNER_TEMP/updater.key"
+          export CARGO_PACKAGER_SIGN_PRIVATE_KEY="$RUNNER_TEMP/updater.key"
+          export CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD="$password"
+          scripts/package-desktop.sh
+      - name: Check that each macOS update bundle has a signature
+        if: runner.os == 'macOS' && needs.changes.outputs.rust == 'true'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          bundles=(target/release/*.app.tar.gz)
+          if [ "${#bundles[@]}" -eq 0 ]; then
+            echo "::error::No update bundle was built."
+            exit 1
+          fi
+          for bundle in "${bundles[@]}"; do
+            test -s "$bundle.sig" || { echo "::error::$bundle has no signature."; exit 1; }
+          done
+      - name: Install each macOS package and launch it
+        if: runner.os == 'macOS' && needs.changes.outputs.rust == 'true'
+        timeout-minutes: 15
+        shell: bash
+        run: scripts/check-desktop-packages.sh
 
   # Release checks: build each desktop package with cargo-packager, sign it
   # with a throwaway updater key, install or mount it, and launch the app to
@@ -241,7 +278,8 @@ jobs:
       fail-fast: false
       matrix:
         # The release builds Linux packages on the oldest supported Ubuntu.
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        # The extras job checks the macOS packages.
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -264,7 +302,7 @@ jobs:
             choco install nasm --no-progress -y
             echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           else
-            sudo apt-get update && sudo apt-get install -y nasm
+            scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
         if: runner.os == 'Windows'
@@ -277,8 +315,7 @@ jobs:
       - name: Install the Linux packaging and display tools
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libfuse2 xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
+          scripts/apt-install.sh libfuse2 xvfb mesa-vulkan-drivers libegl1 libxkbcommon-x11-0
       - name: Build and sign the packages
         shell: bash
         run: |
@@ -323,7 +360,7 @@ jobs:
           rustup target add x86_64-unknown-linux-musl
       - run: rustc --version
       - name: Install the musl C compiler
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
+        run: scripts/apt-install.sh musl-tools
       - run: cargo build -p sync-server --release --locked --target x86_64-unknown-linux-musl
       - name: Check that the server is one static binary that starts
         run: |
@@ -452,7 +489,7 @@ jobs:
         run: rustup toolchain install
       - run: rustc --version
       - name: Install the SQLite command-line tool
-        run: sudo apt-get update && sudo apt-get install -y sqlite3
+        run: scripts/apt-install.sh sqlite3
       - run: scripts/sqlx-prepare.sh --check
         env:
           SQLX_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres

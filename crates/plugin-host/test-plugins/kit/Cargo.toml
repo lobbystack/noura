@@ -14,3 +14,6 @@ crate-type = ["cdylib"]
 # Moves the calendar page's period by a month, a week or a day.
 jiff = { version = "0.2", default-features = false, features = ["std"] }
 plugin-sdk = { version = "0.4.8", path = "../../../plugin-sdk" }
+
+[lints]
+workspace = true

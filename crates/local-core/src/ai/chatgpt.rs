@@ -505,7 +505,7 @@ async fn exchange(
             .refresh_token
             .ok_or_else(|| failure("chatgpt_sign_in_failed"))?,
         token_type: tokens.token_type.unwrap_or_else(|| "Bearer".to_owned()),
-        expires_at: now + tokens.expires_in.unwrap_or(3600),
+        expires_at: now.saturating_add(tokens.expires_in.unwrap_or(3600)),
         scopes,
         saved_at: now,
     })
@@ -708,7 +708,7 @@ pub(crate) async fn refresh(
     if tokens.scope.is_some() {
         next.scopes = scopes_of(tokens.scope.as_deref());
     }
-    next.expires_at = now + tokens.expires_in.unwrap_or(3600);
+    next.expires_at = now.saturating_add(tokens.expires_in.unwrap_or(3600));
     next.saved_at = now;
     Ok(next)
 }

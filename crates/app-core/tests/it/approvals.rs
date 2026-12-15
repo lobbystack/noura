@@ -137,6 +137,20 @@ const TABLE: &[(&str, Class, [&str; 5])] = &[
         ["runs", "asks", "runs", "runs", "runs"],
     ),
     ("noura__run_poll", Class::Read, ["runs"; 5]),
+    // The browser's tools read. An action on a site the Orb's `network`
+    // doesn't hold asks by its site, and opening an address only a page
+    // showed asks once the run is tainted, as `browser_tools` shows.
+    ("noura__browser_open", Class::Read, ["runs"; 5]),
+    ("noura__browser_snapshot", Class::Read, ["runs"; 5]),
+    ("noura__browser_click", Class::Read, ["runs"; 5]),
+    ("noura__browser_type", Class::Read, ["runs"; 5]),
+    ("noura__browser_select", Class::Read, ["runs"; 5]),
+    ("noura__browser_press", Class::Read, ["runs"; 5]),
+    ("noura__browser_scroll", Class::Read, ["runs"; 5]),
+    ("noura__browser_back", Class::Read, ["runs"; 5]),
+    ("noura__browser_tabs", Class::Read, ["runs"; 5]),
+    ("noura__browser_screenshot", Class::Read, ["runs"; 5]),
+    ("noura__browser_upload", Class::Read, ["runs"; 5]),
 ];
 
 #[test]
@@ -245,6 +259,11 @@ fn always_asks() {
             Touch::InstructionSurface("AGENTS.md".to_owned()),
             Reason::InstructionSurface("AGENTS.md".to_owned()),
             "Change AGENTS.md",
+        ),
+        (
+            Touch::Site("example.com".to_owned()),
+            Reason::FirstOnSite("example.com".to_owned()),
+            "Use example.com",
         ),
     ];
     let words = approvals::ToolWords {
@@ -713,6 +732,7 @@ fn untrusted_content_taints_the_run() {
     )]);
     let trusted = "https://garden.example.com/guide";
     let found = "https://garden.example.com/tomatoes";
+    let built = "https://garden.example.com/tomatoes?from=chat";
     let provider = Scripted::new(move |request| match results_since_you(request) {
         // Before the run read anything from the web, remembering runs.
         0 => Reply::Call(
@@ -733,10 +753,15 @@ fn untrusted_content_taints_the_run() {
             "noura__web_fetch".to_owned(),
             serde_json::json!({ "url": trusted }),
         ),
-        // One only the search gave asks.
+        // So does one a search result holds verbatim.
         4 => Reply::Call(
             "noura__web_fetch".to_owned(),
             serde_json::json!({ "url": found }),
+        ),
+        // One the model built asks.
+        5 => Reply::Call(
+            "noura__web_fetch".to_owned(),
+            serde_json::json!({ "url": built }),
         ),
         _ => Reply::Text("Done.".to_owned()),
     });
@@ -753,7 +778,11 @@ fn untrusted_content_taints_the_run() {
     app.answer_ai_approval(&remember, Some(ApprovalScope::Once))
         .unwrap();
     let fetch = ai::tool_prompt(&mut app);
-    assert_eq!(fetch.title, "Open garden.example.com/tomatoes");
+    assert_eq!(fetch.title, "Open garden.example.com");
+    assert_eq!(
+        fetch.details,
+        [app_core::AiToolDetail::Link(built.to_owned())]
+    );
     assert_ne!(fetch.call, remember.call);
     app.answer_ai_approval(&fetch, None).unwrap();
     finished(&mut app, 1);
@@ -764,8 +793,11 @@ fn untrusted_content_taints_the_run() {
         .collect();
     assert_eq!(
         opened,
-        [support::web::WebCall::Fetch(trusted.to_owned())],
-        "only the address you gave opened"
+        [
+            support::web::WebCall::Fetch(trusted.to_owned()),
+            support::web::WebCall::Fetch(found.to_owned()),
+        ],
+        "the address you gave and the search result opened, and the built one didn't"
     );
 }
 

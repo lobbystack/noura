@@ -54,6 +54,26 @@ pub(super) fn section(
     (title, count, open): (&str, Option<u32>, Option<bool>),
     kit: &mut Kit,
 ) {
+    if header(ui, title, count, open) {
+        kit.events.push(PluginEvent::Pressed(node.id.clone()));
+    }
+    if open != Some(false) && !node.children.is_empty() {
+        ui.add_space(-ui.spacing().item_spacing.y + 4.0);
+        let builder = UiBuilder::new()
+            .accessibility_role(Role::Group)
+            .accessibility_label(title);
+        ui.bounded_scope(builder, |ui| {
+            ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
+            children(ui, &node.children, kit);
+        });
+    }
+}
+
+/// A section's title, with its count after it, as a heading at level 1.
+/// With `open` set, the title is a button that opens and closes the
+/// section. Returns whether you pressed it. Waiting for you, which Noura
+/// draws itself, heads its list with the same title.
+pub(crate) fn header(ui: &mut Ui, title: &str, count: Option<u32>, open: Option<bool>) -> bool {
     let palette = Palette::of(ui.ctx());
     let builder = UiBuilder::new()
         .accessibility_role(Role::Heading)
@@ -142,20 +162,9 @@ pub(super) fn section(
                 icons::paint(painter, caret, square, color, false);
             }
         }
-        if open.is_some() && response.clicked() {
-            kit.events.push(PluginEvent::Pressed(node.id.clone()));
-        }
-    });
-    if open != Some(false) && !node.children.is_empty() {
-        ui.add_space(-ui.spacing().item_spacing.y + 4.0);
-        let builder = UiBuilder::new()
-            .accessibility_role(Role::Group)
-            .accessibility_label(title);
-        ui.bounded_scope(builder, |ui| {
-            ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
-            children(ui, &node.children, kit);
-        });
-    }
+        open.is_some() && response.clicked()
+    })
+    .inner
 }
 
 /// The mark before a row's title for how far it has come.
@@ -255,16 +264,20 @@ pub(super) fn link_row(ui: &mut Ui, node: &ViewNode, parts: &RowParts, kit: &mut
             right = chip_rect.left() - 12.0;
         }
         let room = (right - left).max(24.0);
-        let title = egui::WidgetText::from(egui::RichText::new(parts.title).font(font(
-            ui.ctx(),
-            BODY_SIZE + 1.0,
-            Weight::Regular,
-        )))
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Truncate),
-            room,
-            egui::TextStyle::Body,
+        // A title too long for the row is cut between words, as run
+        // titles are everywhere they show.
+        let title_font = font(ui.ctx(), BODY_SIZE + 1.0, Weight::Regular);
+        let fits = |text: &str| {
+            painter
+                .layout_no_wrap(text.to_owned(), title_font.clone(), palette.foreground)
+                .size()
+                .x
+                <= room
+        };
+        let title = painter.layout_no_wrap(
+            app_core::shorten(parts.title, fits),
+            title_font.clone(),
+            palette.foreground,
         );
         painter.galley(
             pos2(left, first_line - title.size().y / 2.0),

@@ -68,12 +68,14 @@ fn plugin_icon(row: &PluginRow) -> icons::Icon {
 }
 
 /// What plugin details pages keep between frames: what plugin settings
-/// views draw with, AI providers, Web search, and Speech models.
+/// views draw with, AI providers, Web search, Speech models, and the AI
+/// plugin's Orbs settings.
 pub(crate) struct PluginPages<'a> {
     pub(crate) pass: crate::plugin_view::Pass<'a>,
     pub(crate) ai: &'a mut crate::ai::AiSettingsView,
     pub(crate) web: &'a mut crate::web_search::WebSettingsView,
     pub(crate) speech: &'a mut crate::speech::SpeechSettingsView,
+    pub(crate) orbs: &'a mut crate::orbs_settings::OrbsSettingsView,
 }
 
 /// The Plugins section's content: the list of plugins with their
@@ -276,15 +278,16 @@ fn details_page(
 
     // Each plugin that asks the AI providers holds their settings, so they
     // stay in reach while the AI plugin is off. The AI plugin's page adds
-    // whether its chats ask before changing the workspace, and whether
-    // they may search the web.
+    // whether its chats may search the web, then its Orbs' Skills and Stop
+    // all Orbs: a plugin's settings live on its page, never in a Settings
+    // section of their own.
     if row.id == app_core::AI_PLUGIN || row.uses_ai() {
         crate::ai::settings(ui, app, pages.ai);
         if row.id == app_core::AI_PLUGIN {
             ui.add_space(SPACE_16);
-            crate::ai::asking(ui, app, pages.ai);
-            ui.add_space(SPACE_16);
             crate::web_search::settings(ui, app, pages.web);
+            ui.add_space(crate::ai::SECTION_GAP);
+            crate::orbs_settings::section(ui, app, pages.orbs);
         }
         ui.add_space(SPACE_24);
     }

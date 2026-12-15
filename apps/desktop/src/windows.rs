@@ -181,10 +181,19 @@ pub struct Windows {
     spell_checker: Option<Arc<dyn SpellChecker>>,
     /// The plugins' global shortcuts and the menu bar item.
     speech: Option<crate::speech_shell::SpeechShell>,
+    /// The count of Waiting for you on Noura's icon.
+    badge: crate::badge::Badge<crate::badge::SystemBadge>,
+    /// When the Orbs' notifications, the badge and the menu bar's Orbs
+    /// next follow Waiting for you.
+    orbs_due: Option<Instant>,
     /// The buttons every window draws in its title bar row, on Linux,
     /// where windows have no frame; `None` elsewhere.
     window_controls: Option<Arc<Mutex<app_ui::WindowControls>>>,
 }
+
+/// How often Noura follows Waiting for you for notifications, the icon's
+/// count and the menu bar.
+const ORBS_EVERY: Duration = Duration::from_secs(1);
 
 /// When a later launch asked, and when Noura last tried.
 struct Forward {
@@ -247,6 +256,8 @@ impl Windows {
             smoke: None,
             spell_checker: None,
             speech: None,
+            badge: crate::badge::Badge::new(crate::badge::SystemBadge),
+            orbs_due: None,
             window_controls: None,
         }
     }
@@ -717,13 +728,55 @@ impl Windows {
         let _ = ctx;
     }
 
-    /// Bring the window that had focus last to the front when a later
-    /// launch asks, and keep at it until that window has focus.
-    ///
-    /// This runs in every pass, including the passes where every window is
-    /// minimized or covered and eframe skips the ui. The system focuses
-    /// only a window that is no longer minimized, so a minimized window is
-    /// restored first and focused once it is back.
+    /// Follow Waiting for you and the Orbs' runs, at most once a second,
+    /// as the app's changes wake the windows: send the
+    /// notifications that are due, show the count on Noura's icon and hand
+    /// the menu bar its Orbs. A click on a notification opens its item
+    /// and brings Noura forward at once.
+    fn follow_orbs(&mut self, ctx: &Context) {
+        let now = Instant::now();
+        let due = self.orbs_due.is_none_or(|due| now >= due);
+        let focused = ctx.input(|input| {
+            input
+                .raw
+                .viewports
+                .values()
+                .any(|viewport| viewport.focused == Some(true))
+        });
+        let mut opened = false;
+        let mut followed = None;
+        self.in_recent_window(|window| {
+            let app = window.app_mut();
+            while let Some(target) = app.take_chosen_notice() {
+                app.open_notice(&target);
+                opened = true;
+            }
+            if due {
+                app.send_orb_notices(focused);
+                followed = Some((app.waiting_badge(), app.orbs_tray_menu()));
+            }
+        });
+        if let Some((count, menu)) = followed {
+            self.badge.follow(count);
+            if let Some(speech) = &mut self.speech {
+                speech.set_orbs(menu);
+            }
+        }
+        if due {
+            self.orbs_due = Some(now + ORBS_EVERY);
+        } else if let Some(at) = self.orbs_due {
+            // A change that came too soon gets followed when it's due.
+            ctx.request_repaint_after_for(at.saturating_duration_since(now), ViewportId::ROOT);
+        }
+        if opened {
+            self.show_hidden(ctx);
+            self.forward = Some(Forward {
+                asked: now,
+                tried: None,
+            });
+        }
+    }
+
     /// Register the plugins' shortcuts, show the menu bar item, and hand
     /// presses, choices and `noura --shortcut` runs to the app.
     fn follow_speech(&mut self, ctx: &Context) {
@@ -782,6 +835,13 @@ impl Windows {
         }
     }
 
+    /// Bring the window that had focus last to the front when a later
+    /// launch asks, and keep at it until that window has focus.
+    ///
+    /// This runs in every pass, including the passes where every window is
+    /// minimized or covered and eframe skips the ui. The system focuses
+    /// only a window that is no longer minimized, so a minimized window is
+    /// restored first and focused once it is back.
     fn come_forward(&mut self, ctx: &Context) {
         let now = Instant::now();
         let launched = self
@@ -975,6 +1035,7 @@ impl eframe::App for Windows {
         }
         self.come_forward(ctx);
         self.update_menu_bar(ctx);
+        self.follow_orbs(ctx);
         self.follow_speech(ctx);
     }
 

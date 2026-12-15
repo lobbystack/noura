@@ -7,8 +7,7 @@
 # tells people to.
 set -euo pipefail
 
-sudo apt-get update
-sudo apt-get install -y bubblewrap slirp4netns iptables iproute2 uidmap
+"$(dirname "$0")/apt-install.sh" bubblewrap slirp4netns iptables iproute2 uidmap
 if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 fi

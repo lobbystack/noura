@@ -34,6 +34,7 @@ use workspace_format::{
 use support::{
     FakeSystem, Fixture, ai,
     orbs::{self, MEETINGS, MEETINGS_FILE, Reply, Scripted},
+    plugins,
 };
 
 const WORKSPACE: &str = "workspace_01jd8x3k9q2m7v4c6b1n0p5r8a";
@@ -160,6 +161,13 @@ fn pauses() {
         Err(Pause::Widened)
     );
 
+    // Full access turned on by another member, or by the Orb itself.
+    let full = orb(&format!("{TOOLS}full_access: true\n"));
+    assert_eq!(
+        judge(std::slice::from_ref(&grant), &full, &identity, None),
+        Err(Pause::Widened)
+    );
+
     // A grant from another account's device.
     let stranger = keys(9);
     let foreign = Signing {
@@ -191,7 +199,7 @@ fn pauses() {
     .file(&granted, WORKSPACE);
     assert_eq!(
         judge(&[expired], &granted, &identity, None),
-        Err(Pause::Expired)
+        Err(Pause::Expired("2026-12-01T00:00:00Z".parse().unwrap()))
     );
 
     // A grant for other devices than this one.
@@ -636,12 +644,12 @@ fn approve_signs_the_new_hash() {
     let review = app.orb_review().unwrap();
     assert_eq!(review.orb_id, MEETINGS);
     let changed: Vec<(&str, bool)> = review
-        .lines
+        .changes
         .iter()
-        .map(|line| (line.text.as_str(), line.added))
+        .map(|change| (change.words.as_str(), change.added))
         .collect();
     assert_eq!(changed, [("Reach api.github.com", true)]);
-    assert_eq!(review.reason, "Someone changed what it can do.");
+    assert_eq!(review.because, "Someone changed what it can do.");
     app.answer_orb_review(MEETINGS, false).unwrap();
     assert!(app.orb_review().is_none());
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
@@ -711,4 +719,177 @@ fn stop_all_revokes_every_orb() {
     app.review_orb(MEETINGS).unwrap();
     app.answer_orb_review(MEETINGS, true).unwrap();
     assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    app.review_orb(&research.id).unwrap();
+    app.answer_orb_review(&research.id, true).unwrap();
+
+    // The menu bar's Stop all Orbs does the same.
+    app.choose_in_tray(app_core::TRAY_STOP_ALL);
+    for id in [MEETINGS, research.id.as_str()] {
+        let stopped = orbs::orb(&app, id);
+        assert_eq!(stopped.state, AiOrbState::Review, "{id}");
+        assert_eq!(stopped.problem.as_deref(), Some(Pause::Revoked.reason()));
+    }
+}
+
+/// Only the kernel's own controls widen an Orb silently: a widening a
+/// plugin that holds `ai` sends through `update-orb` is written, and the
+/// Orb waits for review. A narrowing and a new name stay silent.
+#[test]
+fn a_plugin_widening_pauses_for_review() {
+    let fixture = fixture_with(&orbs::meetings(
+        &["probe__echo"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    let Some(probe) = plugins::folder_for(
+        "probe_plugin",
+        "probe",
+        &["name = \"views\"", "name = \"ai\"", "name = \"tools\""],
+    ) else {
+        return;
+    };
+    plugins::install_and_enable(&mut app, probe.path(), "probe");
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    let update = |app: &mut App, field: &str, value: &str| {
+        let revision = orbs::orb(app, MEETINGS).revision;
+        app.send_plugin_event(
+            &app_core::PluginPlace::Page("plugin:probe:hello".to_owned()),
+            &app_core::PluginEvent::Pressed(format!(
+                "ai:update-orb:{MEETINGS}:{revision}:{field}:{value}"
+            )),
+        );
+        support::settle(app);
+    };
+    let granted = grant_files(&fixture, MEETINGS);
+
+    // A widening: a new tool. The file has it, the Orb waits.
+    update(&mut app, "tools", "probe__echo,tasks__*");
+    let text = String::from_utf8(fixture.read(MEETINGS_FILE)).unwrap();
+    assert!(text.contains("tasks__*"), "{text}");
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    assert_eq!(grant_files(&fixture, MEETINGS), granted);
+    // A new trigger widens too.
+    update(&mut app, "tools", "probe__echo");
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    update(&mut app, "triggers", "schedule @daily");
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+    update(&mut app, "triggers", "");
+
+    // A narrowing and a name change stay silent.
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    update(&mut app, "tools", "");
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    update(&mut app, "title", "Standups");
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(orbs::orb(&app, MEETINGS).title, "Standups");
+    assert_eq!(grant_files(&fixture, MEETINGS), granted);
+
+    // A model from another of your providers, as the panel's Model menu
+    // picks, signs in the same step.
+    let provider = app.ai_providers()[0].id.clone();
+    update(&mut app, "provider", &provider);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), granted.len() + 1);
+}
+
+/// Ask before changes, Full access and Runs on, from the Orb's panel on
+/// this device, sign a grant in the same step, so the Orb keeps running.
+#[test]
+fn panel_changes_sign_silently() {
+    use app_core::CapabilityChoice;
+    let fixture = fixture_with(&orbs::meetings(
+        &["tasks__create"],
+        &[],
+        "2026-11-01T10:00:00Z",
+    ));
+    let mut app = launch(&fixture);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    let before = grant_files(&fixture, MEETINGS).len();
+    let text = || String::from_utf8(fixture.read(MEETINGS_FILE)).unwrap();
+
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::FullAccess(true))
+        .unwrap();
+    assert!(text().contains("full_access: true"), "{}", text());
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), before + 1);
+    assert!(app.orb_capabilities(MEETINGS).unwrap().full_access);
+
+    // Asking before changes narrows the Orb: nothing to sign.
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::AskBeforeChanges(true))
+        .unwrap();
+    assert!(text().contains("approval: ask"), "{}", text());
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), before + 1);
+    // Its grant already allows Auto, so going back signs nothing either.
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::AskBeforeChanges(false))
+        .unwrap();
+    assert!(text().contains("approval: auto"), "{}", text());
+    assert_eq!(grant_files(&fixture, MEETINGS).len(), before + 1);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+
+    // Runs on names this device in the grant's executors.
+    let places = app.orb_capabilities(MEETINGS).unwrap().runs_on;
+    assert_eq!(places[0].name, "Anywhere");
+    assert!(places[0].current);
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::RunsOn(places[1].id.clone()))
+        .unwrap();
+    let places = app.orb_capabilities(MEETINGS).unwrap().runs_on;
+    assert!(places[1].current && !places[0].current, "{places:?}");
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    let newest = newest_grant(&fixture, MEETINGS);
+    let Subject::Orb { executors, .. } = newest.subject else {
+        panic!("an Orb's grant");
+    };
+    assert!(matches!(executors, Executors::Devices(devices) if devices.len() == 1));
+    // A later approval keeps them.
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::FullAccess(false))
+        .unwrap();
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::FullAccess(true))
+        .unwrap();
+    app.choose_orb_capability(MEETINGS, &CapabilityChoice::RunsOn("anywhere".to_owned()))
+        .unwrap();
+    let Subject::Orb { executors, .. } = newest_grant(&fixture, MEETINGS).subject else {
+        panic!("an Orb's grant");
+    };
+    assert_eq!(executors, Executors::Any);
+
+    // The same change by another member, from outside, pauses it.
+    edit_outside(
+        &mut app,
+        &fixture,
+        "tools:\n- tasks__create\nfull_access: true\nnetwork:\n- api.stripe.com\n",
+        "Follow up.\n",
+    );
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Review);
+}
+
+/// The default Orb shows Ask before changes alone, which this device
+/// keeps in place of Settings' old switch.
+#[test]
+fn the_default_orbs_panel_holds_ask_before_changes() {
+    use app_core::CapabilityChoice;
+    let fixture = fixture_with(&[]);
+    let mut app = launch(&fixture);
+    let default = "orb_00000000000000000000000000";
+    let shown = app.orb_capabilities(default).unwrap();
+    assert!(shown.default && shown.runs_on.is_empty() && !shown.ask_before_changes);
+    app.choose_orb_capability(default, &CapabilityChoice::AskBeforeChanges(true))
+        .unwrap();
+    assert!(app.ai_asks_before_changes());
+    assert!(
+        app.choose_orb_capability(default, &CapabilityChoice::FullAccess(true))
+            .is_err()
+    );
+}
+
+/// The newest grant record of the Orb `id`.
+fn newest_grant(fixture: &Fixture, id: &str) -> Record {
+    let folder = fixture.root.join(grant_folder(id));
+    std::fs::read_dir(folder)
+        .unwrap()
+        .flatten()
+        .filter_map(|entry| SignedRecord::parse(&std::fs::read(entry.path()).ok()?).ok())
+        .map(|signed| signed.record)
+        .max_by_key(|record| record.seq)
+        .unwrap()
 }

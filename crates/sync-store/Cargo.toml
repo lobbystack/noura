@@ -22,3 +22,6 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "time", "macros"] }
 # Names a read held open long enough to hold up the write-ahead log.
 tracing.workspace = true
+
+[lints]
+workspace = true

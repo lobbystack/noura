@@ -39,3 +39,6 @@ harness = false
 [[example]]
 name = "editor"
 test = true
+
+[lints]
+workspace = true

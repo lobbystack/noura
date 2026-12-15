@@ -80,6 +80,8 @@ impl Ai {
         let mut state = lock(&self.state);
         state.questions.retain(|known| known.run != question.run);
         state.questions.push(question);
+        drop(state);
+        self.changed();
     }
 
     /// Whether a run of the Orb `orb` waits for your answer.
@@ -223,7 +225,7 @@ impl Ai {
             if let Err(pause) = self.grants.check(&engine, &orb, self.system.now()) {
                 return Err(ServiceError::Failed(format!(
                     "{} Review it before it runs.",
-                    pause.reason()
+                    self.pause_words(&engine, &orb, pause)
                 )));
             }
         }

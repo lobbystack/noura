@@ -40,8 +40,8 @@ Noura solves this with three foundational beliefs:
 4. **Tasks (`/product/tasks/`):** First-party Wasm plugin for checklists, due dates, statuses, and priorities stored directly as readable workspace files rather than hidden database tables.
 5. **Projects (`/product/projects/`):** First-party Wasm plugin for project briefs, Kanban boards, milestones, and linked deliverables grounded in workspace notes and tasks.
 6. **Calendar (`/product/calendar/`):** First-party Wasm plugin for schedules, deadlines, and time blocks connected to tasks and meeting notes inside your folder.
-7. **AI Chat (`/product/ai/`):** First-party Wasm plugin for workspace-grounded AI chat. Bring your own API keys (OpenAI, Anthropic, Google Gemini, OpenRouter, or any OpenAI-compatible server) stored securely in the OS credential store, or run completely offline with local Ollama models.
-8. **Orbs (`/product/orbs/`):** Reusable AI instructions and scheduled automations inside the AI plugin (for example, summarizing weekly notes, cleaning up meeting transcripts, or triaging inbox tasks) that read and write ordinary workspace files.
+7. **AI Chat (`/product/ai/`):** First-party Wasm plugin for workspace-grounded AI chat. Use keys for 300+ providers (including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Mistral, Cohere and OpenRouter) stored securely in the OS credential store, a server at an address you set, Continue with ChatGPT (Plus or Pro plan), or local Ollama models. Web search needs no key and lists the sources behind each answer; new chats start in Auto, and Ask confirms every change.
+8. **Orbs (`/product/orbs/`):** Reusable AI agents inside the AI plugin. Start any Orb from Orbs Home, or run it on a schedule or after a meeting (for example, summarizing weekly notes, cleaning up meeting transcripts, or triaging inbox tasks). They read and write ordinary workspace files with explicit tool permissions, and Undo run reverses the files a run changed.
 9. **Voice Dictation (`/product/dictation/`):** Push-to-talk local speech-to-text powered by Noura's on-device speech kernel. Dictate into Noura notes or paste directly into other desktop apps without sending audio to cloud servers.
 10. **Meeting Transcription (`/product/transcription/`):** Captures microphone and system audio locally on your computer and writes searchable Markdown transcripts directly into your workspace folder.
 11. **WebAssembly Plugins (`/product/plugins/`):** First-party and third-party plugins compile to WebAssembly (WIT component model) and run inside Wasmtime. Author plugins in Rust (`plugin-sdk`) or TypeScript (`@noura` SDK + CLI + mock host). Plugins never receive raw secrets and store durable state in workspace files.
@@ -107,7 +107,7 @@ Keeping the Rust core tiny ensures fast startup, rock-solid file safety, and lon
 Noura includes a built-in Model Context Protocol (MCP) server (`noura-mcp`) backed by the same Rust core services as the desktop app. External AI tools can read, search, and update workspace notes, tasks, and projects without bypassing file validation or touching OS keychain secrets.
 
 **Does Noura charge per team seat or add a markup on AI tokens?**
-No. Hosted sync plans are priced per account (up to 4 members on Free, up to 20 members on Standard and Plus), not per seat. AI features use your own API keys or local Ollama models with zero token markup from Noura.
+No. Hosted sync plans are priced per account (up to 4 members on Free, up to 20 members on Standard and Plus), not per seat. AI features use your own API keys, a ChatGPT Plus or Pro plan, or local Ollama models with zero token markup from Noura.
 
 ---
 

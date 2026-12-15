@@ -483,12 +483,14 @@ fn an_orb_another_account_widened_waits_until_review_and_approve() {
     // starts on Keep paused.
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::AlertDialog, "Meetings is paused")
+            .query_by_role_and_label(Role::Dialog, "Meetings is paused")
             .is_some()
     });
-    let sheet = harness.get_by_role_and_label(Role::AlertDialog, "Meetings is paused");
+    let sheet = harness.get_by_role_and_label(Role::Dialog, "Meetings is paused");
     sheet.get_by_label("Someone changed what it can do.");
-    sheet.get_by_label("+  Reach api.github.com");
+    sheet
+        .get_by_role_and_label(Role::List, "Changes")
+        .get_by_role_and_label(Role::ListItem, "Reach api.github.com");
     assert!(
         harness
             .get_by_role_and_label(Role::Button, "Keep paused")

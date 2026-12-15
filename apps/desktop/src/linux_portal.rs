@@ -1,8 +1,10 @@
 //! Linux desktop services over D-Bus, on one thread with its own Tokio
 //! runtime: the XDG GlobalShortcuts portal, which hears plugins'
 //! shortcuts under Wayland, where apps can't see keys pressed elsewhere,
-//! and the desktop's notification server, `org.freedesktop.Notifications`,
-//! which shows plugins' notifications with their actions.
+//! the desktop's notification server, `org.freedesktop.Notifications`,
+//! which shows plugins' notifications with their actions, and the Unity
+//! launcher API, which shows how many things wait for you on Noura's
+//! launcher icon where the desktop's dock follows it.
 //!
 //! When the portal is missing, as on an older desktop, the shortcuts work
 //! through `noura --shortcut`, which you bind in the desktop's settings.
@@ -45,6 +47,7 @@ enum Request {
     Bind(Vec<Binding>),
     Notify(SystemNotification, NotificationChosen),
     Withdraw(String),
+    Badge(u32),
 }
 
 /// The D-Bus thread.
@@ -106,6 +109,11 @@ impl Portal {
     pub fn withdraw(&self, key: &str) {
         let _ = self.requests.send(Request::Withdraw(key.to_owned()));
     }
+
+    /// Show `count` on Noura's launcher icon, or clear it at zero.
+    pub fn badge(&self, count: u32) {
+        let _ = self.requests.send(Request::Badge(count));
+    }
 }
 
 fn tell(listener: &Arc<Mutex<Option<Listener>>>, heard: Heard) {
@@ -121,6 +129,7 @@ fn tell(listener: &Arc<Mutex<Option<Listener>>>, heard: Heard) {
 async fn run(mut requests: UnboundedReceiver<Request>, listener: Arc<Mutex<Option<Listener>>>) {
     let mut shortcuts: Option<Bound> = None;
     let mut notifications = Notifications::default();
+    let mut launcher: Option<zbus::Connection> = None;
     while let Some(request) = requests.recv().await {
         match request {
             Request::Bind(bindings) => {
@@ -138,8 +147,46 @@ async fn run(mut requests: UnboundedReceiver<Request>, listener: Arc<Mutex<Optio
                 }
             }
             Request::Withdraw(key) => notifications.withdraw(&key).await,
+            Request::Badge(count) => {
+                if let Err(error) = launcher_count(&mut launcher, count).await {
+                    tracing::debug!(%error, "the launcher's count didn't change");
+                }
+            }
         }
     }
+}
+
+/// The launcher API's interface, and the path Noura sends from.
+const LAUNCHER: &str = "com.canonical.Unity.LauncherEntry";
+const LAUNCHER_PATH: &str = "/org/noura/desktop/launcher";
+
+/// The desktop file the launcher shows Noura by, as the packages install
+/// it.
+const LAUNCHER_APP: &str = "application://noura.desktop";
+
+/// Tell the launcher to show `count`, or no count at zero.
+async fn launcher_count(connection: &mut Option<zbus::Connection>, count: u32) -> zbus::Result<()> {
+    let connection = match connection {
+        Some(connection) => connection.clone(),
+        None => {
+            let opened = zbus::Connection::session().await?;
+            *connection = Some(opened.clone());
+            opened
+        }
+    };
+    let mut properties: std::collections::HashMap<&str, zbus::Variant<'_>> =
+        std::collections::HashMap::new();
+    properties.insert("count", i64::from(count).into());
+    properties.insert("count-visible", (count > 0).into());
+    connection
+        .emit_signal(
+            None::<&str>,
+            LAUNCHER_PATH,
+            LAUNCHER,
+            "Update",
+            &(LAUNCHER_APP, properties),
+        )
+        .await
 }
 
 /// A portal session with shortcuts bound, and the task that hears them.

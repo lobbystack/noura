@@ -28,3 +28,16 @@ ignore-dev-dependencies = true
 # Built-in clarifications for crates whose license files cargo-about can't
 # read on its own.
 workarounds = ["ring", "rustls", "wasmtime", "rustix"]
+
+# psl declares MIT OR Apache-2.0 for its code, but it compiles in Mozilla's
+# Public Suffix List, which is MPL-2.0. MPL-2.0 section 3.2 asks that the
+# people who get the executable learn where the list's source is, so psl
+# also lists under MPL-2.0, and about.hbs names the list's commit. When
+# Cargo.lock moves psl, update the commit in about.hbs and in
+# licenses::PUBLIC_SUFFIX_LIST; `licenses::tests` fails until you do.
+[psl.clarify]
+license = "(MIT OR Apache-2.0) AND MPL-2.0"
+[[psl.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+checksum = "f09adf500d35265ee63ef552f8e61487e09ee549da66eaf0ec7924e3ad7cf14b"

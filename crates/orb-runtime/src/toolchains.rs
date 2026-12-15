@@ -8,6 +8,7 @@
 //! - [`smart_app_control`] names Windows' Smart App Control when it
 //!   blocks a file a command loads.
 
+pub mod chrome_update;
 mod client;
 pub mod manifest;
 pub mod smart_app_control;

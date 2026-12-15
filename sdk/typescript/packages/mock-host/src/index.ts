@@ -1236,9 +1236,9 @@ export class MockHost {
 
 	/**
 	 * Hand the plugin a kernel event, as Noura does for a shortcut, a menu
-	 * bar entry, the microphone or a recording. It counts as something you
-	 * did. An event whose capability the manifest doesn't declare throws a
-	 * `CapabilityError`.
+	 * bar entry, the microphone, a recording or a run it opened. It counts
+	 * as something you did. An event whose capability the manifest doesn't
+	 * declare throws a `CapabilityError`.
 	 */
 	async kernelEvent(event: KernelEvent): Promise<void> {
 		const needed =
@@ -1248,7 +1248,9 @@ export class MockHost {
 					? 'menu-bar-items'
 					: event.tag === 'notification-chosen'
 						? 'notifications'
-						: 'speech';
+						: event.tag === 'run-opened'
+							? 'ai'
+							: 'speech';
 		this.needs(needed);
 		this.act(() => this.call('kernelEvents', 'handleKernelEvent', event));
 	}

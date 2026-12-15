@@ -83,17 +83,25 @@ mod writes;
 
 pub use agent::AgentWorkspace;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub use ai::browser::{AiBrowserWait, BrowserHost, BrowserNeed, MakePages};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use ai::commands::{
     CommandHost, MAX_OUTPUT as COMMAND_OUTPUT_LIMIT, MakeSandbox,
     YIELD_AFTER as COMMAND_YIELD_AFTER,
 };
+pub use ai::notices::{FinishedRun, NoticeTarget, OrbNotice, finished_notice, waiting_notice};
+pub use ai::orbs::panel::{
+    ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
+};
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
 pub use ai::skills::SkillRow;
+pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
     AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
-    AiProviderRow, AiQuestion, AiToolPrompt, DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE, OrbsHome,
-    RunLocation, RunRow, WebSearchRow, ai_provider_catalog,
+    AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE,
+    OrbsHome, RunLocation, RunRow, WebSearchRow, ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
+    copy::{short_title, shorten},
     run::budgets::AiWaitingRun,
 };
 #[cfg(feature = "test-hooks")]
@@ -102,7 +110,9 @@ pub use ai::{LeaseError, LeaseSite, LeaseTransport};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
-    Rename, Screen, SearchScope, UnsavedPrompt,
+    Rename, Screen, SearchScope, TRAY_OPEN, TRAY_OPEN_LABEL, TRAY_RUNNING, TRAY_STOP_ALL,
+    TRAY_STOP_ALL_LABEL, TRAY_WAITING, TrayAnswer, TrayEntry, TrayMenu, UnsavedPrompt,
+    WaitingAction,
 };
 pub use app::{
     SPEECH_LANGUAGES, ShortcutStatus, SpeechModelFilter, SpeechModelRow, SpeechModelSection,
@@ -118,9 +128,7 @@ pub use files::{
     DropSpot, EntryKind, FileTree, OpenedFile, SPRING_OPEN_DELAY, TYPE_AHEAD_TIMEOUT, TreeAction,
     TreeKey, TreeRow,
 };
-pub use inbox::{
-    Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote, WaitingQuestion,
-};
+pub use inbox::{Attention, FileLink, Inbox, InboxSection, LinkAction, RECENT_NOTES, RecentNote};
 pub use items::{Item, NoteChanges};
 pub use keys::{Key, KeyPress, Shortcut};
 pub use layers::Layer;
@@ -243,7 +251,7 @@ pub use plugin_host::{
     ActivityState, AiChatRun, AiEffort, AiModel, AiOrb, AiOrbChanges, AiOrbRun, AiOrbRunStatus,
     AiOrbStart, AiOrbState, Avatar as PluginAvatar, CalendarMode, Check as PluginCheck, Choice,
     Color as PluginColor, Column, ColumnPress, EditableStyle, Event as PluginEvent, Field, Grant,
-    HeadingLevel, Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove,
+    HeadingLevel, HostKind, Icon as PluginIcon, ItemStatus, MessageAuthor, Move as PluginMove,
     Naming as PluginNaming, PickerOption, SortOrder, Submission, Target, Value as InputValue, View,
     ViewKind, ViewNode, VirtualRow, keys_from_label, keys_label,
 };

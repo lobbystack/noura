@@ -114,7 +114,7 @@ async fn garbage_collection() {
     let chrome = client.open_run().ensure(Tool::Chrome).await.unwrap();
 
     // 29 days after Python's use: nothing goes.
-    clock.advance(UNUSED_FOR - Duration::from_secs(6 * 24 * 3600));
+    clock.advance(UNUSED_FOR.saturating_sub(Duration::from_secs(6 * 24 * 3600)));
     assert!(client.collect_garbage().unwrap().is_empty());
 
     // 31 days: Python goes; Node stays while its run holds it; Chrome,

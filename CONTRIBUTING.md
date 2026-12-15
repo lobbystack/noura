@@ -93,9 +93,10 @@ Scenes with plugins need them built, so run `crates/plugin-sdk/build-plugins.sh`
 CI tests each change once, in its pull request, and spreads the tests over several runners. The jobs that run your tests:
 
 - **`tests (<platform>) / build`**: builds the workspace and its tests once per platform, then runs the doctests and the TypeScript author kit's tests. It optimizes the crypto crates and SQLite, as `.github/cargo-ci.toml` lists
-- **`tests (<platform>) / test (<m>/<n>)`**: runs that build's tests in shards, four on Linux, six on Windows and two on macOS, each with `cargo nextest run --partition slice:<m>/<n>`. `.github/workflows/rust-tests.yml` holds both jobs
-- **`lint`**: runs `cargo fmt` on Linux and Clippy on each platform
-- **`extras`**: runs the plugin host and the collaboration sandbox on Pulley, the editor's large note in release mode, and the macOS frame-time reports
+- **`tests (<platform>) / test (<m>/<n>)`**: runs that build's tests in shards, four on Linux and six on Windows, each with `cargo nextest run --partition slice:<m>/<n>`. `.github/workflows/rust-tests.yml` holds both jobs
+- **`tests (macos-latest) / lint, build and test`**: runs Clippy, the build, every test and the doctests in one job, since each macOS job waits for a macOS runner of its own, and those have run short since November 2026
+- **`lint`**: runs `cargo fmt` and Clippy on Linux, and Clippy on Windows
+- **`extras`**: runs the plugin host and the collaboration sandbox on Pulley, the editor's large note in release mode, and the macOS frame-time reports. On macOS it also builds, installs and launches the packages, which the `packages` job checks on Linux and Windows
 - **`CI passed`**: fails when any job failed and counts a skipped job as passing, so branch protection requires only this check
 
 Linux runs every crate's tests. macOS and Windows skip the crates in `LINUX_ONLY_TESTS` at the top of `rust-tests.yml`: `workspace-format`, `sync-protocol`, `sync-key-envelope`, `sync-store`, `account-web`, `plugin-sdk`, the plugins in `crates/plugins` and plugin-host's test plugins. A crate joins that list only when both hold:

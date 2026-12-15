@@ -28,3 +28,6 @@ sync-protocol = { version = "0.2.0", path = "../sync-protocol", features = ["plu
 # included, against the x25519-dalek release that X-Wing uses.
 wycheproof = { version = "=0.7.0", default-features = false, features = ["xdh"] }
 x25519-dalek-v3 = { package = "x25519-dalek", version = "=3.0.0", default-features = false, features = ["static_secrets"] }
+
+[lints]
+workspace = true

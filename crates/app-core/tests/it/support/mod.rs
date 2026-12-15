@@ -3,6 +3,7 @@
 #![allow(dead_code, reason = "each test file uses a different subset")]
 
 pub mod ai;
+pub mod browser;
 pub mod calendar;
 pub mod commands;
 pub mod counting;
@@ -562,9 +563,19 @@ pub fn hold_writes(fixture: &Fixture, app: &App) -> std::fs::File {
 }
 
 /// Open the file at `relative_path` from the file tree, as a click on its
-/// row does, and return its tab.
+/// row does, and return its tab. A file another app or a plugin just wrote
+/// shows in the tree once the app hears of it, which a busy machine takes
+/// a while to do, so this waits for its row.
 pub fn open_from_tree(app: &mut App, relative_path: &str) -> app_core::TabId {
-    select(app, relative_path);
+    let deadline = Instant::now() + app_core::patience(Duration::from_secs(60));
+    while !app.tree_mut().unwrap().select(relative_path) {
+        assert!(
+            Instant::now() < deadline,
+            "{relative_path} never showed in the tree"
+        );
+        app.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let row = app.tree().unwrap().focused().unwrap();
     app.click_tree_row(row, app_core::OpenAs::Preview);
     let tab = app.active_tab().unwrap();

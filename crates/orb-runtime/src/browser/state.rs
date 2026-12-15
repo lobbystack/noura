@@ -18,7 +18,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::cdp::Event;
+use super::cdp::{CdpError, Event};
 use super::{BrowserError, Inner, MAX_STORAGE_ORIGINS, Result, Session, TabId};
 
 /// The format version this build writes.
@@ -211,11 +211,26 @@ pub(super) async fn import(inner: &Arc<Inner>, state: &StorageState) -> Result<(
     let session = inner.ensure_session().await?;
     let cookies: Vec<Value> = state.cookies.iter().map(cookie_param).collect();
     if !cookies.is_empty() {
-        session
-            .cdp
-            .call("Storage.setCookies", json!({"cookies": cookies}), None)
-            .await
-            .map_err(BrowserError::cdp("Storage.setCookies"))?;
+        // A browser process that just started can be slow to take its
+        // first browser-wide command, as Chrome on Windows Server is; a
+        // timeout tries again before giving up.
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            match session
+                .cdp
+                .call("Storage.setCookies", json!({"cookies": cookies}), None)
+                .await
+            {
+                Ok(_) => break,
+                Err(CdpError::Timeout) if attempt < 3 => {
+                    tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
+                }
+                Err(error) => {
+                    return Err(BrowserError::cdp("Storage.setCookies")(error));
+                }
+            }
+        }
     }
     let with_items: Vec<&OriginStorage> = state
         .origins
@@ -437,29 +452,33 @@ impl<'a> StoragePage<'a> {
     /// empty answer lands on instead.
     async fn visit(&self, origin: &str) -> bool {
         *self.expected.lock().expect("origin") = origin.to_owned();
-        let navigated = self
-            .session
-            .cdp
-            .call_within(
-                "Page.navigate",
-                json!({"url": format!("{origin}/")}),
-                Some(&self.id),
-                Duration::from_secs(10),
-            )
-            .await;
-        if !navigated.is_ok_and(|result| result["errorText"].as_str().is_none_or(str::is_empty)) {
-            return false;
+        // Chrome on a slow machine, as under emulation on Windows on Arm,
+        // may not land on the page within one try; a miss tries again.
+        for attempt in 0..3 {
+            let navigated = self
+                .session
+                .cdp
+                .call_within(
+                    "Page.navigate",
+                    json!({"url": format!("{origin}/")}),
+                    Some(&self.id),
+                    Duration::from_secs(10),
+                )
+                .await;
+            if navigated.is_ok_and(|result| result["errorText"].as_str().is_none_or(str::is_empty))
+                && let Ok(location) = self
+                    .call(
+                        "Runtime.evaluate",
+                        json!({"expression": "location.origin", "returnByValue": true}),
+                    )
+                    .await
+                && location["result"]["value"].as_str() == Some(origin)
+            {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(300 * (attempt + 1))).await;
         }
-        let Ok(location) = self
-            .call(
-                "Runtime.evaluate",
-                json!({"expression": "location.origin", "returnByValue": true}),
-            )
-            .await
-        else {
-            return false;
-        };
-        location["result"]["value"].as_str() == Some(origin)
+        false
     }
 
     /// Closes the tab and waits until Chrome has let it go, so a listing

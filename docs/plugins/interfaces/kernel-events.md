@@ -12,6 +12,7 @@ Noura calls it only for the capabilities your manifest declares, and each event 
 - `microphone-in-use`, with the name of the app when the system gives it (`app`), when another app turns on the microphone, as for a call. Noura never records by itself, so your plugin may ask you first. Needs `speech`.
 - `microphone-free`, when no other app uses the microphone. Needs `speech`.
 - `recording-changed`, with a recording's ID, when it changes state, as when it finishes after `stop`. Needs `speech`.
+- `run-opened`, with a run's `run`, its `chat` and its `orb`, when Noura opens your page on that run, as after Reply in Waiting for you or a click on a notification. Show that run's chat. Needs `ai`.
 
 ## Example
 

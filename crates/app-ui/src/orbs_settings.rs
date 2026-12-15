@@ -1,7 +1,10 @@
-//! Settings > Orbs: the Skills list, each skill in `.agents/skills` with
-//! its name, description, short hash and on or off switch. Its name opens
-//! its `SKILL.md`. The kernel draws it and keeps the switches in the
-//! workspace's settings, so no plugin can turn a skill on.
+//! The Orbs part of the AI plugin's page under Settings > Plugins: the
+//! Skills list, each skill in `.agents/skills` with its name,
+//! description, short hash and on or off switch, then Stop all Orbs. A
+//! skill's name opens its `SKILL.md`. The kernel draws this part and
+//! keeps the switches in the workspace's settings, so no plugin can turn
+//! a skill on. Keep Orbs running and Runners join it once runners exist,
+//! and Suggestions once Home suggests runs.
 
 use app_core::{App, SkillRow};
 use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, WidgetInfo, accesskit::Role};
@@ -9,9 +12,15 @@ use egui::{Align, Layout, RichText, Sense, Ui, UiBuilder, WidgetInfo, accesskit:
 use crate::theme::SPACE_4;
 use crate::{
     ai::alert,
-    common::{NodeBounds, badge, description, field_label, settings_group, switch},
+    common::{
+        Btn, NodeBounds, Variant, badge, description, field_label, settings_card, settings_group,
+        switch,
+    },
     theme::{BODY_SIZE, Palette, SUPPORTING_SIZE},
 };
+
+/// Stop all Orbs' label.
+pub(crate) const STOP_ALL: &str = "Stop all Orbs";
 
 /// The group's title.
 const SKILLS: &str = "Skills";
@@ -21,9 +30,11 @@ const SKILLS: &str = "Skills";
 pub(crate) struct OrbsSettingsView {
     /// Why the last change didn't go in.
     problem: Option<String>,
+    /// Why Stop all Orbs didn't stop every Orb.
+    stop_problem: Option<String>,
 }
 
-/// The Orbs section of Settings.
+/// The Orbs part of the AI plugin's page: Skills, then Stop all Orbs.
 pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     let skills = app.skills();
     let mut flipped: Option<(String, bool)> = None;
@@ -49,6 +60,19 @@ pub(crate) fn section(ui: &mut Ui, app: &mut App, view: &mut OrbsSettingsView) {
     }
     if let Some(name) = opened {
         view.problem = app.open_skill(&name).err().map(|error| error.message);
+    }
+    let mut stop = false;
+    settings_card(ui, |ui| {
+        if let Some(problem) = &view.stop_problem {
+            alert(ui, problem);
+        }
+        stop = Btn::new(STOP_ALL)
+            .variant(Variant::Destructive)
+            .show(ui)
+            .clicked();
+    });
+    if stop {
+        view.stop_problem = app.stop_all_orbs().err().map(|error| error.message);
     }
 }
 

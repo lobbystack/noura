@@ -23,6 +23,7 @@ mod members;
 mod note;
 mod note_images;
 mod note_links;
+mod orb_capabilities;
 mod orbs_settings;
 mod palette;
 mod pdf_view;
@@ -39,6 +40,7 @@ mod tab_bar;
 pub mod theme;
 mod tree;
 mod updates;
+mod waiting;
 mod web_search;
 mod window_controls;
 mod workspace;
@@ -417,6 +419,15 @@ impl NouraUi {
             Screen::Loading => common::loading(ui),
             Screen::Chooser { problem } => chooser::show(self, ui, problem.as_deref()),
             Screen::Workspace => workspace::show(self, ui),
+        }
+        // A plain chat's call waits in Waiting for you while a window you
+        // work in shows it, and sends no notification.
+        if ui
+            .ctx()
+            .input(|input| input.viewport().focused != Some(false))
+        {
+            self.app
+                .set_waiting_on_screen(workspace_shown && waiting::drawn(ui.ctx()));
         }
         if let Some(controls) = &self.window_controls {
             // The workspace's title bar row draws them in their place.

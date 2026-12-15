@@ -2,6 +2,8 @@ name: Rust tests
 
 # One platform's build and test shards, which ci.yml calls once for each
 # platform, so each platform's shards wait for that platform's build alone.
+# With `inline`, one job lints, builds and runs every test instead, for a
+# platform whose runners are scarce: each job waits for a runner of its own.
 on:
   workflow_call:
     inputs:
@@ -17,6 +19,10 @@ on:
         description: Whether to upload the archive and run the shards. Without it, the build only refills the cache.
         type: boolean
         required: true
+      inline:
+        description: Whether the build job also runs Clippy and every test itself, with no archive and no shards.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,6 +49,7 @@ jobs:
   # platform's default shell: on Windows, Git Bash's Perl can't configure
   # the OpenSSL that sync-server vendors.
   build:
+    name: ${{ inputs.inline && 'lint, build and test' || 'build' }}
     runs-on: ${{ inputs.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -67,7 +74,7 @@ jobs:
             choco install nasm --no-progress -y
             echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
           else
-            sudo apt-get update && sudo apt-get install -y nasm
+            scripts/apt-install.sh nasm
           fi
       - name: Keep Defender out of the build folders
         if: runner.os == 'Windows'
@@ -79,6 +86,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with: { tool: cargo-nextest@0.9.152 }
+      # The lint job's Clippy, for the platform it doesn't run on.
+      - name: Run Clippy
+        if: inputs.inline && inputs.test
+        run: cargo clippy --workspace --all-targets --all-features --locked --keep-going -- -D warnings
       - name: Build the workspace
         run: cargo build --workspace --locked --config .github/cargo-ci.toml
       # The TypeScript author kit's tests need Node and npm, which AGENTS.md
@@ -112,6 +123,7 @@ jobs:
         shell: bash
         run: bash crates/plugin-sdk/build-plugins.sh
       - name: Build and archive the tests
+        if: ${{ !inputs.inline }}
         run: >-
           cargo nextest archive --workspace --locked --profile ci --config .github/cargo-ci.toml
           -E "${{ runner.os == 'Linux' && 'all()' || format('not ({0})', env.LINUX_ONLY_TESTS) }}"
@@ -119,7 +131,7 @@ jobs:
       # The archive holds the test binaries and the binaries they start.
       # The plugins sit beside it at the paths the tests read them from.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.test
+        if: inputs.test && !inputs.inline
         with:
           name: tests-${{ runner.os }}
           path: |
@@ -139,6 +151,32 @@ jobs:
             target/debug/deps/it_*.pdb
           if-no-files-found: warn
           retention-days: 1
+      # Inline, the test job's steps for this platform follow here, on the
+      # build they test.
+      - name: Install PostgreSQL on macOS
+        if: inputs.inline && inputs.test && runner.os == 'macOS'
+        run: |
+          brew list postgresql@16 > /dev/null 2>&1 || brew install postgresql@16
+          echo "NOURA_POSTGRES_BIN=$(brew --prefix postgresql@16)/bin" >> "$GITHUB_ENV"
+      - name: Download the crates
+        if: inputs.inline && inputs.test
+        run: cargo fetch --locked
+      - name: Run the tests
+        if: inputs.inline && inputs.test
+        timeout-minutes: 90
+        run: >-
+          cargo nextest run --workspace --locked --profile ci --config .github/cargo-ci.toml
+          -E "${{ runner.os == 'Linux' && 'all()' || format('not ({0})', env.LINUX_ONLY_TESTS) }}"
+        env:
+          NOURA_REQUIRE_PLUGINS: '1'
+          NOURA_TEST_PATIENCE: ${{ runner.os == 'Windows' && '3' || '1' }}
+          NOURA_SANDBOX_EXPECTED: ${{ runner.os == 'Windows' && 'unavailable' || 'sandboxed' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && inputs.inline && inputs.test }}
+        with:
+          name: junit-${{ runner.os }}-1
+          path: target/nextest/ci/junit.xml
+          retention-days: 14
       - name: Run the doctests
         run: cargo test --workspace --locked --doc --config .github/cargo-ci.toml
 
@@ -149,7 +187,7 @@ jobs:
   test:
     name: test (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: build
-    if: inputs.test
+    if: inputs.test && !inputs.inline
     strategy:
       fail-fast: false
       matrix:

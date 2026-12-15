@@ -75,9 +75,11 @@ pub(crate) fn render(state: &State) -> Vec<Node> {
     if let Some(notice) = &state.home_notice {
         view.text(column, "home-notice", notice);
     }
-    // Waiting for you sits here, above Running, and Scheduled and
-    // Suggested below it, once Noura lists them. Before the first run,
-    // Home shows Suggested alone.
+    // Noura draws Waiting for you and answers its buttons itself. It draws
+    // nothing while nothing waits, as before the first run.
+    view.waiting(column, "home-waiting");
+    // Scheduled and Suggested join below Running once Noura lists them.
+    // Before the first run, Home shows Suggested alone.
     if home.first_run {
         return view.into_nodes();
     }

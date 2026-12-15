@@ -340,6 +340,36 @@ async fn an_expiring_token_refreshes_once_for_requests_at_the_same_time() {
     assert!(held.contains("refresh_2") && !held.contains("refresh_1"));
 }
 
+/// OpenAI says how long tokens last. A lifetime too long to add to the
+/// clock keeps the tokens until the end of time rather than overflowing
+/// into the past, which would refresh them before every request.
+#[tokio::test(flavor = "multi_thread")]
+async fn tokens_that_last_longer_than_the_clock_counts_stay_until_its_end() {
+    let fake = Arc::new(FakeOpenAi::start());
+    let endpoints = fake.endpoints.clone();
+    let (_folder, _credentials, ai) = foundation(&endpoints);
+    fake.state().expires_in = u64::MAX;
+    let credential = sign_in_ok(&fake, &ai.chatgpt_registration().unwrap()).await;
+    assert_eq!(credential.expires_at, u64::MAX);
+
+    // The first tokens last a second; the refreshed ones, forever.
+    fake.state().expires_in = 1;
+    let credential = sign_in_ok(&fake, &ai.chatgpt_registration().unwrap()).await;
+    ai.save_chatgpt(&credential, "gpt-6-luna").unwrap();
+    fake.state().expires_in = u64::MAX;
+    for operation in [
+        "01890a5d-ac96-7000-8000-0000000000e1",
+        "01890a5d-ac96-7000-8000-0000000000e2",
+    ] {
+        let answered = events(ask(&ai, operation)).await;
+        assert!(
+            matches!(answered.last(), Some(AiStreamEvent::Completed { .. })),
+            "{answered:?}"
+        );
+    }
+    assert_eq!(fake.state().refreshes, 1, "one refresh, then none");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_access_token_is_refreshed_and_the_request_tried_again() {
     let fake = Arc::new(FakeOpenAi::start());

@@ -1141,6 +1141,47 @@ impl Proxy {
         (server, proxy)
     }
 
+    /// [`Proxy::in_front`], with a server that keeps the mail it sends,
+    /// such as an emailed reset code.
+    pub async fn in_front_mailing() -> (Server, Self) {
+        let proxy = Self::listen().await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let data = dir.path().join("data");
+        sync_server::migrate(&data).await.expect("migrated");
+        let store = Arc::new(
+            sync_server::open_store(&sync_server::Config::new(
+                data,
+                "127.0.0.1:0".parse().expect("an address"),
+            ))
+            .await
+            .expect("the store opens"),
+        );
+        let origin = sync_server::PublicOrigin::parse(&proxy.base).expect("an origin");
+        let mail: Arc<Mutex<Vec<String>>> = Arc::default();
+        let outbox = mail.clone();
+        let address = sync_server::spawn_with(store.clone(), "127.0.0.1:0", move |_| {
+            sync_server::Accounts::new(
+                origin,
+                Default::default(),
+                "Noura <noura@localhost>".into(),
+                Box::new(Outbox(outbox)),
+                None,
+            )
+        })
+        .await
+        .expect("serving");
+        *proxy.upstream.lock().unwrap() = format!("http://localhost:{}", address.port());
+        let server = Server {
+            base: proxy.base.clone(),
+            store,
+            dir,
+            postgres: None,
+            instance: None,
+            mail,
+        };
+        (server, proxy)
+    }
+
     async fn listen() -> Self {
         let tamper: Arc<Mutex<Option<Tamper>>> = Arc::new(Mutex::new(None));
         let forge: Arc<Mutex<Option<Forge>>> = Arc::new(Mutex::new(None));

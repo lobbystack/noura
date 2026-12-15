@@ -884,7 +884,7 @@ mod tests {
         }
         assert!(device.waited() < DAY);
         device.upload(MIB).await;
-        assert!(device.waited() >= DAY - Duration::from_secs(60));
+        assert!(device.waited() >= DAY.saturating_sub(Duration::from_secs(60)));
         let (up, _) = RateGate::today(&device.clock, Id([8; 16]))
             .await
             .expect("today");

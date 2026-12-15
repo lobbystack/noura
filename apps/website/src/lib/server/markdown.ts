@@ -26,19 +26,9 @@ const usd = (amount: number) => formatUsd(amount, 'en');
 const size = (mb: number) => formatSize(mb, 'en');
 const link = (label: string, url: string) => `[${label}](${url})`;
 
-/** The ten providers that take an API key, in the order Settings lists them. */
-const keyProviders = [
-	'OpenAI',
-	'Anthropic',
-	'Google Gemini',
-	'Groq',
-	'DeepSeek',
-	'xAI',
-	'Together AI',
-	'Fireworks AI',
-	'Cohere',
-	'OpenRouter',
-];
+/** How /llms.txt describes the AI providers Noura connects to. */
+const providerSummary =
+	'300+ providers through models.dev (including OpenAI, Anthropic, Google Gemini, Groq, DeepSeek, xAI, Mistral, Together AI, Fireworks AI, Cohere and OpenRouter), a server at an address you set';
 
 const price = (plan: Plan) =>
 	plan.monthly.month === 0
@@ -152,7 +142,7 @@ export function llmsText(release: Release | null) {
 		'- **Files:** Every note, task, project brief, transcript, and calendar record lives as a plain Markdown or workspace file on disk. External editors, Git, and scripts can edit, move, or rename files freely.',
 		'- **Search index:** Local SQLite full-text index (`index.sqlite`) is strictly a disposable cache; delete it and Noura rebuilds the exact workspace state from disk.',
 		'- **Plugins:** Tasks, Projects, Calendar, AI, Dictation, and Transcription are optional, replaceable WebAssembly plugins running inside Wasmtime with user-approved per-plugin capabilities. Author custom plugins in Rust or TypeScript.',
-		`- **AI & MCP:** Connect API keys stored in the OS keychain (${keyProviders.join(', ')}, or any OpenAI-compatible server) or run local Ollama models offline. Includes a built-in Model Context Protocol server (\`noura-mcp\`) for Claude Desktop, Cursor, and custom agents.`,
+		`- **AI & MCP:** Connect API keys stored in the OS keychain for ${providerSummary}, sign in with ChatGPT Plus or Pro, or run local Ollama models offline. Web search needs no key and lists its sources. New chats start in Auto and ask before consequential calls; turn on Ask to confirm every change. Includes a built-in Model Context Protocol server (\`noura-mcp\`) for Claude Desktop, Cursor, and custom agents.`,
 		'',
 		'## Machine-Readable Knowledge & Pricing',
 		'',

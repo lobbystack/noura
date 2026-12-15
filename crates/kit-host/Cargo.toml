@@ -15,3 +15,6 @@ path = "src/main.rs"
 app-core = { version = "0.4.8", path = "../app-core" }
 plugin-host = { version = "0.4.8", path = "../plugin-host" }
 serde_json.workspace = true
+
+[lints]
+workspace = true

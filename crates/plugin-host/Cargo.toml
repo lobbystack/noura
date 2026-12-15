@@ -62,3 +62,6 @@ tempfile.workspace = true
 wasmtime = { workspace = true, features = ["wat"] }
 # Writes hand-made test components as WebAssembly binaries.
 wat = "1.262.0"
+
+[lints]
+workspace = true

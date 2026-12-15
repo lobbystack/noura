@@ -66,7 +66,12 @@ impl App {
     ) -> Result<AiOrb, AppError> {
         self.session
             .ai
-            .update_orb(id, changes, expected_revision)
+            .update_orb(
+                id,
+                changes,
+                expected_revision,
+                &crate::ai::orbs::Editor::Kernel,
+            )
             .map_err(orb_error)
     }
 
