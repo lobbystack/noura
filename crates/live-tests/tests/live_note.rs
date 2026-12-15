@@ -387,6 +387,11 @@ fn the_share_dialog_creates_updates_and_revokes_a_link_a_browser_opens() {
         .next()
         .expect("a Revoke button")
         .click();
+    a.harness.run_steps(2);
+    a.harness
+        .get_by_role_and_label(Role::Dialog, "Revoke link")
+        .get_by_role_and_label(Role::Button, "Revoke")
+        .click();
     a.dialog_until("the link goes", |screen| {
         screen.links.is_empty() && screen.workspace_links.is_empty()
     });
