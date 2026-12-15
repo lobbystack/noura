@@ -1,0 +1,9 @@
+.build/
+.derived/
+.screenshots/
+.DS_Store
+xcuserdata/
+*.xcuserstate
+# Generated bindings are produced by scripts/sync-mobile-ffi.sh
+Generated/MobileFFI/*.h
+Generated/MobileFFI/*.modulemap

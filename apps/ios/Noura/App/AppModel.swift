@@ -1,0 +1,509 @@
+import Foundation
+import Observation
+
+enum AppTab: Hashable {
+    case inbox
+    case files
+    case search
+    case plugins
+    case settings
+}
+
+enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
+    case tasks
+    case projects
+    case calendar
+    case ai
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .tasks: return "Tasks"
+        case .projects: return "Projects"
+        case .calendar: return "Calendar"
+        case .ai: return "AI"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .tasks: return "checklist"
+        case .projects: return "square.stack.3d.up"
+        case .calendar: return "calendar"
+        case .ai: return "sparkles"
+        }
+    }
+
+    var tint: String {
+        switch self {
+        case .tasks: return "green"
+        case .projects: return "indigo"
+        case .calendar: return "orange"
+        case .ai: return "lavender"
+        }
+    }
+}
+
+enum SidebarDestination: Hashable {
+    case inbox
+    case files
+    case search
+    case pluginsHub
+    case plugin(PluginRoute)
+    case settings
+}
+
+/// Routes pushed inside a navigation stack. `AppDestinations` turns them into
+/// screens once per stack.
+enum FileRoute: Hashable {
+    case note(String)
+    case folder(String)
+    case attachment(String)
+}
+
+struct ProjectRoute: Hashable {
+    let id: String
+}
+
+struct ChatThreadRoute: Hashable {
+    let id: String
+}
+
+/// Navigation path for a Files or Search stack. Screens read it from the
+/// environment so creating a note inside a pushed folder can open the editor.
+@MainActor
+@Observable
+final class FileStackRouter {
+    var path: [FileRoute] = []
+}
+
+/// Product state for every screen. It owns the store, caches the latest
+/// snapshots, performs mutations, and refreshes from the store afterwards.
+@MainActor
+@Observable
+final class AppModel {
+    let store: any NouraStore
+
+    // Cached snapshots
+    var profileName: String = ""
+    var workspaces: [WorkspaceSummary] = []
+    var currentWorkspace: WorkspaceSummary?
+    var needsAttention: [InboxItem] = []
+    var recentNotes: [FileNode] = []
+    var files: [FileNode] = []
+    var plugins: [PluginInfo] = []
+    var tasks: [TaskItem] = []
+    var projects: [ProjectItem] = []
+    var events: [CalendarEvent] = []
+    var threads: [ChatThread] = []
+    var messagesByThread: [String: [ChatMessage]] = [:]
+    var syncStatus: SyncStatus = .localOnly
+    var isLoaded = false
+
+    // Navigation
+    var selectedTab: AppTab = .inbox
+    var sidebarSelection: SidebarDestination? = .inbox
+    var pluginPath: [PluginRoute] = []
+    var pendingNoteID: String?
+    var pendingSearchQuery: String?
+    var pendingFileRoute: FileRoute?
+    var pendingChatThreadID: String?
+    var pendingProjectID: String?
+    var pendingSettingsPage: String?
+
+    init(store: any NouraStore) {
+        self.store = store
+    }
+
+    // MARK: - Loading
+
+    func start() async {
+        guard !isLoaded else { return }
+        await refreshAll()
+        isLoaded = true
+    }
+
+    func refreshAll() async {
+        let workspaces = await store.workspaces()
+        let current = await store.currentWorkspace()
+        let profile = await store.profile()
+        let inbox = await store.inbox()
+        let files = await store.fileTree()
+        let plugins = await store.plugins()
+        let tasks = await store.tasks()
+        let projects = await store.projects()
+        let events = await store.calendarEvents()
+        let threads = await store.threads()
+        let sync = await store.syncStatus()
+        var messages: [String: [ChatMessage]] = [:]
+        for thread in threads {
+            messages[thread.id] = await store.messages(threadID: thread.id)
+        }
+
+        self.workspaces = workspaces
+        self.currentWorkspace = current
+        self.profileName = profile.displayName
+        self.needsAttention = inbox.needsAttention
+        self.recentNotes = inbox.recent
+        self.files = files
+        self.plugins = plugins
+        self.tasks = tasks
+        self.projects = projects
+        self.events = events
+        self.threads = threads
+        self.messagesByThread = messages
+        self.syncStatus = sync
+    }
+
+    /// Refreshes workspace content without re-reading the workspace list.
+    func refreshContent() async {
+        let inbox = await store.inbox()
+        let files = await store.fileTree()
+        let tasks = await store.tasks()
+        let projects = await store.projects()
+        let events = await store.calendarEvents()
+        let threads = await store.threads()
+        let sync = await store.syncStatus()
+        var messages: [String: [ChatMessage]] = [:]
+        for thread in threads {
+            messages[thread.id] = await store.messages(threadID: thread.id)
+        }
+
+        self.needsAttention = inbox.needsAttention
+        self.recentNotes = inbox.recent
+        self.files = files
+        self.tasks = tasks
+        self.projects = projects
+        self.events = events
+        self.threads = threads
+        self.messagesByThread = messages
+        self.syncStatus = sync
+    }
+
+    // MARK: - Navigation
+
+    func openPlugin(_ route: PluginRoute) {
+        pluginPath = [route]
+        selectedTab = .plugins
+        sidebarSelection = .plugin(route)
+    }
+
+    func openPluginsHub() {
+        pluginPath = []
+        selectedTab = .plugins
+        sidebarSelection = .pluginsHub
+    }
+
+    /// Handles `noura://` links used by Quick Capture shortcuts and tests.
+    /// Supported hosts: inbox, files, note/<id>, new, search?q=, plugins[/tasks|projects|calendar|ai],
+    /// settings.
+    @discardableResult
+    func handle(url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "noura" else { return false }
+        let host = url.host?.lowercased() ?? ""
+        let parts = url.pathComponents.filter { $0 != "/" }
+
+        switch host {
+        case "inbox":
+            selectedTab = .inbox
+            sidebarSelection = .inbox
+            return true
+        case "files":
+            selectedTab = .files
+            sidebarSelection = .files
+            if parts.count >= 2 {
+                let id = parts[1]
+                switch parts[0] {
+                case "folder": pendingFileRoute = .folder(id)
+                case "note": pendingFileRoute = .note(id)
+                case "attachment": pendingFileRoute = .attachment(id)
+                default: break
+                }
+            }
+            return true
+        case "note":
+            guard let id = parts.first else { return false }
+            selectedTab = .inbox
+            sidebarSelection = .inbox
+            pendingNoteID = id
+            return true
+        case "new":
+            selectedTab = .inbox
+            sidebarSelection = .inbox
+            Task { @MainActor in
+                if let document = try? await createNote(parentID: nil) {
+                    pendingNoteID = document.id
+                }
+            }
+            return true
+        case "search":
+            selectedTab = .search
+            sidebarSelection = .search
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?
+                .first { $0.name == "q" }?
+                .value
+            pendingSearchQuery = query ?? ""
+            return true
+        case "plugins":
+            pluginPath = []
+            selectedTab = .plugins
+            sidebarSelection = .pluginsHub
+            if let first = parts.first, let route = PluginRoute(rawValue: first) {
+                pluginPath = [route]
+                sidebarSelection = .plugin(route)
+                if parts.count >= 2 {
+                    switch route {
+                    case .ai:
+                        pendingChatThreadID = parts[1]
+                    case .projects:
+                        pendingProjectID = parts[1]
+                    default:
+                        break
+                    }
+                }
+            }
+            return true
+        case "settings":
+            selectedTab = .settings
+            sidebarSelection = .settings
+            pendingSettingsPage = parts.first
+            return true
+        default:
+            return false
+        }
+    }
+
+    // MARK: - Workspaces
+
+    func selectWorkspace(id: String) async throws {
+        try await store.selectWorkspace(id: id)
+        await refreshAll()
+    }
+
+    @discardableResult
+    func createWorkspace(name: String) async throws -> WorkspaceSummary {
+        let workspace = try await store.createWorkspace(name: name)
+        await refreshAll()
+        return workspace
+    }
+
+    // MARK: - Files and notes
+
+    func loadNote(id: String) async -> NoteDocument? {
+        await store.note(id: id)
+    }
+
+    func saveNote(id: String, body: String) async throws {
+        try await store.saveNote(id: id, body: body)
+        await refreshContent()
+    }
+
+    @discardableResult
+    func createNote(parentID: String?, title: String = "Untitled", body: String = "") async throws -> NoteDocument {
+        let document = try await store.createNote(parentID: parentID, title: title, body: body)
+        await refreshContent()
+        return document
+    }
+
+    @discardableResult
+    func createFolder(parentID: String?, name: String = "New folder") async throws -> FileNode {
+        let folder = try await store.createFolder(parentID: parentID, name: name)
+        await refreshContent()
+        return folder
+    }
+
+    func renameFile(id: String, to newTitle: String) async throws {
+        try await store.renameFile(id: id, to: newTitle)
+        await refreshContent()
+    }
+
+    func moveFile(id: String, toParent parentID: String?) async throws {
+        try await store.moveFile(id: id, toParent: parentID)
+        await refreshContent()
+    }
+
+    func deleteFile(id: String) async throws {
+        try await store.deleteFile(id: id)
+        await refreshContent()
+    }
+
+    func backlinks(to noteID: String) async -> [FileNode] {
+        await store.backlinks(to: noteID)
+    }
+
+    func fileData(id: String) async -> Data? {
+        await store.fileData(id: id)
+    }
+
+    func search(query: String) async -> [SearchGroup] {
+        await store.search(query: query)
+    }
+
+    // MARK: - Plugins
+
+    func toggleTask(id: String) async throws {
+        try await store.toggleTask(id: id)
+        await refreshContent()
+    }
+
+    @discardableResult
+    func addTask(title: String, due: Date?, projectID: String?) async throws -> TaskItem {
+        let task = try await store.addTask(title: title, due: due, projectID: projectID)
+        await refreshContent()
+        return task
+    }
+
+    func deleteTask(id: String) async throws {
+        try await store.deleteTask(id: id)
+        await refreshContent()
+    }
+
+    @discardableResult
+    func addProject(name: String, summary: String, due: Date?) async throws -> ProjectItem {
+        let project = try await store.addProject(name: name, summary: summary, due: due)
+        await refreshContent()
+        return project
+    }
+
+    func deleteProject(id: String) async throws {
+        try await store.deleteProject(id: id)
+        await refreshContent()
+    }
+
+    @discardableResult
+    func addEvent(title: String, start: Date, end: Date) async throws -> CalendarEvent {
+        let event = try await store.addEvent(title: title, start: start, end: end)
+        await refreshContent()
+        return event
+    }
+
+    func deleteEvent(id: String) async throws {
+        try await store.deleteEvent(id: id)
+        await refreshContent()
+    }
+
+    @discardableResult
+    func createThread(title: String) async throws -> ChatThread {
+        let thread = try await store.createThread(title: title)
+        await refreshContent()
+        return thread
+    }
+
+    @discardableResult
+    func sendMessage(threadID: String, text: String) async throws -> ChatMessage {
+        let reply = try await store.sendMessage(threadID: threadID, text: text)
+        await refreshContent()
+        return reply
+    }
+
+    func resetDemo() async {
+        await store.resetDemo()
+        pluginPath = []
+        sidebarSelection = .inbox
+        selectedTab = .inbox
+        await refreshAll()
+    }
+
+    // MARK: - Tree helpers
+
+    func children(of parentID: String?) -> [FileNode] {
+        files
+            .filter { $0.parentID == parentID }
+            .sorted { lhs, rhs in
+                if lhs.kind == .folder, rhs.kind != .folder { return true }
+                if lhs.kind != .folder, rhs.kind == .folder { return false }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+    }
+
+    func file(id: String) -> FileNode? {
+        files.first { $0.id == id }
+    }
+
+    func folderPath(for parentID: String?) -> String {
+        var names: [String] = []
+        var cursor = parentID
+        var steps = 0
+        while let current = cursor, steps < 64 {
+            guard let node = files.first(where: { $0.id == current }) else { break }
+            names.insert(node.title, at: 0)
+            cursor = node.parentID
+            steps += 1
+        }
+        if names.isEmpty { return currentWorkspace?.name ?? "Workspace" }
+        return names.joined(separator: " / ")
+    }
+
+    func folderPathNames(for parentID: String?) -> String {
+        var names: [String] = []
+        var cursor = parentID
+        var steps = 0
+        while let current = cursor, steps < 64 {
+            guard let node = files.first(where: { $0.id == current }) else { break }
+            names.insert(node.title, at: 0)
+            cursor = node.parentID
+            steps += 1
+        }
+        return names.joined(separator: " / ")
+    }
+
+    func descendantIDs(of folderID: String) -> Set<String> {
+        var result: Set<String> = [folderID]
+        var changed = true
+        while changed {
+            changed = false
+            for file in files where !result.contains(file.id) {
+                if let parent = file.parentID, result.contains(parent) {
+                    result.insert(file.id)
+                    changed = true
+                }
+            }
+        }
+        return result
+    }
+
+    /// Folders that can receive `movingID`, in tree order. The current parent
+    /// is skipped because moving an item to where it already sits changes nothing.
+    func moveDestinations(for movingID: String) -> [(id: String?, title: String, depth: Int)] {
+        let blocked = descendantIDs(of: movingID)
+        let currentParent = file(id: movingID)?.parentID
+        var result: [(id: String?, title: String, depth: Int)] = [(nil, "Workspace root", 0)]
+
+        func appendChildren(of parentID: String?, depth: Int) {
+            for node in children(of: parentID) where node.kind == .folder && !blocked.contains(node.id) {
+                if node.id == currentParent {
+                    appendChildren(of: node.id, depth: depth + 1)
+                    continue
+                }
+                result.append((node.id, node.title, depth))
+                appendChildren(of: node.id, depth: depth + 1)
+            }
+        }
+
+        if currentParent == nil {
+            // Root is already listed above; still descend into every folder.
+            for node in children(of: nil) where node.kind == .folder && !blocked.contains(node.id) {
+                result.append((node.id, node.title, 1))
+                appendChildren(of: node.id, depth: 2)
+            }
+        } else {
+            appendChildren(of: nil, depth: 1)
+        }
+        return result
+    }
+
+    func projectName(for projectID: String?) -> String? {
+        guard let projectID else { return nil }
+        return projects.first { $0.id == projectID }?.name
+    }
+
+    func tasks(forProject projectID: String) -> [TaskItem] {
+        tasks.filter { $0.projectID == projectID }
+    }
+
+    func pluginInfo(_ id: String) -> PluginInfo? {
+        plugins.first { $0.id == id }
+    }
+}

@@ -1,0 +1,328 @@
+import UIKit
+
+/// Owns the native Markdown text view for a note: formatting commands that
+/// respect the current selection, placeholder insertion, undo/redo, and the
+/// keyboard accessory bar (headings, bold, italic, checklist, link, attach,
+/// undo/redo, dismiss).
+final class MarkdownEditorController {
+    weak var textView: UITextView?
+    var onRequestLink: (() -> Void)?
+    var onRequestAttach: (() -> Void)?
+
+    // MARK: - Focus and undo
+
+    func focus() {
+        textView?.becomeFirstResponder()
+    }
+
+    func dismissKeyboard() {
+        textView?.resignFirstResponder()
+    }
+
+    func undo() {
+        textView?.undoManager?.undo()
+    }
+
+    func redo() {
+        textView?.undoManager?.redo()
+    }
+
+    // MARK: - Formatting commands
+
+    /// Wraps the selection with Markdown markers, or inserts a selected
+    /// placeholder so the next keystrokes replace it.
+    func wrapSelection(prefix: String, suffix: String, placeholder: String) {
+        guard let textView, textView.markedTextRange == nil else { return }
+        let ns = (textView.text ?? "") as NSString
+        let range = textView.selectedRange
+        let selected = ns.substring(with: range)
+        if selected.isEmpty {
+            let insert = prefix + placeholder + suffix
+            let newText = ns.replacingCharacters(in: range, with: insert)
+            let placeholderRange = NSRange(
+                location: range.location + (prefix as NSString).length,
+                length: (placeholder as NSString).length
+            )
+            replaceText(newText, selection: placeholderRange)
+        } else {
+            let insert = prefix + selected + suffix
+            let newText = ns.replacingCharacters(in: range, with: insert)
+            let innerRange = NSRange(
+                location: range.location + (prefix as NSString).length,
+                length: (selected as NSString).length
+            )
+            replaceText(newText, selection: innerRange)
+        }
+    }
+
+    func toggleChecklist() {
+        guard let textView, textView.markedTextRange == nil else { return }
+        let ns = (textView.text ?? "") as NSString
+        let range = textView.selectedRange
+        let lineRange = ns.lineRange(for: NSRange(location: range.location, length: 0))
+        let line = ns.substring(with: lineRange)
+        let unchecked = "- [ ] "
+        let checked = "- [x] "
+
+        if line.hasPrefix(unchecked) {
+            let newLine = String(line.dropFirst(unchecked.count))
+            let newText = ns.replacingCharacters(in: lineRange, with: newLine)
+            let location = max(lineRange.location, range.location - unchecked.count)
+            replaceText(newText, selection: NSRange(location: location, length: 0))
+        } else if line.hasPrefix(checked) || line.hasPrefix("- [X] ") {
+            let newLine = String(line.dropFirst(6))
+            let newText = ns.replacingCharacters(in: lineRange, with: newLine)
+            let location = max(lineRange.location, range.location - 6)
+            replaceText(newText, selection: NSRange(location: location, length: 0))
+        } else {
+            let newLine = unchecked + line
+            let newText = ns.replacingCharacters(in: lineRange, with: newLine)
+            replaceText(newText, selection: NSRange(location: range.location + unchecked.count, length: 0))
+        }
+    }
+
+    /// Replaces any Markdown heading marker on the current line with `prefix`.
+    /// Pass an empty string to return the line to body text.
+    func setHeadingPrefix(_ prefix: String) {
+        guard let textView, textView.markedTextRange == nil else { return }
+        let ns = (textView.text ?? "") as NSString
+        let range = textView.selectedRange
+        let lineRange = ns.lineRange(for: NSRange(location: range.location, length: 0))
+        let line = ns.substring(with: lineRange)
+        let stripped = Self.strippingHeading(from: line)
+        let removedLength = (line as NSString).length - (stripped as NSString).length
+        let newLine = prefix + stripped
+        let delta = (prefix as NSString).length - removedLength
+        let newText = ns.replacingCharacters(in: lineRange, with: newLine)
+        let location = max(lineRange.location, range.location + delta)
+        replaceText(newText, selection: NSRange(location: location, length: 0))
+    }
+
+    func insertLink(title: String) {
+        guard let textView, textView.markedTextRange == nil else { return }
+        let ns = (textView.text ?? "") as NSString
+        let range = textView.selectedRange
+        let insert = "[[\(title)]]"
+        let newText = ns.replacingCharacters(in: range, with: insert)
+        let cursor = range.location + (insert as NSString).length
+        replaceText(newText, selection: NSRange(location: cursor, length: 0))
+    }
+
+    private static func strippingHeading(from line: String) -> String {
+        for marker in ["### ", "## ", "# "] where line.hasPrefix(marker) {
+            return String(line.dropFirst(marker.count))
+        }
+        return line
+    }
+
+    private func replaceText(_ newText: String, selection: NSRange) {
+        guard let textView else { return }
+        let oldText = textView.text ?? ""
+        let oldSelection = textView.selectedRange
+        let undo = textView.undoManager
+        undo?.registerUndo(withTarget: self) { target in
+            target.replaceText(oldText, selection: oldSelection)
+        }
+        undo?.setActionName("Formatting")
+
+        textView.text = newText
+        let length = (newText as NSString).length
+        let location = min(max(0, selection.location), length)
+        let selectedLength = min(max(0, selection.length), length - location)
+        textView.selectedRange = NSRange(location: location, length: selectedLength)
+        textView.delegate?.textViewDidChange?(textView)
+    }
+
+    // MARK: - Keyboard accessory bar
+
+    func makeAccessoryBar() -> UIView {
+        MarkdownAccessoryBar(controller: self)
+    }
+}
+
+/// Native keyboard accessory bar. It lays out its subviews with frames so
+/// UIKit's input accessory host can resize it freely without Auto Layout
+/// feedback. The formatting row scrolls horizontally while the dismiss key
+/// stays pinned on the trailing edge.
+final class MarkdownAccessoryBar: UIView {
+    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+    private let topSeparator = UIView()
+    private let trailingSeparator = UIView()
+    private let scrollView = UIScrollView()
+    private let stack = UIStackView()
+    private let dismissButton: UIButton
+
+    static let barHeight: CGFloat = 48
+
+    init(controller: MarkdownEditorController) {
+        dismissButton = Self.makeButton(symbol: "keyboard.chevron.compact.down", label: "Dismiss keyboard") { [weak controller] in
+            controller?.dismissKeyboard()
+        }
+        super.init(frame: CGRect(x: 0, y: 0, width: 320, height: Self.barHeight))
+        autoresizingMask = [.flexibleWidth]
+        backgroundColor = .clear
+
+        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(blur)
+
+        topSeparator.backgroundColor = .separator
+        blur.contentView.addSubview(topSeparator)
+
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.alwaysBounceHorizontal = true
+        scrollView.backgroundColor = .clear
+        blur.contentView.addSubview(scrollView)
+
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 0
+        scrollView.addSubview(stack)
+
+        let heading = Self.makeMenuButton(symbol: "textformat.size", label: "Heading")
+        heading.menu = UIMenu(title: "Heading", children: [
+            UIAction(title: "Title", image: UIImage(systemName: "textformat.size.larger")) { [weak controller] _ in
+                controller?.setHeadingPrefix("# ")
+            },
+            UIAction(title: "Heading", image: UIImage(systemName: "textformat.size")) { [weak controller] _ in
+                controller?.setHeadingPrefix("## ")
+            },
+            UIAction(title: "Subheading", image: UIImage(systemName: "textformat.size.smaller")) { [weak controller] _ in
+                controller?.setHeadingPrefix("### ")
+            },
+            UIAction(title: "Body", image: UIImage(systemName: "text.alignleft")) { [weak controller] _ in
+                controller?.setHeadingPrefix("")
+            }
+        ])
+        heading.showsMenuAsPrimaryAction = true
+
+        let bold = Self.makeButton(symbol: "bold", label: "Bold") { [weak controller] in
+            controller?.wrapSelection(prefix: "**", suffix: "**", placeholder: "bold text")
+        }
+        let italic = Self.makeButton(symbol: "italic", label: "Italic") { [weak controller] in
+            controller?.wrapSelection(prefix: "*", suffix: "*", placeholder: "italic text")
+        }
+        let checklist = Self.makeButton(symbol: "checklist", label: "Checklist") { [weak controller] in
+            controller?.toggleChecklist()
+        }
+        let link = Self.makeButton(symbol: "link", label: "Link to note") { [weak controller] in
+            controller?.onRequestLink?()
+        }
+        let attach = Self.makeButton(symbol: "paperclip", label: "Attach file") { [weak controller] in
+            controller?.onRequestAttach?()
+        }
+        let undoButton = Self.makeButton(symbol: "arrow.uturn.backward", label: "Undo") { [weak controller] in
+            controller?.undo()
+        }
+        let redoButton = Self.makeButton(symbol: "arrow.uturn.forward", label: "Redo") { [weak controller] in
+            controller?.redo()
+        }
+
+        let views: [UIView] = [
+            heading, bold, italic, checklist, link, attach,
+            AccessoryDivider(), undoButton, redoButton
+        ]
+        for view in views {
+            stack.addArrangedSubview(view)
+        }
+
+        trailingSeparator.backgroundColor = .separator
+        blur.contentView.addSubview(trailingSeparator)
+        blur.contentView.addSubview(dismissButton)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: Self.barHeight)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = bounds.width
+        let height = bounds.height
+        let hairline = 1.0 / max(UIScreen.main.scale, 1)
+
+        blur.frame = bounds
+        topSeparator.frame = CGRect(x: 0, y: 0, width: width, height: hairline)
+
+        let dismissSize = CGSize(width: 42, height: 40)
+        dismissButton.frame = CGRect(
+            x: width - 6 - dismissSize.width,
+            y: (height - dismissSize.height) / 2,
+            width: dismissSize.width,
+            height: dismissSize.height
+        )
+        trailingSeparator.frame = CGRect(
+            x: dismissButton.frame.minX - 4 - hairline,
+            y: 10,
+            width: hairline,
+            height: max(0, height - 20)
+        )
+
+        let scrollWidth = max(0, trailingSeparator.frame.minX - 4)
+        scrollView.frame = CGRect(x: 0, y: 0, width: scrollWidth, height: height)
+
+        let fitted = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        let rowHeight = min(height, max(44, fitted.height))
+        stack.frame = CGRect(x: 8, y: (height - rowHeight) / 2, width: fitted.width, height: rowHeight)
+        scrollView.contentSize = CGSize(width: fitted.width + 16, height: height)
+    }
+
+    private static func makeButton(symbol: String, label: String, action: @escaping () -> Void) -> UIButton {
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(
+            systemName: symbol,
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
+        )
+        configuration.baseForegroundColor = .label
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+        let button = UIButton(configuration: configuration)
+        button.accessibilityLabel = label
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return button
+    }
+
+    private static func makeMenuButton(symbol: String, label: String) -> UIButton {
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(
+            systemName: symbol,
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
+        )
+        configuration.baseForegroundColor = .label
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+        let button = UIButton(configuration: configuration)
+        button.accessibilityLabel = label
+        return button
+    }
+}
+
+private final class AccessoryDivider: UIView {
+    private let line = UIView()
+
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: 13, height: 40))
+        line.backgroundColor = .separator
+        addSubview(line)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: 13, height: 40)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let hairline = 1.0 / max(UIScreen.main.scale, 1)
+        line.frame = CGRect(
+            x: (bounds.width - hairline) / 2,
+            y: (bounds.height - 20) / 2,
+            width: hairline,
+            height: 20
+        )
+    }
+}

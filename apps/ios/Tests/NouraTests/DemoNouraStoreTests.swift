@@ -1,0 +1,220 @@
+import XCTest
+@testable import Noura
+
+@MainActor
+final class DemoNouraStoreTests: XCTestCase {
+    private func makeStorage() -> (defaults: UserDefaults, suite: String) {
+        let suite = "NouraTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        return (defaults, suite)
+    }
+
+    func testSeedIncludesDemoWorkspace() async {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        let workspaces = await store.workspaces()
+        XCTAssertEqual(workspaces.map(\.name), ["Noura Démo", "Field Notes"])
+        let current = await store.currentWorkspace()
+        XCTAssertEqual(current.name, "Noura Démo")
+
+        let tree = await store.fileTree()
+        XCTAssertTrue(tree.contains { $0.title == "Welcome to Noura" && $0.kind == .note })
+        XCTAssertTrue(tree.contains { $0.kind == .image })
+        XCTAssertTrue(tree.contains { $0.kind == .pdf })
+
+        let tasks = await store.tasks()
+        XCTAssertFalse(tasks.isEmpty)
+        let events = await store.calendarEvents()
+        XCTAssertFalse(events.isEmpty)
+    }
+
+    func testCreateRenameMoveAndDeleteNote() async throws {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        let note = try await store.createNote(parentID: nil, title: "Field log", body: "First line")
+        XCTAssertEqual(note.title, "Field log")
+
+        try await store.renameFile(id: note.id, to: "Field log updated")
+        let renamed = await store.note(id: note.id)
+        XCTAssertEqual(renamed?.title, "Field log updated")
+
+        let folder = try await store.createFolder(parentID: nil, name: "Trips")
+        try await store.moveFile(id: note.id, toParent: folder.id)
+        let moved = await store.fileTree().first { $0.id == note.id }
+        XCTAssertEqual(moved?.parentID, folder.id)
+
+        try await store.deleteFile(id: folder.id)
+        let afterDelete = await store.fileTree()
+        XCTAssertFalse(afterDelete.contains { $0.id == note.id })
+        XCTAssertFalse(afterDelete.contains { $0.id == folder.id })
+        let deletedNote = await store.note(id: note.id)
+        XCTAssertNil(deletedNote)
+    }
+
+    func testDuplicateTitlesGetASuffix() async throws {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        let first = try await store.createNote(parentID: nil, title: "Untitled", body: "")
+        let second = try await store.createNote(parentID: nil, title: "Untitled", body: "")
+        XCTAssertEqual(first.title, "Untitled")
+        XCTAssertEqual(second.title, "Untitled 2")
+    }
+
+    func testSaveNotePersistsAcrossInstances() async throws {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        let document = try await store.createNote(parentID: nil, title: "Draft", body: "Old body")
+        try await store.saveNote(id: document.id, body: "New body with [[Weekly review]]")
+
+        let reloaded = DemoNouraStore(defaults: defaults, storageKey: "state", reset: false)
+        let persisted = await reloaded.note(id: document.id)
+        XCTAssertEqual(persisted?.body, "New body with [[Weekly review]]")
+
+        let links = await reloaded.backlinks(to: "f-weekly")
+        XCTAssertTrue(links.contains { $0.id == document.id })
+    }
+
+    func testBacklinksFindLinkingNotes() async {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        let backlinks = await store.backlinks(to: "f-roadmap")
+        let titles = Set(backlinks.map(\.title))
+        XCTAssertTrue(titles.contains("Weekly review"))
+        XCTAssertTrue(titles.contains("Meeting notes — Design sync"))
+        XCTAssertTrue(titles.contains("Offsite planning"))
+    }
+
+    func testInboxNeedsAttentionReactsToTaskCompletion() async throws {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        let before = await store.inbox()
+        XCTAssertTrue(before.needsAttention.contains { $0.taskID == "t1" })
+        XCTAssertTrue(before.needsAttention.contains { $0.kind == .note && $0.noteID == "f-design-sync" })
+        XCTAssertLessThanOrEqual(before.recent.count, 5)
+
+        try await store.toggleTask(id: "t1")
+        let after = await store.inbox()
+        XCTAssertFalse(after.needsAttention.contains { $0.taskID == "t1" })
+    }
+
+    func testSearchGroupsAndMatches() async {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        let empty = await store.search(query: "   ")
+        XCTAssertTrue(empty.isEmpty)
+
+        let weekly = await store.search(query: "weekly")
+        let weeklyTitles = weekly.map(\.title)
+        XCTAssertTrue(weeklyTitles.contains("Notes"))
+        XCTAssertTrue(weeklyTitles.contains("Tasks"))
+        let noteGroup = weekly.first { $0.title == "Notes" }
+        XCTAssertTrue(noteGroup?.results.contains { $0.targetID == "f-weekly" } == true)
+        let taskGroup = weekly.first { $0.title == "Tasks" }
+        XCTAssertTrue(taskGroup?.results.contains { $0.kind == .task && $0.targetID == "t1" } == true)
+
+        let roadmap = await store.search(query: "roadmap")
+        XCTAssertTrue(roadmap.contains { group in
+            group.results.contains { $0.kind == .note && $0.targetID == "f-roadmap" }
+        })
+
+        let launch = await store.search(query: "launch")
+        XCTAssertTrue(launch.contains { group in
+            group.results.contains { $0.kind == .task && $0.title == "Draft launch checklist" }
+        })
+        XCTAssertTrue(launch.first { $0.title == "Notes" }?.results.contains { $0.targetID == "f-launch" } == true)
+
+        let none = await store.search(query: "zzzz-no-match")
+        XCTAssertTrue(none.isEmpty)
+    }
+
+    func testMoveFolderIntoItsOwnSubfolderFails() async throws {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        let folder = try await store.createFolder(parentID: nil, name: "Parent")
+        let child = try await store.createFolder(parentID: folder.id, name: "Child")
+
+        do {
+            try await store.moveFile(id: folder.id, toParent: child.id)
+            XCTFail("Expected moving a folder into its child to fail")
+        } catch let error as NouraStoreError {
+            XCTAssertEqual(error, .notSupported("A folder can't move into its own subfolder."))
+        }
+    }
+
+    func testPluginsTasksProjectsEventsAndChat() async throws {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        let plugins = await store.plugins()
+        XCTAssertEqual(plugins.filter { $0.availability == .available }.map(\.name), ["Tasks", "Projects", "Calendar", "AI"])
+        XCTAssertEqual(plugins.filter { $0.availability == .desktopOnly }.map(\.name), ["Dictation", "Transcription"])
+        XCTAssertTrue(plugins.first { $0.id == "dictation" }?.platforms == [.desktop])
+
+        let project = try await store.addProject(name: "Garden", summary: "Spring planting", due: nil)
+        let task = try await store.addTask(title: "Order seeds", due: Date(), projectID: project.id)
+        XCTAssertEqual(task.projectID, project.id)
+        try await store.toggleTask(id: task.id)
+        let toggled = await store.tasks().first { $0.id == task.id }
+        XCTAssertEqual(toggled?.done, true)
+
+        try await store.deleteProject(id: project.id)
+        let orphaned = await store.tasks().first { $0.id == task.id }
+        XCTAssertNil(orphaned?.projectID)
+
+        let event = try await store.addEvent(title: "Walk", start: Date(), end: Date().addingTimeInterval(1800))
+        let eventsAfterAdd = await store.calendarEvents()
+        XCTAssertTrue(eventsAfterAdd.contains { $0.id == event.id })
+        try await store.deleteEvent(id: event.id)
+        let eventsAfterDelete = await store.calendarEvents()
+        XCTAssertFalse(eventsAfterDelete.contains { $0.id == event.id })
+
+        let thread = try await store.createThread(title: "Check")
+        let reply = try await store.sendMessage(threadID: thread.id, text: "What is on today?")
+        XCTAssertEqual(reply.role, .assistant)
+        XCTAssertFalse(reply.text.isEmpty)
+        let messages = await store.messages(threadID: thread.id)
+        XCTAssertEqual(messages.map(\.role), [.user, .assistant])
+    }
+
+    func testSwitchingAndCreatingWorkspaces() async throws {
+        let (defaults, suite) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DemoNouraStore(defaults: defaults, storageKey: "state", reset: true)
+
+        try await store.selectWorkspace(id: "ws-field")
+        let current = await store.currentWorkspace()
+        XCTAssertEqual(current.name, "Field Notes")
+        let fieldTasks = await store.tasks()
+        XCTAssertTrue(fieldTasks.contains { $0.title == "Sort market photos" })
+
+        let created = try await store.createWorkspace(name: "Scratch")
+        XCTAssertEqual(created.name, "Scratch")
+        let currentAfterCreate = await store.currentWorkspace()
+        XCTAssertEqual(currentAfterCreate.id, created.id)
+        let tree = await store.fileTree()
+        XCTAssertTrue(tree.isEmpty)
+    }
+
+    func testWikiLinkParsing() {
+        let links = DemoNouraStore.wikiLinks(in: "See [[Weekly review]] and [[  Product roadmap  ]]. Ignore [[]].")
+        XCTAssertEqual(links, ["Weekly review", "Product roadmap"])
+    }
+}
