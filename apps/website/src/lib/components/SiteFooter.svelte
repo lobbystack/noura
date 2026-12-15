@@ -1,10 +1,8 @@
 <script lang="ts">
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { Button } from '$lib/components/ui/button';
 	import { Separator } from '$lib/components/ui/separator';
 	import { siteConfig } from '$lib/site-config';
-	import { openCookieSettings } from '$lib/cookie-consent.svelte';
 	import { alternates, langTag, localeFromPath } from '$lib/i18n';
 
 	const legal = siteConfig.legal;
@@ -29,7 +27,6 @@
 			refunds: 'Refund policy',
 			privacy: 'Privacy policy',
 			cookies: 'Cookie policy',
-			cookieSettings: 'Cookie settings',
 			license: 'MIT license',
 			language: 'Language',
 			free: 'The Noura app is free and open source.',
@@ -53,7 +50,6 @@
 			refunds: 'Politique de remboursement',
 			privacy: 'Politique de confidentialité',
 			cookies: 'Politique relative aux témoins',
-			cookieSettings: 'Paramètres des témoins',
 			license: 'Licence MIT',
 			language: 'Langue',
 			free: 'L’application Noura est gratuite et libre.',
@@ -213,13 +209,6 @@
 						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
 						href={links.cookies}>{t.cookies}</a
 					>
-					<Button
-						variant="link"
-						onclick={openCookieSettings}
-						class="h-auto p-0 text-sm font-semibold text-foreground/80 hover:text-foreground hover:no-underline"
-					>
-						{t.cookieSettings}
-					</Button>
 					<a
 						class="text-sm font-semibold text-foreground/80 no-underline hover:text-foreground"
 						href={`${siteConfig.githubUrl}/blob/main/LICENSE`}>{t.license}</a

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import LegalPage from '$lib/components/LegalPage.svelte';
-	import { openCookieSettings } from '$lib/cookie-consent.svelte';
 	import { siteConfig } from '$lib/site-config';
 
 	const legal = siteConfig.legal;
@@ -10,11 +9,12 @@
 <LegalPage
 	locale="fr"
 	title="Politique relative aux témoins"
-	description="Comment noura.app utilise le stockage essentiel du navigateur, pourquoi nous n’utilisons aucun témoin publicitaire ou analytique, et vos réglages."
+	description="Comment noura.app évite les témoins et le stockage du navigateur, compte les pages vues sans témoins et comment gérer les témoins dans votre navigateur."
 	path="fr/cookies/"
 >
 	<p class="note">
-		noura.app n’utilise aucun témoin de suivi, publicitaire ni d’analyse.
+		noura.app n’utilise aucun témoin. Il compte les pages vues sans témoins et
+		ne conserve aucun identifiant d’analyse dans votre navigateur.
 	</p>
 
 	<h2>Ce que sont les témoins</h2>
@@ -27,33 +27,15 @@
 
 	<h2>Sur noura.app</h2>
 	<p>
-		Nous conservons un seul élément, et seulement dans votre propre
-		navigateur&nbsp;:
+		Le site n’enregistre aucun témoin et n’utilise aucun stockage local.
+		SvelteKit, l’infrastructure qui génère le site, conserve la position de
+		défilement et l’état de la page dans le stockage de session de l’onglet
+		courant, et le navigateur l’efface à sa fermeture. Nous comptons les pages
+		vues avec {legal.analyticsProvider} en mode sans témoin, qui n’enregistre aucun
+		témoin et ne conserve aucun identifiant dans votre navigateur. La
+		<a href={resolve('/fr/privacy/')}>politique de confidentialité</a> décrit ce
+		que {legal.analyticsProvider} reçoit.
 	</p>
-	<table>
-		<thead>
-			<tr><th>Nom</th><th>Type</th><th>Utilité</th><th>Durée</th></tr>
-		</thead>
-		<tbody>
-			<tr>
-				<td><code>noura-cookie-consent</code></td>
-				<td>Stockage local, essentiel</td>
-				<td>
-					Retient votre choix relatif aux témoins pour que le bandeau ne
-					réapparaisse pas
-				</td>
-				<td>Jusqu’à ce que vous effaciez les données de votre navigateur</td>
-			</tr>
-		</tbody>
-	</table>
-	{#if siteConfig.optionalCookies.length > 0}
-		<p>Avec votre consentement, nous utilisons aussi&nbsp;:</p>
-		<ul>
-			{#each siteConfig.optionalCookies as category (category.id)}
-				<li><strong>{category.label}&nbsp;:</strong> {category.purpose}</li>
-			{/each}
-		</ul>
-	{/if}
 
 	<h2>Autres sites</h2>
 	<p>
@@ -64,11 +46,11 @@
 
 	<h2>Vos choix</h2>
 	<p>
-		<button type="button" class="link" onclick={openCookieSettings}
-			>Ouvrez les paramètres des témoins</button
-		> pour revoir votre choix. Vous pouvez aussi bloquer ou supprimer les témoins
-		et le stockage local dans les réglages de votre navigateur. Si vous bloquez le
-		stockage local, le site vous redemande votre choix à chaque visite.
+		Vous pouvez bloquer ou supprimer les témoins dans les réglages de votre
+		navigateur. Le site et son comptage des visites ne dépendent pas des témoins
+		et fonctionnent si vous les bloquez. Pour désactiver le comptage des visites
+		pendant une session du navigateur, ajoutez <code>?noph</code> à l’adresse
+		d’une page de noura.app, ou bloquez <code>us.i.posthog.com</code> dans votre navigateur.
 	</p>
 
 	<h2>Questions</h2>
@@ -80,15 +62,6 @@
 </LegalPage>
 
 <style>
-	.link {
-		padding: 0;
-		border: 0;
-		background: none;
-		color: #4f4cc4;
-		font: inherit;
-		text-decoration: underline;
-		cursor: pointer;
-	}
 	code {
 		font-size: 14px;
 	}

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import LegalPage from '$lib/components/LegalPage.svelte';
-	import { openCookieSettings } from '$lib/cookie-consent.svelte';
 	import { siteConfig } from '$lib/site-config';
 
 	const legal = siteConfig.legal;
@@ -9,13 +8,13 @@
 
 <LegalPage
 	title="Cookie policy"
-	seoTitle="Cookie Policy & Zero-Tracking Notice · Noura"
-	description="How noura.app uses essential browser storage, why we run zero advertising or analytics cookies, and how to review or reset your cookie preference."
+	seoTitle="Cookie Policy & No-Cookie Notice · Noura"
+	description="How noura.app avoids cookies and browser storage, counts page views without cookies, and how to manage cookies in your browser."
 	path="cookies/"
 >
 	<p class="note">
-		noura.app uses no tracking or advertising cookies. We don't use analytics
-		cookies either.
+		noura.app uses no cookies. It counts page views in cookieless mode and keeps
+		no analytics identifier in your browser.
 	</p>
 
 	<h2>What cookies are</h2>
@@ -26,28 +25,15 @@
 	</p>
 
 	<h2>On noura.app</h2>
-	<p>We store one item, and only in your own browser:</p>
-	<table>
-		<thead>
-			<tr><th>Name</th><th>Type</th><th>Purpose</th><th>Kept for</th></tr>
-		</thead>
-		<tbody>
-			<tr>
-				<td><code>noura-cookie-consent</code></td>
-				<td>Local storage, essential</td>
-				<td>Remembers your cookie choice so the banner doesn't return</td>
-				<td>Until you clear your browser data</td>
-			</tr>
-		</tbody>
-	</table>
-	{#if siteConfig.optionalCookies.length > 0}
-		<p>With your consent, we also use:</p>
-		<ul>
-			{#each siteConfig.optionalCookies as category (category.id)}
-				<li><strong>{category.label}:</strong> {category.purpose}</li>
-			{/each}
-		</ul>
-	{/if}
+	<p>
+		The site sets no cookies and uses no local storage. SvelteKit, the framework
+		behind the site, keeps scroll position and page state in session storage for
+		the current tab, and the browser clears it when the tab closes. We count
+		page views with {legal.analyticsProvider} in cookieless mode, which sets no cookies
+		and keeps no identifier in your browser. The
+		<a href={resolve('/privacy/')}>privacy policy</a>
+		describes what {legal.analyticsProvider} receives.
+	</p>
 
 	<h2>Other sites</h2>
 	<p>
@@ -58,11 +44,10 @@
 
 	<h2>Your choices</h2>
 	<p>
-		<button type="button" class="link" onclick={openCookieSettings}
-			>Open cookie settings</button
-		> to review your choice. You can also block or delete cookies and local storage
-		in your browser settings. If you block local storage, the site asks for your choice
-		again on each visit.
+		You can block or delete cookies in your browser settings. The site and its
+		visit count do not depend on cookies, so it keeps working if you block them.
+		To turn off visit counting for a browser session, add <code>?noph</code> to
+		any noura.app URL, or block <code>us.i.posthog.com</code> in your browser.
 	</p>
 
 	<h2>Questions</h2>
@@ -74,15 +59,6 @@
 </LegalPage>
 
 <style>
-	.link {
-		padding: 0;
-		border: 0;
-		background: none;
-		color: #4f4cc4;
-		font: inherit;
-		text-decoration: underline;
-		cursor: pointer;
-	}
 	code {
 		font-size: 14px;
 	}
