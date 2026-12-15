@@ -117,7 +117,7 @@ fn typing_lists_files_by_name_then_by_contents_then_commands() {
     let PaletteItem::Command(command) = last else {
         panic!("not a command");
     };
-    assert_eq!(command.label, "Toggle Sidebar");
+    assert_eq!(command.label, "Toggle sidebar");
     assert!(!command.shortcuts.is_empty());
 
     // Enter runs the command.
@@ -312,10 +312,10 @@ fn commands_filter_by_the_letters_of_the_label_in_order_ignoring_case_and_accent
     app.register_command(command, |_| {}).unwrap();
 
     app.set_palette_query("next tab");
-    assert_eq!(labels(&app).first().map(String::as_str), Some("Next Tab"));
+    assert_eq!(labels(&app).first().map(String::as_str), Some("Next tab"));
 
     app.set_palette_query("tgsb");
-    assert_eq!(labels(&app), ["Toggle Sidebar"]);
+    assert_eq!(labels(&app), ["Toggle sidebar"]);
 
     app.set_palette_query("RESUME");
     assert_eq!(labels(&app), ["Ouvrir le résumé"]);
@@ -330,13 +330,13 @@ fn arrows_move_the_highlight_across_groups() {
     let mut app = opened(&fixture);
     app.set_palette_query("close");
     settle(&mut app);
-    // Reopen Closed Tab stays out while no tab was closed.
+    // Reopen closed tab stays out while no tab was closed.
     assert_eq!(
         rows(&app),
         [
             (PaletteGroup::Files, "Close notes.md".to_owned()),
-            (PaletteGroup::Commands, "Close Tab".to_owned()),
-            (PaletteGroup::Commands, "Close Window".to_owned()),
+            (PaletteGroup::Commands, "Close tab".to_owned()),
+            (PaletteGroup::Commands, "Close window".to_owned()),
         ]
     );
 

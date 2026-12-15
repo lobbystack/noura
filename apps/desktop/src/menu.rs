@@ -672,7 +672,7 @@ mod tests {
             (Shortcut::command(Key::Plus), "CmdOrCtrl+Equal"),
             (Shortcut::ctrl(Key::Tab), "Control+Tab"),
             (Shortcut::new(Key::F2), "F2"),
-            // A page's keys on macOS and elsewhere, and Next Tab's.
+            // A page's keys on macOS and elsewhere, and Next tab's.
             (
                 Shortcut::command(Key::Num2).with_ctrl(),
                 "CmdOrCtrl+Control+Digit2",
@@ -751,7 +751,7 @@ mod tests {
                 items: vec![
                     MenuItem::Command {
                         id: "share-link".to_owned(),
-                        label: "Share Link…".to_owned(),
+                        label: "Share note…".to_owned(),
                         shortcut: None,
                         enabled,
                     },

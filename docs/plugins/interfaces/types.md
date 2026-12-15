@@ -85,5 +85,5 @@ export const view: ViewExports = {
 
 ## Notes
 
-- An error the plugin doesn't catch, such as a `TypeError` in your own code, fails the whole call. Noura shows that the plugin failed in place of its view. A plugin that fails three times within a minute stops until you choose Start again in Settings > Plugins.
+- An error the plugin doesn't catch, such as a `TypeError` in your own code, fails the whole call. Noura shows that the plugin failed in place of its view. A plugin that fails three times within a minute stops until you choose Try again in Settings > Plugins.
 - The mock host throws the same payloads, so a test can check each case. See the [overview](../README.md#test-it-against-the-mock-host).

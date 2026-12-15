@@ -1,4 +1,4 @@
-//! New Window and Close Window, through AccessKit.
+//! New window and Close window, through AccessKit.
 
 use crate::support;
 use app_core::Platform;

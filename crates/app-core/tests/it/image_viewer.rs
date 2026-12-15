@@ -367,7 +367,7 @@ fn an_image_tab_fits_its_image_then_zooms_in_steps_and_back_to_fit() {
     assert_eq!(app.image(tab).unwrap().zoom(), ImageZoom::Scale(0.5));
     app.image_zoom_in(tab);
     assert_eq!(app.image(tab).unwrap().zoom(), ImageZoom::Scale(0.67));
-    // Zoom Out steps back down, and stops at Fit on the way past it.
+    // Zoom out steps back down, and stops at Fit on the way past it.
     app.image_zoom_out(tab);
     app.image_zoom_out(tab);
     assert_eq!(app.image(tab).unwrap().zoom(), ImageZoom::Fit);
@@ -375,7 +375,7 @@ fn an_image_tab_fits_its_image_then_zooms_in_steps_and_back_to_fit() {
     assert_eq!(app.image(tab).unwrap().zoom(), ImageZoom::Scale(0.33));
     app.image_actual_size(tab);
     assert_eq!(scale(&app, tab), 1.0);
-    // Zoom In stops at its largest step.
+    // Zoom in stops at its largest step.
     for _ in 0..40 {
         app.image_zoom_in(tab);
     }
@@ -415,7 +415,7 @@ fn zooming_keeps_the_middle_of_the_view_and_a_pinch_the_point_under_the_pointer(
     app.image_scrolled(tab, scroll.offset, scroll.seq);
     assert_eq!(app.image(tab).unwrap().scroll(), None);
 
-    // Zoom In keeps the image's point at the view's middle, 350, 350.
+    // Zoom in keeps the image's point at the view's middle, 350, 350.
     app.image_zoom_in(tab);
     let image = app.image(tab).unwrap();
     assert_eq!(image.zoom(), ImageZoom::Scale(1.1));
@@ -467,7 +467,7 @@ fn the_interface_zoom_leaves_an_images_size_on_the_screen_alone() {
     assert!((image.magnification() - 0.4).abs() < 0.001);
     assert!(close(image.drawn_size().unwrap(), [640.0, 320.0]));
 
-    // Actual Size shows each of the image's points on one of the screen's.
+    // Actual size shows each of the image's points on one of the screen's.
     app.image_actual_size(tab);
     let image = app.image(tab).unwrap();
     assert_eq!(image.magnification(), 1.0);

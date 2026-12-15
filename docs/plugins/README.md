@@ -133,7 +133,7 @@ A plugin runs with limits:
 - A plugin may hold 256 MB of memory.
 - A plugin has no file system, sockets or console. What it writes to `console` goes nowhere, and reading the time other than through `clock` fails the call.
 
-A call that runs past a limit or throws fails on its own, and Noura starts the plugin again for its next call. A plugin that fails three times within a minute stops until you choose Start again in Settings > Plugins.
+A call that runs past a limit or throws fails on its own, and Noura starts the plugin again for its next call. A plugin that fails three times within a minute stops until you choose Try again in Settings > Plugins.
 
 ## Rebuild on save
 

@@ -469,14 +469,7 @@ fn general(ui: &mut Ui, app: &mut App, settings: &Settings) {
     let mut files_changed = false;
     let mut login_changed = false;
     common::settings_group(ui, "Behavior", |ui| {
-        files_changed = switch_field(
-            ui,
-            "Files in every sidebar",
-            Some("Show the file tree under plugin sidebars."),
-            &mut files,
-            true,
-            None,
-        );
+        files_changed = switch_field(ui, "Files in plugin sidebars", None, &mut files, true, None);
         ui.separator();
         login_changed = switch_field(
             ui,
@@ -549,14 +542,15 @@ fn no_workspace(ui: &mut Ui) {
     common::empty_state(ui, None, "No workspace open", None);
 }
 
-/// The Workspace section: the folder location and Show folder, followed by
-/// Ignored files so both live in one place.
+/// The Workspace section: the folder location and the platform's reveal
+/// action, followed by Ignored files so both live in one place.
 fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
     let Some(workspace) = app.workspace() else {
         no_workspace(ui);
         return;
     };
     let root = workspace.root().to_owned();
+    let reveal_label = app.platform().reveal_label();
     let palette = Palette::of(ui.ctx());
     let mut reveal = false;
     common::settings_group(ui, "Folder", |ui| {
@@ -569,7 +563,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
             .selectable(true)
             .wrap(),
         );
-        reveal = Btn::new("Show folder")
+        reveal = Btn::new(reveal_label)
             .icon(icons::FOLDER_OPEN)
             .show(ui)
             .clicked();
@@ -578,7 +572,7 @@ fn workspace(ui: &mut Ui, app: &mut App, view: &mut SettingsView) {
         app.reveal_workspace();
     }
     common::settings_group(ui, "Ignored files", |ui| {
-        description(ui, "Patterns follow .gitignore.");
+        description(ui, "Uses .gitignore patterns.");
         crate::ignored_files::page(ui, app, &mut view.ignored);
     });
 }

@@ -87,23 +87,23 @@ fn where_the_app_stays_open_the_last_window_hides_and_a_menu_item_shows_it_again
     assert!(app.press_key(&cmd_w, None, at(3)));
     assert!(app.is_hidden());
     assert!(!app.is_closed(), "the workspace stays open");
-    // Close Tab and Close Window from the menu leave it hidden.
+    // Close tab and Close window from the menu leave it hidden.
     assert!(!app.run_command(command_id::CLOSE_TAB, CommandSource::Menu, at(4)));
     assert!(app.is_hidden());
 
-    // New Window shows it on the default Files tab and opens no other window.
+    // New window shows it on the default Files tab and opens no other window.
     assert!(app.run_command(command_id::NEW_WINDOW, CommandSource::Menu, at(5)));
     assert!(!app.is_hidden());
     assert!(app.take_opened_windows().is_empty());
     assert_eq!(active(&app).as_deref(), Some("Files"));
     assert_eq!(app.tabs().len(), 1);
-    // Its tabs wait for Reopen Closed Tab.
+    // Its tabs wait for Reopen closed tab.
     run(&mut app, command_id::REOPEN_CLOSED_TAB);
     run(&mut app, command_id::REOPEN_CLOSED_TAB);
     let titles: Vec<&str> = app.tabs().iter().map(|tab| tab.title()).collect();
     assert_eq!(titles, ["A", "B"]);
 
-    // Closed by its button, it hides too, and New Note shows it again.
+    // Closed by its button, it hides too, and New note shows it again.
     app.close_window();
     assert!(app.is_hidden());
     assert!(app.run_command(command_id::NEW_NOTE, CommandSource::Menu, at(6)));
@@ -180,12 +180,12 @@ fn close_tab_closes_settings_or_search_and_not_the_tab_under_them() {
     ));
     assert_eq!(app.palette(), None);
     assert_eq!(titles(&app), ["A", "B"]);
-    // File > Close Tab chosen while Settings shows closes Settings too.
+    // File > Close tab chosen while Settings shows closes Settings too.
     app.open_settings();
     assert!(app.run_command(command_id::CLOSE_TAB, CommandSource::Menu, at(3)));
     assert!(app.settings().is_none());
     assert_eq!(titles(&app), ["A", "B"]);
-    // With nothing over them, Close Tab closes the tab again.
+    // With nothing over them, Close tab closes the tab again.
     assert!(app.press_key(&cmd(Key::W), None, at(4)));
     assert_eq!(titles(&app), ["A"]);
 }
@@ -241,8 +241,8 @@ fn keys_for_the_tabs_and_files_wait_while_settings_search_or_a_dialog_covers_the
     assert_eq!(app.overlay(), Some(Overlay::Palette));
     app.close_palette();
 
-    // A dialog that asks something waits for its answer: Close Tab and
-    // Close Window do nothing.
+    // A dialog that asks something waits for its answer: Close tab and
+    // Close window do nothing.
     app.request_trash("Folder");
     assert_eq!(app.overlay(), Some(Overlay::Dialog));
     press(&mut app, cmd(Key::W));
@@ -358,7 +358,7 @@ fn new_window_opens_another_window_on_the_open_workspace() {
     );
     assert_eq!(app.tabs().len(), 1);
     assert!(app.take_opened_windows().is_empty());
-    // The new window runs the same commands, New Window among them.
+    // The new window runs the same commands, New window among them.
     assert_eq!(windows[0].commands(), app.commands());
 }
 
@@ -384,7 +384,7 @@ fn quit_asks_the_app_to_close_once_from_its_key_anywhere() {
 
     assert!(app.take_quit());
     assert!(!app.take_quit());
-    assert!(!app.is_closed(), "Quit isn't Close Window");
+    assert!(!app.is_closed(), "Quit isn't Close window");
 }
 
 #[test]
@@ -448,9 +448,9 @@ fn the_zoom_and_settings_commands_run_from_menus_and_the_palette() {
         .map(|command| (command.id, command.label))
         .collect();
     for (id, label) in [
-        (command_id::ZOOM_IN, "Zoom In"),
-        (command_id::ZOOM_OUT, "Zoom Out"),
-        (command_id::ZOOM_RESET, "Actual Size"),
+        (command_id::ZOOM_IN, "Zoom in"),
+        (command_id::ZOOM_OUT, "Zoom out"),
+        (command_id::ZOOM_RESET, "Actual size"),
         (command_id::SETTINGS, "Settings…"),
         (command_id::ABOUT, "About Noura"),
     ] {

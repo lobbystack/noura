@@ -270,7 +270,7 @@ impl Computer {
         }
     }
 
-    /// Runs Share Link… from the menu, and waits for the dialog's lists.
+    /// Runs Share note… from the menu, and waits for the dialog's lists.
     fn share_dialog(&mut self) {
         self.harness
             .state_mut()

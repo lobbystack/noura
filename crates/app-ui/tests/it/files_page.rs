@@ -1,6 +1,6 @@
 //! The Files page (whose overview is the Inbox), the always-at-least-one-tab
 //! invariant (no close button when only one tab is open), the `+` New tab
-//! button and `Cmd+T` shortcut, and the Files in every sidebar setting through
+//! button and `Cmd+T` shortcut, and the Files in plugin sidebars setting through
 //! AccessKit.
 
 use crate::support;
@@ -170,7 +170,7 @@ fn new_tab_menu_opens_pages_and_fresh_files_tabs_without_replacing_existing_tabs
     );
 }
 
-/// Files in every sidebar is a switch in Settings, off at first.
+/// Files in plugin sidebars is a switch in Settings, off at first.
 #[test]
 fn files_in_every_sidebar_is_a_named_switch_in_settings() {
     let (mut harness, _folder, _app_data, _parent) = opened();
@@ -180,7 +180,7 @@ fn files_in_every_sidebar_is_a_named_switch_in_settings() {
     harness.run();
     let switch = harness
         .get_by_role_and_label(Role::Dialog, "Settings")
-        .get_by_role_and_label(Role::Switch, "Files in every sidebar");
+        .get_by_role_and_label(Role::Switch, "Files in plugin sidebars");
     assert_eq!(
         switch.accesskit_node().toggled(),
         Some(egui::accesskit::Toggled::False)

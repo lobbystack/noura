@@ -37,7 +37,7 @@ pub(crate) struct StoredWindow {
     pub(crate) active: Option<usize>,
     /// The file tree's open folders.
     pub(crate) expanded_folders: Vec<String>,
-    /// The tabs you closed, the last one last, for Reopen Closed Tab.
+    /// The tabs you closed, the last one last, for Reopen closed tab.
     pub(crate) closed_tabs: Vec<StoredClosedTab>,
 }
 

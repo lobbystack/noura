@@ -941,10 +941,8 @@ fn reason(error: &Error) -> String {
         Error::AlreadyExists(path) => format!("{path} already exists."),
         Error::NotFound(_) => "It isn't in the workspace anymore.".to_owned(),
         Error::Failed(message) => message.clone(),
-        Error::CapabilityNotDeclared(capability) => {
-            format!("Tasks isn't allowed the {capability} capability.")
-        }
-        other => format!("{other:?}"),
+        Error::CapabilityNotDeclared(_) => "Noura doesn't have permission for that.".to_owned(),
+        _ => "Noura couldn't finish that. Try again.".to_owned(),
     }
 }
 

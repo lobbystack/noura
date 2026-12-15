@@ -152,8 +152,7 @@ fn a_plugin_that_kept_failing_shows_as_failed_with_a_button_that_starts_it_again
         )
         .is_some()
     );
-    row.get_by_role_and_label(Role::Button, "Start again")
-        .focus();
+    row.get_by_role_and_label(Role::Button, "Try again").focus();
     harness.run();
     harness.key_press(Key::Enter);
     harness.run();
@@ -165,7 +164,7 @@ fn a_plugin_that_kept_failing_shows_as_failed_with_a_button_that_starts_it_again
     assert!(
         dialog(&harness, "Settings")
             .get_by_role_and_label(Role::Group, "Misbehave")
-            .query_by_role_and_label(Role::Button, "Start again")
+            .query_by_role_and_label(Role::Button, "Try again")
             .is_none()
     );
 }

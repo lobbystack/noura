@@ -688,7 +688,11 @@ fn shortcut_row(
         ui.label(RichText::new(&shortcut.title).size(BODY_SIZE));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if shortcut.status == ShortcutStatus::PluginOff {
-                turn_on = Btn::new("Turn on").size(Size::Sm).show(ui).clicked();
+                let response = Btn::new("Turn on").size(Size::Sm).show(ui);
+                let label = format!("Turn on {}", shortcut.plugin_name);
+                ui.ctx()
+                    .accesskit_node_builder(response.id, |node| node.set_label(&label));
+                turn_on = response.clicked();
                 muted(ui, &keys);
                 return;
             }

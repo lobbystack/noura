@@ -294,6 +294,10 @@ pub(crate) fn failure(error: &Error) -> String {
             json!({}),
         ),
         Error::Failed(message) => refusal("failed", message, json!({})),
-        other => refusal("failed", &format!("{other:?}"), json!({})),
+        _ => refusal(
+            "failed",
+            "Noura couldn't finish that. Try again.",
+            json!({}),
+        ),
     }
 }

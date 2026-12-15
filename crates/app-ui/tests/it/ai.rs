@@ -1370,7 +1370,7 @@ fn a_read_only_tool_a_new_build_claims_asks_until_you_allow_the_build() {
         pending.contains(&"Run without asking: list.".to_owned()),
         "{pending:?}"
     );
-    click_in_settings(&mut harness, "Allow and run");
+    click_in_settings(&mut harness, "Allow and install");
     wait_until(&mut harness, |harness| {
         harness
             .state()

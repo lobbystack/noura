@@ -599,8 +599,9 @@ fn handle(event: Event) {
                 let notice = Settings::set_hidden(&key, !check.checked)
                     .err()
                     .map(|error| match error {
-                        ConfigError::SettingsInvalid(problem) => {
-                            format!("Noura can't read .noura/settings/calendar.yaml: {problem}")
+                        ConfigError::SettingsInvalid(_) => {
+                            "Noura couldn't save which calendars show. The settings file can't be read."
+                                .to_owned()
                         }
                         _ => "Noura couldn't save which calendars show. Try again.".to_owned(),
                     });

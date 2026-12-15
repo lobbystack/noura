@@ -359,11 +359,9 @@ fn reason(error: &Error) -> String {
         Error::AlreadyExists(path) => format!("{path} already exists."),
         Error::NotFound(_) => "It isn't in the workspace anymore.".to_owned(),
         Error::Failed(message) => message.clone(),
-        Error::CapabilityNotDeclared(capability) => {
-            format!("Projects isn't allowed the {capability} capability.")
-        }
+        Error::CapabilityNotDeclared(_) => "Noura doesn't have permission for that.".to_owned(),
         Error::IdentityConflict(_) => "More than one file holds this project's ID.".to_owned(),
-        _ => "Noura couldn't finish it.".to_owned(),
+        _ => "Noura couldn't finish that. Try again.".to_owned(),
     }
 }
 

@@ -108,14 +108,14 @@ fn mod_k_opens_search_with_recent_notes_and_commands_with_their_shortcuts() {
                 .keyboard_shortcut()
                 .map(str::to_owned)
         };
-        assert_eq!(shortcut(&harness, "New Note").as_deref(), Some(new_note));
+        assert_eq!(shortcut(&harness, "New note").as_deref(), Some(new_note));
         assert_eq!(shortcut(&harness, "Search…").as_deref(), Some(palette));
         assert!(harness.unnamed_widgets().is_empty());
         harness
             .get_by_role_and_label(Role::TextInput, "Search")
             .type_text("keyboard shortcuts");
         harness.run();
-        assert_eq!(shortcut(&harness, "Keyboard Shortcuts"), None);
+        assert_eq!(shortcut(&harness, "Keyboard shortcuts"), None);
     }
 }
 
@@ -140,32 +140,32 @@ fn typing_filters_commands_and_enter_runs_the_highlighted_one() {
         .get_by_role_and_label(Role::TextInput, "Search")
         .type_text("tab");
     harness.run();
-    // Reopen Closed Tab stays out while no tab was closed. Stop All Orbs
+    // Reopen closed tab stays out while no tab was closed. Stop all Orbs
     // matches t, a and b in order, after the names that start with a word
     // of the query.
     assert_eq!(
         listed(&harness),
         [
-            "New Tab",
-            "Close Tab",
-            "Next Tab",
-            "Previous Tab",
-            "Stop All Orbs"
+            "New tab",
+            "Close tab",
+            "Next tab",
+            "Previous tab",
+            "Stop all Orbs"
         ]
     );
     assert_eq!(
-        row(&harness, "New Tab").accesskit_node().is_selected(),
+        row(&harness, "New tab").accesskit_node().is_selected(),
         Some(true)
     );
 
     press_with(&mut harness, Modifiers::NONE, Key::ArrowDown);
     assert_eq!(
-        row(&harness, "Close Tab").accesskit_node().is_selected(),
+        row(&harness, "Close tab").accesskit_node().is_selected(),
         Some(true)
     );
     press_with(&mut harness, Modifiers::NONE, Key::ArrowDown);
     assert_eq!(
-        row(&harness, "Next Tab").accesskit_node().is_selected(),
+        row(&harness, "Next tab").accesskit_node().is_selected(),
         Some(true)
     );
     assert!(
@@ -238,7 +238,7 @@ fn the_rail_s_search_button_opens_search_and_a_click_runs_a_command() {
         .get_by_role_and_label(Role::TextInput, "Search")
         .type_text("sidebar");
     harness.run();
-    row(&harness, "Toggle Sidebar").click();
+    row(&harness, "Toggle sidebar").click();
     harness.run();
     assert!(!palette_open(&harness));
     assert!(!harness.state().app().layout().sidebar_shown);
@@ -524,13 +524,13 @@ fn the_shortcuts_page_lists_every_shortcut_by_area() {
         );
     }
     for (label, keys) in [
-        ("New Note", "Ctrl+N"),
-        ("Next Tab", "Ctrl+Shift+] or Ctrl+Tab or Ctrl+Page Down"),
+        ("New note", "Ctrl+N"),
+        ("Next tab", "Ctrl+Shift+] or Ctrl+Tab or Ctrl+Page Down"),
         ("Go to a tab by its number", "Ctrl+1–8"),
         ("Go to the last tab", "Ctrl+9"),
         ("Go to Files", "Alt+1"),
-        ("Toggle Sidebar", "Ctrl+\\"),
-        ("Rename File", "F2"),
+        ("Toggle sidebar", "Ctrl+\\"),
+        ("Rename file", "F2"),
         ("Close a dialog", "Escape"),
         ("Move to the trash", "Delete or Ctrl+Backspace"),
         ("Jump to a name by typing it", "A–Z"),

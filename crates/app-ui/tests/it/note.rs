@@ -285,7 +285,7 @@ fn typing_in_the_note_saves_it_after_a_pause() {
     assert_eq!(written.replace("Typed. ", ""), NOTE);
 }
 
-/// Close Tab runs before a field could report losing the keyboard, so
+/// Close tab runs before a field could report losing the keyboard, so
 /// what the name field holds goes in first.
 #[test]
 fn closing_the_tab_from_a_field_keeps_what_you_typed_in_it() {

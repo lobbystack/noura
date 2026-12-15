@@ -866,7 +866,7 @@ fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
     });
     let mut harness = harness(app_data.path(), account.clone());
     harness.run();
-    assert!(harness.query_by_label("Start over").is_some());
+    assert!(harness.query_by_label("Reset devices").is_some());
 
     account.show(signed_in(SignedInView {
         account_fingerprint: ACCOUNT.into(),

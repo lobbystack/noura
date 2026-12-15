@@ -152,8 +152,8 @@ fn approvals_attention(invited: usize, devices: usize) -> Option<String> {
         (0, 0) => None,
         (0, 1) => Some("A new device waits for approval in Settings > Account.".into()),
         (0, _) => Some("New devices wait for approval in Settings > Account.".into()),
-        (1, _) => Some("Someone you invited waits for approval in Settings > People.".into()),
-        _ => Some("People you invited wait for approval in Settings > People.".into()),
+        (1, _) => Some("Someone you invited waits for approval in Settings > Sync.".into()),
+        _ => Some("People you invited wait for approval in Settings > Sync.".into()),
     }
 }
 
@@ -163,10 +163,10 @@ fn attention(waiting: usize, moved_in: usize) -> Option<String> {
     match (waiting, moved_in) {
         (0, 0) => None,
         (0, _) => Some(
-            "Earlier versions of a file you restricted stay in its old folder. See Settings > People.".into(),
+            "Earlier versions of a file you restricted stay in its old folder. See Settings > Sync.".into(),
         ),
         _ => Some(
-            "Files wait for you in Settings > People before more people can read them.".into(),
+            "Files wait for you in Settings > Sync before more people can read them.".into(),
         ),
     }
 }
@@ -878,7 +878,7 @@ mod tests {
         assert!(line(0, 1).starts_with("A new device"));
         assert!(line(0, 1).contains("Settings > Account"));
         assert!(line(0, 2).starts_with("New devices"));
-        assert!(line(1, 1).contains("Settings > People"));
+        assert!(line(1, 1).contains("Settings > Sync"));
         assert!(line(2, 0).starts_with("People you invited"));
     }
 }

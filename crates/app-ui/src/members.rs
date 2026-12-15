@@ -122,30 +122,34 @@ fn draw(
         ui.label(format!("Your role: {}", role_name(you).to_lowercase()));
     }
     if let Some(confirm) = view.confirm.clone() {
-        let (question, button, action) = match &confirm {
+        let (question, button, variant, action) = match &confirm {
             Confirm::Remove(account, who) => (
                 format!(
                     "Remove {who}? They stop syncing and Noura changes the key. They keep files they already have."
                 ),
                 "Remove",
+                Variant::Destructive,
                 MembersAction::Remove(*account),
             ),
             Confirm::Transfer(account, who) => (
                 format!("Make {who} the owner? You become an admin."),
                 "Make owner",
+                Variant::Default,
                 MembersAction::TransferOwner(*account),
             ),
             Confirm::Leave => (
                 "Leave this workspace? Your devices stop syncing it. Its files stay on this computer."
                     .to_owned(),
                 "Leave",
+                Variant::Destructive,
                 MembersAction::Leave,
             ),
             Confirm::TakeOff(domain, account, who) => (
                 format!(
-                    "Take {who} off this folder? Noura changes its key, so they can't read new changes. They keep copies they have."
+                    "Remove {who} from this folder? Noura changes its key, so they can't read new changes. They keep copies they have."
                 ),
-                "Take off",
+                "Remove access",
+                Variant::Destructive,
                 MembersAction::TakeOff {
                     domain: *domain,
                     account: *account,
@@ -153,9 +157,10 @@ fn draw(
             ),
             Confirm::HandOff(domain, account, who) => (
                 format!(
-                    "Hand this folder to {who}? They manage it and you lose access. You keep copies you have."
+                    "Transfer this folder to {who}? They manage it and you lose access. You keep copies you have."
                 ),
-                "Hand over",
+                "Transfer",
+                Variant::Destructive,
                 MembersAction::HandOff {
                     domain: *domain,
                     account: *account,
@@ -166,6 +171,7 @@ fn draw(
                     "Delete the restriction on {folder}? Devices hold its files until you confirm where they go."
                 ),
                 "Delete restriction",
+                Variant::Destructive,
                 MembersAction::DeleteFolder(*domain),
             ),
         };
@@ -180,7 +186,7 @@ fn draw(
                         vec![
                             crate::common::Btn::new("Cancel"),
                             crate::common::Btn::new(button)
-                                .variant(crate::common::Variant::Default)
+                                .variant(variant)
                                 .enabled(idle),
                         ],
                     );
@@ -425,11 +431,11 @@ fn folder_row(
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(&grant.label);
-                if grant.removable && btn(ui, "Take off", Variant::Destructive, idle) {
+                if grant.removable && btn(ui, "Remove access", Variant::Destructive, idle) {
                     view.confirm =
                         Some(Confirm::TakeOff(folder.domain, grant.account, who.clone()));
                 }
-                if grant.may_hand_off && btn(ui, "Hand over", Variant::Outline, idle) {
+                if grant.may_hand_off && btn(ui, "Transfer", Variant::Outline, idle) {
                     view.confirm =
                         Some(Confirm::HandOff(folder.domain, grant.account, who.clone()));
                 }
@@ -439,7 +445,7 @@ fn folder_row(
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_8;
                 ui.label(&candidate.label);
-                for (text, level) in [("Let read", Level::Read), ("Let edit", Level::Write)] {
+                for (text, level) in [("Can view", Level::Read), ("Can edit", Level::Write)] {
                     if btn(ui, text, Variant::Outline, idle) {
                         actions.push(MembersAction::Grant {
                             domain: folder.domain,

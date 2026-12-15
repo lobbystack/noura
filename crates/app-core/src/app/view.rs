@@ -472,7 +472,7 @@ impl App {
         }
     }
 
-    /// Whether Reopen Closed Tab has a tab to reopen.
+    /// Whether Reopen closed tab has a tab to reopen.
     pub fn can_reopen_closed_tab(&self) -> bool {
         !self.tabs.closed().is_empty()
     }

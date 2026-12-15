@@ -118,14 +118,14 @@ impl Area {
 /// reach past it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Overlay {
-    /// Search. Close Tab closes it, as closing a panel does in Safari and
+    /// Search. Close tab closes it, as closing a panel does in Safari and
     /// VS Code.
     Palette,
-    /// Settings. Close Tab closes it, as Close closes the Settings window
+    /// Settings. Close tab closes it, as Close closes the Settings window
     /// of a macOS app.
     Settings,
     /// A dialog that asks something, which only its buttons and Escape
-    /// answer. As while a macOS sheet asks, Close Tab and Close Window
+    /// answer. As while a macOS sheet asks, Close tab and Close window
     /// wait.
     Dialog,
 }
@@ -320,7 +320,7 @@ impl KernelCommand {
     }
 
     /// The same command, which closes search or Settings while one covers
-    /// the window, as Close Tab does. It waits while a dialog asks.
+    /// the window, as Close tab does. It waits while a dialog asks.
     pub(crate) const fn closes_overlay(self) -> Self {
         Self {
             under_overlays: self

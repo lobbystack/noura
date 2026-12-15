@@ -639,7 +639,7 @@ fn show(harness: &mut Pair, index: usize) {
 }
 
 /// A workspace with the kit plugin installed and on, opened at launch in
-/// one window, and a second window on it from New Window.
+/// one window, and a second window on it from New window.
 fn two_windows(kit: &[u8]) -> TwoWindows {
     let app_data = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();

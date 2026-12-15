@@ -332,14 +332,14 @@ fn header_bar(state: &mut NouraUi, ui: &mut Ui, end_reach: f32) {
     }
 }
 
-/// `+` button that lets the user open any page or open file in the side panel.
+/// `+` button that opens any page or open file in a new side tab.
 fn add_button(ui: &mut Ui, app: &mut App) {
     let palette = Palette::of(ui.ctx());
     let (rect, response) =
         ui.allocate_exact_size(vec2(ICON_BTN_SIZE, ICON_BTN_SIZE), Sense::click());
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_role(Role::Button);
-        node.set_label("Open in side panel");
+        node.set_label("New side tab");
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
     });
     if response.hovered() {
@@ -357,6 +357,7 @@ fn add_button(ui: &mut Ui, app: &mut App) {
         color,
         false,
     );
+    let response = response.on_hover_text("New side tab");
     let pages: Vec<(String, String)> = app
         .rail()
         .into_iter()
@@ -389,7 +390,7 @@ fn add_button(ui: &mut Ui, app: &mut App) {
             }
             if !files.is_empty() {
                 common::menu_separator(ui);
-                common::menu_label(ui, "Open files");
+                common::menu_label(ui, "Open tabs");
                 for (path, name) in &files {
                     if common::menu_item(ui, Some(icons::NOTE), name, None, false, true).clicked() {
                         open_file = Some(path.clone());

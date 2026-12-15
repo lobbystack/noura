@@ -1,7 +1,7 @@
 //! The image tab through AccessKit, as Preview shows an image: at the
 //! density its file records and sharp at the screen's, fit to the tab
 //! until you zoom, from the pixels it covers on the screen, and zoomed by
-//! a pinch at the pointer or by Zoom In, Zoom Out and Actual Size, which
+//! a pinch at the pointer or by Zoom in, Zoom out and Actual size, which
 //! zoom the interface on any other tab.
 
 use crate::support::{

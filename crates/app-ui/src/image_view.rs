@@ -3,7 +3,7 @@
 //! on Windows and Linux) while it has the focus, copies the image; the
 //! menu also copies its path and shows it in the file manager. A pinch
 //! zooms at the pointer,
-//! Zoom In, Zoom Out and Actual Size zoom at the middle, and an image
+//! Zoom in, Zoom out and Actual size zoom at the middle, and an image
 //! larger than the tab scrolls, as in Preview; `app-core` keeps the zoom
 //! and says where to scroll. The interface zoom leaves the image's size
 //! on the screen alone. `app-core` also reads the file off the UI

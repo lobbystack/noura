@@ -549,13 +549,13 @@ fn commands_still_show_with_their_shortcuts_after_the_files() {
     wait_until(&mut harness, |harness| {
         harness.state().app().palette().unwrap().state != app_core::SearchState::Searching
     });
-    assert_eq!(options(&harness), ["Sidebar notes", "Toggle Sidebar"]);
+    assert_eq!(options(&harness), ["Sidebar notes", "Toggle sidebar"]);
     assert!(
         harness
             .query_by_role_and_label(Role::ListBox, "Files")
             .is_some()
     );
-    assert!(shortcut_of(&harness, "Toggle Sidebar").is_some());
+    assert!(shortcut_of(&harness, "Toggle sidebar").is_some());
 
     // Down moves from the file to the command, and Enter runs it.
     press(&mut harness, Key::ArrowDown);
@@ -579,11 +579,11 @@ fn mod_o_and_mod_shift_f_open_search_filtered_and_the_chip_removes_the_filter() 
     shortcut(&mut harness, ctrl, Key::K);
     type_text(&mut harness, "search");
     assert_eq!(
-        shortcut_of(&harness, "Search File Names…").as_deref(),
+        shortcut_of(&harness, "Search file names…").as_deref(),
         Some("Ctrl+O")
     );
     assert_eq!(
-        shortcut_of(&harness, "Search File Contents…").as_deref(),
+        shortcut_of(&harness, "Search file contents…").as_deref(),
         Some("Ctrl+Shift+F")
     );
     press(&mut harness, Key::Escape);

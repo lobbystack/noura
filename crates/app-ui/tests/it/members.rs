@@ -459,14 +459,14 @@ fn taking_a_member_off_a_folder_says_their_copies_stay_and_a_returning_grant_war
     );
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Pay")
-        .get_by_role_and_label(accesskit::Role::Button, "Take off")
+        .get_by_role_and_label(accesskit::Role::Button, "Remove access")
         .click();
     harness.run();
     assert!(members.taken().is_empty(), "it asks first");
     harness.get_by_label_contains("They keep copies they have.");
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Confirm")
-        .get_by_role_and_label(accesskit::Role::Button, "Take off")
+        .get_by_role_and_label(accesskit::Role::Button, "Remove access")
         .click();
     harness.run();
     assert_eq!(
@@ -487,7 +487,7 @@ fn a_grant_reaches_the_backend() {
     members.taken();
     harness
         .get_by_role_and_label(accesskit::Role::Group, "Pay")
-        .get_by_role_and_label(accesskit::Role::Button, "Let edit")
+        .get_by_role_and_label(accesskit::Role::Button, "Can edit")
         .click();
     harness.run();
     assert_eq!(

@@ -151,7 +151,7 @@ pub enum ImageState {
     Failed { message: String },
 }
 
-/// The zoom levels Zoom In and Zoom Out step an image tab through, as
+/// The zoom levels Zoom in and Zoom out step an image tab through, as
 /// magnifications of the image's own size: the PDF tab's, with room to
 /// look at a large photo whole and at a small icon's pixels.
 pub const IMAGE_ZOOM_STEPS: [f32; 22] = [

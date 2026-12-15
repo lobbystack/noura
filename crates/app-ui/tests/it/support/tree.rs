@@ -17,7 +17,7 @@ const LONGEST_VALUE: usize = 120;
 /// Window
 ///   Navigation "Pages"
 ///     Link "Files" [selected]
-///   Switch "Enable Tasks" [on]
+///   Switch "Tasks" [on]
 ///   TextInput "Search" = "jour" [focused]
 /// ```
 ///

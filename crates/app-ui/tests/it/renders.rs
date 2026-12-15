@@ -630,7 +630,7 @@ fn close_tabs(harness: &mut Ui) {
     }
 }
 
-/// Calendar's sidebar with Files in every sidebar off, as at first, and
+/// Calendar's sidebar with Files in plugin sidebars off, as at first, and
 /// on, in light and dark.
 #[test]
 #[ignore = "draws the screens to PNG files, which needs a GPU"]
@@ -641,12 +641,12 @@ fn the_calendar_sidebar_renders_with_and_without_files() {
         };
         open_rail_page(&mut harness, "Calendar", Role::Grid, "Calendar");
         save(&mut harness, "calendar-sidebar", theme);
-        // Turn Files in every sidebar on, where Settings has it.
+        // Turn Files in plugin sidebars on, where Settings has it.
         harness
             .get_by_role_and_label(Role::Button, "Settings")
             .click();
         settle(&mut harness);
-        let switch = harness.query_by_role_and_label(Role::Switch, "Files in every sidebar");
+        let switch = harness.query_by_role_and_label(Role::Switch, "Files in plugin sidebars");
         let Some(switch) = switch else {
             continue;
         };
@@ -658,7 +658,7 @@ fn the_calendar_sidebar_renders_with_and_without_files() {
     }
 }
 
-/// A PDF tab at Actual Size before and after the interface zooms to 125%
+/// A PDF tab at Actual size before and after the interface zooms to 125%
 /// from a note, and partway through a pinch over its pages. Prints the
 /// page's width on the screen, in pixels, for each.
 #[test]
@@ -1124,7 +1124,7 @@ fn website_parts() {
         settle(&mut harness);
         let plugins = text_rect(&harness, "Plugins")
             .union(around(&harness, Role::Button, &["Transcription settings"]))
-            .union(around(&harness, Role::Switch, &["Enable Transcription"]));
+            .union(around(&harness, Role::Switch, &["Transcription"]));
         save_component(&mut harness, "plugins", theme, plugins.expand(PART_MARGIN));
         harness
             .get_by_role_and_label(Role::Navigation, "Settings sections")
@@ -1150,7 +1150,7 @@ fn website_parts() {
             Role::Button,
             &["AI settings", "Transcription settings"],
         )
-        .union(around(&harness, Role::Switch, &["Enable Transcription"]));
+        .union(around(&harness, Role::Switch, &["Transcription"]));
         save_component(
             &mut harness,
             "plugins-compact",

@@ -819,7 +819,14 @@ fn move_card(project: &str, task: &str, status: &str, position: usize) {
         Ok(()) => None,
         Err(Refused::Changed) => Some(MOVE_CHANGED.to_owned()),
         Err(Refused::Off) => Some(TASKS_OFF.to_owned()),
-        Err(Refused::Other(message)) => Some(format!("Could not move the task. {message}")),
+        Err(Refused::Other(message)) => {
+            let message = message.trim();
+            Some(if message.is_empty() {
+                "Couldn't move the task.".to_owned()
+            } else {
+                format!("Couldn't move the task. {message}")
+            })
+        }
     };
     remember(project, |remembered| remembered.notice = notice);
 }

@@ -164,7 +164,7 @@ pub(crate) fn section(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_8;
                     let ready = !typed.trim().is_empty();
-                    if btn(ui, "Start over", Variant::Destructive, ready) {
+                    if btn(ui, "Reset devices", Variant::Destructive, ready) {
                         actions.push(AccountAction::ConfirmReset(typed.clone()));
                     }
                     if btn(ui, "Cancel", Variant::Ghost, true) {
@@ -227,7 +227,7 @@ pub(crate) fn section(
         }
         AccountPhase::Removed { by } => {
             group(ui, "This computer was removed", |ui| {
-                ui.label("A device of your account removed this computer, so it stopped syncing.");
+                ui.label("Another of your devices removed this computer. It stopped syncing.");
                 if !by.is_empty() {
                     ui.label("Removed by the device with this fingerprint:");
                     fingerprint_line(ui, by);
@@ -501,7 +501,7 @@ fn signed_out(
 
 fn recovering(ui: &mut Ui, review: &RecoveryView, actions: &mut Vec<AccountAction>) {
     group(ui, "Review your account", |ui| {
-        ui.label("Changed since you exported the kit. Recover only if you recognize them.");
+        ui.label("These changed since you exported the kit. Recover only if you recognize them.");
         if review.changes.is_empty() {
             description(ui, "Nothing changed.");
         }

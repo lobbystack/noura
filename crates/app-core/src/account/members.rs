@@ -328,11 +328,14 @@ impl Membership {
                 let mut list = access_of(sync, domain)?;
                 list.remove(&account);
                 sync.set_access(service, domain, &entries(&list)).await?;
-                Some("Taken off. They can't read new changes, but keep copies they have.".into())
+                Some(
+                    "Access removed. They can't read new changes, but keep copies they have."
+                        .into(),
+                )
             }
             MembersAction::HandOff { domain, account } => {
                 sync.hand_off_domain(service, domain, account).await?;
-                Some("Folder handed over. You keep copies you have.".into())
+                Some("Folder transferred. You keep copies you have.".into())
             }
             MembersAction::DeleteFolder(domain) => {
                 sync.delete_domain(service, domain).await?;

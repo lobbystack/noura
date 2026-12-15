@@ -62,7 +62,7 @@ fn the_macos_menu_bar_keeps_today_s_menus() {
             "About Noura",
             "-",
             "Settings…",
-            "Stop All Orbs",
+            "Stop all Orbs",
             "-",
             "Services",
             "-",
@@ -76,18 +76,18 @@ fn the_macos_menu_bar_keeps_today_s_menus() {
     assert_eq!(
         items(&menus, "File"),
         strings(&[
-            "New Note",
-            "New Folder",
-            "New Window",
+            "New note",
+            "New folder",
+            "New window",
             "-",
             "Search…",
-            "Search File Names…",
-            "Search File Contents…",
+            "Search file names…",
+            "Search file contents…",
             "-",
-            "New Tab",
-            "Close Tab",
-            "Close Window",
-            "Reopen Closed Tab"
+            "New tab",
+            "Close tab",
+            "Close window",
+            "Reopen closed tab"
         ])
     );
     assert_eq!(
@@ -97,12 +97,12 @@ fn the_macos_menu_bar_keeps_today_s_menus() {
     assert_eq!(
         items(&menus, "View"),
         strings(&[
-            "Toggle Sidebar",
-            "Toggle Side Panel",
+            "Toggle sidebar",
+            "Toggle side panel",
             "-",
-            "Zoom In",
-            "Zoom Out",
-            "Actual Size",
+            "Zoom in",
+            "Zoom out",
+            "Actual size",
             "-",
             "Go to Files",
             "Go to Tasks",
@@ -112,7 +112,7 @@ fn the_macos_menu_bar_keeps_today_s_menus() {
     );
     assert_eq!(
         items(&menus, "Window"),
-        strings(&["Minimize", "Zoom", "-", "Next Tab", "Previous Tab"])
+        strings(&["Minimize", "Zoom", "-", "Next tab", "Previous tab"])
     );
 }
 
@@ -127,21 +127,21 @@ fn the_windows_menu_bar_puts_settings_and_exit_under_file_and_about_under_help()
     assert_eq!(
         items(&menus, "File"),
         strings(&[
-            "New Note",
-            "New Folder",
-            "New Window",
+            "New note",
+            "New folder",
+            "New window",
             "-",
             "Search…",
-            "Search File Names…",
-            "Search File Contents…",
+            "Search file names…",
+            "Search file contents…",
             "-",
-            "New Tab",
-            "Close Tab",
-            "Close Window",
-            "Reopen Closed Tab",
+            "New tab",
+            "Close tab",
+            "Close window",
+            "Reopen closed tab",
             "-",
             "Settings…",
-            "Stop All Orbs",
+            "Stop all Orbs",
             "-",
             "Exit"
         ])
@@ -159,29 +159,29 @@ fn items_whose_command_hasn_t_registered_and_their_separators_drop_out() {
     assert_eq!(
         items(&menus, "File"),
         strings(&[
-            "New Note",
-            "New Folder",
-            "New Window",
+            "New note",
+            "New folder",
+            "New window",
             "-",
             "Search…",
-            "Search File Names…",
-            "Search File Contents…",
+            "Search file names…",
+            "Search file contents…",
             "-",
-            "New Tab",
-            "Close Tab",
-            "Close Window",
-            "Reopen Closed Tab"
+            "New tab",
+            "Close tab",
+            "Close window",
+            "Reopen closed tab"
         ])
     );
     assert_eq!(
         items(&menus, "View"),
         strings(&[
-            "Toggle Sidebar",
-            "Toggle Side Panel",
+            "Toggle sidebar",
+            "Toggle side panel",
             "-",
-            "Zoom In",
-            "Zoom Out",
-            "Actual Size",
+            "Zoom in",
+            "Zoom out",
+            "Actual size",
             "-",
             "Go to Files",
             "-",
@@ -203,7 +203,7 @@ fn menu_items_carry_the_command_s_id_and_first_shortcut() {
             MenuItem::Command { id, shortcut, .. } if id == command_id::NEXT_TAB => Some(*shortcut),
             _ => None,
         })
-        .expect("Next Tab is in a menu");
+        .expect("Next tab is in a menu");
     assert_eq!(
         next_tab,
         Some(Shortcut::command(Key::CloseBracket).with_shift())
@@ -242,18 +242,18 @@ fn a_command_added_to_the_registry_appears_in_the_menu_it_names() {
     assert_eq!(
         items(&menus, "File"),
         strings(&[
-            "New Note",
-            "New Folder",
-            "New Window",
+            "New note",
+            "New folder",
+            "New window",
             "-",
             "Search…",
-            "Search File Names…",
-            "Search File Contents…",
+            "Search file names…",
+            "Search file contents…",
             "-",
-            "New Tab",
-            "Close Tab",
-            "Close Window",
-            "Reopen Closed Tab",
+            "New tab",
+            "Close tab",
+            "Close window",
+            "Reopen closed tab",
             "-",
             "Ping"
         ])

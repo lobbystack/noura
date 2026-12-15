@@ -73,7 +73,7 @@ pub struct Tab {
     id: TabId,
     content: TabContent,
     preview: bool,
-    /// True for a fresh New Tab (`+` / `Cmd+T`) or the automatic default tab,
+    /// True for a fresh New tab (`+` / `Cmd+T`) or the automatic default tab,
     /// which navigates in place when you open a file or page while it is active.
     fresh: bool,
     place: TabPlace,
@@ -190,11 +190,11 @@ struct WaitingPage {
     index: usize,
 }
 
-/// How many closed tabs a window remembers for Reopen Closed Tab, as VS
+/// How many closed tabs a window remembers for Reopen closed tab, as VS
 /// Code does.
 pub(crate) const CLOSED_LIMIT: usize = 20;
 
-/// A tab you closed, which Reopen Closed Tab brings back.
+/// A tab you closed, which Reopen closed tab brings back.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ClosedTab {
     /// What it showed, as the view state saves a tab.
@@ -789,7 +789,7 @@ impl Tabs {
             }
         }
         // Two file tabs that now show one file become one: the first stays, in
-        // place of the later one. Page tabs (such as multiple New Tabs) stay
+        // place of the later one. Page tabs (such as multiple New tabs) stay
         // separate.
         let mut index = 0;
         while index < self.tabs.len() {
@@ -895,7 +895,7 @@ impl Tabs {
         true
     }
 
-    /// Remember the tab `id`, which you're closing, for Reopen Closed Tab.
+    /// Remember the tab `id`, which you're closing, for Reopen closed tab.
     /// The oldest closed tab goes once more than [`CLOSED_LIMIT`] wait.
     pub(crate) fn remember_closed(&mut self, id: TabId) {
         if self.placeholder {

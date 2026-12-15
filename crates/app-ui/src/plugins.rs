@@ -198,8 +198,7 @@ fn list_row(ui: &mut Ui, app: &mut App, row: &PluginRow, workspace_open: bool) -
         }
         open = response.clicked();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label = format!("Enable {}", row.name);
-            crate::common::switch(ui, &mut enabled, &label, workspace_open);
+            crate::common::switch(ui, &mut enabled, &row.name, workspace_open);
         });
     });
     ui.add_space(SPACE_16);
@@ -250,8 +249,7 @@ fn details_page(
             description(ui, &plugin_summary(row));
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            let label = format!("Enable {}", row.name);
-            crate::common::switch(ui, &mut enabled, &label, workspace_open);
+            crate::common::switch(ui, &mut enabled, &row.name, workspace_open);
         });
     });
     if enabled != row.enabled {
@@ -346,7 +344,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                     ui.add_space(SPACE_12);
                 }
                 if row.failed {
-                    if Btn::new("Start again").show(ui).clicked() {
+                    if Btn::new("Try again").show(ui).clicked() {
                         action = Some(PluginAction::Restart);
                     }
                     ui.add_space(SPACE_16);
@@ -373,7 +371,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                     settings_group(ui, "Pending update", |ui| {
                         capabilities(ui, &row.update);
                         ui.horizontal(|ui| {
-                            if Btn::new("Allow and run")
+                            if Btn::new("Allow and install")
                                 .variant(Variant::Default)
                                 .size(Size::Sm)
                                 .show(ui)
@@ -381,7 +379,11 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                             {
                                 action = Some(PluginAction::ApproveUpdate);
                             }
-                            if Btn::new("Keep current").size(Size::Sm).show(ui).clicked() {
+                            if Btn::new(&keep_version_label(row))
+                                .size(Size::Sm)
+                                .show(ui)
+                                .clicked()
+                            {
                                 action = Some(PluginAction::DeclineUpdate);
                             }
                         });
@@ -404,7 +406,7 @@ fn plugin(ui: &mut Ui, app: &mut App, row: &PluginRow) {
                                 ui.add(egui::Label::new(folder).selectable(true).wrap());
                             }
                             if !row.installed {
-                                muted(ui, "On in this workspace, but not installed here.");
+                                muted(ui, "Enabled in this workspace, but not installed on this computer.");
                             }
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -487,6 +489,15 @@ fn grant_lines(ui: &mut Ui, lines: &[CapabilityLine], verb: &str) -> Option<Gran
     pressed
 }
 
+/// The label that declines a plugin update, naming the version kept when
+/// the plugin reports it.
+fn keep_version_label(row: &PluginRow) -> String {
+    match &row.version {
+        Some(version) => format!("Keep version {version}"),
+        None => "Keep current".to_owned(),
+    }
+}
+
 /// Where checking GitHub for a newer release of `row`'s plugin stands, and
 /// a newer release that waits, with only what it adds. Returns what you
 /// pressed.
@@ -528,11 +539,11 @@ fn release_update(ui: &mut Ui, row: &PluginRow) -> Option<PluginAction> {
             {
                 action = Some(PluginAction::ApproveUpdate);
             }
-            let keep = match &row.version {
-                Some(version) => format!("Keep version {version}"),
-                None => "Keep current".to_owned(),
-            };
-            if Btn::new(&keep).size(Size::Sm).show(ui).clicked() {
+            if Btn::new(&keep_version_label(row))
+                .size(Size::Sm)
+                .show(ui)
+                .clicked()
+            {
                 action = Some(PluginAction::DeclineUpdate);
             }
         });

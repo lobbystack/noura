@@ -22,7 +22,7 @@ fn share_link_on_a_signed_out_computer_says_sharing_needs_an_account() {
         .into_iter()
         .find(|c| c.id == command_id::SHARE_LINK)
         .expect("Share Link is a command");
-    assert_eq!(share.label, "Share Link…");
+    assert_eq!(share.label, "Share note…");
 
     // With no note open, nothing opens.
     app.run_command(

@@ -208,8 +208,8 @@ fn mod_k_mod_o_and_mod_shift_f_open_one_search_with_a_filter() {
             .map(|command| command.label.as_str())
     };
     assert_eq!(label(command_id::COMMAND_PALETTE), Some("Search…"));
-    assert_eq!(label(command_id::QUICK_OPEN), Some("Search File Names…"));
-    assert_eq!(label(command_id::SEARCH), Some("Search File Contents…"));
+    assert_eq!(label(command_id::QUICK_OPEN), Some("Search file names…"));
+    assert_eq!(label(command_id::SEARCH), Some("Search file contents…"));
 
     let mod_o = KeyPress::new(Key::O).with_cmd();
     let mod_shift_f = KeyPress::new(Key::F).with_cmd().with_shift();

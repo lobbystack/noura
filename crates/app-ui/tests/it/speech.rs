@@ -425,7 +425,7 @@ fn a_shortcut_whose_plugin_is_off_says_so_and_turns_it_on() {
     );
     harness
         .get_by_role_and_label(Role::Group, "Shortcuts")
-        .get_by_role_and_label(Role::Button, "Turn on")
+        .get_by_role_and_label(Role::Button, "Turn on Probe")
         .click_accesskit();
     settle(&mut harness);
     settle(&mut harness);

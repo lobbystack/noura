@@ -479,7 +479,7 @@ fn location_shows_the_folder_and_no_name_field() {
     );
 
     harness
-        .get_by_role_and_label(Role::Button, "Show folder")
+        .get_by_role_and_label(Role::Button, "Reveal in Finder")
         .click();
     harness.run();
     assert_eq!(system.calls(), [format!("reveal {root}")]);
@@ -577,9 +577,9 @@ fn settings_lists_every_shortcut_by_area() {
 
     let anywhere = dialog(&harness).get_by_role_and_label(Role::List, "Anywhere");
     for (label, keys) in [
-        ("Zoom In", "Ctrl++ or Ctrl+="),
-        ("Zoom Out", "Ctrl+-"),
-        ("Actual Size", "Ctrl+0"),
+        ("Zoom in", "Ctrl++ or Ctrl+="),
+        ("Zoom out", "Ctrl+-"),
+        ("Actual size", "Ctrl+0"),
         ("Settings…", "Ctrl+,"),
     ] {
         let entry = anywhere.get_by_role_and_label(Role::ListItem, label);

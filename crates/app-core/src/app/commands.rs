@@ -21,12 +21,12 @@ use crate::{
 fn kernel_commands() -> [KernelCommand; 27] {
     use command_id::*;
     [
-        KernelCommand::new(NEW_NOTE, "New Note", |app| app.new_note(None))
+        KernelCommand::new(NEW_NOTE, "New note", |app| app.new_note(None))
             .keys(|_| vec![Shortcut::command(Key::N)])
             .menu(MenuGroup::FileNew)
             .when(App::has_workspace),
         // The new folder opens for naming in the tree.
-        KernelCommand::new(NEW_FOLDER, "New Folder", |app| {
+        KernelCommand::new(NEW_FOLDER, "New folder", |app| {
             app.show_files_section();
             app.new_folder(None);
         })
@@ -40,24 +40,24 @@ fn kernel_commands() -> [KernelCommand; 27] {
             .menu(MenuGroup::FileSearch)
             .when(|app| app.has_workspace() || app.palette.is_some())
             .runs_under(Overlay::Palette),
-        KernelCommand::new(QUICK_OPEN, "Search File Names…", |app| {
+        KernelCommand::new(QUICK_OPEN, "Search file names…", |app| {
             app.open_palette(SearchScope::Names);
         })
         .keys(|_| vec![Shortcut::command(Key::O)])
         .menu(MenuGroup::FileSearch)
         .when(App::has_workspace)
         .runs_under(Overlay::Palette),
-        KernelCommand::new(SEARCH, "Search File Contents…", |app| {
+        KernelCommand::new(SEARCH, "Search file contents…", |app| {
             app.open_palette(SearchScope::Contents);
         })
         .keys(|_| vec![Shortcut::command(Key::F).with_shift()])
         .menu(MenuGroup::FileSearch)
         .when(App::has_workspace)
         .runs_under(Overlay::Palette),
-        KernelCommand::new(RENAME_FILE, "Rename File", App::rename_open_file)
+        KernelCommand::new(RENAME_FILE, "Rename file", App::rename_open_file)
             .keys(|_| vec![Shortcut::new(Key::F2)])
             .when(|app| app.document().is_some()),
-        KernelCommand::new(SHARE_LINK, "Share Link…", App::share_open_note)
+        KernelCommand::new(SHARE_LINK, "Share note…", App::share_open_note)
             .when(App::can_share_open_note),
         KernelCommand::new(SAVE, "Save", App::save_active_note)
             .keys(|_| vec![Shortcut::command(Key::S)])
@@ -66,19 +66,19 @@ fn kernel_commands() -> [KernelCommand; 27] {
                     .active()
                     .is_some_and(|tab| app.note(tab.id()).is_some())
             }),
-        KernelCommand::new(NEW_TAB, "New Tab", App::new_tab)
+        KernelCommand::new(NEW_TAB, "New tab", App::new_tab)
             .keys(|_| vec![Shortcut::command(Key::T)])
             .menu(MenuGroup::FileTabs),
-        // With no tab to close, Close Tab closes the window.
-        KernelCommand::new(CLOSE_TAB, "Close Tab", App::close_active_tab)
+        // With no tab to close, Close tab closes the window.
+        KernelCommand::new(CLOSE_TAB, "Close tab", App::close_active_tab)
             .keys(|_| vec![Shortcut::command(Key::W)])
             .menu(MenuGroup::FileTabs)
             .closes_overlay(),
-        KernelCommand::new(NEW_WINDOW, "New Window", App::open_new_window)
+        KernelCommand::new(NEW_WINDOW, "New window", App::open_new_window)
             .menu(MenuGroup::FileNew)
             .when(App::can_open_new_window)
             .runs_under_any_overlay(),
-        KernelCommand::new(CLOSE_WINDOW, "Close Window", App::close_window)
+        KernelCommand::new(CLOSE_WINDOW, "Close window", App::close_window)
             .keys(|_| vec![Shortcut::command(Key::W).with_shift()])
             .menu(MenuGroup::FileTabs)
             .keys_without_workspace()
@@ -86,14 +86,14 @@ fn kernel_commands() -> [KernelCommand; 27] {
             .runs_under(Overlay::Settings),
         KernelCommand::new(
             REOPEN_CLOSED_TAB,
-            "Reopen Closed Tab",
+            "Reopen closed tab",
             App::reopen_closed_tab,
         )
         .keys(|_| vec![Shortcut::command(Key::T).with_shift()])
         .menu(MenuGroup::FileTabs)
         .when(App::can_reopen_closed_tab),
         // Chrome's keys: ⌥⌘→ on macOS, Ctrl+Page Down elsewhere.
-        KernelCommand::new(NEXT_TAB, "Next Tab", |app| app.cycle_tab(1))
+        KernelCommand::new(NEXT_TAB, "Next tab", |app| app.cycle_tab(1))
             .keys(|platform| {
                 vec![
                     Shortcut::command(Key::CloseBracket).with_shift(),
@@ -106,7 +106,7 @@ fn kernel_commands() -> [KernelCommand; 27] {
             })
             .menu(MenuGroup::WindowTabs)
             .when(App::has_tabs),
-        KernelCommand::new(PREVIOUS_TAB, "Previous Tab", |app| app.cycle_tab(-1))
+        KernelCommand::new(PREVIOUS_TAB, "Previous tab", |app| app.cycle_tab(-1))
             .keys(|platform| {
                 vec![
                     Shortcut::command(Key::OpenBracket).with_shift(),
@@ -137,27 +137,27 @@ fn kernel_commands() -> [KernelCommand; 27] {
                 ],
             })
             .when(App::can_go_forward),
-        KernelCommand::new(TOGGLE_SIDEBAR, "Toggle Sidebar", App::toggle_sidebar)
+        KernelCommand::new(TOGGLE_SIDEBAR, "Toggle sidebar", App::toggle_sidebar)
             .keys(|_| vec![Shortcut::command(Key::Backslash)])
             .menu(MenuGroup::ViewPanels),
         KernelCommand::new(
             TOGGLE_SIDE_PANEL,
-            "Toggle Side Panel",
+            "Toggle side panel",
             App::toggle_side_panel,
         )
         .keys(|_| vec![Shortcut::command(Key::Backslash).with_alt()])
         .menu(MenuGroup::ViewPanels),
-        KernelCommand::new(ZOOM_IN, "Zoom In", |app| app.zoom_view(Zoom::In))
+        KernelCommand::new(ZOOM_IN, "Zoom in", |app| app.zoom_view(Zoom::In))
             .keys(|_| vec![Shortcut::command(Key::Plus), Shortcut::command(Key::Equals)])
             .menu(MenuGroup::ViewZoom)
             .keys_without_workspace()
             .runs_under_any_overlay(),
-        KernelCommand::new(ZOOM_OUT, "Zoom Out", |app| app.zoom_view(Zoom::Out))
+        KernelCommand::new(ZOOM_OUT, "Zoom out", |app| app.zoom_view(Zoom::Out))
             .keys(|_| vec![Shortcut::command(Key::Minus)])
             .menu(MenuGroup::ViewZoom)
             .keys_without_workspace()
             .runs_under_any_overlay(),
-        KernelCommand::new(ZOOM_RESET, "Actual Size", |app| {
+        KernelCommand::new(ZOOM_RESET, "Actual size", |app| {
             app.zoom_view(Zoom::ActualSize);
         })
         .keys(|_| vec![Shortcut::command(Key::Num0)])
@@ -175,13 +175,13 @@ fn kernel_commands() -> [KernelCommand; 27] {
         })
         .menu(MenuGroup::About)
         .runs_under(Overlay::Settings),
-        KernelCommand::new(KEYBOARD_SHORTCUTS, "Keyboard Shortcuts", |app| {
+        KernelCommand::new(KEYBOARD_SHORTCUTS, "Keyboard shortcuts", |app| {
             app.open_settings_at(settings_section::SHORTCUTS);
         })
         .runs_under(Overlay::Settings),
-        KernelCommand::new(STOP_ALL_ORBS, "Stop All Orbs", |app| {
+        KernelCommand::new(STOP_ALL_ORBS, "Stop all Orbs", |app| {
             if let Err(error) = app.stop_all_orbs() {
-                tracing::warn!(code = %error.code, "Stop All Orbs didn't finish");
+                tracing::warn!(code = %error.code, "Stop all Orbs didn't finish");
             }
         })
         .menu(MenuGroup::Settings),
@@ -305,7 +305,7 @@ impl App {
         self.layers().into_iter().find_map(Layer::overlay)
     }
 
-    /// Close search or Settings, as Close Tab does while it covers the
+    /// Close search or Settings, as Close tab does while it covers the
     /// window.
     fn close_overlay(&mut self) {
         match self.overlay() {
@@ -321,7 +321,7 @@ impl App {
     /// it. While a text field or a note's text has the keyboard
     /// ([`Area::Writing`], [`Area::Note`]), so do the keys it types and
     /// edits with. While no workspace is open, only the commands that
-    /// work on the chooser, such as Quit and Close Window, take their
+    /// work on the chooser, such as Quit and Close window, take their
     /// keys. A command that can't act now leaves its keys to the focused
     /// area too.
     pub fn command_for_key(&self, press: &KeyPress, focus: Option<Area>) -> Option<String> {
@@ -466,7 +466,7 @@ impl App {
         }
     }
 
-    /// New Window: open another window on the open workspace, which
+    /// New window: open another window on the open workspace, which
     /// [`App::take_opened_windows`] hands the client.
     fn open_new_window(&mut self) {
         if let Some(window) = self.new_window() {
@@ -525,7 +525,7 @@ impl App {
     }
 }
 
-/// What Zoom In, Zoom Out and Actual Size do.
+/// What Zoom in, Zoom out and Actual size do.
 #[derive(Debug, Clone, Copy)]
 enum Zoom {
     In,
@@ -534,7 +534,7 @@ enum Zoom {
 }
 
 impl App {
-    /// Zoom In, Zoom Out and Actual Size zoom the PDF or the image while
+    /// Zoom in, Zoom out and Actual size zoom the PDF or the image while
     /// its tab is active, as Preview does, and the interface anywhere
     /// else, as while Settings or search covers the tab.
     fn zoom_view(&mut self, zoom: Zoom) {

@@ -137,8 +137,8 @@ fn save(properties: serde_json::Value, prompt: Option<String>) -> Result<(), Str
     })
     .map(drop)
     .map_err(|error| match error {
-        ConfigError::SettingsInvalid(problem) => {
-            format!("Noura can't read .noura/settings/transcription.yaml: {problem}")
+        ConfigError::SettingsInvalid(_) => {
+            "Noura couldn't save the setting. The settings file can't be read.".to_owned()
         }
         ConfigError::TooLarge => "Noura couldn't save the setting: it's too long.".to_owned(),
         _ => "Noura couldn't save the setting. Try again.".to_owned(),

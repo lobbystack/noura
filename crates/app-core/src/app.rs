@@ -588,7 +588,7 @@ impl App {
         !self.is_closed() && self.workspace.is_some() && self.pending.is_none()
     }
 
-    /// Close this window once its notes are saved, as Close Window and
+    /// Close this window once its notes are saved, as Close window and
     /// the window's close button do: the window stays while saves run,
     /// and asks when one fails. The other windows keep their tabs, and
     /// this one's tabs leave the windows that come back at the next
@@ -601,7 +601,7 @@ impl App {
         self.leave(notes::Leave::CloseWindow);
     }
 
-    /// Make Close Window on the last window open close its tabs and hide
+    /// Make Close window on the last window open close its tabs and hide
     /// it instead, keeping the workspace open, as macOS apps such as
     /// Safari and Preview stay open with no window. The desktop shell asks
     /// for this where it can show the window again, from the Dock.
@@ -624,7 +624,7 @@ impl App {
 
     /// Show this window again after it hid as the last one, as clicking
     /// Noura in the Dock does. It shows with no tabs, as a new window
-    /// does; Reopen Closed Tab brings back the ones it had.
+    /// does; Reopen closed tab brings back the ones it had.
     pub fn show_window(&mut self) {
         if self.hidden {
             self.hidden = false;
@@ -635,7 +635,7 @@ impl App {
         }
     }
 
-    /// Close this window's tabs, which Reopen Closed Tab can bring back,
+    /// Close this window's tabs, which Reopen closed tab can bring back,
     /// and hide it: its notes are on disk.
     fn hide_window_now(&mut self) {
         while let Some(id) = self.tabs.list().first().map(Tab::id) {

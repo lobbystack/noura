@@ -42,9 +42,9 @@ fn each_command_has_an_id_a_label_an_area_and_its_default_shortcut() {
     let new_note = commands
         .iter()
         .find(|command| command.id == command_id::NEW_NOTE)
-        .expect("New Note is registered");
+        .expect("New note is registered");
 
-    assert_eq!(new_note.label, "New Note");
+    assert_eq!(new_note.label, "New note");
     assert_eq!(new_note.area, Area::Anywhere);
     assert_eq!(new_note.shortcuts, [Shortcut::command(Key::N)]);
     let palette = commands
@@ -74,7 +74,7 @@ fn registering_a_second_command_with_a_taken_id_fails() {
         .filter(|command| command.id == "test.count" || command.id == command_id::NEW_NOTE)
         .map(|command| command.label)
         .collect();
-    assert_eq!(labels, ["New Note", "Count"]);
+    assert_eq!(labels, ["New note", "Count"]);
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn registering_a_command_with_a_taken_shortcut_fails() {
     let fixture = Fixture::new(&[]);
     let mut app = fixture.app();
 
-    // Mod-N belongs to New Note.
+    // Mod-N belongs to New note.
     let (command, runs) = counting("test.count", "Count");
     let taken = command.with_shortcuts([Shortcut::command(Key::N)]);
     assert_eq!(
@@ -196,7 +196,7 @@ fn the_default_keymap_keeps_today_s_keys() {
     for platform in [Platform::MacOs, Platform::Windows, Platform::Linux] {
         let fixture = Fixture::new(&[("Plan.md", b"plan")]);
         let mut app = fixture.app_with(FakeSystem::on(platform));
-        // Rename File has a file to rename.
+        // Rename file has a file to rename.
         app.open_file("Plan.md", OpenAs::Kept);
         let shift = |press: KeyPress| press.with_shift();
         let cases = [
@@ -585,11 +585,11 @@ fn the_shortcuts_list_groups_every_shortcut_by_area() {
             .map(|entry| entry.shortcuts.clone())
     };
     assert_eq!(
-        entry(Area::Anywhere, "New Note"),
+        entry(Area::Anywhere, "New note"),
         Some(vec![Shortcut::command(Key::N)])
     );
     assert_eq!(
-        entry(Area::Anywhere, "Next Tab"),
+        entry(Area::Anywhere, "Next tab"),
         Some(vec![
             Shortcut::command(Key::CloseBracket).with_shift(),
             Shortcut::ctrl(Key::Tab),
@@ -700,7 +700,7 @@ fn the_shortcuts_list_groups_every_shortcut_by_area() {
         Some(vec![Shortcut::command(Key::F)])
     );
     // Commands without keys stay off the list.
-    assert_eq!(entry(Area::Anywhere, "Keyboard Shortcuts"), None);
+    assert_eq!(entry(Area::Anywhere, "Keyboard shortcuts"), None);
     drop(app);
 
     // Outside macOS, Quit is Exit on Windows, and Ctrl-Y also redoes.
@@ -824,7 +824,7 @@ fn searchable(app: &mut App) -> Vec<String> {
 fn search_leaves_out_share_link_until_a_note_is_open() {
     let fixture = Fixture::new(&[("Plan.md", b"# Plan\n")]);
     let mut app = fixture.app();
-    let share = "Share Link…".to_owned();
+    let share = "Share note…".to_owned();
 
     assert!(!searchable(&mut app).contains(&share));
     // Still registered: the shortcuts page and the menus know it.
@@ -899,26 +899,26 @@ fn the_shortcuts_list_shows_every_kernel_command_with_keys_in_declared_order() {
     assert_eq!(
         with_keys,
         [
-            "New Note",
-            "New Folder",
+            "New note",
+            "New folder",
             "Search…",
-            "Search File Names…",
-            "Search File Contents…",
-            "Rename File",
+            "Search file names…",
+            "Search file contents…",
+            "Rename file",
             "Save",
-            "New Tab",
-            "Close Tab",
-            "Close Window",
-            "Reopen Closed Tab",
-            "Next Tab",
-            "Previous Tab",
+            "New tab",
+            "Close tab",
+            "Close window",
+            "Reopen closed tab",
+            "Next tab",
+            "Previous tab",
             "Back",
             "Forward",
-            "Toggle Sidebar",
-            "Toggle Side Panel",
-            "Zoom In",
-            "Zoom Out",
-            "Actual Size",
+            "Toggle sidebar",
+            "Toggle side panel",
+            "Zoom in",
+            "Zoom out",
+            "Actual size",
             "Settings…",
             "Quit Noura",
         ]
