@@ -28,7 +28,6 @@ case "$os" in
       security list-keychains -d user -s "$keychain"
     fi
     security default-keychain -d user -s "$keychain"
-    security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
     ;;
   Linux)
     scripts/apt-install.sh gnome-keyring dbus-x11
