@@ -2,6 +2,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { asset } from '$app/paths';
 	import { page } from '$app/state';
+	import { onMount } from 'svelte';
 	import { trackPageview } from '$lib/analytics';
 	import { alternates, langTag } from '$lib/i18n';
 	import { siteConfig } from '$lib/site-config';
@@ -16,12 +17,19 @@
 		new URL(path, siteConfig.marketingUrl).href;
 
 	let lastTracked = '';
-	afterNavigate(({ to }) => {
-		if (!to) return;
-		const key = `${to.url.pathname}${to.url.search}`;
+	function track(url: URL) {
+		const key = `${url.pathname}${url.search}`;
 		if (key === lastTracked) return;
 		lastTracked = key;
-		trackPageview(to.url);
+		trackPageview(url);
+	}
+
+	afterNavigate(({ to }) => {
+		if (to) track(to.url);
+	});
+
+	onMount(() => {
+		track(new URL(window.location.href));
 	});
 </script>
 

@@ -64,8 +64,10 @@
 	</p>
 	<p>
 		Our hosting provider, {legal.websiteHost}, records standard server logs:
-		your IP address, browser type, the page you requested, and the time. We use
-		these logs to keep the site running and secure. See the
+		your IP address, browser type, the page you requested, and the time.
+		{legal.websiteHost} Web Analytics also sends cookieless page view and performance
+		measurements to {legal.websiteHost}. We use these logs and measurements to
+		keep the site running and secure. See the
 		<a href={resolve('/cookies/')}>cookie policy</a>. To turn off visit counting
 		in your browser, add <code>?noph</code> to any noura.app URL.
 	</p>

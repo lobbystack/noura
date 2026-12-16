@@ -13,8 +13,9 @@
 	path="cookies/"
 >
 	<p class="note">
-		noura.app uses no cookies. It counts page views in cookieless mode and keeps
-		no analytics identifier in your browser.
+		noura.app uses no cookies. It counts page views with {legal.analyticsProvider}
+		and {legal.websiteHost} Web Analytics in cookieless mode and keeps no analytics
+		identifier in your browser.
 	</p>
 
 	<h2>What cookies are</h2>
@@ -29,10 +30,10 @@
 		The site sets no cookies and uses no local storage. SvelteKit, the framework
 		behind the site, keeps scroll position and page state in session storage for
 		the current tab, and the browser clears it when the tab closes. We count
-		page views with {legal.analyticsProvider} in cookieless mode, which sets no cookies
-		and keeps no identifier in your browser. The
-		<a href={resolve('/privacy/')}>privacy policy</a>
-		describes what {legal.analyticsProvider} receives.
+		page views with {legal.analyticsProvider} and {legal.websiteHost} Web Analytics
+		in cookieless mode, which set no cookies and keep no identifier in your browser.
+		The <a href={resolve('/privacy/')}>privacy policy</a> describes what these services
+		receive.
 	</p>
 
 	<h2>Other sites</h2>

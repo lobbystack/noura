@@ -71,8 +71,10 @@
 	<p>
 		Notre hébergeur, {legal.websiteHost}, tient des journaux de serveur
 		courants&nbsp;: votre adresse IP, votre type de navigateur, la page demandée
-		et l’heure. Ces journaux nous servent à garder le site en marche et
-		sécuritaire. Voir la
+		et l’heure. {legal.websiteHost} Web Analytics envoie aussi à
+		{legal.websiteHost} des mesures de pages vues et de rendement sans témoins. Ces
+		journaux et mesures nous servent à garder le site en marche et sécuritaire. Voir
+		la
 		<a href={resolve('/fr/cookies/')}>politique relative aux témoins</a>. Pour
 		désactiver le comptage dans votre navigateur, ajoutez
 		<code>?noph</code> à l’adresse d’une page de noura.app.
