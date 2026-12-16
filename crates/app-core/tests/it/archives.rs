@@ -116,13 +116,16 @@ fn base_and_delta_rebuild_the_folder() {
     assert_eq!(file.hash, hash_bytes(b"alpha\n"));
     assert!(file.time > 0);
     // A symlink is an indexed link entry.
-    let link = base_index
-        .entries
-        .iter()
-        .find(|e| e.path == "scratch/notes/link.md")
-        .unwrap();
-    assert_eq!(link.kind, EntryKind::Symlink);
-    assert_eq!(link.link_target.as_deref(), Some("a.md"));
+    #[cfg(unix)]
+    {
+        let link = base_index
+            .entries
+            .iter()
+            .find(|e| e.path == "scratch/notes/link.md")
+            .unwrap();
+        assert_eq!(link.kind, EntryKind::Symlink);
+        assert_eq!(link.link_target.as_deref(), Some("a.md"));
+    }
 
     // Change one file, add one, delete one after the base.
     write(&scratch.join("notes/a.md"), b"alpha changed\n");
