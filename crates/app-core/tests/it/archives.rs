@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use app_core::RunBlobSite;
 use app_core::sync::run_blobs::ServerRunBlobs;
@@ -291,6 +291,7 @@ fn paths_stay_inside() {
     // Packing a symlink that points outside the folder records it as a
     // link, and unpacking refuses it rather than following it out.
     let base = pack_base(&scratch, None, &[]).unwrap();
+    #[cfg(unix)]
     let index = read_index(&base).unwrap();
     #[cfg(unix)]
     assert!(
@@ -325,7 +326,7 @@ fn paths_stay_inside() {
         assert!(meta.file_type().is_symlink());
         assert_eq!(
             std::fs::read_link(dest_scratch.join("link.txt")).unwrap(),
-            PathBuf::from("dir/inside.txt")
+            std::path::PathBuf::from("dir/inside.txt")
         );
     }
 
