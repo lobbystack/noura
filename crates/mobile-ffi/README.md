@@ -126,8 +126,11 @@ Records and enums are generated from `crates/mobile-ffi/src/types.rs`. Every fie
 - Notes: `NoteSnapshot`, `NoteConflictSnapshot`, `NoteDetails`, `PropertyEntry`, `PropertyUpdate`.
 - Search and Inbox: `SearchRequest`, `SearchResults`, `SearchHitSnapshot`, `QuickOpenMatchSnapshot`, `InboxSnapshot`, `AttentionSnapshot`, `FileLinkSnapshot`, `LinkActionKind`, `InboxSectionSnapshot`, `RecentNoteSnapshot`, `WaitingItemSnapshot`, `WaitingKind`.
 - Plugins: `PluginSnapshot`, `ShippedPluginSnapshot`, `PluginAction`, `CapabilityLineSnapshot`, `UpdateCheckState`.
-- Settings and Orbs: `PreferencesSnapshot`, `Appearance`, `TextSize`, `LineWidth`, `SettingsSnapshot`, `SettingsSectionSnapshot`, `SettingsGroup`, `AccountSummary`, `AccountPhaseKind`, `SyncSummary`, `SyncPhase`, `AboutLinkSnapshot`, `OrbsSnapshot`, `OrbSummary`, `OrbThreadSummary`, `OrbMessageSummary`.
-- Account and Sync v2: `AccountSnapshot`, `AccountPhaseSnapshot`, `AccountSignedInSnapshot`, `AccountDeviceSnapshot`, `AccountAlertSnapshot`, `AccountWorkspaceSnapshot`, `AccountRequestSnapshot`, `AccountApprovalSnapshot`, `AccountRemovalSnapshot`, `AccountRemovalChoiceSnapshot`, `AccountKitSnapshot`, `AccountPlanSnapshot`, `AccountResetWaitSnapshot`, `AccountRecoverySnapshot`, `AccountLabeledDeviceSnapshot`, `AccountInvitationSnapshot`, `AccountSignOutSnapshot`, `AccountAction`, `SyncSnapshot`, `SyncConflictSnapshot`, `SyncConflictBranchSnapshot`, `SyncStoppedNoteSnapshot`, `SyncHeldSnapshot`, `SyncHeldRootSnapshot`, `SyncArchivedSnapshot`, `SyncRestoreSnapshot`, `SyncWorkspaceOptionSnapshot`, `SyncAction`, `HeldChoiceKind`.
+- Plugin view trees: `PluginNodeSnapshot`, `PluginNodeKindSnapshot`, `PluginViewSnapshot`, `PluginPageSnapshot`, `PluginSettingsPageSnapshot`, `PluginInboxSectionSnapshot`, `PluginRowsSnapshot`, `PluginRowSnapshot`, `PluginPlaceSnapshot`, `PluginEventSnapshot`, `PluginFieldSnapshot`, `PluginHostKindSnapshot`, `PluginAvatarSnapshot`, `PluginInputValueSnapshot`, `PluginChoiceSnapshot`, `PluginPickerOptionSnapshot`, `PluginGroupedPickerSectionSnapshot`, `PluginGroupedPickerOptionSnapshot`, `PluginTableColumnSnapshot`.
+- Orbs: `OrbsHomeSnapshot`, `OrbPlaceSnapshot`, `OrbRunRowSnapshot`, `OrbScheduleSnapshot`, `OrbSuggestionSnapshot`, `OrbSummarySnapshot`, `OrbRunSnapshot`, `RunViewSnapshot`, `RunThreadItemSnapshot`, `RunMessageSnapshot`, `RunStepSnapshot`, `RunPlanItemSnapshot`, `RunFileChangeSnapshot`, `RunSourceSnapshot`, `OrbCapabilitiesSnapshot`, `OrbReviewSnapshot`, `AiProviderChoiceSnapshot`. Legacy `OrbsSnapshot` remains for older callers.
+- Members: `MembersSnapshot`, `MemberSummarySnapshot`, `MemberInvitationSnapshot`, `MemberRequestSnapshot`, `MemberApprovalSnapshot`, `MemberFolderSnapshot`, `MemberFolderGrantSnapshot`, `MemberFolderCandidateSnapshot`, `MemberMoveSnapshot`, `MemberHeldSnapshot`, `MembersAction`.
+- Settings and preferences: `PreferencesSnapshot`, `Appearance`, `TextSize`, `LineWidth`, `SettingsSnapshot`, `SettingsSectionSnapshot`, `SettingsGroup`, `AccountSummary`, `AccountPhaseKind`, `SyncSummary`, `SyncPhase`, `AboutLinkSnapshot`.
+- Account and Sync v2: `AccountSnapshot`, `AccountPhaseSnapshot`, `AccountSignedInSnapshot`, `AccountDeviceSnapshot`, `AccountAlertSnapshot`, `AccountWorkspaceSnapshot`, `AccountRequestSnapshot`, `AccountApprovalSnapshot`, `AccountRemovalSnapshot`, `AccountRemovalChoiceSnapshot`, `AccountKitSnapshot`, `AccountKitReplacementSnapshot`, `AccountKitReplacementDeviceSnapshot`, `AccountPlanSnapshot`, `AccountResetWaitSnapshot`, `AccountRecoverySnapshot`, `AccountLabeledDeviceSnapshot`, `AccountInvitationSnapshot`, `AccountSignOutSnapshot`, `AccountAction`, `SyncSnapshot`, `SyncConflictSnapshot`, `SyncConflictBranchSnapshot`, `SyncStoppedNoteSnapshot`, `SyncHeldSnapshot`, `SyncHeldRootSnapshot`, `SyncArchivedSnapshot`, `SyncRestoreSnapshot`, `SyncWorkspaceOptionSnapshot`, `SyncAction`, `HeldChoiceKind`.
 - Live collaboration: `TextSpliceSnapshot`, `NoteCursorSnapshot`, `NoteCursorRangeSnapshot`.
 - Full snapshot: `AppSnapshot`.
 - Errors: `MobileError` with cases `Core { code, message }`, `InvalidInput { message }`, `NotReady { message }`, `Timeout { message }`, and `Unsupported { message }`.
@@ -185,7 +188,7 @@ Search and Inbox:
 - `search(request:) throws -> SearchResults`: full-text search through `local-core`'s SQLite FTS index with optional type, folder, tag, offset and limit filters. Text is treated as plain words, not SQLite syntax.
 - `searchTypes() throws -> [String]`
 - `quickOpen(query:limit:) throws -> [QuickOpenMatchSnapshot]`: ranks files by name as Quick Open does.
-- `inbox() -> InboxSnapshot`: greeting, Waiting for you, Needs attention, plugin section metadata and recent notes. Plugin section view trees arrive with the Phase 4 `PluginViewRenderer`; `error` reports a failed section.
+- `inbox() -> InboxSnapshot`: greeting, Waiting for you, Needs attention, plugin section metadata, and recent notes. Plugin Inbox sections with their checked views come from `pluginInboxSections()`.
 
 Settings, plugins and Orbs:
 
@@ -197,7 +200,14 @@ Settings, plugins and Orbs:
 - `shippedPlugins() -> [ShippedPluginSnapshot]`
 - `setShippedPlugins(folderPath:) -> [ShippedPluginSnapshot]`: points the plugins service at the bundled plugins folder.
 - `actOnPlugin(id:action:) throws -> Bool`
-- `orbs() -> OrbsSnapshot`: currently returns `available: false` with a reason. `sendOrbMessage(orbId:message:)` throws `Unsupported`. This is the Phase 4 seam.
+- `pluginPages() -> [PluginPageSnapshot]`, `pluginSettingsPages() -> [PluginSettingsPageSnapshot]`, `pluginInboxSections() -> [PluginInboxSectionSnapshot]`
+- `pluginPageView(pageId:)`, `pluginSidebarView(pageId:)`, `pluginSettingsView(sectionId:)`, `pluginInboxSectionView(pluginId:sectionId:)`, `pluginPanelView(tabId:)` return checked view trees or a failure message.
+- `pluginRows(pageId:nodeId:start:count:) -> PluginRowsSnapshot` fetches virtual list rows.
+- `sendPluginEvent(place:event:) throws` delivers pressed, selected, activated, sorted, changed, submitted, chosen, checked, named, and cancelled events.
+- `readAttachment(relativePath:) throws -> Data` and `createAttachment(folder:name:data:) throws -> FileTreeSnapshot` read and add workspace attachments through the workspace engine.
+- `orbsHome() -> OrbsHomeSnapshot`, `orbsList() -> [OrbSummarySnapshot]`, `orbRuns(orbId:limit:) -> [OrbRunSnapshot]`, `readRunView(runId:) -> RunViewSnapshot`, `sendToOrb(orbId:message:)`, `createOrb(title:) -> OrbSummarySnapshot`, `undoAiRun(runId:)`, `continueAiRun(runId:)`, `reviewOrb(orbId:)`, `orbReview()`, `answerOrbReview(orbId:approve:)`, `orbCapabilities(orbId:)`, `aiProviderChoices() -> [AiProviderChoiceSnapshot]`, `connectAiProvider(providerId:key:)`.
+- `membersSnapshot() -> MembersSnapshot`, `membersAction(action:) throws` cover members, invitations, role changes, folder access, and reset confirmations.
+- `accountAction` covers account setup, kit export and confirmation, kit recovery, invitations, downloads, device removal, sign-out, and reset acceptance.
 
 Account, Sync v2 and background refresh:
 
@@ -245,9 +255,11 @@ Errors never carry raw OS, SQLite or provider details. `app-core` keeps those in
 ## Scope and next seams
 
 - Workspace files stay canonical and `index.sqlite` remains rebuildable. The bridge never writes workspace files or SQLite directly.
-- Orbs: `app-core/src/app/orbs.rs` is compiled only with `test-hooks` on this commit. `orbs()` returns a marked empty projection and `sendOrbMessage` throws until the mobile kernel exposes Orbs for Phase 3/4. Waiting items already appear in `InboxSnapshot.waiting`.
-- Plugin pages: `PluginSnapshot` exposes rows and capabilities. Full `View` trees and `PluginViewRenderer` events belong to Phase 4.
-- Note editing canvas: the embedded `editor-egui` Metal host is separate from this crate. The bridge exposes note text, revisions and saves for that host and for native text controls.
+- Plugin pages, settings, Inbox sections, sidebars, panels, virtual rows, and events cross as typed checked view snapshots. The legacy `orbs()` and `sendOrbMessage` names remain as a marked unavailable projection for older callers; use `orbsHome()`, `readRunView()`, and `sendToOrb()` for the real Orbs surface.
+- Orbs Home, runs, capabilities, reviews, and key-based provider setup use the same `app-core` AI and plugin services as other clients.
+- Members, invitations, folder access, and reset confirmations cross through `membersSnapshot()` and `membersAction()`.
+- Attachments cross through `readAttachment()` and `createAttachment()` so native viewers and note editors never touch workspace paths directly.
+- Note editing canvas: the embedded `editor-egui` Metal host is separate from this crate. The bridge exposes note text, revisions, and saves for that host and for native text controls; no C ABI host library exists yet.
 
 ## Checklists
 
@@ -263,4 +275,6 @@ target/debug/uniffi-bindgen generate --library target/debug/libmobile_ffi.a --la
 
 The tests in `tests/it/workspace.rs` cover launch state, workspace creation, folders and named notes, tree projection, opening and editing a note, revision-checked save and stale-revision refusal, FTS search, Quick Open, Inbox recent notes, note metadata and properties updates, rename, move, delete and folder confirmation, recents persistence across relaunch, wakeup subscription, settings, preferences, plugins and shipped plugins, Orbs projection, and platform callbacks.
 
-The tests in `tests/it/sync_account.rs` run the real `sync-server` on SQLite in-process. They cover browser sign-in through `PlatformBridge.openAuthUrl`, two-device approval with matching codes, sign-out, encrypted note and attachment sync between two `MobileApp` instances, conflict listing and branch choice, pause/resume, external-change background refresh, and §22 live text collaboration through `MobileTextDocument` edits and polls. They also confirm the server stores no plaintext attachment bytes.
+The tests in `tests/it/sync_account.rs` run the real `sync-server` on SQLite in-process. They cover browser sign-in through `PlatformBridge.openAuthUrl`, two-device approval with matching codes, sign-out, encrypted note and attachment sync between two `MobileApp` instances, conflict listing and branch choice, pause/resume, external-change background refresh, and §22 live text collaboration through `MobileTextDocument` edits and polls. They also confirm the server stores no plaintext attachment bytes. The live collaboration test checks that the other device's cursor and selection reach the laptop through the encrypted realtime presence channel.
+
+The tests in `tests/it/phase4.rs` cover the checked plugin view bridge with the built test plugins (pages, sidebar, settings, Inbox sections, host nodes, virtual rows, and events), attachments through the workspace engine, Orbs Home and list projection, provider choices, members and recovery kit actions against a live test server, and background refresh reconciling an external file edit.

@@ -1146,6 +1146,305 @@ impl MobileApp {
             .collect())
     }
 
+    /// The Members section of the open synced workspace.
+    pub fn members_snapshot(&self) -> MembersSnapshot {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::members_screen(&inner.app.members())
+    }
+
+    /// Carry out an action in the Members section.
+    pub fn members_action(&self, action: MembersAction) -> Result<(), MobileError> {
+        let core = core_members_action(action)?;
+        let inner = self.lock();
+        inner.app.members_action(core);
+        Ok(())
+    }
+
+    /// The rail pages the running plugins add.
+    pub fn plugin_pages(&self) -> Vec<PluginPageSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::plugin_pages(&inner.app)
+    }
+
+    /// The Settings pages the running plugins add.
+    pub fn plugin_settings_pages(&self) -> Vec<PluginSettingsPageSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::plugin_settings_pages(&inner.app)
+    }
+
+    /// The Inbox sections the running plugins add, with their views.
+    pub fn plugin_inbox_sections(&self) -> Vec<PluginInboxSectionSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::plugin_inbox_sections(&inner.app)
+    }
+
+    /// The view of the plugin rail page `page_id`.
+    pub fn plugin_page_view(&self, page_id: String) -> Option<PluginViewSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        inner
+            .app
+            .plugin_frame()
+            .page(&page_id)
+            .map(snapshot::plugin_view)
+    }
+
+    /// The sidebar section view of the plugin rail page `page_id`.
+    pub fn plugin_sidebar_view(&self, page_id: String) -> Option<PluginViewSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        inner
+            .app
+            .plugin_frame()
+            .sidebar(&page_id)
+            .map(snapshot::plugin_view)
+    }
+
+    /// The view of the plugin Settings section `section_id`.
+    pub fn plugin_settings_view(&self, section_id: String) -> Option<PluginViewSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        inner
+            .app
+            .plugin_frame()
+            .settings(&section_id)
+            .map(snapshot::plugin_view)
+    }
+
+    /// The view of the plugin Inbox section `section_id` of `plugin_id`.
+    pub fn plugin_inbox_section_view(
+        &self,
+        plugin_id: String,
+        section_id: String,
+    ) -> Option<PluginViewSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        inner
+            .app
+            .plugin_frame()
+            .inbox_section(&plugin_id, &section_id)
+            .map(snapshot::plugin_view)
+    }
+
+    /// The properties panel view of the object open in `tab_id`, when a
+    /// plugin owns its type.
+    pub fn plugin_panel_view(&self, tab_id: u64) -> Option<PluginViewSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let tab = tab(&inner, tab_id).ok()?;
+        inner
+            .app
+            .plugin_panel(tab)
+            .map(|view| snapshot::plugin_view(&view))
+    }
+
+    /// Fetch the rows `start` to `start + count` of the virtual list
+    /// `node_id` on the plugin page `page_id`.
+    pub fn plugin_rows(
+        &self,
+        page_id: String,
+        node_id: String,
+        start: u32,
+        count: u32,
+    ) -> PluginRowsSnapshot {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let end = start.saturating_add(count);
+        match inner.app.plugin_rows(&page_id, &node_id, start..end) {
+            Ok(rows) => PluginRowsSnapshot {
+                rows: rows
+                    .iter()
+                    .map(|row| row.as_ref().map(snapshot::plugin_virtual_row))
+                    .collect(),
+                error: None,
+            },
+            Err(error) => PluginRowsSnapshot {
+                rows: Vec::new(),
+                error: Some(error),
+            },
+        }
+    }
+
+    /// Send an event to the plugin that draws `place`.
+    pub fn send_plugin_event(
+        &self,
+        place: PluginPlaceSnapshot,
+        event: PluginEventSnapshot,
+    ) -> Result<(), MobileError> {
+        let event = core_plugin_event(event);
+        let mut inner = self.lock();
+        let tabs: HashMap<u64, app_core::TabId> = inner.tabs.entries().collect();
+        let place = core_plugin_place(place, &tabs)?;
+        inner.app.send_plugin_event(&place, &event);
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// What Orbs Home shows: running and recently finished runs, schedules,
+    /// suggestions and where a new run can start.
+    pub fn orbs_home(&self) -> Result<OrbsHomeSnapshot, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let platform = inner.app.platform();
+        snapshot::orbs_home(&inner.app, platform).map_err(core_error)
+    }
+
+    /// The workspace's Orbs, the default Orb first.
+    pub fn orbs_list(&self) -> Result<Vec<OrbSummarySnapshot>, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let orbs = inner.app.orbs().map_err(core_error)?;
+        Ok(orbs.iter().map(snapshot::orb_snapshot).collect())
+    }
+
+    /// The Orb `orb_id`'s runs, newest first.
+    pub fn orb_runs(
+        &self,
+        orb_id: String,
+        limit: Option<u32>,
+    ) -> Result<Vec<OrbRunSnapshot>, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let runs = inner
+            .app
+            .orb_runs(&orb_id, limit.unwrap_or(50))
+            .map_err(core_error)?;
+        Ok(runs.iter().map(snapshot::orb_run_snapshot).collect())
+    }
+
+    /// What the run `run_id` shows: its bar, thread, plan, files and
+    /// sources.
+    pub fn read_run_view(&self, run_id: String) -> Result<RunViewSnapshot, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let view = inner.app.read_run_view(&run_id).map_err(core_error)?;
+        Ok(snapshot::run_view_snapshot(&view))
+    }
+
+    /// Send `message` to the Orb `orb_id` in its thread.
+    pub fn send_to_orb(&self, orb_id: String, message: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner
+            .app
+            .send_to_orb(&orb_id, &message)
+            .map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// Create an Orb named `title`.
+    pub fn create_orb(&self, title: String) -> Result<OrbSummarySnapshot, MobileError> {
+        let mut inner = self.lock();
+        let orb = inner.app.create_orb(&title).map_err(core_error)?;
+        inner.app.poll();
+        Ok(snapshot::orb_snapshot(&orb))
+    }
+
+    /// The AI providers this device can connect to with a key.
+    pub fn ai_provider_choices(&self) -> Vec<AiProviderChoiceSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        snapshot::ai_provider_choices(&inner.app)
+    }
+
+    /// Connect `provider_id` from the catalog with `key` and return the
+    /// saved provider's ID.
+    pub fn connect_ai_provider(
+        &self,
+        provider_id: String,
+        key: String,
+    ) -> Result<String, MobileError> {
+        let mut inner = self.lock();
+        let id = inner
+            .app
+            .connect_ai_provider(&provider_id, &key)
+            .map_err(core_error)?;
+        inner.app.poll();
+        Ok(id)
+    }
+
+    /// Let the waiting run `run_id` continue with another budget.
+    pub fn continue_ai_run(&self, run_id: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner.app.continue_ai_run(&run_id).map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// Undo the workspace files the run `run_id` changed.
+    pub fn undo_ai_run(&self, run_id: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner.app.undo_ai_run(&run_id).map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// Open the review sheet of the Orb `orb_id` that waits for review.
+    pub fn review_orb(&self, orb_id: String) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner.app.review_orb(&orb_id).map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// What the open Orb review sheet shows.
+    pub fn orb_review(&self) -> Option<OrbReviewSnapshot> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        inner.app.orb_review().as_ref().map(snapshot::orb_review)
+    }
+
+    /// Answer the review sheet of the Orb `orb_id`.
+    pub fn answer_orb_review(&self, orb_id: String, approve: bool) -> Result<(), MobileError> {
+        let mut inner = self.lock();
+        inner
+            .app
+            .answer_orb_review(&orb_id, approve)
+            .map_err(core_error)?;
+        inner.app.poll();
+        Ok(())
+    }
+
+    /// What the capability panel of the Orb `orb_id` shows.
+    pub fn orb_capabilities(&self, orb_id: String) -> Result<OrbCapabilitiesSnapshot, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        let capabilities = inner.app.orb_capabilities(&orb_id).map_err(core_error)?;
+        Ok(snapshot::orb_capabilities(&capabilities))
+    }
+
+    /// The bytes of a workspace attachment, for a native image or PDF
+    /// viewer.
+    pub fn read_attachment(&self, relative_path: String) -> Result<Vec<u8>, MobileError> {
+        let mut inner = self.lock();
+        inner.app.poll();
+        inner
+            .app
+            .read_attachment(&relative_path)
+            .map_err(core_error)
+    }
+
+    /// Add a new attachment named `name` in `folder` through the workspace
+    /// engine and return the refreshed file tree.
+    pub fn create_attachment(
+        &self,
+        folder: String,
+        name: String,
+        data: Vec<u8>,
+    ) -> Result<FileTreeSnapshot, MobileError> {
+        let mut inner = self.lock();
+        inner
+            .app
+            .create_attachment(&folder, &name, &data)
+            .map_err(core_error)?;
+        inner.app.poll();
+        Ok(snapshot::file_tree(&inner.app))
+    }
+
     /// Open an `http` or `https` link through the platform bridge, with
     /// `app-core`'s validation.
     pub fn open_url(&self, url: String) -> Result<(), MobileError> {
@@ -1447,6 +1746,13 @@ fn core_account_action(
         AccountAction::CancelRemove => Core::CancelRemove,
         AccountAction::EndSessions { device } => Core::EndSessions(parse_id(&device)?),
         AccountAction::DismissKit => Core::DismissKit,
+        AccountAction::ExportKit { path } => Core::ExportKit(PathBuf::from(path)),
+        AccountAction::ConfirmExportKit => Core::ConfirmExportKit,
+        AccountAction::CancelExportKit => Core::CancelExportKit,
+        AccountAction::Recover { path, secret } => Core::Recover {
+            path: PathBuf::from(path),
+            secret,
+        },
         AccountAction::ConfirmRecovery => Core::ConfirmRecovery,
         AccountAction::OpenInvitation { link } => Core::OpenInvitation(link),
         AccountAction::AcceptInvitation => Core::AcceptInvitation,
@@ -1528,6 +1834,169 @@ fn core_sync_action(
         SyncAction::ResetDevices => Core::ResetDevices,
         SyncAction::SetUpAgain => Core::SetUpAgain,
     })
+}
+
+fn parse_member_role(text: &str) -> Result<app_core::members::Role, MobileError> {
+    use app_core::members::Role;
+    match text.trim().to_ascii_lowercase().as_str() {
+        "owner" => Ok(Role::Owner),
+        "admin" => Ok(Role::Admin),
+        "editor" => Ok(Role::Editor),
+        "viewer" => Ok(Role::Viewer),
+        _ => Err(MobileError::InvalidInput {
+            message: "That role isn't valid.".to_owned(),
+        }),
+    }
+}
+
+fn parse_member_level(text: &str) -> Result<app_core::members::Level, MobileError> {
+    use app_core::members::Level;
+    match text.trim().to_ascii_lowercase().as_str() {
+        "read" => Ok(Level::Read),
+        "write" => Ok(Level::Write),
+        "manage" => Ok(Level::Manage),
+        _ => Err(MobileError::InvalidInput {
+            message: "That access level isn't valid.".to_owned(),
+        }),
+    }
+}
+
+fn parse_member_digest(text: &str) -> Result<app_core::members::Digest, MobileError> {
+    app_core::members::Digest::from_hex(text.trim()).ok_or_else(|| MobileError::InvalidInput {
+        message: "That request identifier isn't valid.".to_owned(),
+    })
+}
+
+fn core_members_action(
+    action: MembersAction,
+) -> Result<app_core::members::MembersAction, MobileError> {
+    use app_core::members::MembersAction as Core;
+    Ok(match action {
+        MembersAction::Refresh => Core::Refresh,
+        MembersAction::Invite { role, your_name } => Core::Invite {
+            role: parse_member_role(&role)?,
+            your_name,
+        },
+        MembersAction::CopyLink { invitation } => Core::CopyLink(parse_id(&invitation)?),
+        MembersAction::Copied => Core::Copied,
+        MembersAction::Revoke { invitation } => Core::Revoke(parse_id(&invitation)?),
+        MembersAction::SetRole { account, role } => Core::SetRole {
+            account: parse_id(&account)?,
+            role: parse_member_role(&role)?,
+        },
+        MembersAction::Remove { account } => Core::Remove(parse_id(&account)?),
+        MembersAction::TransferOwner { account } => Core::TransferOwner(parse_id(&account)?),
+        MembersAction::Leave => Core::Leave,
+        MembersAction::Approve { commit } => Core::Approve(parse_member_digest(&commit)?),
+        MembersAction::ConfirmApproval => Core::ConfirmApproval,
+        MembersAction::CancelApproval => Core::CancelApproval,
+        MembersAction::Restrict { path } => Core::Restrict(path),
+        MembersAction::Grant {
+            domain,
+            account,
+            level,
+        } => Core::Grant {
+            domain: parse_id(&domain)?,
+            account: parse_id(&account)?,
+            level: parse_member_level(&level)?,
+        },
+        MembersAction::TakeOff { domain, account } => Core::TakeOff {
+            domain: parse_id(&domain)?,
+            account: parse_id(&account)?,
+        },
+        MembersAction::HandOff { domain, account } => Core::HandOff {
+            domain: parse_id(&domain)?,
+            account: parse_id(&account)?,
+        },
+        MembersAction::DeleteFolder { domain } => Core::DeleteFolder(parse_id(&domain)?),
+        MembersAction::ConfirmMove { rid } => Core::ConfirmMove(parse_id(&rid)?),
+        MembersAction::ConfirmHeld { folder } => Core::ConfirmHeld(folder),
+        MembersAction::DismissMovedIn => Core::DismissMovedIn,
+    })
+}
+
+fn core_plugin_place(
+    place: PluginPlaceSnapshot,
+    tabs: &HashMap<u64, app_core::TabId>,
+) -> Result<app_core::PluginPlace, MobileError> {
+    Ok(match place {
+        PluginPlaceSnapshot::Page { page_id } => app_core::PluginPlace::Page(page_id),
+        PluginPlaceSnapshot::Sidebar { page_id } => app_core::PluginPlace::Sidebar(page_id),
+        PluginPlaceSnapshot::Settings { section_id } => app_core::PluginPlace::Settings(section_id),
+        PluginPlaceSnapshot::Inbox {
+            plugin_id,
+            section_id,
+        } => app_core::PluginPlace::Inbox {
+            plugin: plugin_id,
+            section: section_id,
+        },
+        PluginPlaceSnapshot::Panel { tab_id } => {
+            let tab = tabs
+                .get(&tab_id)
+                .copied()
+                .ok_or_else(|| MobileError::InvalidInput {
+                    message: "That tab isn't open.".to_owned(),
+                })?;
+            app_core::PluginPlace::Panel(tab)
+        }
+    })
+}
+
+fn core_input_value(value: PluginInputValueSnapshot) -> plugin_host::Value {
+    match value.kind.as_str() {
+        "multiline" => plugin_host::Value::Multiline(value.text.unwrap_or_default()),
+        "checkbox" => plugin_host::Value::Checkbox(value.flag.unwrap_or(false)),
+        "choice" => plugin_host::Value::Choice(value.choice),
+        "date" => plugin_host::Value::Date(value.date),
+        "dateTime" => plugin_host::Value::DateTime(value.date),
+        _ => plugin_host::Value::Text(value.text.unwrap_or_default()),
+    }
+}
+
+fn core_plugin_event(event: PluginEventSnapshot) -> plugin_host::Event {
+    use plugin_host::Event;
+    match event {
+        PluginEventSnapshot::Pressed { node } => Event::Pressed(node),
+        PluginEventSnapshot::Selected { node, item } => {
+            Event::Selected(plugin_host::Target { node, item })
+        }
+        PluginEventSnapshot::Activated { node, item } => {
+            Event::Activated(plugin_host::Target { node, item })
+        }
+        PluginEventSnapshot::Sorted { node, column } => {
+            Event::Sorted(plugin_host::ColumnPress { node, column })
+        }
+        PluginEventSnapshot::Changed { node, value } => Event::Changed(plugin_host::Field {
+            node,
+            value: core_input_value(value),
+        }),
+        PluginEventSnapshot::Submitted { node, fields } => {
+            Event::Submitted(plugin_host::Submission {
+                node,
+                fields: fields
+                    .into_iter()
+                    .map(|field| plugin_host::Field {
+                        node: field.node,
+                        value: core_input_value(field.value),
+                    })
+                    .collect(),
+            })
+        }
+        PluginEventSnapshot::Chosen { node } => Event::Chosen(node),
+        PluginEventSnapshot::Checked {
+            node,
+            item,
+            checked,
+        } => Event::Checked(plugin_host::Check {
+            node,
+            item,
+            checked,
+        }),
+        PluginEventSnapshot::Named { node, name } => {
+            Event::Named(plugin_host::Naming { node, name })
+        }
+        PluginEventSnapshot::Cancelled { node } => Event::Cancelled(node),
+    }
 }
 
 fn canonical_root(root: &Path) -> Result<PathBuf, MobileError> {

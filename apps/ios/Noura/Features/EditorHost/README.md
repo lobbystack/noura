@@ -7,7 +7,8 @@ code.
 
 The files in this folder are the seam for the embedded `editor-egui` editor
 described in the mobile spec §4.5. They compile now and stay dormant until the
-Rust side registers a host.
+Rust side registers a host. No crate in this branch exposes the C ABI below, so
+the native editor remains the default and the Metal host is not enabled.
 
 ## What is already here
 

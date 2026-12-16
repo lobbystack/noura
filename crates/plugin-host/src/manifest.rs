@@ -81,6 +81,18 @@ pub enum Platform {
     Mobile,
 }
 
+impl Platform {
+    /// The platform this build runs on: mobile on iOS and Android, desktop
+    /// everywhere else.
+    pub fn current() -> Self {
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            Self::Mobile
+        } else {
+            Self::Desktop
+        }
+    }
+}
+
 /// A capability a plugin declares and you approve.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "name", rename_all = "kebab-case")]
@@ -1105,14 +1117,19 @@ fn platforms(
             platforms.push(known);
         }
     }
-    if !platforms.contains(&Platform::Desktop) {
-        return Err(located(
-            InstallErrorCode::DesktopNotSupported,
-            text,
-            Some(list.span()),
-            "This plugin doesn't list desktop among its platforms, so it can't run here."
-                .to_owned(),
-        ));
+    let current = Platform::current();
+    if !platforms.contains(&current) {
+        let (code, message) = match current {
+            Platform::Desktop => (
+                InstallErrorCode::DesktopNotSupported,
+                "This plugin doesn't list desktop among its platforms, so it can't run here.",
+            ),
+            Platform::Mobile => (
+                InstallErrorCode::MobileNotSupported,
+                "This plugin doesn't list mobile among its platforms, so it can't run here.",
+            ),
+        };
+        return Err(located(code, text, Some(list.span()), message.to_owned()));
     }
     Ok(platforms)
 }

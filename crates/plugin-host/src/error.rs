@@ -14,6 +14,8 @@ pub enum InstallErrorCode {
     UnknownCapability,
     /// The manifest's platforms don't include desktop.
     DesktopNotSupported,
+    /// The manifest's platforms don't include mobile.
+    MobileNotSupported,
     /// A plugin with this ID is installed on this device already.
     AlreadyInstalled,
     /// The entry component's path leaves the plugin's folder.
@@ -63,6 +65,7 @@ impl InstallErrorCode {
             Self::UnknownInterfaceVersion => "unknown_interface_version",
             Self::UnknownCapability => "unknown_capability",
             Self::DesktopNotSupported => "desktop_not_supported",
+            Self::MobileNotSupported => "mobile_not_supported",
             Self::AlreadyInstalled => "already_installed",
             Self::EntryOutsideFolder => "entry_outside_folder",
             Self::EntryMissing => "entry_missing",

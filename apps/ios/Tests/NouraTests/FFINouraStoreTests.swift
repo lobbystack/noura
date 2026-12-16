@@ -139,6 +139,81 @@ final class FFINouraStoreTests: XCTestCase {
         try await store.deleteFile(id: note.id)
     }
 
+    func testPluginViewBridgeAttachmentsAndOrbs() async throws {
+        let store = try await FFINouraStore.launch()
+        XCTAssertFalse(store.isDemo)
+        let suffix = String(UUID().uuidString.prefix(4))
+
+        // Bundled mobile plugins install and draw real pages.
+        var pages = await store.pluginPages()
+        for _ in 0..<40 where !pages.contains(where: { $0.pluginID == "tasks" }) {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            await store.backgroundRefresh()
+            pages = await store.pluginPages()
+        }
+        let tasksPage = try XCTUnwrap(pages.first(where: { $0.pluginID == "tasks" }))
+        XCTAssertEqual(tasksPage.title, "Tasks")
+
+        let view = await store.pluginView(place: .page(pageID: tasksPage.pageID))
+        guard case .loaded(let root) = view else {
+            XCTFail("tasks page didn't draw: \(view)")
+            return
+        }
+        XCTAssertEqual(root.kind.kindName, "panel")
+        XCTAssertTrue(root.children.contains { $0.kind.kindName == "heading" })
+
+        // Calendar contributes an Inbox section view through the bridge.
+        var sections = await store.pluginInboxSections()
+        for _ in 0..<30 where !sections.contains(where: { $0.pluginID == "calendar" }) {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            await store.backgroundRefresh()
+            sections = await store.pluginInboxSections()
+        }
+        let inbox = try XCTUnwrap(sections.first(where: { $0.pluginID == "calendar" }))
+        if case .failed(let message) = inbox.view {
+            XCTFail("calendar inbox section didn't draw: \(message)")
+        }
+
+        // Enabling the AI plugin adds its real page.
+        let enabled = await store.setPluginEnabled(id: "ai", enabled: true)
+        XCTAssertTrue(enabled)
+        for _ in 0..<40 {
+            await store.backgroundRefresh()
+            let next = await store.pluginPages()
+            if next.contains(where: { $0.pluginID == "ai" }) { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        pages = await store.pluginPages()
+        XCTAssertTrue(pages.contains { $0.pluginID == "ai" })
+
+        // Orbs project real workspace data and provider choices.
+        let homeValue = await store.orbsHome()
+        let home = try XCTUnwrap(homeValue)
+        XCTAssertFalse(home.composerPlace.name.isEmpty)
+        let choices = await store.aiProviderChoices()
+        XCTAssertFalse(choices.isEmpty)
+        let orb = try await store.createOrb(title: "Bridge Orb \(suffix)")
+        XCTAssertEqual(orb.title, "Bridge Orb \(suffix)")
+        let orbs = await store.orbsList()
+        XCTAssertTrue(orbs.contains { $0.id == orb.id })
+        let runs = await store.orbRuns(orbID: orb.id, limit: 5)
+        XCTAssertTrue(runs.isEmpty)
+
+        // Attachments write through the workspace engine and read back.
+        let data = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4])
+        let name = "bridge-\(suffix).png"
+        let node = try await store.importAttachment(parentID: nil, name: name, data: data)
+        let loaded = await store.fileData(id: node.id)
+        XCTAssertEqual(loaded, data)
+        let tree = await store.fileTree()
+        XCTAssertTrue(tree.contains { $0.id == node.id && $0.kind == .image })
+        try await store.deleteFile(id: node.id)
+
+        // Members screen reachable; unavailable without a synced workspace.
+        let members = await store.members()
+        XCTAssertNotNil(members)
+    }
+
     private func documentsPath() -> String {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path ?? ""
     }

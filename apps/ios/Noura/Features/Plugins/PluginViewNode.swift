@@ -1,9 +1,9 @@
 import Foundation
 
 /// Swift mirror of the checked `ViewNode` / `ViewKind` tree from
-/// `crates/plugin-host/src/view.rs`. A plugin's view crosses the bridge as this
-/// tree; `PluginViewRenderer` draws each kind with native SwiftUI controls and
-/// sends the node ID plus event name back to the plugin through `onEvent`.
+/// `crates/plugin-host/src/view.rs`. A plugin's view crosses the bridge as
+/// this tree; `PluginViewRenderer` draws each kind with native SwiftUI
+/// controls and sends events back through `MobileApp.sendPluginEvent`.
 struct PluginViewNode: Identifiable, Hashable, Sendable {
     var id: String
     var kind: PluginViewKind
@@ -15,13 +15,22 @@ enum PluginViewKind: Hashable, Sendable {
     case text(String)
     case markdown(String)
     case button(label: String)
-    case list(label: String, reorder: Bool, selectedID: String?, opensOnClick: Bool)
-    case item(label: String, detail: String?, checked: Bool?, warning: String?, color: String?, status: String?)
+    case list(label: String, reorder: Bool, selected: String?, opensOnClick: Bool)
+    case item(
+        label: String,
+        detail: String?,
+        checked: Bool?,
+        warning: String?,
+        color: String?,
+        avatar: PluginAvatarView?,
+        statusLabel: String?,
+        statusColor: String?
+    )
     case virtualList(label: String, rows: Int)
-    case table(label: String, columns: [String])
+    case table(label: String, columns: [PluginTableColumnView])
     case row(cells: [String])
     case form(label: String, submit: String, required: [String])
-    case input(label: String, value: String, choices: [String])
+    case input(label: String, value: PluginInputValueView, choices: [PluginChoiceView])
     case nameField(label: String, value: String)
     case menu(label: String)
     case menuItem(label: String, enabled: Bool)
@@ -31,16 +40,21 @@ enum PluginViewKind: Hashable, Sendable {
     case card(label: String, detail: String?)
     case calendar(label: String, mode: String, date: String)
     case entry(title: String, start: String, end: String?, color: String?)
-    case heading(text: String, level: Int, detail: String?)
-    case empty(title: String, detail: String?)
+    case heading(text: String, level: String, detail: String?, icon: String?)
+    case empty(title: String, detail: String?, icon: String?)
     case split(firstWidth: Int)
     case sidePanel(label: String, width: Int)
-    case avatar(String)
-    case pill(label: String, open: Bool)
-    case editable(label: String, value: String, focused: Bool)
+    case avatar(PluginAvatarView)
+    case pill(label: String, avatar: PluginAvatarView?, open: Bool)
+    case editable(label: String, value: String, style: String, focus: Bool, icon: String?)
     case datePicker(label: String, value: String?)
-    case picker(label: String, options: [String], chosen: String?)
-    case groupedPicker(label: String, search: String)
+    case picker(label: String, options: [PluginPickerOptionView], chosen: String?)
+    case groupedPicker(
+        label: String,
+        search: String,
+        sections: [PluginGroupedPickerSectionView],
+        chosen: String?
+    )
     case conversation(label: String)
     case message(author: String, label: String, text: String, detail: String?, warning: String?)
     case activity(title: String, state: String)
@@ -48,8 +62,8 @@ enum PluginViewKind: Hashable, Sendable {
     case popover(label: String, anchor: String)
     case column(width: Int)
     case section(title: String, count: Int?, open: Bool?)
-    case linkRow(title: String, subtitle: String?, chip: String?, detail: String?)
-    case host(String)
+    case linkRow(title: String, subtitle: String?, state: String?, chip: String?, detail: String?)
+    case host(PluginHostKindView)
 
     var kindName: String {
         switch self {
@@ -93,5 +107,22 @@ enum PluginViewKind: Hashable, Sendable {
         case .linkRow: return "linkRow"
         case .host: return "host"
         }
+    }
+}
+
+extension PluginViewNode {
+    func descendantInputNodeIDs() -> [String] {
+        var result: [String] = []
+        func visit(_ node: PluginViewNode) {
+            switch node.kind {
+            case .input, .nameField, .editable, .datePicker, .picker, .groupedPicker, .composer:
+                result.append(node.id)
+            default:
+                break
+            }
+            for child in node.children { visit(child) }
+        }
+        visit(self)
+        return result
     }
 }

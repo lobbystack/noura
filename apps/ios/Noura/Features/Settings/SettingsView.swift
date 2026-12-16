@@ -62,6 +62,26 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings-plugins-link")
                 }
 
+                let pluginSettings = app.pluginSettingsPages
+                if !pluginSettings.isEmpty {
+                    Section("Plugin settings") {
+                        ForEach(pluginSettings) { page in
+                            NavigationLink {
+                                PluginSettingsScreen(sectionID: page.sectionID)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "gearshape")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundStyle(Theme.brand)
+                                        .frame(width: 24)
+                                    Text(page.title)
+                                        .foregroundStyle(.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Section("Appearance") {
                     Picker("Appearance", selection: $appearance) {
                         Text("System").tag("system")
@@ -195,6 +215,9 @@ struct SyncSettingsView: View {
     @State private var serverDraft = ""
     @State private var serverLoaded = false
     @State private var resetCode = ""
+    @State private var invitationLink = ""
+    @State private var showingKitImporter = false
+    @State private var kitImport: RecoveryKitImport?
     @FocusState private var serverFocused: Bool
 
     var body: some View {
@@ -203,6 +226,15 @@ struct SyncSettingsView: View {
                 demoSection
             } else {
                 accountSection
+                if case .signedIn(let view) = app.account.phase {
+                    signedInExtraSections(view)
+                }
+                if app.account.invitation != nil {
+                    invitationSection
+                } else if case .signedOut = app.account.phase {
+                    invitationOpenSection
+                    recoveryOpenSection
+                }
                 workspaceSyncSection
             }
         }
@@ -211,6 +243,26 @@ struct SyncSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await app.backgroundRefresh()
+            await app.refreshMembers()
+        }
+        .fileImporter(isPresented: $showingKitImporter, allowedContentTypes: [.data]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else { return }
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent("kit-\(UUID().uuidString).noura-kit")
+            do {
+                try data.write(to: destination, options: .atomic)
+                kitImport = RecoveryKitImport(path: destination.path)
+            } catch {
+                // The file couldn't be copied into the app's container.
+            }
+        }
+        .sheet(item: $kitImport) { item in
+            RecoverKitSheet(path: item.path) { secret in
+                await app.performAccount(.recover(path: item.path, secret: secret))
+            }
         }
         .onAppear {
             if !serverLoaded {
@@ -391,9 +443,35 @@ struct SyncSettingsView: View {
             ForEach(view.unverified, id: \.self) { line in
                 Text(line).font(.footnote).foregroundStyle(.orange)
             }
+            if !view.devices.isEmpty {
+                Text("Other devices")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(view.devices) { device in
+                    Toggle(isOn: Binding(
+                        get: { device.keep },
+                        set: { newValue in
+                            guard newValue != device.keep else { return }
+                            Task { await app.performAccount(.toggleKeep(device.device)) }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(device.label)
+                            Text(Self.shortFingerprint(device.device))
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityLabel("\(device.label), keep device")
+                }
+                Text("Devices you don't keep are removed when recovery finishes.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Button("Confirm recovery") {
                 Task { await app.performAccount(.confirmRecovery) }
             }
+            .disabled(app.account.busy)
 
         case .resetCode:
             Text("Enter the code emailed to you to reset your devices.")
@@ -550,6 +628,486 @@ struct SyncSettingsView: View {
             }
             .accessibilityIdentifier("account-sign-out-button")
         }
+    }
+
+    // MARK: Invitation, recovery kit and signed-in sections
+
+    private struct RecoveryKitImport: Identifiable {
+        let id = UUID()
+        let path: String
+    }
+
+    @ViewBuilder
+    private var invitationOpenSection: some View {
+        Section("Invitation") {
+            TextField("Invitation link", text: $invitationLink)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .accessibilityIdentifier("invitation-link-field")
+            Button {
+                Task {
+                    await app.performAccount(.openInvitation(invitationLink))
+                    invitationLink = ""
+                }
+            } label: {
+                Label("Open invitation", systemImage: "envelope.open")
+            }
+            .disabled(invitationLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || app.account.busy)
+        }
+    }
+
+    @ViewBuilder
+    private var recoveryOpenSection: some View {
+        Section {
+            Button {
+                showingKitImporter = true
+            } label: {
+                Label("Recover from a kit", systemImage: "key")
+            }
+            .accessibilityIdentifier("recover-kit-button")
+        } header: {
+            Text("Recovery kit")
+        } footer: {
+            Text("Use a recovery kit you exported earlier and its secret to restore your account on this iPhone.")
+        }
+    }
+
+    @ViewBuilder
+    private var invitationSection: some View {
+        if let invitation = app.account.invitation {
+            Section("Invitation") {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(invitation.workspace)
+                        .font(.subheadline.weight(.medium))
+                    Text("\(invitation.inviter) invited you as \(invitation.role)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                switch invitation.stage {
+                case "waiting":
+                    Text("Approve this iPhone on \(invitation.inviter)'s device.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if let fingerprint = invitation.fingerprint {
+                        Text(Self.shortFingerprint(fingerprint))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    if let code = invitation.code {
+                        Text("Check that both devices show the same code.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Text(code)
+                            .font(.system(.title2, design: .monospaced).weight(.semibold))
+                            .accessibilityIdentifier("invitation-approval-code")
+                        Button {
+                            Task { await app.performAccount(.confirmInvitationCode) }
+                        } label: {
+                            Label(invitation.confirmed ? "Code confirmed" : "Confirm code", systemImage: invitation.confirmed ? "checkmark.circle.fill" : "checkmark.circle")
+                        }
+                        .disabled(invitation.confirmed)
+                        .accessibilityIdentifier("invitation-confirm-code")
+                    } else {
+                        Text("Waiting for the approving device…")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button(role: .cancel) {
+                        Task { await app.performAccount(.cancelInvitation) }
+                    } label: {
+                        Label("Cancel invitation", systemImage: "xmark")
+                    }
+                case "joined":
+                    if invitation.downloading == true {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Downloading the workspace…").font(.footnote)
+                        }
+                        Button(role: .cancel) {
+                            Task { await app.performAccount(.cancelDownload) }
+                        } label: {
+                            Label("Cancel download", systemImage: "xmark")
+                        }
+                    } else {
+                        Button {
+                            Task {
+                                await app.performAccount(.downloadInvited(folder: downloadFolderPath(invitation.workspace)))
+                            }
+                        } label: {
+                            Label("Download workspace here", systemImage: "arrow.down.circle")
+                        }
+                        .accessibilityIdentifier("invitation-download-button")
+                        Button(role: .cancel) {
+                            Task { await app.performAccount(.cancelInvitation) }
+                        } label: {
+                            Label("Close invitation", systemImage: "xmark")
+                        }
+                    }
+                default:
+                    Button {
+                        Task { await app.performAccount(.acceptInvitation) }
+                    } label: {
+                        Label("Accept invitation", systemImage: "checkmark.circle")
+                    }
+                    .accessibilityIdentifier("invitation-accept-button")
+                    Button(role: .cancel) {
+                        Task { await app.performAccount(.cancelInvitation) }
+                    } label: {
+                        Label("Decline invitation", systemImage: "xmark")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func signedInExtraSections(_ view: AccountSignedInView) -> some View {
+        if !view.alerts.isEmpty {
+            Section("Account alerts") {
+                ForEach(view.alerts) { alert in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(alert.text).font(.footnote)
+                        HStack {
+                            if let device = alert.endSessions {
+                                Button("End sessions") {
+                                    Task { await app.performAccount(.endSessions(device)) }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            if let account = alert.checkAgain {
+                                Button("Check again") {
+                                    Task { await app.performAccount(.checkChainAgain(account)) }
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if let removal = view.removal {
+            Section("Remove \(removal.label)") {
+                ForEach(removal.withIt) { choice in
+                    if choice.keepable {
+                        Toggle(isOn: Binding(
+                            get: { choice.keep },
+                            set: { newValue in
+                                guard newValue != choice.keep else { return }
+                                Task { await app.performAccount(.toggleKeep(choice.device)) }
+                            }
+                        )) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(choice.label)
+                                Text(Self.shortFingerprint(choice.device))
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        Text(choice.label)
+                    }
+                }
+                HStack {
+                    Button("Remove", role: .destructive) {
+                        Task { await app.performAccount(.confirmRemove) }
+                    }
+                    .accessibilityIdentifier("account-confirm-remove-button")
+                    Button("Cancel") {
+                        Task { await app.performAccount(.cancelRemove) }
+                    }
+                }
+            }
+        }
+
+        Section("Devices") {
+            ForEach(view.devices) { device in
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(device.title)
+                            if device.thisDevice {
+                                Text("This iPhone")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if device.removed {
+                                Text("Removed")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.tint(named: "orange"))
+                            }
+                            if device.recovery {
+                                Text("Recovery")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Text("\(device.how) · \(Self.shortFingerprint(device.fingerprint))")
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    if !device.thisDevice && !device.removed {
+                        Button("Remove", role: .destructive) {
+                            Task { await app.performAccount(.remove(device.device)) }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+
+        if !view.workspaces.isEmpty {
+            Section("Account workspaces") {
+                ForEach(view.workspaces) { workspace in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(workspace.name)
+                            if let folder = workspace.folder, !folder.isEmpty {
+                                Text(folder)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        if view.downloading == workspace.workspace {
+                            ProgressView().controlSize(.small)
+                        } else if workspace.folder == nil || workspace.folder?.isEmpty == true {
+                            Button("Download") {
+                                Task {
+                                    await app.performAccount(.download(
+                                        workspace: workspace.workspace,
+                                        folder: downloadFolderPath(workspace.name)
+                                    ))
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                if view.downloading != nil {
+                    Button(role: .cancel) {
+                        Task { await app.performAccount(.cancelDownload) }
+                    } label: {
+                        Label("Cancel download", systemImage: "xmark")
+                    }
+                }
+            }
+        }
+
+        if let plan = view.plan {
+            Section("Plan") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(plan.name).font(.subheadline.weight(.medium))
+                    if !plan.usage.isEmpty {
+                        Text(plan.usage).font(.caption).foregroundStyle(plan.pastDue ? .red : .secondary)
+                    }
+                }
+                Button("Upgrade") {
+                    Task { await app.performAccount(.upgrade) }
+                }
+                Button("Manage billing") {
+                    Task { await app.performAccount(.manageBilling) }
+                }
+            }
+        }
+
+        if let kit = view.kit {
+            Section("Recovery kit") {
+                Text("Write this secret down. It is shown once and can't be recovered.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text(kit.secret)
+                    .font(.system(.headline, design: .monospaced))
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("account-kit-secret")
+                Text(kit.path)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                ShareLink(item: URL(fileURLWithPath: kit.path)) {
+                    Label("Share kit file", systemImage: "square.and.arrow.up")
+                }
+                Button("I wrote it down") {
+                    Task { await app.performAccount(.dismissKit) }
+                }
+                .accessibilityIdentifier("account-kit-dismiss-button")
+            }
+        } else if view.kitReplacement == nil {
+            Section("Recovery kit") {
+                Button {
+                    Task { await app.performAccount(.exportKit(path: exportKitPath())) }
+                } label: {
+                    Label("Export recovery kit", systemImage: "key")
+                }
+                .accessibilityIdentifier("account-export-kit-button")
+                if view.offerKit {
+                    Text("Export a new kit after changing devices or joining a workspace.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        if let replacement = view.kitReplacement {
+            Section("Replace recovery kit") {
+                Text("Replacing the kit removes the devices the old kit recovered unless you keep them.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                ForEach(replacement.devices) { device in
+                    Toggle(isOn: Binding(
+                        get: { device.keep },
+                        set: { newValue in
+                            guard newValue != device.keep else { return }
+                            Task { await app.performAccount(.toggleKeep(device.device)) }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(device.label)
+                            Text(Self.shortFingerprint(device.device))
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                HStack {
+                    Button("Replace kit", role: .destructive) {
+                        Task { await app.performAccount(.confirmExportKit) }
+                    }
+                    Button("Cancel") {
+                        Task { await app.performAccount(.cancelExportKit) }
+                    }
+                }
+            }
+        }
+
+        if view.resetFingerprint != nil || !view.resetWaits.isEmpty || !view.resetRequests.isEmpty || view.resetApproval != nil {
+            Section("Device reset") {
+                if let fingerprint = view.resetFingerprint {
+                    Text("Your device list was reset. New fingerprint: \(Self.shortFingerprint(fingerprint)).")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(Array(view.resetWaits.enumerated()), id: \.offset) { index, wait in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Workspace \(wait.workspace)")
+                            .font(.subheadline.weight(.medium))
+                        if let code = wait.code {
+                            Text("Check that both devices show the same code.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Text(code)
+                                .font(.system(.title3, design: .monospaced).weight(.semibold))
+                            Button(wait.confirmed ? "Code confirmed" : "Confirm code") {
+                                Task { await app.performAccount(.confirmResetWait(index)) }
+                            }
+                            .disabled(wait.confirmed)
+                        } else if wait.setUpAgain {
+                            Button("Set up sync again") {
+                                Task { await app.performAccount(.setUpAfterReset(index)) }
+                            }
+                        } else {
+                            Text("Waiting for a member to accept the reset.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                ForEach(Array(view.resetRequests.enumerated()), id: \.element.id) { index, request in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(request.label)
+                            Text(Self.shortFingerprint(request.fingerprint))
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button("Answer") {
+                            Task { await app.performAccount(.acceptReset(index)) }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(view.resetApproval != nil)
+                    }
+                }
+                if let approval = view.resetApproval {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Accepting reset for \(approval.label)")
+                            .font(.subheadline.weight(.medium))
+                        if let code = approval.code {
+                            Text("Check that both devices show the same code.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Text(code)
+                                .font(.system(.title2, design: .monospaced).weight(.semibold))
+                        } else {
+                            Text("Waiting for the resetting device to show its code…")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        HStack {
+                            Button("Accept reset") {
+                                Task { await app.performAccount(.confirmAcceptReset) }
+                            }
+                            .disabled(approval.code == nil)
+                            Button("Cancel") {
+                                Task { await app.performAccount(.cancelAcceptReset) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if !view.addedMembers.isEmpty || !view.removedChanges.isEmpty {
+            Section("Review") {
+                ForEach(view.addedMembers, id: \.self) { line in
+                    Text(line).font(.footnote)
+                }
+                ForEach(view.removedChanges, id: \.self) { line in
+                    Text(line).font(.footnote)
+                }
+            }
+        }
+
+        Section("Members") {
+            NavigationLink {
+                MembersScreen()
+            } label: {
+                Label("Members and invitations", systemImage: "person.2")
+            }
+            .accessibilityIdentifier("members-link")
+            if let members = app.members, members.busy {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Updating members…").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func exportKitPath() -> String {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HHmmss"
+        let name = "Noura recovery kit \(formatter.string(from: Date())).noura-kit"
+        return directory.appendingPathComponent(name).path
+    }
+
+    private func downloadFolderPath(_ name: String) -> String {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let base = name.replacingOccurrences(of: "/", with: "-")
+        var candidate = directory.appendingPathComponent(base, isDirectory: true)
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = directory.appendingPathComponent("\(base) \(suffix)", isDirectory: true)
+            suffix += 1
+        }
+        return candidate.path
     }
 
     // MARK: Workspace sync
@@ -886,6 +1444,25 @@ struct PluginsSettingsView: View {
 
     var body: some View {
         List {
+            let pages = app.pluginSettingsPages
+            if !pages.isEmpty && !app.store.isDemo {
+                Section("Plugin settings") {
+                    ForEach(pages) { page in
+                        NavigationLink {
+                            PluginSettingsScreen(sectionID: page.sectionID)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "gearshape")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(Theme.brand)
+                                    .frame(width: 24)
+                                Text(page.title)
+                                    .foregroundStyle(.primary)
+                            }
+                        }
+                    }
+                }
+            }
             Section("On this device") {
                 ForEach(onDevice) { plugin in
                     PluginSettingsRow(plugin: plugin)
@@ -902,40 +1479,87 @@ struct PluginsSettingsView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Plugins")
         .navigationBarTitleDisplayMode(.inline)
+        .refreshable {
+            await app.refreshPluginSurfaces()
+            await app.refreshAll()
+        }
     }
 }
 
 private struct PluginSettingsRow: View {
+    @Environment(AppModel.self) private var app
     let plugin: PluginInfo
+    @State private var updating = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             PluginIconTile(symbol: plugin.symbol, tint: Theme.tint(named: plugin.tint), size: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(plugin.name)
-                    .font(.body)
-                    .foregroundStyle(plugin.availability == .desktopOnly ? .secondary : .primary)
-                Text(plugin.summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 8)
-            HStack(spacing: 5) {
-                ForEach(PluginPlatform.allCases, id: \.self) { platform in
-                    Image(systemName: platform.symbol)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(
-                            plugin.platforms.contains(platform)
-                                ? Color.primary.opacity(0.7)
-                                : Color.secondary.opacity(0.25)
-                        )
+                HStack(spacing: 6) {
+                    Text(plugin.name)
+                        .font(.body)
+                        .foregroundStyle(plugin.availability == .desktopOnly ? .secondary : .primary)
+                    if !app.store.isDemo && plugin.availability == .available && plugin.running {
+                        Circle()
+                            .fill(Theme.tint(named: "green"))
+                            .frame(width: 7, height: 7)
+                            .accessibilityLabel("Running")
+                    }
+                }
+                if let problem = plugin.problem, !problem.isEmpty {
+                    Text(problem)
+                        .font(.caption)
+                        .foregroundStyle(Theme.tint(named: "orange"))
+                        .lineLimit(2)
+                } else if plugin.availability == .desktopOnly {
+                    Text(plugin.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                } else if !app.store.isDemo && !plugin.installed {
+                    Text("Not installed in this build")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(platformLabel)
+            Spacer(minLength: 8)
+            if !app.store.isDemo && plugin.availability == .available && plugin.installed {
+                if updating {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Toggle("Enable \(plugin.name)", isOn: Binding(
+                        get: { plugin.enabled },
+                        set: { newValue in toggle(newValue) }
+                    ))
+                    .labelsHidden()
+                    .accessibilityLabel("\(plugin.name) enabled")
+                }
+            } else {
+                HStack(spacing: 5) {
+                    ForEach(PluginPlatform.allCases, id: \.self) { platform in
+                        Image(systemName: platform.symbol)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(
+                                plugin.platforms.contains(platform)
+                                    ? Color.primary.opacity(0.7)
+                                    : Color.secondary.opacity(0.25)
+                            )
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(platformLabel)
+            }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func toggle(_ enabled: Bool) {
+        updating = true
+        Task { @MainActor in
+            let ok = await app.setPluginEnabled(id: plugin.id, enabled: enabled)
+            _ = ok
+            updating = false
+        }
     }
 
     private var platformLabel: String {

@@ -3,7 +3,7 @@ name = "Tasks"
 version = "0.1.0"
 interface-version = "0.1.0"
 entry = "tasks_plugin.wasm"
-platforms = ["desktop"]
+platforms = ["desktop", "mobile"]
 
 # Lists projects and their titles for the project picker and views.
 [[capabilities]]

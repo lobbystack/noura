@@ -509,7 +509,6 @@ pub fn browser_done(tool: &str, arguments: &str, element: Option<&str>) -> Optio
     browser_words(tool, arguments, element, true)
 }
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn browser_words(tool: &str, arguments: &str, element: Option<&str>, done: bool) -> Option<String> {
     let tool = tool.strip_prefix("noura__browser_")?;
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_default();

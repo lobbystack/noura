@@ -608,6 +608,24 @@ fileprivate struct FfiConverterString: FfiConverter {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterData: FfiConverterRustBuffer {
+    typealias SwiftType = Data
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        let len: Int32 = try readInt(&buf)
+        return Data(try readBytes(&buf, count: Int(len)))
+    }
+
+    public static func write(_ value: Data, into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        writeBytes(&buf, value)
+    }
+}
+
 
 
 
@@ -861,6 +879,16 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func actualSize()  -> PreferencesSnapshot
     
     /**
+     * The AI providers this device can connect to with a key.
+     */
+    func aiProviderChoices()  -> [AiProviderChoiceSnapshot]
+    
+    /**
+     * Answer the review sheet of the Orb `orb_id`.
+     */
+    func answerOrbReview(orbId: String, approve: Bool) throws 
+    
+    /**
      * Foreground rescan and sync wakeup for returning to the app and
      * `BGAppRefreshTask`: flush finished writes, reconcile external file
      * changes, and let the sync thread run a round now.
@@ -879,9 +907,26 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func closeTab(tabId: UInt64) throws  -> [TabSnapshot]
     
     /**
+     * Connect `provider_id` from the catalog with `key` and return the
+     * saved provider's ID.
+     */
+    func connectAiProvider(providerId: String, key: String) throws  -> String
+    
+    /**
+     * Let the waiting run `run_id` continue with another budget.
+     */
+    func continueAiRun(runId: String) throws 
+    
+    /**
      * Put plain text on the clipboard through the platform bridge.
      */
     func copyText(text: String) 
+    
+    /**
+     * Add a new attachment named `name` in `folder` through the workspace
+     * engine and return the refreshed file tree.
+     */
+    func createAttachment(folder: String, name: String, data: Data) throws  -> FileTreeSnapshot
     
     /**
      * Create a folder in `folder` (`None` uses the current tree
@@ -895,6 +940,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * `app-core`, and refresh the tree.
      */
     func createNamedNote(folder: String, title: String, body: String) throws  -> NoteDetails
+    
+    /**
+     * Create an Orb named `title`.
+     */
+    func createOrb(title: String) throws  -> OrbSummarySnapshot
     
     /**
      * Create a workspace in `folder_path` if needed and open it. A folder
@@ -942,6 +992,16 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * info and preferences.
      */
     func initialState()  -> InitialState
+    
+    /**
+     * Carry out an action in the Members section.
+     */
+    func membersAction(action: MembersAction) throws 
+    
+    /**
+     * The Members section of the open synced workspace.
+     */
+    func membersSnapshot()  -> MembersSnapshot
     
     /**
      * Move a file or folder into `folder` (`""` is the top of the
@@ -995,10 +1055,83 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func openWorkspace(folderPath: String) throws  -> AppSnapshot
     
     /**
+     * What the capability panel of the Orb `orb_id` shows.
+     */
+    func orbCapabilities(orbId: String) throws  -> OrbCapabilitiesSnapshot
+    
+    /**
+     * What the open Orb review sheet shows.
+     */
+    func orbReview()  -> OrbReviewSnapshot?
+    
+    /**
+     * The Orb `orb_id`'s runs, newest first.
+     */
+    func orbRuns(orbId: String, limit: UInt32?) throws  -> [OrbRunSnapshot]
+    
+    /**
      * Orbs threads and messages. Returns an unavailable projection until
      * the mobile kernel exposes Orbs (Phase 3/4).
      */
     func orbs()  -> OrbsSnapshot
+    
+    /**
+     * What Orbs Home shows: running and recently finished runs, schedules,
+     * suggestions and where a new run can start.
+     */
+    func orbsHome() throws  -> OrbsHomeSnapshot
+    
+    /**
+     * The workspace's Orbs, the default Orb first.
+     */
+    func orbsList() throws  -> [OrbSummarySnapshot]
+    
+    /**
+     * The view of the plugin Inbox section `section_id` of `plugin_id`.
+     */
+    func pluginInboxSectionView(pluginId: String, sectionId: String)  -> PluginViewSnapshot?
+    
+    /**
+     * The Inbox sections the running plugins add, with their views.
+     */
+    func pluginInboxSections()  -> [PluginInboxSectionSnapshot]
+    
+    /**
+     * The view of the plugin rail page `page_id`.
+     */
+    func pluginPageView(pageId: String)  -> PluginViewSnapshot?
+    
+    /**
+     * The rail pages the running plugins add.
+     */
+    func pluginPages()  -> [PluginPageSnapshot]
+    
+    /**
+     * The properties panel view of the object open in `tab_id`, when a
+     * plugin owns its type.
+     */
+    func pluginPanelView(tabId: UInt64)  -> PluginViewSnapshot?
+    
+    /**
+     * Fetch the rows `start` to `start + count` of the virtual list
+     * `node_id` on the plugin page `page_id`.
+     */
+    func pluginRows(pageId: String, nodeId: String, start: UInt32, count: UInt32)  -> PluginRowsSnapshot
+    
+    /**
+     * The Settings pages the running plugins add.
+     */
+    func pluginSettingsPages()  -> [PluginSettingsPageSnapshot]
+    
+    /**
+     * The view of the plugin Settings section `section_id`.
+     */
+    func pluginSettingsView(sectionId: String)  -> PluginViewSnapshot?
+    
+    /**
+     * The sidebar section view of the plugin rail page `page_id`.
+     */
+    func pluginSidebarView(pageId: String)  -> PluginViewSnapshot?
     
     /**
      * The plugin rows: installed on this device or enabled in the open
@@ -1019,9 +1152,21 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
     func quickOpen(query: String, limit: UInt32?) throws  -> [QuickOpenMatchSnapshot]
     
     /**
+     * The bytes of a workspace attachment, for a native image or PDF
+     * viewer.
+     */
+    func readAttachment(relativePath: String) throws  -> Data
+    
+    /**
      * Read a file's metadata, properties and body through `app-core`.
      */
     func readNoteDetails(relativePath: String) throws  -> NoteDetails
+    
+    /**
+     * What the run `run_id` shows: its bar, thread, plan, files and
+     * sources.
+     */
+    func readRunView(runId: String) throws  -> RunViewSnapshot
     
     /**
      * Drop a workspace from the recent list. Its folder stays as it is.
@@ -1033,6 +1178,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * Markdown file's `.md`.
      */
     func renameItem(relativePath: String, name: String) throws  -> FileTreeSnapshot
+    
+    /**
+     * Open the review sheet of the Orb `orb_id` that waits for review.
+     */
+    func reviewOrb(orbId: String) throws 
     
     /**
      * Replace the note's text and wait until the durable, revision-checked
@@ -1062,6 +1212,16 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * exposes Orbs (Phase 3/4).
      */
     func sendOrbMessage(orbId: String, message: String) throws  -> OrbMessageSummary
+    
+    /**
+     * Send an event to the plugin that draws `place`.
+     */
+    func sendPluginEvent(place: PluginPlaceSnapshot, event: PluginEventSnapshot) throws 
+    
+    /**
+     * Send `message` to the Orb `orb_id` in its thread.
+     */
+    func sendToOrb(orbId: String, message: String) throws 
     
     func setAppearance(appearance: Appearance)  -> PreferencesSnapshot
     
@@ -1155,6 +1315,11 @@ public protocol MobileAppProtocol: AnyObject, Sendable {
      * Retry the workspace the launch couldn't reopen.
      */
     func tryAgain() throws  -> AppSnapshot
+    
+    /**
+     * Undo the workspace files the run `run_id` changed.
+     */
+    func undoAiRun(runId: String) throws 
     
     /**
      * Remove a wakeup listener.
@@ -1326,6 +1491,31 @@ open func actualSize() -> PreferencesSnapshot  {
 }
     
     /**
+     * The AI providers this device can connect to with a key.
+     */
+open func aiProviderChoices() -> [AiProviderChoiceSnapshot]  {
+    return try!  FfiConverterSequenceTypeAiProviderChoiceSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_ai_provider_choices(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Answer the review sheet of the Orb `orb_id`.
+     */
+open func answerOrbReview(orbId: String, approve: Bool)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_answer_orb_review(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(orbId),
+        FfiConverterBool.lower(approve),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Foreground rescan and sync wakeup for returning to the app and
      * `BGAppRefreshTask`: flush finished writes, reconcile external file
      * changes, and let the sync thread run a round now.
@@ -1365,6 +1555,33 @@ open func closeTab(tabId: UInt64)throws  -> [TabSnapshot]  {
 }
     
     /**
+     * Connect `provider_id` from the catalog with `key` and return the
+     * saved provider's ID.
+     */
+open func connectAiProvider(providerId: String, key: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_connect_ai_provider(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(providerId),
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Let the waiting run `run_id` continue with another budget.
+     */
+open func continueAiRun(runId: String)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_continue_ai_run(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(runId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Put plain text on the clipboard through the platform bridge.
      */
 open func copyText(text: String)  {try! rustCall() {
@@ -1374,6 +1591,22 @@ open func copyText(text: String)  {try! rustCall() {
         FfiConverterString.lower(text),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Add a new attachment named `name` in `folder` through the workspace
+     * engine and return the refreshed file tree.
+     */
+open func createAttachment(folder: String, name: String, data: Data)throws  -> FileTreeSnapshot  {
+    return try  FfiConverterTypeFileTreeSnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_create_attachment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folder),
+        FfiConverterString.lower(name),
+        FfiConverterData.lower(data),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -1404,6 +1637,19 @@ open func createNamedNote(folder: String, title: String, body: String)throws  ->
         FfiConverterString.lower(folder),
         FfiConverterString.lower(title),
         FfiConverterString.lower(body),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Create an Orb named `title`.
+     */
+open func createOrb(title: String)throws  -> OrbSummarySnapshot  {
+    return try  FfiConverterTypeOrbSummarySnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_create_orb(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(title),uniffiCallStatus
     )
 })
 }
@@ -1509,6 +1755,30 @@ open func initialState() -> InitialState  {
     return try!  FfiConverterTypeInitialState_lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_initial_state(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Carry out an action in the Members section.
+     */
+open func membersAction(action: MembersAction)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_members_action(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMembersAction_lower(action),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The Members section of the open synced workspace.
+     */
+open func membersSnapshot() -> MembersSnapshot  {
+    return try!  FfiConverterTypeMembersSnapshot_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_members_snapshot(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -1639,6 +1909,45 @@ open func openWorkspace(folderPath: String)throws  -> AppSnapshot  {
 }
     
     /**
+     * What the capability panel of the Orb `orb_id` shows.
+     */
+open func orbCapabilities(orbId: String)throws  -> OrbCapabilitiesSnapshot  {
+    return try  FfiConverterTypeOrbCapabilitiesSnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_orb_capabilities(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(orbId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What the open Orb review sheet shows.
+     */
+open func orbReview() -> OrbReviewSnapshot?  {
+    return try!  FfiConverterOptionTypeOrbReviewSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_orb_review(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The Orb `orb_id`'s runs, newest first.
+     */
+open func orbRuns(orbId: String, limit: UInt32?)throws  -> [OrbRunSnapshot]  {
+    return try  FfiConverterSequenceTypeOrbRunSnapshot.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_orb_runs(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(orbId),
+        FfiConverterOptionUInt32.lower(limit),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Orbs threads and messages. Returns an unavailable projection until
      * the mobile kernel exposes Orbs (Phase 3/4).
      */
@@ -1647,6 +1956,151 @@ open func orbs() -> OrbsSnapshot  {
         uniffiCallStatus in
     uniffi_mobile_ffi_fn_method_mobileapp_orbs(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What Orbs Home shows: running and recently finished runs, schedules,
+     * suggestions and where a new run can start.
+     */
+open func orbsHome()throws  -> OrbsHomeSnapshot  {
+    return try  FfiConverterTypeOrbsHomeSnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_orbs_home(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The workspace's Orbs, the default Orb first.
+     */
+open func orbsList()throws  -> [OrbSummarySnapshot]  {
+    return try  FfiConverterSequenceTypeOrbSummarySnapshot.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_orbs_list(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The view of the plugin Inbox section `section_id` of `plugin_id`.
+     */
+open func pluginInboxSectionView(pluginId: String, sectionId: String) -> PluginViewSnapshot?  {
+    return try!  FfiConverterOptionTypePluginViewSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_plugin_inbox_section_view(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(pluginId),
+        FfiConverterString.lower(sectionId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The Inbox sections the running plugins add, with their views.
+     */
+open func pluginInboxSections() -> [PluginInboxSectionSnapshot]  {
+    return try!  FfiConverterSequenceTypePluginInboxSectionSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_plugin_inbox_sections(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The view of the plugin rail page `page_id`.
+     */
+open func pluginPageView(pageId: String) -> PluginViewSnapshot?  {
+    return try!  FfiConverterOptionTypePluginViewSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_plugin_page_view(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(pageId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The rail pages the running plugins add.
+     */
+open func pluginPages() -> [PluginPageSnapshot]  {
+    return try!  FfiConverterSequenceTypePluginPageSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_plugin_pages(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The properties panel view of the object open in `tab_id`, when a
+     * plugin owns its type.
+     */
+open func pluginPanelView(tabId: UInt64) -> PluginViewSnapshot?  {
+    return try!  FfiConverterOptionTypePluginViewSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_plugin_panel_view(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(tabId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Fetch the rows `start` to `start + count` of the virtual list
+     * `node_id` on the plugin page `page_id`.
+     */
+open func pluginRows(pageId: String, nodeId: String, start: UInt32, count: UInt32) -> PluginRowsSnapshot  {
+    return try!  FfiConverterTypePluginRowsSnapshot_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_plugin_rows(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(pageId),
+        FfiConverterString.lower(nodeId),
+        FfiConverterUInt32.lower(start),
+        FfiConverterUInt32.lower(count),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The Settings pages the running plugins add.
+     */
+open func pluginSettingsPages() -> [PluginSettingsPageSnapshot]  {
+    return try!  FfiConverterSequenceTypePluginSettingsPageSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_plugin_settings_pages(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The view of the plugin Settings section `section_id`.
+     */
+open func pluginSettingsView(sectionId: String) -> PluginViewSnapshot?  {
+    return try!  FfiConverterOptionTypePluginViewSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_plugin_settings_view(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(sectionId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The sidebar section view of the plugin rail page `page_id`.
+     */
+open func pluginSidebarView(pageId: String) -> PluginViewSnapshot?  {
+    return try!  FfiConverterOptionTypePluginViewSnapshot.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_plugin_sidebar_view(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(pageId),uniffiCallStatus
     )
 })
 }
@@ -1693,6 +2147,20 @@ open func quickOpen(query: String, limit: UInt32?)throws  -> [QuickOpenMatchSnap
 }
     
     /**
+     * The bytes of a workspace attachment, for a native image or PDF
+     * viewer.
+     */
+open func readAttachment(relativePath: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_read_attachment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(relativePath),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Read a file's metadata, properties and body through `app-core`.
      */
 open func readNoteDetails(relativePath: String)throws  -> NoteDetails  {
@@ -1701,6 +2169,20 @@ open func readNoteDetails(relativePath: String)throws  -> NoteDetails  {
     uniffi_mobile_ffi_fn_method_mobileapp_read_note_details(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(relativePath),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What the run `run_id` shows: its bar, thread, plan, files and
+     * sources.
+     */
+open func readRunView(runId: String)throws  -> RunViewSnapshot  {
+    return try  FfiConverterTypeRunViewSnapshot_lift(try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_read_run_view(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(runId),uniffiCallStatus
     )
 })
 }
@@ -1731,6 +2213,18 @@ open func renameItem(relativePath: String, name: String)throws  -> FileTreeSnaps
         FfiConverterString.lower(name),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Open the review sheet of the Orb `orb_id` that waits for review.
+     */
+open func reviewOrb(orbId: String)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_review_orb(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(orbId),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -1802,6 +2296,32 @@ open func sendOrbMessage(orbId: String, message: String)throws  -> OrbMessageSum
         FfiConverterString.lower(message),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Send an event to the plugin that draws `place`.
+     */
+open func sendPluginEvent(place: PluginPlaceSnapshot, event: PluginEventSnapshot)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_send_plugin_event(
+            self.uniffiCloneHandle(),
+        FfiConverterTypePluginPlaceSnapshot_lower(place),
+        FfiConverterTypePluginEventSnapshot_lower(event),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Send `message` to the Orb `orb_id` in its thread.
+     */
+open func sendToOrb(orbId: String, message: String)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_send_to_orb(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(orbId),
+        FfiConverterString.lower(message),uniffiCallStatus
+    )
+}
 }
     
 open func setAppearance(appearance: Appearance) -> PreferencesSnapshot  {
@@ -2043,6 +2563,18 @@ open func tryAgain()throws  -> AppSnapshot  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Undo the workspace files the run `run_id` changed.
+     */
+open func undoAiRun(runId: String)throws   {try rustCallWithError(FfiConverterTypeMobileError_lift) {
+        uniffiCallStatus in
+    uniffi_mobile_ffi_fn_method_mobileapp_undo_ai_run(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(runId),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -3139,6 +3671,122 @@ public func FfiConverterTypeAccountInvitationSnapshot_lift(_ buf: RustBuffer) th
 
 
 /**
+ * A kit replacement waiting for confirmation, and the devices the old kit
+ * recovered that it would take down unless kept.
+ */
+public struct AccountKitReplacementDeviceSnapshot: Equatable, Hashable {
+    public var device: String
+    public var label: String
+    public var keep: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: String, label: String, keep: Bool) {
+        self.device = device
+        self.label = label
+        self.keep = keep
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountKitReplacementDeviceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountKitReplacementDeviceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountKitReplacementDeviceSnapshot {
+        return
+            try AccountKitReplacementDeviceSnapshot(
+                device: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                keep: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountKitReplacementDeviceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterBool.write(value.keep, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountKitReplacementDeviceSnapshot_lift(_ buf: RustBuffer) throws -> AccountKitReplacementDeviceSnapshot {
+    return try FfiConverterTypeAccountKitReplacementDeviceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountKitReplacementDeviceSnapshot_lower(_ value: AccountKitReplacementDeviceSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountKitReplacementDeviceSnapshot.lower(value)
+}
+
+
+public struct AccountKitReplacementSnapshot: Equatable, Hashable {
+    public var path: String
+    public var devices: [AccountKitReplacementDeviceSnapshot]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, devices: [AccountKitReplacementDeviceSnapshot]) {
+        self.path = path
+        self.devices = devices
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountKitReplacementSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountKitReplacementSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountKitReplacementSnapshot {
+        return
+            try AccountKitReplacementSnapshot(
+                path: FfiConverterString.read(from: &buf), 
+                devices: FfiConverterSequenceTypeAccountKitReplacementDeviceSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountKitReplacementSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterSequenceTypeAccountKitReplacementDeviceSnapshot.write(value.devices, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountKitReplacementSnapshot_lift(_ buf: RustBuffer) throws -> AccountKitReplacementSnapshot {
+    return try FfiConverterTypeAccountKitReplacementSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccountKitReplacementSnapshot_lower(_ value: AccountKitReplacementSnapshot) -> RustBuffer {
+    return FfiConverterTypeAccountKitReplacementSnapshot.lower(value)
+}
+
+
+/**
  * A recovery kit secret shown once.
  */
 public struct AccountKitSnapshot: Equatable, Hashable {
@@ -3201,12 +3849,14 @@ public func FfiConverterTypeAccountKitSnapshot_lift(_ buf: RustBuffer) throws ->
 public struct AccountLabeledDeviceSnapshot: Equatable, Hashable {
     public var device: String
     public var label: String
+    public var keep: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(device: String, label: String) {
+    public init(device: String, label: String, keep: Bool) {
         self.device = device
         self.label = label
+        self.keep = keep
     }
 
     
@@ -3226,13 +3876,15 @@ public struct FfiConverterTypeAccountLabeledDeviceSnapshot: FfiConverterRustBuff
         return
             try AccountLabeledDeviceSnapshot(
                 device: FfiConverterString.read(from: &buf), 
-                label: FfiConverterString.read(from: &buf)
+                label: FfiConverterString.read(from: &buf), 
+                keep: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: AccountLabeledDeviceSnapshot, into buf: inout [UInt8]) {
         FfiConverterString.write(value.device, into: &buf)
         FfiConverterString.write(value.label, into: &buf)
+        FfiConverterBool.write(value.keep, into: &buf)
     }
 }
 
@@ -3699,6 +4351,8 @@ public struct AccountSignedInSnapshot: Equatable, Hashable {
     public var removal: AccountRemovalSnapshot?
     public var signOut: AccountSignOutSnapshot?
     public var kit: AccountKitSnapshot?
+    public var kitReplacement: AccountKitReplacementSnapshot?
+    public var downloading: String?
     public var offerKit: Bool
     public var plan: AccountPlanSnapshot?
     public var resetFingerprint: String?
@@ -3710,7 +4364,7 @@ public struct AccountSignedInSnapshot: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(devices: [AccountDeviceSnapshot], alerts: [AccountAlertSnapshot], workspaces: [AccountWorkspaceSnapshot], requests: [AccountRequestSnapshot], approval: AccountApprovalSnapshot?, removal: AccountRemovalSnapshot?, signOut: AccountSignOutSnapshot?, kit: AccountKitSnapshot?, offerKit: Bool, plan: AccountPlanSnapshot?, resetFingerprint: String?, resetWaits: [AccountResetWaitSnapshot], resetRequests: [AccountRequestSnapshot], resetApproval: AccountApprovalSnapshot?, addedMembers: [String], removedChanges: [String]) {
+    public init(devices: [AccountDeviceSnapshot], alerts: [AccountAlertSnapshot], workspaces: [AccountWorkspaceSnapshot], requests: [AccountRequestSnapshot], approval: AccountApprovalSnapshot?, removal: AccountRemovalSnapshot?, signOut: AccountSignOutSnapshot?, kit: AccountKitSnapshot?, kitReplacement: AccountKitReplacementSnapshot?, downloading: String?, offerKit: Bool, plan: AccountPlanSnapshot?, resetFingerprint: String?, resetWaits: [AccountResetWaitSnapshot], resetRequests: [AccountRequestSnapshot], resetApproval: AccountApprovalSnapshot?, addedMembers: [String], removedChanges: [String]) {
         self.devices = devices
         self.alerts = alerts
         self.workspaces = workspaces
@@ -3719,6 +4373,8 @@ public struct AccountSignedInSnapshot: Equatable, Hashable {
         self.removal = removal
         self.signOut = signOut
         self.kit = kit
+        self.kitReplacement = kitReplacement
+        self.downloading = downloading
         self.offerKit = offerKit
         self.plan = plan
         self.resetFingerprint = resetFingerprint
@@ -3753,6 +4409,8 @@ public struct FfiConverterTypeAccountSignedInSnapshot: FfiConverterRustBuffer {
                 removal: FfiConverterOptionTypeAccountRemovalSnapshot.read(from: &buf), 
                 signOut: FfiConverterOptionTypeAccountSignOutSnapshot.read(from: &buf), 
                 kit: FfiConverterOptionTypeAccountKitSnapshot.read(from: &buf), 
+                kitReplacement: FfiConverterOptionTypeAccountKitReplacementSnapshot.read(from: &buf), 
+                downloading: FfiConverterOptionString.read(from: &buf), 
                 offerKit: FfiConverterBool.read(from: &buf), 
                 plan: FfiConverterOptionTypeAccountPlanSnapshot.read(from: &buf), 
                 resetFingerprint: FfiConverterOptionString.read(from: &buf), 
@@ -3773,6 +4431,8 @@ public struct FfiConverterTypeAccountSignedInSnapshot: FfiConverterRustBuffer {
         FfiConverterOptionTypeAccountRemovalSnapshot.write(value.removal, into: &buf)
         FfiConverterOptionTypeAccountSignOutSnapshot.write(value.signOut, into: &buf)
         FfiConverterOptionTypeAccountKitSnapshot.write(value.kit, into: &buf)
+        FfiConverterOptionTypeAccountKitReplacementSnapshot.write(value.kitReplacement, into: &buf)
+        FfiConverterOptionString.write(value.downloading, into: &buf)
         FfiConverterBool.write(value.offerKit, into: &buf)
         FfiConverterOptionTypeAccountPlanSnapshot.write(value.plan, into: &buf)
         FfiConverterOptionString.write(value.resetFingerprint, into: &buf)
@@ -4004,6 +4664,87 @@ public func FfiConverterTypeAccountWorkspaceSnapshot_lift(_ buf: RustBuffer) thr
 #endif
 @Sendable public func FfiConverterTypeAccountWorkspaceSnapshot_lower(_ value: AccountWorkspaceSnapshot) -> RustBuffer {
     return FfiConverterTypeAccountWorkspaceSnapshot.lower(value)
+}
+
+
+/**
+ * One AI provider the device can connect to with a key.
+ */
+public struct AiProviderChoiceSnapshot: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var kind: String
+    public var defaultModel: String
+    public var endpoint: String?
+    public var featured: Bool
+    public var provider: String?
+    public var connected: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, kind: String, defaultModel: String, endpoint: String?, featured: Bool, provider: String?, connected: Bool) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.defaultModel = defaultModel
+        self.endpoint = endpoint
+        self.featured = featured
+        self.provider = provider
+        self.connected = connected
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AiProviderChoiceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAiProviderChoiceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AiProviderChoiceSnapshot {
+        return
+            try AiProviderChoiceSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                defaultModel: FfiConverterString.read(from: &buf), 
+                endpoint: FfiConverterOptionString.read(from: &buf), 
+                featured: FfiConverterBool.read(from: &buf), 
+                provider: FfiConverterOptionString.read(from: &buf), 
+                connected: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AiProviderChoiceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.defaultModel, into: &buf)
+        FfiConverterOptionString.write(value.endpoint, into: &buf)
+        FfiConverterBool.write(value.featured, into: &buf)
+        FfiConverterOptionString.write(value.provider, into: &buf)
+        FfiConverterBool.write(value.connected, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAiProviderChoiceSnapshot_lift(_ buf: RustBuffer) throws -> AiProviderChoiceSnapshot {
+    return try FfiConverterTypeAiProviderChoiceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAiProviderChoiceSnapshot_lower(_ value: AiProviderChoiceSnapshot) -> RustBuffer {
+    return FfiConverterTypeAiProviderChoiceSnapshot.lower(value)
 }
 
 
@@ -4834,6 +5575,681 @@ public func FfiConverterTypeInitialState_lift(_ buf: RustBuffer) throws -> Initi
 }
 
 
+public struct MemberApprovalSnapshot: Equatable, Hashable {
+    public var fingerprint: String
+    public var code: String?
+    public var returning: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(fingerprint: String, code: String?, returning: String?) {
+        self.fingerprint = fingerprint
+        self.code = code
+        self.returning = returning
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberApprovalSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberApprovalSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberApprovalSnapshot {
+        return
+            try MemberApprovalSnapshot(
+                fingerprint: FfiConverterString.read(from: &buf), 
+                code: FfiConverterOptionString.read(from: &buf), 
+                returning: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberApprovalSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.fingerprint, into: &buf)
+        FfiConverterOptionString.write(value.code, into: &buf)
+        FfiConverterOptionString.write(value.returning, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberApprovalSnapshot_lift(_ buf: RustBuffer) throws -> MemberApprovalSnapshot {
+    return try FfiConverterTypeMemberApprovalSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberApprovalSnapshot_lower(_ value: MemberApprovalSnapshot) -> RustBuffer {
+    return FfiConverterTypeMemberApprovalSnapshot.lower(value)
+}
+
+
+public struct MemberFolderCandidateSnapshot: Equatable, Hashable {
+    public var account: String
+    public var label: String
+    public var returning: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(account: String, label: String, returning: String?) {
+        self.account = account
+        self.label = label
+        self.returning = returning
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberFolderCandidateSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberFolderCandidateSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberFolderCandidateSnapshot {
+        return
+            try MemberFolderCandidateSnapshot(
+                account: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                returning: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberFolderCandidateSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.account, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterOptionString.write(value.returning, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberFolderCandidateSnapshot_lift(_ buf: RustBuffer) throws -> MemberFolderCandidateSnapshot {
+    return try FfiConverterTypeMemberFolderCandidateSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberFolderCandidateSnapshot_lower(_ value: MemberFolderCandidateSnapshot) -> RustBuffer {
+    return FfiConverterTypeMemberFolderCandidateSnapshot.lower(value)
+}
+
+
+public struct MemberFolderGrantSnapshot: Equatable, Hashable {
+    public var account: String
+    public var label: String
+    public var removable: Bool
+    public var mayHandOff: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(account: String, label: String, removable: Bool, mayHandOff: Bool) {
+        self.account = account
+        self.label = label
+        self.removable = removable
+        self.mayHandOff = mayHandOff
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberFolderGrantSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberFolderGrantSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberFolderGrantSnapshot {
+        return
+            try MemberFolderGrantSnapshot(
+                account: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                removable: FfiConverterBool.read(from: &buf), 
+                mayHandOff: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberFolderGrantSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.account, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterBool.write(value.removable, into: &buf)
+        FfiConverterBool.write(value.mayHandOff, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberFolderGrantSnapshot_lift(_ buf: RustBuffer) throws -> MemberFolderGrantSnapshot {
+    return try FfiConverterTypeMemberFolderGrantSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberFolderGrantSnapshot_lower(_ value: MemberFolderGrantSnapshot) -> RustBuffer {
+    return FfiConverterTypeMemberFolderGrantSnapshot.lower(value)
+}
+
+
+public struct MemberFolderSnapshot: Equatable, Hashable {
+    public var domain: String
+    public var label: String
+    public var grants: [MemberFolderGrantSnapshot]
+    public var candidates: [MemberFolderCandidateSnapshot]
+    public var deletable: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(domain: String, label: String, grants: [MemberFolderGrantSnapshot], candidates: [MemberFolderCandidateSnapshot], deletable: Bool) {
+        self.domain = domain
+        self.label = label
+        self.grants = grants
+        self.candidates = candidates
+        self.deletable = deletable
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberFolderSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberFolderSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberFolderSnapshot {
+        return
+            try MemberFolderSnapshot(
+                domain: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                grants: FfiConverterSequenceTypeMemberFolderGrantSnapshot.read(from: &buf), 
+                candidates: FfiConverterSequenceTypeMemberFolderCandidateSnapshot.read(from: &buf), 
+                deletable: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberFolderSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.domain, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterSequenceTypeMemberFolderGrantSnapshot.write(value.grants, into: &buf)
+        FfiConverterSequenceTypeMemberFolderCandidateSnapshot.write(value.candidates, into: &buf)
+        FfiConverterBool.write(value.deletable, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberFolderSnapshot_lift(_ buf: RustBuffer) throws -> MemberFolderSnapshot {
+    return try FfiConverterTypeMemberFolderSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberFolderSnapshot_lower(_ value: MemberFolderSnapshot) -> RustBuffer {
+    return FfiConverterTypeMemberFolderSnapshot.lower(value)
+}
+
+
+public struct MemberHeldSnapshot: Equatable, Hashable {
+    public var folder: String
+    public var label: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(folder: String, label: String) {
+        self.folder = folder
+        self.label = label
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberHeldSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberHeldSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberHeldSnapshot {
+        return
+            try MemberHeldSnapshot(
+                folder: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberHeldSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberHeldSnapshot_lift(_ buf: RustBuffer) throws -> MemberHeldSnapshot {
+    return try FfiConverterTypeMemberHeldSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberHeldSnapshot_lower(_ value: MemberHeldSnapshot) -> RustBuffer {
+    return FfiConverterTypeMemberHeldSnapshot.lower(value)
+}
+
+
+public struct MemberInvitationSnapshot: Equatable, Hashable {
+    public var invitation: String
+    public var label: String
+    public var role: String
+    public var status: String
+    public var sentHere: Bool
+    public var returning: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(invitation: String, label: String, role: String, status: String, sentHere: Bool, returning: String?) {
+        self.invitation = invitation
+        self.label = label
+        self.role = role
+        self.status = status
+        self.sentHere = sentHere
+        self.returning = returning
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberInvitationSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberInvitationSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberInvitationSnapshot {
+        return
+            try MemberInvitationSnapshot(
+                invitation: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                role: FfiConverterString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                sentHere: FfiConverterBool.read(from: &buf), 
+                returning: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberInvitationSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.invitation, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.role, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterBool.write(value.sentHere, into: &buf)
+        FfiConverterOptionString.write(value.returning, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberInvitationSnapshot_lift(_ buf: RustBuffer) throws -> MemberInvitationSnapshot {
+    return try FfiConverterTypeMemberInvitationSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberInvitationSnapshot_lower(_ value: MemberInvitationSnapshot) -> RustBuffer {
+    return FfiConverterTypeMemberInvitationSnapshot.lower(value)
+}
+
+
+public struct MemberMoveSnapshot: Equatable, Hashable {
+    public var rid: String
+    public var label: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rid: String, label: String) {
+        self.rid = rid
+        self.label = label
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberMoveSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberMoveSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberMoveSnapshot {
+        return
+            try MemberMoveSnapshot(
+                rid: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberMoveSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.rid, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberMoveSnapshot_lift(_ buf: RustBuffer) throws -> MemberMoveSnapshot {
+    return try FfiConverterTypeMemberMoveSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberMoveSnapshot_lower(_ value: MemberMoveSnapshot) -> RustBuffer {
+    return FfiConverterTypeMemberMoveSnapshot.lower(value)
+}
+
+
+public struct MemberRequestSnapshot: Equatable, Hashable {
+    public var commit: String
+    public var label: String
+    public var fingerprint: String
+    public var returning: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(commit: String, label: String, fingerprint: String, returning: String?) {
+        self.commit = commit
+        self.label = label
+        self.fingerprint = fingerprint
+        self.returning = returning
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberRequestSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberRequestSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberRequestSnapshot {
+        return
+            try MemberRequestSnapshot(
+                commit: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                fingerprint: FfiConverterString.read(from: &buf), 
+                returning: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberRequestSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.commit, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.fingerprint, into: &buf)
+        FfiConverterOptionString.write(value.returning, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberRequestSnapshot_lift(_ buf: RustBuffer) throws -> MemberRequestSnapshot {
+    return try FfiConverterTypeMemberRequestSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberRequestSnapshot_lower(_ value: MemberRequestSnapshot) -> RustBuffer {
+    return FfiConverterTypeMemberRequestSnapshot.lower(value)
+}
+
+
+public struct MemberSummarySnapshot: Equatable, Hashable {
+    public var account: String
+    public var label: String
+    public var role: String
+    public var you: Bool
+    public var roles: [String]
+    public var removable: Bool
+    public var transferable: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(account: String, label: String, role: String, you: Bool, roles: [String], removable: Bool, transferable: Bool) {
+        self.account = account
+        self.label = label
+        self.role = role
+        self.you = you
+        self.roles = roles
+        self.removable = removable
+        self.transferable = transferable
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MemberSummarySnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMemberSummarySnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MemberSummarySnapshot {
+        return
+            try MemberSummarySnapshot(
+                account: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                role: FfiConverterString.read(from: &buf), 
+                you: FfiConverterBool.read(from: &buf), 
+                roles: FfiConverterSequenceString.read(from: &buf), 
+                removable: FfiConverterBool.read(from: &buf), 
+                transferable: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MemberSummarySnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.account, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.role, into: &buf)
+        FfiConverterBool.write(value.you, into: &buf)
+        FfiConverterSequenceString.write(value.roles, into: &buf)
+        FfiConverterBool.write(value.removable, into: &buf)
+        FfiConverterBool.write(value.transferable, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMemberSummarySnapshot_lift(_ buf: RustBuffer) throws -> MemberSummarySnapshot {
+    return try FfiConverterTypeMemberSummarySnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMemberSummarySnapshot_lower(_ value: MemberSummarySnapshot) -> RustBuffer {
+    return FfiConverterTypeMemberSummarySnapshot.lower(value)
+}
+
+
+/**
+ * What the Members section shows.
+ */
+public struct MembersSnapshot: Equatable, Hashable {
+    public var unavailable: String?
+    public var you: String?
+    public var members: [MemberSummarySnapshot]
+    public var invitations: [MemberInvitationSnapshot]
+    public var requests: [MemberRequestSnapshot]
+    public var approval: MemberApprovalSnapshot?
+    public var inviteRoles: [String]
+    public var mayLeave: Bool
+    public var mayRestrict: Bool
+    public var folders: [MemberFolderSnapshot]
+    public var moves: [MemberMoveSnapshot]
+    public var held: [MemberHeldSnapshot]
+    public var movedIn: String?
+    public var copyLink: String?
+    public var notice: String?
+    public var problem: String?
+    public var busy: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(unavailable: String?, you: String?, members: [MemberSummarySnapshot], invitations: [MemberInvitationSnapshot], requests: [MemberRequestSnapshot], approval: MemberApprovalSnapshot?, inviteRoles: [String], mayLeave: Bool, mayRestrict: Bool, folders: [MemberFolderSnapshot], moves: [MemberMoveSnapshot], held: [MemberHeldSnapshot], movedIn: String?, copyLink: String?, notice: String?, problem: String?, busy: Bool) {
+        self.unavailable = unavailable
+        self.you = you
+        self.members = members
+        self.invitations = invitations
+        self.requests = requests
+        self.approval = approval
+        self.inviteRoles = inviteRoles
+        self.mayLeave = mayLeave
+        self.mayRestrict = mayRestrict
+        self.folders = folders
+        self.moves = moves
+        self.held = held
+        self.movedIn = movedIn
+        self.copyLink = copyLink
+        self.notice = notice
+        self.problem = problem
+        self.busy = busy
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MembersSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMembersSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MembersSnapshot {
+        return
+            try MembersSnapshot(
+                unavailable: FfiConverterOptionString.read(from: &buf), 
+                you: FfiConverterOptionString.read(from: &buf), 
+                members: FfiConverterSequenceTypeMemberSummarySnapshot.read(from: &buf), 
+                invitations: FfiConverterSequenceTypeMemberInvitationSnapshot.read(from: &buf), 
+                requests: FfiConverterSequenceTypeMemberRequestSnapshot.read(from: &buf), 
+                approval: FfiConverterOptionTypeMemberApprovalSnapshot.read(from: &buf), 
+                inviteRoles: FfiConverterSequenceString.read(from: &buf), 
+                mayLeave: FfiConverterBool.read(from: &buf), 
+                mayRestrict: FfiConverterBool.read(from: &buf), 
+                folders: FfiConverterSequenceTypeMemberFolderSnapshot.read(from: &buf), 
+                moves: FfiConverterSequenceTypeMemberMoveSnapshot.read(from: &buf), 
+                held: FfiConverterSequenceTypeMemberHeldSnapshot.read(from: &buf), 
+                movedIn: FfiConverterOptionString.read(from: &buf), 
+                copyLink: FfiConverterOptionString.read(from: &buf), 
+                notice: FfiConverterOptionString.read(from: &buf), 
+                problem: FfiConverterOptionString.read(from: &buf), 
+                busy: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MembersSnapshot, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.unavailable, into: &buf)
+        FfiConverterOptionString.write(value.you, into: &buf)
+        FfiConverterSequenceTypeMemberSummarySnapshot.write(value.members, into: &buf)
+        FfiConverterSequenceTypeMemberInvitationSnapshot.write(value.invitations, into: &buf)
+        FfiConverterSequenceTypeMemberRequestSnapshot.write(value.requests, into: &buf)
+        FfiConverterOptionTypeMemberApprovalSnapshot.write(value.approval, into: &buf)
+        FfiConverterSequenceString.write(value.inviteRoles, into: &buf)
+        FfiConverterBool.write(value.mayLeave, into: &buf)
+        FfiConverterBool.write(value.mayRestrict, into: &buf)
+        FfiConverterSequenceTypeMemberFolderSnapshot.write(value.folders, into: &buf)
+        FfiConverterSequenceTypeMemberMoveSnapshot.write(value.moves, into: &buf)
+        FfiConverterSequenceTypeMemberHeldSnapshot.write(value.held, into: &buf)
+        FfiConverterOptionString.write(value.movedIn, into: &buf)
+        FfiConverterOptionString.write(value.copyLink, into: &buf)
+        FfiConverterOptionString.write(value.notice, into: &buf)
+        FfiConverterOptionString.write(value.problem, into: &buf)
+        FfiConverterBool.write(value.busy, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMembersSnapshot_lift(_ buf: RustBuffer) throws -> MembersSnapshot {
+    return try FfiConverterTypeMembersSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMembersSnapshot_lower(_ value: MembersSnapshot) -> RustBuffer {
+    return FfiConverterTypeMembersSnapshot.lower(value)
+}
+
+
 /**
  * What Swift passes when it launches the kernel: explicit sandbox paths
  * and the device's formatting preferences.
@@ -5471,6 +6887,136 @@ public func FfiConverterTypeOpenFileResult_lift(_ buf: RustBuffer) throws -> Ope
 
 
 /**
+ * What an Orb's capabilities panel shows.
+ */
+public struct OrbCapabilitiesSnapshot: Equatable, Hashable {
+    public var orbId: String
+    public var `default`: Bool
+    public var runsOn: [OrbCapabilityPlaceSnapshot]
+    public var askBeforeChanges: Bool
+    public var fullAccess: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(orbId: String, `default`: Bool, runsOn: [OrbCapabilityPlaceSnapshot], askBeforeChanges: Bool, fullAccess: Bool) {
+        self.orbId = orbId
+        self.`default` = `default`
+        self.runsOn = runsOn
+        self.askBeforeChanges = askBeforeChanges
+        self.fullAccess = fullAccess
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbCapabilitiesSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbCapabilitiesSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbCapabilitiesSnapshot {
+        return
+            try OrbCapabilitiesSnapshot(
+                orbId: FfiConverterString.read(from: &buf), 
+                default: FfiConverterBool.read(from: &buf), 
+                runsOn: FfiConverterSequenceTypeOrbCapabilityPlaceSnapshot.read(from: &buf), 
+                askBeforeChanges: FfiConverterBool.read(from: &buf), 
+                fullAccess: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbCapabilitiesSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.orbId, into: &buf)
+        FfiConverterBool.write(value.`default`, into: &buf)
+        FfiConverterSequenceTypeOrbCapabilityPlaceSnapshot.write(value.runsOn, into: &buf)
+        FfiConverterBool.write(value.askBeforeChanges, into: &buf)
+        FfiConverterBool.write(value.fullAccess, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbCapabilitiesSnapshot_lift(_ buf: RustBuffer) throws -> OrbCapabilitiesSnapshot {
+    return try FfiConverterTypeOrbCapabilitiesSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbCapabilitiesSnapshot_lower(_ value: OrbCapabilitiesSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbCapabilitiesSnapshot.lower(value)
+}
+
+
+/**
+ * What an Orb capability panel shows.
+ */
+public struct OrbCapabilityPlaceSnapshot: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var current: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, current: Bool) {
+        self.id = id
+        self.name = name
+        self.current = current
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbCapabilityPlaceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbCapabilityPlaceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbCapabilityPlaceSnapshot {
+        return
+            try OrbCapabilityPlaceSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                current: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbCapabilityPlaceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterBool.write(value.current, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbCapabilityPlaceSnapshot_lift(_ buf: RustBuffer) throws -> OrbCapabilityPlaceSnapshot {
+    return try FfiConverterTypeOrbCapabilityPlaceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbCapabilityPlaceSnapshot_lower(_ value: OrbCapabilityPlaceSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbCapabilityPlaceSnapshot.lower(value)
+}
+
+
+/**
  * An Orb chat message, once the mobile kernel exposes Orbs.
  */
 public struct OrbMessageSummary: Equatable, Hashable {
@@ -5540,6 +7086,549 @@ public func FfiConverterTypeOrbMessageSummary_lift(_ buf: RustBuffer) throws -> 
 
 
 /**
+ * A place a run starts or runs at.
+ */
+public struct OrbPlaceSnapshot: Equatable, Hashable {
+    public var id: String
+    public var name: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbPlaceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbPlaceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbPlaceSnapshot {
+        return
+            try OrbPlaceSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbPlaceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbPlaceSnapshot_lift(_ buf: RustBuffer) throws -> OrbPlaceSnapshot {
+    return try FfiConverterTypeOrbPlaceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbPlaceSnapshot_lower(_ value: OrbPlaceSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbPlaceSnapshot.lower(value)
+}
+
+
+/**
+ * The Orb review sheet for an Orb that waits for review.
+ */
+public struct OrbReviewChangeSnapshot: Equatable, Hashable {
+    public var added: Bool
+    public var words: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(added: Bool, words: String) {
+        self.added = added
+        self.words = words
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbReviewChangeSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbReviewChangeSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbReviewChangeSnapshot {
+        return
+            try OrbReviewChangeSnapshot(
+                added: FfiConverterBool.read(from: &buf), 
+                words: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbReviewChangeSnapshot, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.added, into: &buf)
+        FfiConverterString.write(value.words, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbReviewChangeSnapshot_lift(_ buf: RustBuffer) throws -> OrbReviewChangeSnapshot {
+    return try FfiConverterTypeOrbReviewChangeSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbReviewChangeSnapshot_lower(_ value: OrbReviewChangeSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbReviewChangeSnapshot.lower(value)
+}
+
+
+/**
+ * What an Orb's review sheet shows.
+ */
+public struct OrbReviewSnapshot: Equatable, Hashable {
+    public var orbId: String
+    public var title: String
+    public var avatar: String?
+    public var color: String?
+    public var because: String
+    public var changes: [OrbReviewChangeSnapshot]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(orbId: String, title: String, avatar: String?, color: String?, because: String, changes: [OrbReviewChangeSnapshot]) {
+        self.orbId = orbId
+        self.title = title
+        self.avatar = avatar
+        self.color = color
+        self.because = because
+        self.changes = changes
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbReviewSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbReviewSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbReviewSnapshot {
+        return
+            try OrbReviewSnapshot(
+                orbId: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                avatar: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf), 
+                because: FfiConverterString.read(from: &buf), 
+                changes: FfiConverterSequenceTypeOrbReviewChangeSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbReviewSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.orbId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.avatar, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+        FfiConverterString.write(value.because, into: &buf)
+        FfiConverterSequenceTypeOrbReviewChangeSnapshot.write(value.changes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbReviewSnapshot_lift(_ buf: RustBuffer) throws -> OrbReviewSnapshot {
+    return try FfiConverterTypeOrbReviewSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbReviewSnapshot_lower(_ value: OrbReviewSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbReviewSnapshot.lower(value)
+}
+
+
+/**
+ * A run row in Orbs Home or an Orb thread.
+ */
+public struct OrbRunRowSnapshot: Equatable, Hashable {
+    public var id: String
+    public var orb: String
+    public var thread: String
+    public var title: String
+    public var status: String
+    public var statusLabel: String
+    public var step: String?
+    public var place: OrbPlaceSnapshot?
+    public var started: String
+    public var finished: String?
+    public var changedFiles: UInt32
+    public var sources: UInt32
+    public var duration: String
+    public var undone: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, orb: String, thread: String, title: String, status: String, statusLabel: String, step: String?, place: OrbPlaceSnapshot?, started: String, finished: String?, changedFiles: UInt32, sources: UInt32, duration: String, undone: Bool) {
+        self.id = id
+        self.orb = orb
+        self.thread = thread
+        self.title = title
+        self.status = status
+        self.statusLabel = statusLabel
+        self.step = step
+        self.place = place
+        self.started = started
+        self.finished = finished
+        self.changedFiles = changedFiles
+        self.sources = sources
+        self.duration = duration
+        self.undone = undone
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbRunRowSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbRunRowSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbRunRowSnapshot {
+        return
+            try OrbRunRowSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                orb: FfiConverterString.read(from: &buf), 
+                thread: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                statusLabel: FfiConverterString.read(from: &buf), 
+                step: FfiConverterOptionString.read(from: &buf), 
+                place: FfiConverterOptionTypeOrbPlaceSnapshot.read(from: &buf), 
+                started: FfiConverterString.read(from: &buf), 
+                finished: FfiConverterOptionString.read(from: &buf), 
+                changedFiles: FfiConverterUInt32.read(from: &buf), 
+                sources: FfiConverterUInt32.read(from: &buf), 
+                duration: FfiConverterString.read(from: &buf), 
+                undone: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbRunRowSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.orb, into: &buf)
+        FfiConverterString.write(value.thread, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterString.write(value.statusLabel, into: &buf)
+        FfiConverterOptionString.write(value.step, into: &buf)
+        FfiConverterOptionTypeOrbPlaceSnapshot.write(value.place, into: &buf)
+        FfiConverterString.write(value.started, into: &buf)
+        FfiConverterOptionString.write(value.finished, into: &buf)
+        FfiConverterUInt32.write(value.changedFiles, into: &buf)
+        FfiConverterUInt32.write(value.sources, into: &buf)
+        FfiConverterString.write(value.duration, into: &buf)
+        FfiConverterBool.write(value.undone, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbRunRowSnapshot_lift(_ buf: RustBuffer) throws -> OrbRunRowSnapshot {
+    return try FfiConverterTypeOrbRunRowSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbRunRowSnapshot_lower(_ value: OrbRunRowSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbRunRowSnapshot.lower(value)
+}
+
+
+/**
+ * One recorded run of an Orb.
+ */
+public struct OrbRunSnapshot: Equatable, Hashable {
+    public var id: String
+    public var orb: String
+    public var thread: String
+    public var title: String?
+    public var startedBy: String
+    public var trigger: String?
+    public var status: String
+    public var statusLabel: String
+    public var started: String
+    public var finished: String?
+    public var duration: String
+    public var place: OrbPlaceSnapshot?
+    public var changedFiles: UInt32
+    public var sources: UInt32
+    public var toolCalls: UInt32
+    public var errorCode: String?
+    public var quiet: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, orb: String, thread: String, title: String?, startedBy: String, trigger: String?, status: String, statusLabel: String, started: String, finished: String?, duration: String, place: OrbPlaceSnapshot?, changedFiles: UInt32, sources: UInt32, toolCalls: UInt32, errorCode: String?, quiet: Bool) {
+        self.id = id
+        self.orb = orb
+        self.thread = thread
+        self.title = title
+        self.startedBy = startedBy
+        self.trigger = trigger
+        self.status = status
+        self.statusLabel = statusLabel
+        self.started = started
+        self.finished = finished
+        self.duration = duration
+        self.place = place
+        self.changedFiles = changedFiles
+        self.sources = sources
+        self.toolCalls = toolCalls
+        self.errorCode = errorCode
+        self.quiet = quiet
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbRunSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbRunSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbRunSnapshot {
+        return
+            try OrbRunSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                orb: FfiConverterString.read(from: &buf), 
+                thread: FfiConverterString.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                startedBy: FfiConverterString.read(from: &buf), 
+                trigger: FfiConverterOptionString.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                statusLabel: FfiConverterString.read(from: &buf), 
+                started: FfiConverterString.read(from: &buf), 
+                finished: FfiConverterOptionString.read(from: &buf), 
+                duration: FfiConverterString.read(from: &buf), 
+                place: FfiConverterOptionTypeOrbPlaceSnapshot.read(from: &buf), 
+                changedFiles: FfiConverterUInt32.read(from: &buf), 
+                sources: FfiConverterUInt32.read(from: &buf), 
+                toolCalls: FfiConverterUInt32.read(from: &buf), 
+                errorCode: FfiConverterOptionString.read(from: &buf), 
+                quiet: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbRunSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.orb, into: &buf)
+        FfiConverterString.write(value.thread, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterString.write(value.startedBy, into: &buf)
+        FfiConverterOptionString.write(value.trigger, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterString.write(value.statusLabel, into: &buf)
+        FfiConverterString.write(value.started, into: &buf)
+        FfiConverterOptionString.write(value.finished, into: &buf)
+        FfiConverterString.write(value.duration, into: &buf)
+        FfiConverterOptionTypeOrbPlaceSnapshot.write(value.place, into: &buf)
+        FfiConverterUInt32.write(value.changedFiles, into: &buf)
+        FfiConverterUInt32.write(value.sources, into: &buf)
+        FfiConverterUInt32.write(value.toolCalls, into: &buf)
+        FfiConverterOptionString.write(value.errorCode, into: &buf)
+        FfiConverterBool.write(value.quiet, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbRunSnapshot_lift(_ buf: RustBuffer) throws -> OrbRunSnapshot {
+    return try FfiConverterTypeOrbRunSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbRunSnapshot_lower(_ value: OrbRunSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbRunSnapshot.lower(value)
+}
+
+
+/**
+ * One scheduled trigger of an Orb.
+ */
+public struct OrbScheduleSnapshot: Equatable, Hashable {
+    public var orb: String
+    public var words: String
+    public var next: String
+    public var nextDay: String
+    public var paused: Bool
+    public var trigger: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(orb: String, words: String, next: String, nextDay: String, paused: Bool, trigger: String) {
+        self.orb = orb
+        self.words = words
+        self.next = next
+        self.nextDay = nextDay
+        self.paused = paused
+        self.trigger = trigger
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbScheduleSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbScheduleSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbScheduleSnapshot {
+        return
+            try OrbScheduleSnapshot(
+                orb: FfiConverterString.read(from: &buf), 
+                words: FfiConverterString.read(from: &buf), 
+                next: FfiConverterString.read(from: &buf), 
+                nextDay: FfiConverterString.read(from: &buf), 
+                paused: FfiConverterBool.read(from: &buf), 
+                trigger: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbScheduleSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.orb, into: &buf)
+        FfiConverterString.write(value.words, into: &buf)
+        FfiConverterString.write(value.next, into: &buf)
+        FfiConverterString.write(value.nextDay, into: &buf)
+        FfiConverterBool.write(value.paused, into: &buf)
+        FfiConverterString.write(value.trigger, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbScheduleSnapshot_lift(_ buf: RustBuffer) throws -> OrbScheduleSnapshot {
+    return try FfiConverterTypeOrbScheduleSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbScheduleSnapshot_lower(_ value: OrbScheduleSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbScheduleSnapshot.lower(value)
+}
+
+
+/**
+ * A suggestion from `Orbs/Suggested.md`.
+ */
+public struct OrbSuggestionSnapshot: Equatable, Hashable {
+    public var id: String
+    public var title: String
+    public var reason: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, title: String, reason: String) {
+        self.id = id
+        self.title = title
+        self.reason = reason
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbSuggestionSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbSuggestionSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbSuggestionSnapshot {
+        return
+            try OrbSuggestionSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                reason: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbSuggestionSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbSuggestionSnapshot_lift(_ buf: RustBuffer) throws -> OrbSuggestionSnapshot {
+    return try FfiConverterTypeOrbSuggestionSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbSuggestionSnapshot_lower(_ value: OrbSuggestionSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbSuggestionSnapshot.lower(value)
+}
+
+
+/**
  * An Orb summary, once the mobile kernel exposes Orbs.
  */
 public struct OrbSummary: Equatable, Hashable {
@@ -5597,6 +7686,107 @@ public func FfiConverterTypeOrbSummary_lift(_ buf: RustBuffer) throws -> OrbSumm
 #endif
 @Sendable public func FfiConverterTypeOrbSummary_lower(_ value: OrbSummary) -> RustBuffer {
     return FfiConverterTypeOrbSummary.lower(value)
+}
+
+
+/**
+ * One Orb in the workspace, including the default Orb.
+ */
+public struct OrbSummarySnapshot: Equatable, Hashable {
+    public var id: String
+    public var title: String
+    public var revision: String
+    public var avatar: String?
+    public var color: String?
+    public var provider: String?
+    public var model: String?
+    public var effort: String?
+    public var state: String
+    public var thread: String?
+    public var tools: [String]
+    public var triggers: [String]
+    public var problem: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, title: String, revision: String, avatar: String?, color: String?, provider: String?, model: String?, effort: String?, state: String, thread: String?, tools: [String], triggers: [String], problem: String?) {
+        self.id = id
+        self.title = title
+        self.revision = revision
+        self.avatar = avatar
+        self.color = color
+        self.provider = provider
+        self.model = model
+        self.effort = effort
+        self.state = state
+        self.thread = thread
+        self.tools = tools
+        self.triggers = triggers
+        self.problem = problem
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbSummarySnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbSummarySnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbSummarySnapshot {
+        return
+            try OrbSummarySnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                revision: FfiConverterString.read(from: &buf), 
+                avatar: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf), 
+                provider: FfiConverterOptionString.read(from: &buf), 
+                model: FfiConverterOptionString.read(from: &buf), 
+                effort: FfiConverterOptionString.read(from: &buf), 
+                state: FfiConverterString.read(from: &buf), 
+                thread: FfiConverterOptionString.read(from: &buf), 
+                tools: FfiConverterSequenceString.read(from: &buf), 
+                triggers: FfiConverterSequenceString.read(from: &buf), 
+                problem: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbSummarySnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.revision, into: &buf)
+        FfiConverterOptionString.write(value.avatar, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+        FfiConverterOptionString.write(value.provider, into: &buf)
+        FfiConverterOptionString.write(value.model, into: &buf)
+        FfiConverterOptionString.write(value.effort, into: &buf)
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterOptionString.write(value.thread, into: &buf)
+        FfiConverterSequenceString.write(value.tools, into: &buf)
+        FfiConverterSequenceString.write(value.triggers, into: &buf)
+        FfiConverterOptionString.write(value.problem, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbSummarySnapshot_lift(_ buf: RustBuffer) throws -> OrbSummarySnapshot {
+    return try FfiConverterTypeOrbSummarySnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbSummarySnapshot_lower(_ value: OrbSummarySnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbSummarySnapshot.lower(value)
 }
 
 
@@ -5662,6 +7852,99 @@ public func FfiConverterTypeOrbThreadSummary_lift(_ buf: RustBuffer) throws -> O
 #endif
 @Sendable public func FfiConverterTypeOrbThreadSummary_lower(_ value: OrbThreadSummary) -> RustBuffer {
     return FfiConverterTypeOrbThreadSummary.lower(value)
+}
+
+
+/**
+ * What Orbs Home shows.
+ */
+public struct OrbsHomeSnapshot: Equatable, Hashable {
+    public var firstRun: Bool
+    public var needsProvider: Bool
+    public var waiting: UInt32
+    public var places: [OrbPlaceSnapshot]
+    public var running: [OrbRunRowSnapshot]
+    public var done: [OrbRunRowSnapshot]
+    public var scheduled: [OrbScheduleSnapshot]
+    public var suggested: [OrbSuggestionSnapshot]
+    public var suggestedMore: Bool
+    public var suggestionProblem: String?
+    public var composerPlace: OrbPlaceSnapshot
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(firstRun: Bool, needsProvider: Bool, waiting: UInt32, places: [OrbPlaceSnapshot], running: [OrbRunRowSnapshot], done: [OrbRunRowSnapshot], scheduled: [OrbScheduleSnapshot], suggested: [OrbSuggestionSnapshot], suggestedMore: Bool, suggestionProblem: String?, composerPlace: OrbPlaceSnapshot) {
+        self.firstRun = firstRun
+        self.needsProvider = needsProvider
+        self.waiting = waiting
+        self.places = places
+        self.running = running
+        self.done = done
+        self.scheduled = scheduled
+        self.suggested = suggested
+        self.suggestedMore = suggestedMore
+        self.suggestionProblem = suggestionProblem
+        self.composerPlace = composerPlace
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OrbsHomeSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOrbsHomeSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OrbsHomeSnapshot {
+        return
+            try OrbsHomeSnapshot(
+                firstRun: FfiConverterBool.read(from: &buf), 
+                needsProvider: FfiConverterBool.read(from: &buf), 
+                waiting: FfiConverterUInt32.read(from: &buf), 
+                places: FfiConverterSequenceTypeOrbPlaceSnapshot.read(from: &buf), 
+                running: FfiConverterSequenceTypeOrbRunRowSnapshot.read(from: &buf), 
+                done: FfiConverterSequenceTypeOrbRunRowSnapshot.read(from: &buf), 
+                scheduled: FfiConverterSequenceTypeOrbScheduleSnapshot.read(from: &buf), 
+                suggested: FfiConverterSequenceTypeOrbSuggestionSnapshot.read(from: &buf), 
+                suggestedMore: FfiConverterBool.read(from: &buf), 
+                suggestionProblem: FfiConverterOptionString.read(from: &buf), 
+                composerPlace: FfiConverterTypeOrbPlaceSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OrbsHomeSnapshot, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.firstRun, into: &buf)
+        FfiConverterBool.write(value.needsProvider, into: &buf)
+        FfiConverterUInt32.write(value.waiting, into: &buf)
+        FfiConverterSequenceTypeOrbPlaceSnapshot.write(value.places, into: &buf)
+        FfiConverterSequenceTypeOrbRunRowSnapshot.write(value.running, into: &buf)
+        FfiConverterSequenceTypeOrbRunRowSnapshot.write(value.done, into: &buf)
+        FfiConverterSequenceTypeOrbScheduleSnapshot.write(value.scheduled, into: &buf)
+        FfiConverterSequenceTypeOrbSuggestionSnapshot.write(value.suggested, into: &buf)
+        FfiConverterBool.write(value.suggestedMore, into: &buf)
+        FfiConverterOptionString.write(value.suggestionProblem, into: &buf)
+        FfiConverterTypeOrbPlaceSnapshot.write(value.composerPlace, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOrbsHomeSnapshot_lift(_ buf: RustBuffer) throws -> OrbsHomeSnapshot {
+    return try FfiConverterTypeOrbsHomeSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOrbsHomeSnapshot_lower(_ value: OrbsHomeSnapshot) -> RustBuffer {
+    return FfiConverterTypeOrbsHomeSnapshot.lower(value)
 }
 
 
@@ -5812,6 +8095,816 @@ public func FfiConverterTypePlatformInfoSnapshot_lift(_ buf: RustBuffer) throws 
 }
 
 
+/**
+ * A collaborator's avatar chip: text and optional palette color.
+ */
+public struct PluginAvatarSnapshot: Equatable, Hashable {
+    public var text: String?
+    public var color: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String?, color: String?) {
+        self.text = text
+        self.color = color
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginAvatarSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginAvatarSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginAvatarSnapshot {
+        return
+            try PluginAvatarSnapshot(
+                text: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginAvatarSnapshot, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.text, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginAvatarSnapshot_lift(_ buf: RustBuffer) throws -> PluginAvatarSnapshot {
+    return try FfiConverterTypePluginAvatarSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginAvatarSnapshot_lower(_ value: PluginAvatarSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginAvatarSnapshot.lower(value)
+}
+
+
+/**
+ * One option of a choice input.
+ */
+public struct PluginChoiceSnapshot: Equatable, Hashable {
+    public var id: String
+    public var label: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String) {
+        self.id = id
+        self.label = label
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginChoiceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginChoiceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginChoiceSnapshot {
+        return
+            try PluginChoiceSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginChoiceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginChoiceSnapshot_lift(_ buf: RustBuffer) throws -> PluginChoiceSnapshot {
+    return try FfiConverterTypePluginChoiceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginChoiceSnapshot_lower(_ value: PluginChoiceSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginChoiceSnapshot.lower(value)
+}
+
+
+/**
+ * One value of a submitted form or composer.
+ */
+public struct PluginFieldSnapshot: Equatable, Hashable {
+    public var node: String
+    public var value: PluginInputValueSnapshot
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(node: String, value: PluginInputValueSnapshot) {
+        self.node = node
+        self.value = value
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginFieldSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginFieldSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginFieldSnapshot {
+        return
+            try PluginFieldSnapshot(
+                node: FfiConverterString.read(from: &buf), 
+                value: FfiConverterTypePluginInputValueSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginFieldSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.node, into: &buf)
+        FfiConverterTypePluginInputValueSnapshot.write(value.value, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginFieldSnapshot_lift(_ buf: RustBuffer) throws -> PluginFieldSnapshot {
+    return try FfiConverterTypePluginFieldSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginFieldSnapshot_lower(_ value: PluginFieldSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginFieldSnapshot.lower(value)
+}
+
+
+/**
+ * One option of a grouped picker.
+ */
+public struct PluginGroupedPickerOptionSnapshot: Equatable, Hashable {
+    public var id: String
+    public var label: String
+    public var detail: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String, detail: String?) {
+        self.id = id
+        self.label = label
+        self.detail = detail
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginGroupedPickerOptionSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginGroupedPickerOptionSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginGroupedPickerOptionSnapshot {
+        return
+            try PluginGroupedPickerOptionSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginGroupedPickerOptionSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterOptionString.write(value.detail, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginGroupedPickerOptionSnapshot_lift(_ buf: RustBuffer) throws -> PluginGroupedPickerOptionSnapshot {
+    return try FfiConverterTypePluginGroupedPickerOptionSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginGroupedPickerOptionSnapshot_lower(_ value: PluginGroupedPickerOptionSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginGroupedPickerOptionSnapshot.lower(value)
+}
+
+
+/**
+ * One section of a grouped picker.
+ */
+public struct PluginGroupedPickerSectionSnapshot: Equatable, Hashable {
+    public var heading: String
+    public var options: [PluginGroupedPickerOptionSnapshot]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(heading: String, options: [PluginGroupedPickerOptionSnapshot]) {
+        self.heading = heading
+        self.options = options
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginGroupedPickerSectionSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginGroupedPickerSectionSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginGroupedPickerSectionSnapshot {
+        return
+            try PluginGroupedPickerSectionSnapshot(
+                heading: FfiConverterString.read(from: &buf), 
+                options: FfiConverterSequenceTypePluginGroupedPickerOptionSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginGroupedPickerSectionSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.heading, into: &buf)
+        FfiConverterSequenceTypePluginGroupedPickerOptionSnapshot.write(value.options, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginGroupedPickerSectionSnapshot_lift(_ buf: RustBuffer) throws -> PluginGroupedPickerSectionSnapshot {
+    return try FfiConverterTypePluginGroupedPickerSectionSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginGroupedPickerSectionSnapshot_lower(_ value: PluginGroupedPickerSectionSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginGroupedPickerSectionSnapshot.lower(value)
+}
+
+
+/**
+ * A plugin's Inbox section and its view.
+ */
+public struct PluginInboxSectionSnapshot: Equatable, Hashable {
+    public var pluginId: String
+    public var sectionId: String
+    public var title: String
+    public var view: PluginViewSnapshot
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(pluginId: String, sectionId: String, title: String, view: PluginViewSnapshot) {
+        self.pluginId = pluginId
+        self.sectionId = sectionId
+        self.title = title
+        self.view = view
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginInboxSectionSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginInboxSectionSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginInboxSectionSnapshot {
+        return
+            try PluginInboxSectionSnapshot(
+                pluginId: FfiConverterString.read(from: &buf), 
+                sectionId: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                view: FfiConverterTypePluginViewSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginInboxSectionSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.pluginId, into: &buf)
+        FfiConverterString.write(value.sectionId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterTypePluginViewSnapshot.write(value.view, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginInboxSectionSnapshot_lift(_ buf: RustBuffer) throws -> PluginInboxSectionSnapshot {
+    return try FfiConverterTypePluginInboxSectionSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginInboxSectionSnapshot_lower(_ value: PluginInboxSectionSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginInboxSectionSnapshot.lower(value)
+}
+
+
+/**
+ * What an input holds: `text`, `multiline`, `checkbox`, `choice`, `date`
+ * or `dateTime`, with its value.
+ */
+public struct PluginInputValueSnapshot: Equatable, Hashable {
+    public var kind: String
+    public var text: String?
+    public var flag: Bool?
+    public var choice: String?
+    public var date: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: String, text: String?, flag: Bool?, choice: String?, date: String?) {
+        self.kind = kind
+        self.text = text
+        self.flag = flag
+        self.choice = choice
+        self.date = date
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginInputValueSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginInputValueSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginInputValueSnapshot {
+        return
+            try PluginInputValueSnapshot(
+                kind: FfiConverterString.read(from: &buf), 
+                text: FfiConverterOptionString.read(from: &buf), 
+                flag: FfiConverterOptionBool.read(from: &buf), 
+                choice: FfiConverterOptionString.read(from: &buf), 
+                date: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginInputValueSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterOptionString.write(value.text, into: &buf)
+        FfiConverterOptionBool.write(value.flag, into: &buf)
+        FfiConverterOptionString.write(value.choice, into: &buf)
+        FfiConverterOptionString.write(value.date, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginInputValueSnapshot_lift(_ buf: RustBuffer) throws -> PluginInputValueSnapshot {
+    return try FfiConverterTypePluginInputValueSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginInputValueSnapshot_lower(_ value: PluginInputValueSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginInputValueSnapshot.lower(value)
+}
+
+
+/**
+ * A node of a checked plugin view, with its children.
+ */
+public struct PluginNodeSnapshot: Equatable, Hashable {
+    public var id: String
+    public var kind: PluginNodeKindSnapshot
+    public var children: [PluginNodeSnapshot]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, kind: PluginNodeKindSnapshot, children: [PluginNodeSnapshot]) {
+        self.id = id
+        self.kind = kind
+        self.children = children
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginNodeSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginNodeSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginNodeSnapshot {
+        return
+            try PluginNodeSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypePluginNodeKindSnapshot.read(from: &buf), 
+                children: FfiConverterSequenceTypePluginNodeSnapshot.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginNodeSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterTypePluginNodeKindSnapshot.write(value.kind, into: &buf)
+        FfiConverterSequenceTypePluginNodeSnapshot.write(value.children, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginNodeSnapshot_lift(_ buf: RustBuffer) throws -> PluginNodeSnapshot {
+    return try FfiConverterTypePluginNodeSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginNodeSnapshot_lower(_ value: PluginNodeSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginNodeSnapshot.lower(value)
+}
+
+
+/**
+ * A page a running plugin adds to the rail.
+ */
+public struct PluginPageSnapshot: Equatable, Hashable {
+    public var pageId: String
+    public var title: String
+    public var pluginId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(pageId: String, title: String, pluginId: String) {
+        self.pageId = pageId
+        self.title = title
+        self.pluginId = pluginId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginPageSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginPageSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginPageSnapshot {
+        return
+            try PluginPageSnapshot(
+                pageId: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                pluginId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginPageSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.pageId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.pluginId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginPageSnapshot_lift(_ buf: RustBuffer) throws -> PluginPageSnapshot {
+    return try FfiConverterTypePluginPageSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginPageSnapshot_lower(_ value: PluginPageSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginPageSnapshot.lower(value)
+}
+
+
+/**
+ * One option of a picker.
+ */
+public struct PluginPickerOptionSnapshot: Equatable, Hashable {
+    public var id: String
+    public var label: String
+    public var color: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String, color: String?) {
+        self.id = id
+        self.label = label
+        self.color = color
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginPickerOptionSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginPickerOptionSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginPickerOptionSnapshot {
+        return
+            try PluginPickerOptionSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginPickerOptionSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginPickerOptionSnapshot_lift(_ buf: RustBuffer) throws -> PluginPickerOptionSnapshot {
+    return try FfiConverterTypePluginPickerOptionSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginPickerOptionSnapshot_lower(_ value: PluginPickerOptionSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginPickerOptionSnapshot.lower(value)
+}
+
+
+/**
+ * One item row of a virtual list.
+ */
+public struct PluginRowSnapshot: Equatable, Hashable {
+    public var id: String
+    public var label: String
+    public var detail: String?
+    public var checked: Bool?
+    public var warning: String?
+    public var color: String?
+    public var avatar: PluginAvatarSnapshot?
+    public var statusLabel: String?
+    public var statusColor: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String, detail: String?, checked: Bool?, warning: String?, color: String?, avatar: PluginAvatarSnapshot?, statusLabel: String?, statusColor: String?) {
+        self.id = id
+        self.label = label
+        self.detail = detail
+        self.checked = checked
+        self.warning = warning
+        self.color = color
+        self.avatar = avatar
+        self.statusLabel = statusLabel
+        self.statusColor = statusColor
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginRowSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginRowSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginRowSnapshot {
+        return
+            try PluginRowSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterOptionString.read(from: &buf), 
+                checked: FfiConverterOptionBool.read(from: &buf), 
+                warning: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf), 
+                avatar: FfiConverterOptionTypePluginAvatarSnapshot.read(from: &buf), 
+                statusLabel: FfiConverterOptionString.read(from: &buf), 
+                statusColor: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginRowSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterOptionString.write(value.detail, into: &buf)
+        FfiConverterOptionBool.write(value.checked, into: &buf)
+        FfiConverterOptionString.write(value.warning, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+        FfiConverterOptionTypePluginAvatarSnapshot.write(value.avatar, into: &buf)
+        FfiConverterOptionString.write(value.statusLabel, into: &buf)
+        FfiConverterOptionString.write(value.statusColor, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginRowSnapshot_lift(_ buf: RustBuffer) throws -> PluginRowSnapshot {
+    return try FfiConverterTypePluginRowSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginRowSnapshot_lower(_ value: PluginRowSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginRowSnapshot.lower(value)
+}
+
+
+/**
+ * The rows fetched for a virtual list node.
+ */
+public struct PluginRowsSnapshot: Equatable, Hashable {
+    public var rows: [PluginRowSnapshot?]
+    public var error: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rows: [PluginRowSnapshot?], error: String?) {
+        self.rows = rows
+        self.error = error
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginRowsSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginRowsSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginRowsSnapshot {
+        return
+            try PluginRowsSnapshot(
+                rows: FfiConverterSequenceOptionTypePluginRowSnapshot.read(from: &buf), 
+                error: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginRowsSnapshot, into buf: inout [UInt8]) {
+        FfiConverterSequenceOptionTypePluginRowSnapshot.write(value.rows, into: &buf)
+        FfiConverterOptionString.write(value.error, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginRowsSnapshot_lift(_ buf: RustBuffer) throws -> PluginRowsSnapshot {
+    return try FfiConverterTypePluginRowsSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginRowsSnapshot_lower(_ value: PluginRowsSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginRowsSnapshot.lower(value)
+}
+
+
+/**
+ * A plugin's page in Settings.
+ */
+public struct PluginSettingsPageSnapshot: Equatable, Hashable {
+    public var sectionId: String
+    public var title: String
+    public var pluginId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sectionId: String, title: String, pluginId: String) {
+        self.sectionId = sectionId
+        self.title = title
+        self.pluginId = pluginId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginSettingsPageSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginSettingsPageSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginSettingsPageSnapshot {
+        return
+            try PluginSettingsPageSnapshot(
+                sectionId: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                pluginId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginSettingsPageSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sectionId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.pluginId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginSettingsPageSnapshot_lift(_ buf: RustBuffer) throws -> PluginSettingsPageSnapshot {
+    return try FfiConverterTypePluginSettingsPageSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginSettingsPageSnapshot_lower(_ value: PluginSettingsPageSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginSettingsPageSnapshot.lower(value)
+}
+
+
 public struct PluginSnapshot: Equatable, Hashable {
     public var id: String
     public var name: String
@@ -5919,6 +9012,124 @@ public func FfiConverterTypePluginSnapshot_lift(_ buf: RustBuffer) throws -> Plu
 #endif
 @Sendable public func FfiConverterTypePluginSnapshot_lower(_ value: PluginSnapshot) -> RustBuffer {
     return FfiConverterTypePluginSnapshot.lower(value)
+}
+
+
+/**
+ * One table column.
+ */
+public struct PluginTableColumnSnapshot: Equatable, Hashable {
+    public var id: String
+    public var title: String
+    public var sorted: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, title: String, sorted: String?) {
+        self.id = id
+        self.title = title
+        self.sorted = sorted
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginTableColumnSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginTableColumnSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginTableColumnSnapshot {
+        return
+            try PluginTableColumnSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                sorted: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginTableColumnSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.sorted, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginTableColumnSnapshot_lift(_ buf: RustBuffer) throws -> PluginTableColumnSnapshot {
+    return try FfiConverterTypePluginTableColumnSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginTableColumnSnapshot_lower(_ value: PluginTableColumnSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginTableColumnSnapshot.lower(value)
+}
+
+
+/**
+ * What a view snapshot holds: the checked tree or why it can't draw.
+ */
+public struct PluginViewSnapshot: Equatable, Hashable {
+    public var root: PluginNodeSnapshot?
+    public var error: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(root: PluginNodeSnapshot?, error: String?) {
+        self.root = root
+        self.error = error
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PluginViewSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginViewSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginViewSnapshot {
+        return
+            try PluginViewSnapshot(
+                root: FfiConverterOptionTypePluginNodeSnapshot.read(from: &buf), 
+                error: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PluginViewSnapshot, into buf: inout [UInt8]) {
+        FfiConverterOptionTypePluginNodeSnapshot.write(value.root, into: &buf)
+        FfiConverterOptionString.write(value.error, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginViewSnapshot_lift(_ buf: RustBuffer) throws -> PluginViewSnapshot {
+    return try FfiConverterTypePluginViewSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginViewSnapshot_lower(_ value: PluginViewSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginViewSnapshot.lower(value)
 }
 
 
@@ -6415,6 +9626,432 @@ public func FfiConverterTypeRenameSnapshot_lift(_ buf: RustBuffer) throws -> Ren
 #endif
 @Sendable public func FfiConverterTypeRenameSnapshot_lower(_ value: RenameSnapshot) -> RustBuffer {
     return FfiConverterTypeRenameSnapshot.lower(value)
+}
+
+
+/**
+ * One file a run changed.
+ */
+public struct RunFileChangeSnapshot: Equatable, Hashable {
+    public var object: String?
+    public var path: String
+    public var kind: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(object: String?, path: String, kind: String) {
+        self.object = object
+        self.path = path
+        self.kind = kind
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RunFileChangeSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRunFileChangeSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RunFileChangeSnapshot {
+        return
+            try RunFileChangeSnapshot(
+                object: FfiConverterOptionString.read(from: &buf), 
+                path: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RunFileChangeSnapshot, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.object, into: &buf)
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRunFileChangeSnapshot_lift(_ buf: RustBuffer) throws -> RunFileChangeSnapshot {
+    return try FfiConverterTypeRunFileChangeSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRunFileChangeSnapshot_lower(_ value: RunFileChangeSnapshot) -> RustBuffer {
+    return FfiConverterTypeRunFileChangeSnapshot.lower(value)
+}
+
+
+/**
+ * One message of a run's thread.
+ */
+public struct RunMessageSnapshot: Equatable, Hashable {
+    public var id: String
+    public var author: String
+    public var text: String
+    public var detail: String?
+    public var warning: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, author: String, text: String, detail: String?, warning: String?) {
+        self.id = id
+        self.author = author
+        self.text = text
+        self.detail = detail
+        self.warning = warning
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RunMessageSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRunMessageSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RunMessageSnapshot {
+        return
+            try RunMessageSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                author: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterOptionString.read(from: &buf), 
+                warning: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RunMessageSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.author, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterOptionString.write(value.detail, into: &buf)
+        FfiConverterOptionString.write(value.warning, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRunMessageSnapshot_lift(_ buf: RustBuffer) throws -> RunMessageSnapshot {
+    return try FfiConverterTypeRunMessageSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRunMessageSnapshot_lower(_ value: RunMessageSnapshot) -> RustBuffer {
+    return FfiConverterTypeRunMessageSnapshot.lower(value)
+}
+
+
+/**
+ * One item of a run's plan.
+ */
+public struct RunPlanItemSnapshot: Equatable, Hashable {
+    public var text: String
+    public var state: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, state: String) {
+        self.text = text
+        self.state = state
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RunPlanItemSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRunPlanItemSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RunPlanItemSnapshot {
+        return
+            try RunPlanItemSnapshot(
+                text: FfiConverterString.read(from: &buf), 
+                state: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RunPlanItemSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterString.write(value.state, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRunPlanItemSnapshot_lift(_ buf: RustBuffer) throws -> RunPlanItemSnapshot {
+    return try FfiConverterTypeRunPlanItemSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRunPlanItemSnapshot_lower(_ value: RunPlanItemSnapshot) -> RustBuffer {
+    return FfiConverterTypeRunPlanItemSnapshot.lower(value)
+}
+
+
+/**
+ * One page a run read or searched.
+ */
+public struct RunSourceSnapshot: Equatable, Hashable {
+    public var title: String
+    public var url: String
+    public var host: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(title: String, url: String, host: String) {
+        self.title = title
+        self.url = url
+        self.host = host
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RunSourceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRunSourceSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RunSourceSnapshot {
+        return
+            try RunSourceSnapshot(
+                title: FfiConverterString.read(from: &buf), 
+                url: FfiConverterString.read(from: &buf), 
+                host: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RunSourceSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterString.write(value.host, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRunSourceSnapshot_lift(_ buf: RustBuffer) throws -> RunSourceSnapshot {
+    return try FfiConverterTypeRunSourceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRunSourceSnapshot_lower(_ value: RunSourceSnapshot) -> RustBuffer {
+    return FfiConverterTypeRunSourceSnapshot.lower(value)
+}
+
+
+/**
+ * One tool call step of a run's thread.
+ */
+public struct RunStepSnapshot: Equatable, Hashable {
+    public var id: String
+    public var words: String
+    public var icon: String
+    public var state: String
+    public var input: String
+    public var output: String?
+    public var note: String?
+    public var web: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, words: String, icon: String, state: String, input: String, output: String?, note: String?, web: Bool) {
+        self.id = id
+        self.words = words
+        self.icon = icon
+        self.state = state
+        self.input = input
+        self.output = output
+        self.note = note
+        self.web = web
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RunStepSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRunStepSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RunStepSnapshot {
+        return
+            try RunStepSnapshot(
+                id: FfiConverterString.read(from: &buf), 
+                words: FfiConverterString.read(from: &buf), 
+                icon: FfiConverterString.read(from: &buf), 
+                state: FfiConverterString.read(from: &buf), 
+                input: FfiConverterString.read(from: &buf), 
+                output: FfiConverterOptionString.read(from: &buf), 
+                note: FfiConverterOptionString.read(from: &buf), 
+                web: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RunStepSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.words, into: &buf)
+        FfiConverterString.write(value.icon, into: &buf)
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterString.write(value.input, into: &buf)
+        FfiConverterOptionString.write(value.output, into: &buf)
+        FfiConverterOptionString.write(value.note, into: &buf)
+        FfiConverterBool.write(value.web, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRunStepSnapshot_lift(_ buf: RustBuffer) throws -> RunStepSnapshot {
+    return try FfiConverterTypeRunStepSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRunStepSnapshot_lower(_ value: RunStepSnapshot) -> RustBuffer {
+    return FfiConverterTypeRunStepSnapshot.lower(value)
+}
+
+
+/**
+ * What a run view shows.
+ */
+public struct RunViewSnapshot: Equatable, Hashable {
+    public var row: OrbRunRowSnapshot
+    public var thread: [RunThreadItemSnapshot]
+    public var canStop: Bool
+    public var canContinue: Bool
+    public var plan: [RunPlanItemSnapshot]
+    public var planPath: String?
+    public var hasBrowser: Bool
+    public var files: [RunFileChangeSnapshot]
+    public var sources: [RunSourceSnapshot]
+    public var canUndo: Bool
+    public var undone: Bool
+    public var kept: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(row: OrbRunRowSnapshot, thread: [RunThreadItemSnapshot], canStop: Bool, canContinue: Bool, plan: [RunPlanItemSnapshot], planPath: String?, hasBrowser: Bool, files: [RunFileChangeSnapshot], sources: [RunSourceSnapshot], canUndo: Bool, undone: Bool, kept: [String]) {
+        self.row = row
+        self.thread = thread
+        self.canStop = canStop
+        self.canContinue = canContinue
+        self.plan = plan
+        self.planPath = planPath
+        self.hasBrowser = hasBrowser
+        self.files = files
+        self.sources = sources
+        self.canUndo = canUndo
+        self.undone = undone
+        self.kept = kept
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RunViewSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRunViewSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RunViewSnapshot {
+        return
+            try RunViewSnapshot(
+                row: FfiConverterTypeOrbRunRowSnapshot.read(from: &buf), 
+                thread: FfiConverterSequenceTypeRunThreadItemSnapshot.read(from: &buf), 
+                canStop: FfiConverterBool.read(from: &buf), 
+                canContinue: FfiConverterBool.read(from: &buf), 
+                plan: FfiConverterSequenceTypeRunPlanItemSnapshot.read(from: &buf), 
+                planPath: FfiConverterOptionString.read(from: &buf), 
+                hasBrowser: FfiConverterBool.read(from: &buf), 
+                files: FfiConverterSequenceTypeRunFileChangeSnapshot.read(from: &buf), 
+                sources: FfiConverterSequenceTypeRunSourceSnapshot.read(from: &buf), 
+                canUndo: FfiConverterBool.read(from: &buf), 
+                undone: FfiConverterBool.read(from: &buf), 
+                kept: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RunViewSnapshot, into buf: inout [UInt8]) {
+        FfiConverterTypeOrbRunRowSnapshot.write(value.row, into: &buf)
+        FfiConverterSequenceTypeRunThreadItemSnapshot.write(value.thread, into: &buf)
+        FfiConverterBool.write(value.canStop, into: &buf)
+        FfiConverterBool.write(value.canContinue, into: &buf)
+        FfiConverterSequenceTypeRunPlanItemSnapshot.write(value.plan, into: &buf)
+        FfiConverterOptionString.write(value.planPath, into: &buf)
+        FfiConverterBool.write(value.hasBrowser, into: &buf)
+        FfiConverterSequenceTypeRunFileChangeSnapshot.write(value.files, into: &buf)
+        FfiConverterSequenceTypeRunSourceSnapshot.write(value.sources, into: &buf)
+        FfiConverterBool.write(value.canUndo, into: &buf)
+        FfiConverterBool.write(value.undone, into: &buf)
+        FfiConverterSequenceString.write(value.kept, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRunViewSnapshot_lift(_ buf: RustBuffer) throws -> RunViewSnapshot {
+    return try FfiConverterTypeRunViewSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRunViewSnapshot_lower(_ value: RunViewSnapshot) -> RustBuffer {
+    return FfiConverterTypeRunViewSnapshot.lower(value)
 }
 
 
@@ -7874,6 +11511,12 @@ public enum AccountAction: Equatable, Hashable {
     case endSessions(device: String
     )
     case dismissKit
+    case exportKit(path: String
+    )
+    case confirmExportKit
+    case cancelExportKit
+    case recover(path: String, secret: String
+    )
     case confirmRecovery
     case openInvitation(link: String
     )
@@ -7960,59 +11603,69 @@ public struct FfiConverterTypeAccountAction: FfiConverterRustBuffer {
         
         case 14: return .dismissKit
         
-        case 15: return .confirmRecovery
-        
-        case 16: return .openInvitation(link: try FfiConverterString.read(from: &buf)
+        case 15: return .exportKit(path: try FfiConverterString.read(from: &buf)
         )
         
-        case 17: return .acceptInvitation
+        case 16: return .confirmExportKit
         
-        case 18: return .confirmInvitationCode
+        case 17: return .cancelExportKit
         
-        case 19: return .cancelInvitation
-        
-        case 20: return .download(workspace: try FfiConverterString.read(from: &buf), folder: try FfiConverterString.read(from: &buf)
+        case 18: return .recover(path: try FfiConverterString.read(from: &buf), secret: try FfiConverterString.read(from: &buf)
         )
         
-        case 21: return .downloadInvited(folder: try FfiConverterString.read(from: &buf)
+        case 19: return .confirmRecovery
+        
+        case 20: return .openInvitation(link: try FfiConverterString.read(from: &buf)
         )
         
-        case 22: return .cancelDownload
+        case 21: return .acceptInvitation
         
-        case 23: return .folderNotEmpty
+        case 22: return .confirmInvitationCode
         
-        case 24: return .checkChainAgain(account: try FfiConverterString.read(from: &buf)
+        case 23: return .cancelInvitation
+        
+        case 24: return .download(workspace: try FfiConverterString.read(from: &buf), folder: try FfiConverterString.read(from: &buf)
         )
         
-        case 25: return .startReset
-        
-        case 26: return .confirmReset(code: try FfiConverterString.read(from: &buf)
+        case 25: return .downloadInvited(folder: try FfiConverterString.read(from: &buf)
         )
         
-        case 27: return .confirmResetWait(index: try FfiConverterUInt32.read(from: &buf)
+        case 26: return .cancelDownload
+        
+        case 27: return .folderNotEmpty
+        
+        case 28: return .checkChainAgain(account: try FfiConverterString.read(from: &buf)
         )
         
-        case 28: return .setUpAfterReset(index: try FfiConverterUInt32.read(from: &buf)
+        case 29: return .startReset
+        
+        case 30: return .confirmReset(code: try FfiConverterString.read(from: &buf)
         )
         
-        case 29: return .acceptReset(index: try FfiConverterUInt32.read(from: &buf)
+        case 31: return .confirmResetWait(index: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 30: return .confirmAcceptReset
+        case 32: return .setUpAfterReset(index: try FfiConverterUInt32.read(from: &buf)
+        )
         
-        case 31: return .cancelAcceptReset
+        case 33: return .acceptReset(index: try FfiConverterUInt32.read(from: &buf)
+        )
         
-        case 32: return .signOut
+        case 34: return .confirmAcceptReset
         
-        case 33: return .confirmSignOut
+        case 35: return .cancelAcceptReset
         
-        case 34: return .cancelSignOut
+        case 36: return .signOut
         
-        case 35: return .upgrade
+        case 37: return .confirmSignOut
         
-        case 36: return .manageBilling
+        case 38: return .cancelSignOut
         
-        case 37: return .keepSynced(workspace: try FfiConverterString.read(from: &buf)
+        case 39: return .upgrade
+        
+        case 40: return .manageBilling
+        
+        case 41: return .keepSynced(workspace: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -8084,105 +11737,124 @@ public struct FfiConverterTypeAccountAction: FfiConverterRustBuffer {
             writeInt(&buf, Int32(14))
         
         
-        case .confirmRecovery:
+        case let .exportKit(path):
             writeInt(&buf, Int32(15))
+            FfiConverterString.write(path, into: &buf)
+            
+        
+        case .confirmExportKit:
+            writeInt(&buf, Int32(16))
+        
+        
+        case .cancelExportKit:
+            writeInt(&buf, Int32(17))
+        
+        
+        case let .recover(path,secret):
+            writeInt(&buf, Int32(18))
+            FfiConverterString.write(path, into: &buf)
+            FfiConverterString.write(secret, into: &buf)
+            
+        
+        case .confirmRecovery:
+            writeInt(&buf, Int32(19))
         
         
         case let .openInvitation(link):
-            writeInt(&buf, Int32(16))
+            writeInt(&buf, Int32(20))
             FfiConverterString.write(link, into: &buf)
             
         
         case .acceptInvitation:
-            writeInt(&buf, Int32(17))
+            writeInt(&buf, Int32(21))
         
         
         case .confirmInvitationCode:
-            writeInt(&buf, Int32(18))
+            writeInt(&buf, Int32(22))
         
         
         case .cancelInvitation:
-            writeInt(&buf, Int32(19))
+            writeInt(&buf, Int32(23))
         
         
         case let .download(workspace,folder):
-            writeInt(&buf, Int32(20))
+            writeInt(&buf, Int32(24))
             FfiConverterString.write(workspace, into: &buf)
             FfiConverterString.write(folder, into: &buf)
             
         
         case let .downloadInvited(folder):
-            writeInt(&buf, Int32(21))
+            writeInt(&buf, Int32(25))
             FfiConverterString.write(folder, into: &buf)
             
         
         case .cancelDownload:
-            writeInt(&buf, Int32(22))
+            writeInt(&buf, Int32(26))
         
         
         case .folderNotEmpty:
-            writeInt(&buf, Int32(23))
+            writeInt(&buf, Int32(27))
         
         
         case let .checkChainAgain(account):
-            writeInt(&buf, Int32(24))
+            writeInt(&buf, Int32(28))
             FfiConverterString.write(account, into: &buf)
             
         
         case .startReset:
-            writeInt(&buf, Int32(25))
+            writeInt(&buf, Int32(29))
         
         
         case let .confirmReset(code):
-            writeInt(&buf, Int32(26))
+            writeInt(&buf, Int32(30))
             FfiConverterString.write(code, into: &buf)
             
         
         case let .confirmResetWait(index):
-            writeInt(&buf, Int32(27))
+            writeInt(&buf, Int32(31))
             FfiConverterUInt32.write(index, into: &buf)
             
         
         case let .setUpAfterReset(index):
-            writeInt(&buf, Int32(28))
+            writeInt(&buf, Int32(32))
             FfiConverterUInt32.write(index, into: &buf)
             
         
         case let .acceptReset(index):
-            writeInt(&buf, Int32(29))
+            writeInt(&buf, Int32(33))
             FfiConverterUInt32.write(index, into: &buf)
             
         
         case .confirmAcceptReset:
-            writeInt(&buf, Int32(30))
-        
-        
-        case .cancelAcceptReset:
-            writeInt(&buf, Int32(31))
-        
-        
-        case .signOut:
-            writeInt(&buf, Int32(32))
-        
-        
-        case .confirmSignOut:
-            writeInt(&buf, Int32(33))
-        
-        
-        case .cancelSignOut:
             writeInt(&buf, Int32(34))
         
         
-        case .upgrade:
+        case .cancelAcceptReset:
             writeInt(&buf, Int32(35))
         
         
-        case .manageBilling:
+        case .signOut:
             writeInt(&buf, Int32(36))
         
         
-        case let .keepSynced(workspace):
+        case .confirmSignOut:
             writeInt(&buf, Int32(37))
+        
+        
+        case .cancelSignOut:
+            writeInt(&buf, Int32(38))
+        
+        
+        case .upgrade:
+            writeInt(&buf, Int32(39))
+        
+        
+        case .manageBilling:
+            writeInt(&buf, Int32(40))
+        
+        
+        case let .keepSynced(workspace):
+            writeInt(&buf, Int32(41))
             FfiConverterString.write(workspace, into: &buf)
             
         }
@@ -9047,6 +12719,249 @@ public func FfiConverterTypeLinkActionKind_lift(_ buf: RustBuffer) throws -> Lin
 
 
 /**
+ * What you do in the Members section.
+ */
+
+public enum MembersAction: Equatable, Hashable {
+    
+    case refresh
+    case invite(role: String, yourName: String
+    )
+    case copyLink(invitation: String
+    )
+    case copied
+    case revoke(invitation: String
+    )
+    case setRole(account: String, role: String
+    )
+    case remove(account: String
+    )
+    case transferOwner(account: String
+    )
+    case leave
+    case approve(commit: String
+    )
+    case confirmApproval
+    case cancelApproval
+    case restrict(path: String
+    )
+    case grant(domain: String, account: String, level: String
+    )
+    case takeOff(domain: String, account: String
+    )
+    case handOff(domain: String, account: String
+    )
+    case deleteFolder(domain: String
+    )
+    case confirmMove(rid: String
+    )
+    case confirmHeld(folder: String
+    )
+    case dismissMovedIn
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MembersAction: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMembersAction: FfiConverterRustBuffer {
+    typealias SwiftType = MembersAction
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MembersAction {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .refresh
+        
+        case 2: return .invite(role: try FfiConverterString.read(from: &buf), yourName: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .copyLink(invitation: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .copied
+        
+        case 5: return .revoke(invitation: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .setRole(account: try FfiConverterString.read(from: &buf), role: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 7: return .remove(account: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 8: return .transferOwner(account: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 9: return .leave
+        
+        case 10: return .approve(commit: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 11: return .confirmApproval
+        
+        case 12: return .cancelApproval
+        
+        case 13: return .restrict(path: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 14: return .grant(domain: try FfiConverterString.read(from: &buf), account: try FfiConverterString.read(from: &buf), level: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 15: return .takeOff(domain: try FfiConverterString.read(from: &buf), account: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 16: return .handOff(domain: try FfiConverterString.read(from: &buf), account: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 17: return .deleteFolder(domain: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 18: return .confirmMove(rid: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 19: return .confirmHeld(folder: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 20: return .dismissMovedIn
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MembersAction, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .refresh:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .invite(role,yourName):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(role, into: &buf)
+            FfiConverterString.write(yourName, into: &buf)
+            
+        
+        case let .copyLink(invitation):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(invitation, into: &buf)
+            
+        
+        case .copied:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .revoke(invitation):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(invitation, into: &buf)
+            
+        
+        case let .setRole(account,role):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(account, into: &buf)
+            FfiConverterString.write(role, into: &buf)
+            
+        
+        case let .remove(account):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(account, into: &buf)
+            
+        
+        case let .transferOwner(account):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(account, into: &buf)
+            
+        
+        case .leave:
+            writeInt(&buf, Int32(9))
+        
+        
+        case let .approve(commit):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(commit, into: &buf)
+            
+        
+        case .confirmApproval:
+            writeInt(&buf, Int32(11))
+        
+        
+        case .cancelApproval:
+            writeInt(&buf, Int32(12))
+        
+        
+        case let .restrict(path):
+            writeInt(&buf, Int32(13))
+            FfiConverterString.write(path, into: &buf)
+            
+        
+        case let .grant(domain,account,level):
+            writeInt(&buf, Int32(14))
+            FfiConverterString.write(domain, into: &buf)
+            FfiConverterString.write(account, into: &buf)
+            FfiConverterString.write(level, into: &buf)
+            
+        
+        case let .takeOff(domain,account):
+            writeInt(&buf, Int32(15))
+            FfiConverterString.write(domain, into: &buf)
+            FfiConverterString.write(account, into: &buf)
+            
+        
+        case let .handOff(domain,account):
+            writeInt(&buf, Int32(16))
+            FfiConverterString.write(domain, into: &buf)
+            FfiConverterString.write(account, into: &buf)
+            
+        
+        case let .deleteFolder(domain):
+            writeInt(&buf, Int32(17))
+            FfiConverterString.write(domain, into: &buf)
+            
+        
+        case let .confirmMove(rid):
+            writeInt(&buf, Int32(18))
+            FfiConverterString.write(rid, into: &buf)
+            
+        
+        case let .confirmHeld(folder):
+            writeInt(&buf, Int32(19))
+            FfiConverterString.write(folder, into: &buf)
+            
+        
+        case .dismissMovedIn:
+            writeInt(&buf, Int32(20))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMembersAction_lift(_ buf: RustBuffer) throws -> MembersAction {
+    return try FfiConverterTypeMembersAction.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMembersAction_lower(_ value: MembersAction) -> RustBuffer {
+    return FfiConverterTypeMembersAction.lower(value)
+}
+
+
+
+/**
  * A failure with a stable code and a message written for the person using
  * Noura, or a bridge-level error with a clear cause.
  */
@@ -9442,6 +13357,968 @@ public func FfiConverterTypePluginAction_lift(_ buf: RustBuffer) throws -> Plugi
 #endif
 @Sendable public func FfiConverterTypePluginAction_lower(_ value: PluginAction) -> RustBuffer {
     return FfiConverterTypePluginAction.lower(value)
+}
+
+
+
+/**
+ * Something you did in a plugin view.
+ */
+
+public enum PluginEventSnapshot: Equatable, Hashable {
+    
+    case pressed(node: String
+    )
+    case selected(node: String, item: String
+    )
+    case activated(node: String, item: String
+    )
+    case sorted(node: String, column: String
+    )
+    case changed(node: String, value: PluginInputValueSnapshot
+    )
+    case submitted(node: String, fields: [PluginFieldSnapshot]
+    )
+    case chosen(node: String
+    )
+    case checked(node: String, item: String, checked: Bool
+    )
+    case named(node: String, name: String
+    )
+    case cancelled(node: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PluginEventSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginEventSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginEventSnapshot
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginEventSnapshot {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .pressed(node: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .selected(node: try FfiConverterString.read(from: &buf), item: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .activated(node: try FfiConverterString.read(from: &buf), item: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .sorted(node: try FfiConverterString.read(from: &buf), column: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .changed(node: try FfiConverterString.read(from: &buf), value: try FfiConverterTypePluginInputValueSnapshot.read(from: &buf)
+        )
+        
+        case 6: return .submitted(node: try FfiConverterString.read(from: &buf), fields: try FfiConverterSequenceTypePluginFieldSnapshot.read(from: &buf)
+        )
+        
+        case 7: return .chosen(node: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 8: return .checked(node: try FfiConverterString.read(from: &buf), item: try FfiConverterString.read(from: &buf), checked: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 9: return .named(node: try FfiConverterString.read(from: &buf), name: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 10: return .cancelled(node: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PluginEventSnapshot, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .pressed(node):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(node, into: &buf)
+            
+        
+        case let .selected(node,item):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(node, into: &buf)
+            FfiConverterString.write(item, into: &buf)
+            
+        
+        case let .activated(node,item):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(node, into: &buf)
+            FfiConverterString.write(item, into: &buf)
+            
+        
+        case let .sorted(node,column):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(node, into: &buf)
+            FfiConverterString.write(column, into: &buf)
+            
+        
+        case let .changed(node,value):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(node, into: &buf)
+            FfiConverterTypePluginInputValueSnapshot.write(value, into: &buf)
+            
+        
+        case let .submitted(node,fields):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(node, into: &buf)
+            FfiConverterSequenceTypePluginFieldSnapshot.write(fields, into: &buf)
+            
+        
+        case let .chosen(node):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(node, into: &buf)
+            
+        
+        case let .checked(node,item,checked):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(node, into: &buf)
+            FfiConverterString.write(item, into: &buf)
+            FfiConverterBool.write(checked, into: &buf)
+            
+        
+        case let .named(node,name):
+            writeInt(&buf, Int32(9))
+            FfiConverterString.write(node, into: &buf)
+            FfiConverterString.write(name, into: &buf)
+            
+        
+        case let .cancelled(node):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(node, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginEventSnapshot_lift(_ buf: RustBuffer) throws -> PluginEventSnapshot {
+    return try FfiConverterTypePluginEventSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginEventSnapshot_lower(_ value: PluginEventSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginEventSnapshot.lower(value)
+}
+
+
+
+/**
+ * A part of a page the kernel draws itself.
+ */
+
+public enum PluginHostKindSnapshot: Equatable, Hashable {
+    
+    case waiting
+    case orbCapabilities(orbId: String
+    )
+    case browserPane(runId: String
+    )
+    case runLocation(runId: String
+    )
+    case composerLocation
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PluginHostKindSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginHostKindSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginHostKindSnapshot
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginHostKindSnapshot {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .waiting
+        
+        case 2: return .orbCapabilities(orbId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .browserPane(runId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .runLocation(runId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .composerLocation
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PluginHostKindSnapshot, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .waiting:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .orbCapabilities(orbId):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(orbId, into: &buf)
+            
+        
+        case let .browserPane(runId):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(runId, into: &buf)
+            
+        
+        case let .runLocation(runId):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(runId, into: &buf)
+            
+        
+        case .composerLocation:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginHostKindSnapshot_lift(_ buf: RustBuffer) throws -> PluginHostKindSnapshot {
+    return try FfiConverterTypePluginHostKindSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginHostKindSnapshot_lower(_ value: PluginHostKindSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginHostKindSnapshot.lower(value)
+}
+
+
+
+/**
+ * The kind of a plugin view node.
+ */
+
+public enum PluginNodeKindSnapshot: Equatable, Hashable {
+    
+    case panel(label: String?
+    )
+    case text(text: String
+    )
+    case markdown(markdown: String
+    )
+    case button(label: String
+    )
+    case list(label: String, reorder: Bool, selected: String?, opensOnClick: Bool
+    )
+    case item(label: String, detail: String?, checked: Bool?, warning: String?, color: String?, avatar: PluginAvatarSnapshot?, statusLabel: String?, statusColor: String?
+    )
+    case virtualList(label: String, rows: UInt32
+    )
+    case table(label: String, columns: [PluginTableColumnSnapshot]
+    )
+    case row(cells: [String]
+    )
+    case form(label: String, submit: String, required: [String]
+    )
+    case input(label: String, value: PluginInputValueSnapshot, choices: [PluginChoiceSnapshot]
+    )
+    case nameField(label: String, value: String
+    )
+    case menu(label: String
+    )
+    case menuItem(label: String, enabled: Bool
+    )
+    case separator
+    case board(label: String
+    )
+    case boardColumn(label: String
+    )
+    case card(label: String, detail: String?
+    )
+    case calendar(label: String, mode: String, date: String
+    )
+    case entry(title: String, start: String, end: String?, color: String?
+    )
+    case heading(text: String, level: String, detail: String?, icon: String?
+    )
+    case empty(title: String, detail: String?, icon: String?
+    )
+    case split(firstWidth: UInt32
+    )
+    case sidePanel(label: String, width: UInt32
+    )
+    case avatar(avatar: PluginAvatarSnapshot
+    )
+    case pill(label: String, avatar: PluginAvatarSnapshot?, `open`: Bool
+    )
+    case editable(label: String, value: String, style: String, focus: Bool, icon: String?
+    )
+    case datePicker(label: String, value: String?
+    )
+    case picker(label: String, options: [PluginPickerOptionSnapshot], chosen: String?
+    )
+    case groupedPicker(label: String, search: String, sections: [PluginGroupedPickerSectionSnapshot], chosen: String?
+    )
+    case conversation(label: String
+    )
+    case message(author: String, label: String, text: String, detail: String?, warning: String?
+    )
+    case activity(title: String, state: String
+    )
+    case composer(label: String, value: String, send: String, stop: String?
+    )
+    case popover(label: String, anchor: String
+    )
+    case column(width: UInt32
+    )
+    case section(title: String, count: UInt32?, `open`: Bool?
+    )
+    case linkRow(title: String, subtitle: String?, state: String?, chip: String?, detail: String?
+    )
+    case host(kind: PluginHostKindSnapshot
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PluginNodeKindSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginNodeKindSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginNodeKindSnapshot
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginNodeKindSnapshot {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .panel(label: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 2: return .text(text: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .markdown(markdown: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .button(label: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .list(label: try FfiConverterString.read(from: &buf), reorder: try FfiConverterBool.read(from: &buf), selected: try FfiConverterOptionString.read(from: &buf), opensOnClick: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 6: return .item(label: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), checked: try FfiConverterOptionBool.read(from: &buf), warning: try FfiConverterOptionString.read(from: &buf), color: try FfiConverterOptionString.read(from: &buf), avatar: try FfiConverterOptionTypePluginAvatarSnapshot.read(from: &buf), statusLabel: try FfiConverterOptionString.read(from: &buf), statusColor: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 7: return .virtualList(label: try FfiConverterString.read(from: &buf), rows: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 8: return .table(label: try FfiConverterString.read(from: &buf), columns: try FfiConverterSequenceTypePluginTableColumnSnapshot.read(from: &buf)
+        )
+        
+        case 9: return .row(cells: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 10: return .form(label: try FfiConverterString.read(from: &buf), submit: try FfiConverterString.read(from: &buf), required: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 11: return .input(label: try FfiConverterString.read(from: &buf), value: try FfiConverterTypePluginInputValueSnapshot.read(from: &buf), choices: try FfiConverterSequenceTypePluginChoiceSnapshot.read(from: &buf)
+        )
+        
+        case 12: return .nameField(label: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 13: return .menu(label: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 14: return .menuItem(label: try FfiConverterString.read(from: &buf), enabled: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 15: return .separator
+        
+        case 16: return .board(label: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 17: return .boardColumn(label: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 18: return .card(label: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 19: return .calendar(label: try FfiConverterString.read(from: &buf), mode: try FfiConverterString.read(from: &buf), date: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 20: return .entry(title: try FfiConverterString.read(from: &buf), start: try FfiConverterString.read(from: &buf), end: try FfiConverterOptionString.read(from: &buf), color: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 21: return .heading(text: try FfiConverterString.read(from: &buf), level: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), icon: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 22: return .empty(title: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), icon: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 23: return .split(firstWidth: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 24: return .sidePanel(label: try FfiConverterString.read(from: &buf), width: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 25: return .avatar(avatar: try FfiConverterTypePluginAvatarSnapshot.read(from: &buf)
+        )
+        
+        case 26: return .pill(label: try FfiConverterString.read(from: &buf), avatar: try FfiConverterOptionTypePluginAvatarSnapshot.read(from: &buf), open: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 27: return .editable(label: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf), style: try FfiConverterString.read(from: &buf), focus: try FfiConverterBool.read(from: &buf), icon: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 28: return .datePicker(label: try FfiConverterString.read(from: &buf), value: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 29: return .picker(label: try FfiConverterString.read(from: &buf), options: try FfiConverterSequenceTypePluginPickerOptionSnapshot.read(from: &buf), chosen: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 30: return .groupedPicker(label: try FfiConverterString.read(from: &buf), search: try FfiConverterString.read(from: &buf), sections: try FfiConverterSequenceTypePluginGroupedPickerSectionSnapshot.read(from: &buf), chosen: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 31: return .conversation(label: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 32: return .message(author: try FfiConverterString.read(from: &buf), label: try FfiConverterString.read(from: &buf), text: try FfiConverterString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf), warning: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 33: return .activity(title: try FfiConverterString.read(from: &buf), state: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 34: return .composer(label: try FfiConverterString.read(from: &buf), value: try FfiConverterString.read(from: &buf), send: try FfiConverterString.read(from: &buf), stop: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 35: return .popover(label: try FfiConverterString.read(from: &buf), anchor: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 36: return .column(width: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 37: return .section(title: try FfiConverterString.read(from: &buf), count: try FfiConverterOptionUInt32.read(from: &buf), open: try FfiConverterOptionBool.read(from: &buf)
+        )
+        
+        case 38: return .linkRow(title: try FfiConverterString.read(from: &buf), subtitle: try FfiConverterOptionString.read(from: &buf), state: try FfiConverterOptionString.read(from: &buf), chip: try FfiConverterOptionString.read(from: &buf), detail: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 39: return .host(kind: try FfiConverterTypePluginHostKindSnapshot.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PluginNodeKindSnapshot, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .panel(label):
+            writeInt(&buf, Int32(1))
+            FfiConverterOptionString.write(label, into: &buf)
+            
+        
+        case let .text(text):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case let .markdown(markdown):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(markdown, into: &buf)
+            
+        
+        case let .button(label):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(label, into: &buf)
+            
+        
+        case let .list(label,reorder,selected,opensOnClick):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterBool.write(reorder, into: &buf)
+            FfiConverterOptionString.write(selected, into: &buf)
+            FfiConverterBool.write(opensOnClick, into: &buf)
+            
+        
+        case let .item(label,detail,checked,warning,color,avatar,statusLabel,statusColor):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterOptionString.write(detail, into: &buf)
+            FfiConverterOptionBool.write(checked, into: &buf)
+            FfiConverterOptionString.write(warning, into: &buf)
+            FfiConverterOptionString.write(color, into: &buf)
+            FfiConverterOptionTypePluginAvatarSnapshot.write(avatar, into: &buf)
+            FfiConverterOptionString.write(statusLabel, into: &buf)
+            FfiConverterOptionString.write(statusColor, into: &buf)
+            
+        
+        case let .virtualList(label,rows):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterUInt32.write(rows, into: &buf)
+            
+        
+        case let .table(label,columns):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterSequenceTypePluginTableColumnSnapshot.write(columns, into: &buf)
+            
+        
+        case let .row(cells):
+            writeInt(&buf, Int32(9))
+            FfiConverterSequenceString.write(cells, into: &buf)
+            
+        
+        case let .form(label,submit,required):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterString.write(submit, into: &buf)
+            FfiConverterSequenceString.write(required, into: &buf)
+            
+        
+        case let .input(label,value,choices):
+            writeInt(&buf, Int32(11))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterTypePluginInputValueSnapshot.write(value, into: &buf)
+            FfiConverterSequenceTypePluginChoiceSnapshot.write(choices, into: &buf)
+            
+        
+        case let .nameField(label,value):
+            writeInt(&buf, Int32(12))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+            
+        
+        case let .menu(label):
+            writeInt(&buf, Int32(13))
+            FfiConverterString.write(label, into: &buf)
+            
+        
+        case let .menuItem(label,enabled):
+            writeInt(&buf, Int32(14))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterBool.write(enabled, into: &buf)
+            
+        
+        case .separator:
+            writeInt(&buf, Int32(15))
+        
+        
+        case let .board(label):
+            writeInt(&buf, Int32(16))
+            FfiConverterString.write(label, into: &buf)
+            
+        
+        case let .boardColumn(label):
+            writeInt(&buf, Int32(17))
+            FfiConverterString.write(label, into: &buf)
+            
+        
+        case let .card(label,detail):
+            writeInt(&buf, Int32(18))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterOptionString.write(detail, into: &buf)
+            
+        
+        case let .calendar(label,mode,date):
+            writeInt(&buf, Int32(19))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterString.write(mode, into: &buf)
+            FfiConverterString.write(date, into: &buf)
+            
+        
+        case let .entry(title,start,end,color):
+            writeInt(&buf, Int32(20))
+            FfiConverterString.write(title, into: &buf)
+            FfiConverterString.write(start, into: &buf)
+            FfiConverterOptionString.write(end, into: &buf)
+            FfiConverterOptionString.write(color, into: &buf)
+            
+        
+        case let .heading(text,level,detail,icon):
+            writeInt(&buf, Int32(21))
+            FfiConverterString.write(text, into: &buf)
+            FfiConverterString.write(level, into: &buf)
+            FfiConverterOptionString.write(detail, into: &buf)
+            FfiConverterOptionString.write(icon, into: &buf)
+            
+        
+        case let .empty(title,detail,icon):
+            writeInt(&buf, Int32(22))
+            FfiConverterString.write(title, into: &buf)
+            FfiConverterOptionString.write(detail, into: &buf)
+            FfiConverterOptionString.write(icon, into: &buf)
+            
+        
+        case let .split(firstWidth):
+            writeInt(&buf, Int32(23))
+            FfiConverterUInt32.write(firstWidth, into: &buf)
+            
+        
+        case let .sidePanel(label,width):
+            writeInt(&buf, Int32(24))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterUInt32.write(width, into: &buf)
+            
+        
+        case let .avatar(avatar):
+            writeInt(&buf, Int32(25))
+            FfiConverterTypePluginAvatarSnapshot.write(avatar, into: &buf)
+            
+        
+        case let .pill(label,avatar,`open`):
+            writeInt(&buf, Int32(26))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterOptionTypePluginAvatarSnapshot.write(avatar, into: &buf)
+            FfiConverterBool.write(`open`, into: &buf)
+            
+        
+        case let .editable(label,value,style,focus,icon):
+            writeInt(&buf, Int32(27))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+            FfiConverterString.write(style, into: &buf)
+            FfiConverterBool.write(focus, into: &buf)
+            FfiConverterOptionString.write(icon, into: &buf)
+            
+        
+        case let .datePicker(label,value):
+            writeInt(&buf, Int32(28))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterOptionString.write(value, into: &buf)
+            
+        
+        case let .picker(label,options,chosen):
+            writeInt(&buf, Int32(29))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterSequenceTypePluginPickerOptionSnapshot.write(options, into: &buf)
+            FfiConverterOptionString.write(chosen, into: &buf)
+            
+        
+        case let .groupedPicker(label,search,sections,chosen):
+            writeInt(&buf, Int32(30))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterString.write(search, into: &buf)
+            FfiConverterSequenceTypePluginGroupedPickerSectionSnapshot.write(sections, into: &buf)
+            FfiConverterOptionString.write(chosen, into: &buf)
+            
+        
+        case let .conversation(label):
+            writeInt(&buf, Int32(31))
+            FfiConverterString.write(label, into: &buf)
+            
+        
+        case let .message(author,label,text,detail,warning):
+            writeInt(&buf, Int32(32))
+            FfiConverterString.write(author, into: &buf)
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterString.write(text, into: &buf)
+            FfiConverterOptionString.write(detail, into: &buf)
+            FfiConverterOptionString.write(warning, into: &buf)
+            
+        
+        case let .activity(title,state):
+            writeInt(&buf, Int32(33))
+            FfiConverterString.write(title, into: &buf)
+            FfiConverterString.write(state, into: &buf)
+            
+        
+        case let .composer(label,value,send,stop):
+            writeInt(&buf, Int32(34))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+            FfiConverterString.write(send, into: &buf)
+            FfiConverterOptionString.write(stop, into: &buf)
+            
+        
+        case let .popover(label,anchor):
+            writeInt(&buf, Int32(35))
+            FfiConverterString.write(label, into: &buf)
+            FfiConverterString.write(anchor, into: &buf)
+            
+        
+        case let .column(width):
+            writeInt(&buf, Int32(36))
+            FfiConverterUInt32.write(width, into: &buf)
+            
+        
+        case let .section(title,count,`open`):
+            writeInt(&buf, Int32(37))
+            FfiConverterString.write(title, into: &buf)
+            FfiConverterOptionUInt32.write(count, into: &buf)
+            FfiConverterOptionBool.write(`open`, into: &buf)
+            
+        
+        case let .linkRow(title,subtitle,state,chip,detail):
+            writeInt(&buf, Int32(38))
+            FfiConverterString.write(title, into: &buf)
+            FfiConverterOptionString.write(subtitle, into: &buf)
+            FfiConverterOptionString.write(state, into: &buf)
+            FfiConverterOptionString.write(chip, into: &buf)
+            FfiConverterOptionString.write(detail, into: &buf)
+            
+        
+        case let .host(kind):
+            writeInt(&buf, Int32(39))
+            FfiConverterTypePluginHostKindSnapshot.write(kind, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginNodeKindSnapshot_lift(_ buf: RustBuffer) throws -> PluginNodeKindSnapshot {
+    return try FfiConverterTypePluginNodeKindSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginNodeKindSnapshot_lower(_ value: PluginNodeKindSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginNodeKindSnapshot.lower(value)
+}
+
+
+
+/**
+ * Where a plugin view lives.
+ */
+
+public enum PluginPlaceSnapshot: Equatable, Hashable {
+    
+    case page(pageId: String
+    )
+    case sidebar(pageId: String
+    )
+    case settings(sectionId: String
+    )
+    case inbox(pluginId: String, sectionId: String
+    )
+    case panel(tabId: UInt64
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PluginPlaceSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePluginPlaceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginPlaceSnapshot
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PluginPlaceSnapshot {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .page(pageId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .sidebar(pageId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .settings(sectionId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .inbox(pluginId: try FfiConverterString.read(from: &buf), sectionId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .panel(tabId: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PluginPlaceSnapshot, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .page(pageId):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(pageId, into: &buf)
+            
+        
+        case let .sidebar(pageId):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(pageId, into: &buf)
+            
+        
+        case let .settings(sectionId):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(sectionId, into: &buf)
+            
+        
+        case let .inbox(pluginId,sectionId):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(pluginId, into: &buf)
+            FfiConverterString.write(sectionId, into: &buf)
+            
+        
+        case let .panel(tabId):
+            writeInt(&buf, Int32(5))
+            FfiConverterUInt64.write(tabId, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePluginPlaceSnapshot_lift(_ buf: RustBuffer) throws -> PluginPlaceSnapshot {
+    return try FfiConverterTypePluginPlaceSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePluginPlaceSnapshot_lower(_ value: PluginPlaceSnapshot) -> RustBuffer {
+    return FfiConverterTypePluginPlaceSnapshot.lower(value)
+}
+
+
+
+/**
+ * One item of a run's thread.
+ */
+
+public enum RunThreadItemSnapshot: Equatable, Hashable {
+    
+    case message(message: RunMessageSnapshot
+    )
+    case step(step: RunStepSnapshot
+    )
+    case line(text: String
+    )
+    case runCard(row: OrbRunRowSnapshot
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RunThreadItemSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRunThreadItemSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = RunThreadItemSnapshot
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RunThreadItemSnapshot {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .message(message: try FfiConverterTypeRunMessageSnapshot.read(from: &buf)
+        )
+        
+        case 2: return .step(step: try FfiConverterTypeRunStepSnapshot.read(from: &buf)
+        )
+        
+        case 3: return .line(text: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .runCard(row: try FfiConverterTypeOrbRunRowSnapshot.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RunThreadItemSnapshot, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .message(message):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeRunMessageSnapshot.write(message, into: &buf)
+            
+        
+        case let .step(step):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeRunStepSnapshot.write(step, into: &buf)
+            
+        
+        case let .line(text):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case let .runCard(row):
+            writeInt(&buf, Int32(4))
+            FfiConverterTypeOrbRunRowSnapshot.write(row, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRunThreadItemSnapshot_lift(_ buf: RustBuffer) throws -> RunThreadItemSnapshot {
+    return try FfiConverterTypeRunThreadItemSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRunThreadItemSnapshot_lower(_ value: RunThreadItemSnapshot) -> RustBuffer {
+    return FfiConverterTypeRunThreadItemSnapshot.lower(value)
 }
 
 
@@ -10319,6 +15196,30 @@ fileprivate struct FfiConverterOptionTypeAccountInvitationSnapshot: FfiConverter
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeAccountKitReplacementSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = AccountKitReplacementSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountKitReplacementSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountKitReplacementSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeAccountKitSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = AccountKitSnapshot?
 
@@ -10463,6 +15364,30 @@ fileprivate struct FfiConverterOptionTypeErrorInfo: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMemberApprovalSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = MemberApprovalSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMemberApprovalSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMemberApprovalSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNoteConflictSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = NoteConflictSnapshot?
 
@@ -10551,6 +15476,150 @@ fileprivate struct FfiConverterOptionTypeOpenFileResult: FfiConverterRustBuffer 
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeOpenFileResult.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeOrbPlaceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = OrbPlaceSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeOrbPlaceSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeOrbPlaceSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeOrbReviewSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = OrbReviewSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeOrbReviewSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeOrbReviewSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypePluginAvatarSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginAvatarSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePluginAvatarSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePluginAvatarSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypePluginNodeSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginNodeSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePluginNodeSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePluginNodeSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypePluginRowSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginRowSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePluginRowSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePluginRowSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypePluginViewSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = PluginViewSnapshot?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePluginViewSnapshot.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePluginViewSnapshot.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -10779,6 +15848,31 @@ fileprivate struct FfiConverterSequenceTypeAccountDeviceSnapshot: FfiConverterRu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAccountKitReplacementDeviceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [AccountKitReplacementDeviceSnapshot]
+
+    public static func write(_ value: [AccountKitReplacementDeviceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccountKitReplacementDeviceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccountKitReplacementDeviceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccountKitReplacementDeviceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccountKitReplacementDeviceSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAccountLabeledDeviceSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = [AccountLabeledDeviceSnapshot]
 
@@ -10896,6 +15990,31 @@ fileprivate struct FfiConverterSequenceTypeAccountWorkspaceSnapshot: FfiConverte
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeAccountWorkspaceSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAiProviderChoiceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [AiProviderChoiceSnapshot]
+
+    public static func write(_ value: [AiProviderChoiceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAiProviderChoiceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AiProviderChoiceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AiProviderChoiceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAiProviderChoiceSnapshot.read(from: &buf))
         }
         return seq
     }
@@ -11029,6 +16148,206 @@ fileprivate struct FfiConverterSequenceTypeInboxSectionSnapshot: FfiConverterRus
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeMemberFolderCandidateSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [MemberFolderCandidateSnapshot]
+
+    public static func write(_ value: [MemberFolderCandidateSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMemberFolderCandidateSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MemberFolderCandidateSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MemberFolderCandidateSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMemberFolderCandidateSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMemberFolderGrantSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [MemberFolderGrantSnapshot]
+
+    public static func write(_ value: [MemberFolderGrantSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMemberFolderGrantSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MemberFolderGrantSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MemberFolderGrantSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMemberFolderGrantSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMemberFolderSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [MemberFolderSnapshot]
+
+    public static func write(_ value: [MemberFolderSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMemberFolderSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MemberFolderSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MemberFolderSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMemberFolderSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMemberHeldSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [MemberHeldSnapshot]
+
+    public static func write(_ value: [MemberHeldSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMemberHeldSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MemberHeldSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MemberHeldSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMemberHeldSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMemberInvitationSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [MemberInvitationSnapshot]
+
+    public static func write(_ value: [MemberInvitationSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMemberInvitationSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MemberInvitationSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MemberInvitationSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMemberInvitationSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMemberMoveSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [MemberMoveSnapshot]
+
+    public static func write(_ value: [MemberMoveSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMemberMoveSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MemberMoveSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MemberMoveSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMemberMoveSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMemberRequestSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [MemberRequestSnapshot]
+
+    public static func write(_ value: [MemberRequestSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMemberRequestSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MemberRequestSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MemberRequestSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMemberRequestSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMemberSummarySnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [MemberSummarySnapshot]
+
+    public static func write(_ value: [MemberSummarySnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMemberSummarySnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MemberSummarySnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MemberSummarySnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMemberSummarySnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeNoteCursorRangeSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = [NoteCursorRangeSnapshot]
 
@@ -11079,6 +16398,31 @@ fileprivate struct FfiConverterSequenceTypeNoteCursorSnapshot: FfiConverterRustB
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeOrbCapabilityPlaceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [OrbCapabilityPlaceSnapshot]
+
+    public static func write(_ value: [OrbCapabilityPlaceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOrbCapabilityPlaceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OrbCapabilityPlaceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OrbCapabilityPlaceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOrbCapabilityPlaceSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeOrbMessageSummary: FfiConverterRustBuffer {
     typealias SwiftType = [OrbMessageSummary]
 
@@ -11096,6 +16440,156 @@ fileprivate struct FfiConverterSequenceTypeOrbMessageSummary: FfiConverterRustBu
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeOrbMessageSummary.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOrbPlaceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [OrbPlaceSnapshot]
+
+    public static func write(_ value: [OrbPlaceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOrbPlaceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OrbPlaceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OrbPlaceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOrbPlaceSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOrbReviewChangeSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [OrbReviewChangeSnapshot]
+
+    public static func write(_ value: [OrbReviewChangeSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOrbReviewChangeSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OrbReviewChangeSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OrbReviewChangeSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOrbReviewChangeSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOrbRunRowSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [OrbRunRowSnapshot]
+
+    public static func write(_ value: [OrbRunRowSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOrbRunRowSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OrbRunRowSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OrbRunRowSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOrbRunRowSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOrbRunSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [OrbRunSnapshot]
+
+    public static func write(_ value: [OrbRunSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOrbRunSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OrbRunSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OrbRunSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOrbRunSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOrbScheduleSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [OrbScheduleSnapshot]
+
+    public static func write(_ value: [OrbScheduleSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOrbScheduleSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OrbScheduleSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OrbScheduleSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOrbScheduleSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOrbSuggestionSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [OrbSuggestionSnapshot]
+
+    public static func write(_ value: [OrbSuggestionSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOrbSuggestionSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OrbSuggestionSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OrbSuggestionSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOrbSuggestionSnapshot.read(from: &buf))
         }
         return seq
     }
@@ -11129,6 +16623,31 @@ fileprivate struct FfiConverterSequenceTypeOrbSummary: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeOrbSummarySnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [OrbSummarySnapshot]
+
+    public static func write(_ value: [OrbSummarySnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOrbSummarySnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OrbSummarySnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OrbSummarySnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOrbSummarySnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeOrbThreadSummary: FfiConverterRustBuffer {
     typealias SwiftType = [OrbThreadSummary]
 
@@ -11154,6 +16673,231 @@ fileprivate struct FfiConverterSequenceTypeOrbThreadSummary: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePluginChoiceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginChoiceSnapshot]
+
+    public static func write(_ value: [PluginChoiceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginChoiceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginChoiceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginChoiceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginChoiceSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginFieldSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginFieldSnapshot]
+
+    public static func write(_ value: [PluginFieldSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginFieldSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginFieldSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginFieldSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginFieldSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginGroupedPickerOptionSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginGroupedPickerOptionSnapshot]
+
+    public static func write(_ value: [PluginGroupedPickerOptionSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginGroupedPickerOptionSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginGroupedPickerOptionSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginGroupedPickerOptionSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginGroupedPickerOptionSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginGroupedPickerSectionSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginGroupedPickerSectionSnapshot]
+
+    public static func write(_ value: [PluginGroupedPickerSectionSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginGroupedPickerSectionSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginGroupedPickerSectionSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginGroupedPickerSectionSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginGroupedPickerSectionSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginInboxSectionSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginInboxSectionSnapshot]
+
+    public static func write(_ value: [PluginInboxSectionSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginInboxSectionSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginInboxSectionSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginInboxSectionSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginInboxSectionSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginNodeSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginNodeSnapshot]
+
+    public static func write(_ value: [PluginNodeSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginNodeSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginNodeSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginNodeSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginNodeSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginPageSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginPageSnapshot]
+
+    public static func write(_ value: [PluginPageSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginPageSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginPageSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginPageSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginPageSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginPickerOptionSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginPickerOptionSnapshot]
+
+    public static func write(_ value: [PluginPickerOptionSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginPickerOptionSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginPickerOptionSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginPickerOptionSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginPickerOptionSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginSettingsPageSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginSettingsPageSnapshot]
+
+    public static func write(_ value: [PluginSettingsPageSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginSettingsPageSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginSettingsPageSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginSettingsPageSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginSettingsPageSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePluginSnapshot: FfiConverterRustBuffer {
     typealias SwiftType = [PluginSnapshot]
 
@@ -11171,6 +16915,31 @@ fileprivate struct FfiConverterSequenceTypePluginSnapshot: FfiConverterRustBuffe
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypePluginSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePluginTableColumnSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginTableColumnSnapshot]
+
+    public static func write(_ value: [PluginTableColumnSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePluginTableColumnSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginTableColumnSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginTableColumnSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePluginTableColumnSnapshot.read(from: &buf))
         }
         return seq
     }
@@ -11321,6 +17090,81 @@ fileprivate struct FfiConverterSequenceTypeRecentWorkspaceSnapshot: FfiConverter
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeRecentWorkspaceSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeRunFileChangeSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [RunFileChangeSnapshot]
+
+    public static func write(_ value: [RunFileChangeSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRunFileChangeSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RunFileChangeSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RunFileChangeSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRunFileChangeSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeRunPlanItemSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [RunPlanItemSnapshot]
+
+    public static func write(_ value: [RunPlanItemSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRunPlanItemSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RunPlanItemSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RunPlanItemSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRunPlanItemSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeRunSourceSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [RunSourceSnapshot]
+
+    public static func write(_ value: [RunSourceSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRunSourceSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RunSourceSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RunSourceSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRunSourceSnapshot.read(from: &buf))
         }
         return seq
     }
@@ -11676,6 +17520,56 @@ fileprivate struct FfiConverterSequenceTypeChangeKind: FfiConverterRustBuffer {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeRunThreadItemSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [RunThreadItemSnapshot]
+
+    public static func write(_ value: [RunThreadItemSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRunThreadItemSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RunThreadItemSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RunThreadItemSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRunThreadItemSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceOptionTypePluginRowSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [PluginRowSnapshot?]
+
+    public static func write(_ value: [PluginRowSnapshot?], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterOptionTypePluginRowSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PluginRowSnapshot?] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PluginRowSnapshot?]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterOptionTypePluginRowSnapshot.read(from: &buf))
+        }
+        return seq
+    }
+}
+
 private enum InitializationResult {
     case ok
     case contractVersionMismatch
@@ -11709,6 +17603,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_actual_size() != 52643) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_ai_provider_choices() != 56136) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_answer_orb_review() != 13115) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_background_refresh() != 18474) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11718,13 +17618,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_close_tab() != 43095) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_connect_ai_provider() != 59184) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_continue_ai_run() != 49638) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_copy_text() != 38746) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_create_attachment() != 19134) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_create_folder() != 22550) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_create_named_note() != 21131) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_create_orb() != 47645) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_create_workspace() != 43467) {
@@ -11749,6 +17661,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_initial_state() != 23200) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_members_action() != 47046) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_members_snapshot() != 39372) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_move_item() != 21709) {
@@ -11778,7 +17696,49 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_open_workspace() != 46790) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_orb_capabilities() != 5072) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_orb_review() != 18878) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_orb_runs() != 6985) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_orbs() != 58974) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_orbs_home() != 55784) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_orbs_list() != 33006) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_inbox_section_view() != 43906) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_inbox_sections() != 40419) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_page_view() != 65405) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_pages() != 15630) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_panel_view() != 18668) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_rows() != 5953) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_settings_pages() != 16382) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_settings_view() != 5847) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_plugin_sidebar_view() != 39057) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_plugins() != 44147) {
@@ -11790,13 +17750,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mobile_ffi_checksum_method_mobileapp_quick_open() != 53102) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_read_attachment() != 58513) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_read_note_details() != 64026) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_read_run_view() != 38859) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_remove_recent() != 40737) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_rename_item() != 38971) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_review_orb() != 26442) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_save_note() != 50417) {
@@ -11812,6 +17781,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_send_orb_message() != 64766) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_send_plugin_event() != 10047) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_send_to_orb() != 25616) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_set_appearance() != 29584) {
@@ -11869,6 +17844,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_try_again() != 23625) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mobile_ffi_checksum_method_mobileapp_undo_ai_run() != 55585) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mobile_ffi_checksum_method_mobileapp_unsubscribe() != 23979) {

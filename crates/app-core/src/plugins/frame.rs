@@ -130,7 +130,7 @@ impl PluginFrame {
     }
 
     /// The running plugins' pages in Settings, as (section ID, title).
-    pub(crate) fn settings_pages(&self) -> &[(String, String)] {
+    pub fn settings_pages(&self) -> &[(String, String)] {
         &self.settings
     }
 

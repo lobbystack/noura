@@ -7046,6 +7046,7 @@ dependencies = [
  "editor-core",
  "jiff",
  "local-core",
+ "plugin-host",
  "serde_json",
  "sync-key-envelope",
  "sync-protocol",

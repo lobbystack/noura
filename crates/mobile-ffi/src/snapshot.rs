@@ -35,6 +35,10 @@ impl TabMap {
     pub(crate) fn resolve(&self, id: u64) -> Option<app_core::TabId> {
         self.by_ffi.get(&id).copied()
     }
+
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (u64, app_core::TabId)> + '_ {
+        self.by_ffi.iter().map(|(id, tab)| (*id, *tab))
+    }
 }
 
 pub(crate) fn platform_info(config: &MobileConfig) -> PlatformInfoSnapshot {
@@ -613,6 +617,21 @@ fn account_signed_in(view: &app_core::account::SignedInView) -> AccountSignedInS
             path: kit.path.to_string_lossy().into_owned(),
             secret: kit.secret.to_string(),
         }),
+        kit_replacement: view.kit_replacement.as_ref().map(|replacement| {
+            AccountKitReplacementSnapshot {
+                path: replacement.path.to_string_lossy().into_owned(),
+                devices: replacement
+                    .devices
+                    .iter()
+                    .map(|(device, label)| AccountKitReplacementDeviceSnapshot {
+                        device: device.to_hex(),
+                        label: label.clone(),
+                        keep: replacement.keep.contains(device),
+                    })
+                    .collect(),
+            }
+        }),
+        downloading: view.downloading.map(|workspace| workspace.to_hex()),
         offer_kit: view.offer_kit,
         plan: view.plan.as_ref().map(|plan| AccountPlanSnapshot {
             name: plan.name.clone(),
@@ -649,6 +668,7 @@ fn account_recovery(view: &app_core::account::RecoveryView) -> AccountRecoverySn
             .map(|(device, label)| AccountLabeledDeviceSnapshot {
                 device: device.to_hex(),
                 label: label.clone(),
+                keep: view.keep.contains(device),
             })
             .collect(),
     }
@@ -820,4 +840,972 @@ pub(crate) fn sync_screen(app: &App) -> SyncSnapshot {
         last_success: screen.last_success,
         busy: screen.busy,
     }
+}
+
+fn color_name(color: &plugin_host::Color) -> String {
+    match color {
+        plugin_host::Color::Red => "red",
+        plugin_host::Color::Orange => "orange",
+        plugin_host::Color::Yellow => "yellow",
+        plugin_host::Color::Green => "green",
+        plugin_host::Color::Blue => "blue",
+        plugin_host::Color::Purple => "purple",
+        plugin_host::Color::Brown => "brown",
+        plugin_host::Color::Gray => "gray",
+    }
+    .to_owned()
+}
+
+fn avatar_snapshot(avatar: &plugin_host::Avatar) -> PluginAvatarSnapshot {
+    PluginAvatarSnapshot {
+        text: avatar.text.clone(),
+        color: avatar.color.as_ref().map(color_name),
+    }
+}
+
+fn input_value_snapshot(value: &plugin_host::Value) -> PluginInputValueSnapshot {
+    match value {
+        plugin_host::Value::Text(text) => PluginInputValueSnapshot {
+            kind: "text".to_owned(),
+            text: Some(text.clone()),
+            flag: None,
+            choice: None,
+            date: None,
+        },
+        plugin_host::Value::Multiline(text) => PluginInputValueSnapshot {
+            kind: "multiline".to_owned(),
+            text: Some(text.clone()),
+            flag: None,
+            choice: None,
+            date: None,
+        },
+        plugin_host::Value::Checkbox(on) => PluginInputValueSnapshot {
+            kind: "checkbox".to_owned(),
+            text: None,
+            flag: Some(*on),
+            choice: None,
+            date: None,
+        },
+        plugin_host::Value::Choice(choice) => PluginInputValueSnapshot {
+            kind: "choice".to_owned(),
+            text: None,
+            flag: None,
+            choice: choice.clone(),
+            date: None,
+        },
+        plugin_host::Value::Date(date) => PluginInputValueSnapshot {
+            kind: "date".to_owned(),
+            text: None,
+            flag: None,
+            choice: None,
+            date: date.clone(),
+        },
+        plugin_host::Value::DateTime(date) => PluginInputValueSnapshot {
+            kind: "dateTime".to_owned(),
+            text: None,
+            flag: None,
+            choice: None,
+            date: date.clone(),
+        },
+    }
+}
+
+fn activity_state_name(state: &plugin_host::ActivityState) -> String {
+    match state {
+        plugin_host::ActivityState::Waiting => "waiting",
+        plugin_host::ActivityState::Running => "running",
+        plugin_host::ActivityState::Done => "done",
+        plugin_host::ActivityState::Failed => "failed",
+        plugin_host::ActivityState::Denied => "denied",
+        plugin_host::ActivityState::Stopped => "stopped",
+    }
+    .to_owned()
+}
+
+fn heading_level_name(level: &plugin_host::HeadingLevel) -> String {
+    match level {
+        plugin_host::HeadingLevel::Page => "page",
+        plugin_host::HeadingLevel::Section => "section",
+        plugin_host::HeadingLevel::Period => "period",
+    }
+    .to_owned()
+}
+
+fn editable_style_name(style: &plugin_host::EditableStyle) -> String {
+    match style {
+        plugin_host::EditableStyle::Title => "title",
+        plugin_host::EditableStyle::Body => "body",
+        plugin_host::EditableStyle::Add => "add",
+        plugin_host::EditableStyle::Line => "line",
+    }
+    .to_owned()
+}
+
+fn icon_name(icon: &plugin_host::Icon) -> String {
+    match icon {
+        plugin_host::Icon::Calendar => "calendar",
+        plugin_host::Icon::Done => "done",
+        plugin_host::Icon::Folder => "folder",
+        plugin_host::Icon::Note => "note",
+        plugin_host::Icon::Tasks => "tasks",
+        plugin_host::Icon::Person => "person",
+    }
+    .to_owned()
+}
+
+fn calendar_mode_name(mode: &plugin_host::CalendarMode) -> String {
+    match mode {
+        plugin_host::CalendarMode::Month => "month",
+        plugin_host::CalendarMode::Week => "week",
+        plugin_host::CalendarMode::Day => "day",
+    }
+    .to_owned()
+}
+
+fn sort_order_name(order: &plugin_host::SortOrder) -> String {
+    match order {
+        plugin_host::SortOrder::Ascending => "ascending",
+        plugin_host::SortOrder::Descending => "descending",
+    }
+    .to_owned()
+}
+
+fn host_kind_snapshot(kind: &plugin_host::HostKind) -> PluginHostKindSnapshot {
+    match kind {
+        plugin_host::HostKind::Waiting => PluginHostKindSnapshot::Waiting,
+        plugin_host::HostKind::OrbCapabilities(orb_id) => PluginHostKindSnapshot::OrbCapabilities {
+            orb_id: orb_id.clone(),
+        },
+        plugin_host::HostKind::BrowserPane(run_id) => PluginHostKindSnapshot::BrowserPane {
+            run_id: run_id.clone(),
+        },
+        plugin_host::HostKind::RunLocation(run_id) => PluginHostKindSnapshot::RunLocation {
+            run_id: run_id.clone(),
+        },
+        plugin_host::HostKind::ComposerLocation => PluginHostKindSnapshot::ComposerLocation,
+    }
+}
+
+fn plugin_node_kind(kind: &plugin_host::ViewKind) -> PluginNodeKindSnapshot {
+    use plugin_host::ViewKind as K;
+    match kind {
+        K::Panel { label } => PluginNodeKindSnapshot::Panel {
+            label: label.clone(),
+        },
+        K::Text(text) => PluginNodeKindSnapshot::Text { text: text.clone() },
+        K::Markdown(markdown) => PluginNodeKindSnapshot::Markdown {
+            markdown: markdown.clone(),
+        },
+        K::Button { label } => PluginNodeKindSnapshot::Button {
+            label: label.clone(),
+        },
+        K::List {
+            label,
+            reorder,
+            selected,
+            opens_on_click,
+        } => PluginNodeKindSnapshot::List {
+            label: label.clone(),
+            reorder: *reorder,
+            selected: selected.clone(),
+            opens_on_click: *opens_on_click,
+        },
+        K::Item {
+            label,
+            detail,
+            checked,
+            warning,
+            color,
+            avatar,
+            status,
+        } => PluginNodeKindSnapshot::Item {
+            label: label.clone(),
+            detail: detail.clone(),
+            checked: *checked,
+            warning: warning.clone(),
+            color: color.as_ref().map(color_name),
+            avatar: avatar.as_ref().map(avatar_snapshot),
+            status_label: status.as_ref().map(|s| s.label.clone()),
+            status_color: status.as_ref().map(|s| color_name(&s.color)),
+        },
+        K::VirtualList { label, rows } => PluginNodeKindSnapshot::VirtualList {
+            label: label.clone(),
+            rows: *rows,
+        },
+        K::Table { label, columns } => PluginNodeKindSnapshot::Table {
+            label: label.clone(),
+            columns: columns
+                .iter()
+                .map(|column| PluginTableColumnSnapshot {
+                    id: column.id.clone(),
+                    title: column.title.clone(),
+                    sorted: column.sorted.as_ref().map(sort_order_name),
+                })
+                .collect(),
+        },
+        K::Row { cells } => PluginNodeKindSnapshot::Row {
+            cells: cells.clone(),
+        },
+        K::Form {
+            label,
+            submit,
+            required,
+        } => PluginNodeKindSnapshot::Form {
+            label: label.clone(),
+            submit: submit.clone(),
+            required: required.clone(),
+        },
+        K::Input {
+            label,
+            value,
+            choices,
+        } => PluginNodeKindSnapshot::Input {
+            label: label.clone(),
+            value: input_value_snapshot(value),
+            choices: choices
+                .iter()
+                .map(|choice| PluginChoiceSnapshot {
+                    id: choice.id.clone(),
+                    label: choice.label.clone(),
+                })
+                .collect(),
+        },
+        K::NameField { label, value } => PluginNodeKindSnapshot::NameField {
+            label: label.clone(),
+            value: value.clone(),
+        },
+        K::Menu { label } => PluginNodeKindSnapshot::Menu {
+            label: label.clone(),
+        },
+        K::MenuItem { label, enabled } => PluginNodeKindSnapshot::MenuItem {
+            label: label.clone(),
+            enabled: *enabled,
+        },
+        K::Separator => PluginNodeKindSnapshot::Separator,
+        K::Board { label } => PluginNodeKindSnapshot::Board {
+            label: label.clone(),
+        },
+        K::BoardColumn { label } => PluginNodeKindSnapshot::BoardColumn {
+            label: label.clone(),
+        },
+        K::Card { label, detail } => PluginNodeKindSnapshot::Card {
+            label: label.clone(),
+            detail: detail.clone(),
+        },
+        K::Calendar { label, mode, date } => PluginNodeKindSnapshot::Calendar {
+            label: label.clone(),
+            mode: calendar_mode_name(mode),
+            date: date.clone(),
+        },
+        K::Entry {
+            title,
+            start,
+            end,
+            color,
+        } => PluginNodeKindSnapshot::Entry {
+            title: title.clone(),
+            start: start.clone(),
+            end: end.clone(),
+            color: color.as_ref().map(color_name),
+        },
+        K::Heading {
+            text,
+            level,
+            detail,
+            icon,
+        } => PluginNodeKindSnapshot::Heading {
+            text: text.clone(),
+            level: heading_level_name(level),
+            detail: detail.clone(),
+            icon: icon.as_ref().map(icon_name),
+        },
+        K::Empty {
+            title,
+            detail,
+            icon,
+        } => PluginNodeKindSnapshot::Empty {
+            title: title.clone(),
+            detail: detail.clone(),
+            icon: icon.as_ref().map(icon_name),
+        },
+        K::Split { first_width } => PluginNodeKindSnapshot::Split {
+            first_width: *first_width,
+        },
+        K::SidePanel { label, width } => PluginNodeKindSnapshot::SidePanel {
+            label: label.clone(),
+            width: *width,
+        },
+        K::Avatar(avatar) => PluginNodeKindSnapshot::Avatar {
+            avatar: avatar_snapshot(avatar),
+        },
+        K::Pill {
+            label,
+            avatar,
+            open,
+        } => PluginNodeKindSnapshot::Pill {
+            label: label.clone(),
+            avatar: avatar.as_ref().map(avatar_snapshot),
+            open: *open,
+        },
+        K::Editable {
+            label,
+            value,
+            style,
+            focus,
+            icon,
+        } => PluginNodeKindSnapshot::Editable {
+            label: label.clone(),
+            value: value.clone(),
+            style: editable_style_name(style),
+            focus: *focus,
+            icon: icon.as_ref().map(icon_name),
+        },
+        K::DatePicker { label, value } => PluginNodeKindSnapshot::DatePicker {
+            label: label.clone(),
+            value: value.clone(),
+        },
+        K::Picker {
+            label,
+            options,
+            chosen,
+        } => PluginNodeKindSnapshot::Picker {
+            label: label.clone(),
+            options: options
+                .iter()
+                .map(|option| PluginPickerOptionSnapshot {
+                    id: option.id.clone(),
+                    label: option.label.clone(),
+                    color: option.color.as_ref().map(color_name),
+                })
+                .collect(),
+            chosen: chosen.clone(),
+        },
+        K::GroupedPicker {
+            label,
+            search,
+            sections,
+            chosen,
+        } => PluginNodeKindSnapshot::GroupedPicker {
+            label: label.clone(),
+            search: search.clone(),
+            sections: sections
+                .iter()
+                .map(|section| PluginGroupedPickerSectionSnapshot {
+                    heading: section.heading.clone(),
+                    options: section
+                        .options
+                        .iter()
+                        .map(|option| PluginGroupedPickerOptionSnapshot {
+                            id: option.id.clone(),
+                            label: option.label.clone(),
+                            detail: option.detail.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            chosen: chosen.clone(),
+        },
+        K::Conversation { label } => PluginNodeKindSnapshot::Conversation {
+            label: label.clone(),
+        },
+        K::Message {
+            author,
+            label,
+            text,
+            detail,
+            warning,
+        } => PluginNodeKindSnapshot::Message {
+            author: match author {
+                plugin_host::MessageAuthor::You => "you",
+                plugin_host::MessageAuthor::Other => "other",
+            }
+            .to_owned(),
+            label: label.clone(),
+            text: text.clone(),
+            detail: detail.clone(),
+            warning: warning.clone(),
+        },
+        K::Activity { title, state } => PluginNodeKindSnapshot::Activity {
+            title: title.clone(),
+            state: activity_state_name(state),
+        },
+        K::Composer {
+            label,
+            value,
+            send,
+            stop,
+        } => PluginNodeKindSnapshot::Composer {
+            label: label.clone(),
+            value: value.clone(),
+            send: send.clone(),
+            stop: stop.clone(),
+        },
+        K::Popover { label, anchor } => PluginNodeKindSnapshot::Popover {
+            label: label.clone(),
+            anchor: anchor.clone(),
+        },
+        K::Column { width } => PluginNodeKindSnapshot::Column { width: *width },
+        K::Section { title, count, open } => PluginNodeKindSnapshot::Section {
+            title: title.clone(),
+            count: *count,
+            open: *open,
+        },
+        K::LinkRow {
+            title,
+            subtitle,
+            state,
+            chip,
+            detail,
+        } => PluginNodeKindSnapshot::LinkRow {
+            title: title.clone(),
+            subtitle: subtitle.clone(),
+            state: state.as_ref().map(activity_state_name),
+            chip: chip.clone(),
+            detail: detail.clone(),
+        },
+        K::Host(kind) => PluginNodeKindSnapshot::Host {
+            kind: host_kind_snapshot(kind),
+        },
+    }
+}
+
+fn plugin_node(node: &plugin_host::ViewNode) -> PluginNodeSnapshot {
+    PluginNodeSnapshot {
+        id: node.id.clone(),
+        kind: plugin_node_kind(&node.kind),
+        children: node.children.iter().map(plugin_node).collect(),
+    }
+}
+
+pub(crate) fn plugin_view(view: &app_core::PluginView) -> PluginViewSnapshot {
+    match view {
+        Ok(view) => PluginViewSnapshot {
+            root: Some(plugin_node(view.root())),
+            error: None,
+        },
+        Err(error) => PluginViewSnapshot {
+            root: None,
+            error: Some(error.clone()),
+        },
+    }
+}
+
+fn plugin_id_of_page(page_id: &str) -> String {
+    page_id
+        .strip_prefix("plugin:")
+        .and_then(|rest| rest.split_once(':').map(|(plugin, _)| plugin))
+        .unwrap_or(page_id)
+        .to_owned()
+}
+
+fn plugin_id_of_section(section_id: &str) -> String {
+    section_id
+        .strip_prefix("plugin-settings:")
+        .unwrap_or(section_id)
+        .to_owned()
+}
+
+pub(crate) fn plugin_pages(app: &App) -> Vec<PluginPageSnapshot> {
+    let frame = app.plugin_frame();
+    frame
+        .pages()
+        .iter()
+        .map(|(page_id, title)| PluginPageSnapshot {
+            page_id: page_id.clone(),
+            title: title.clone(),
+            plugin_id: plugin_id_of_page(page_id),
+        })
+        .collect()
+}
+
+pub(crate) fn plugin_settings_pages(app: &App) -> Vec<PluginSettingsPageSnapshot> {
+    let frame = app.plugin_frame();
+    frame
+        .settings_pages()
+        .iter()
+        .map(|(section_id, title)| PluginSettingsPageSnapshot {
+            section_id: section_id.clone(),
+            title: title.clone(),
+            plugin_id: plugin_id_of_section(section_id),
+        })
+        .collect()
+}
+
+pub(crate) fn plugin_inbox_sections(app: &App) -> Vec<PluginInboxSectionSnapshot> {
+    let frame = app.plugin_frame();
+    app.inbox(&frame)
+        .sections
+        .iter()
+        .map(|section| PluginInboxSectionSnapshot {
+            plugin_id: section.plugin_id.clone(),
+            section_id: section.section_id.clone(),
+            title: section.title.clone(),
+            view: plugin_view(section.content.as_ref()),
+        })
+        .collect()
+}
+
+pub(crate) fn plugin_virtual_row(row: &plugin_host::VirtualRow) -> PluginRowSnapshot {
+    PluginRowSnapshot {
+        id: row.id.clone(),
+        label: row.item.label.clone(),
+        detail: row.item.detail.clone(),
+        checked: row.item.checked,
+        warning: row.item.warning.clone(),
+        color: row.item.color.as_ref().map(color_name),
+        avatar: row.item.avatar.as_ref().map(avatar_snapshot),
+        status_label: row.item.status.as_ref().map(|s| s.label.clone()),
+        status_color: row.item.status.as_ref().map(|s| color_name(&s.color)),
+    }
+}
+
+fn place_snapshot(place: &app_core::RunLocation, platform: app_core::Platform) -> OrbPlaceSnapshot {
+    OrbPlaceSnapshot {
+        id: place.id(),
+        name: place.name(platform),
+    }
+}
+
+fn run_status_name(text: &str) -> String {
+    text.to_owned()
+}
+
+fn run_row_snapshot(row: &app_core::RunRow, platform: app_core::Platform) -> OrbRunRowSnapshot {
+    OrbRunRowSnapshot {
+        id: row.id.clone(),
+        orb: row.orb.clone(),
+        thread: row.thread.clone(),
+        title: row.title.clone(),
+        status: run_status_name(row.status.as_str()),
+        status_label: String::new(),
+        step: row.step.clone(),
+        place: row
+            .location
+            .as_ref()
+            .map(|location| place_snapshot(location, platform)),
+        started: row.started.clone(),
+        finished: row.finished.clone(),
+        changed_files: row.changed_files,
+        sources: row.sources,
+        duration: row.duration.clone(),
+        undone: row.undone,
+    }
+}
+
+fn ai_orb_status_name(status: &plugin_host::AiOrbRunStatus) -> String {
+    match status {
+        plugin_host::AiOrbRunStatus::Running => "running",
+        plugin_host::AiOrbRunStatus::Succeeded => "succeeded",
+        plugin_host::AiOrbRunStatus::Failed => "failed",
+        plugin_host::AiOrbRunStatus::Interrupted => "interrupted",
+        plugin_host::AiOrbRunStatus::Cancelled => "cancelled",
+    }
+    .to_owned()
+}
+
+fn ai_run_row_snapshot(row: &plugin_host::AiRunRow) -> OrbRunRowSnapshot {
+    OrbRunRowSnapshot {
+        id: row.id.clone(),
+        orb: row.orb.clone(),
+        thread: row.thread.clone(),
+        title: row.title.clone(),
+        status: ai_orb_status_name(&row.status),
+        status_label: row.status_label.clone(),
+        step: row.step.clone(),
+        place: row.place.as_ref().map(|place| OrbPlaceSnapshot {
+            id: place.id.clone(),
+            name: place.name.clone(),
+        }),
+        started: row.started.clone(),
+        finished: row.finished.clone(),
+        changed_files: row.changed_files,
+        sources: row.sources,
+        duration: row.duration.clone(),
+        undone: false,
+    }
+}
+
+pub(crate) fn orbs_home(
+    app: &App,
+    platform: app_core::Platform,
+) -> Result<OrbsHomeSnapshot, app_core::AppError> {
+    let home = app.orbs_home()?;
+    Ok(OrbsHomeSnapshot {
+        first_run: home.first_run,
+        needs_provider: home.needs_provider,
+        waiting: home.waiting,
+        places: home
+            .places
+            .iter()
+            .map(|place| place_snapshot(place, platform))
+            .collect(),
+        running: home
+            .running
+            .iter()
+            .map(|row| run_row_snapshot(row, platform))
+            .collect(),
+        done: home
+            .done
+            .iter()
+            .map(|row| run_row_snapshot(row, platform))
+            .collect(),
+        scheduled: home
+            .scheduled
+            .iter()
+            .map(|row| OrbScheduleSnapshot {
+                orb: row.orb.clone(),
+                words: row.words.clone(),
+                next: row.next.clone(),
+                next_day: row.next_day.clone(),
+                paused: row.paused,
+                trigger: row.trigger.clone(),
+            })
+            .collect(),
+        suggested: home
+            .suggested
+            .iter()
+            .map(|row| OrbSuggestionSnapshot {
+                id: row.id.clone(),
+                title: row.title.clone(),
+                reason: row.reason.clone(),
+            })
+            .collect(),
+        suggested_more: home.suggested_more,
+        suggestion_problem: home.suggestion_problem.clone(),
+        composer_place: place_snapshot(&home.composer_place, platform),
+    })
+}
+
+fn effort_name(effort: &plugin_host::AiEffort) -> String {
+    match effort {
+        plugin_host::AiEffort::Off => "off",
+        plugin_host::AiEffort::Low => "low",
+        plugin_host::AiEffort::Medium => "medium",
+        plugin_host::AiEffort::High => "high",
+    }
+    .to_owned()
+}
+
+fn orb_state_name(state: &plugin_host::AiOrbState) -> String {
+    match state {
+        plugin_host::AiOrbState::Idle => "idle",
+        plugin_host::AiOrbState::Working => "working",
+        plugin_host::AiOrbState::Paused => "paused",
+        plugin_host::AiOrbState::Held => "held",
+        plugin_host::AiOrbState::Problem => "problem",
+        plugin_host::AiOrbState::Review => "review",
+    }
+    .to_owned()
+}
+
+pub(crate) fn orb_snapshot(orb: &plugin_host::AiOrb) -> OrbSummarySnapshot {
+    OrbSummarySnapshot {
+        id: orb.id.clone(),
+        title: orb.title.clone(),
+        revision: orb.revision.clone(),
+        avatar: orb.avatar.clone(),
+        color: orb.color.clone(),
+        provider: orb.provider.clone(),
+        model: orb.model.clone(),
+        effort: orb.effort.as_ref().map(effort_name),
+        state: orb_state_name(&orb.state),
+        thread: orb.thread.clone(),
+        tools: orb.tools.clone(),
+        triggers: orb.triggers.clone(),
+        problem: orb.problem.clone(),
+    }
+}
+
+pub(crate) fn run_view_snapshot(view: &app_core::RunView) -> RunViewSnapshot {
+    RunViewSnapshot {
+        row: ai_run_row_snapshot(&view.row),
+        thread: view
+            .thread
+            .iter()
+            .map(|item| match item {
+                plugin_host::AiThreadItem::Message(message) => RunThreadItemSnapshot::Message {
+                    message: RunMessageSnapshot {
+                        id: message.id.clone(),
+                        author: match message.author {
+                            plugin_host::AiRunAuthor::You => "you",
+                            plugin_host::AiRunAuthor::Orb => "orb",
+                        }
+                        .to_owned(),
+                        text: message.text.clone(),
+                        detail: message.detail.clone(),
+                        warning: message.warning.clone(),
+                    },
+                },
+                plugin_host::AiThreadItem::Step(step) => RunThreadItemSnapshot::Step {
+                    step: RunStepSnapshot {
+                        id: step.id.clone(),
+                        words: step.words.clone(),
+                        icon: format!("{:?}", step.icon).to_lowercase(),
+                        state: match step.state {
+                            plugin_host::AiStepState::Waiting => "waiting",
+                            plugin_host::AiStepState::Running => "running",
+                            plugin_host::AiStepState::Done => "done",
+                            plugin_host::AiStepState::Failed => "failed",
+                            plugin_host::AiStepState::Denied => "denied",
+                            plugin_host::AiStepState::Stopped => "stopped",
+                        }
+                        .to_owned(),
+                        input: step.input.clone(),
+                        output: step.output.clone(),
+                        note: step.note.clone(),
+                        web: step.web,
+                    },
+                },
+                plugin_host::AiThreadItem::Line(text) => {
+                    RunThreadItemSnapshot::Line { text: text.clone() }
+                }
+                plugin_host::AiThreadItem::RunCard(row) => RunThreadItemSnapshot::RunCard {
+                    row: ai_run_row_snapshot(row),
+                },
+            })
+            .collect(),
+        can_stop: view.can_stop,
+        can_continue: view.can_continue,
+        plan: view
+            .plan
+            .iter()
+            .map(|item| RunPlanItemSnapshot {
+                text: item.text.clone(),
+                state: match item.state {
+                    plugin_host::AiPlanState::Done => "done",
+                    plugin_host::AiPlanState::Now => "now",
+                    plugin_host::AiPlanState::Todo => "todo",
+                }
+                .to_owned(),
+            })
+            .collect(),
+        plan_path: view.plan_path.clone(),
+        has_browser: view.has_browser,
+        files: view
+            .files
+            .iter()
+            .map(|file| RunFileChangeSnapshot {
+                object: file.object.clone(),
+                path: file.path.clone(),
+                kind: match file.kind {
+                    plugin_host::AiChangeKind::New => "new",
+                    plugin_host::AiChangeKind::Edited => "edited",
+                    plugin_host::AiChangeKind::Deleted => "deleted",
+                }
+                .to_owned(),
+            })
+            .collect(),
+        sources: view
+            .sources
+            .iter()
+            .map(|source| RunSourceSnapshot {
+                title: source.title.clone(),
+                url: source.url.clone(),
+                host: source.host.clone(),
+            })
+            .collect(),
+        can_undo: view.can_undo,
+        undone: view.undone,
+        kept: view.kept.clone(),
+    }
+}
+
+pub(crate) fn orb_roles(roles: &[app_core::members::Role]) -> Vec<String> {
+    roles
+        .iter()
+        .map(|role| app_core::members::role_name(*role).to_lowercase())
+        .collect()
+}
+
+pub(crate) fn members_screen(screen: &app_core::members::MembersScreen) -> MembersSnapshot {
+    MembersSnapshot {
+        unavailable: screen.unavailable.clone(),
+        you: screen
+            .you
+            .as_ref()
+            .map(|role| app_core::members::role_name(*role).to_lowercase()),
+        members: screen
+            .members
+            .iter()
+            .map(|member| MemberSummarySnapshot {
+                account: member.account.to_hex(),
+                label: member.label.clone(),
+                role: app_core::members::role_name(member.role).to_lowercase(),
+                you: member.you,
+                roles: orb_roles(&member.roles),
+                removable: member.removable,
+                transferable: member.transferable,
+            })
+            .collect(),
+        invitations: screen
+            .invitations
+            .iter()
+            .map(|invitation| MemberInvitationSnapshot {
+                invitation: invitation.invitation.to_hex(),
+                label: invitation.label.clone(),
+                role: app_core::members::role_name(invitation.role).to_lowercase(),
+                status: match invitation.status {
+                    app_core::members::InvitationStatus::Pending => "pending",
+                    app_core::members::InvitationStatus::Accepted => "accepted",
+                }
+                .to_owned(),
+                sent_here: invitation.sent_here,
+                returning: invitation.returning.clone(),
+            })
+            .collect(),
+        requests: screen
+            .requests
+            .iter()
+            .map(|request| MemberRequestSnapshot {
+                commit: request.commit.to_hex(),
+                label: request.label.clone(),
+                fingerprint: request.fingerprint.clone(),
+                returning: request.returning.clone(),
+            })
+            .collect(),
+        approval: screen
+            .approval
+            .as_ref()
+            .map(|approval| MemberApprovalSnapshot {
+                fingerprint: approval.fingerprint.clone(),
+                code: approval.code.clone(),
+                returning: approval.returning.clone(),
+            }),
+        invite_roles: orb_roles(&screen.invite_roles),
+        may_leave: screen.may_leave,
+        may_restrict: screen.may_restrict,
+        folders: screen
+            .folders
+            .iter()
+            .map(|folder| MemberFolderSnapshot {
+                domain: folder.domain.to_hex(),
+                label: folder.label.clone(),
+                grants: folder
+                    .grants
+                    .iter()
+                    .map(|grant| MemberFolderGrantSnapshot {
+                        account: grant.account.to_hex(),
+                        label: grant.label.clone(),
+                        removable: grant.removable,
+                        may_hand_off: grant.may_hand_off,
+                    })
+                    .collect(),
+                candidates: folder
+                    .candidates
+                    .iter()
+                    .map(|candidate| MemberFolderCandidateSnapshot {
+                        account: candidate.account.to_hex(),
+                        label: candidate.label.clone(),
+                        returning: candidate.returning.clone(),
+                    })
+                    .collect(),
+                deletable: folder.deletable,
+            })
+            .collect(),
+        moves: screen
+            .moves
+            .iter()
+            .map(|entry| MemberMoveSnapshot {
+                rid: entry.rid.to_hex(),
+                label: entry.label.clone(),
+            })
+            .collect(),
+        held: screen
+            .held
+            .iter()
+            .map(|entry| MemberHeldSnapshot {
+                folder: entry.folder.clone(),
+                label: entry.label.clone(),
+            })
+            .collect(),
+        moved_in: screen.moved_in.clone(),
+        copy_link: screen.copy.as_ref().map(|link| link.0.to_string()),
+        notice: screen.notice.clone(),
+        problem: screen.problem.clone(),
+        busy: screen.busy,
+    }
+}
+
+pub(crate) fn orb_capabilities(
+    capabilities: &app_core::OrbCapabilities,
+) -> OrbCapabilitiesSnapshot {
+    OrbCapabilitiesSnapshot {
+        orb_id: capabilities.orb_id.clone(),
+        default: capabilities.default,
+        runs_on: capabilities
+            .runs_on
+            .iter()
+            .map(|place| OrbCapabilityPlaceSnapshot {
+                id: place.id.clone(),
+                name: place.name.clone(),
+                current: place.current,
+            })
+            .collect(),
+        ask_before_changes: capabilities.ask_before_changes,
+        full_access: capabilities.full_access,
+    }
+}
+
+pub(crate) fn orb_review(review: &app_core::grants::ReviewSheet) -> OrbReviewSnapshot {
+    OrbReviewSnapshot {
+        orb_id: review.orb_id.clone(),
+        title: review.title.clone(),
+        avatar: review.avatar.clone(),
+        color: review.color.clone(),
+        because: review.because.clone(),
+        changes: review
+            .changes
+            .iter()
+            .map(|change| OrbReviewChangeSnapshot {
+                added: change.added,
+                words: change.words.clone(),
+            })
+            .collect(),
+    }
+}
+
+pub(crate) fn orb_run_snapshot(run: &plugin_host::AiOrbRun) -> OrbRunSnapshot {
+    OrbRunSnapshot {
+        id: run.id.clone(),
+        orb: run.orb.clone(),
+        thread: run.thread.clone(),
+        title: run.title.clone(),
+        started_by: match run.started_by {
+            plugin_host::AiOrbStart::You => "you",
+            plugin_host::AiOrbStart::Schedule => "schedule",
+            plugin_host::AiOrbStart::Event => "event",
+        }
+        .to_owned(),
+        trigger: run.trigger.clone(),
+        status: ai_orb_status_name(&run.status),
+        status_label: run.status_label.clone(),
+        started: run.started.clone(),
+        finished: run.finished.clone(),
+        duration: run.duration.clone(),
+        place: run.place.as_ref().map(|place| OrbPlaceSnapshot {
+            id: place.id.clone(),
+            name: place.name.clone(),
+        }),
+        changed_files: run.changed_files,
+        sources: run.sources,
+        tool_calls: run.tool_calls,
+        error_code: run.error_code.clone(),
+        quiet: run.quiet,
+    }
+}
+
+pub(crate) fn ai_provider_choices(app: &App) -> Vec<AiProviderChoiceSnapshot> {
+    app.ai_provider_choices()
+        .into_iter()
+        .map(|choice| AiProviderChoiceSnapshot {
+            id: choice.id.to_owned(),
+            name: choice.name.to_owned(),
+            kind: choice.kind.to_owned(),
+            default_model: choice.default_model.to_owned(),
+            endpoint: choice.endpoint.map(str::to_owned),
+            featured: choice.featured,
+            provider: choice.provider,
+            connected: choice.connected,
+        })
+        .collect()
 }

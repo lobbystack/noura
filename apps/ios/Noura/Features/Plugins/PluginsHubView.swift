@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// The Plugins tab: a hub of first-party plugins available on this device plus
-/// the desktop-only plugins that stay visible but marked.
+/// the desktop-only plugins that stay visible but marked. With the kernel
+/// linked, it opens the real plugin pages the running plugins draw; with the
+/// offline demo store, it opens the hand-built sample screens.
 struct PluginsHubView: View {
     @Environment(AppModel.self) private var app
 
@@ -9,19 +11,64 @@ struct PluginsHubView: View {
         @Bindable var app = app
         NavigationStack(path: $app.pluginPath) {
             List {
-                Section("On this device") {
-                    ForEach(PluginRoute.allCases) { route in
-                        NavigationLink(value: route) {
+                if app.store.isDemo {
+                    Section("On this device") {
+                        ForEach(PluginRoute.allCases) { route in
+                            NavigationLink(value: PluginDestination.builtin(route)) {
+                                HStack(spacing: 12) {
+                                    PluginIconTile(symbol: route.symbol, tint: Theme.tint(for: route), size: 32)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(route.title)
+                                            .font(.body)
+                                            .foregroundStyle(.primary)
+                                        Text(detail(for: route))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Section("Orbs") {
+                        NavigationLink(value: PluginDestination.builtin(.ai)) {
                             HStack(spacing: 12) {
-                                PluginIconTile(symbol: route.symbol, tint: Theme.tint(for: route), size: 32)
+                                PluginIconTile(symbol: "sparkles", tint: Theme.tint(named: "lavender"), size: 32)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(route.title)
+                                    Text("Orbs")
                                         .font(.body)
                                         .foregroundStyle(.primary)
-                                    Text(detail(for: route))
+                                    Text(orbsDetail)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
+                            }
+                        }
+                        .accessibilityIdentifier("plugin-row-orbs")
+                    }
+
+                    let pages = app.pluginPages.filter { $0.pluginID != "ai" }
+                    if !pages.isEmpty {
+                        Section("Plugins") {
+                            ForEach(pages) { page in
+                                NavigationLink(value: PluginDestination.page(pageID: page.pageID)) {
+                                    HStack(spacing: 12) {
+                                        PluginIconTile(
+                                            symbol: symbol(for: page.pluginID),
+                                            tint: Theme.tint(named: tint(for: page.pluginID)),
+                                            size: 32
+                                        )
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(page.title)
+                                                .font(.body)
+                                                .foregroundStyle(.primary)
+                                            Text(page.pluginID.capitalized)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                .accessibilityIdentifier("plugin-row-\(page.pluginID)")
                             }
                         }
                     }
@@ -47,6 +94,35 @@ struct PluginsHubView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Plugins")
             .appDestinations()
+        }
+    }
+
+    private var orbsDetail: String {
+        guard let home = app.orbsHome else { return "No Orbs yet" }
+        if home.needsProvider { return "Choose a model" }
+        let running = home.running.count
+        if running > 0 { return "\(running) running" }
+        if !home.done.isEmpty { return "\(home.done.count) done this week" }
+        return home.firstRun ? "Not started yet" : "Ready"
+    }
+
+    private func symbol(for pluginID: String) -> String {
+        switch pluginID {
+        case "tasks": return "checklist"
+        case "projects": return "square.stack.3d.up"
+        case "calendar": return "calendar"
+        case "ai": return "sparkles"
+        default: return "puzzlepiece.extension"
+        }
+    }
+
+    private func tint(for pluginID: String) -> String {
+        switch pluginID {
+        case "tasks": return "green"
+        case "projects": return "indigo"
+        case "calendar": return "orange"
+        case "ai": return "lavender"
+        default: return "teal"
         }
     }
 
@@ -77,18 +153,38 @@ struct PluginsHubView: View {
 
 /// Renders a plugin screen inside an existing navigation stack.
 struct PluginHostView: View {
+    @Environment(AppModel.self) private var app
     let route: PluginRoute
 
     var body: some View {
-        switch route {
-        case .tasks:
-            TasksScreen()
-        case .projects:
-            ProjectsScreen()
-        case .calendar:
-            CalendarScreen()
-        case .ai:
-            AIThreadsScreen()
+        if !app.store.isDemo {
+            switch route {
+            case .ai:
+                OrbsHomeScreen()
+            default:
+                if let page = app.pluginPages.first(where: { $0.pluginID == route.rawValue }) {
+                    PluginPageScreen(pageID: page.pageID)
+                } else {
+                    ContentUnavailableView(
+                        "\(route.title) isn't running",
+                        systemImage: route.symbol,
+                        description: Text("Turn it on in Settings > Plugins.")
+                    )
+                    .navigationTitle(route.title)
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+            }
+        } else {
+            switch route {
+            case .tasks:
+                TasksScreen()
+            case .projects:
+                ProjectsScreen()
+            case .calendar:
+                CalendarScreen()
+            case .ai:
+                AIThreadsScreen()
+            }
         }
     }
 }

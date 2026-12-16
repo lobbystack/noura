@@ -35,15 +35,15 @@ impl sync_server::MailTransport for TestOutbox {
     }
 }
 
-struct TestServer {
-    base: String,
+pub(crate) struct TestServer {
+    pub(crate) base: String,
     store: Arc<Store<SqliteBackend>>,
     runtime: tokio::runtime::Runtime,
-    _dir: tempfile::TempDir,
+    pub(crate) _dir: tempfile::TempDir,
 }
 
 impl TestServer {
-    fn start() -> Self {
+    pub(crate) fn start() -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -87,7 +87,7 @@ impl TestServer {
         }
     }
 
-    fn person(&self, email: &str) -> Id {
+    pub(crate) fn person(&self, email: &str) -> Id {
         let link = self
             .runtime
             .block_on(self.store.issue_magic_link(email))
@@ -99,7 +99,7 @@ impl TestServer {
             .0
     }
 
-    fn approve_grant(&self, account: Id, user_code: &str) {
+    pub(crate) fn approve_grant(&self, account: Id, user_code: &str) {
         assert!(
             self.runtime
                 .block_on(self.store.decide_device_grant(account, user_code, true))
@@ -162,15 +162,15 @@ impl AppListener for TestListener {
     }
 }
 
-struct TestApp {
-    app: Arc<MobileApp>,
+pub(crate) struct TestApp {
+    pub(crate) app: Arc<MobileApp>,
     platform: Arc<TestPlatform>,
-    _root: tempfile::TempDir,
+    pub(crate) _root: tempfile::TempDir,
     documents: PathBuf,
 }
 
 impl TestApp {
-    fn launch() -> Self {
+    pub(crate) fn launch() -> Self {
         let root = tempfile::tempdir().unwrap();
         let root_path = root.path().to_owned();
         let app_data = root_path.join("Library/Application Support/Noura");
@@ -195,22 +195,22 @@ impl TestApp {
         }
     }
 
-    fn folder(&self, name: &str) -> PathBuf {
+    pub(crate) fn folder(&self, name: &str) -> PathBuf {
         let folder = self.documents.join(name);
         std::fs::create_dir_all(&folder).unwrap();
         folder
     }
 
-    fn workspace_root(&self) -> PathBuf {
+    pub(crate) fn workspace_root(&self) -> PathBuf {
         PathBuf::from(self.app.snapshot().workspace.expect("workspace").root)
     }
 
-    fn wake(&self) {
+    pub(crate) fn wake(&self) {
         let _ = self.app.background_refresh();
     }
 }
 
-fn wait_account(
+pub(crate) fn wait_account(
     app: &MobileApp,
     what: &str,
     mut done: impl FnMut(&AccountSnapshot) -> bool,
@@ -227,7 +227,7 @@ fn wait_account(
     }
 }
 
-fn wait_sync(
+pub(crate) fn wait_sync(
     app: &MobileApp,
     what: &str,
     mut done: impl FnMut(&SyncSnapshot) -> bool,
@@ -255,7 +255,7 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-fn set_server(app: &MobileApp, server: &TestServer) {
+pub(crate) fn set_server(app: &MobileApp, server: &TestServer) {
     app.account_action(AccountAction::SetServer {
         server: server.base.clone(),
     })
@@ -265,7 +265,7 @@ fn set_server(app: &MobileApp, server: &TestServer) {
     });
 }
 
-fn begin_sign_in(app: &TestApp, server: &TestServer, account: Id) -> String {
+pub(crate) fn begin_sign_in(app: &TestApp, server: &TestServer, account: Id) -> String {
     set_server(&app.app, server);
     app.app.account_action(AccountAction::SignIn).unwrap();
     let screen = wait_account(&app.app, "the sign-in code", |screen| {
@@ -286,7 +286,7 @@ fn begin_sign_in(app: &TestApp, server: &TestServer, account: Id) -> String {
     user_code
 }
 
-fn signed_in_first_device(app: &TestApp, server: &TestServer, account: Id) {
+pub(crate) fn signed_in_first_device(app: &TestApp, server: &TestServer, account: Id) {
     begin_sign_in(app, server, account);
     let screen = wait_account(
         &app.app,
@@ -304,7 +304,12 @@ fn signed_in_first_device(app: &TestApp, server: &TestServer, account: Id) {
 
 /// Starts `new` signing in and approves it from `approver`'s device list,
 /// confirming the matching code on both devices.
-fn approve_second_device(approver: &MobileApp, new: &TestApp, server: &TestServer, account: Id) {
+pub(crate) fn approve_second_device(
+    approver: &MobileApp,
+    new: &TestApp,
+    server: &TestServer,
+    account: Id,
+) {
     begin_sign_in(new, server, account);
     let waiting = wait_account(&new.app, "the new device waiting", |screen| {
         matches!(
@@ -388,7 +393,7 @@ fn approve_second_device(approver: &MobileApp, new: &TestApp, server: &TestServe
     assert!(view.devices.iter().any(|device| !device.this_device));
 }
 
-fn signed_in_pair(server: &TestServer, account: Id) -> (TestApp, TestApp) {
+pub(crate) fn signed_in_pair(server: &TestServer, account: Id) -> (TestApp, TestApp) {
     let first = TestApp::launch();
     signed_in_first_device(&first, server, account);
     let second = TestApp::launch();
@@ -396,7 +401,7 @@ fn signed_in_pair(server: &TestServer, account: Id) -> (TestApp, TestApp) {
     (first, second)
 }
 
-fn turn_on_workspace(app: &TestApp, folder: &str) -> SyncSnapshot {
+pub(crate) fn turn_on_workspace(app: &TestApp, folder: &str) -> SyncSnapshot {
     let path = app.folder(folder);
     app.app
         .create_workspace(path.to_string_lossy().into_owned())
@@ -633,12 +638,23 @@ fn live_text_collaboration_between_two_devices() {
     let (laptop, phone) = signed_in_pair(&server, account);
 
     let folder = "Field notes";
-    turn_on_workspace(&laptop, folder);
+    let laptop_folder = laptop.folder(folder);
+    laptop
+        .app
+        .create_workspace(laptop_folder.to_string_lossy().into_owned())
+        .unwrap();
     laptop
         .app
         .create_named_note(String::new(), "Plan".into(), "Start\n".into())
         .unwrap();
     laptop.wake();
+    laptop.app.sync_action(SyncAction::TurnOn).unwrap();
+    wait_sync(&laptop.app, "sync on", |screen| {
+        screen.phase == SyncPhase::On
+    });
+    wait_sync(&laptop.app, "upload queue empty", |screen| {
+        screen.pending == 0
+    });
 
     let phone_folder = phone.folder(folder);
     phone
@@ -754,11 +770,33 @@ fn live_text_collaboration_between_two_devices() {
         laptop_ok && phone_ok
     });
 
-    // Presence: reporting the phone's selection and reading collaborators'
-    // cursors both go through the bridge. Cursor delivery itself rides the
-    // realtime presence channel the desktop live tests cover.
+    // Presence: the phone's selection reaches the laptop over the encrypted
+    // realtime presence channel and appears among its collaborators'
+    // cursors in the note.
     phone.app.set_note_selection(phone_tab, 0, 5, true).unwrap();
-    let _ = laptop.app.note_cursors(laptop_tab).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        laptop.wake();
+        phone.wake();
+        let cursors = laptop.app.note_cursors(laptop_tab).unwrap();
+        if let Some(cursor) = cursors.iter().find(|cursor| {
+            cursor.active
+                && cursor
+                    .selections
+                    .iter()
+                    .any(|range| range.anchor == 0 && range.head == 5)
+        }) {
+            assert_eq!(cursor.selections.len(), 1);
+            assert!(cursor.color < 8);
+            assert_eq!(cursor.device.len(), 32);
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the laptop never showed the phone's cursor: {cursors:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 fn wait_until_doc(app: &MobileApp, tab: u64, shown: &str) -> Arc<mobile_ffi::MobileTextDocument> {
     let deadline = Instant::now() + Duration::from_secs(60);

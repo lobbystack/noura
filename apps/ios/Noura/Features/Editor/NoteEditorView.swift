@@ -1,4 +1,6 @@
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct NoteEditorView: View {
     let noteID: String
@@ -16,7 +18,12 @@ struct NoteEditorView: View {
     @State private var controller = MarkdownEditorController()
     @State private var showingProperties = false
     @State private var showingLinkPicker = false
-    @State private var showingAttachNotice = false
+    @State private var showingAttachMenu = false
+    @State private var showingPhotoPicker = false
+    @State private var showingFileImporter = false
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var isAttaching = false
+    @State private var attachError: String?
     @State private var previousText = ""
     @State private var isLive = false
     @State private var liveCursors: [LiveCursorView] = []
@@ -88,10 +95,42 @@ struct NoteEditorView: View {
                 }
             }
         }
-        .alert("Attach", isPresented: $showingAttachNotice) {
-            Button("OK", role: .cancel) {}
+        .confirmationDialog("Attach", isPresented: $showingAttachMenu, titleVisibility: .visible) {
+            Button("Photo Library") {
+                showingPhotoPicker = true
+            }
+            Button("Choose File") {
+                showingFileImporter = true
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .photosPicker(
+            isPresented: $showingPhotoPicker,
+            selection: $selectedPhoto,
+            matching: .images,
+            photoLibrary: .shared()
+        )
+        .fileImporter(
+            isPresented: $showingFileImporter,
+            allowedContentTypes: [.image, .pdf],
+            allowsMultipleSelection: false
+        ) { result in
+            handleFileImport(result)
+        }
+        .onChange(of: selectedPhoto) { _, item in
+            guard let item else { return }
+            Task { @MainActor in
+                await attachPhoto(item)
+                selectedPhoto = nil
+            }
+        }
+        .alert("Couldn't attach file", isPresented: Binding(
+            get: { attachError != nil },
+            set: { if !$0 { attachError = nil } }
+        )) {
+            Button("OK", role: .cancel) { attachError = nil }
         } message: {
-            Text("Attaching photos and PDFs arrives with the workspace bridge.")
+            Text(attachError ?? "")
         }
     }
 
@@ -142,6 +181,73 @@ struct NoteEditorView: View {
         }
     }
 
+    private func attachPhoto(_ item: PhotosPickerItem) async {
+        guard !isAttaching else { return }
+        isAttaching = true
+        defer { isAttaching = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                attachError = "Noura couldn't read that photo."
+                return
+            }
+            let type = item.supportedContentTypes.first(where: { $0.conforms(to: .image) })
+            let ext = type?.preferredFilenameExtension ?? "jpg"
+            let name = uniqueAttachmentName(base: "Photo", ext: ext)
+            let parentID = app.file(id: noteID)?.parentID
+            let node = try await app.importAttachment(parentID: parentID, name: name, data: data)
+            controller.insertAttachment(
+                name: name,
+                path: node.id,
+                isImage: node.kind == .image
+            )
+        } catch {
+            attachError = error.localizedDescription
+        }
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        guard !isAttaching else { return }
+        switch result {
+        case .failure(let error):
+            attachError = error.localizedDescription
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            isAttaching = true
+            Task { @MainActor in
+                defer { isAttaching = false }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let original = url.lastPathComponent
+                    let ext = url.pathExtension
+                    let base = ext.isEmpty ? original : String(original.dropLast(ext.count + 1))
+                    let name = uniqueAttachmentName(base: base, ext: ext)
+                    let parentID = app.file(id: noteID)?.parentID
+                    let node = try await app.importAttachment(parentID: parentID, name: name, data: data)
+                    let isImage = node.kind == .image
+                    controller.insertAttachment(name: name, path: node.id, isImage: isImage)
+                } catch {
+                    attachError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func uniqueAttachmentName(base: String, ext: String) -> String {
+        let parentID = app.file(id: noteID)?.parentID
+        let taken = Set(app.files.filter { $0.parentID == parentID }.map { $0.title.lowercased() })
+        let cleanBase = base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Attachment" : base
+        let suffix = ext.isEmpty ? "" : ".\(ext)"
+        var candidate = "\(cleanBase)\(suffix)"
+        var index = 2
+        while taken.contains(candidate.lowercased()) {
+            candidate = "\(cleanBase) \(index)\(suffix)"
+            index += 1
+        }
+        return candidate
+    }
+
     private var shareText: String {
         "\(title)\n\n\(text)"
     }
@@ -162,7 +268,7 @@ struct NoteEditorView: View {
         saveState = .saved(document.modifiedAt)
         isLoaded = true
         controller.onRequestLink = { showingLinkPicker = true }
-        controller.onRequestAttach = { showingAttachNotice = true }
+        controller.onRequestAttach = { showingAttachMenu = true }
         if document.body.isEmpty {
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard isLoaded else { return }

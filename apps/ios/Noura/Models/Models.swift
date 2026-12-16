@@ -148,6 +148,10 @@ struct PluginInfo: Identifiable, Codable, Hashable, Sendable {
     var platforms: [PluginPlatform]
     var availability: PluginAvailability
     var tint: String
+    var installed: Bool = false
+    var enabled: Bool = false
+    var running: Bool = false
+    var problem: String? = nil
 }
 
 // MARK: - Tasks
@@ -316,11 +320,30 @@ struct AccountKitView: Hashable, Sendable {
     let secret: String
 }
 
+struct AccountLabeledDeviceView: Identifiable, Hashable, Sendable {
+    let device: String
+    let label: String
+    let keep: Bool
+    var id: String { device }
+}
+
 struct AccountRecoveryView: Hashable, Sendable {
     let changes: [String]
     let members: [String]
     let unverified: [String]
-    let devices: [String]
+    let devices: [AccountLabeledDeviceView]
+}
+
+struct AccountKitReplacementDeviceView: Identifiable, Hashable, Sendable {
+    let device: String
+    let label: String
+    let keep: Bool
+    var id: String { device }
+}
+
+struct AccountKitReplacementView: Hashable, Sendable {
+    let path: String
+    let devices: [AccountKitReplacementDeviceView]
 }
 
 struct AccountSignedInView: Hashable, Sendable {
@@ -332,6 +355,8 @@ struct AccountSignedInView: Hashable, Sendable {
     let removal: AccountRemovalView?
     let signOut: AccountSignOutView?
     let kit: AccountKitView?
+    let kitReplacement: AccountKitReplacementView?
+    let downloading: String?
     let offerKit: Bool
     let plan: AccountPlanView?
     let resetFingerprint: String?
@@ -411,8 +436,13 @@ enum AccountCommand: Hashable, Sendable {
     case confirmRemove
     case cancelRemove
     case endSessions(String)
+    case exportKit(path: String)
+    case confirmExportKit
+    case cancelExportKit
     case dismissKit
+    case recover(path: String, secret: String)
     case confirmRecovery
+    case folderNotEmpty
     case openInvitation(String)
     case acceptInvitation
     case confirmInvitationCode
@@ -628,4 +658,480 @@ enum NouraStoreError: LocalizedError, Equatable {
             return message
         }
     }
+}
+
+// MARK: - Plugin view trees
+
+struct PluginPageInfo: Identifiable, Hashable, Sendable {
+    let pageID: String
+    let title: String
+    let pluginID: String
+    var id: String { pageID }
+}
+
+struct PluginSettingsPageInfo: Identifiable, Hashable, Sendable {
+    let sectionID: String
+    let title: String
+    let pluginID: String
+    var id: String { sectionID }
+}
+
+struct PluginAvatarView: Hashable, Sendable {
+    let text: String?
+    let color: String?
+}
+
+struct PluginTableColumnView: Hashable, Sendable {
+    let id: String
+    let title: String
+    let sorted: String?
+}
+
+struct PluginChoiceView: Identifiable, Hashable, Sendable {
+    let id: String
+    let label: String
+}
+
+struct PluginInputValueView: Hashable, Sendable {
+    var kind: String
+    var text: String?
+    var flag: Bool?
+    var choice: String?
+    var date: String?
+
+    static func text(_ value: String) -> PluginInputValueView {
+        PluginInputValueView(kind: "text", text: value, flag: nil, choice: nil, date: nil)
+    }
+
+    static func multiline(_ value: String) -> PluginInputValueView {
+        PluginInputValueView(kind: "multiline", text: value, flag: nil, choice: nil, date: nil)
+    }
+
+    static func checkbox(_ value: Bool) -> PluginInputValueView {
+        PluginInputValueView(kind: "checkbox", text: nil, flag: value, choice: nil, date: nil)
+    }
+
+    static func choice(_ value: String?) -> PluginInputValueView {
+        PluginInputValueView(kind: "choice", text: nil, flag: nil, choice: value, date: nil)
+    }
+
+    static func date(_ value: String?, dateTime: Bool = false) -> PluginInputValueView {
+        PluginInputValueView(kind: dateTime ? "dateTime" : "date", text: nil, flag: nil, choice: nil, date: value)
+    }
+
+    var textValue: String {
+        text ?? ""
+    }
+}
+
+struct PluginPickerOptionView: Identifiable, Hashable, Sendable {
+    let id: String
+    let label: String
+    let color: String?
+}
+
+struct PluginGroupedPickerOptionView: Identifiable, Hashable, Sendable {
+    let id: String
+    let label: String
+    let detail: String?
+}
+
+struct PluginGroupedPickerSectionView: Identifiable, Hashable, Sendable {
+    let heading: String
+    let options: [PluginGroupedPickerOptionView]
+    var id: String { heading }
+}
+
+enum PluginHostKindView: Hashable, Sendable {
+    case waiting
+    case orbCapabilities(orbID: String)
+    case browserPane(runID: String)
+    case runLocation(runID: String)
+    case composerLocation
+}
+
+enum PluginViewState: Hashable, Sendable {
+    case loaded(PluginViewNode)
+    case failed(String)
+}
+
+enum PluginPlace: Hashable, Sendable {
+    case page(pageID: String)
+    case sidebar(pageID: String)
+    case settings(sectionID: String)
+    case inbox(pluginID: String, sectionID: String)
+    case panel(tabID: UInt64)
+}
+
+struct PluginFieldValue: Hashable, Sendable {
+    let node: String
+    let value: PluginInputValueView
+}
+
+enum PluginEvent: Hashable, Sendable {
+    case pressed(node: String)
+    case selected(node: String, item: String)
+    case activated(node: String, item: String)
+    case sorted(node: String, column: String)
+    case changed(node: String, value: PluginInputValueView)
+    case submitted(node: String, fields: [PluginFieldValue])
+    case chosen(node: String)
+    case checked(node: String, item: String, checked: Bool)
+    case named(node: String, name: String)
+    case cancelled(node: String)
+}
+
+struct PluginRowItem: Identifiable, Hashable, Sendable {
+    let id: String
+    let label: String
+    let detail: String?
+    let checked: Bool?
+    let warning: String?
+    let color: String?
+    let avatar: PluginAvatarView?
+    let statusLabel: String?
+    let statusColor: String?
+}
+
+struct PluginRowsResult: Hashable, Sendable {
+    let rows: [PluginRowItem?]
+    let error: String?
+}
+
+struct PluginInboxSectionView: Identifiable, Hashable, Sendable {
+    let pluginID: String
+    let sectionID: String
+    let title: String
+    let view: PluginViewState
+    var id: String { "\(pluginID):\(sectionID)" }
+}
+
+// MARK: - Orbs
+
+struct OrbPlaceView: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+}
+
+struct OrbRunRowView: Identifiable, Hashable, Sendable {
+    let id: String
+    let orb: String
+    let thread: String
+    let title: String
+    let status: String
+    let statusLabel: String
+    let step: String?
+    let place: OrbPlaceView?
+    let started: String
+    let finished: String?
+    let changedFiles: Int
+    let sources: Int
+    let duration: String
+    let undone: Bool
+
+    var shortDetail: String {
+        [step ?? statusLabel, place?.name, duration.isEmpty ? nil : duration]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+}
+
+struct OrbScheduleView: Identifiable, Hashable, Sendable {
+    let orb: String
+    let words: String
+    let next: String
+    let nextDay: String
+    let paused: Bool
+    let trigger: String
+    var id: String { orb + trigger }
+}
+
+struct OrbSuggestionView: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let reason: String
+}
+
+struct OrbsHomeView: Hashable, Sendable {
+    let firstRun: Bool
+    let needsProvider: Bool
+    let waiting: Int
+    let places: [OrbPlaceView]
+    let running: [OrbRunRowView]
+    let done: [OrbRunRowView]
+    let scheduled: [OrbScheduleView]
+    let suggested: [OrbSuggestionView]
+    let suggestedMore: Bool
+    let suggestionProblem: String?
+    let composerPlace: OrbPlaceView
+}
+
+struct OrbSummaryView: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let revision: String
+    let avatar: String?
+    let color: String?
+    let provider: String?
+    let model: String?
+    let effort: String?
+    let state: String
+    let thread: String?
+    let tools: [String]
+    let triggers: [String]
+    let problem: String?
+}
+
+struct OrbRunSummaryView: Identifiable, Hashable, Sendable {
+    let id: String
+    let orb: String
+    let thread: String
+    let title: String?
+    let startedBy: String
+    let trigger: String?
+    let status: String
+    let statusLabel: String
+    let started: String
+    let finished: String?
+    let duration: String
+    let place: OrbPlaceView?
+    let changedFiles: Int
+    let sources: Int
+    let toolCalls: Int
+    let errorCode: String?
+    let quiet: Bool
+}
+
+struct RunMessageView: Identifiable, Hashable, Sendable {
+    let id: String
+    let author: String
+    let text: String
+    let detail: String?
+    let warning: String?
+}
+
+struct RunStepView: Identifiable, Hashable, Sendable {
+    let id: String
+    let words: String
+    let icon: String
+    let state: String
+    let input: String
+    let output: String?
+    let note: String?
+    let web: Bool
+}
+
+enum RunThreadItemView: Hashable, Sendable {
+    case message(RunMessageView)
+    case step(RunStepView)
+    case line(String)
+    case runCard(OrbRunRowView)
+}
+
+struct RunPlanItemView: Hashable, Sendable {
+    let text: String
+    let state: String
+}
+
+struct RunFileChangeView: Hashable, Sendable {
+    let object: String?
+    let path: String
+    let kind: String
+}
+
+struct RunSourceView: Hashable, Sendable {
+    let title: String
+    let url: String
+    let host: String
+}
+
+struct OrbRunViewState: Hashable, Sendable {
+    let row: OrbRunRowView
+    let thread: [RunThreadItemView]
+    let canStop: Bool
+    let canContinue: Bool
+    let plan: [RunPlanItemView]
+    let planPath: String?
+    let hasBrowser: Bool
+    let files: [RunFileChangeView]
+    let sources: [RunSourceView]
+    let canUndo: Bool
+    let undone: Bool
+    let kept: [String]
+}
+
+struct OrbCapabilityPlaceView: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let current: Bool
+}
+
+struct OrbReviewChangeView: Hashable, Sendable {
+    let added: Bool
+    let words: String
+}
+
+struct OrbReviewView: Hashable, Sendable {
+    let orbID: String
+    let title: String
+    let avatar: String?
+    let color: String?
+    let because: String
+    let changes: [OrbReviewChangeView]
+}
+
+struct OrbCapabilitiesView: Hashable, Sendable {
+    let orbID: String
+    let isDefault: Bool
+    let runsOn: [OrbCapabilityPlaceView]
+    let askBeforeChanges: Bool
+    let fullAccess: Bool
+}
+
+// MARK: - Members
+
+struct MemberSummaryView: Identifiable, Hashable, Sendable {
+    let account: String
+    let label: String
+    let role: String
+    let you: Bool
+    let roles: [String]
+    let removable: Bool
+    let transferable: Bool
+    var id: String { account }
+}
+
+struct MemberInvitationView: Identifiable, Hashable, Sendable {
+    let invitation: String
+    let label: String
+    let role: String
+    let status: String
+    let sentHere: Bool
+    let returning: String?
+    var id: String { invitation }
+}
+
+struct MemberRequestView: Identifiable, Hashable, Sendable {
+    let commit: String
+    let label: String
+    let fingerprint: String
+    let returning: String?
+    var id: String { commit }
+}
+
+struct MemberApprovalView: Hashable, Sendable {
+    let fingerprint: String
+    let code: String?
+    let returning: String?
+}
+
+struct MemberFolderGrantView: Identifiable, Hashable, Sendable {
+    let account: String
+    let label: String
+    let removable: Bool
+    let mayHandOff: Bool
+    var id: String { account }
+}
+
+struct MemberFolderCandidateView: Identifiable, Hashable, Sendable {
+    let account: String
+    let label: String
+    let returning: String?
+    var id: String { account }
+}
+
+struct MemberFolderView: Identifiable, Hashable, Sendable {
+    let domain: String
+    let label: String
+    let grants: [MemberFolderGrantView]
+    let candidates: [MemberFolderCandidateView]
+    let deletable: Bool
+    var id: String { domain }
+}
+
+struct MemberMoveView: Identifiable, Hashable, Sendable {
+    let rid: String
+    let label: String
+    var id: String { rid }
+}
+
+struct MemberHeldView: Identifiable, Hashable, Sendable {
+    let folder: String
+    let label: String
+    var id: String { folder }
+}
+
+struct MembersView: Hashable, Sendable {
+    let unavailable: String?
+    let you: String?
+    let members: [MemberSummaryView]
+    let invitations: [MemberInvitationView]
+    let requests: [MemberRequestView]
+    let approval: MemberApprovalView?
+    let inviteRoles: [String]
+    let mayLeave: Bool
+    let mayRestrict: Bool
+    let folders: [MemberFolderView]
+    let moves: [MemberMoveView]
+    let held: [MemberHeldView]
+    let movedIn: String?
+    let copyLink: String?
+    let notice: String?
+    let problem: String?
+    let busy: Bool
+
+    static let empty = MembersView(
+        unavailable: nil,
+        you: nil,
+        members: [],
+        invitations: [],
+        requests: [],
+        approval: nil,
+        inviteRoles: [],
+        mayLeave: false,
+        mayRestrict: false,
+        folders: [],
+        moves: [],
+        held: [],
+        movedIn: nil,
+        copyLink: nil,
+        notice: nil,
+        problem: nil,
+        busy: false
+    )
+}
+
+enum MembersCommand: Hashable, Sendable {
+    case refresh
+    case invite(role: String, yourName: String)
+    case copyLink(invitation: String)
+    case copied
+    case revoke(invitation: String)
+    case setRole(account: String, role: String)
+    case remove(account: String)
+    case transferOwner(account: String)
+    case leave
+    case approve(commit: String)
+    case confirmApproval
+    case cancelApproval
+    case restrict(path: String)
+    case grant(domain: String, account: String, level: String)
+    case takeOff(domain: String, account: String)
+    case handOff(domain: String, account: String)
+    case deleteFolder(domain: String)
+    case confirmMove(rid: String)
+    case confirmHeld(folder: String)
+    case dismissMovedIn
+}
+
+struct AiProviderChoiceView: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let kind: String
+    let defaultModel: String
+    let endpoint: String?
+    let featured: Bool
+    let provider: String?
+    let connected: Bool
 }

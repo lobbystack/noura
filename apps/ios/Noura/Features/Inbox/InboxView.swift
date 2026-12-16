@@ -39,6 +39,13 @@ struct InboxView: View {
                         }
                     }
                 }
+
+                ForEach(app.pluginInboxSections) { section in
+                    Section(section.title) {
+                        PluginInboxSectionCard(section: section)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    }
+                }
             }
             .listStyle(.insetGrouped)
             .animation(.default, value: app.needsAttention)

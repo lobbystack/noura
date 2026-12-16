@@ -3,7 +3,7 @@ name = "Projects"
 version = "0.1.0"
 interface-version = "0.1.0"
 entry = "projects_plugin.wasm"
-platforms = ["desktop"]
+platforms = ["desktop", "mobile"]
 
 # Lists the notes and files in each project's folder.
 [[capabilities]]

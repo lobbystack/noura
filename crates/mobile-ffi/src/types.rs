@@ -692,6 +692,7 @@ pub struct AccountSignOutSnapshot {
 pub struct AccountLabeledDeviceSnapshot {
     pub device: String,
     pub label: String,
+    pub keep: bool,
 }
 
 /// One option of a device removal confirmation.
@@ -716,6 +717,21 @@ pub struct AccountRemovalSnapshot {
 pub struct AccountKitSnapshot {
     pub path: String,
     pub secret: String,
+}
+
+/// A kit replacement waiting for confirmation, and the devices the old kit
+/// recovered that it would take down unless kept.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountKitReplacementDeviceSnapshot {
+    pub device: String,
+    pub label: String,
+    pub keep: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountKitReplacementSnapshot {
+    pub path: String,
+    pub devices: Vec<AccountKitReplacementDeviceSnapshot>,
 }
 
 /// The account's plan summary, when the server sells plans.
@@ -756,6 +772,8 @@ pub struct AccountSignedInSnapshot {
     pub removal: Option<AccountRemovalSnapshot>,
     pub sign_out: Option<AccountSignOutSnapshot>,
     pub kit: Option<AccountKitSnapshot>,
+    pub kit_replacement: Option<AccountKitReplacementSnapshot>,
+    pub downloading: Option<String>,
     pub offer_kit: bool,
     pub plan: Option<AccountPlanSnapshot>,
     pub reset_fingerprint: Option<String>,
@@ -838,6 +856,10 @@ pub enum AccountAction {
     CancelRemove,
     EndSessions { device: String },
     DismissKit,
+    ExportKit { path: String },
+    ConfirmExportKit,
+    CancelExportKit,
+    Recover { path: String, secret: String },
     ConfirmRecovery,
     OpenInvitation { link: String },
     AcceptInvitation,
@@ -1067,4 +1089,764 @@ pub struct AppSnapshot {
     pub plugins: Vec<PluginSnapshot>,
     pub orbs: OrbsSnapshot,
     pub preferences: PreferencesSnapshot,
+}
+
+// MARK: - Plugin views
+
+/// A node of a checked plugin view, with its children.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginNodeSnapshot {
+    pub id: String,
+    pub kind: PluginNodeKindSnapshot,
+    pub children: Vec<PluginNodeSnapshot>,
+}
+
+/// A collaborator's avatar chip: text and optional palette color.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginAvatarSnapshot {
+    pub text: Option<String>,
+    pub color: Option<String>,
+}
+
+/// One table column.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginTableColumnSnapshot {
+    pub id: String,
+    pub title: String,
+    pub sorted: Option<String>,
+}
+
+/// One option of a choice input.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginChoiceSnapshot {
+    pub id: String,
+    pub label: String,
+}
+
+/// What an input holds: `text`, `multiline`, `checkbox`, `choice`, `date`
+/// or `dateTime`, with its value.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginInputValueSnapshot {
+    pub kind: String,
+    pub text: Option<String>,
+    pub flag: Option<bool>,
+    pub choice: Option<String>,
+    pub date: Option<String>,
+}
+
+/// One option of a picker.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginPickerOptionSnapshot {
+    pub id: String,
+    pub label: String,
+    pub color: Option<String>,
+}
+
+/// One option of a grouped picker.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginGroupedPickerOptionSnapshot {
+    pub id: String,
+    pub label: String,
+    pub detail: Option<String>,
+}
+
+/// One section of a grouped picker.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginGroupedPickerSectionSnapshot {
+    pub heading: String,
+    pub options: Vec<PluginGroupedPickerOptionSnapshot>,
+}
+
+/// The kind of a plugin view node.
+#[derive(Debug, Clone, uniffi::Enum)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "UniFFI exposes owned records rather than boxed enum payloads"
+)]
+pub enum PluginNodeKindSnapshot {
+    Panel {
+        label: Option<String>,
+    },
+    Text {
+        text: String,
+    },
+    Markdown {
+        markdown: String,
+    },
+    Button {
+        label: String,
+    },
+    List {
+        label: String,
+        reorder: bool,
+        selected: Option<String>,
+        opens_on_click: bool,
+    },
+    Item {
+        label: String,
+        detail: Option<String>,
+        checked: Option<bool>,
+        warning: Option<String>,
+        color: Option<String>,
+        avatar: Option<PluginAvatarSnapshot>,
+        status_label: Option<String>,
+        status_color: Option<String>,
+    },
+    VirtualList {
+        label: String,
+        rows: u32,
+    },
+    Table {
+        label: String,
+        columns: Vec<PluginTableColumnSnapshot>,
+    },
+    Row {
+        cells: Vec<String>,
+    },
+    Form {
+        label: String,
+        submit: String,
+        required: Vec<String>,
+    },
+    Input {
+        label: String,
+        value: PluginInputValueSnapshot,
+        choices: Vec<PluginChoiceSnapshot>,
+    },
+    NameField {
+        label: String,
+        value: String,
+    },
+    Menu {
+        label: String,
+    },
+    MenuItem {
+        label: String,
+        enabled: bool,
+    },
+    Separator,
+    Board {
+        label: String,
+    },
+    BoardColumn {
+        label: String,
+    },
+    Card {
+        label: String,
+        detail: Option<String>,
+    },
+    Calendar {
+        label: String,
+        mode: String,
+        date: String,
+    },
+    Entry {
+        title: String,
+        start: String,
+        end: Option<String>,
+        color: Option<String>,
+    },
+    Heading {
+        text: String,
+        level: String,
+        detail: Option<String>,
+        icon: Option<String>,
+    },
+    Empty {
+        title: String,
+        detail: Option<String>,
+        icon: Option<String>,
+    },
+    Split {
+        first_width: u32,
+    },
+    SidePanel {
+        label: String,
+        width: u32,
+    },
+    Avatar {
+        avatar: PluginAvatarSnapshot,
+    },
+    Pill {
+        label: String,
+        avatar: Option<PluginAvatarSnapshot>,
+        open: bool,
+    },
+    Editable {
+        label: String,
+        value: String,
+        style: String,
+        focus: bool,
+        icon: Option<String>,
+    },
+    DatePicker {
+        label: String,
+        value: Option<String>,
+    },
+    Picker {
+        label: String,
+        options: Vec<PluginPickerOptionSnapshot>,
+        chosen: Option<String>,
+    },
+    GroupedPicker {
+        label: String,
+        search: String,
+        sections: Vec<PluginGroupedPickerSectionSnapshot>,
+        chosen: Option<String>,
+    },
+    Conversation {
+        label: String,
+    },
+    Message {
+        author: String,
+        label: String,
+        text: String,
+        detail: Option<String>,
+        warning: Option<String>,
+    },
+    Activity {
+        title: String,
+        state: String,
+    },
+    Composer {
+        label: String,
+        value: String,
+        send: String,
+        stop: Option<String>,
+    },
+    Popover {
+        label: String,
+        anchor: String,
+    },
+    Column {
+        width: u32,
+    },
+    Section {
+        title: String,
+        count: Option<u32>,
+        open: Option<bool>,
+    },
+    LinkRow {
+        title: String,
+        subtitle: Option<String>,
+        state: Option<String>,
+        chip: Option<String>,
+        detail: Option<String>,
+    },
+    Host {
+        kind: PluginHostKindSnapshot,
+    },
+}
+
+/// A part of a page the kernel draws itself.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum PluginHostKindSnapshot {
+    Waiting,
+    OrbCapabilities { orb_id: String },
+    BrowserPane { run_id: String },
+    RunLocation { run_id: String },
+    ComposerLocation,
+}
+
+/// What a view snapshot holds: the checked tree or why it can't draw.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginViewSnapshot {
+    pub root: Option<PluginNodeSnapshot>,
+    pub error: Option<String>,
+}
+
+/// A page a running plugin adds to the rail.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginPageSnapshot {
+    pub page_id: String,
+    pub title: String,
+    pub plugin_id: String,
+}
+
+/// A plugin's page in Settings.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginSettingsPageSnapshot {
+    pub section_id: String,
+    pub title: String,
+    pub plugin_id: String,
+}
+
+/// A plugin's Inbox section and its view.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginInboxSectionSnapshot {
+    pub plugin_id: String,
+    pub section_id: String,
+    pub title: String,
+    pub view: PluginViewSnapshot,
+}
+
+/// One item row of a virtual list.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginRowSnapshot {
+    pub id: String,
+    pub label: String,
+    pub detail: Option<String>,
+    pub checked: Option<bool>,
+    pub warning: Option<String>,
+    pub color: Option<String>,
+    pub avatar: Option<PluginAvatarSnapshot>,
+    pub status_label: Option<String>,
+    pub status_color: Option<String>,
+}
+
+/// The rows fetched for a virtual list node.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginRowsSnapshot {
+    pub rows: Vec<Option<PluginRowSnapshot>>,
+    pub error: Option<String>,
+}
+
+/// Where a plugin view lives.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum PluginPlaceSnapshot {
+    Page {
+        page_id: String,
+    },
+    Sidebar {
+        page_id: String,
+    },
+    Settings {
+        section_id: String,
+    },
+    Inbox {
+        plugin_id: String,
+        section_id: String,
+    },
+    Panel {
+        tab_id: u64,
+    },
+}
+
+/// One value of a submitted form or composer.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PluginFieldSnapshot {
+    pub node: String,
+    pub value: PluginInputValueSnapshot,
+}
+
+/// Something you did in a plugin view.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum PluginEventSnapshot {
+    Pressed {
+        node: String,
+    },
+    Selected {
+        node: String,
+        item: String,
+    },
+    Activated {
+        node: String,
+        item: String,
+    },
+    Sorted {
+        node: String,
+        column: String,
+    },
+    Changed {
+        node: String,
+        value: PluginInputValueSnapshot,
+    },
+    Submitted {
+        node: String,
+        fields: Vec<PluginFieldSnapshot>,
+    },
+    Chosen {
+        node: String,
+    },
+    Checked {
+        node: String,
+        item: String,
+        checked: bool,
+    },
+    Named {
+        node: String,
+        name: String,
+    },
+    Cancelled {
+        node: String,
+    },
+}
+
+// MARK: - Orbs
+
+/// A place a run starts or runs at.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbPlaceSnapshot {
+    pub id: String,
+    pub name: String,
+}
+
+/// A run row in Orbs Home or an Orb thread.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbRunRowSnapshot {
+    pub id: String,
+    pub orb: String,
+    pub thread: String,
+    pub title: String,
+    pub status: String,
+    pub status_label: String,
+    pub step: Option<String>,
+    pub place: Option<OrbPlaceSnapshot>,
+    pub started: String,
+    pub finished: Option<String>,
+    pub changed_files: u32,
+    pub sources: u32,
+    pub duration: String,
+    pub undone: bool,
+}
+
+/// One scheduled trigger of an Orb.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbScheduleSnapshot {
+    pub orb: String,
+    pub words: String,
+    pub next: String,
+    pub next_day: String,
+    pub paused: bool,
+    pub trigger: String,
+}
+
+/// A suggestion from `Orbs/Suggested.md`.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbSuggestionSnapshot {
+    pub id: String,
+    pub title: String,
+    pub reason: String,
+}
+
+/// What Orbs Home shows.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbsHomeSnapshot {
+    pub first_run: bool,
+    pub needs_provider: bool,
+    pub waiting: u32,
+    pub places: Vec<OrbPlaceSnapshot>,
+    pub running: Vec<OrbRunRowSnapshot>,
+    pub done: Vec<OrbRunRowSnapshot>,
+    pub scheduled: Vec<OrbScheduleSnapshot>,
+    pub suggested: Vec<OrbSuggestionSnapshot>,
+    pub suggested_more: bool,
+    pub suggestion_problem: Option<String>,
+    pub composer_place: OrbPlaceSnapshot,
+}
+
+/// One Orb in the workspace, including the default Orb.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbSummarySnapshot {
+    pub id: String,
+    pub title: String,
+    pub revision: String,
+    pub avatar: Option<String>,
+    pub color: Option<String>,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub state: String,
+    pub thread: Option<String>,
+    pub tools: Vec<String>,
+    pub triggers: Vec<String>,
+    pub problem: Option<String>,
+}
+
+/// One message of a run's thread.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RunMessageSnapshot {
+    pub id: String,
+    pub author: String,
+    pub text: String,
+    pub detail: Option<String>,
+    pub warning: Option<String>,
+}
+
+/// One tool call step of a run's thread.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RunStepSnapshot {
+    pub id: String,
+    pub words: String,
+    pub icon: String,
+    pub state: String,
+    pub input: String,
+    pub output: Option<String>,
+    pub note: Option<String>,
+    pub web: bool,
+}
+
+/// One item of a run's thread.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum RunThreadItemSnapshot {
+    Message { message: RunMessageSnapshot },
+    Step { step: RunStepSnapshot },
+    Line { text: String },
+    RunCard { row: OrbRunRowSnapshot },
+}
+
+/// One item of a run's plan.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RunPlanItemSnapshot {
+    pub text: String,
+    pub state: String,
+}
+
+/// One file a run changed.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RunFileChangeSnapshot {
+    pub object: Option<String>,
+    pub path: String,
+    pub kind: String,
+}
+
+/// One page a run read or searched.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RunSourceSnapshot {
+    pub title: String,
+    pub url: String,
+    pub host: String,
+}
+
+/// What a run view shows.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RunViewSnapshot {
+    pub row: OrbRunRowSnapshot,
+    pub thread: Vec<RunThreadItemSnapshot>,
+    pub can_stop: bool,
+    pub can_continue: bool,
+    pub plan: Vec<RunPlanItemSnapshot>,
+    pub plan_path: Option<String>,
+    pub has_browser: bool,
+    pub files: Vec<RunFileChangeSnapshot>,
+    pub sources: Vec<RunSourceSnapshot>,
+    pub can_undo: bool,
+    pub undone: bool,
+    pub kept: Vec<String>,
+}
+
+/// What an Orb capability panel shows.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbCapabilityPlaceSnapshot {
+    pub id: String,
+    pub name: String,
+    pub current: bool,
+}
+
+/// The Orb review sheet for an Orb that waits for review.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbReviewChangeSnapshot {
+    pub added: bool,
+    pub words: String,
+}
+
+/// What an Orb's review sheet shows.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbReviewSnapshot {
+    pub orb_id: String,
+    pub title: String,
+    pub avatar: Option<String>,
+    pub color: Option<String>,
+    pub because: String,
+    pub changes: Vec<OrbReviewChangeSnapshot>,
+}
+
+/// What an Orb's capabilities panel shows.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbCapabilitiesSnapshot {
+    pub orb_id: String,
+    pub default: bool,
+    pub runs_on: Vec<OrbCapabilityPlaceSnapshot>,
+    pub ask_before_changes: bool,
+    pub full_access: bool,
+}
+
+// MARK: - Members
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberSummarySnapshot {
+    pub account: String,
+    pub label: String,
+    pub role: String,
+    pub you: bool,
+    pub roles: Vec<String>,
+    pub removable: bool,
+    pub transferable: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberInvitationSnapshot {
+    pub invitation: String,
+    pub label: String,
+    pub role: String,
+    pub status: String,
+    pub sent_here: bool,
+    pub returning: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberRequestSnapshot {
+    pub commit: String,
+    pub label: String,
+    pub fingerprint: String,
+    pub returning: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberApprovalSnapshot {
+    pub fingerprint: String,
+    pub code: Option<String>,
+    pub returning: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberFolderGrantSnapshot {
+    pub account: String,
+    pub label: String,
+    pub removable: bool,
+    pub may_hand_off: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberFolderCandidateSnapshot {
+    pub account: String,
+    pub label: String,
+    pub returning: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberFolderSnapshot {
+    pub domain: String,
+    pub label: String,
+    pub grants: Vec<MemberFolderGrantSnapshot>,
+    pub candidates: Vec<MemberFolderCandidateSnapshot>,
+    pub deletable: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberMoveSnapshot {
+    pub rid: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MemberHeldSnapshot {
+    pub folder: String,
+    pub label: String,
+}
+
+/// What the Members section shows.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MembersSnapshot {
+    pub unavailable: Option<String>,
+    pub you: Option<String>,
+    pub members: Vec<MemberSummarySnapshot>,
+    pub invitations: Vec<MemberInvitationSnapshot>,
+    pub requests: Vec<MemberRequestSnapshot>,
+    pub approval: Option<MemberApprovalSnapshot>,
+    pub invite_roles: Vec<String>,
+    pub may_leave: bool,
+    pub may_restrict: bool,
+    pub folders: Vec<MemberFolderSnapshot>,
+    pub moves: Vec<MemberMoveSnapshot>,
+    pub held: Vec<MemberHeldSnapshot>,
+    pub moved_in: Option<String>,
+    pub copy_link: Option<String>,
+    pub notice: Option<String>,
+    pub problem: Option<String>,
+    pub busy: bool,
+}
+
+/// What you do in the Members section.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum MembersAction {
+    Refresh,
+    Invite {
+        role: String,
+        your_name: String,
+    },
+    CopyLink {
+        invitation: String,
+    },
+    Copied,
+    Revoke {
+        invitation: String,
+    },
+    SetRole {
+        account: String,
+        role: String,
+    },
+    Remove {
+        account: String,
+    },
+    TransferOwner {
+        account: String,
+    },
+    Leave,
+    Approve {
+        commit: String,
+    },
+    ConfirmApproval,
+    CancelApproval,
+    Restrict {
+        path: String,
+    },
+    Grant {
+        domain: String,
+        account: String,
+        level: String,
+    },
+    TakeOff {
+        domain: String,
+        account: String,
+    },
+    HandOff {
+        domain: String,
+        account: String,
+    },
+    DeleteFolder {
+        domain: String,
+    },
+    ConfirmMove {
+        rid: String,
+    },
+    ConfirmHeld {
+        folder: String,
+    },
+    DismissMovedIn,
+}
+
+/// One recorded run of an Orb.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OrbRunSnapshot {
+    pub id: String,
+    pub orb: String,
+    pub thread: String,
+    pub title: Option<String>,
+    pub started_by: String,
+    pub trigger: Option<String>,
+    pub status: String,
+    pub status_label: String,
+    pub started: String,
+    pub finished: Option<String>,
+    pub duration: String,
+    pub place: Option<OrbPlaceSnapshot>,
+    pub changed_files: u32,
+    pub sources: u32,
+    pub tool_calls: u32,
+    pub error_code: Option<String>,
+    pub quiet: bool,
+}
+
+/// One AI provider the device can connect to with a key.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AiProviderChoiceSnapshot {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub default_model: String,
+    pub endpoint: Option<String>,
+    pub featured: bool,
+    pub provider: Option<String>,
+    pub connected: bool,
 }

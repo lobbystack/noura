@@ -13,15 +13,10 @@ import UIKit
 // adapter keeps the kernel's blocking calls on a serial background queue and
 // maps `AppSnapshot` records into `Noura/Models/Models.swift`.
 //
-// Still to wire once ios-core + mobile-ffi build for iOS (see the notes on
-// each method):
-// - launch FFINouraStore asynchronously before AppModel loads, with a chooser
-//   when there is no workspace yet
-// - plugin pages (Tasks, Projects, Calendar) through the Phase 4 view tree
-//   bridge; the kernel exposes plugin rows today, not their full views
-// - Orbs threads/messages once app-core exposes them on mobile
-// - appearance and settings mirrored with MobileApp.setAppearance / settings()
-// - NSFilePresenter rescans and QuickLook sharing through PlatformBridge
+// The adapter launches the kernel, opens the last workspace in Documents,
+// installs the bundled KernelPlugins folder, and maps app-core snapshots into
+// the Swift models: files, notes, search, plugin view trees, Orbs, members,
+// account/sync state, attachments, and live text collaboration.
 
 #if MOBILE_FFI_ENABLED
 
@@ -208,6 +203,23 @@ final class FFINouraStore: NouraStore {
             }) {
                 snapshot = opened
             }
+        }
+        // Install the plugins bundled with the app package, approving their
+        // declared capabilities. The kernel starts the ones this workspace
+        // enables and ignores desktop-only manifests on mobile.
+        if let plugins = Bundle.main.url(forResource: "KernelPlugins", withExtension: nil) {
+            _ = try? await FFIKernelQueue.run { [box] in
+                box.app.setShippedPlugins(folderPath: plugins.path)
+            }
+            // The enabled plugins draw their first pages on their workers.
+            for _ in 0..<30 {
+                let pages = try? await FFIKernelQueue.run { [box] in
+                    box.app.pluginPages()
+                }
+                if let pages, !pages.isEmpty { break }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            snapshot = await refreshedSnapshot()
         }
     }
 
@@ -451,10 +463,42 @@ final class FFINouraStore: NouraStore {
     }
 
     func fileData(id: String) async -> Data? {
-        // Attachments open through the kernel viewer tab today. Reading raw
-        // bytes into the SwiftUI viewer waits for a file-bytes command on
-        // mobile-ffi; `openFile(relativePath:kept:)` opens the system viewer.
-        nil
+        let path = resolvedPath(for: id)
+        return try? await FFIKernelQueue.run { [box] in
+            try box.app.readAttachment(relativePath: path)
+        }
+    }
+
+    func importAttachment(parentID: String?, name: String, data: Data) async throws -> FileNode {
+        do {
+            let tree: FileTreeSnapshot = try await FFIKernelQueue.run { [box] in
+                try box.app.createAttachment(folder: parentID ?? "", name: name, data: data)
+            }
+            _ = await refreshedSnapshot()
+            let relative = parentID.map { "\($0)/\(name)" } ?? name
+            if let node = mapTree(tree).first(where: { $0.id == relative }) {
+                return node
+            }
+            let lower = name.lowercased()
+            let kind: FileKind
+            if [".png", ".jpg", ".jpeg", ".heic", ".gif", ".webp", ".tif", ".tiff"].contains(where: lower.hasSuffix) {
+                kind = .image
+            } else if lower.hasSuffix(".pdf") {
+                kind = .pdf
+            } else {
+                kind = .note
+            }
+            return FileNode(
+                id: relative,
+                parentID: parentID,
+                title: name,
+                kind: kind,
+                modifiedAt: nil,
+                byteSize: data.count
+            )
+        } catch {
+            throw mapError(error)
+        }
     }
 
     func note(id: String) async -> NoteDocument? {
@@ -716,20 +760,29 @@ final class FFINouraStore: NouraStore {
             PluginInfo(id: "dictation", name: "Dictation", summary: "Voice typing into any app on your Mac.", symbol: "mic", platforms: [.desktop], availability: .desktopOnly, tint: "teal"),
             PluginInfo(id: "transcription", name: "Transcription", summary: "Record meetings into notes, summaries, and tasks.", symbol: "waveform", platforms: [.desktop], availability: .desktopOnly, tint: "amber")
         ]
-        let shipped: [ShippedPluginSnapshot]
-        if let fetched = try? await FFIKernelQueue.run({ [box] in box.app.shippedPlugins() }) {
-            shipped = fetched
-        } else {
-            shipped = []
-        }
+        let shipped: [ShippedPluginSnapshot] = (try? await FFIKernelQueue.run({ [box] in
+            box.app.shippedPlugins()
+        })) ?? []
+        let rows: [PluginSnapshot] = (try? await FFIKernelQueue.run({ [box] in
+            box.app.plugins()
+        })) ?? []
         // Platform support and availability come from the shipped manifests and
         // the mobile spec, not from whether a plugin is enabled in this
-        // workspace. The shipped list supplies display names and catches plugins
-        // not listed in the catalog above.
+        // workspace. The shipped and row lists supply display names, install
+        // state and problems, and catch plugins not listed in the catalog above.
         var merged = catalog.map { plugin -> PluginInfo in
             var updated = plugin
             if let match = shipped.first(where: { $0.id == plugin.id }) {
                 updated.name = match.name
+                updated.installed = match.installed
+                updated.enabled = match.enabled
+                updated.running = match.running
+            }
+            if let row = rows.first(where: { $0.id == plugin.id }) {
+                updated.installed = row.installed
+                updated.enabled = row.enabled
+                updated.running = row.running
+                updated.problem = row.problem
             }
             return updated
         }
@@ -1021,7 +1074,744 @@ final class FFINouraStore: NouraStore {
         liveDocs.removeValue(forKey: path)
     }
 
+    // MARK: - Plugin views (Phase 4)
+
+    func pluginPages() async -> [PluginPageInfo] {
+        let pages: [PluginPageSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            box.app.pluginPages()
+        }) ?? []
+        return pages.map {
+            PluginPageInfo(pageID: $0.pageId, title: $0.title, pluginID: $0.pluginId)
+        }
+    }
+
+    func pluginSettingsPages() async -> [PluginSettingsPageInfo] {
+        let pages: [PluginSettingsPageSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            box.app.pluginSettingsPages()
+        }) ?? []
+        return pages.map {
+            PluginSettingsPageInfo(sectionID: $0.sectionId, title: $0.title, pluginID: $0.pluginId)
+        }
+    }
+
+    func pluginInboxSections() async -> [PluginInboxSectionView] {
+        let sections: [PluginInboxSectionSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            box.app.pluginInboxSections()
+        }) ?? []
+        return sections.map {
+            PluginInboxSectionView(
+                pluginID: $0.pluginId,
+                sectionID: $0.sectionId,
+                title: $0.title,
+                view: Self.mapPluginView($0.view)
+            )
+        }
+    }
+
+    func pluginView(place: PluginPlace) async -> PluginViewState {
+        let snapshot: PluginViewSnapshot? = try? await FFIKernelQueue.run { [box] in
+            switch place {
+            case .page(let pageID):
+                return box.app.pluginPageView(pageId: pageID)
+            case .sidebar(let pageID):
+                return box.app.pluginSidebarView(pageId: pageID)
+            case .settings(let sectionID):
+                return box.app.pluginSettingsView(sectionId: sectionID)
+            case .inbox(let pluginID, let sectionID):
+                return box.app.pluginInboxSectionView(pluginId: pluginID, sectionId: sectionID)
+            case .panel(let tabID):
+                return box.app.pluginPanelView(tabId: tabID)
+            }
+        }
+        guard let snapshot else {
+            return .failed("This plugin view isn't available.")
+        }
+        return Self.mapPluginView(snapshot)
+    }
+
+    func pluginRows(pageID: String, nodeID: String, start: Int, count: Int) async -> PluginRowsResult {
+        guard let snapshot: PluginRowsSnapshot = try? await FFIKernelQueue.run({ [box] in
+            box.app.pluginRows(
+                pageId: pageID,
+                nodeId: nodeID,
+                start: UInt32(max(0, start)),
+                count: UInt32(max(0, count))
+            )
+        }) else {
+            return PluginRowsResult(rows: [], error: "The rows couldn't load.")
+        }
+        return PluginRowsResult(
+            rows: snapshot.rows.map { row in row.map(Self.mapPluginRow) },
+            error: snapshot.error
+        )
+    }
+
+    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async {
+        let mappedPlace = Self.ffiPluginPlace(place)
+        let mappedEvent = Self.ffiPluginEvent(event)
+        _ = try? await FFIKernelQueue.run { [box] in
+            try box.app.sendPluginEvent(place: mappedPlace, event: mappedEvent)
+            return ()
+        }
+    }
+
+    func setPluginEnabled(id: String, enabled: Bool) async -> Bool {
+        let ok: Bool = (try? await FFIKernelQueue.run { [box] in
+            try box.app.actOnPlugin(id: id, action: .setEnabled(enabled: enabled))
+        }) ?? false
+        _ = await refreshedSnapshot()
+        return ok
+    }
+
+    // MARK: - Orbs (Phase 4)
+
+    func orbsHome() async -> OrbsHomeView? {
+        guard let home: OrbsHomeSnapshot = try? await FFIKernelQueue.run({ [box] in
+            try box.app.orbsHome()
+        }) else {
+            return nil
+        }
+        return OrbsHomeView(
+            firstRun: home.firstRun,
+            needsProvider: home.needsProvider,
+            waiting: Int(home.waiting),
+            places: home.places.map(Self.mapOrbPlace),
+            running: home.running.map(Self.mapRunRow),
+            done: home.done.map(Self.mapRunRow),
+            scheduled: home.scheduled.map {
+                OrbScheduleView(
+                    orb: $0.orb,
+                    words: $0.words,
+                    next: $0.next,
+                    nextDay: $0.nextDay,
+                    paused: $0.paused,
+                    trigger: $0.trigger
+                )
+            },
+            suggested: home.suggested.map {
+                OrbSuggestionView(id: $0.id, title: $0.title, reason: $0.reason)
+            },
+            suggestedMore: home.suggestedMore,
+            suggestionProblem: home.suggestionProblem,
+            composerPlace: Self.mapOrbPlace(home.composerPlace)
+        )
+    }
+
+    func orbsList() async -> [OrbSummaryView] {
+        let orbs: [OrbSummarySnapshot] = (try? await FFIKernelQueue.run { [box] in
+            try box.app.orbsList()
+        }) ?? []
+        return orbs.map { orb in
+            OrbSummaryView(
+                id: orb.id,
+                title: orb.title,
+                revision: orb.revision,
+                avatar: orb.avatar,
+                color: orb.color,
+                provider: orb.provider,
+                model: orb.model,
+                effort: orb.effort,
+                state: orb.state,
+                thread: orb.thread,
+                tools: orb.tools,
+                triggers: orb.triggers,
+                problem: orb.problem
+            )
+        }
+    }
+
+    func orbRuns(orbID: String, limit: Int?) async -> [OrbRunSummaryView] {
+        let runs: [OrbRunSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            try box.app.orbRuns(orbId: orbID, limit: limit.map { UInt32(max(0, $0)) })
+        }) ?? []
+        return runs.map { run in
+            OrbRunSummaryView(
+                id: run.id,
+                orb: run.orb,
+                thread: run.thread,
+                title: run.title,
+                startedBy: run.startedBy,
+                trigger: run.trigger,
+                status: run.status,
+                statusLabel: run.statusLabel,
+                started: run.started,
+                finished: run.finished,
+                duration: run.duration,
+                place: run.place.map(Self.mapOrbPlace),
+                changedFiles: Int(run.changedFiles),
+                sources: Int(run.sources),
+                toolCalls: Int(run.toolCalls),
+                errorCode: run.errorCode,
+                quiet: run.quiet
+            )
+        }
+    }
+
+    func runView(runID: String) async -> OrbRunViewState? {
+        guard let view: RunViewSnapshot = try? await FFIKernelQueue.run({ [box] in
+            try box.app.readRunView(runId: runID)
+        }) else {
+            return nil
+        }
+        return OrbRunViewState(
+            row: Self.mapRunRow(view.row),
+            thread: view.thread.map { item in
+                switch item {
+                case .message(let message):
+                    return .message(Self.mapRunMessage(message))
+                case .step(let step):
+                    return .step(RunStepView(
+                        id: step.id,
+                        words: step.words,
+                        icon: step.icon,
+                        state: step.state,
+                        input: step.input,
+                        output: step.output,
+                        note: step.note,
+                        web: step.web
+                    ))
+                case .line(let text):
+                    return .line(text)
+                case .runCard(let row):
+                    return .runCard(Self.mapRunRow(row))
+                }
+            },
+            canStop: view.canStop,
+            canContinue: view.canContinue,
+            plan: view.plan.map { RunPlanItemView(text: $0.text, state: $0.state) },
+            planPath: view.planPath,
+            hasBrowser: view.hasBrowser,
+            files: view.files.map {
+                RunFileChangeView(object: $0.object, path: $0.path, kind: $0.kind)
+            },
+            sources: view.sources.map {
+                RunSourceView(title: $0.title, url: $0.url, host: $0.host)
+            },
+            canUndo: view.canUndo,
+            undone: view.undone,
+            kept: view.kept
+        )
+    }
+
+    func sendOrbMessage(orbID: String, message: String) async throws {
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.sendToOrb(orbId: orbID, message: message)
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func createOrb(title: String) async throws -> OrbSummaryView {
+        do {
+            let orb: OrbSummarySnapshot = try await FFIKernelQueue.run { [box] in
+                try box.app.createOrb(title: title)
+            }
+            return OrbSummaryView(
+                id: orb.id,
+                title: orb.title,
+                revision: orb.revision,
+                avatar: orb.avatar,
+                color: orb.color,
+                provider: orb.provider,
+                model: orb.model,
+                effort: orb.effort,
+                state: orb.state,
+                thread: orb.thread,
+                tools: orb.tools,
+                triggers: orb.triggers,
+                problem: orb.problem
+            )
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func undoRun(runID: String) async throws {
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.undoAiRun(runId: runID)
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func reviewOrb(orbID: String) async throws {
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.reviewOrb(orbId: orbID)
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func orbReview() async -> OrbReviewView? {
+        guard let review: OrbReviewSnapshot = try? await FFIKernelQueue.run({ [box] in
+            box.app.orbReview()
+        }) else {
+            return nil
+        }
+        return OrbReviewView(
+            orbID: review.orbId,
+            title: review.title,
+            avatar: review.avatar,
+            color: review.color,
+            because: review.because,
+            changes: review.changes.map {
+                OrbReviewChangeView(added: $0.added, words: $0.words)
+            }
+        )
+    }
+
+    func answerOrbReview(orbID: String, approve: Bool) async throws {
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.answerOrbReview(orbId: orbID, approve: approve)
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func continueRun(runID: String) async throws {
+        do {
+            try await FFIKernelQueue.run { [box] in
+                try box.app.continueAiRun(runId: runID)
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    func orbCapabilities(orbID: String) async -> OrbCapabilitiesView? {
+        guard let caps: OrbCapabilitiesSnapshot = try? await FFIKernelQueue.run({ [box] in
+            try box.app.orbCapabilities(orbId: orbID)
+        }) else {
+            return nil
+        }
+        return OrbCapabilitiesView(
+            orbID: caps.orbId,
+            isDefault: caps.default,
+            runsOn: caps.runsOn.map {
+                OrbCapabilityPlaceView(id: $0.id, name: $0.name, current: $0.current)
+            },
+            askBeforeChanges: caps.askBeforeChanges,
+            fullAccess: caps.fullAccess
+        )
+    }
+
+    func aiProviderChoices() async -> [AiProviderChoiceView] {
+        let choices: [AiProviderChoiceSnapshot] = (try? await FFIKernelQueue.run { [box] in
+            box.app.aiProviderChoices()
+        }) ?? []
+        return choices.map {
+            AiProviderChoiceView(
+                id: $0.id,
+                name: $0.name,
+                kind: $0.kind,
+                defaultModel: $0.defaultModel,
+                endpoint: $0.endpoint,
+                featured: $0.featured,
+                provider: $0.provider,
+                connected: $0.connected
+            )
+        }
+    }
+
+    func connectAiProvider(id: String, key: String) async throws {
+        do {
+            _ = try await FFIKernelQueue.run { [box] in
+                try box.app.connectAiProvider(providerId: id, key: key)
+            }
+        } catch {
+            throw mapError(error)
+        }
+    }
+
+    // MARK: - Members (Phase 4)
+
+    func members() async -> MembersView? {
+        guard let screen: MembersSnapshot = try? await FFIKernelQueue.run({ [box] in
+            box.app.membersSnapshot()
+        }) else {
+            return nil
+        }
+        return MembersView(
+            unavailable: screen.unavailable,
+            you: screen.you,
+            members: screen.members.map {
+                MemberSummaryView(
+                    account: $0.account,
+                    label: $0.label,
+                    role: $0.role,
+                    you: $0.you,
+                    roles: $0.roles,
+                    removable: $0.removable,
+                    transferable: $0.transferable
+                )
+            },
+            invitations: screen.invitations.map {
+                MemberInvitationView(
+                    invitation: $0.invitation,
+                    label: $0.label,
+                    role: $0.role,
+                    status: $0.status,
+                    sentHere: $0.sentHere,
+                    returning: $0.returning
+                )
+            },
+            requests: screen.requests.map {
+                MemberRequestView(
+                    commit: $0.commit,
+                    label: $0.label,
+                    fingerprint: $0.fingerprint,
+                    returning: $0.returning
+                )
+            },
+            approval: screen.approval.map {
+                MemberApprovalView(
+                    fingerprint: $0.fingerprint,
+                    code: $0.code,
+                    returning: $0.returning
+                )
+            },
+            inviteRoles: screen.inviteRoles,
+            mayLeave: screen.mayLeave,
+            mayRestrict: screen.mayRestrict,
+            folders: screen.folders.map {
+                MemberFolderView(
+                    domain: $0.domain,
+                    label: $0.label,
+                    grants: $0.grants.map {
+                        MemberFolderGrantView(
+                            account: $0.account,
+                            label: $0.label,
+                            removable: $0.removable,
+                            mayHandOff: $0.mayHandOff
+                        )
+                    },
+                    candidates: $0.candidates.map {
+                        MemberFolderCandidateView(
+                            account: $0.account,
+                            label: $0.label,
+                            returning: $0.returning
+                        )
+                    },
+                    deletable: $0.deletable
+                )
+            },
+            moves: screen.moves.map { MemberMoveView(rid: $0.rid, label: $0.label) },
+            held: screen.held.map { MemberHeldView(folder: $0.folder, label: $0.label) },
+            movedIn: screen.movedIn,
+            copyLink: screen.copyLink,
+            notice: screen.notice,
+            problem: screen.problem,
+            busy: screen.busy
+        )
+    }
+
+    func performMembers(_ command: MembersCommand) async {
+        let action = Self.ffiMembersAction(command)
+        _ = try? await FFIKernelQueue.run { [box] in
+            try box.app.membersAction(action: action)
+        }
+    }
+
     // MARK: - FFI mapping
+
+    private static func mapPluginView(_ snapshot: PluginViewSnapshot) -> PluginViewState {
+        if let root = snapshot.root {
+            return .loaded(mapPluginNode(root))
+        }
+        return .failed(snapshot.error ?? "This plugin view couldn't be drawn.")
+    }
+
+    private static func mapPluginNode(_ node: PluginNodeSnapshot) -> PluginViewNode {
+        PluginViewNode(
+            id: node.id,
+            kind: mapPluginKind(node.kind),
+            children: node.children.map(mapPluginNode)
+        )
+    }
+
+    private static func mapPluginKind(_ kind: PluginNodeKindSnapshot) -> PluginViewKind {
+        switch kind {
+        case .panel(let label):
+            return .panel(label: label)
+        case .text(let text):
+            return .text(text)
+        case .markdown(let markdown):
+            return .markdown(markdown)
+        case .button(let label):
+            return .button(label: label)
+        case .list(let label, let reorder, let selected, let opensOnClick):
+            return .list(label: label, reorder: reorder, selected: selected, opensOnClick: opensOnClick)
+        case .item(let label, let detail, let checked, let warning, let color, let avatar, let statusLabel, let statusColor):
+            return .item(
+                label: label,
+                detail: detail,
+                checked: checked,
+                warning: warning,
+                color: color,
+                avatar: avatar.map(mapPluginAvatar),
+                statusLabel: statusLabel,
+                statusColor: statusColor
+            )
+        case .virtualList(let label, let rows):
+            return .virtualList(label: label, rows: Int(rows))
+        case .table(let label, let columns):
+            return .table(
+                label: label,
+                columns: columns.map {
+                    PluginTableColumnView(id: $0.id, title: $0.title, sorted: $0.sorted)
+                }
+            )
+        case .row(let cells):
+            return .row(cells: cells)
+        case .form(let label, let submit, let required):
+            return .form(label: label, submit: submit, required: required)
+        case .input(let label, let value, let choices):
+            return .input(
+                label: label,
+                value: mapPluginInput(value),
+                choices: choices.map { PluginChoiceView(id: $0.id, label: $0.label) }
+            )
+        case .nameField(let label, let value):
+            return .nameField(label: label, value: value)
+        case .menu(let label):
+            return .menu(label: label)
+        case .menuItem(let label, let enabled):
+            return .menuItem(label: label, enabled: enabled)
+        case .separator:
+            return .separator
+        case .board(let label):
+            return .board(label: label)
+        case .boardColumn(let label):
+            return .boardColumn(label: label)
+        case .card(let label, let detail):
+            return .card(label: label, detail: detail)
+        case .calendar(let label, let mode, let date):
+            return .calendar(label: label, mode: mode, date: date)
+        case .entry(let title, let start, let end, let color):
+            return .entry(title: title, start: start, end: end, color: color)
+        case .heading(let text, let level, let detail, let icon):
+            return .heading(text: text, level: level, detail: detail, icon: icon)
+        case .empty(let title, let detail, let icon):
+            return .empty(title: title, detail: detail, icon: icon)
+        case .split(let firstWidth):
+            return .split(firstWidth: Int(firstWidth))
+        case .sidePanel(let label, let width):
+            return .sidePanel(label: label, width: Int(width))
+        case .avatar(let avatar):
+            return .avatar(mapPluginAvatar(avatar))
+        case .pill(let label, let avatar, let open):
+            return .pill(label: label, avatar: avatar.map(mapPluginAvatar), open: open)
+        case .editable(let label, let value, let style, let focus, let icon):
+            return .editable(label: label, value: value, style: style, focus: focus, icon: icon)
+        case .datePicker(let label, let value):
+            return .datePicker(label: label, value: value)
+        case .picker(let label, let options, let chosen):
+            return .picker(
+                label: label,
+                options: options.map {
+                    PluginPickerOptionView(id: $0.id, label: $0.label, color: $0.color)
+                },
+                chosen: chosen
+            )
+        case .groupedPicker(let label, let search, let sections, let chosen):
+            return .groupedPicker(
+                label: label,
+                search: search,
+                sections: sections.map { section in
+                    PluginGroupedPickerSectionView(
+                        heading: section.heading,
+                        options: section.options.map {
+                            PluginGroupedPickerOptionView(id: $0.id, label: $0.label, detail: $0.detail)
+                        }
+                    )
+                },
+                chosen: chosen
+            )
+        case .conversation(let label):
+            return .conversation(label: label)
+        case .message(let author, let label, let text, let detail, let warning):
+            return .message(author: author, label: label, text: text, detail: detail, warning: warning)
+        case .activity(let title, let state):
+            return .activity(title: title, state: state)
+        case .composer(let label, let value, let send, let stop):
+            return .composer(label: label, value: value, send: send, stop: stop)
+        case .popover(let label, let anchor):
+            return .popover(label: label, anchor: anchor)
+        case .column(let width):
+            return .column(width: Int(width))
+        case .section(let title, let count, let open):
+            return .section(title: title, count: count.map { Int($0) }, open: open)
+        case .linkRow(let title, let subtitle, let state, let chip, let detail):
+            return .linkRow(title: title, subtitle: subtitle, state: state, chip: chip, detail: detail)
+        case .host(let kind):
+            switch kind {
+            case .waiting:
+                return .host(.waiting)
+            case .orbCapabilities(let orbId):
+                return .host(.orbCapabilities(orbID: orbId))
+            case .browserPane(let runId):
+                return .host(.browserPane(runID: runId))
+            case .runLocation(let runId):
+                return .host(.runLocation(runID: runId))
+            case .composerLocation:
+                return .host(.composerLocation)
+            }
+        }
+    }
+
+    private static func mapPluginAvatar(_ avatar: PluginAvatarSnapshot) -> PluginAvatarView {
+        PluginAvatarView(text: avatar.text, color: avatar.color)
+    }
+
+    private static func mapPluginInput(_ value: PluginInputValueSnapshot) -> PluginInputValueView {
+        PluginInputValueView(
+            kind: value.kind,
+            text: value.text,
+            flag: value.flag,
+            choice: value.choice,
+            date: value.date
+        )
+    }
+
+    private static func ffiPluginInput(_ value: PluginInputValueView) -> PluginInputValueSnapshot {
+        PluginInputValueSnapshot(
+            kind: value.kind,
+            text: value.text,
+            flag: value.flag,
+            choice: value.choice,
+            date: value.date
+        )
+    }
+
+    private static func mapPluginRow(_ row: PluginRowSnapshot) -> PluginRowItem {
+        PluginRowItem(
+            id: row.id,
+            label: row.label,
+            detail: row.detail,
+            checked: row.checked,
+            warning: row.warning,
+            color: row.color,
+            avatar: row.avatar.map(mapPluginAvatar),
+            statusLabel: row.statusLabel,
+            statusColor: row.statusColor
+        )
+    }
+
+    private static func ffiPluginPlace(_ place: PluginPlace) -> PluginPlaceSnapshot {
+        switch place {
+        case .page(let pageID):
+            return .page(pageId: pageID)
+        case .sidebar(let pageID):
+            return .sidebar(pageId: pageID)
+        case .settings(let sectionID):
+            return .settings(sectionId: sectionID)
+        case .inbox(let pluginID, let sectionID):
+            return .inbox(pluginId: pluginID, sectionId: sectionID)
+        case .panel(let tabID):
+            return .panel(tabId: tabID)
+        }
+    }
+
+    private static func ffiPluginEvent(_ event: PluginEvent) -> PluginEventSnapshot {
+        switch event {
+        case .pressed(let node):
+            return .pressed(node: node)
+        case .selected(let node, let item):
+            return .selected(node: node, item: item)
+        case .activated(let node, let item):
+            return .activated(node: node, item: item)
+        case .sorted(let node, let column):
+            return .sorted(node: node, column: column)
+        case .changed(let node, let value):
+            return .changed(node: node, value: ffiPluginInput(value))
+        case .submitted(let node, let fields):
+            return .submitted(
+                node: node,
+                fields: fields.map {
+                    PluginFieldSnapshot(node: $0.node, value: ffiPluginInput($0.value))
+                }
+            )
+        case .chosen(let node):
+            return .chosen(node: node)
+        case .checked(let node, let item, let checked):
+            return .checked(node: node, item: item, checked: checked)
+        case .named(let node, let name):
+            return .named(node: node, name: name)
+        case .cancelled(let node):
+            return .cancelled(node: node)
+        }
+    }
+
+    private static func mapOrbPlace(_ place: OrbPlaceSnapshot) -> OrbPlaceView {
+        OrbPlaceView(id: place.id, name: place.name)
+    }
+
+    private static func mapRunRow(_ row: OrbRunRowSnapshot) -> OrbRunRowView {
+        OrbRunRowView(
+            id: row.id,
+            orb: row.orb,
+            thread: row.thread,
+            title: row.title,
+            status: row.status,
+            statusLabel: row.statusLabel,
+            step: row.step,
+            place: row.place.map(mapOrbPlace),
+            started: row.started,
+            finished: row.finished,
+            changedFiles: Int(row.changedFiles),
+            sources: Int(row.sources),
+            duration: row.duration,
+            undone: row.undone
+        )
+    }
+
+    private static func mapRunMessage(_ message: RunMessageSnapshot) -> RunMessageView {
+        RunMessageView(
+            id: message.id,
+            author: message.author,
+            text: message.text,
+            detail: message.detail,
+            warning: message.warning
+        )
+    }
+
+    private static func ffiMembersAction(_ command: MembersCommand) -> MembersAction {
+        switch command {
+        case .refresh: return .refresh
+        case .invite(let role, let yourName):
+            return .invite(role: role, yourName: yourName)
+        case .copyLink(let invitation): return .copyLink(invitation: invitation)
+        case .copied: return .copied
+        case .revoke(let invitation): return .revoke(invitation: invitation)
+        case .setRole(let account, let role):
+            return .setRole(account: account, role: role)
+        case .remove(let account): return .remove(account: account)
+        case .transferOwner(let account): return .transferOwner(account: account)
+        case .leave: return .leave
+        case .approve(let commit): return .approve(commit: commit)
+        case .confirmApproval: return .confirmApproval
+        case .cancelApproval: return .cancelApproval
+        case .restrict(let path): return .restrict(path: path)
+        case .grant(let domain, let account, let level):
+            return .grant(domain: domain, account: account, level: level)
+        case .takeOff(let domain, let account):
+            return .takeOff(domain: domain, account: account)
+        case .handOff(let domain, let account):
+            return .handOff(domain: domain, account: account)
+        case .deleteFolder(let domain): return .deleteFolder(domain: domain)
+        case .confirmMove(let rid): return .confirmMove(rid: rid)
+        case .confirmHeld(let folder): return .confirmHeld(folder: folder)
+        case .dismissMovedIn: return .dismissMovedIn
+        }
+    }
 
     private static func minimalSplice(from old: String, to new: String) -> LiveTextSplice? {
         let a = Array(old.utf16)
@@ -1067,8 +1857,13 @@ final class FFINouraStore: NouraStore {
         case .confirmRemove: return .confirmRemove
         case .cancelRemove: return .cancelRemove
         case .endSessions(let device): return .endSessions(device: device)
+        case .exportKit(let path): return .exportKit(path: path)
+        case .confirmExportKit: return .confirmExportKit
+        case .cancelExportKit: return .cancelExportKit
         case .dismissKit: return .dismissKit
+        case .recover(let path, let secret): return .recover(path: path, secret: secret)
         case .confirmRecovery: return .confirmRecovery
+        case .folderNotEmpty: return .folderNotEmpty
         case .openInvitation(let link): return .openInvitation(link: link)
         case .acceptInvitation: return .acceptInvitation
         case .confirmInvitationCode: return .confirmInvitationCode
@@ -1156,7 +1951,9 @@ final class FFINouraStore: NouraStore {
                 changes: view.changes,
                 members: view.members,
                 unverified: view.unverified,
-                devices: view.devices.map(\.label)
+                devices: view.devices.map {
+                    AccountLabeledDeviceView(device: $0.device, label: $0.label, keep: $0.keep)
+                }
             ))
         case .signedIn(let view):
             state.phase = .signedIn(mapSignedIn(view))
@@ -1220,6 +2017,19 @@ final class FFINouraStore: NouraStore {
             },
             signOut: view.signOut.map { AccountSignOutView(lastDevice: $0.lastDevice) },
             kit: view.kit.map { AccountKitView(path: $0.path, secret: $0.secret) },
+            kitReplacement: view.kitReplacement.map { replacement in
+                AccountKitReplacementView(
+                    path: replacement.path,
+                    devices: replacement.devices.map {
+                        AccountKitReplacementDeviceView(
+                            device: $0.device,
+                            label: $0.label,
+                            keep: $0.keep
+                        )
+                    }
+                )
+            },
+            downloading: view.downloading,
             offerKit: view.offerKit,
             plan: view.plan.map {
                 AccountPlanView(name: $0.name, usage: $0.usage, pastDue: $0.pastDue, paid: $0.paid)

@@ -108,6 +108,19 @@ final class MarkdownEditorController {
         replaceText(newText, selection: NSRange(location: cursor, length: 0))
     }
 
+    /// Inserts a Markdown image or link pointing at a workspace attachment.
+    func insertAttachment(name: String, path: String, isImage: Bool) {
+        guard let textView, textView.markedTextRange == nil else { return }
+        let ns = (textView.text ?? "") as NSString
+        let range = textView.selectedRange
+        let escaped = path.replacingOccurrences(of: " ", with: "%20")
+        let label = name.replacingOccurrences(of: "]", with: "\\]")
+        let insert = isImage ? "![\(label)](\(escaped))\n" : "[\(label)](\(escaped))\n"
+        let newText = ns.replacingCharacters(in: range, with: insert)
+        let cursor = range.location + (insert as NSString).length
+        replaceText(newText, selection: NSRange(location: cursor, length: 0))
+    }
+
     private static func strippingHeading(from line: String) -> String {
         for marker in ["### ", "## ", "# "] where line.hasPrefix(marker) {
             return String(line.dropFirst(marker.count))

@@ -126,6 +126,14 @@ struct AppDestinations: ViewModifier {
             .navigationDestination(for: PluginRoute.self) { route in
                 PluginHostView(route: route)
             }
+            .navigationDestination(for: PluginDestination.self) { destination in
+                switch destination {
+                case .builtin(let route):
+                    PluginHostView(route: route)
+                case .page(let pageID):
+                    PluginPageScreen(pageID: pageID)
+                }
+            }
     }
 }
 

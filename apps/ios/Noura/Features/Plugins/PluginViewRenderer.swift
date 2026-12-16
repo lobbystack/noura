@@ -1,82 +1,188 @@
 import SwiftUI
 
-/// Renders a plugin's `ViewNode` tree with native SwiftUI controls. Every
-/// interaction reports the node ID and event name so the bridge can forward it
-/// to the plugin running in `plugin-host` (Pulley). The plugin pages in this
-/// build use hand-built native screens backed by the store; this renderer is
-/// the shared path for plugin-defined views once mobile-ffi delivers them.
+/// Renders a plugin's checked view tree with native SwiftUI controls.
 struct PluginViewRenderer: View {
     let root: PluginViewNode
-    var onEvent: (String, String, String?) -> Void = { _, _, _ in }
+    var onEvent: (PluginEvent) -> Void = { _ in }
+    var loadRows: ((String, Int, Int) async -> PluginRowsResult)?
+    var embedded = false
+
+    @StateObject private var fields = PluginFieldStore()
 
     var body: some View {
-        ScrollView {
-            PluginNodeView(node: root, onEvent: onEvent)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if embedded {
+                tree
+                    .padding(.vertical, 4)
+            } else {
+                ScrollView {
+                    tree
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .background(Theme.groupedBackground)
+            }
         }
-        .background(Theme.groupedBackground)
+        .environmentObject(fields)
+    }
+
+    private var tree: some View {
+        PluginNodeView(
+            node: root,
+            onEvent: onEvent,
+            loadRows: loadRows,
+            listContext: nil,
+            boardContext: nil,
+            calendarContext: nil
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-struct PluginNodeView: View {
+private struct PluginListContext: Hashable {
+    let nodeID: String
+    let selected: String?
+    let opensOnClick: Bool
+    let reorder: Bool
+}
+
+private struct PluginBoardContext: Hashable {
+    let nodeID: String
+}
+
+private struct PluginCalendarContext: Hashable {
+    let nodeID: String
+}
+
+final class PluginFieldStore: ObservableObject {
+    @Published var values: [String: PluginInputValueView] = [:]
+
+    func value(for id: String, fallback: PluginInputValueView) -> PluginInputValueView {
+        values[id] ?? fallback
+    }
+
+    func set(_ id: String, _ value: PluginInputValueView) {
+        values[id] = value
+    }
+}
+
+private struct PluginNodeView: View {
     let node: PluginViewNode
-    let onEvent: (String, String, String?) -> Void
+    let onEvent: (PluginEvent) -> Void
+    let loadRows: ((String, Int, Int) async -> PluginRowsResult)?
+    var listContext: PluginListContext?
+    var boardContext: PluginBoardContext?
+    var calendarContext: PluginCalendarContext?
+
+    @EnvironmentObject private var fields: PluginFieldStore
 
     var body: some View {
         switch node.kind {
-        case .panel, .column, .popover, .sidePanel, .split:
-            containerView
-        case .section(let title, let count, let open):
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(title)
-                        .font(.headline)
-                    if let count {
-                        Text("\(count)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+        case .panel, .column, .popover, .sidePanel:
+            VStack(alignment: .leading, spacing: 12) {
+                if case .sidePanel(_, let width) = node.kind, width > 0 {
+                    EmptyView()
                 }
-                if open != false {
-                    childrenView
+                ForEach(node.children) { child in
+                    PluginNodeView(
+                        node: child,
+                        onEvent: onEvent,
+                        loadRows: loadRows,
+                        listContext: listContext,
+                        boardContext: boardContext,
+                        calendarContext: calendarContext
+                    )
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        case .heading(let text, let level, let detail):
+        case .split:
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(node.children.enumerated()), id: \.element.id) { index, child in
+                    if index == 1 {
+                        Divider()
+                    }
+                    PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        case .section(let title, let count, let open):
+            VStack(alignment: .leading, spacing: 8) {
+                if open == nil {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(title)
+                            .font(.headline)
+                        if let count {
+                            Text("\(count)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    Button {
+                        onEvent(.pressed(node: node.id))
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                            if let count {
+                                Text("\(count)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: open == true ? "chevron.down" : "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                if open != false {
+                    ForEach(node.children) { child in
+                        PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .heading(let text, let level, let detail, let icon):
             VStack(alignment: .leading, spacing: 4) {
-                Text(text)
-                    .font(level <= 1 ? .title.bold() : (level == 2 ? .title3.bold() : .headline))
+                HStack(spacing: 6) {
+                    if let icon { Image(systemName: PluginIcon.symbol(icon)).foregroundStyle(.secondary) }
+                    Text(text).font(PluginIcon.headingFont(level))
+                }
                 if let detail {
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
                 }
                 if !node.children.isEmpty {
-                    childrenView
+                    ForEach(node.children) { child in
+                        PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .text(let text):
             Text(text)
                 .font(.body)
+                .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .markdown(let markdown):
-            Text(markdownText(markdown))
+            Text((try? AttributedString(markdown: markdown)) ?? AttributedString(markdown))
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .button(let label):
             Button(label) {
-                onEvent(node.id, "tap", nil)
+                onEvent(.pressed(node: node.id))
             }
             .buttonStyle(.bordered)
-        case .pill(let label, let open):
+        case .pill(let label, let avatar, let open):
             Button {
-                onEvent(node.id, "tap", nil)
+                onEvent(.pressed(node: node.id))
             } label: {
                 HStack(spacing: 6) {
+                    if let avatar { PluginAvatarBadge(avatar: avatar, size: 20) }
+                    Text(label)
                     Image(systemName: open ? "chevron.down" : "chevron.right")
                         .font(.caption.weight(.semibold))
-                    Text(label)
                 }
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 12)
@@ -84,82 +190,171 @@ struct PluginNodeView: View {
                 .background(Capsule(style: .continuous).fill(Theme.subtleFill))
             }
             .buttonStyle(.plain)
-        case .list(let label, _, let selectedID, _):
+        case .list(let label, let reorder, let selected, let opensOnClick):
+            let context = PluginListContext(
+                nodeID: node.id,
+                selected: selected,
+                opensOnClick: opensOnClick,
+                reorder: reorder
+            )
             VStack(alignment: .leading, spacing: 0) {
                 if !node.children.isEmpty {
                     ForEach(Array(node.children.enumerated()), id: \.element.id) { index, child in
-                        PluginNodeView(node: child, onEvent: onEvent)
-                            .padding(.vertical, 8)
-                            .padding(.horizontal, 4)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(selectedID == child.id ? Theme.subtleFill : .clear)
-                            )
-                        if index < node.children.count - 1 {
-                            Divider()
-                        }
+                        PluginNodeView(
+                            node: child,
+                            onEvent: onEvent,
+                            loadRows: loadRows,
+                            listContext: context,
+                            boardContext: boardContext,
+                            calendarContext: calendarContext
+                        )
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(selected == child.id ? Theme.subtleFill : .clear)
+                        )
+                        if index < node.children.count - 1 { Divider() }
                     }
                 } else {
                     Text("Nothing here yet.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .padding(8)
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(label)
-            .padding(.horizontal, 12)
             .padding(.vertical, 4)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Theme.cardBackground)
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.cardBackground)
             )
-        case .item(let label, let detail, let checked, let warning, let color, let status):
-            Button {
-                onEvent(node.id, checked != nil ? "toggle" : "tap", nil)
-            } label: {
-                HStack(alignment: .center, spacing: 10) {
-                    if let checked {
-                        Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 20, weight: .regular))
-                            .foregroundStyle(checked ? Theme.tint(named: "green") : Color.secondary)
-                    } else if let color {
-                        Circle()
-                            .fill(Theme.tint(named: color))
-                            .frame(width: 9, height: 9)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(label)
-                            .font(.body)
-                            .foregroundStyle(.primary)
-                            .strikethrough(checked == true)
-                        if let detail {
-                            Text(detail)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+        case .item(let label, let detail, let checked, let warning, let color, let avatar, let statusLabel, let statusColor):
+            let row = PluginRowItem(
+                id: node.id,
+                label: label,
+                detail: detail,
+                checked: checked,
+                warning: warning,
+                color: color,
+                avatar: avatar,
+                statusLabel: statusLabel,
+                statusColor: statusColor
+            )
+            if let listContext {
+                PluginListRow(
+                    row: row,
+                    selected: listContext.selected == node.id,
+                    onSelect: {
+                        onEvent(.selected(node: listContext.nodeID, item: node.id))
+                        if listContext.opensOnClick {
+                            onEvent(.activated(node: listContext.nodeID, item: node.id))
                         }
-                        if let warning {
-                            Text(warning)
-                                .font(.caption)
-                                .foregroundStyle(Theme.tint(named: "orange"))
-                        }
+                    },
+                    onCheck: {
+                        onEvent(.checked(node: listContext.nodeID, item: node.id, checked: !(checked ?? false)))
                     }
-                    Spacer(minLength: 8)
-                    if let status {
-                        Circle()
-                            .fill(statusColor(status))
-                            .frame(width: 8, height: 8)
-                            .accessibilityLabel(status)
+                )
+            } else {
+                PluginListRow(row: row, selected: false, onSelect: {
+                    onEvent(.pressed(node: node.id))
+                }, onCheck: nil)
+            }
+        case .virtualList(let label, let rows):
+            PluginVirtualListView(
+                nodeID: node.id,
+                label: label,
+                total: rows,
+                onEvent: onEvent,
+                loadRows: loadRows
+            )
+        case .table(let label, let columns):
+            VStack(alignment: .leading, spacing: 6) {
+                if !columns.isEmpty {
+                    HStack(alignment: .firstTextBaseline) {
+                        ForEach(columns, id: \.id) { column in
+                            Button {
+                                onEvent(.sorted(node: node.id, column: column.id))
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Text(column.title)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                    if let sorted = column.sorted {
+                                        Image(systemName: sorted == "descending" ? "chevron.down" : "chevron.up")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
-                .contentShape(Rectangle())
+                ForEach(node.children) { child in
+                    PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
+                }
             }
-            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.cardBackground)
+            )
+        case .row(let cells):
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                    Text(cell)
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.vertical, 2)
+        case .form(let label, let submit, let required):
+            PluginFormView(
+                node: node,
+                label: label,
+                submitLabel: submit,
+                onEvent: onEvent,
+                loadRows: loadRows
+            )
+            .environmentObject(fields)
+            .accessibilityLabel(required.isEmpty ? label : "\(label), required: \(required.joined(separator: ", "))")
+        case .input(let label, let value, let choices):
+            PluginInputView(
+                nodeID: node.id,
+                label: label,
+                initialValue: value,
+                choices: choices,
+                onEvent: onEvent
+            )
+        case .nameField(let label, let value):
+            PluginNameFieldView(nodeID: node.id, label: label, initialValue: value, onEvent: onEvent)
+        case .menu(let label):
+            Menu(label) {
+                ForEach(node.children) { child in
+                    PluginMenuItemView(node: child, onEvent: onEvent)
+                }
+            }
+        case .menuItem(let label, let enabled):
+            Button(label) {
+                onEvent(.chosen(node: node.id))
+            }
+            .disabled(!enabled)
+        case .separator:
+            Divider()
         case .board(let label):
+            let context = PluginBoardContext(nodeID: node.id)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(node.children) { column in
-                        PluginNodeView(node: column, onEvent: onEvent)
-                            .frame(width: 260, alignment: .leading)
+                        PluginNodeView(
+                            node: column,
+                            onEvent: onEvent,
+                            loadRows: loadRows,
+                            boardContext: context
+                        )
+                        .frame(width: 260, alignment: .leading)
                     }
                 }
             }
@@ -170,7 +365,12 @@ struct PluginNodeView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 ForEach(node.children) { child in
-                    PluginNodeView(node: child, onEvent: onEvent)
+                    PluginNodeView(
+                        node: child,
+                        onEvent: onEvent,
+                        loadRows: loadRows,
+                        boardContext: boardContext
+                    )
                 }
             }
             .padding(10)
@@ -181,7 +381,11 @@ struct PluginNodeView: View {
             )
         case .card(let label, let detail):
             Button {
-                onEvent(node.id, "tap", nil)
+                if let boardContext {
+                    onEvent(.selected(node: boardContext.nodeID, item: node.id))
+                } else {
+                    onEvent(.pressed(node: node.id))
+                }
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(label)
@@ -189,16 +393,13 @@ struct PluginNodeView: View {
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.leading)
                     if let detail {
-                        Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(detail).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Theme.cardBackground)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.cardBackground)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -206,332 +407,694 @@ struct PluginNodeView: View {
                 )
             }
             .buttonStyle(.plain)
-        case .calendar(let label, _, let date):
+        case .calendar(let label, let mode, let date):
+            let context = PluginCalendarContext(nodeID: node.id)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(label)
-                        .font(.headline)
+                    Text(label).font(.headline)
                     Spacer()
-                    Text(date)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text("\(mode) · \(date)").font(.subheadline).foregroundStyle(.secondary)
                 }
                 ForEach(node.children) { child in
-                    PluginNodeView(node: child, onEvent: onEvent)
+                    PluginNodeView(
+                        node: child,
+                        onEvent: onEvent,
+                        loadRows: loadRows,
+                        calendarContext: context
+                    )
                 }
             }
             .padding(12)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Theme.cardBackground)
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.cardBackground)
             )
         case .entry(let title, let start, let end, let color):
-            HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(Theme.tint(named: color ?? "indigo"))
-                    .frame(width: 3)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.subheadline.weight(.medium))
-                    Text(end.map { "\(start) – \($0)" } ?? start)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        case .linkRow(let title, let subtitle, let chip, let detail):
             Button {
-                onEvent(node.id, "open", nil)
+                if let calendarContext {
+                    onEvent(.selected(node: calendarContext.nodeID, item: node.id))
+                } else {
+                    onEvent(.pressed(node: node.id))
+                }
             } label: {
-                HStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(Theme.tint(named: color ?? "indigo"))
+                        .frame(width: 3)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(.body)
-                            .foregroundStyle(Theme.brand)
-                        if let subtitle {
-                            Text(subtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    if let chip {
-                        StatusChip(title: chip, tint: Theme.brand)
-                    }
-                    if let detail {
-                        Text(detail)
+                        Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                        Text(end.map { "\(start) – \($0)" } ?? start)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                    Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
+                .fixedSize(horizontal: false, vertical: true)
             }
             .buttonStyle(.plain)
-        case .empty(let title, let detail):
+        case .empty(let title, let detail, let icon):
             VStack(spacing: 6) {
-                Text(title)
-                    .font(.headline)
+                if let icon {
+                    Image(systemName: PluginIcon.symbol(icon))
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                }
+                Text(title).font(.headline)
                 if let detail {
                     Text(detail)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                if !node.children.isEmpty {
-                    childrenView
+                ForEach(node.children) { child in
+                    PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
                 }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
+        case .avatar(let avatar):
+            PluginAvatarBadge(avatar: avatar, size: 36)
+        case .editable(let label, let value, let style, let focus, let icon):
+            PluginEditableView(
+                nodeID: node.id,
+                label: label,
+                initialValue: value,
+                style: style,
+                focus: focus,
+                icon: icon,
+                onEvent: onEvent
+            )
+        case .datePicker(let label, let value):
+            PluginDatePickerView(nodeID: node.id, label: label, initialValue: value, onEvent: onEvent)
+        case .picker(let label, let options, let chosen):
+            PluginPickerView(nodeID: node.id, label: label, options: options, chosen: chosen, onEvent: onEvent)
+        case .groupedPicker(let label, let search, let sections, let chosen):
+            PluginGroupedPickerView(
+                nodeID: node.id,
+                label: label,
+                searchPlaceholder: search,
+                sections: sections,
+                chosen: chosen,
+                onEvent: onEvent
+            )
         case .conversation(let label):
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(node.children) { child in
-                    PluginNodeView(node: child, onEvent: onEvent)
+                    PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(label)
         case .message(let author, let label, let text, let detail, let warning):
+            let isYou = author == "you" || author == "user"
             HStack(alignment: .top, spacing: 10) {
-                if author == "user" { Spacer(minLength: 40) }
+                if isYou { Spacer(minLength: 40) }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(text)
                         .font(.body)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(isYou ? Color.white : Color.primary)
                         .textSelection(.enabled)
                     if let detail {
-                        Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(detail).font(.caption).foregroundStyle(isYou ? Color.white.opacity(0.8) : .secondary)
                     }
                     if let warning {
-                        Text(warning)
-                            .font(.caption)
-                            .foregroundStyle(Theme.tint(named: "orange"))
+                        Text(warning).font(.caption).foregroundStyle(Theme.tint(named: "orange"))
                     }
                 }
                 .padding(10)
                 .background(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(author == "user" ? Theme.brand : Theme.cardBackground)
+                        .fill(isYou ? Theme.brand : Theme.cardBackground)
                 )
-                .foregroundStyle(author == "user" ? Color.white : Color.primary)
-                if author != "user" { Spacer(minLength: 40) }
+                if !isYou { Spacer(minLength: 40) }
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(label)
-        case .composer(let label, let value, let send, let stop):
-            PluginComposerRow(nodeID: node.id, label: label, initialValue: value, sendLabel: send, stopLabel: stop, onEvent: onEvent)
-        case .input(let label, let value, let choices):
-            PluginTextInputRow(nodeID: node.id, label: label, initialValue: value, mode: choices.isEmpty ? "text" : "choice", onEvent: onEvent)
-        case .nameField(let label, let value):
-            PluginTextInputRow(nodeID: node.id, label: label, initialValue: value, mode: "name", onEvent: onEvent)
-        case .editable(let label, let value, _):
-            PluginTextInputRow(nodeID: node.id, label: label, initialValue: value, mode: "text", onEvent: onEvent)
-        case .form(let label, let submit, _):
-            VStack(alignment: .leading, spacing: 10) {
-                Text(label)
-                    .font(.headline)
-                ForEach(node.children) { child in
-                    PluginNodeView(node: child, onEvent: onEvent)
-                }
-                Button(submit) {
-                    onEvent(node.id, "submit", nil)
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Theme.cardBackground)
-            )
-        case .picker(let label, let options, let chosen):
-            Menu {
-                ForEach(options, id: \.self) { option in
-                    Button(option) {
-                        onEvent(node.id, "select", option)
-                    }
-                }
-            } label: {
-                HStack {
-                    Text(label)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text(chosen ?? "Choose")
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        case .datePicker(let label, let value):
-            HStack {
-                Text(label)
-                Spacer()
-                Text(value ?? "Pick a date")
-                    .foregroundStyle(.secondary)
-            }
-        case .table(let label, let columns):
-            VStack(alignment: .leading, spacing: 8) {
-                if !columns.isEmpty {
-                    HStack {
-                        ForEach(columns, id: \.self) { column in
-                            Text(column)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-                ForEach(node.children) { row in
-                    PluginNodeView(node: row, onEvent: onEvent)
-                }
-            }
-            .accessibilityLabel(label)
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Theme.cardBackground)
-            )
-        case .row(let cells):
-            HStack(alignment: .top) {
-                ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                    Text(cell)
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .padding(.vertical, 2)
-        case .virtualList(let label, let rows):
-            VStack(alignment: .leading, spacing: 4) {
-                Text(label)
-                    .font(.subheadline.weight(.semibold))
-                Text("\(rows) rows load as you scroll.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Theme.cardBackground)
-            )
         case .activity(let title, let state):
-            HStack(spacing: 8) {
-                Image(systemName: state == "running" ? "ellipsis.circle" : "checkmark.circle")
-                    .foregroundStyle(state == "running" ? Theme.brand : Theme.tint(named: "green"))
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-            }
-            if !node.children.isEmpty {
-                childrenView
-            }
-        case .avatar(let text):
-            Text(text)
-                .font(.subheadline.weight(.semibold))
-                .frame(width: 36, height: 36)
-                .background(Circle().fill(Theme.subtleFill))
-        case .menu(let label):
-            Menu(label) {
-                ForEach(node.children) { child in
-                    PluginNodeView(node: child, onEvent: onEvent)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: PluginIcon.activitySymbol(state))
+                        .foregroundStyle(PluginIcon.activityTint(state))
+                    Text(title).font(.subheadline.weight(.medium))
+                    Spacer()
+                }
+                if !node.children.isEmpty {
+                    ForEach(node.children) { child in
+                        PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
+                    }
                 }
             }
-        case .menuItem(let label, let enabled):
-            Button(label) {
-                onEvent(node.id, "click", nil)
+            .accessibilityLabel("\(title), \(state)")
+        case .composer(let label, let value, let send, let stop):
+            PluginComposerView(
+                nodeID: node.id,
+                label: label,
+                initialValue: value,
+                sendLabel: send,
+                stopLabel: stop,
+                onEvent: onEvent
+            )
+        case .linkRow(let title, let subtitle, let state, let chip, let detail):
+            Button {
+                onEvent(.pressed(node: node.id))
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            if let state {
+                                Image(systemName: PluginIcon.activitySymbol(state))
+                                    .foregroundStyle(PluginIcon.activityTint(state))
+                            }
+                            Text(title).font(.body).foregroundStyle(Theme.brand)
+                        }
+                        if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    Spacer(minLength: 8)
+                    if let chip { StatusChip(title: chip, tint: Theme.brand) }
+                    if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
             }
-            .disabled(!enabled)
+            .buttonStyle(.plain)
+        case .host(let kind):
+            PluginHostPlaceholder(kind: kind)
+        }
+    }
+}
+
+private struct PluginMenuItemView: View {
+    let node: PluginViewNode
+    let onEvent: (PluginEvent) -> Void
+
+    var body: some View {
+        switch node.kind {
+        case .menuItem(let label, let enabled):
+            Button(label) { onEvent(.chosen(node: node.id)) }
+                .disabled(!enabled)
         case .separator:
             Divider()
-        case .groupedPicker(let label, let search):
-            Text("\(label) · \(search)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        case .host:
+        default:
             EmptyView()
         }
     }
+}
 
-    private var containerView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(node.children) { child in
-                PluginNodeView(node: child, onEvent: onEvent)
+private struct PluginListRow: View {
+    let row: PluginRowItem
+    let selected: Bool
+    let onSelect: () -> Void
+    let onCheck: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            if let checked = row.checked {
+                Button {
+                    onCheck?()
+                } label: {
+                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 20))
+                        .foregroundStyle(checked ? Theme.tint(named: "green") : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(checked ? "Mark not done" : "Mark done")
+            } else if let avatar = row.avatar {
+                PluginAvatarBadge(avatar: avatar, size: 24)
+            } else if let color = row.color {
+                Circle().fill(Theme.tint(named: color)).frame(width: 9, height: 9)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var childrenView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(node.children) { child in
-                PluginNodeView(node: child, onEvent: onEvent)
+            Button(action: onSelect) {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.label)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .strikethrough(row.checked == true)
+                            .multilineTextAlignment(.leading)
+                        if let detail = row.detail {
+                            Text(detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let warning = row.warning {
+                            Text(warning).font(.caption).foregroundStyle(Theme.tint(named: "orange"))
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    if let statusLabel = row.statusLabel {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(Theme.tint(named: row.statusColor ?? "gray"))
+                                .frame(width: 8, height: 8)
+                            Text(statusLabel).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
             }
-        }
-    }
-
-    private func markdownText(_ markdown: String) -> AttributedString {
-        (try? AttributedString(markdown: markdown)) ?? AttributedString(markdown)
-    }
-
-    private func statusColor(_ status: String) -> Color {
-        switch status {
-        case "done", "complete": return Theme.tint(named: "green")
-        case "blocked", "error": return .red
-        case "active", "running": return Theme.brand
-        default: return .secondary
+            .buttonStyle(.plain)
         }
     }
 }
 
-private struct PluginTextInputRow: View {
+private struct PluginFormView: View {
+    let node: PluginViewNode
+    let label: String
+    let submitLabel: String
+    let onEvent: (PluginEvent) -> Void
+    let loadRows: ((String, Int, Int) async -> PluginRowsResult)?
+
+    @EnvironmentObject private var fields: PluginFieldStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(label).font(.headline)
+            ForEach(node.children) { child in
+                PluginNodeView(node: child, onEvent: onEvent, loadRows: loadRows)
+            }
+            Button(submitLabel) {
+                let ids = node.descendantInputNodeIDs()
+                let fieldsList = collectDefaults(node: node).map { id, fallback in
+                    PluginFieldValue(node: id, value: fields.value(for: id, fallback: fallback))
+                }
+                _ = ids
+                onEvent(.submitted(node: node.id, fields: fieldsList))
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.cardBackground)
+        )
+    }
+
+    private func collectDefaults(node: PluginViewNode) -> [(String, PluginInputValueView)] {
+        var result: [(String, PluginInputValueView)] = []
+        func visit(_ node: PluginViewNode) {
+            switch node.kind {
+            case .input(_, let value, _):
+                result.append((node.id, value))
+            case .nameField(_, let value):
+                result.append((node.id, .text(value)))
+            case .editable(_, let value, let style, _, _):
+                result.append((node.id, style == "body" ? .multiline(value) : .text(value)))
+            case .datePicker(_, let value):
+                result.append((node.id, .date(value)))
+            case .picker(_, _, let chosen):
+                result.append((node.id, .choice(chosen)))
+            case .groupedPicker(_, _, _, let chosen):
+                result.append((node.id, .choice(chosen)))
+            case .composer(_, let value, _, _):
+                result.append((node.id, .multiline(value)))
+            default:
+                break
+            }
+            for child in node.children { visit(child) }
+        }
+        visit(node)
+        return result
+    }
+}
+
+private struct PluginInputView: View {
     let nodeID: String
     let label: String
-    let initialValue: String
-    let mode: String
-    let onEvent: (String, String, String?) -> Void
+    let initialValue: PluginInputValueView
+    let choices: [PluginChoiceView]
+    let onEvent: (PluginEvent) -> Void
 
-    @State private var value: String
+    @EnvironmentObject private var fields: PluginFieldStore
+    @State private var text: String
+    @State private var checked: Bool
+    @State private var chosen: String?
 
-    init(nodeID: String, label: String, initialValue: String, mode: String, onEvent: @escaping (String, String, String?) -> Void) {
+    init(
+        nodeID: String,
+        label: String,
+        initialValue: PluginInputValueView,
+        choices: [PluginChoiceView],
+        onEvent: @escaping (PluginEvent) -> Void
+    ) {
         self.nodeID = nodeID
         self.label = label
         self.initialValue = initialValue
-        self.mode = mode
+        self.choices = choices
         self.onEvent = onEvent
-        _value = State(initialValue: initialValue)
+        _text = State(initialValue: initialValue.text ?? "")
+        _checked = State(initialValue: initialValue.flag ?? false)
+        _chosen = State(initialValue: initialValue.choice)
     }
 
     var body: some View {
-        TextField(label, text: $value)
-            .textFieldStyle(.roundedBorder)
-            .onSubmit {
-                onEvent(nodeID, "change", value)
-            }
-            .onChange(of: value) { _, newValue in
-                if newValue != initialValue {
-                    onEvent(nodeID, mode == "name" ? "rename" : "input", newValue)
+        Group {
+            switch initialValue.kind {
+            case "checkbox":
+                Toggle(label, isOn: Binding(
+                    get: { checked },
+                    set: { newValue in
+                        checked = newValue
+                        let value = PluginInputValueView.checkbox(newValue)
+                        fields.set(nodeID, value)
+                        onEvent(.changed(node: nodeID, value: value))
+                    }
+                ))
+            case "choice":
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label).font(.caption).foregroundStyle(.secondary)
+                    Picker(label, selection: Binding(
+                        get: { chosen ?? "" },
+                        set: { newValue in
+                            let selected: String? = newValue.isEmpty ? nil : newValue
+                            chosen = selected
+                            let value = PluginInputValueView.choice(selected)
+                            fields.set(nodeID, value)
+                            onEvent(.changed(node: nodeID, value: value))
+                        }
+                    )) {
+                        ForEach(choices) { choice in
+                            Text(choice.label).tag(choice.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            case "date", "dateTime":
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label).font(.caption).foregroundStyle(.secondary)
+                    TextField(initialValue.kind == "dateTime" ? "2026-01-01T09:00" : "2026-01-01", text: $text)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { commitText(dateTime: initialValue.kind == "dateTime") }
+                        .onChange(of: text) { _, newValue in
+                            fields.set(nodeID, .date(newValue.isEmpty ? nil : newValue, dateTime: initialValue.kind == "dateTime"))
+                        }
+                }
+            case "multiline":
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label).font(.caption).foregroundStyle(.secondary)
+                    TextField(label, text: $text, axis: .vertical)
+                        .lineLimit(2...5)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: text) { _, newValue in
+                            let value = PluginInputValueView.multiline(newValue)
+                            fields.set(nodeID, value)
+                            onEvent(.changed(node: nodeID, value: value))
+                        }
+                }
+            default:
+                VStack(alignment: .leading, spacing: 4) {
+                    if !label.isEmpty {
+                        Text(label).font(.caption).foregroundStyle(.secondary)
+                    }
+                    TextField(label, text: $text)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: text) { _, newValue in
+                            let value = PluginInputValueView.text(newValue)
+                            fields.set(nodeID, value)
+                            onEvent(.changed(node: nodeID, value: value))
+                        }
                 }
             }
+        }
+        .onAppear {
+            fields.set(nodeID, initialValue)
+        }
+        .onChange(of: initialValue) { _, newValue in
+            if newValue.kind != "text" && newValue.kind != "multiline" && newValue.kind != "checkbox" && newValue.kind != "choice" && newValue.kind != "date" && newValue.kind != "dateTime" {
+                return
+            }
+            fields.set(nodeID, newValue)
+        }
+    }
+
+    private func commitText(dateTime: Bool) {
+        let value = PluginInputValueView.date(text.isEmpty ? nil : text, dateTime: dateTime)
+        fields.set(nodeID, value)
+        onEvent(.changed(node: nodeID, value: value))
     }
 }
 
-private struct PluginComposerRow: View {
+private struct PluginNameFieldView: View {
+    let nodeID: String
+    let label: String
+    let initialValue: String
+    let onEvent: (PluginEvent) -> Void
+
+    @EnvironmentObject private var fields: PluginFieldStore
+    @State private var text: String
+
+    init(nodeID: String, label: String, initialValue: String, onEvent: @escaping (PluginEvent) -> Void) {
+        self.nodeID = nodeID
+        self.label = label
+        self.initialValue = initialValue
+        self.onEvent = onEvent
+        _text = State(initialValue: initialValue)
+    }
+
+    var body: some View {
+        TextField(label, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .onSubmit {
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                fields.set(nodeID, .text(trimmed))
+                onEvent(.named(node: nodeID, name: trimmed))
+            }
+            .onChange(of: text) { _, newValue in
+                fields.set(nodeID, .text(newValue))
+            }
+            .onAppear { fields.set(nodeID, .text(initialValue)) }
+    }
+}
+
+private struct PluginEditableView: View {
+    let nodeID: String
+    let label: String
+    let initialValue: String
+    let style: String
+    let focus: Bool
+    let icon: String?
+    let onEvent: (PluginEvent) -> Void
+
+    @EnvironmentObject private var fields: PluginFieldStore
+    @State private var text: String
+    @FocusState private var focused: Bool
+
+    init(nodeID: String, label: String, initialValue: String, style: String, focus: Bool, icon: String?, onEvent: @escaping (PluginEvent) -> Void) {
+        self.nodeID = nodeID
+        self.label = label
+        self.initialValue = initialValue
+        self.style = style
+        self.focus = focus
+        self.icon = icon
+        self.onEvent = onEvent
+        _text = State(initialValue: initialValue)
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let icon { Image(systemName: PluginIcon.symbol(icon)).foregroundStyle(.secondary) }
+            TextField(style == "add" ? label : label, text: $text, axis: style == "body" ? .vertical : .horizontal)
+                .textFieldStyle(.plain)
+                .font(style == "title" ? .headline : .body)
+                .focused($focused)
+                .onSubmit { commit() }
+                .onChange(of: text) { _, newValue in
+                    if style == "add" { return }
+                    let value = style == "body" ? PluginInputValueView.multiline(newValue) : .text(newValue)
+                    fields.set(nodeID, value)
+                }
+                .onChange(of: focused) { _, isFocused in
+                    if !isFocused { commit() }
+                }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.cardBackground)
+        )
+        .onAppear {
+            fields.set(nodeID, style == "body" ? .multiline(initialValue) : .text(initialValue))
+            if focus { focused = true }
+        }
+    }
+
+    private func commit() {
+        if style == "add" {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            let value = PluginInputValueView.text(trimmed)
+            fields.set(nodeID, value)
+            onEvent(.changed(node: nodeID, value: value))
+            text = ""
+        } else {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if style != "body" && trimmed.isEmpty { text = initialValue; return }
+            let value = style == "body" ? PluginInputValueView.multiline(text) : .text(trimmed)
+            if (style == "body" ? text : trimmed) != initialValue {
+                fields.set(nodeID, value)
+                onEvent(.changed(node: nodeID, value: value))
+            }
+        }
+    }
+}
+
+private struct PluginDatePickerView: View {
+    let nodeID: String
+    let label: String
+    let initialValue: String?
+    let onEvent: (PluginEvent) -> Void
+
+    @State private var text: String
+
+    init(nodeID: String, label: String, initialValue: String?, onEvent: @escaping (PluginEvent) -> Void) {
+        self.nodeID = nodeID
+        self.label = label
+        self.initialValue = initialValue
+        self.onEvent = onEvent
+        _text = State(initialValue: initialValue ?? "")
+    }
+
+    var body: some View {
+        HStack {
+            Text(label)
+            Spacer()
+            TextField("Choose a date", text: $text)
+                .multilineTextAlignment(.trailing)
+                .frame(maxWidth: 160)
+                .onSubmit {
+                    let value = PluginInputValueView.date(text.isEmpty ? nil : text)
+                    onEvent(.changed(node: nodeID, value: value))
+                }
+        }
+    }
+}
+
+private struct PluginPickerView: View {
+    let nodeID: String
+    let label: String
+    let options: [PluginPickerOptionView]
+    let chosen: String?
+    let onEvent: (PluginEvent) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(options) { option in
+                Button {
+                    onEvent(.changed(node: nodeID, value: .choice(option.id)))
+                } label: {
+                    if option.id == chosen {
+                        Label(option.label, systemImage: "checkmark")
+                    } else {
+                        Text(option.label)
+                    }
+                }
+            }
+        } label: {
+            HStack {
+                Text(label).foregroundStyle(.primary)
+                Spacer()
+                if let chosen, let option = options.first(where: { $0.id == chosen }) {
+                    HStack(spacing: 5) {
+                        if let color = option.color {
+                            Circle().fill(Theme.tint(named: color)).frame(width: 8, height: 8)
+                        }
+                        Text(option.label)
+                    }
+                    .foregroundStyle(.secondary)
+                } else {
+                    Text("Choose").foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+        }
+    }
+}
+
+private struct PluginGroupedPickerView: View {
+    let nodeID: String
+    let label: String
+    let searchPlaceholder: String
+    let sections: [PluginGroupedPickerSectionView]
+    let chosen: String?
+    let onEvent: (PluginEvent) -> Void
+
+    @State private var query = ""
+    @State private var expanded = false
+
+    private var chosenLabel: String? {
+        for section in sections {
+            if let option = section.options.first(where: { $0.id == chosen }) {
+                return option.label
+            }
+        }
+        return nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack {
+                    Text(label).foregroundStyle(.primary)
+                    Spacer()
+                    Text(chosenLabel ?? "Choose").foregroundStyle(.secondary)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.plain)
+            if expanded {
+                TextField(searchPlaceholder, text: $query)
+                    .textFieldStyle(.roundedBorder)
+                let lowered = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                ForEach(sections) { section in
+                    let options = section.options.filter {
+                        lowered.isEmpty || $0.label.lowercased().contains(lowered) || $0.id.lowercased().contains(lowered)
+                    }
+                    if !options.isEmpty {
+                        Text(section.heading)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(options) { option in
+                            Button {
+                                expanded = false
+                                onEvent(.changed(node: nodeID, value: .choice(option.id)))
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(option.label).foregroundStyle(.primary)
+                                        if let detail = option.detail {
+                                            Text(detail).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Spacer()
+                                    if option.id == chosen {
+                                        Image(systemName: "checkmark").foregroundStyle(Theme.brand)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct PluginComposerView: View {
     let nodeID: String
     let label: String
     let initialValue: String
     let sendLabel: String
     let stopLabel: String?
-    let onEvent: (String, String, String?) -> Void
+    let onEvent: (PluginEvent) -> Void
 
+    @EnvironmentObject private var fields: PluginFieldStore
     @State private var value: String
 
-    init(nodeID: String, label: String, initialValue: String, sendLabel: String, stopLabel: String?, onEvent: @escaping (String, String, String?) -> Void) {
+    init(nodeID: String, label: String, initialValue: String, sendLabel: String, stopLabel: String?, onEvent: @escaping (PluginEvent) -> Void) {
         self.nodeID = nodeID
         self.label = label
         self.initialValue = initialValue
@@ -544,24 +1107,257 @@ private struct PluginComposerRow: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(label, text: $value, axis: .vertical)
-                .lineLimit(1...4)
+                .lineLimit(1...5)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
                 .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Theme.cardBackground)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.cardBackground)
                 )
+                .onChange(of: value) { _, newValue in
+                    fields.set(nodeID, .multiline(newValue))
+                }
+            if let stopLabel {
+                Button {
+                    onEvent(.pressed(node: nodeID))
+                } label: {
+                    Image(systemName: "stop.circle.fill")
+                        .font(.system(size: 30))
+                }
+                .accessibilityLabel(stopLabel)
+            }
             Button {
-                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { return }
-                onEvent(nodeID, "send", trimmed)
-                value = ""
+                send()
             } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 30))
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
             }
             .accessibilityLabel(sendLabel)
             .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .onAppear { fields.set(nodeID, .multiline(initialValue)) }
+    }
+
+    private func send() {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let field = PluginFieldValue(node: nodeID, value: .multiline(trimmed))
+        fields.set(nodeID, .multiline(trimmed))
+        onEvent(.submitted(node: nodeID, fields: [field]))
+        value = ""
+    }
+}
+
+private struct PluginVirtualListView: View {
+    let nodeID: String
+    let label: String
+    let total: Int
+    let onEvent: (PluginEvent) -> Void
+    let loadRows: ((String, Int, Int) async -> PluginRowsResult)?
+
+    private static let batch = 64
+
+    @State private var rows: [Int: PluginRowItem] = [:]
+    @State private var nextStart = 0
+    @State private var loading = false
+    @State private var finished = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(total)").font(.caption).foregroundStyle(.secondary)
+            }
+            if let problem {
+                Text(problem).font(.caption).foregroundStyle(.red)
+            }
+            if total == 0 {
+                Text("Nothing here yet.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(0..<min(total, max(rows.count, Self.batch)), id: \.self) { index in
+                        if let row = rows[index] {
+                            PluginListRow(
+                                row: row,
+                                selected: false,
+                                onSelect: {
+                                    onEvent(.selected(node: nodeID, item: row.id))
+                                },
+                                onCheck: row.checked == nil ? nil : {
+                                    onEvent(.checked(node: nodeID, item: row.id, checked: !(row.checked ?? false)))
+                                }
+                            )
+                            .padding(.vertical, 6)
+                            .onAppear {
+                                if index >= nextStart - 8 { Task { await loadNext() } }
+                            }
+                        } else {
+                            HStack {
+                                Text("").frame(maxWidth: .infinity, alignment: .leading)
+                                ProgressView().controlSize(.small)
+                            }
+                            .frame(height: 36)
+                        }
+                        if index < total - 1 { Divider() }
+                    }
+                }
+            }
+            if loading {
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 6)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.cardBackground)
+        )
+        .task(id: nodeID) {
+            rows = [:]
+            nextStart = 0
+            finished = false
+            problem = nil
+            await loadNext()
+        }
+    }
+
+    private func loadNext() async {
+        guard !loading, !finished, let loadRows else { return }
+        loading = true
+        defer { loading = false }
+        let start = nextStart
+        let result = await loadRows(nodeID, start, Self.batch)
+        if let error = result.error {
+            problem = error
+            finished = true
+            return
+        }
+        for (offset, item) in result.rows.enumerated() {
+            if let item { rows[start + offset] = item }
+        }
+        nextStart = start + Self.batch
+        if nextStart >= total || result.rows.count < Self.batch {
+            finished = true
+        }
+    }
+}
+
+private struct PluginHostPlaceholder: View {
+    let kind: PluginHostKindView
+    @Environment(AppModel.self) private var app
+    @State private var capabilities: OrbCapabilitiesView?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(.secondary)
+            Text(text).font(.subheadline).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+        .task(id: hostKey) {
+            if case .orbCapabilities(let orbID) = kind {
+                capabilities = await app.orbCapabilities(orbID: orbID)
+            }
+        }
+    }
+
+    private var hostKey: String {
+        switch kind {
+        case .waiting: return "waiting"
+        case .orbCapabilities(let orbID): return "orb:\(orbID)"
+        case .browserPane(let runID): return "browser:\(runID)"
+        case .runLocation(let runID): return "place:\(runID)"
+        case .composerLocation: return "composer"
+        }
+    }
+
+    private var symbol: String {
+        switch kind {
+        case .waiting: return "hourglass"
+        case .orbCapabilities: return "shield.lefthalf.filled"
+        case .browserPane: return "safari"
+        case .runLocation: return "mappin.and.ellipse"
+        case .composerLocation: return "location"
+        }
+    }
+
+    private var text: String {
+        switch kind {
+        case .waiting: return "Waiting for you"
+        case .orbCapabilities:
+            if let capabilities {
+                return capabilities.askBeforeChanges ? "Ask before changes" : (capabilities.fullAccess ? "Full access" : "Ask before changes")
+            }
+            return "Orb permissions"
+        case .browserPane: return "Run browser"
+        case .runLocation: return "Run location"
+        case .composerLocation:
+            return app.orbsHome?.composerPlace.name ?? "This device"
+        }
+    }
+}
+
+private struct PluginAvatarBadge: View {
+    let avatar: PluginAvatarView
+    let size: CGFloat
+
+    var body: some View {
+        let color = avatar.color.map { Theme.tint(named: $0) } ?? Theme.brand
+        ZStack {
+            Circle().fill(color.opacity(0.18))
+            if let text = avatar.text, let first = text.first {
+                Text(String(first).uppercased())
+                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .foregroundStyle(color)
+            } else {
+                Image(systemName: "sparkles")
+                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .foregroundStyle(color)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+enum PluginIcon {
+    static func symbol(_ name: String) -> String {
+        switch name.lowercased() {
+        case "calendar": return "calendar"
+        case "done": return "checkmark.circle"
+        case "folder": return "folder"
+        case "note": return "note.text"
+        case "tasks": return "checklist"
+        case "person": return "person"
+        default: return "circle"
+        }
+    }
+
+    static func headingFont(_ level: String) -> Font {
+        switch level {
+        case "page": return .title.bold()
+        case "section": return .title3.bold()
+        case "period": return .headline
+        default: return .headline
+        }
+    }
+
+    static func activitySymbol(_ state: String) -> String {
+        switch state {
+        case "waiting": return "hourglass"
+        case "running": return "ellipsis.circle"
+        case "done": return "checkmark.circle"
+        case "failed": return "exclamationmark.triangle"
+        case "denied": return "hand.raised"
+        case "stopped": return "stop.circle"
+        default: return "circle"
+        }
+    }
+
+    static func activityTint(_ state: String) -> Color {
+        switch state {
+        case "done": return Theme.tint(named: "green")
+        case "failed", "denied": return Theme.tint(named: "orange")
+        case "running", "waiting": return Theme.brand
+        default: return .secondary
         }
     }
 }
@@ -572,13 +1368,43 @@ extension PluginViewNode {
         id: "root",
         kind: .panel(label: "Today"),
         children: [
-            PluginViewNode(id: "title", kind: .heading(text: "Today", level: 1, detail: "2 tasks"), children: []),
+            PluginViewNode(
+                id: "title",
+                kind: .heading(text: "Today", level: "page", detail: "2 tasks", icon: nil),
+                children: []
+            ),
             PluginViewNode(
                 id: "list",
-                kind: .list(label: "Tasks", reorder: false, selectedID: nil, opensOnClick: false),
+                kind: .list(label: "Tasks", reorder: false, selected: nil, opensOnClick: false),
                 children: [
-                    PluginViewNode(id: "t1", kind: .item(label: "Review weekly plan", detail: "Website refresh", checked: false, warning: nil, color: nil, status: nil), children: []),
-                    PluginViewNode(id: "t2", kind: .item(label: "Send design sync notes", detail: "Website refresh", checked: true, warning: nil, color: nil, status: nil), children: [])
+                    PluginViewNode(
+                        id: "t1",
+                        kind: .item(
+                            label: "Review weekly plan",
+                            detail: "Website refresh",
+                            checked: false,
+                            warning: nil,
+                            color: nil,
+                            avatar: nil,
+                            statusLabel: nil,
+                            statusColor: nil
+                        ),
+                        children: []
+                    ),
+                    PluginViewNode(
+                        id: "t2",
+                        kind: .item(
+                            label: "Send design sync notes",
+                            detail: "Website refresh",
+                            checked: true,
+                            warning: nil,
+                            color: nil,
+                            avatar: nil,
+                            statusLabel: nil,
+                            statusColor: nil
+                        ),
+                        children: []
+                    )
                 ]
             )
         ]

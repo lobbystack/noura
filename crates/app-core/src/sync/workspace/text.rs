@@ -2366,7 +2366,7 @@ impl WorkspaceSync {
     }
 
     /// The notes whose documents an editor holds.
-    pub(super) fn text_open_notes(&self) -> Vec<Id> {
+    pub(crate) fn text_open_notes(&self) -> Vec<Id> {
         self.text
             .sessions
             .iter()

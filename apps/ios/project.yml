@@ -31,6 +31,10 @@ targets:
       - path: Noura
         excludes:
           - "**/*.md"
+          - "Resources/KernelPlugins"
+      - path: Noura/Resources/KernelPlugins
+        type: folder
+        buildPhase: resources
       - path: Generated/MobileFFI/MobileFFI.swift
         group: Generated
     info:

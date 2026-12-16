@@ -24,3 +24,7 @@ playwright-report/
 
 # Local agent scratch files
 .scratch/
+
+# Written by scripts/build-ios-plugins.sh before building the iOS app
+apps/ios/Noura/Resources/KernelPlugins/*
+!apps/ios/Noura/Resources/KernelPlugins/.gitkeep

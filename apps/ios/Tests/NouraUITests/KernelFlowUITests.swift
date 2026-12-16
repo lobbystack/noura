@@ -118,6 +118,66 @@ final class KernelFlowUITests: XCTestCase {
     }
 
     @MainActor
+    func testPluginPagesOrbsAndInboxSections() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        // The Inbox includes a real plugin section next to the kernel Inbox.
+        let inboxTab = tab(app, named: "Inbox")
+        XCTAssertTrue(inboxTab.waitForExistence(timeout: 25))
+        inboxTab.tap()
+        XCTAssertTrue(app.staticTexts["Due today"].firstMatch.waitForExistence(timeout: 15), "Calendar plugin Inbox section should draw")
+
+        // Plugins hub lists the real plugin pages.
+        let pluginsTab = tab(app, named: "Plugins")
+        XCTAssertTrue(pluginsTab.waitForExistence(timeout: 5))
+        pluginsTab.tap()
+        let tasksRow = app.descendants(matching: .any)["plugin-row-tasks"].firstMatch
+        XCTAssertTrue(tasksRow.waitForExistence(timeout: 15), "Tasks plugin page row should appear")
+        XCTAssertTrue(app.descendants(matching: .any)["plugin-row-calendar"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["plugin-row-orbs"].firstMatch.exists)
+
+        // Open the plugin-drawn Tasks page and add a task through its editable node.
+        tasksRow.tap()
+        XCTAssertTrue(app.staticTexts["Today"].firstMatch.waitForExistence(timeout: 15), "Tasks page heading should draw")
+        let addField = app.textFields.firstMatch
+        XCTAssertTrue(addField.waitForExistence(timeout: 8))
+        let marker = "Plugin task \(Int(Date().timeIntervalSince1970))"
+        addField.tap()
+        addField.typeText(marker + "\n")
+        XCTAssertTrue(app.staticTexts[marker].firstMatch.waitForExistence(timeout: 15), "The plugin should draw the new task")
+
+        // Back to the hub, then open the native Orbs Home built from orbsHome().
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        let orbsRow = app.descendants(matching: .any)["plugin-row-orbs"].firstMatch
+        XCTAssertTrue(orbsRow.waitForExistence(timeout: 8))
+        orbsRow.tap()
+        XCTAssertTrue(app.navigationBars["Orbs"].waitForExistence(timeout: 8), "Orbs Home should open")
+        XCTAssertTrue(app.staticTexts["Your Orbs"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Noura"].firstMatch.exists)
+    }
+
+    @MainActor
+    func testBackgroundAndForegroundRefreshKeepsWorkspace() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let filesTab = tab(app, named: "Files")
+        XCTAssertTrue(filesTab.waitForExistence(timeout: 25))
+        filesTab.tap()
+        XCTAssertTrue(app.buttons["Add"].waitForExistence(timeout: 8))
+
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(filesTab.waitForExistence(timeout: 12), "The workspace remains open after returning to the foreground")
+        filesTab.tap()
+        XCTAssertTrue(app.buttons["Add"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
     private func tab(_ app: XCUIApplication, named name: String) -> XCUIElement {
         let tabBarButton = app.tabBars.buttons[name]
         if tabBarButton.exists {

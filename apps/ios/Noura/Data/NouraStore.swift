@@ -71,6 +71,38 @@ protocol NouraStore: AnyObject {
     func liveNoteLocalEdit(id: String, from old: String, to new: String) async
     func liveNotePoll(id: String, shown: String, selection: NSRange?, typing: Bool) async -> LiveNoteUpdate
     func liveNoteClosed(id: String) async
+
+    // Plugin views (Phase 4)
+    func pluginPages() async -> [PluginPageInfo]
+    func pluginSettingsPages() async -> [PluginSettingsPageInfo]
+    func pluginInboxSections() async -> [PluginInboxSectionView]
+    func pluginView(place: PluginPlace) async -> PluginViewState
+    func pluginRows(pageID: String, nodeID: String, start: Int, count: Int) async -> PluginRowsResult
+    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async
+    func setPluginEnabled(id: String, enabled: Bool) async -> Bool
+
+    // Orbs home and runs
+    func orbsHome() async -> OrbsHomeView?
+    func orbsList() async -> [OrbSummaryView]
+    func orbRuns(orbID: String, limit: Int?) async -> [OrbRunSummaryView]
+    func runView(runID: String) async -> OrbRunViewState?
+    func sendOrbMessage(orbID: String, message: String) async throws
+    func createOrb(title: String) async throws -> OrbSummaryView
+    func undoRun(runID: String) async throws
+    func reviewOrb(orbID: String) async throws
+    func orbReview() async -> OrbReviewView?
+    func answerOrbReview(orbID: String, approve: Bool) async throws
+    func continueRun(runID: String) async throws
+    func orbCapabilities(orbID: String) async -> OrbCapabilitiesView?
+    func aiProviderChoices() async -> [AiProviderChoiceView]
+    func connectAiProvider(id: String, key: String) async throws
+
+    // Members
+    func members() async -> MembersView?
+    func performMembers(_ command: MembersCommand) async
+
+    // Attachments from the document picker or photo library
+    func importAttachment(parentID: String?, name: String, data: Data) async throws -> FileNode
 }
 
 extension NouraStore {
@@ -86,4 +118,52 @@ extension NouraStore {
         LiveNoteUpdate()
     }
     func liveNoteClosed(id: String) async {}
+
+    func pluginPages() async -> [PluginPageInfo] { [] }
+    func pluginSettingsPages() async -> [PluginSettingsPageInfo] { [] }
+    func pluginInboxSections() async -> [PluginInboxSectionView] { [] }
+    func pluginView(place: PluginPlace) async -> PluginViewState {
+        .failed("Plugin views are not available in this store.")
+    }
+    func pluginRows(pageID: String, nodeID: String, start: Int, count: Int) async -> PluginRowsResult {
+        PluginRowsResult(rows: [], error: nil)
+    }
+    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async {}
+    func setPluginEnabled(id: String, enabled: Bool) async -> Bool { false }
+
+    func orbsHome() async -> OrbsHomeView? { nil }
+    func orbsList() async -> [OrbSummaryView] { [] }
+    func orbRuns(orbID: String, limit: Int?) async -> [OrbRunSummaryView] { [] }
+    func runView(runID: String) async -> OrbRunViewState? { nil }
+    func sendOrbMessage(orbID: String, message: String) async throws {
+        throw NouraStoreError.notSupported("Orbs are not available in this store.")
+    }
+    func createOrb(title: String) async throws -> OrbSummaryView {
+        throw NouraStoreError.notSupported("Orbs are not available in this store.")
+    }
+    func undoRun(runID: String) async throws {
+        throw NouraStoreError.notSupported("Orbs are not available in this store.")
+    }
+    func reviewOrb(orbID: String) async throws {
+        throw NouraStoreError.notSupported("Orbs are not available in this store.")
+    }
+    func orbReview() async -> OrbReviewView? { nil }
+    func answerOrbReview(orbID: String, approve: Bool) async throws {
+        throw NouraStoreError.notSupported("Orbs are not available in this store.")
+    }
+    func continueRun(runID: String) async throws {
+        throw NouraStoreError.notSupported("Orbs are not available in this store.")
+    }
+    func orbCapabilities(orbID: String) async -> OrbCapabilitiesView? { nil }
+    func aiProviderChoices() async -> [AiProviderChoiceView] { [] }
+    func connectAiProvider(id: String, key: String) async throws {
+        throw NouraStoreError.notSupported("AI providers are not available in this store.")
+    }
+
+    func members() async -> MembersView? { nil }
+    func performMembers(_ command: MembersCommand) async {}
+
+    func importAttachment(parentID: String?, name: String, data: Data) async throws -> FileNode {
+        throw NouraStoreError.notSupported("Attachments are not available in this store.")
+    }
 }

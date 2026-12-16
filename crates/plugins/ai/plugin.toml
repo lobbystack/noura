@@ -3,7 +3,7 @@ name = "AI"
 version = "0.1.0"
 interface-version = "0.1.0"
 entry = "ai_plugin.wasm"
-platforms = ["desktop"]
+platforms = ["desktop", "mobile"]
 
 # The chat and chat-message types, and the panel beside a chat file.
 [[capabilities]]

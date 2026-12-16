@@ -3,7 +3,7 @@ name = "Calendar"
 version = "0.1.0"
 interface-version = "0.1.0"
 entry = "calendar_plugin.wasm"
-platforms = ["desktop"]
+platforms = ["desktop", "mobile"]
 
 # Finds every object with a due date, a date, or a start and end.
 [[capabilities]]

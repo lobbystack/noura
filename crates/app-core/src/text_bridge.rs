@@ -4,7 +4,7 @@
 //! thread answers with the document and the collaborators' cursors. Neither
 //! side waits for the other.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -504,8 +504,12 @@ impl TextBridge {
         }
         let now = Instant::now();
         let mut cursors = BTreeMap::new();
-        for (rid, (ranges, typing)) in selections {
-            sync.set_note_selections(rid, ranges, typing);
+        let mut open: BTreeSet<Id> = sync.text_open_notes().into_iter().collect();
+        open.extend(selections.keys().copied());
+        for rid in open {
+            if let Some((ranges, typing)) = selections.get(&rid) {
+                sync.set_note_selections(rid, ranges.clone(), *typing);
+            }
             cursors.insert(rid, sync.note_cursors(rid, now));
         }
         let changed = {

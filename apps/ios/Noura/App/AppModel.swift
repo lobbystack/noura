@@ -45,6 +45,11 @@ enum PluginRoute: String, Hashable, CaseIterable, Identifiable {
     }
 }
 
+enum PluginDestination: Hashable {
+    case builtin(PluginRoute)
+    case page(pageID: String)
+}
+
 enum SidebarDestination: Hashable {
     case inbox
     case files
@@ -101,13 +106,21 @@ final class AppModel {
     var syncStatus: SyncStatus = .localOnly
     var account: AccountState = AccountState()
     var sync: SyncState = SyncState()
+    var pluginPages: [PluginPageInfo] = []
+    var pluginSettingsPages: [PluginSettingsPageInfo] = []
+    var pluginInboxSections: [PluginInboxSectionView] = []
+    var orbsHome: OrbsHomeView?
+    var orbs: [OrbSummaryView] = []
+    var members: MembersView?
+    var refreshGeneration = 0
     var isLoaded = false
 
     // Navigation
     var selectedTab: AppTab = .inbox
     var sidebarSelection: SidebarDestination? = .inbox
-    var pluginPath: [PluginRoute] = []
+    var pluginPath: [PluginDestination] = []
     var pendingNoteID: String?
+    var pendingRunID: String?
     var pendingSearchQuery: String?
     var pendingFileRoute: FileRoute?
     var pendingChatThreadID: String?
@@ -155,6 +168,12 @@ final class AppModel {
         let sync = await store.syncStatus()
         let account = await store.accountState()
         let syncState = await store.syncState()
+        let pluginPages = await store.pluginPages()
+        let pluginSettingsPages = await store.pluginSettingsPages()
+        let pluginInboxSections = await store.pluginInboxSections()
+        let orbsHome = await store.orbsHome()
+        let orbs = await store.orbsList()
+        let members = await store.members()
         var messages: [String: [ChatMessage]] = [:]
         for thread in threads {
             messages[thread.id] = await store.messages(threadID: thread.id)
@@ -175,6 +194,13 @@ final class AppModel {
         self.syncStatus = sync
         self.account = account
         self.sync = syncState
+        self.pluginPages = pluginPages
+        self.pluginSettingsPages = pluginSettingsPages
+        self.pluginInboxSections = pluginInboxSections
+        self.orbsHome = orbsHome
+        self.orbs = orbs
+        self.members = members
+        refreshGeneration &+= 1
     }
 
     /// Refreshes workspace content without re-reading the workspace list.
@@ -188,6 +214,12 @@ final class AppModel {
         let sync = await store.syncStatus()
         let account = await store.accountState()
         let syncState = await store.syncState()
+        let pluginPages = await store.pluginPages()
+        let pluginSettingsPages = await store.pluginSettingsPages()
+        let pluginInboxSections = await store.pluginInboxSections()
+        let orbsHome = await store.orbsHome()
+        let orbs = await store.orbsList()
+        let members = await store.members()
         var messages: [String: [ChatMessage]] = [:]
         for thread in threads {
             messages[thread.id] = await store.messages(threadID: thread.id)
@@ -204,12 +236,29 @@ final class AppModel {
         self.syncStatus = sync
         self.account = account
         self.sync = syncState
+        self.pluginPages = pluginPages
+        self.pluginSettingsPages = pluginSettingsPages
+        self.pluginInboxSections = pluginInboxSections
+        self.orbsHome = orbsHome
+        self.orbs = orbs
+        self.members = members
+        refreshGeneration &+= 1
     }
 
     // MARK: - Navigation
 
+    /// The route to open for a built-in plugin name: its real plugin page
+    /// when the kernel runs one, except AI which opens the native Orbs Home.
+    func pluginDestination(for route: PluginRoute) -> PluginDestination {
+        if !store.isDemo, route != .ai,
+           let page = pluginPages.first(where: { $0.pluginID == route.rawValue }) {
+            return .page(pageID: page.pageID)
+        }
+        return .builtin(route)
+    }
+
     func openPlugin(_ route: PluginRoute) {
-        pluginPath = [route]
+        pluginPath = [pluginDestination(for: route)]
         selectedTab = .plugins
         sidebarSelection = .plugin(route)
     }
@@ -276,12 +325,16 @@ final class AppModel {
             selectedTab = .plugins
             sidebarSelection = .pluginsHub
             if let first = parts.first, let route = PluginRoute(rawValue: first) {
-                pluginPath = [route]
+                pluginPath = [pluginDestination(for: route)]
                 sidebarSelection = .plugin(route)
                 if parts.count >= 2 {
                     switch route {
                     case .ai:
-                        pendingChatThreadID = parts[1]
+                        if store.isDemo {
+                            pendingChatThreadID = parts[1]
+                        } else {
+                            pendingRunID = parts[1]
+                        }
                     case .projects:
                         pendingProjectID = parts[1]
                     default:
@@ -421,6 +474,108 @@ final class AppModel {
         let reply = try await store.sendMessage(threadID: threadID, text: text)
         await refreshContent()
         return reply
+    }
+
+    // MARK: - Plugin views, Orbs and Members (Phase 4)
+
+    func refreshPluginSurfaces() async {
+        pluginPages = await store.pluginPages()
+        pluginSettingsPages = await store.pluginSettingsPages()
+        pluginInboxSections = await store.pluginInboxSections()
+    }
+
+    func refreshOrbs() async {
+        orbsHome = await store.orbsHome()
+        orbs = await store.orbsList()
+    }
+
+    func refreshMembers() async {
+        members = await store.members()
+    }
+
+    func pluginView(place: PluginPlace) async -> PluginViewState {
+        await store.pluginView(place: place)
+    }
+
+    func pluginRows(pageID: String, nodeID: String, start: Int, count: Int) async -> PluginRowsResult {
+        await store.pluginRows(pageID: pageID, nodeID: nodeID, start: start, count: count)
+    }
+
+    func sendPluginEvent(place: PluginPlace, event: PluginEvent) async {
+        await store.sendPluginEvent(place: place, event: event)
+        await refreshPluginSurfaces()
+        await refreshContent()
+    }
+
+    func setPluginEnabled(id: String, enabled: Bool) async -> Bool {
+        let ok = await store.setPluginEnabled(id: id, enabled: enabled)
+        await refreshAll()
+        return ok
+    }
+
+    func sendOrbMessage(orbID: String, message: String) async throws {
+        try await store.sendOrbMessage(orbID: orbID, message: message)
+        await refreshOrbs()
+    }
+
+    func createOrb(title: String) async throws -> OrbSummaryView {
+        let orb = try await store.createOrb(title: title)
+        await refreshOrbs()
+        return orb
+    }
+
+    func undoRun(runID: String) async throws {
+        try await store.undoRun(runID: runID)
+        await refreshOrbs()
+    }
+
+    func reviewOrb(orbID: String) async throws {
+        try await store.reviewOrb(orbID: orbID)
+    }
+
+    func orbReview() async -> OrbReviewView? {
+        await store.orbReview()
+    }
+
+    func answerOrbReview(orbID: String, approve: Bool) async throws {
+        try await store.answerOrbReview(orbID: orbID, approve: approve)
+        await refreshOrbs()
+    }
+
+    func continueRun(runID: String) async throws {
+        try await store.continueRun(runID: runID)
+    }
+
+    func orbCapabilities(orbID: String) async -> OrbCapabilitiesView? {
+        await store.orbCapabilities(orbID: orbID)
+    }
+
+    func aiProviderChoices() async -> [AiProviderChoiceView] {
+        await store.aiProviderChoices()
+    }
+
+    func connectAiProvider(id: String, key: String) async throws {
+        try await store.connectAiProvider(id: id, key: key)
+        await refreshOrbs()
+    }
+
+    func orbRuns(orbID: String, limit: Int? = 20) async -> [OrbRunSummaryView] {
+        await store.orbRuns(orbID: orbID, limit: limit)
+    }
+
+    func runView(runID: String) async -> OrbRunViewState? {
+        await store.runView(runID: runID)
+    }
+
+    func performMembers(_ command: MembersCommand) async {
+        await store.performMembers(command)
+        members = await store.members()
+    }
+
+    func importAttachment(parentID: String?, name: String, data: Data) async throws -> FileNode {
+        let node = try await store.importAttachment(parentID: parentID, name: name, data: data)
+        await refreshContent()
+        return node
     }
 
     func resetDemo() async {
