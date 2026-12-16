@@ -100,11 +100,11 @@ impl System for SpeechSystem {
     fn time_zone(&self) -> jiff::tz::TimeZone {
         self.inner.time_zone()
     }
-    fn credentials(&self) -> Arc<dyn local_core::CredentialStore> {
-        self.inner.credentials()
+    fn credential_vault(&self) -> Arc<dyn local_core::CredentialVault> {
+        self.inner.credential_vault()
     }
-    fn device_secrets(&self) -> app_core::sync::Secrets {
-        self.inner.device_secrets()
+    fn credential_migration_lock_dir(&self) -> Option<std::path::PathBuf> {
+        self.inner.credential_migration_lock_dir()
     }
 }
 

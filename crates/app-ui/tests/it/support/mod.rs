@@ -318,12 +318,12 @@ impl System for FakeSystem {
         Some("en-US".to_owned())
     }
 
-    fn credentials(&self) -> Arc<dyn app_core::CredentialStore> {
+    fn credential_vault(&self) -> Arc<dyn app_core::CredentialVault> {
         self.credentials.clone()
     }
 
-    fn device_secrets(&self) -> app_core::sync::Secrets {
-        device_secrets()
+    fn credential_migration_lock_dir(&self) -> Option<PathBuf> {
+        Some(std::env::temp_dir().join("noura-app-ui-credential-locks"))
     }
 }
 

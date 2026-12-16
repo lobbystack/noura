@@ -734,6 +734,17 @@ impl App {
         &self.recents
     }
 
+    /// This app data folder's stable credential profile.
+    pub fn profile(&self) -> local_core::Profile {
+        self.session.profile_keys().profile()
+    }
+
+    /// The sync credential store for this app data folder's profile, where
+    /// the account backend keeps the device's keys and session.
+    pub fn device_secrets(&self) -> crate::sync::Secrets {
+        self.session.profile_keys().secrets()
+    }
+
     pub fn workspace(&self) -> Option<&Workspace> {
         self.workspace.as_deref()
     }

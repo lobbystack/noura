@@ -353,7 +353,7 @@ fn run_app(smoke: Option<String>, shortcut: Option<String>) -> eframe::Result {
                 let browser = system.clone();
                 let account = Arc::new(app_core::account::live::LiveAccount::start(
                     app_data.clone(),
-                    Arc::new(app_core::sync::DeviceKeychain),
+                    app.device_secrets(),
                     Arc::new(move |url: &str| app_core::System::open_url(&*browser, url)),
                 ));
                 app.set_account_backend(account.clone());

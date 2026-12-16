@@ -22,8 +22,8 @@ use super::share::Sharing;
 use super::{
     AccountAction, AccountBackend, AccountPhase, AccountScreen, AccountWorkspace, AlertEntry,
     ApprovalView, DeviceEntry, InvitationStage, InvitationView, KitReplacementView, KitView,
-    RecoveryView, RemovalView, RequestEntry, SignOutView, SignedInView, fingerprint, link_words,
-    policy_change_words, problem_text, short_id,
+    RecoveryView, RemovalView, RequestEntry, SIGN_IN_AGAIN, SignOutView, SignedInView, fingerprint,
+    link_words, policy_change_words, problem_text, short_id,
 };
 use crate::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncScreen};
 use crate::members::{MembersAction, MembersBackend, MembersScreen, role_name};
@@ -59,12 +59,17 @@ pub const DEFAULT_SERVER: &str = "https://sync.noura.app";
 #[derive(Serialize, Deserialize)]
 struct Remembered {
     server: String,
+    /// Set when migration found another profile already claimed this
+    /// folder's old sync device.
+    #[serde(default, rename = "signInAgain")]
+    sign_in_again: bool,
 }
 
 impl Default for Remembered {
     fn default() -> Self {
         Self {
             server: DEFAULT_SERVER.to_owned(),
+            sign_in_again: false,
         }
     }
 }
@@ -215,6 +220,7 @@ impl LiveAccount {
         let shared = Arc::new(Shared {
             screen: Mutex::new(AccountScreen {
                 server: remembered.server.clone(),
+                problem: remembered.sign_in_again.then(|| SIGN_IN_AGAIN.to_owned()),
                 ..AccountScreen::default()
             }),
             folder: Mutex::new(FolderSyncScreen::default()),
@@ -251,6 +257,7 @@ impl LiveAccount {
             store,
             open_browser,
             server: remembered.server,
+            sign_in_again: remembered.sign_in_again,
             sign_in: None,
             candidate: None,
             service: None,
@@ -574,6 +581,7 @@ struct Driver {
     store: Secrets,
     open_browser: OpenBrowser,
     server: String,
+    sign_in_again: bool,
     sign_in: Option<PendingSignIn>,
     candidate: Option<Waiting>,
     service: Option<SyncService>,
@@ -990,6 +998,7 @@ impl Driver {
     fn remember(&self) {
         let bytes = serde_json::to_vec(&Remembered {
             server: self.server.clone(),
+            sign_in_again: self.sign_in_again,
         })
         .unwrap_or_default();
         let _ = std::fs::create_dir_all(&self.app_data);
@@ -1015,7 +1024,10 @@ impl Driver {
         }
         let stored = match StoredDevice::load(&*self.store, &self.server) {
             Ok(Some(stored)) => stored,
-            Ok(None) => return,
+            Ok(None) => {
+                self.note_sign_in_again();
+                return;
+            }
             Err(error) => return self.fail(&error),
         };
         match stored.credentials() {
@@ -1077,9 +1089,35 @@ impl Driver {
         }
         self.wait_for_resets().await;
         self.reconnect = None;
+        self.clear_sign_in_again();
         self.shared.update(|screen| screen.reconnecting = false);
         self.reachable();
         Ok(())
+    }
+
+    /// Show "Sign in to sync again." when migration or the stored device
+    /// says this profile lost its old sync device.
+    fn note_sign_in_again(&mut self) {
+        let lost = self.store.migration_sync_lost()
+            || std::fs::read(self.app_data.join(ACCOUNT_FILE))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Remembered>(&bytes).ok())
+                .is_some_and(|remembered| remembered.sign_in_again);
+        if lost {
+            self.sign_in_again = true;
+            self.shared.update(|screen| {
+                if matches!(screen.phase, AccountPhase::SignedOut) && screen.problem.is_none() {
+                    screen.problem = Some(SIGN_IN_AGAIN.to_owned());
+                }
+            });
+        }
+    }
+
+    fn clear_sign_in_again(&mut self) {
+        if self.sign_in_again {
+            self.sign_in_again = false;
+            self.remember();
+        }
     }
 
     async fn open_workspaces(&mut self) -> Result<(), SyncError> {
@@ -2003,6 +2041,7 @@ impl Driver {
                     .sign_out(&mut self.workspaces, &kept, &*self.store)
                     .await?;
                 self.drop_service();
+                self.clear_sign_in_again();
                 self.shared.update(|screen| {
                     screen.busy = false;
                     screen.phase = AccountPhase::SignedOut;

@@ -120,15 +120,22 @@ pub trait System: Send + Sync {
         sys_locale::get_locale()
     }
 
-    /// Where AI provider keys go: this computer's credential store.
     /// The devices speech records, transcribes and pastes with. The
     /// default hears nothing; the desktop app passes the real ones.
     fn speech_devices(&self) -> crate::SpeechDevices {
         crate::SpeechDevices::fake()
     }
 
-    fn credentials(&self) -> std::sync::Arc<dyn local_core::CredentialStore> {
-        std::sync::Arc::new(local_core::SystemCredentials)
+    /// Where this computer keeps credential items: the operating system
+    /// credential store, keyed by service name and item name.
+    fn credential_vault(&self) -> std::sync::Arc<dyn local_core::CredentialVault> {
+        std::sync::Arc::new(local_core::SystemVault)
+    }
+
+    /// Where the cross-process credential migration lock lives, or `None`
+    /// for the user's local data folder. Tests pass a temporary folder.
+    fn credential_migration_lock_dir(&self) -> Option<std::path::PathBuf> {
+        None
     }
 
     /// What this computer runs an Orb's commands with: its sandbox, the
@@ -137,13 +144,6 @@ pub trait System: Send + Sync {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     fn commands(&self) -> crate::CommandHost {
         crate::CommandHost::system()
-    }
-
-    /// Where this device keeps its own keys, such as the one that signs
-    /// its Orb grants: credential store items that never leave it, beside
-    /// its sync keys.
-    fn device_secrets(&self) -> crate::sync::Secrets {
-        std::sync::Arc::new(local_core::DeviceKeychain)
     }
 }
 
@@ -192,19 +192,21 @@ impl System for NoSystem {
         Err(unavailable())
     }
 
-    fn credentials(&self) -> std::sync::Arc<dyn local_core::CredentialStore> {
-        std::sync::Arc::new(local_core::NoCredentials)
+    /// Keys that last as long as the service that asked for them.
+    fn credential_vault(&self) -> std::sync::Arc<dyn local_core::CredentialVault> {
+        std::sync::Arc::new(local_core::MemoryVault::new())
+    }
+
+    /// Tests that launch the app without operating system services keep
+    /// their migration lock in the temporary folder.
+    fn credential_migration_lock_dir(&self) -> Option<std::path::PathBuf> {
+        Some(std::env::temp_dir().join("noura-credential-migration-locks"))
     }
 
     /// No sandbox, without the probe's trial command.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     fn commands(&self) -> crate::CommandHost {
         crate::CommandHost::assumed(false)
-    }
-
-    /// Keys that last as long as the service that asked for them.
-    fn device_secrets(&self) -> crate::sync::Secrets {
-        std::sync::Arc::new(local_core::MemorySecrets::new())
     }
 }
 

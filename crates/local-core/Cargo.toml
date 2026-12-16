@@ -38,6 +38,8 @@ serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
 slug.workspace = true
+# Device IDs derived while migrating a profile's existing credential items.
+sync-protocol = { version = "0.2.0", path = "../sync-protocol" }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

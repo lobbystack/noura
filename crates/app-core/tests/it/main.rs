@@ -37,6 +37,7 @@ mod calendar_inbox;
 mod calendar_views;
 mod commands;
 mod compaction;
+mod credentials;
 mod dependency_rules;
 mod device_list;
 mod devices;

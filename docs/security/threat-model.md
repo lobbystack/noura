@@ -24,6 +24,14 @@ Noura's controls assume these adversaries:
 
 Out of scope: malware running under your operating system account, someone using your unlocked computer, and a program that exhausts your own computer's resources. These match the [security policy](../../SECURITY.md).
 
+## Secrets
+
+**Shipped.** Every credential item lives in the operating system's credential store, in a service named after the app data folder's stable profile ID: `org.noura.sync.v2.<id>` for sync device keys, journal keys, account heads and the local device key, and `org.noura.ai.<id>` for AI provider keys, ChatGPT tokens and search keys. `profile.json` in the app data folder holds the profile ID before anything reads or writes a credential, and `local-core`'s `credentials::service` builds every service name.
+
+A copied or moved app data folder gets a new ID, keeps its old profile file as `profile.previous.json` and claims none of the old profile's items. On the first launch of this version, a profile with `migrated: false` takes the cross-process `noura-credential-migration.lock` in the user's local data folder and moves only the old items its app data names to its own services: each provider and search credential reference, the sync device item for its server and that device's four items, and the local device item when `orb-grants.json` exists. Each move writes the item under the new service, reads it back and compares the bytes before deleting the old item. A locked or failing store stops the migration, and the next credential access tries again without creating a new device key, local key or session. An old item another profile already claimed leaves this profile signed out of sync, without the local key or AI key it named, so it asks you to sign in or enter the key again. A downgrade to 0.4.x finds no items under the old names and may make a new local key under the old name; upgrading again ignores that item because `migrated` is true.
+
+No profile can read another profile's items, so signing out deletes only the profile's own items and deleting an app data folder leaves its credential items behind. Nothing offers to remove them. Any program running as you can still read every item in the credential store, which the out-of-scope list covers.
+
 ## Workspace files
 
 **Shipped.** `crates/local-core` is the only code that touches workspace files, for the desktop app, the plugins and the MCP server alike:
@@ -49,7 +57,7 @@ Nobody reviews a plugin you install from GitHub, and the install dialog warns yo
 
 **Shipped.** Setting up a provider is your authorization to send it the workspace content that a chat or an Orb needs:
 
-- **Keys**: the operating system's credential store holds each key, and Noura reads it only when a request starts. Keys never reach plugins, workspace files, SQLite or logs.
+- **Keys**: the operating system's credential store holds each key under the profile's `org.noura.ai.<id>` service, and Noura reads it only when a request starts. Keys never reach plugins, workspace files, SQLite or logs.
 - **Endpoints**: a provider address must use HTTPS, or HTTP to a loopback address.
 - **Errors**: a plugin sees a stable code and a fixed message, never the provider's response body or headers.
 - **ChatGPT sign-in**: Noura checks the ID token's signature, issuer, audience, expiry and nonce, and keeps the tokens in the credential store.
@@ -162,6 +170,6 @@ These limits apply to the current release:
 
 - **Prompt injection**: no model reliably refuses hostile instructions. Today's limits are the tool lists, `reads`, grants, the approval classes, tainted runs, the web checks, the command sandbox and its egress proxy, the hourly cap and the run records. The [prompt-injection corpus](injection-corpus.md) checks each of them against a model that obeys every attack and marks the cases they can't fence yet.
 - **Local symlink races**: mutation paths reject symlinks and check the destination before writing, but another process could swap a parent folder in between. PDF reads close this window by opening each path component relative to an open folder with `NOFOLLOW`.
-- **Sync keys on Linux**: the Secret Service has no item that stays on one machine, so a copy of your home folder carries your device's sync keys. Treat such a copy like the device and remove the device from your account if the copy leaves your hands.
+- **Sync keys on Linux**: the Secret Service has no item that stays on one machine, so a copy of your home folder carries your device's sync keys under its profile's service name. The profile ID keeps two Noura profiles on one computer apart, but it does not stop a copied home folder carrying them to another machine. Treat such a copy like the device and remove the device from your account if the copy leaves your hands. Deleting an app data folder leaves its credential items in the Secret Service behind.
 - **Served web code**: the sync server serves the pages for share links and invitations. A modified page could read a share link's keys. The desktop app handles invitations without the browser.
 - **Recovery kits**: anyone holding your recovery kit and its secret can read your synced data until you remove the recovery identity.

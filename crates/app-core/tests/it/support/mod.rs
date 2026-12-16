@@ -71,9 +71,9 @@ pub struct FakeSystem {
     pub audio: Arc<speech::audio::FakeAudio>,
     /// The notification center, which keeps what plugins show.
     pub notifier: Arc<FakeNotifier>,
-    /// The keychain of another computer, in place of the one every test
-    /// shares.
-    keychain: Mutex<Option<app_core::sync::Secrets>>,
+    /// The credential vault of another computer, in place of the one
+    /// every test shares.
+    keychain: Mutex<Option<Arc<dyn local_core::CredentialVault>>>,
 }
 
 /// A notification center in memory: what shows now, and a way to choose
@@ -191,10 +191,12 @@ impl FakeSystem {
     }
 
     /// Make this the system of another computer, whose device key without
-    /// sync has seeds that repeat `seed`.
-    pub fn on_another_computer(&self, seed: u8) {
+    /// sync has seeds that repeat `seed`, for the profile in `app_data`.
+    pub fn on_another_computer(&self, app_data: &Path, seed: u8) {
         let store = local_core::MemorySecrets::new();
-        app_core::grants::testing::keep_local_seed(&store, seed);
+        let profile = local_core::Profile::open(app_data).expect("the profile opens");
+        let scoped = local_core::MemorySecrets::for_profile(store.vault(), &profile);
+        app_core::grants::testing::keep_local_seed(&scoped, seed);
         *self.keychain.lock().unwrap() = Some(Arc::new(store));
     }
 
@@ -320,16 +322,22 @@ impl System for FakeSystem {
             .unwrap_or_else(jiff::tz::TimeZone::system)
     }
 
-    fn credentials(&self) -> Arc<dyn local_core::CredentialStore> {
-        self.credentials.clone()
-    }
-
-    fn device_secrets(&self) -> app_core::sync::Secrets {
-        self.keychain
+    fn credential_vault(&self) -> Arc<dyn local_core::CredentialVault> {
+        let sync = self
+            .keychain
             .lock()
             .unwrap()
             .clone()
-            .unwrap_or_else(device_secrets)
+            .unwrap_or_else(seeded_sync_vault);
+        Arc::new(FakeVault {
+            ai: self.credentials.clone(),
+            sync,
+        })
+    }
+
+    fn credential_migration_lock_dir(&self) -> Option<PathBuf> {
+        let dir = self.bin.path().join("credential-migration-lock");
+        Some(dir)
     }
 
     /// A computer that sandboxes commands, without toolchains, so no test
@@ -718,6 +726,113 @@ pub fn note(id_suffix: &str, body: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// Routes AI items to the test's AI credential store and sync items to
+/// the computer's shared keychain.
+struct FakeVault {
+    ai: Arc<local_core::MemoryCredentials>,
+    sync: Arc<dyn local_core::CredentialVault>,
+}
+
+impl local_core::CredentialVault for FakeVault {
+    fn read(
+        &self,
+        kind: local_core::ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> local_core::Result<Option<zeroize::Zeroizing<String>>> {
+        match kind {
+            local_core::ServiceKind::Ai => self.ai.read(kind, service, reference),
+            local_core::ServiceKind::Sync => self.sync.read(kind, service, reference),
+        }
+    }
+
+    fn write(
+        &self,
+        kind: local_core::ServiceKind,
+        service: &str,
+        reference: &str,
+        value: &str,
+    ) -> local_core::Result<()> {
+        match kind {
+            local_core::ServiceKind::Ai => self.ai.write(kind, service, reference, value),
+            local_core::ServiceKind::Sync => self.sync.write(kind, service, reference, value),
+        }
+    }
+
+    fn delete(
+        &self,
+        kind: local_core::ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> local_core::Result<()> {
+        match kind {
+            local_core::ServiceKind::Ai => self.ai.delete(kind, service, reference),
+            local_core::ServiceKind::Sync => self.sync.delete(kind, service, reference),
+        }
+    }
+}
+
+/// The keychain of tests' computer: every profile on it shares the local
+/// device key whose seeds repeat 0x5a, as the old test keychain did.
+struct SeededSyncVault {
+    inner: Arc<local_core::MemoryVault>,
+}
+
+impl local_core::CredentialVault for SeededSyncVault {
+    fn read(
+        &self,
+        kind: local_core::ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> local_core::Result<Option<zeroize::Zeroizing<String>>> {
+        if let Some(value) = self.inner.read(kind, service, reference)? {
+            return Ok(Some(value));
+        }
+        if kind == local_core::ServiceKind::Sync
+            && service.starts_with("org.noura.sync.v2.")
+            && reference == "noura.device.local"
+        {
+            return Ok(Some(zeroize::Zeroizing::new(format!(
+                r#"{{"signing_seed":"{}","hpke_seed":"{}"}}"#,
+                "5a".repeat(32),
+                "a5".repeat(32)
+            ))));
+        }
+        Ok(None)
+    }
+
+    fn write(
+        &self,
+        kind: local_core::ServiceKind,
+        service: &str,
+        reference: &str,
+        value: &str,
+    ) -> local_core::Result<()> {
+        self.inner.write(kind, service, reference, value)
+    }
+
+    fn delete(
+        &self,
+        kind: local_core::ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> local_core::Result<()> {
+        self.inner.delete(kind, service, reference)
+    }
+}
+
+fn seeded_sync_vault() -> Arc<dyn local_core::CredentialVault> {
+    static VAULT: std::sync::OnceLock<Arc<dyn local_core::CredentialVault>> =
+        std::sync::OnceLock::new();
+    VAULT
+        .get_or_init(|| {
+            Arc::new(SeededSyncVault {
+                inner: Arc::new(local_core::MemoryVault::new()),
+            })
+        })
+        .clone()
+}
+
 /// Open the folders above `relative_path` and make its row current.
 pub fn select(app: &mut App, relative_path: &str) {
     app.tree_mut().unwrap().select(relative_path);
@@ -727,24 +842,4 @@ pub fn select(app: &mut App, relative_path: &str) {
 pub fn notice(app: &App) -> Option<(String, String)> {
     app.notice()
         .map(|notice| (notice.title.clone(), notice.message.clone()))
-}
-
-/// The keychain of the one computer the tests run on: every app a test
-/// launches, in this process or another, holds the same device key, as
-/// a computer keeps its key from one launch to the next.
-pub fn device_secrets() -> app_core::sync::Secrets {
-    static SECRETS: std::sync::OnceLock<Arc<local_core::MemorySecrets>> =
-        std::sync::OnceLock::new();
-    SECRETS
-        .get_or_init(|| {
-            let store = local_core::MemorySecrets::new();
-            let seed = sync_protocol::types::SecretKey([0x5a; 32]);
-            let keys = sync_key_envelope::v2::DeviceKeys::from_seeds(
-                &seed,
-                sync_protocol::types::SecretKey([0xa5; 32]),
-            );
-            app_core::grants::keep_local_keys(&store, &keys).unwrap();
-            Arc::new(store)
-        })
-        .clone()
 }

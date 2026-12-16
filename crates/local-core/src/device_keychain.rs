@@ -25,14 +25,46 @@
 use zeroize::Zeroizing;
 
 use crate::Result;
-use crate::credentials::SyncCredentials;
+use crate::credentials::{ServiceKind, SyncCredentials, service};
+use crate::profile::Profile;
 
-/// The service name of the v2 device items.
+/// The legacy service name of the v2 device items, before profiles.
 pub const DEVICE_SERVICE: &str = "org.noura.sync.v2";
 
-/// The operating system's credential store for v2 device secrets.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct DeviceKeychain;
+/// The operating system's credential store for v2 device secrets, scoped
+/// to one profile's service name.
+#[derive(Debug, Clone)]
+pub struct DeviceKeychain {
+    service: String,
+}
+
+impl DeviceKeychain {
+    /// The sync credential store for `profile`.
+    pub fn new(profile: &Profile) -> Self {
+        Self {
+            service: service(ServiceKind::Sync, profile),
+        }
+    }
+
+    /// The sync credential store with an explicit service name.
+    pub fn with_service(service: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
+        }
+    }
+}
+
+pub(crate) fn read(service: &str, reference: &str) -> Result<Option<Vec<u8>>> {
+    platform::read(service, reference)
+}
+
+pub(crate) fn write(service: &str, reference: &str, value: &[u8]) -> Result<()> {
+    platform::write(service, reference, value)
+}
+
+pub(crate) fn delete(service: &str, reference: &str) -> Result<()> {
+    platform::delete(service, reference)
+}
 
 fn unavailable() -> crate::CoreError {
     crate::CoreError::new(
@@ -46,10 +78,10 @@ fn unavailable() -> crate::CoreError {
 /// One keychain, whose failures are the `OSStatus` it answered.
 #[cfg(any(target_os = "macos", test))]
 trait Keychain {
-    fn read(&self, reference: &str) -> std::result::Result<Option<Vec<u8>>, i32>;
-    fn write(&self, reference: &str, value: &[u8]) -> std::result::Result<(), i32>;
+    fn read(&self, service: &str, reference: &str) -> std::result::Result<Option<Vec<u8>>, i32>;
+    fn write(&self, service: &str, reference: &str, value: &[u8]) -> std::result::Result<(), i32>;
     /// Succeeds when the item is gone, whether or not it was there.
-    fn delete(&self, reference: &str) -> std::result::Result<(), i32>;
+    fn delete(&self, service: &str, reference: &str) -> std::result::Result<(), i32>;
 }
 
 /// The data protection keychain first, and the login keychain when this
@@ -76,22 +108,24 @@ impl<P: Keychain, L: Keychain> Fallback<P, L> {
         }
     }
 
-    fn read(&self, reference: &str) -> Result<Option<Vec<u8>>> {
-        match self.protected.read(reference) {
+    fn read(&self, service: &str, reference: &str) -> Result<Option<Vec<u8>>> {
+        match self.protected.read(service, reference) {
             Ok(Some(bytes)) => return Ok(Some(bytes)),
             Ok(None) => {}
             Err(Self::MISSING_ENTITLEMENT) => self.note_fallback(),
             Err(_) => return Err(unavailable()),
         }
-        self.login.read(reference).map_err(|_| unavailable())
+        self.login
+            .read(service, reference)
+            .map_err(|_| unavailable())
     }
 
-    fn write(&self, reference: &str, value: &[u8]) -> Result<()> {
-        match self.protected.write(reference, value) {
+    fn write(&self, service: &str, reference: &str, value: &[u8]) -> Result<()> {
+        match self.protected.write(service, reference, value) {
             Ok(()) => {
                 // The new value is durable, so an old login item only
                 // lingers. The next write tries to remove it again.
-                if self.login.delete(reference).is_err() {
+                if self.login.delete(service, reference).is_err() {
                     tracing::warn!("an earlier login keychain item stayed");
                 }
                 Ok(())
@@ -99,16 +133,16 @@ impl<P: Keychain, L: Keychain> Fallback<P, L> {
             Err(Self::MISSING_ENTITLEMENT) => {
                 self.note_fallback();
                 self.login
-                    .write(reference, value)
+                    .write(service, reference, value)
                     .map_err(|_| unavailable())
             }
             Err(_) => Err(unavailable()),
         }
     }
 
-    fn delete(&self, reference: &str) -> Result<()> {
-        let protected = self.protected.delete(reference);
-        let login = self.login.delete(reference);
+    fn delete(&self, service: &str, reference: &str) -> Result<()> {
+        let protected = self.protected.delete(service, reference);
+        let login = self.login.delete(service, reference);
         match (protected, login) {
             (Ok(()) | Err(Self::MISSING_ENTITLEMENT), Ok(())) => Ok(()),
             _ => Err(unavailable()),
@@ -124,7 +158,7 @@ mod platform {
     };
     use security_framework::passwords_options::PasswordOptions;
 
-    use super::{DEVICE_SERVICE, Fallback, Keychain};
+    use super::{Fallback, Keychain};
     use crate::Result;
 
     /// `errSecItemNotFound`.
@@ -136,8 +170,8 @@ mod platform {
     /// The login keychain: an item whose access list trusts this app.
     struct Login;
 
-    fn protected_options(reference: &str) -> PasswordOptions {
-        let mut options = PasswordOptions::new_generic_password(DEVICE_SERVICE, reference);
+    fn protected_options(service: &str, reference: &str) -> PasswordOptions {
+        let mut options = PasswordOptions::new_generic_password(service, reference);
         options.use_protected_keychain();
         options.set_access_synchronized(Some(false));
         options
@@ -160,12 +194,21 @@ mod platform {
     }
 
     impl Keychain for Protected {
-        fn read(&self, reference: &str) -> std::result::Result<Option<Vec<u8>>, i32> {
-            read_item(protected_options(reference))
+        fn read(
+            &self,
+            service: &str,
+            reference: &str,
+        ) -> std::result::Result<Option<Vec<u8>>, i32> {
+            read_item(protected_options(service, reference))
         }
 
-        fn write(&self, reference: &str, value: &[u8]) -> std::result::Result<(), i32> {
-            let mut options = protected_options(reference);
+        fn write(
+            &self,
+            service: &str,
+            reference: &str,
+            value: &[u8],
+        ) -> std::result::Result<(), i32> {
+            let mut options = protected_options(service, reference);
             let access = SecAccessControl::create_with_protection(
                 Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly),
                 0,
@@ -175,29 +218,32 @@ mod platform {
             set_generic_password_options(value, options).map_err(|error| error.code())
         }
 
-        fn delete(&self, reference: &str) -> std::result::Result<(), i32> {
-            delete_item(protected_options(reference))
+        fn delete(&self, service: &str, reference: &str) -> std::result::Result<(), i32> {
+            delete_item(protected_options(service, reference))
         }
     }
 
     impl Keychain for Login {
-        fn read(&self, reference: &str) -> std::result::Result<Option<Vec<u8>>, i32> {
-            read_item(PasswordOptions::new_generic_password(
-                DEVICE_SERVICE,
-                reference,
-            ))
+        fn read(
+            &self,
+            service: &str,
+            reference: &str,
+        ) -> std::result::Result<Option<Vec<u8>>, i32> {
+            read_item(PasswordOptions::new_generic_password(service, reference))
         }
 
-        fn write(&self, reference: &str, value: &[u8]) -> std::result::Result<(), i32> {
-            let options = PasswordOptions::new_generic_password(DEVICE_SERVICE, reference);
+        fn write(
+            &self,
+            service: &str,
+            reference: &str,
+            value: &[u8],
+        ) -> std::result::Result<(), i32> {
+            let options = PasswordOptions::new_generic_password(service, reference);
             set_generic_password_options(value, options).map_err(|error| error.code())
         }
 
-        fn delete(&self, reference: &str) -> std::result::Result<(), i32> {
-            delete_item(PasswordOptions::new_generic_password(
-                DEVICE_SERVICE,
-                reference,
-            ))
+        fn delete(&self, service: &str, reference: &str) -> std::result::Result<(), i32> {
+            delete_item(PasswordOptions::new_generic_password(service, reference))
         }
     }
 
@@ -207,42 +253,46 @@ mod platform {
         noted: std::sync::atomic::AtomicBool::new(false),
     };
 
-    pub fn read(reference: &str) -> Result<Option<Vec<u8>>> {
-        KEYCHAINS.read(reference)
+    pub fn read(service: &str, reference: &str) -> Result<Option<Vec<u8>>> {
+        KEYCHAINS.read(service, reference)
     }
 
-    pub fn write(reference: &str, value: &[u8]) -> Result<()> {
-        KEYCHAINS.write(reference, value)
+    pub fn write(service: &str, reference: &str, value: &[u8]) -> Result<()> {
+        KEYCHAINS.write(service, reference, value)
     }
 
-    pub fn delete(reference: &str) -> Result<()> {
-        KEYCHAINS.delete(reference)
+    pub fn delete(service: &str, reference: &str) -> Result<()> {
+        KEYCHAINS.delete(service, reference)
     }
 }
 
 #[cfg(not(target_os = "macos"))]
 mod platform {
-    use super::{DEVICE_SERVICE, unavailable};
+    use super::unavailable;
     use crate::Result;
 
-    /// The item for `reference`. Building keyring's entry first sets up the
-    /// platform store. On Windows the entry is then rebuilt with local
-    /// persistence, so the Credential Manager keeps it on this machine and
-    /// a roaming profile doesn't carry it, as keyring's default enterprise
-    /// persistence would.
-    fn entry(reference: &str) -> Result<keyring::Entry> {
-        let entry = keyring::Entry::new(DEVICE_SERVICE, reference).map_err(|_| unavailable())?;
+    /// The item for `service` / `reference`. Building keyring's entry first
+    /// sets up the platform store. On Windows the entry is then rebuilt
+    /// with local persistence, so the Credential Manager keeps it on this
+    /// machine and a roaming profile doesn't carry it, as keyring's default
+    /// enterprise persistence would.
+    fn entry(service: &str, reference: &str) -> Result<keyring::Entry> {
+        let entry = keyring::Entry::new(service, reference).map_err(|_| unavailable())?;
         #[cfg(windows)]
-        let entry = on_this_machine(entry, reference)?;
+        let entry = on_this_machine(entry, service, reference)?;
         Ok(entry)
     }
 
     /// The Credential Manager entry for `reference` with local-machine
     /// persistence, once `_store_ready` set up the store.
     #[cfg(windows)]
-    fn on_this_machine(_store_ready: keyring::Entry, reference: &str) -> Result<keyring::Entry> {
+    fn on_this_machine(
+        _store_ready: keyring::Entry,
+        service: &str,
+        reference: &str,
+    ) -> Result<keyring::Entry> {
         let inner = keyring_core::Entry::new_with_modifiers(
-            DEVICE_SERVICE,
+            service,
             reference,
             &std::collections::HashMap::from([("persistence", "local")]),
         )
@@ -250,23 +300,23 @@ mod platform {
         Ok(keyring::Entry { inner })
     }
 
-    pub fn read(reference: &str) -> Result<Option<Vec<u8>>> {
-        match entry(reference)?.get_password() {
+    pub fn read(service: &str, reference: &str) -> Result<Option<Vec<u8>>> {
+        match entry(service, reference)?.get_password() {
             Ok(value) => Ok(Some(value.into_bytes())),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(_) => Err(unavailable()),
         }
     }
 
-    pub fn write(reference: &str, value: &[u8]) -> Result<()> {
+    pub fn write(service: &str, reference: &str, value: &[u8]) -> Result<()> {
         let text = std::str::from_utf8(value).map_err(|_| unavailable())?;
-        entry(reference)?
+        entry(service, reference)?
             .set_password(text)
             .map_err(|_| unavailable())
     }
 
-    pub fn delete(reference: &str) -> Result<()> {
-        match entry(reference)?.delete_credential() {
+    pub fn delete(service: &str, reference: &str) -> Result<()> {
+        match entry(service, reference)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err(unavailable()),
         }
@@ -279,7 +329,7 @@ impl SyncCredentials for DeviceKeychain {
     }
 
     fn read_optional(&self, reference: &str) -> Result<Option<Zeroizing<String>>> {
-        match platform::read(reference)? {
+        match platform::read(&self.service, reference)? {
             Some(bytes) => String::from_utf8(bytes)
                 .map(|text| Some(Zeroizing::new(text)))
                 .map_err(|_| unavailable()),
@@ -288,11 +338,11 @@ impl SyncCredentials for DeviceKeychain {
     }
 
     fn write(&self, reference: &str, value: &str) -> Result<()> {
-        platform::write(reference, value.as_bytes())
+        platform::write(&self.service, reference, value.as_bytes())
     }
 
     fn delete(&self, reference: &str) -> Result<()> {
-        platform::delete(reference)
+        platform::delete(&self.service, reference)
     }
 }
 
@@ -319,27 +369,47 @@ mod tests {
             }
         }
 
-        fn holds(&self, reference: &str) -> bool {
-            self.items.lock().unwrap().contains_key(reference)
+        fn holds(&self, service: &str, reference: &str) -> bool {
+            self.items
+                .lock()
+                .unwrap()
+                .contains_key(&format!("{service}\0{reference}"))
         }
     }
 
     impl Keychain for Memory {
-        fn read(&self, reference: &str) -> std::result::Result<Option<Vec<u8>>, i32> {
+        fn read(
+            &self,
+            service: &str,
+            reference: &str,
+        ) -> std::result::Result<Option<Vec<u8>>, i32> {
             self.refusal.map_or(Ok(()), Err)?;
-            Ok(self.items.lock().unwrap().get(reference).cloned())
+            Ok(self
+                .items
+                .lock()
+                .unwrap()
+                .get(&format!("{service}\0{reference}"))
+                .cloned())
         }
 
-        fn write(&self, reference: &str, value: &[u8]) -> std::result::Result<(), i32> {
+        fn write(
+            &self,
+            service: &str,
+            reference: &str,
+            value: &[u8],
+        ) -> std::result::Result<(), i32> {
             self.refusal.map_or(Ok(()), Err)?;
             let mut items = self.items.lock().unwrap();
-            items.insert(reference.to_owned(), value.to_owned());
+            items.insert(format!("{service}\0{reference}"), value.to_owned());
             Ok(())
         }
 
-        fn delete(&self, reference: &str) -> std::result::Result<(), i32> {
+        fn delete(&self, service: &str, reference: &str) -> std::result::Result<(), i32> {
             self.refusal.map_or(Ok(()), Err)?;
-            self.items.lock().unwrap().remove(reference);
+            self.items
+                .lock()
+                .unwrap()
+                .remove(&format!("{service}\0{reference}"));
             Ok(())
         }
     }
@@ -357,27 +427,27 @@ mod tests {
     #[test]
     fn a_build_without_the_entitlement_keeps_items_in_the_login_keychain() {
         let store = keychains(Memory::refusing(MISSING_ENTITLEMENT), Memory::default());
-        store.write("seed", b"secret").unwrap();
-        assert!(store.login.holds("seed"));
+        store.write("s", "seed", b"secret").unwrap();
+        assert!(store.login.holds("s", "seed"));
         assert!(
             store.noted.load(Ordering::Relaxed),
             "the diagnostic went out"
         );
-        assert_eq!(store.read("seed").unwrap().unwrap(), b"secret");
-        assert!(store.read("other").unwrap().is_none());
-        store.delete("seed").unwrap();
-        assert!(!store.login.holds("seed"));
-        assert!(store.read("seed").unwrap().is_none());
+        assert_eq!(store.read("s", "seed").unwrap().unwrap(), b"secret");
+        assert!(store.read("s", "other").unwrap().is_none());
+        store.delete("s", "seed").unwrap();
+        assert!(!store.login.holds("s", "seed"));
+        assert!(store.read("s", "seed").unwrap().is_none());
     }
 
     #[test]
     fn a_build_with_the_entitlement_uses_the_data_protection_keychain_alone() {
         let store = keychains(Memory::default(), Memory::default());
-        store.write("seed", b"secret").unwrap();
-        assert!(store.protected.holds("seed"));
-        assert!(!store.login.holds("seed"));
+        store.write("s", "seed", b"secret").unwrap();
+        assert!(store.protected.holds("s", "seed"));
+        assert!(!store.login.holds("s", "seed"));
         assert!(!store.noted.load(Ordering::Relaxed), "nothing fell back");
-        assert_eq!(store.read("seed").unwrap().unwrap(), b"secret");
+        assert_eq!(store.read("s", "seed").unwrap().unwrap(), b"secret");
     }
 
     /// A signed build that gains the entitlement still finds what an
@@ -385,25 +455,25 @@ mod tests {
     #[test]
     fn a_new_entitlement_finds_login_items_and_moves_them_on_write() {
         let store = keychains(Memory::default(), Memory::default());
-        store.login.write("seed", b"old").unwrap();
-        assert_eq!(store.read("seed").unwrap().unwrap(), b"old");
-        store.write("seed", b"new").unwrap();
-        assert!(!store.login.holds("seed"));
-        assert_eq!(store.read("seed").unwrap().unwrap(), b"new");
+        store.login.write("s", "seed", b"old").unwrap();
+        assert_eq!(store.read("s", "seed").unwrap().unwrap(), b"old");
+        store.write("s", "seed", b"new").unwrap();
+        assert!(!store.login.holds("s", "seed"));
+        assert_eq!(store.read("s", "seed").unwrap().unwrap(), b"new");
     }
 
     #[test]
     fn any_other_failure_stays_unavailable_and_reaches_no_login_item() {
         const LOCKED: i32 = -25308;
         let store = keychains(Memory::refusing(LOCKED), Memory::default());
-        store.login.write("seed", b"secret").unwrap();
+        store.login.write("s", "seed", b"secret").unwrap();
         for error in [
-            store.read("seed").unwrap_err(),
-            store.write("seed", b"new").unwrap_err(),
+            store.read("s", "seed").unwrap_err(),
+            store.write("s", "seed", b"new").unwrap_err(),
         ] {
             assert_eq!(error.code, "sync_credentials_unavailable");
         }
-        assert_eq!(store.login.read("seed").unwrap().unwrap(), b"secret");
+        assert_eq!(store.login.read("s", "seed").unwrap().unwrap(), b"secret");
         assert!(!store.noted.load(Ordering::Relaxed));
     }
 
@@ -414,7 +484,7 @@ mod tests {
     #[ignore = "writes a throwaway item to the real keychain"]
     fn the_real_store_holds_an_item_in_this_build() {
         let reference = "noura-device-keychain-test";
-        let store = DeviceKeychain;
+        let store = DeviceKeychain::with_service("org.noura.sync.v2.device-keychain-test");
         store.write(reference, "throwaway").unwrap();
         let read = store.read(reference).map(|value| value.to_string());
         store.delete(reference).unwrap();

@@ -5,7 +5,7 @@
 
 mod ai;
 mod chat;
-mod credentials;
+pub mod credentials;
 mod device_keychain;
 #[cfg(any(test, feature = "durability-probe"))]
 pub mod durability_probe;
@@ -17,6 +17,7 @@ mod index;
 mod markdown;
 mod model;
 mod path;
+pub mod profile;
 mod remote_images;
 mod sync_names;
 mod text_files;
@@ -32,8 +33,9 @@ mod web_search;
 pub use ai::*;
 pub use chat::*;
 pub use credentials::{
-    CredentialStore, MemoryCredentials, MemorySecrets, NoCredentials, SyncCredentials,
-    SystemCredentials,
+    CredentialStore, CredentialVault, MemoryCredentials, MemorySecrets, MemoryVault,
+    MigrationOutcome, NoCredentials, ServiceKind, SyncCredentials, SystemCredentials, SystemVault,
+    service,
 };
 pub use device_keychain::{DEVICE_SERVICE, DeviceKeychain};
 pub use durable_settings::write as write_device_settings;
@@ -64,6 +66,7 @@ pub use index::{
 };
 pub use markdown::{ParsedMarkdown, parse_markdown, serialize_object, serialize_object_over};
 pub use model::*;
+pub use profile::{PREVIOUS_PROFILE_FILE, PROFILE_FILE, Profile, ProfileKeys};
 pub use watcher::WatchCoordinator;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use watcher::WatchFault;

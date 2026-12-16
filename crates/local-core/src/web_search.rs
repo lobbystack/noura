@@ -12,8 +12,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CoreError, CredentialStore, ErrorCategory, KeylessPool, LiveWeb, NativeSearch, Result,
-    SystemCredentials, WebAccessLimits, WebAccessProvider, WebAccessProviderConfig,
+    CoreError, CredentialStore, ErrorCategory, KeylessPool, LiveWeb, NativeSearch, ProfileKeys,
+    Result, SystemVault, WebAccessLimits, WebAccessProvider, WebAccessProviderConfig,
     WebAccessService, WebFetchInput, WebFetchResponse, WebSearchInput, WebSearchResponse,
 };
 
@@ -154,7 +154,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl WebFoundation {
     /// Open the web settings at `settings_path`.
     pub fn open(settings_path: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with(settings_path, Arc::new(SystemCredentials))
+        let settings_path = settings_path.as_ref();
+        let app_data = crate::profile::app_data_of_config(settings_path, "ai/web.json");
+        let keys = ProfileKeys::open(app_data, Arc::new(SystemVault))?;
+        let _ = keys.ensure_migrated();
+        Self::open_with(settings_path, keys.credentials())
     }
 
     /// [`WebFoundation::open`], with the Brave Search key an older version

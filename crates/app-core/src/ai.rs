@@ -647,10 +647,29 @@ impl Ai {
     /// The service, with provider settings in `app_data`,
     /// keys in `system`'s credential store and chats expiring by its
     /// clock.
+    #[cfg(test)]
     pub(crate) fn new(app_data: &Path, system: Arc<dyn System>) -> Arc<Self> {
-        let web = web::Web::new(app_data, system.credentials());
-        let store = AiFoundation::open_with(app_data.join(PROVIDERS_FILE), system.credentials())
-            .map_err(|error| {
+        let vault = system.credential_vault();
+        let keys = match local_core::ProfileKeys::open(app_data, vault.clone()) {
+            Ok(keys) => keys,
+            Err(error) => local_core::ProfileKeys::unavailable(app_data, vault, error),
+        };
+        if let Err(error) = keys.ensure_migrated() {
+            tracing::warn!(code = %error.code, "the credential migration didn't finish");
+        }
+        Self::new_with_keys(app_data, system, keys)
+    }
+
+    /// [`Self::new`] with the session's profile keys already opened.
+    pub(crate) fn new_with_keys(
+        app_data: &Path,
+        system: Arc<dyn System>,
+        profile_keys: Arc<local_core::ProfileKeys>,
+    ) -> Arc<Self> {
+        let credentials = profile_keys.credentials();
+        let web = web::Web::new(app_data, credentials.clone());
+        let store =
+            AiFoundation::open_with(app_data.join(PROVIDERS_FILE), credentials).map_err(|error| {
                 tracing::warn!(code = %error.code, "the AI settings can't be read");
                 AppError::new(
                     "ai_settings_unreadable",
@@ -658,7 +677,7 @@ impl Ai {
                  as they were.",
                 )
             });
-        let device_secrets = system.device_secrets();
+        let device_secrets = profile_keys.secrets();
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let commands = commands::Commands::new(app_data, system.commands());
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -977,7 +996,10 @@ impl Ai {
                 model: provider.model,
                 endpoint: provider.endpoint,
                 enabled: provider.enabled,
-                has_key: provider.credential_ref.is_some(),
+                has_key: provider
+                    .credential_ref
+                    .as_deref()
+                    .is_some_and(|reference| store.has_credential(reference).unwrap_or(false)),
                 context_window: provider.context_window,
                 shown_models: provider.shown_models,
                 hidden_models: provider.hidden_models,

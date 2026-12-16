@@ -6702,6 +6702,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "slug",
+ "sync-protocol",
  "tempfile",
  "thiserror 2.0.20",
  "tokio",
