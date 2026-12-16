@@ -22,8 +22,8 @@ pub enum SkipWhy {
     Symlink,
     /// A name with no UTF-8 form, in this folder.
     UnsupportedName,
-    /// A path that breaks the path rules of §13, such as a reserved
-    /// Windows name or a trailing space.
+    /// A path that breaks the canonical path rules of §13, such as a
+    /// reserved root or an empty component.
     PathRules,
     /// The file can't be read.
     Unreadable,
@@ -451,23 +451,43 @@ mod tests {
     }
 
     #[test]
-    fn files_that_break_the_path_rules_and_skipped_entries_are_reported() {
+    fn posix_names_pass_the_path_rules_and_invalid_paths_are_reported() {
         let rid = Id([1; 16]);
         let objects = BTreeMap::from([(rid, object("Cloud.md", b"x", 5, ""))]);
         let listing = SyncedListing {
-            files: vec![file("Notes/CON", 1, 1), file("Plan.md ", 1, 2)],
+            files: vec![
+                file("PDFs/HEC: Lecture?.pdf", 1, 1),
+                file("Notes/CON", 1, 2),
+                file("Plan.md ", 1, 3),
+                file(".git/config", 1, 4),
+                file("Notes//Plan.md", 1, 5),
+            ],
             skipped: vec![SkippedEntry {
                 relative_path: Some("Cloud.md".into()),
                 reason: SkipReason::NotDownloaded,
             }],
             complete: true,
         };
-        let (changes, skipped) = run(listing, &objects, &[]);
-        assert!(changes.is_empty(), "a file in the cloud isn't deleted");
+        let (changes, skipped) = run(
+            listing,
+            &objects,
+            &[
+                ("PDFs/HEC: Lecture?.pdf", b"x"),
+                ("Notes/CON", b"x"),
+                ("Plan.md ", b"x"),
+            ],
+        );
+        assert_eq!(changes.len(), 3, "{changes:?}");
+        assert!(
+            changes
+                .iter()
+                .all(|change| matches!(change, Change::Create(_)))
+        );
         let whys: Vec<(&str, SkipWhy)> = skipped.iter().map(|s| (s.path.as_str(), s.why)).collect();
-        assert!(whys.contains(&("Notes/CON", SkipWhy::PathRules)));
-        assert!(whys.contains(&("Plan.md ", SkipWhy::PathRules)));
+        assert!(whys.contains(&(".git/config", SkipWhy::PathRules)));
+        assert!(whys.contains(&("Notes//Plan.md", SkipWhy::PathRules)));
         assert!(whys.contains(&("Cloud.md", SkipWhy::NotDownloaded)));
+        assert!(!whys.iter().any(|(path, _)| *path == "Notes/CON"));
     }
 
     #[test]

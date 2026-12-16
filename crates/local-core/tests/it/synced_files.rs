@@ -86,6 +86,236 @@ fn a_name_with_no_utf8_form_is_skipped_with_its_folder() {
 }
 
 #[test]
+fn posix_names_list_and_write_unchanged() {
+    let (_workspace, _app_data, engine) = engine();
+    let names = [
+        "PDFs/HEC: Lecture?.pdf",
+        "Notes/Question? | Draft*.md",
+        "Notes/Plan.",
+        "Notes/Plan ",
+        "Notes/CON",
+        "Notes/NUL.txt",
+    ];
+    for name in names {
+        engine
+            .write_synced(name, b"bytes", &SyncedExpect::Absent)
+            .unwrap();
+        assert!(engine.sync_local_join(name).is_file(), "{name}");
+    }
+    let listing = engine.synced_listing().unwrap();
+    assert!(listing.skipped.is_empty(), "{:?}", listing.skipped);
+    let paths: Vec<&str> = listing
+        .files
+        .iter()
+        .map(|file| file.relative_path.as_str())
+        .collect();
+    for name in names {
+        assert!(paths.contains(&name), "{name} missing from {paths:?}");
+    }
+    assert_eq!(
+        engine
+            .read_synced("PDFs/HEC: Lecture?.pdf")
+            .unwrap()
+            .as_deref(),
+        Some(&b"bytes"[..])
+    );
+    let con_revision = engine.hash_synced("Notes/CON").unwrap().unwrap();
+    engine
+        .move_synced("Notes/CON", "Notes/Renamed: CON?", &con_revision)
+        .unwrap();
+    assert!(engine.sync_local_join("Notes/Renamed: CON?").is_file());
+    assert!(!engine.sync_local_join("Notes/CON").exists());
+    engine
+        .delete_synced("Notes/Plan ", &revision(b"bytes"))
+        .unwrap();
+    assert!(!engine.sync_local_join("Notes/Plan ").exists());
+}
+
+#[test]
+fn windows_aliases_round_trip_through_listing_and_checked_writes() {
+    let (workspace, _app_data, engine) = engine();
+    engine.set_windows_sync_names(true);
+    assert_eq!(
+        engine.sync_local_path("PDFs/HEC: Lecture?.pdf"),
+        "PDFs/HEC\u{f03a} Lecture\u{f03f}.pdf"
+    );
+    assert_eq!(
+        engine
+            .sync_canonical_path("PDFs/HEC\u{f03a} Lecture\u{f03f}.pdf")
+            .as_deref(),
+        Some("PDFs/HEC: Lecture?.pdf")
+    );
+    assert_eq!(engine.sync_canonical_path("Notes/bad\u{f0ff}.md"), None);
+
+    for name in [
+        "PDFs/HEC: Lecture?.pdf",
+        "Notes/Question? | Draft*.md",
+        "Notes/CON",
+        "Notes/NUL.txt",
+        "Notes/Plan.",
+        "Notes/Plan ",
+        "Collisions/a:b.md",
+        "Collisions/a\u{f03a}b.md",
+        "Collisions/a%3A.md",
+    ] {
+        engine
+            .write_synced(name, b"bytes", &SyncedExpect::Absent)
+            .unwrap();
+    }
+    for (canonical, local) in [
+        (
+            "PDFs/HEC: Lecture?.pdf",
+            "PDFs/HEC\u{f03a} Lecture\u{f03f}.pdf",
+        ),
+        ("Notes/CON", "Notes/\u{f143}ON"),
+        ("Notes/NUL.txt", "Notes/\u{f14e}UL.txt"),
+        ("Notes/Plan.", "Notes/Plan\u{f02e}"),
+        ("Notes/Plan ", "Notes/Plan\u{f020}"),
+        ("Collisions/a:b.md", "Collisions/a\u{f03a}b.md"),
+        (
+            "Collisions/a\u{f03a}b.md",
+            "Collisions/a\u{f0ff}\u{f03a}b.md",
+        ),
+        ("Collisions/a%3A.md", "Collisions/a%3A.md"),
+    ] {
+        assert!(workspace.path().join(local).is_file(), "{canonical}");
+    }
+    let listing = engine.synced_listing().unwrap();
+    assert!(listing.skipped.is_empty(), "{:?}", listing.skipped);
+    let paths: Vec<&str> = listing
+        .files
+        .iter()
+        .map(|file| file.relative_path.as_str())
+        .collect();
+    for name in [
+        "PDFs/HEC: Lecture?.pdf",
+        "Notes/Question? | Draft*.md",
+        "Notes/CON",
+        "Notes/NUL.txt",
+        "Notes/Plan.",
+        "Notes/Plan ",
+        "Collisions/a:b.md",
+        "Collisions/a\u{f03a}b.md",
+        "Collisions/a%3A.md",
+    ] {
+        assert!(paths.contains(&name), "{name} missing from {paths:?}");
+    }
+    assert_eq!(
+        engine
+            .read_synced("PDFs/HEC: Lecture?.pdf")
+            .unwrap()
+            .as_deref(),
+        Some(&b"bytes"[..])
+    );
+    assert_eq!(
+        engine.read_synced("Collisions/a:b.md").unwrap().unwrap(),
+        b"bytes"
+    );
+    assert_eq!(
+        engine
+            .read_synced("Collisions/a\u{f03a}b.md")
+            .unwrap()
+            .unwrap(),
+        b"bytes"
+    );
+
+    let revision = engine.hash_synced("Collisions/a:b.md").unwrap().unwrap();
+    engine
+        .move_synced(
+            "Collisions/a:b.md",
+            "Collisions/renamed: file?.md",
+            &revision,
+        )
+        .unwrap();
+    assert!(!workspace.path().join("Collisions/a\u{f03a}b.md").exists());
+    assert!(
+        workspace
+            .path()
+            .join("Collisions/renamed\u{f03a} file\u{f03f}.md")
+            .is_file()
+    );
+    let revision = engine.hash_synced("Notes/CON").unwrap().unwrap();
+    engine.delete_synced("Notes/CON", &revision).unwrap();
+    assert!(!workspace.path().join("Notes/\u{f143}ON").exists());
+
+    // A local name outside the alias image is reported, not folded into
+    // another canonical path.
+    std::fs::write(workspace.path().join("bad\u{f0ff}.md"), b"x").unwrap();
+    let listing = engine.synced_listing().unwrap();
+    assert!(
+        listing
+            .files
+            .iter()
+            .all(|file| file.relative_path != "bad\u{f0ff}.md")
+    );
+    assert!(
+        listing
+            .skipped
+            .iter()
+            .any(|entry| entry.reason == SkipReason::UnsupportedName)
+    );
+}
+
+#[test]
+fn windows_aliases_refuse_special_components_before_mapping() {
+    let (workspace, _app_data, engine) = engine();
+    engine.set_windows_sync_names(true);
+    let outside = tempdir().unwrap();
+    let source = outside.path().join("download.plain");
+    std::fs::write(&source, b"x").unwrap();
+    for path in [
+        "../outside.md",
+        "/etc/hosts",
+        "Notes/..",
+        "Notes/.",
+        ".noura/settings/.",
+        "Notes//Plan.md",
+        "Notes/\0bad.md",
+    ] {
+        for error in [
+            engine
+                .write_synced(path, b"x", &SyncedExpect::Absent)
+                .unwrap_err(),
+            engine
+                .write_synced_from(path, &source, &revision(b"x"), &SyncedExpect::Absent)
+                .unwrap_err(),
+            engine
+                .move_synced("Plan.md", path, &revision(b"x"))
+                .unwrap_err(),
+            engine.delete_synced(path, &revision(b"x")).unwrap_err(),
+            engine.read_synced(path).unwrap_err(),
+            engine.hash_synced(path).unwrap_err(),
+            engine.open_synced(path).unwrap_err(),
+        ] {
+            assert_eq!(error.code, "unsafe_path", "{path}");
+        }
+        assert_eq!(engine.synced_entry(path), local_core::SyncedEntry::Other);
+    }
+    assert!(!workspace.path().join("outside.md").exists());
+}
+
+#[test]
+fn windows_aliases_map_journal_authors_to_local_paths() {
+    let (_workspace, _app_data, engine) = engine();
+    engine.set_windows_sync_names(true);
+    engine.set_file_authors(vec![(
+        "Notes/HEC: Lecture.md".into(),
+        "rev".into(),
+        Some("account".into()),
+    )]);
+    assert_eq!(
+        engine.author_of("Notes/HEC\u{f03a} Lecture.md", "rev"),
+        local_core::AuthorRecord::Known {
+            account: Some("account".into())
+        }
+    );
+    assert_eq!(
+        engine.author_of("Notes/HEC: Lecture.md", "rev"),
+        local_core::AuthorRecord::NoEntry
+    );
+}
+
+#[test]
 fn a_write_creates_the_file_and_its_folders_on_disk_and_in_the_index() {
     let (workspace, _app_data, engine) = engine();
     let mut events = engine.subscribe();

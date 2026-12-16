@@ -171,15 +171,34 @@ A call is consequential, whatever its tool declares, when it:
 - runs a command on a computer where `orb_runtime::probe()` reports no sandbox
 - takes the Orb's first action on a site in its browser
 
-A run that read a web page or a web search's results is tainted: after that, `noura__remember` and a fetch of an address that appeared nowhere in your messages or a trusted tool's result ask too. Noura works out the taint from the run's chat, so a run taken up after a quit keeps it.
+### Tainted runs and labels
 
-A run that read a command's output after the command reached the network is tainted too, as [Commands](#commands) describes, and so is a run that got any browser tool's result, as [The browser](#the-browser) describes.
+A run takes in untrusted content when it gets anything this account didn't write on its own devices. Each tool result carries `"untrusted": "<label>"` in its chat message, and the run record gains an `untrusted` list of `{ step, label, source }` entries, written before the step takes the content in. `gates::trust` derives a run's taint from both, so a run taken up after a quit or moved to another device keeps it; `docs/workspace-format/v1.md` gives the record format. The labels are:
+
+- `web`: a web search result or a page read;
+- `member`: a note or file whose current revision another account's device signed, from the sync journal's authorship (`Workspace::last_author`, which returns `You`, `Member(account)` or `Unknown`). Live collaboration updates count. In a workspace with another member, an unknown author counts as `member`; in a workspace whose only member is you, nothing is. Your later edit makes a file yours again. A member-edited Orb file, its memory or an `AGENTS.md` in its prompt taints the run from the start (step 0); a skill you turned on doesn't;
+- `plugin` and `mcp`: any plugin tool's result, first-party plugins included, and any MCP tool's result;
+- `command`: a command's output when the command reached the network, ran unsandboxed or with Full access, or when its stage held a file labelled `member` or `download` (the entry is written for the staged files);
+- `download`: a file whose current revision a command that reached the network wrote, or that the browser downloaded; the run records' activity logs and results say which;
+- `browser`: snapshots, screenshots and page text from any browser tool.
+
+Your own messages and files stay trusted. After a run is tainted, the kernel's gates ask before the following, in every approval mode except Full access, which asks only before spending money:
+
+- **Addresses**: `noura__web_fetch`, `noura__browser_open` and a browser click that navigates share one rule in `gates.rs`. An address in the Orb's `network` asks nothing; one in your messages or any tool result of the run opens verbatim, untrusted results included, unless it carries workspace text; an address that carries workspace text asks even when verbatim, and any other address asks once the run is tainted.
+- **Searches**: a web search whose query carries workspace text asks, showing the exact query and the service that would receive it.
+- **Other outgoing requests carrying workspace text**: a fetch of a trusted address with workspace text added, a browser action that types, fills, selects or uploads it, or a plugin tool whose manifest holds the network capability (or an MCP tool) called with it in its arguments.
+- **Commands**: a command's first connection to each host after the taint asks, even one allowed earlier in the run with This run, 1 hour or Today. Hosts in the Orb's `network` and the package indexes don't ask, but a host name carrying workspace text always asks.
+- **Sharing with other members**: in a synced workspace, a write or edit that puts text from one file into a file whose domain has more readers asks, naming the source, the target and who gains access.
+
+**Workspace text** is a shared stretch of 12 or more normalized characters between the outgoing text and the run's private text: the results of its workspace tools and plugins, attached notes, the Orb's memory, its instructions and its `AGENTS.md` chain. Comparison applies NFKC, case folding and collapses whitespace and punctuation to one space; tokens are also compared after percent, base64, base64url, hex and punycode decoding, and a 24-character or longer base64 or hex token that decodes to nothing in trusted text counts. A stretch that appears in your own messages or only in untrusted results doesn't count, except that the address carried-text check does not let untrusted results undo it. These are heuristics: a secret split into small pieces can pass.
+
+**Always** on any of these sheets offers a registrable site by the public suffix list: the search service's host, the address's site, a plugin or browser site, or a command host. For an Orb with a file it adds the site to `network` and signs a grant without pausing the Orb; plain chats have no file so they offer no Always. The sheet shows the full outgoing text with the matched stretches highlighted, a line naming the private source such as "Sends text from Notes/Secret.md to Exa.", a line naming what tainted the run such as "After reading Notes/Inbox.md, last edited by Account a1b2c3d4.", and the scopes.
 
 `memory` grants nothing, so anyone who edits the Orb's file can point it anywhere without pausing the Orb. When it leads outside the Orb's folder, `noura__remember` asks as a write to an instruction surface and names that file, and when it leads to a path the file tools refuse, such as an `AGENTS.md`, a skill's file or an Orb's file, `noura__remember` fails with `path_not_writable`. The prompt leaves out a memory file outside the Orb's `reads`.
 
 An Orb's `approval` field picks Auto or Ask, and new Orbs start in Auto. The default Orb has no file, so this device keeps its mode in `ai/chats.json` in the app data, Auto unless you turn on Ask before the AI changes your workspace. With `full_access: true`, nothing asks except a call that may spend money.
 
-For a fetch, a tool's result counts as trusted for the addresses it holds verbatim, a search result's and a fetched page's links included, unless the address carries text the run read from the workspace: 16 characters in a row, or a query value of 8 characters or more, that a tool other than the web tools returned. Such an address asks, and the sheet shows what it sends.
+An address counts as verbatim when your messages or any tool result of the run holds it, a search result's and a fetched page's links included; that exemption holds even when the result is untrusted, because an attacker who doesn't know a secret it plants can't put it there. The carried-text check still asks for any address carrying workspace text, verbatim or not, and its sheet shows the address, the text it carries and the private source.
 
 When a call asks, the run waits and the approval sheet shows it: the Orb's avatar, the action in the kernel's words with its target's short form, such as "Open releases.rs", "Read Notes/Budget.md" or "Create a task", the Orb and the run, then only what the title doesn't say: the address, the whole command line, or the call's fields by the labels the tool's schema gives them. Deny leads and starts focused, and Escape or a click outside denies. Allow allows the call once, and its menu offers the other scopes. A denied call returns `{"denied":true}` to the model, and three denials in a row end the run `waiting`, as [Budgets](#budgets) describes. Stopping the run or opening another workspace denies the calls still waiting.
 
@@ -267,7 +286,7 @@ The desktop app opens the toolchain client at launch and keeps its manifest fres
 
 With Full access, a command runs as you in the workspace folder itself, `$NOURA_WORKSPACE` names that folder, and its traffic skips the proxy. Its changes don't go through the stage, so the run's undo doesn't cover them and Noura sees them as outside edits. This differs from ADR 0011's text, which keeps the stage under Full access: a stage would refuse every write to `.git`, so commits and pushes could never reach the workspace.
 
-A command's output counts as workspace content unless the command reached the network, or ran without a sandbox, where Noura can't see its network. Then the result says `untrusted: true`, and the run is tainted, as after a web page.
+A command's output counts as workspace content unless the command reached the network, ran without a sandbox or with Full access, or its stage held a file labelled `member` or `download` (Noura can't see what a command reads). Then the result says `untrusted: "command"`, the staged file's entry joins the run record, and the run is tainted. After the taint, the proxy asks about each host before the command's first connection to it, even one approved earlier with This run, 1 hour or Today; hosts in `network` and package indexes pass, and a host name carrying workspace text always asks and offers no Always. With Full access there is no proxy, and the run record logs each call.
 
 ## The browser
 
@@ -299,8 +318,8 @@ A snapshot past its cap ends with a line that counts the lines it left out and t
 
 The browser's tools declare `read`, and each call's facts add what it touches:
 
-- **Opening a page** touches its address. In a tainted run, an address that appears nowhere in your messages, your files or a trusted tool's result asks, as `noura__web_fetch` does. Every browser result taints the run, so an address only a page showed asks.
-- **Clicking, typing, picking, pressing a key and uploading** touch the page's site: its registrable domain by the public suffix list, so `www.example.co.uk` and `shop.example.co.uk` are both `example.co.uk`. The site of an action on a reference is the site of the page whose snapshot gave it; a key press takes the active page's. An action asks unless the Orb's `network` holds the site, as an entry or under a `*.` pattern.
+- **Opening a page** touches its address through the same `gates.rs` rule as `noura__web_fetch` and a click that navigates. In a tainted run, an address in your messages or any tool result of the run opens verbatim unless it carries workspace text; one that carries workspace text, or that appeared nowhere trusted, asks. Every browser result taints the run.
+- **Clicking, typing, picking, pressing a key and uploading** touch the page's site: its registrable domain by the public suffix list, so `www.example.co.uk` and `shop.example.co.uk` are both `example.co.uk`. The site of an action on a reference is the site of the page whose snapshot gave it; a key press takes the active page's. An action asks unless the Orb's `network` holds the site, as an entry or under a `*.` pattern. After untrusted content, typing, selecting or uploading workspace text asks too, even on a site you approved, unless the site is in `network`; a click that navigates also follows the address rule.
 
 The sheet names the element and the site: "Click "Subscribe" on news.example", "Type in "Email" on news.example". Its record names the tool `noura__browser` and the target `site <site>`, so This run, 1 hour and Today cover every browser action on that site. Always signs a grant with the site added to `network`, then adds it to the Orb's file, so the Orb doesn't wait for review. The page tools check the active page's site before they act, and refuse with `page_changed` when it moved to another site since the approval.
 

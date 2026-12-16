@@ -360,7 +360,7 @@ pub fn skipped_line(skipped: &crate::sync::workspace::Skipped) -> String {
     let why = match skipped.why {
         SkipWhy::Symlink => "a link to another place",
         SkipWhy::UnsupportedName => "a name here has characters sync can't carry",
-        SkipWhy::PathRules => "its name doesn't work on every computer",
+        SkipWhy::PathRules => "its path can't be carried",
         SkipWhy::Unreadable => "Noura can't read it",
         SkipWhy::NotDownloaded => "it isn't downloaded from the cloud yet",
         SkipWhy::IdentityConflict => "another file has the same ID",
@@ -527,7 +527,7 @@ mod tests {
             path: "Notes/CON".into(),
             why: SkipWhy::PathRules,
         });
-        assert_eq!(line, "Notes/CON: its name doesn't work on every computer");
+        assert_eq!(line, "Notes/CON: its path can't be carried");
         assert!(local_time(0).starts_with("19"));
     }
 }

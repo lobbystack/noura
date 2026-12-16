@@ -115,7 +115,15 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"denials","kind":"number","default":0},
   {"name":"finished","kind":"date","nullable":true},
   {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true},
-  {"name":"services","kind":{"list":"string"},"default":[]}
+  {"name":"services","kind":{"list":"string"},"default":[]},
+  {"name":"place","kind":"string","nullable":true},
+  {"name":"moved_line","kind":"string","nullable":true},
+  {"name":"continued_line","kind":"string","nullable":true},
+  {"name":"untrusted","kind":{"list":{"object":[
+    {"name":"step","kind":"number"},
+    {"name":"label","kind":{"enum":["web","member","plugin","mcp","command","download","browser"]}},
+    {"name":"source","kind":"string"}
+  ]}},"default":[]}
 ]}"#;
 
 /// The schema of an Orb.
@@ -1004,6 +1012,71 @@ impl FromStr for Schedule {
     }
 }
 
+/// A schedule from words a person types, such as `every weekday at 8`,
+/// `every day at 9:00` or `every Monday at 9`, or a `schedule` trigger as
+/// an Orb's file writes it. Fails with the same codes as
+/// [`Schedule::parse`].
+pub fn parse_schedule_words(text: &str) -> Result<Schedule, &'static str> {
+    let trimmed = text.trim();
+    if let Some(pattern) = trimmed.strip_prefix("schedule ") {
+        return Schedule::parse(pattern);
+    }
+    let lowered = trimmed.to_lowercase();
+    let rest = lowered
+        .strip_prefix("every ")
+        .or_else(|| lowered.strip_prefix("each "))
+        .unwrap_or(&lowered);
+    let (days, time) = rest.split_once(" at ").ok_or("invalid_trigger")?;
+    let time = time.trim();
+    let (hour, minute) = match time.split_once(':') {
+        Some((hour, minute)) => (hour.trim(), minute.trim()),
+        None => (time, "0"),
+    };
+    let hour: u8 = hour.parse().map_err(|_| "invalid_trigger")?;
+    let minute: u8 = minute.parse().map_err(|_| "invalid_trigger")?;
+    if hour > 23 || minute > 59 {
+        return Err("invalid_trigger");
+    }
+    let weekday = |name: &str| -> Option<u8> {
+        let name = name.trim();
+        let singular = match name {
+            "tues" | "thurs" => name,
+            other => other.strip_suffix('s').unwrap_or(other),
+        };
+        Some(match singular {
+            "sunday" | "sun" => 0,
+            "monday" | "mon" => 1,
+            "tuesday" | "tue" | "tues" => 2,
+            "wednesday" | "wed" => 3,
+            "thursday" | "thu" | "thur" | "thurs" => 4,
+            "friday" | "fri" => 5,
+            "saturday" | "sat" => 6,
+            _ => return None,
+        })
+    };
+    let days = days.trim();
+    let weekday_field = match days {
+        "day" | "days" | "daily" => "*".to_owned(),
+        "weekday" | "weekdays" => "1-5".to_owned(),
+        "weekend" | "weekends" => "0,6".to_owned(),
+        other => {
+            let mut list = Vec::new();
+            for part in other.split([',', '&']).flat_map(|part| part.split(" and ")) {
+                let part = part.trim();
+                let Some(day) = weekday(part) else {
+                    return Err("invalid_trigger");
+                };
+                list.push(day.to_string());
+            }
+            if list.is_empty() {
+                return Err("invalid_trigger");
+            }
+            list.join(",")
+        }
+    };
+    Schedule::parse(&format!("{minute} {hour} * * {weekday_field}"))
+}
+
 /// The key that names one firing of `trigger` of the Orb `orb`, so Noura
 /// starts each firing once: a scheduled time, in UTC as RFC 3339, or an
 /// event's object and its revision. Run records hold it.
@@ -1208,9 +1281,43 @@ pub struct OrbRun {
     /// The commands it keeps running in the background, each with the
     /// command that starts it again on another device.
     pub services: Vec<Service>,
+    /// Where the run took in untrusted content: its step, the label of the
+    /// source and the file or tool it came from.
+    pub untrusted: Vec<UntrustedEntry>,
     /// Its activity log: one line per tool call it made and per file a
     /// call changed, as [`crate::run_log`] reads it.
     pub log: String,
+    /// The stable ID of the place it runs or last ran, such as
+    /// `this-device`, `noura-cloud`, or a device or runner ID.
+    pub place: Option<String>,
+    /// The line a move added to its Thread, such as `Moved to Noura Cloud.`
+    /// or `Moved to Noura Cloud while this Mac slept.`
+    pub moved_line: Option<String>,
+    /// The line a takeover added to its Thread: `Continued on Noura Cloud.`
+    pub continued_line: Option<String>,
+}
+
+/// One untrusted source a run took in.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UntrustedEntry {
+    /// The step that took the content in: 0 for the prompt's sources.
+    pub step: u32,
+    /// The label: `web`, `member`, `plugin`, `mcp`, `command`, `download`
+    /// or `browser`.
+    pub label: String,
+    /// A workspace path or a tool's name.
+    pub source: String,
+}
+
+impl UntrustedEntry {
+    /// The entry as the run record holds it in its `untrusted` list.
+    pub fn value(&self) -> Value {
+        serde_json::json!({
+            "step": self.step,
+            "label": self.label,
+            "source": self.source,
+        })
+    }
 }
 
 /// A command a run keeps running in the background, such as a web server,
@@ -1346,6 +1453,27 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .ok_or_else(|| OrbProblem::new("services", "invalid_service"))?,
         Some(_) => return Err(OrbProblem::new("services", "wrong_type")),
     };
+    let untrusted = match properties.get("untrusted") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| {
+                let step = entry
+                    .get("step")?
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())?;
+                let label = entry.get("label")?.as_str()?.to_owned();
+                let source = entry.get("source")?.as_str()?.to_owned();
+                Some(UntrustedEntry {
+                    step,
+                    label,
+                    source,
+                })
+            })
+            .collect::<Option<Vec<UntrustedEntry>>>()
+            .ok_or_else(|| OrbProblem::new("untrusted", "wrong_type"))?,
+        Some(_) => return Err(OrbProblem::new("untrusted", "wrong_type")),
+    };
     Ok(OrbRun {
         id: object.id.clone(),
         relative_path: object.relative_path.clone(),
@@ -1380,7 +1508,11 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .as_deref()
             .and_then(UndoState::parse),
         services,
+        untrusted,
         log: object.body.clone(),
+        place: optional_string(properties.get("place")),
+        moved_line: optional_string(properties.get("moved_line")),
+        continued_line: optional_string(properties.get("continued_line")),
     })
 }
 
@@ -1753,6 +1885,7 @@ mod conformance {
                     "seconds": run.seconds,
                     "denials": run.denials,
                     "services": run.services.iter().map(Service::entry).collect::<Vec<_>>(),
+                    "untrusted": run.untrusted.iter().map(UntrustedEntry::value).collect::<Vec<_>>(),
                 });
                 assert_eq!(&actual, &case["run"], "{name}");
             } else {

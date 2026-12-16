@@ -61,6 +61,10 @@ tokio-tungstenite = { workspace = true, features = ["handshake"] }
 tracing.workspace = true
 # Tells a loopback server address from one that must use HTTPS.
 url.workspace = true
+# A site is a registrable domain from the public suffix list, as in the
+# browser tools: MIT OR Apache-2.0; the list inside psl is Mozilla's,
+# MPL-2.0.
+psl = "2.1"
 unicode-normalization.workspace = true
 # Names AI runs and the provider requests they make.
 uuid.workspace = true

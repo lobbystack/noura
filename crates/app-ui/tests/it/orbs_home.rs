@@ -525,6 +525,22 @@ fn the_composer_starts_a_run() {
     form.get_by_role_and_label(Role::ComboBox, "Orb");
     let place = form.get_by_role_and_label(Role::ComboBox, "Where it runs");
     assert_eq!(place.value().as_deref(), Some(this_device()));
+    // The menu picks a place, checked and kept as the next run's place.
+    place.click();
+    settle(harness);
+    let picked = harness.get_by_role_and_label(Role::MenuItem, this_device());
+    assert_eq!(picked.accesskit_node().is_selected(), Some(true));
+    picked.click();
+    settle(harness);
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Form, BOX)
+            .get_by_role_and_label(Role::ComboBox, "Where it runs")
+            .value()
+            .as_deref(),
+        Some(this_device())
+    );
+    let form = harness.get_by_role_and_label(Role::Form, BOX);
     form.get_by_role_and_label(Role::Button, "Repeat");
     form.get_by_role_and_label(Role::Button, "Start");
 

@@ -27,6 +27,12 @@ const SETTINGS_VERSION: u32 = 2;
 pub trait WebClient: Send + Sync {
     /// The provider that searches with `native` first, when there is one.
     fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider>;
+
+    /// The service a search with `native` goes to, as its display name and
+    /// host, before the search starts.
+    fn search_destination(&self, _native: Option<NativeSearch>) -> (String, String) {
+        ("Exa".to_owned(), "mcp.exa.ai".to_owned())
+    }
 }
 
 /// The live web over HTTPS on this device's network. Its keyless services
@@ -45,6 +51,22 @@ impl LiveWebClient {
 impl WebClient for LiveWebClient {
     fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider> {
         Arc::new(LiveWeb::https(self.pool.clone(), native))
+    }
+
+    fn search_destination(&self, native: Option<NativeSearch>) -> (String, String) {
+        if let Some(native) = native {
+            let host = native
+                .base
+                .as_deref()
+                .and_then(|base| url::Url::parse(base).ok())
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_else(|| native.api.host().to_owned());
+            return (native.api.name().to_owned(), host);
+        }
+        match self.pool.pin() {
+            Some(service) => (service.name().to_owned(), service.host().to_owned()),
+            None => ("Exa".to_owned(), "mcp.exa.ai".to_owned()),
+        }
     }
 }
 

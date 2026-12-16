@@ -1546,6 +1546,11 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
         .app_mut()
         .set_ai_client(provider.clone());
     settle(&mut harness);
+    harness
+        .state_mut()
+        .app_mut()
+        .set_ai_suggestions(false)
+        .unwrap();
     open_orb(&mut harness, "Noura");
     wait_until(&mut harness, |harness| {
         harness
@@ -1566,7 +1571,7 @@ fn a_chat_answers_from_a_note_it_searched_for_and_read_without_a_prompt() {
     assert_eq!(provider.requests.load(Ordering::SeqCst), 3);
     assert!(provider.offered.load(Ordering::SeqCst));
     // Each call shows as a quiet row that says it ran.
-    for title in ["Searched notes", "Read a note"] {
+    for title in ["Searched notes", "Read Meetings/Thursday review.md"] {
         let row = harness.get_by_role_and_label(Role::Button, title);
         assert_eq!(
             row.accesskit_node().description().as_deref(),

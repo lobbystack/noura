@@ -239,6 +239,18 @@ impl Ai {
         })
     }
 
+    /// The service a web search of the run `run` goes to, as its display
+    /// name and host, for the Rule of Two's sheet and Always.
+    pub(crate) fn web_search_destination(&self, run: &str) -> Option<(String, String)> {
+        let provider = lock(&self.state)
+            .runs
+            .get(run)
+            .map(|run| run.provider.clone())?;
+        let native = self.block_on(self.native_search(&provider));
+        let client = lock(&self.web.client).clone();
+        Some(client.search_destination(native))
+    }
+
     /// The search the provider `provider` answers itself, if it does.
     async fn native_search(&self, provider: &str) -> Option<NativeSearch> {
         self.store

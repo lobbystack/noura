@@ -238,6 +238,13 @@ interface navigation {
   // properties panel beside its body.
   open-object: func(id: string, placement: placement) -> result<_, error>;
 
+  // Open the file at the workspace-relative path `path` in the editor,
+  // such as a chat's `Plan.md`.
+  open-path: func(path: string, placement: placement) -> result<_, error>;
+
+  // Open the `https` address `url` in the computer's default browser.
+  open-url: func(url: string) -> result<_, error>;
+
   // Show the plugin's own page with this ID.
   open-page: func(page: string) -> result<_, error>;
 
@@ -680,13 +687,27 @@ interface ai {
     orb: string,
     // The thread its messages are in. Each message's run is this ID.
     thread: string,
+    // The first line of the message that started it, or none for a
+    // trigger's run.
+    title: option<string>,
     started-by: orb-start,
     // The trigger that started it, as the Orb's file names it.
     trigger: option<string>,
     status: orb-run-status,
+    // How it stands or ended, in words: `Running`, `Waiting for you`,
+    // `Done`, `Nothing new`, `Stopped` or `Failed`.
+    status-label: string,
     // When it started and when it ended, in RFC 3339.
     started: string,
     finished: option<string>,
+    // How long it worked, such as `14 min`.
+    duration: string,
+    // Where it runs or ran.
+    place: option<place>,
+    // How many files it created, edited or deleted.
+    changed-files: u32,
+    // How many pages it searched or read.
+    sources: u32,
     // How many tool calls it made.
     tool-calls: u32,
     // Why it failed or stopped, such as `orb_interrupted`.
@@ -901,6 +922,163 @@ interface ai {
   // toward the call's deadline. Noura gives up after two minutes.
   complete: func(request: completion-request) -> result<completion, completion-error>;
 
+  // What a run step's words came from, for its icon.
+  enum step-icon {
+    web,
+    read,
+    write,
+    edit,
+    ask,
+    command,
+    browser,
+    notes,
+    memory,
+    plugin,
+  }
+
+  // How a run step stands.
+  enum step-state {
+    waiting,
+    running,
+    done,
+    failed,
+    denied,
+    stopped,
+  }
+
+  // One tool call of a run, as the run view's Thread shows it.
+  record run-step {
+    // The tool-call message's ID.
+    id: string,
+    // What the step is or did, in Noura's words.
+    words: string,
+    icon: step-icon,
+    state: step-state,
+    // The call's arguments, as JSON text, with typed passwords hidden.
+    input: string,
+    // The call's result, as JSON text, once it returned.
+    output: option<string>,
+    // A line saying why the call didn't run or stopped.
+    note: option<string>,
+    // Whether the call is a web search or page read, whose result shows
+    // sources the old way in a conversation.
+    web: bool,
+  }
+
+  // Who wrote a run message.
+  enum run-author {
+    you,
+    orb,
+  }
+
+  // One message of a run's Thread.
+  record run-message {
+    id: string,
+    author: run-author,
+    // Markdown, or JSON text for a tool call.
+    text: string,
+    // A quiet line under the message, such as `Stopped.`
+    detail: option<string>,
+    // A short problem under the message, in the color Noura shows
+    // problems in.
+    warning: option<string>,
+  }
+
+  // One item of a run's or an Orb's Thread.
+  variant thread-item {
+    message(run-message),
+    step(run-step),
+    // A line Noura adds, such as `Moved to Noura Cloud.`
+    line(string),
+    // A finished run in its Orb's Thread, which opens the run view.
+    run-card(run-row),
+  }
+
+  // How far an item of a run's plan has come.
+  enum plan-state {
+    done,
+    now,
+    todo,
+  }
+
+  // One item of the run's plan.
+  record plan-item {
+    text: string,
+    state: plan-state,
+  }
+
+  // What a run did to a file.
+  enum change-kind {
+    new,
+    edited,
+    deleted,
+  }
+
+  // One file a run created, edited or deleted.
+  record file-change {
+    // The stable ID of the object the file holds, when it holds one.
+    object: option<string>,
+    // Its workspace-relative path.
+    path: string,
+    kind: change-kind,
+  }
+
+  // One page a run searched or read.
+  record source {
+    title: string,
+    url: string,
+    // The page's host without `www.`, such as `twilio.com`.
+    host: string,
+  }
+
+  // What a run view shows: the run bar, its Thread and its panel.
+  record run-view {
+    row: run-row,
+    thread: list<thread-item>,
+    // Stop ends the run while it works.
+    can-stop: bool,
+    // Continue lets a run that reached a limit go on.
+    can-continue: bool,
+    // Plan items, in order, when the run's chat has a plan.
+    plan: list<plan-item>,
+    // `Plan.md`, as a workspace path, which a click opens.
+    plan-path: option<string>,
+    // The run has used its browser, so the Browser part shows.
+    has-browser: bool,
+    files: list<file-change>,
+    sources: list<source>,
+    // Undo run can reverse the files it changed on this device.
+    can-undo: bool,
+    // Undo run reversed them.
+    undone: bool,
+    // The files Undo run left as they were, by path.
+    kept: list<string>,
+  }
+
+  // A schedule trigger of an Orb, with when it next fires in the grant's
+  // time zone.
+  record schedule-row {
+    orb: string,
+    // The schedule in words, such as `Weekdays at 8:00`.
+    words: string,
+    // The next time it fires, in RFC 3339, and the day in words such as
+    // `Tomorrow` or `Friday`.
+    next: string,
+    next-day: string,
+    paused: bool,
+    // The trigger as the Orb's file writes it, such as
+    // `schedule 0 8 * * 1-5`.
+    trigger: string,
+  }
+
+  // One suggestion the Default Orb wrote for Orbs Home.
+  record suggestion {
+    // Stable for the suggestion: its title.
+    id: string,
+    title: string,
+    reason: string,
+  }
+
   // Orbs Home: the runs under way and those that ended this week, and
   // where a new run can start. Words in these records come from Noura, so
   // every client shows the same ones.
@@ -940,6 +1118,10 @@ interface ai {
     finished: option<string>,
     // How many files it created, changed or deleted.
     changed-files: u32,
+    // How many pages it searched or read.
+    sources: u32,
+    // How long it worked, such as `14 min`.
+    duration: string,
   }
 
   // What Orbs Home shows.
@@ -958,6 +1140,16 @@ interface ai {
     running: list<run-row>,
     // The runs that ended in the last seven days, the newest first.
     done: list<run-row>,
+    // The schedule triggers of every Orb, by next time.
+    scheduled: list<schedule-row>,
+    // Up to three suggestions, in order, from `Orbs/Suggested.md`.
+    suggested: list<suggestion>,
+    // More suggestions exist than `suggested` shows.
+    suggested-more: bool,
+    // Why `Orbs/Suggested.md` can't be read, when it can't.
+    suggestion-problem: option<string>,
+    // Where the composer's location chip points now.
+    composer-place: place,
   }
 
   // What Orbs Home shows now.
@@ -974,6 +1166,42 @@ interface ai {
   // Open the browser on ChatGPT's sign-in, as Continue with ChatGPT does
   // in Settings, so runs can use your ChatGPT plan once you sign in.
   sign-in-with-chatgpt: func() -> result<_, error>;
+
+  // What the run `run` shows now: its Thread with one line per step, its
+  // Plan, Files and Sources.
+  read-run-view: func(run: string) -> result<run-view, error>;
+
+  // All suggestions in `Orbs/Suggested.md`, hidden ones left out, for
+  // Show all.
+  suggestions: func() -> result<list<suggestion>, error>;
+
+  // Start the Default Orb on the suggestion `id`, with its reason as the
+  // message, and remove it from `Orbs/Suggested.md`.
+  start-suggestion: func(id: string) -> result<run, error>;
+
+  // Hide the suggestion `id` by adding its title to the hidden list.
+  hide-suggestion: func(id: string) -> result<_, error>;
+
+  // Make an Orb from a request typed in Home's box with a repeat: an Orb
+  // named after `request`, with `request` as its instructions and the
+  // schedule `schedule` (as Add trigger takes it) as its trigger. Its
+  // grant is signed, and no run starts now.
+  create-orb-from-request: func(request: string, schedule: string) -> result<orb, error>;
+
+  // Note that Orbs Home drew: when it's the first time today, with
+  // Suggestions on and a model chosen, the Default Orb writes suggestions
+  // to `Orbs/Suggested.md`.
+  suggestions-due: func() -> result<_, error>;
+
+  // What a call asks to do while it waits for approval or once you denied
+  // it: a plugin manifest's `ask` words, or `Use Plugin: tool`, and
+  // Noura's words for its own tools.
+  tool-ask: func(name: string, arguments: string) -> result<string, error>;
+
+  // What a run step reads for the tool `name` of `arguments`, or did once
+  // it returned `result`, when `done`: Noura's words for its own tools,
+  // a plugin's manifest words, or `Used Plugin: tool`.
+  tool-step: func(name: string, arguments: string, output: option<string>, done: bool) -> result<string, error>;
 }
 
 // Speech: recording the microphone and the sound other apps play, and
@@ -1810,6 +2038,12 @@ interface ui {
     // payment wait, for the run with this ID. Draws nothing for a run
     // that hasn't used its browser.
     browser-pane(string),
+    // The location chip and Move menu of the run with this ID. Draws
+    // nothing when the run isn't known yet.
+    run-location(string),
+    // The composer's location chip and menu, which picks where the next
+    // run starts.
+    composer-location,
   }
 
   variant node-kind {

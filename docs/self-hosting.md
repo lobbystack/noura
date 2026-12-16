@@ -89,6 +89,10 @@ Each command reads `NOURA_DATA_DIR`, `NOURA_DATABASE_URL` and `NOURA_LISTEN`, an
 | `NOURA_POLICY_CACHE_BYTES` | 256 MiB | About how much memory the verified policy chains the server keeps may take |
 | `NOURA_S3_BUCKET` | none | Keep blob segments in this bucket |
 | `NOURA_S3_ENDPOINT` | AWS | The endpoint of an S3-compatible service |
+| `NOURA_S3_VIRTUAL_HOSTED` | false | Address the bucket as a subdomain of the endpoint's host instead of a path under it |
+| `AWS_ACCESS_KEY_ID` | none | The credential ID for the bucket, from the environment or the machine's role |
+| `AWS_SECRET_ACCESS_KEY` | none | The secret key for the bucket, with `AWS_ACCESS_KEY_ID` |
+| `AWS_REGION` | `us-east-1` | The bucket's region, such as `auto` for R2 or `us-east-va` for OVH Object Storage |
 | `NOURA_TRUSTED_PROXY_HEADER` | none | The header your reverse proxy sets to the client's IP |
 | `NOURA_MAX_CONNECTIONS` | 1024 | How many connections stay open at once, realtime channels included; further ones wait |
 | `NOURA_POLAR_ACCESS_TOKEN` | none | Sell plans through Polar with this organization access token |
@@ -201,9 +205,11 @@ Three PostgreSQL settings protect what your server knows and what it can recover
 
 ## Store blobs in S3
 
-By default blob segments live under `blobs` in the data directory. Set `NOURA_S3_BUCKET` to use a bucket, with `NOURA_S3_ENDPOINT` for an S3-compatible service. The standard `AWS_*` variables give the credentials and region.
+By default blob segments live under `blobs` in the data directory. Set `NOURA_S3_BUCKET` to use a bucket, with `NOURA_S3_ENDPOINT` for an S3-compatible service. The standard AWS variables give the credentials and region: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` (default `us-east-1`); `AWS_SESSION_TOKEN` works too.
 
-To move an existing store, stop `serve`, then run the migration with the same variables set:
+With an endpoint, the server addresses the bucket path-style by default, as `https://<endpoint>/<bucket>`, which Cloudflare R2 accepts. Set `NOURA_S3_VIRTUAL_HOSTED=true` for services that require virtual-hosted bucket URLs, as `https://<bucket>.<endpoint host>`. OVH Object Storage is one: for its US East (Vint Hill) region, set `NOURA_S3_ENDPOINT=https://s3.us-east-va.io.cloud.ovh.us`, `NOURA_S3_VIRTUAL_HOSTED=true` and `AWS_REGION=us-east-va`, and the server reaches the bucket at `https://<bucket>.s3.us-east-va.io.cloud.ovh.us`.
+
+To move an existing store, stop `serve`, then run the migration with the same S3 variables set, including `NOURA_S3_VIRTUAL_HOSTED` and the `AWS_*` credentials:
 
 ```sh
 NOURA_S3_BUCKET=your_bucket_name_here sync-server blobs migrate-to-s3 --data /var/lib/noura

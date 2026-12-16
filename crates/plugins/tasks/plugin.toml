@@ -31,3 +31,4 @@ name = "commands"
 [[capabilities]]
 name = "tools"
 read-only = ["list"]
+words = { list = { ask = "List tasks", doing = "Listing tasks", done = "Listed tasks" }, create = { ask = "Create a task", doing = "Creating a task", done = "Created a task" }, update = { ask = "Update a task", doing = "Updating a task", done = "Updated a task" }, complete = { ask = "Complete a task", doing = "Completing a task", done = "Completed a task" } }

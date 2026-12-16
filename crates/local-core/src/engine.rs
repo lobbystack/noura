@@ -28,6 +28,7 @@ use crate::{
 
 mod activity;
 mod agent_writes;
+mod authorship;
 mod chat_journal;
 mod chats;
 mod consent;
@@ -53,6 +54,7 @@ mod stage;
 mod synced;
 mod trash;
 
+pub use authorship::{AuthorRecord, Person};
 use chat_journal::*;
 use chats::FailedChatRecovery;
 use durable::*;
@@ -172,6 +174,13 @@ pub struct WorkspaceEngine {
     /// Test hook: how many changes runs logged.
     #[cfg(any(test, feature = "test-hooks"))]
     run_changes_logged: AtomicU64,
+    /// Whether sync maps canonical paths to Windows-safe local aliases.
+    /// Production builds follow the target; test hooks can force the
+    /// mapping to exercise it on another platform.
+    #[cfg(any(test, feature = "test-hooks"))]
+    windows_sync_names: AtomicBool,
+    /// Who last wrote each file, from the sync journal.
+    authorship: Mutex<authorship::AuthorshipState>,
 }
 
 impl WorkspaceEngine {
@@ -361,6 +370,9 @@ impl WorkspaceEngine {
             write_back_fault: Mutex::new(None),
             #[cfg(any(test, feature = "test-hooks"))]
             run_changes_logged: AtomicU64::new(0),
+            #[cfg(any(test, feature = "test-hooks"))]
+            windows_sync_names: AtomicBool::new(cfg!(windows)),
+            authorship: Mutex::new(authorship::AuthorshipState::default()),
         };
         engine.recover_pending_chat_mutations()?;
         if rebuild {
@@ -378,6 +390,162 @@ impl WorkspaceEngine {
     pub fn root(&self) -> &Path {
         &self.root
     }
+
+    /// Whether this engine maps canonical sync paths to Windows-safe local
+    /// aliases.
+    fn windows_sync_names(&self) -> bool {
+        #[cfg(any(test, feature = "test-hooks"))]
+        {
+            self.windows_sync_names.load(Ordering::Relaxed)
+        }
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        {
+            cfg!(windows)
+        }
+    }
+
+    /// Test hook: make the sync path mapping act as on Windows, or as on
+    /// POSIX, so tests can exercise the Windows aliases on any platform.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_windows_sync_names(&self, windows: bool) {
+        self.windows_sync_names.store(windows, Ordering::Relaxed);
+    }
+
+    /// The local relative path for a canonical sync path. On POSIX this is
+    /// `canonical` itself; on Windows it is the reversible alias.
+    pub fn sync_local_path(&self, canonical: &str) -> String {
+        if self.windows_sync_names() {
+            crate::sync_names::encode_path(canonical)
+        } else {
+            canonical.to_owned()
+        }
+    }
+
+    /// The local relative path for a canonical sync path checked against
+    /// the canonical path rules first, so the Windows alias never turns a
+    /// special component into an ordinary local name.
+    fn sync_local_path_checked(&self, canonical: &str, operation: &str) -> Result<String> {
+        if canonical.is_empty() {
+            return Err(CoreError::validation(
+                "empty_path",
+                "A relative path is required",
+                operation,
+            ));
+        }
+        if canonical.contains('\0')
+            || canonical
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == "..")
+        {
+            return Err(CoreError::validation(
+                "unsafe_path",
+                "Path traversal and special path components are not accepted",
+                operation,
+            ));
+        }
+        Ok(self.sync_local_path(canonical))
+    }
+
+    /// The canonical sync path for a local relative path. On POSIX this is
+    /// `local` itself; on Windows it is `None` when the local name isn't a
+    /// valid alias.
+    pub fn sync_canonical_path(&self, local: &str) -> Option<String> {
+        if self.windows_sync_names() {
+            crate::sync_names::decode_path(local)
+        } else {
+            Some(local.to_owned())
+        }
+    }
+
+    /// The absolute local path in the workspace for a canonical sync path.
+    pub fn sync_local_join(&self, canonical: &str) -> PathBuf {
+        self.root.join(self.sync_local_path(canonical))
+    }
+
+    /// Sets who this device's sync account and the workspace's members
+    /// are, and who reads each restricted domain: device state the sync
+    /// journal supplies.
+    pub fn set_sync_people(
+        &self,
+        synced: bool,
+        own: Option<String>,
+        members: Vec<Person>,
+        domains: Vec<(String, Vec<Person>)>,
+    ) {
+        let mut state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.synced = synced;
+        state.own = own;
+        state.members = members;
+        state.domains = domains.into_iter().collect();
+    }
+
+    /// Replaces the file authorship map from the sync journal. Journal paths
+    /// are canonical; local lookups use the local alias on Windows.
+    pub fn set_file_authors(&self, files: Vec<(String, String, Option<String>)>) {
+        let files: Vec<(String, String, Option<String>)> = files
+            .into_iter()
+            .map(|(path, revision, account)| (self.sync_local_path(&path), revision, account))
+            .collect();
+        let mut state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.files = files
+            .into_iter()
+            .map(|(path, revision, account)| (path, (revision, account)))
+            .collect();
+    }
+
+    /// Records that `path` holds `revision`, written by `account`, or by an
+    /// unknown signer when none.
+    pub fn note_file_author(&self, path: &str, revision: &str, account: Option<&str>) {
+        let mut state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.files.insert(
+            path.to_owned(),
+            (revision.to_owned(), account.map(str::to_owned)),
+        );
+    }
+
+    /// What the journal knows of `path`'s author at `revision`.
+    pub fn author_of(&self, path: &str, revision: &str) -> AuthorRecord {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        match state.files.get(path) {
+            Some((known, account)) if known == revision => AuthorRecord::Known {
+                account: account.clone(),
+            },
+            Some(_) => AuthorRecord::Changed,
+            None => AuthorRecord::NoEntry,
+        }
+    }
+
+    /// Whether this folder syncs.
+    pub fn workspace_syncs(&self) -> bool {
+        self.authorship
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .synced
+    }
+
+    /// Whether this folder syncs and has another member than this device's
+    /// account.
+    pub fn shared_workspace(&self) -> bool {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.synced && state.shared()
+    }
+
+    /// The label of `account` in this workspace's membership.
+    pub fn member_label(&self, account: &str) -> String {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.label(account)
+    }
+
+    /// The readers of `domain`, a restricted domain's hex ID or `None` for
+    /// the workspace domain.
+    pub fn domain_readers(&self, domain: Option<&str>) -> Vec<Person> {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        match domain {
+            Some(domain) => state.domains.get(domain).cloned().unwrap_or_default(),
+            None => state.members.clone(),
+        }
+    }
+
     /// Resolve a workspace-managed relative path for a native desktop action.
     ///
     /// Uses the same traversal/symlink validation as mutations; only the

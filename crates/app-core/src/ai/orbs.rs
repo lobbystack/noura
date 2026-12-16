@@ -540,7 +540,11 @@ impl Ai {
     }
 
     /// Sign a grant of the Orb `orb`'s capabilities as its file holds them.
-    fn grant_orb(&self, engine: &WorkspaceEngine, orb: &Orb) -> Result<(), ServiceError> {
+    pub(super) fn grant_orb(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+    ) -> Result<(), ServiceError> {
         self.sign_orb_grant(engine, orb, &orb.capabilities())
     }
 
@@ -937,11 +941,59 @@ impl Ai {
     pub(crate) fn orb_runs(&self, id: &str, limit: u32) -> Result<Vec<AiOrbRun>, ServiceError> {
         let engine = self.orb_engine()?;
         read(&engine, id)?;
+        let orb_title = if id == orb::DEFAULT_ORB_ID {
+            DEFAULT_ORB_TITLE.to_owned()
+        } else {
+            read(&engine, id).map(|orb| orb.title).unwrap_or_default()
+        };
+        let chats: HashMap<String, String> = engine
+            .list_chats()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|chat| (chat.id.clone(), chat.title.clone()))
+            .collect();
+        let here = self.executor_value();
         Ok(runs(&engine, Some(id))
             .map_err(service_error)?
             .into_iter()
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
-            .map(|run| public_run(&run))
+            .map(|run| {
+                let title = run
+                    .title
+                    .clone()
+                    .filter(|title| !title.trim().is_empty())
+                    .or_else(|| {
+                        (run.orb_id == orb::DEFAULT_ORB_ID)
+                            .then(|| chats.get(&run.chat_id).cloned())
+                            .flatten()
+                    })
+                    .unwrap_or_else(|| orb_title.clone());
+                let platform = self.system.platform();
+                let place = self
+                    .run_location(&run.id)
+                    .map(|location| super::home::public_place(&location, platform))
+                    .or_else(|| {
+                        let ours = match (&run.executor, here.as_str()) {
+                            (None, _) => true,
+                            (Some(executor), Some(here)) => executor == here,
+                            (Some(_), None) => false,
+                        };
+                        ours.then(|| {
+                            super::home::public_place(
+                                &super::location::Location::ThisDevice(platform),
+                                platform,
+                            )
+                        })
+                    });
+                let mut public = public_run(&run);
+                public.title = Some(title);
+                public.status_label = super::copy::run_status(run.status, run.quiet).to_owned();
+                public.duration = super::home::run_duration(&run);
+                public.place = place;
+                public.changed_files = super::home::changed_files(&run);
+                public.sources = super::home::sources_count(Some(&engine), &run);
+                public
+            })
             .collect())
     }
 
@@ -1552,6 +1604,23 @@ impl Ai {
                 }
             })
         };
+        let mut changes = changes;
+        if let Some(triggers) = changes.triggers.take() {
+            let normalized: Vec<String> = triggers
+                .into_iter()
+                .map(|trigger| {
+                    let text = trigger.trim().to_owned();
+                    if let Ok(parsed) = orb::Trigger::parse(&text) {
+                        parsed.canonical()
+                    } else if let Ok(schedule) = orb::parse_schedule_words(&text) {
+                        format!("schedule {}", schedule.pattern())
+                    } else {
+                        text
+                    }
+                })
+                .collect();
+            changes.triggers = Some(normalized);
+        }
         let mut properties = BTreeMap::new();
         for (name, value) in [
             ("avatar", optional(changes.avatar)),
@@ -1977,6 +2046,7 @@ pub(super) fn public_run(run: &OrbRun) -> AiOrbRun {
         id: run.id.clone(),
         orb: run.orb_id.clone(),
         thread: run.chat_id.clone(),
+        title: run.title.clone(),
         started_by: match run.started_by {
             StartedBy::You => AiOrbStart::You,
             StartedBy::Schedule => AiOrbStart::Schedule,
@@ -1984,8 +2054,13 @@ pub(super) fn public_run(run: &OrbRun) -> AiOrbRun {
         },
         trigger: run.trigger.clone(),
         status: public_status(run.status),
+        status_label: super::copy::run_status(run.status, run.quiet).to_owned(),
         started: run.started.clone().unwrap_or_default(),
         finished: run.finished.clone(),
+        duration: super::home::run_duration(run),
+        place: None,
+        changed_files: 0,
+        sources: 0,
         tool_calls: run.tool_calls,
         error_code: run.error_code.clone(),
         quiet: run.quiet,

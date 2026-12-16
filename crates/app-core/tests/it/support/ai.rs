@@ -708,7 +708,9 @@ pub fn wait_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
             .cloned()
             .and_then(Result::ok)
             .is_some_and(|view| {
-                find(view.root(), "orb-pill").is_some() && find(view.root(), "orb-panel").is_none()
+                find(view.root(), "orb-pill").is_some()
+                    && find(view.root(), "orb-panel").is_none()
+                    && find(view.root(), "run-panel").is_none()
             });
         if closed {
             press(app, "orb-pill");

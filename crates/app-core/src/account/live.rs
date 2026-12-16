@@ -23,7 +23,7 @@ use super::{
     AccountAction, AccountBackend, AccountPhase, AccountScreen, AccountWorkspace, AlertEntry,
     ApprovalView, DeviceEntry, InvitationStage, InvitationView, KitReplacementView, KitView,
     RecoveryView, RemovalView, RequestEntry, SignOutView, SignedInView, fingerprint, link_words,
-    policy_change_words, problem_text,
+    policy_change_words, problem_text, short_id,
 };
 use crate::folder_sync::{FolderSyncAction, FolderSyncBackend, FolderSyncScreen};
 use crate::members::{MembersAction, MembersBackend, MembersScreen, role_name};
@@ -667,18 +667,12 @@ fn message(error: &SyncError) -> String {
     }
 }
 
-/// The first 8 hexadecimal characters of an ID, as the screens name a
-/// workspace, an account or a device they show no fingerprint for.
-fn short_id(id: &Id) -> String {
-    id.to_hex().chars().take(8).collect()
-}
-
 /// What the device list says about `alert`, naming devices with `short`.
 pub(crate) fn alert_text(alert: &DeviceAlert, short: &dyn Fn(&Id) -> String) -> String {
     match alert {
         DeviceAlert::UnknownCard { card, .. } => format!(
-            "A device that nobody approved signed in to your account: {}.",
-            fingerprint(&card.fingerprint())
+            "A device that nobody approved signed in to your account: Device {}.",
+            short_id(&card.device)
         ),
         DeviceAlert::UnverifiedWorkspace { workspace, .. } => format!(
             "Noura can't verify workspace {}, so it doesn't sync here.",
@@ -691,11 +685,11 @@ pub(crate) fn alert_text(alert: &DeviceAlert, short: &dyn Fn(&Id) -> String) -> 
             recovery,
             ..
         } => format!(
-            "Device {} {}: {} {}.",
+            "Device {} {}: {}Device {}.",
             short(signer),
             link_words(kind),
-            if *recovery { "recovery kit" } else { "device" },
-            fingerprint(&card.fingerprint())
+            if *recovery { "recovery kit " } else { "" },
+            short_id(&card.device)
         ),
         DeviceAlert::PolicyChange {
             workspace,
@@ -767,7 +761,7 @@ pub(crate) fn recovery_view(account: Id, review: &RecoveryReview) -> RecoveryVie
         devices: review
             .devices
             .iter()
-            .map(|c| (c.device, fingerprint(&c.fingerprint())))
+            .map(|c| (c.device, format!("Device {}", short_id(&c.device))))
             .collect(),
         keep: BTreeSet::new(),
     }
@@ -924,6 +918,23 @@ impl Driver {
             devices,
             transport: leases,
         })
+    }
+
+    /// The labels the signed-in screen gives the account's devices, by ID.
+    fn keep_labels(&self) -> BTreeMap<Id, String> {
+        let screen = self
+            .shared
+            .screen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match &screen.phase {
+            AccountPhase::SignedIn(view) => view
+                .devices
+                .iter()
+                .map(|device| (device.device, device.keep_label()))
+                .collect(),
+            _ => BTreeMap::new(),
+        }
     }
 
     /// Lets go of everything that ran on the service, so nothing goes on
@@ -1338,28 +1349,30 @@ impl Driver {
         let two_chains = service.kept_heads().two_current_chains();
         let refused = service.kept_heads().refused_accounts();
         let this = service.credentials().keys.device();
-        let fingerprints: std::collections::BTreeMap<Id, String> = list
-            .active
-            .iter()
-            .chain(list.removed.iter())
-            .map(|row| (row.card.device, fingerprint(&row.fingerprint)))
-            .collect();
-        let short = |id: &Id| {
-            fingerprints
-                .get(id)
-                .map(|f| f.chars().take(9).collect::<String>())
-                .unwrap_or_else(|| id.to_hex().chars().take(8).collect())
+        let rows: Vec<_> = list.active.iter().chain(list.removed.iter()).collect();
+        let who = |id: &Id| -> String {
+            if *id == this {
+                "This computer".to_owned()
+            } else if rows
+                .iter()
+                .any(|row| row.card.device == *id && row.recovery)
+            {
+                "Recovery kit".to_owned()
+            } else {
+                "another device".to_owned()
+            }
         };
+        let short = |id: &Id| short_id(id);
         let mut devices = Vec::new();
         for row in list.active.iter().chain(list.removed.iter()) {
             let how = match row.added {
                 AddedBy::Genesis => "Started the account".to_owned(),
-                AddedBy::Approval(by) => format!("Approved by {}", short(&by)),
-                AddedBy::Kit(by) => format!("Recovery kit exported by {}", short(&by)),
+                AddedBy::Approval(by) => format!("Added by {}", who(&by)),
+                AddedBy::Kit(by) => format!("Added with a recovery kit from {}", who(&by)),
                 AddedBy::Recovery(_) => "Recovered with a kit".to_owned(),
             };
             let how = match row.removed {
-                Some((_, by)) => format!("{how}. Removed by {}", short(&by)),
+                Some((_, by)) => format!("{how}. Removed by {}", who(&by)),
                 None => how,
             };
             devices.push(DeviceEntry {
@@ -1376,19 +1389,18 @@ impl Driver {
             .iter()
             .map(|request| AlertEntry {
                 text: format!(
-                    "The devices of account {} changed. Its new device's fingerprint is {}. Compare the approval code with that person before you accept.",
+                    "The devices of account {} changed. Device {} wants to join. Compare the approval code with that person before you accept.",
                     short_id(&request.head.account),
-                    fingerprint(&request.fingerprint)
+                    short_id(&request.card.device)
                 ),
                 end_sessions: None,
                 check_again: None,
             })
-            .chain(self.changed_chains.iter().map(|(account, genesis)| {
+            .chain(self.changed_chains.iter().map(|(account, _)| {
                 AlertEntry {
                     text: format!(
-                        "The devices of account {} changed. Its new fingerprint is {}. An owner or admin accepts the reset after comparing an approval code with that person.",
-                        short_id(account),
-                        fingerprint(genesis)
+                        "The devices of account {} changed. An owner or admin accepts the reset after comparing an approval code with that person.",
+                        short_id(account)
                     ),
                     end_sessions: None,
                     check_again: None,
@@ -1438,14 +1450,15 @@ impl Driver {
             .reset_requests
             .iter()
             .map(|request| RequestEntry {
+                device: request.card.device,
                 fingerprint: fingerprint(&request.fingerprint),
             })
             .collect();
-        let account_fingerprint = fingerprint(&list.account_fingerprint);
         let requests = self
             .requests
             .iter()
             .map(|request| RequestEntry {
+                device: request.card.device,
                 fingerprint: fingerprint(&request.fingerprint),
             })
             .collect();
@@ -1468,7 +1481,6 @@ impl Driver {
                 AccountPhase::SignedIn(view) => view,
                 _ => Box::default(),
             };
-            view.account_fingerprint = account_fingerprint;
             view.devices = devices;
             view.alerts = alerts;
             view.workspaces = account_workspaces;
@@ -1477,6 +1489,9 @@ impl Driver {
             view.reset_requests = reset_requests;
             screen.phase = AccountPhase::SignedIn(view);
         });
+        // A server that answers again clears the network problem its last
+        // failed answer left.
+        self.reachable();
         Ok(())
     }
 
@@ -1564,6 +1579,7 @@ impl Driver {
                     .offer_approval(&request, &mut self.workspaces)
                     .await?;
                 let view = ApprovalView {
+                    device: request.card.device,
                     fingerprint: fingerprint(&offer.fingerprint()),
                     code: None,
                 };
@@ -1594,16 +1610,23 @@ impl Driver {
                 let service = self.service.as_mut().ok_or_else(not_signed_in)?;
                 let preview = service.removal_preview(device).await?;
                 let keepable: BTreeSet<Id> = preview.keepable.iter().copied().collect();
+                let labels = self.keep_labels();
+                let label = |id: &Id| {
+                    labels
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| format!("Device {}", short_id(id)))
+                };
                 let view = RemovalView {
                     target: device,
-                    fingerprint: fingerprint(&preview.target.fingerprint()),
+                    label: label(&device),
                     with_it: preview
                         .with_it
                         .iter()
                         .map(|card| {
                             (
                                 card.device,
-                                fingerprint(&card.fingerprint()),
+                                label(&card.device),
                                 keepable.contains(&card.device),
                             )
                         })
@@ -1662,15 +1685,15 @@ impl Driver {
                     .iter()
                     .map(|(device, shown, _)| (*device, shown.clone()))
                     .collect();
-                names.insert(removal.target, removal.fingerprint.clone());
+                names.insert(removal.target, removal.label.clone());
                 let changes = done
                     .changes
                     .iter()
                     .map(|change| {
-                        let by: String = match names.get(&change.signer) {
-                            Some(shown) => shown.chars().take(9).collect(),
-                            None => change.signer.to_hex().chars().take(8).collect(),
-                        };
+                        let by = names
+                            .get(&change.signer)
+                            .cloned()
+                            .unwrap_or_else(|| format!("Device {}", short_id(&change.signer)));
                         let workspace: String = change.workspace.to_hex().chars().take(8).collect();
                         let undo = if change.undo.is_some() {
                             "Your role can undo it."
@@ -1678,7 +1701,7 @@ impl Driver {
                             "Your role can't undo it."
                         };
                         format!(
-                            "Device {by} {} in workspace {workspace}, and that stays. {undo}",
+                            "{by} {} in workspace {workspace}, and that stays. {undo}",
                             policy_change_words(change.kind)
                         )
                     })
@@ -1705,11 +1728,18 @@ impl Driver {
                 if recovered.is_empty() {
                     self.export_kit(path, &[]).await?;
                 } else {
+                    let labels = self.keep_labels();
                     let view = KitReplacementView {
                         path,
                         devices: recovered
                             .iter()
-                            .map(|card| (card.device, fingerprint(&card.fingerprint())))
+                            .map(|card| {
+                                let label =
+                                    labels.get(&card.device).cloned().unwrap_or_else(|| {
+                                        format!("Device {}", short_id(&card.device))
+                                    });
+                                (card.device, label)
+                            })
                             .collect(),
                         keep: BTreeSet::new(),
                     };
@@ -1920,6 +1950,7 @@ impl Driver {
                 let mut remote = sync.open_for_reset(service).await?;
                 let offer = service.offer_invited(&request, &mut remote).await?;
                 let view = ApprovalView {
+                    device: request.card.device,
                     fingerprint: fingerprint(&request.fingerprint),
                     code: None,
                 };
@@ -2847,8 +2878,8 @@ mod tests {
         assert_eq!(
             text,
             format!(
-                "Device fp-4 added a device to your account: device {}.",
-                fingerprint(&card.fingerprint())
+                "Device fp-4 added a device to your account: Device {}.",
+                short_id(&card.device)
             )
         );
     }
@@ -2922,7 +2953,7 @@ mod tests {
         );
         assert_eq!(
             view.devices,
-            vec![(other.device, fingerprint(&other.fingerprint()))]
+            vec![(other.device, format!("Device {}", short_id(&other.device)))]
         );
         assert_eq!(
             added_member_lines(&[(id(0x33), id(0x77))]),

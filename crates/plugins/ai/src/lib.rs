@@ -28,6 +28,7 @@ mod home;
 mod look;
 mod page;
 mod panel;
+mod run;
 mod schemas;
 mod sidebar;
 mod sources;
@@ -92,6 +93,18 @@ struct State {
     /// The choices of the question that waits in the open chat, by the
     /// node ID of each one's button.
     choices: BTreeMap<String, String>,
+    /// The run the run view shows, or none while an Orb's Thread shows.
+    run: Option<String>,
+    /// Home's Suggested section shows every suggestion.
+    suggestion_open: bool,
+    /// Home's Repeat field takes a custom schedule.
+    repeat_custom: bool,
+    /// The repeat picked from the composer's menu: a schedule as Add
+    /// trigger takes it, or none for a single run.
+    repeat: Option<String>,
+    /// The Orb whose schedule trigger is being edited on Home, and the
+    /// trigger being replaced.
+    schedule_edit: Option<(String, String)>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -113,6 +126,11 @@ static STATE: Mutex<State> = Mutex::new(State {
     naming: false,
     sidebar_notice: None,
     choices: BTreeMap::new(),
+    run: None,
+    suggestion_open: false,
+    repeat_custom: false,
+    repeat: None,
+    schedule_edit: None,
 });
 
 fn state() -> std::sync::MutexGuard<'static, State> {
@@ -153,7 +171,7 @@ impl Plugin for Ai {
     fn render(_page: String) -> Vec<Node> {
         let mut state = state();
         if state.home {
-            return home::render(&state);
+            return home::render(&mut state);
         }
         page::render(&mut state)
     }
@@ -188,6 +206,7 @@ impl Plugin for Ai {
             if opening.orb != look::DEFAULT_ORB {
                 state.orb = Some(opening.orb);
             }
+            state.run = Some(opening.run);
             state.notice = None;
         }
     }

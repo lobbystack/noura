@@ -155,6 +155,120 @@
 			"path": "4e6f7465732f636f6e666572656e63652e6d64"
 		},
 		{
+			"expect": true,
+			"kind": "path",
+			"name": "PDFs/HEC: Lecture?.pdf",
+			"path": "504446732f4845433a204c6563747572653f2e706466"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/Question? | Draft*.md",
+			"path": "4e6f7465732f5175657374696f6e3f207c2044726166742a2e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/Plan.",
+			"path": "4e6f7465732f506c616e2e"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/Plan ",
+			"path": "4e6f7465732f506c616e20"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/CON",
+			"path": "4e6f7465732f434f4e"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/con.txt",
+			"path": "4e6f7465732f636f6e2e747874"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/Com1.md",
+			"path": "4e6f7465732f436f6d312e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/LPT¹",
+			"path": "4e6f7465732f4c5054c2b9"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/CONIN$",
+			"path": "4e6f7465732f434f4e494e24"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/a<b.md",
+			"path": "4e6f7465732f613c622e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/a:b.md",
+			"path": "4e6f7465732f613a622e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes\\Plan.md",
+			"path": "4e6f7465735c506c616e2e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/a|b.md",
+			"path": "4e6f7465732f617c622e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/a?b.md",
+			"path": "4e6f7465732f613f622e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/a*b.md",
+			"path": "4e6f7465732f612a622e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/a\"b.md",
+			"path": "4e6f7465732f6122622e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/Pl\u0007an.md",
+			"path": "4e6f7465732f506c07616e2e6d64"
+		},
+		{
+			"expect": true,
+			"kind": "path",
+			"name": "Notes/Plan.md",
+			"path": "4e6f7465732f506c616ec2852e6d64"
+		},
+		{
+			"expect": false,
+			"kind": "path",
+			"name": "Notes/a\u0000b.md",
+			"path": "4e6f7465732f6100622e6d64"
+		},
+		{
 			"expect": false,
 			"kind": "path",
 			"name": "/Notes/Plan.md",
@@ -189,102 +303,6 @@
 			"kind": "path",
 			"name": "",
 			"path": ""
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/Pl\u0007an.md",
-			"path": "4e6f7465732f506c07616e2e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/Plan.md",
-			"path": "4e6f7465732f506c616ec2852e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/CON",
-			"path": "4e6f7465732f434f4e"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/con.txt",
-			"path": "4e6f7465732f636f6e2e747874"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/Com1.md",
-			"path": "4e6f7465732f436f6d312e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/LPT¹",
-			"path": "4e6f7465732f4c5054c2b9"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/CONIN$",
-			"path": "4e6f7465732f434f4e494e24"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/a<b.md",
-			"path": "4e6f7465732f613c622e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/a:b.md",
-			"path": "4e6f7465732f613a622e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes\\Plan.md",
-			"path": "4e6f7465735c506c616e2e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/a|b.md",
-			"path": "4e6f7465732f617c622e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/a?b.md",
-			"path": "4e6f7465732f613f622e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/a*b.md",
-			"path": "4e6f7465732f612a622e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/a\"b.md",
-			"path": "4e6f7465732f6122622e6d64"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/Plan.",
-			"path": "4e6f7465732f506c616e2e"
-		},
-		{
-			"expect": false,
-			"kind": "path",
-			"name": "Notes/Plan ",
-			"path": "4e6f7465732f506c616e20"
 		},
 		{
 			"expect": false,
@@ -398,21 +416,21 @@
 			"text_path": false
 		},
 		{
-			"expect": false,
+			"expect": true,
 			"kind": "file_path",
 			"name": ".noura/settings/CON",
 			"path": "2e6e6f7572612f73657474696e67732f434f4e",
 			"text_path": false
 		},
 		{
-			"expect": false,
+			"expect": true,
 			"kind": "file_path",
 			"name": ".noura/settings/a:b.yaml",
 			"path": "2e6e6f7572612f73657474696e67732f613a622e79616d6c",
 			"text_path": false
 		},
 		{
-			"expect": false,
+			"expect": true,
 			"kind": "file_path",
 			"name": ".noura/settings/calendar.yaml.",
 			"path": "2e6e6f7572612f73657474696e67732f63616c656e6461722e79616d6c2e",
@@ -517,7 +535,7 @@
 			"text_path": false
 		},
 		{
-			"expect": false,
+			"expect": true,
 			"kind": "file_path",
 			"name": ".noura/grants/orb_01jd8x3k9q2m7v4c6b1n0p5r8x/CON",
 			"path": "2e6e6f7572612f6772616e74732f6f72625f30316a643878336b3971326d377634633662316e3070357238782f434f4e",
@@ -531,7 +549,7 @@
 			"text_path": false
 		},
 		{
-			"expect": false,
+			"expect": true,
 			"kind": "file_path",
 			"name": ".noura/approvals/orb-run_01jd8x3k9q2m7v4c6b1n0p5r8z/a:b.yaml",
 			"path": "2e6e6f7572612f617070726f76616c732f6f72622d72756e5f30316a643878336b3971326d377634633662316e30703572387a2f613a622e79616d6c",

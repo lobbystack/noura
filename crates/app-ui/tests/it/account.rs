@@ -1,8 +1,8 @@
 //! Settings' Sync account section through AccessKit (sync-v2.md §7, §10,
-//! §12): the server address with its HTTPS rule, sign-in, the account's
-//! fingerprint, every device with its full fingerprint, and the approve,
-//! remove, export, import and sign-out actions, with the keyboard path
-//! through an approval on both devices.
+//! §12): the server address with its HTTPS rule, sign-in, readable device
+//! rows with no raw fingerprints, and the approve, remove, export, import
+//! and sign-out actions, with the keyboard path through an approval on both
+//! devices.
 
 use crate::support;
 use std::sync::{Arc, Mutex};
@@ -62,6 +62,54 @@ const PHONE: &str =
 const ACCOUNT: &str =
     "abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd";
 
+/// Whether `text` holds a run of at least 64 hexadecimal characters once
+/// spaces are removed, as a grouped fingerprint shows.
+fn has_hex_run(text: &str, len: usize) -> bool {
+    let mut run = 0usize;
+    for c in text.chars().filter(|c| !c.is_whitespace()) {
+        if c.is_ascii_hexdigit() {
+            run += 1;
+            if run >= len {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
+}
+
+/// Asserts that no node on the screen shows `fingerprint` or another long
+/// hexadecimal string.
+fn assert_no_fingerprint(harness: &Harness<'_, NouraUi>, fingerprint: &str) {
+    let compact: String = fingerprint
+        .chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    for node in harness.query_all_by(|_| true) {
+        let node = node.accesskit_node();
+        for text in [node.label(), node.value(), node.description()]
+            .into_iter()
+            .flatten()
+        {
+            let squashed: String = text
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
+                .to_ascii_lowercase();
+            assert!(
+                !squashed.contains(&compact),
+                "the screen shows a fingerprint: {text}"
+            );
+            assert!(
+                !has_hex_run(&squashed, 64),
+                "the screen shows a 64-hex string: {text}"
+            );
+        }
+    }
+}
+
 fn harness(app_data: &std::path::Path, account: Arc<FakeAccount>) -> Harness<'static, NouraUi> {
     harness_with(app_data, account, FakePicker::default())
 }
@@ -97,7 +145,7 @@ fn devices() -> Vec<DeviceEntry> {
         DeviceEntry {
             device: Id([2; 16]),
             fingerprint: PHONE.into(),
-            how: "Approved by 0a1b 2c3d".into(),
+            how: "Added by This computer".into(),
             this_device: false,
             recovery: false,
             removed: false,
@@ -309,20 +357,55 @@ fn signed_out_shows_the_server_address_sign_in_and_recovery() {
 }
 
 #[test]
+fn the_account_screen_shows_readable_devices_and_no_fingerprints() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    account.show(signed_in(SignedInView {
+        devices: devices(),
+        ..SignedInView::default()
+    }));
+    let harness = harness(app_data.path(), account);
+    let devices = harness.get_by_role_and_label(Role::Group, "Devices");
+    devices.get_by_label("This computer");
+    devices.get_by_label("Started the account");
+    devices.get_by_label("Device");
+    devices.get_by_label("Added by This computer");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Account")
+            .is_none(),
+        "no account fingerprint group"
+    );
+    for fingerprint in [LAPTOP, PHONE, ACCOUNT] {
+        assert_no_fingerprint(&harness, fingerprint);
+    }
+}
+
+#[test]
 fn signed_in_shows_the_account_its_devices_and_their_actions() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         ..SignedInView::default()
     }));
     let mut harness = harness(app_data.path(), account.clone());
     harness.get_by_label("https://sync.example.com");
-    harness.get_by_label(ACCOUNT);
-    harness.get_by_label(LAPTOP);
-    harness.get_by_label(PHONE);
+    let devices = harness.get_by_role_and_label(Role::Group, "Devices");
+    devices.get_by_label("This computer");
+    devices.get_by_label("Started the account");
+    devices.get_by_label("Device");
+    devices.get_by_label("Added by This computer");
     harness.get_by_label(KIT_WARNING);
+    assert_no_fingerprint(&harness, LAPTOP);
+    assert_no_fingerprint(&harness, PHONE);
+    assert_no_fingerprint(&harness, ACCOUNT);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Account")
+            .is_none(),
+        "the account fingerprint group is gone"
+    );
     let removes = harness
         .query_all_by_role_and_label(Role::Button, "Remove")
         .count();
@@ -349,7 +432,6 @@ fn after_a_removal_the_removed_devices_changes_show_with_their_undo() {
     let kept = "Device 1111 2222 changed a member's role in workspace 0a0b0c0d, and that stays. Your role can undo it.";
     let stuck = "Device 1111 2222 transferred ownership in workspace 0a0b0c0d, and that stays. Your role can't undo it.";
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         removed_changes: vec![kept.into(), stuck.into()],
         offer_kit: true,
@@ -366,10 +448,10 @@ fn after_a_removal_the_removed_devices_changes_show_with_their_undo() {
 fn the_device_list_alerts_and_signs_out_a_device_nobody_approved() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
-    let unknown = format!("A device that nobody approved signed in to your account: {PHONE}.");
+    let unknown =
+        "A device that nobody approved signed in to your account: Device 02020202.".to_owned();
     let changed = "Device 1111 2222 changed a member's role in workspace 0a0b0c0d at revision 4.";
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         alerts: vec![
             AlertEntry {
@@ -388,6 +470,7 @@ fn the_device_list_alerts_and_signs_out_a_device_nobody_approved() {
     let mut harness = harness(app_data.path(), account.clone());
     harness.get_by_role_and_label(Role::Alert, &unknown);
     harness.get_by_role_and_label(Role::Alert, changed);
+    assert_no_fingerprint(&harness, PHONE);
     let sign_outs = harness
         .query_all_by_role_and_label(Role::Button, "Sign that device out")
         .count();
@@ -408,15 +491,16 @@ fn the_keyboard_reaches_approve_and_codes_match_on_both_devices() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         requests: vec![RequestEntry {
+            device: Id([2; 16]),
             fingerprint: PHONE.into(),
         }],
         ..SignedInView::default()
     }));
     let mut harness = harness(app_data.path(), account.clone());
-    assert!(harness.query_all_by_label(PHONE).next().is_some());
+    harness.get_by_label("Device 02020202");
+    assert_no_fingerprint(&harness, PHONE);
     let mut reached = false;
     for _ in 0..40 {
         harness.key_press(Key::Tab);
@@ -436,16 +520,18 @@ fn the_keyboard_reaches_approve_and_codes_match_on_both_devices() {
 
     // The new device revealed its nonce: both screens show one code.
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         approval: Some(ApprovalView {
+            device: Id([2; 16]),
             fingerprint: PHONE.into(),
             code: Some("0123 4567".into()),
         }),
         ..SignedInView::default()
     }));
     harness.run();
+    harness.get_by_label("Approving Device 02020202.");
     harness.get_by_label("0123 4567");
+    assert_no_fingerprint(&harness, PHONE);
     let mut reached = false;
     for _ in 0..40 {
         harness.key_press(Key::Tab);
@@ -474,8 +560,8 @@ fn the_keyboard_reaches_approve_and_codes_match_on_both_devices() {
         ..AccountScreen::default()
     });
     harness.run();
-    harness.get_by_label(PHONE);
     harness.get_by_label("0123 4567");
+    assert_no_fingerprint(&harness, PHONE);
     let mut reached = false;
     for _ in 0..40 {
         harness.key_press(Key::Tab);
@@ -500,7 +586,6 @@ fn the_export_screen_asks_you_to_keep_the_kit_and_secret_apart() {
     let folder = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         offer_kit: true,
         ..SignedInView::default()
@@ -522,7 +607,6 @@ fn the_export_screen_asks_you_to_keep_the_kit_and_secret_apart() {
     );
 
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         kit: Some(KitView {
             path: folder.path().join("Noura recovery kit.noura-kit"),
@@ -545,7 +629,6 @@ fn signing_out_the_last_device_warns_first() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices()[..1].to_vec(),
         sign_out: Some(SignOutView { last_device: true }),
         ..SignedInView::default()
@@ -600,7 +683,8 @@ fn a_removed_computer_signs_in_as_a_new_device() {
         ..AccountScreen::default()
     });
     let mut harness = harness(app_data.path(), account.clone());
-    harness.get_by_label(LAPTOP);
+    harness.get_by_label("Another of your devices removed this computer. It stopped syncing.");
+    assert_no_fingerprint(&harness, LAPTOP);
     harness
         .get_by_role_and_label(Role::Button, "Sign in as a new device")
         .click_accesskit();
@@ -621,7 +705,7 @@ fn the_recovery_review_shows_members_unverified_workspaces_and_your_devices() {
             changes: vec![change.into()],
             members: vec![members.into()],
             unverified: vec![unverified.into()],
-            devices: vec![(Id([2; 16]), PHONE.into())],
+            devices: vec![(Id([2; 16]), "Device 02020202".into())],
             keep: BTreeSet::new(),
         }),
         ..AccountScreen::default()
@@ -631,8 +715,9 @@ fn the_recovery_review_shows_members_unverified_workspaces_and_your_devices() {
     harness.get_by_role_and_label(Role::Group, "Workspaces your kit doesn't list");
     harness.get_by_label(members);
     harness.get_by_role_and_label(Role::Alert, unverified);
+    assert_no_fingerprint(&harness, PHONE);
     harness
-        .get_by_role_and_label(Role::CheckBox, &format!("Keep {PHONE}"))
+        .get_by_role_and_label(Role::CheckBox, "Keep Device 02020202")
         .click_accesskit();
     harness.run();
     harness
@@ -655,12 +740,14 @@ fn replacing_a_kit_lists_the_devices_it_recovered_with_keep_choices() {
     let account = Arc::new(FakeAccount::default());
     let added = "Account 77777777 joined workspace 33333333 after you exported the kit.";
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         added_members: vec![added.into()],
         kit_replacement: Some(KitReplacementView {
             path: app_data.path().join("Noura recovery kit.noura-kit"),
-            devices: vec![(Id([2; 16]), PHONE.into())],
+            devices: vec![(
+                Id([2; 16]),
+                "Device 02020202 (Added by This computer)".into(),
+            )],
             keep: BTreeSet::new(),
         }),
         ..SignedInView::default()
@@ -669,8 +756,12 @@ fn replacing_a_kit_lists_the_devices_it_recovered_with_keep_choices() {
     harness.get_by_role_and_label(Role::Group, "Members added since your kit");
     harness.get_by_label(added);
     harness.get_by_role_and_label(Role::Group, "Replace your recovery kit");
+    assert_no_fingerprint(&harness, PHONE);
     harness
-        .get_by_role_and_label(Role::CheckBox, &format!("Keep {PHONE}"))
+        .get_by_role_and_label(
+            Role::CheckBox,
+            "Keep Device 02020202 (Added by This computer)",
+        )
         .click_accesskit();
     harness.run();
     harness
@@ -772,7 +863,7 @@ fn an_invitee_pastes_a_link_accepts_and_compares_the_code() {
     });
     harness.run();
     harness.get_by_label("Waiting for Ana to approve this computer.");
-    harness.get_by_label(LAPTOP);
+    assert_no_fingerprint(&harness, LAPTOP);
 
     account.show(AccountScreen {
         invitation: invitation(InvitationStage::Waiting {
@@ -785,6 +876,7 @@ fn an_invitee_pastes_a_link_accepts_and_compares_the_code() {
     harness.run();
     harness.get_by_label("Compare this code with Ana over a channel you trust:");
     harness.get_by_label("1234 5678");
+    assert_no_fingerprint(&harness, LAPTOP);
     harness
         .get_by_role_and_label(Role::Button, "Codes match")
         .click();
@@ -821,10 +913,10 @@ fn an_invitee_pastes_a_link_accepts_and_compares_the_code() {
     );
 }
 
-/// A computer whose chain a reset retired says so and offers to come back
-/// as a new device.
+/// A computer whose chain a reset retired says so without showing the new
+/// fingerprint and offers to come back as a new device.
 #[test]
-fn a_retired_device_shows_the_new_fingerprint_and_signs_in_again() {
+fn a_retired_device_signs_in_again_without_showing_a_fingerprint() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(AccountScreen {
@@ -842,7 +934,7 @@ fn a_retired_device_shows_the_new_fingerprint_and_signs_in_again() {
             .next()
             .is_some()
     );
-    harness.get_by_label(ACCOUNT);
+    assert_no_fingerprint(&harness, ACCOUNT);
     harness
         .get_by_role_and_label(Role::Button, "Sign in as a new device")
         .click_accesskit();
@@ -850,9 +942,8 @@ fn a_retired_device_shows_the_new_fingerprint_and_signs_in_again() {
     assert_eq!(account.taken(), vec![AccountAction::SignIn]);
 }
 
-/// Reset devices: the code field, then the new fingerprint with each
-/// workspace that has to accept it, and the acceptance on another account's
-/// device.
+/// Reset devices: the code field, then each workspace that has to accept
+/// it, and the acceptance on another account's device.
 #[test]
 fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
     use app_core::account::ResetWait;
@@ -869,7 +960,6 @@ fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
     assert!(harness.query_by_label("Reset devices").is_some());
 
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         reset_fingerprint: Some(ACCOUNT.into()),
         reset_waits: vec![ResetWait {
@@ -882,6 +972,7 @@ fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
     }));
     harness.run();
     assert!(harness.query_by_label("Workspace 66666666").is_some());
+    assert_no_fingerprint(&harness, ACCOUNT);
     harness.get_by_label("Codes match").click();
     harness.run();
     assert!(
@@ -900,9 +991,9 @@ fn the_reset_screens_ask_for_the_code_and_show_what_comes_next() {
     );
 
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         reset_requests: vec![RequestEntry {
+            device: Id([2; 16]),
             fingerprint: PHONE.into(),
         }],
         alerts: vec![AlertEntry {
@@ -944,7 +1035,6 @@ fn the_plan_group_offers_upgrade_and_keeping_a_workspace_synced() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         plan: Some(app_core::account::PlanView {
             name: "Free".into(),
@@ -986,7 +1076,6 @@ fn a_paid_plan_offers_manage_billing() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         plan: Some(app_core::account::PlanView {
             name: "Plus, yearly".into(),
@@ -1020,7 +1109,6 @@ fn without_plans_the_section_shows_no_plan() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());
     account.show(signed_in(SignedInView {
-        account_fingerprint: ACCOUNT.into(),
         devices: devices(),
         ..SignedInView::default()
     }));

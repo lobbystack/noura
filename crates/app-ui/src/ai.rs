@@ -14,8 +14,11 @@ use app_core::{
     approvals::ApprovalScope,
 };
 use egui::{
-    Frame, Id, Margin, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role,
-    pos2, vec2,
+    Frame, Id, Margin, Rect, RichText, Sense, Stroke, TextEdit, Ui, UiBuilder,
+    accesskit::Role,
+    pos2,
+    text::{LayoutJob, TextFormat},
+    vec2,
 };
 use zeroize::Zeroizing;
 
@@ -1047,6 +1050,28 @@ fn sheet_header(ui: &mut Ui, prompt: &app_core::AiToolPrompt) {
 fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
     let palette = Palette::of(ui.ctx());
     match detail {
+        app_core::AiToolDetail::MarkedLink { url, marks } => {
+            let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
+            let response = ui
+                .add(
+                    egui::Label::new(marked_text(
+                        url,
+                        marks,
+                        font,
+                        palette.muted_foreground,
+                        palette.current_search_match,
+                    ))
+                    .wrap()
+                    .sense(Sense::click()),
+                )
+                .accessible_name(url);
+            response.context_menu(|ui| {
+                if crate::common::menu_item(ui, None, "Copy", None, false, true).clicked() {
+                    ui.ctx().copy_text(url.clone());
+                    ui.close();
+                }
+            });
+        }
         app_core::AiToolDetail::Link(url) => {
             let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
             let width = ui.available_width();
@@ -1090,8 +1115,44 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                         .accessible_name(line);
                 });
         }
+        app_core::AiToolDetail::MarkedCommand { line, marks } => {
+            Frame::new()
+                .fill(palette.muted)
+                .corner_radius(radius(0.8))
+                .inner_margin(crate::theme::margin(SPACE_8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
+                    let monospace = egui::FontId::monospace(font.size);
+                    ui.add(
+                        egui::Label::new(marked_text(
+                            line,
+                            marks,
+                            monospace,
+                            palette.foreground,
+                            palette.current_search_match,
+                        ))
+                        .wrap(),
+                    )
+                    .accessible_name(line);
+                });
+        }
         app_core::AiToolDetail::Text(text) => {
             ui.add(egui::Label::new(text).wrap()).accessible_name(text);
+        }
+        app_core::AiToolDetail::MarkedText { text, marks } => {
+            let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
+            ui.add(
+                egui::Label::new(marked_text(
+                    text,
+                    marks,
+                    font,
+                    palette.foreground,
+                    palette.current_search_match,
+                ))
+                .wrap(),
+            )
+            .accessible_name(text);
         }
         app_core::AiToolDetail::Field { label, value } => {
             ui.vertical(|ui| {
@@ -1101,7 +1162,93 @@ fn sheet_detail(ui: &mut Ui, detail: &app_core::AiToolDetail) {
                     .accessible_name(format!("{label}: {value}"));
             });
         }
+        app_core::AiToolDetail::MarkedField {
+            label,
+            value,
+            marks,
+        } => {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = crate::theme::spacing(ui.ctx()).gap_tight;
+                crate::common::muted(ui, label);
+                let font = font(ui.ctx(), BODY_SIZE, Weight::Regular);
+                ui.add(
+                    egui::Label::new(marked_text(
+                        value,
+                        marks,
+                        font,
+                        palette.foreground,
+                        palette.current_search_match,
+                    ))
+                    .wrap(),
+                )
+                .accessible_name(format!("{label}: {value}"));
+            });
+        }
+        app_core::AiToolDetail::Sentence(line) => {
+            ui.add(egui::Label::new(line).wrap()).accessible_name(line);
+        }
     }
+}
+
+/// The text with the byte ranges in `marks` drawn over a highlight;
+/// clamping each range to character boundaries so a mark never splits one.
+fn marked_text(
+    text: &str,
+    marks: &[app_core::approvals::TextSpan],
+    font: egui::FontId,
+    color: egui::Color32,
+    background: egui::Color32,
+) -> egui::WidgetText {
+    let mut job = LayoutJob::default();
+    let plain = TextFormat {
+        font_id: font.clone(),
+        color,
+        ..TextFormat::default()
+    };
+    let marked = TextFormat {
+        font_id: font,
+        color,
+        background,
+        ..TextFormat::default()
+    };
+    let mut ranges: Vec<(usize, usize)> = marks
+        .iter()
+        .filter_map(|mark| {
+            let start = clamp_boundary(text, mark.start);
+            let end = clamp_boundary(text, mark.end).max(start);
+            (end > start).then_some((start, end))
+        })
+        .collect();
+    ranges.sort_unstable();
+    let mut at = 0;
+    for (start, end) in ranges {
+        let start = start.max(at);
+        if start >= end || start >= text.len() {
+            continue;
+        }
+        if start > at {
+            job.append(&text[at..start], 0.0, plain.clone());
+        }
+        let end = end.min(text.len());
+        job.append(&text[start..end], 0.0, marked.clone());
+        at = end;
+    }
+    if at < text.len() {
+        job.append(&text[at..], 0.0, plain.clone());
+    }
+    if job.text.is_empty() {
+        job = LayoutJob::single_section(text.to_owned(), plain);
+    }
+    egui::WidgetText::LayoutJob(job.into())
+}
+
+/// `at`, moved down to the nearest character boundary of `text`.
+fn clamp_boundary(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while at > 0 && !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
 }
 
 /// `text` whole when `fits` takes it, or else its start and its end with
@@ -1444,5 +1591,36 @@ fn change_row(ui: &mut Ui, change: &app_core::grants::CapabilityChange) {
             words,
             palette.foreground,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marked_text_highlights_the_marked_stretches_only() {
+        let marks = [app_core::approvals::TextSpan {
+            start: 4,
+            end: 8,
+            text: "safe".to_owned(),
+        }];
+        let egui::WidgetText::LayoutJob(job) = marked_text(
+            "The safe code",
+            &marks,
+            egui::FontId::monospace(14.0),
+            egui::Color32::WHITE,
+            egui::Color32::YELLOW,
+        ) else {
+            panic!("a layout job");
+        };
+        let marked: Vec<&str> = job
+            .sections
+            .iter()
+            .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
+            .map(|section| &job.text[section.byte_range.start.0..section.byte_range.end.0])
+            .collect();
+        assert_eq!(marked, ["safe"], "{job:?}");
+        assert_eq!(job.text, "The safe code");
     }
 }

@@ -40,7 +40,7 @@ pub struct PropertyDeclaration {
 }
 
 /// The values a declared property accepts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PropertyKind {
     /// Any string.
@@ -64,6 +64,8 @@ pub enum PropertyKind {
     Id(String),
     /// A list of values, each of the inner kind, as a list of links.
     List(Box<PropertyKind>),
+    /// An object with the named fields, each declared like a property.
+    Object(Vec<PropertyDeclaration>),
 }
 
 /// The type name a reference uses to accept a link to an object of any
@@ -284,6 +286,14 @@ impl PropertyKind {
             PropertyKind::List(inner) => {
                 !matches!(**inner, PropertyKind::List(_)) && inner.well_formed()
             }
+            PropertyKind::Object(fields) => {
+                !fields.is_empty()
+                    && fields.iter().all(PropertyDeclaration::well_formed)
+                    && fields
+                        .iter()
+                        .enumerate()
+                        .all(|(i, f)| fields[..i].iter().all(|g| g.name != f.name))
+            }
             _ => true,
         }
     }
@@ -330,6 +340,21 @@ fn check_kind(property: &str, kind: &PropertyKind, value: &Value) -> Result<(), 
                 valid_object_id(value, object_type),
                 PropertyError::InvalidReference { property },
             ),
+            (PropertyKind::Object(fields), Value::Object(values)) => {
+                if values.len() != fields.len()
+                    || fields.iter().any(|f| !values.contains_key(&f.name))
+                {
+                    return Err(PropertyError::WrongType { property });
+                }
+                for field in fields {
+                    field
+                        .check(&values[&field.name])
+                        .map_err(|_| PropertyError::WrongType {
+                            property: property.clone(),
+                        })?;
+                }
+                Ok(())
+            }
             _ => Err(PropertyError::WrongType { property }),
         }
     }

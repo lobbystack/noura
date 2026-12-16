@@ -27,9 +27,9 @@
 	<p>
 		Les présentes conditions forment une entente entre vous et {legal.entity} (« Noura
 		», « nous »). Elles couvrent le site noura.app, l’application de bureau Noura
-		que vous téléchargez chez nous et la synchronisation Noura, le service hébergé
-		à sync.noura.app. En utilisant l’un ou l’autre, vous acceptez ces conditions.
-		Si vous ne les acceptez pas, ne les utilisez pas.
+		pour macOS, Windows et Linux que vous téléchargez chez nous et la synchronisation
+		Noura, le service hébergé à sync.noura.app. En utilisant l’un ou l’autre, vous
+		acceptez ces conditions. Si vous ne les acceptez pas, ne les utilisez pas.
 	</p>
 	<p>
 		Ces conditions existent en français et en anglais. Si vous habitez au
@@ -59,10 +59,11 @@
 	<h2 id="alpha">4. Logiciel en version alpha</h2>
 	<p>
 		Noura est encore en développement. Des fonctions peuvent changer, se briser
-		ou disparaître, et des bogues peuvent toucher vos fichiers. Faites vos
-		propres copies de sauvegarde. L’application enregistre votre espace de
-		travail sous forme de fichiers ordinaires, alors votre outil de sauvegarde
-		habituel convient.
+		ou disparaître, et des bogues peuvent toucher vos fichiers. Cela comprend
+		les fonctions d’IA, les Orbs, les extensions et les outils qui exécutent des
+		commandes ou utilisent un navigateur. Faites vos propres copies de
+		sauvegarde. L’application enregistre votre espace de travail sous forme de
+		fichiers ordinaires, alors votre outil de sauvegarde habituel convient.
 	</p>
 
 	<h2 id="updates">5. Mises à jour</h2>
@@ -72,36 +73,163 @@
 		vous choisissez de redémarrer. Nous signons chaque mise à jour, et
 		l’application refuse celles qui n’ont pas de signature valide. Le paquet
 		Linux <code>.deb</code> ne se met pas à jour lui-même&nbsp;: installez les nouvelles
-		versions depuis le site.
+		versions depuis le site. Les mises à jour peuvent modifier des fonctions et des
+		comportements, et les présentes conditions couvrent l’application mise à jour.
 	</p>
 
 	<h2 id="content">6. Votre contenu</h2>
 	<p>
-		Tout ce que vous créez dans Noura vous appartient. Nous ne revendiquons
-		aucun droit sur ce contenu. Quand vous activez la synchronisation, vos
-		appareils chiffrent votre espace de travail avant de le téléverser, et la
-		seule copie que nous conservons est cette copie chiffrée, que nous ne
-		pouvons pas lire. Vous êtes responsable du contenu de votre espace de
-		travail, des personnes que vous y invitez et de ce que vous choisissez
-		d’envoyer à des fournisseurs d’IA ou à d’autres outils.
+		Tout ce que vous créez dans Noura vous appartient, y compris vos notes, vos
+		tâches, vos projets, vos clavardages, vos plans, les fichiers de vos Orbs et
+		les fiches d’exécution. Nous ne revendiquons aucun droit sur ce contenu.
+		Quand vous activez la synchronisation, vos appareils chiffrent votre espace
+		de travail avant de le téléverser, et la seule copie que nous conservons est
+		cette copie chiffrée, que nous ne pouvons pas lire. Vous êtes responsable du
+		contenu de votre espace de travail, des Orbs que vous créez ou activez, des
+		actions que vous approuvez ou laissez les Orbs prendre, des personnes que
+		vous y invitez et de ce que vous choisissez d’envoyer à des fournisseurs
+		d’IA, à des sites Web ou à d’autres outils. Si vous créez un lien de
+		partage, quiconque a le lien peut lire l’instantané de cette note jusqu’à ce
+		que le lien expire ou soit révoqué; vous êtes responsable des personnes à
+		qui vous le donnez.
 	</p>
 
-	<h2 id="accounts">7. Votre compte de synchronisation</h2>
+	<h2 id="ai-orbs">7. Fonctions d’IA et Orbs</h2>
+	<p>
+		Les fonctions d’IA de Noura se connectent au fournisseur d’IA que vous
+		choisissez. L’IA peut lire des fichiers, modifier votre espace de travail,
+		faire des recherches sur le Web, ouvrir des pages Web, exécuter des
+		commandes et appeler des outils par l’entremise d’Orbs et d’extensions. Les
+		réponses et les actions de l’IA peuvent être erronées, incomplètes ou
+		nuisibles, et aucune IA n’est sans erreur. Relisez les réponses, les
+		approbations et les modifications avant de vous y fier. Vous êtes
+		responsable des demandes que vous envoyez, des approbations que vous donnez
+		et de l’usage que vous faites des réponses et des actions des fonctions d’IA
+		et des Orbs.
+	</p>
+	<p>
+		Vous choisissez votre fournisseur ainsi que son compte, sa clé ou son
+		forfait, et vous payez ses frais. Les conditions et la politique de
+		confidentialité du fournisseur s’appliquent à votre utilisation. Noura
+		envoie au fournisseur le contenu décrit dans la politique de
+		confidentialité, comme vos messages, les fichiers <code>AGENTS.md</code>,
+		les Agent Skills activées, les instructions et la mémoire d’un Orb, les
+		plans, ainsi que les fichiers et le contenu Web qu’une exécution lit.
+	</p>
+	<p>
+		Un Orb s’exécute sur votre appareil pendant que Noura est ouvert, et des
+		déclencheurs peuvent le démarrer selon un horaire ou après un événement.
+		Vous définissez ce que chaque Orb peut faire par son fichier, ses dossiers,
+		hôtes, outils et déclencheurs, et par les autorisations que vous signez. En
+		mode Auto, les lectures et les modifications que vous pouvez annuler
+		s’exécutent dans ce périmètre, et Noura demande avant les actions
+		conséquentes comme supprimer des fichiers, sortir de ce périmètre, contacter
+		un nouvel hôte ou un nouveau site, ou dépenser de l’argent. Le mode Ask
+		demande aussi avant les modifications réversibles. L’accès complet (Full
+		access) exécute les outils et les commandes sans demander, sauf pour les
+		paiements ou les achats; ses commandes s’exécutent avec votre compte et vos
+		permissions, hors du bac à sable et de l’espace de travail de Noura, peuvent
+		atteindre le réseau directement et ne sont pas couvertes par Undo run. Sur
+		un ordinateur où Noura ne peut pas isoler les commandes dans un bac à sable,
+		chaque commande demande d’abord votre accord dans tous les modes sauf
+		l’accès complet. Vérifiez chaque approbation et refusez tout ce que vous ne
+		comprenez pas ou ne voulez pas.
+	</p>
+	<p>
+		Les commandes s’exécutent par défaut dans un bac à sable du système
+		d’exploitation, et les commandes isolées n’atteignent le réseau que par le
+		mandataire (proxy) de Noura. Les outils téléchargés comme Chrome for
+		Testing, Python, uv et Node sont des logiciels de tiers régis par leurs
+		propres licences. Le navigateur utilisé par un Orb est un profil Chrome for
+		Testing distinct sur votre appareil, avec ses propres témoins et données de
+		sites. Noura masque les champs de mot de passe, de carte de paiement et de
+		code à usage unique à l’IA et met l’exécution en pause pour que vous vous
+		connectiez ou payiez vous-même, mais vous demeurez responsable de ce que
+		fait le navigateur et du respect des conditions des sites que vous utilisez.
+		L’accès automatisé, l’extraction de données, la messagerie, les achats et
+		les actions sur des comptes peuvent être restreints par les conditions d’un
+		site ou par la loi.
+	</p>
+	<p>
+		La recherche sur le Web et la lecture de pages passent par la recherche
+		propre à votre fournisseur ou par des services sans clé comme Exa, Parallel
+		et Tavily, et lisent des pages de sites tiers. Nous ne contrôlons ni ces
+		services ni ces sites, et nous ne garantissons pas que les résultats de
+		recherche, le contenu des pages ou les liens soient exacts, complets ou
+		sûrs. Leurs conditions et politiques de confidentialité s’appliquent.
+	</p>
+	<p>
+		Si vous connectez un assistant d’IA externe par le Model Context Protocol
+		(MCP), ou appelez des outils externes par une extension, cet outil peut lire
+		et modifier votre espace de travail sur votre appareil. Noura ne vous
+		demande pas votre accord avant chaque action MCP; connectez seulement des
+		assistants et des outils en qui vous avez confiance, et lisez leurs
+		conditions et politiques de confidentialité.
+	</p>
+	<p>
+		Chaque exécution a des limites sur les réponses, le temps de travail, les
+		jetons et les appels refusés, et s’arrête pour vous quand elle en atteint
+		une ou quand elle vous pose une question. Quand une conversation dépasse la
+		fenêtre de contexte du modèle, Noura résume les messages plus anciens et
+		envoie ce résumé au fournisseur à leur place; les messages d’origine restent
+		dans vos fichiers de conversation. Undo run annule les modifications de
+		fichiers qu’une exécution a consignées, sauf si vous avez modifié le fichier
+		depuis, et ne couvre pas les commandes en accès complet.
+	</p>
+	<p>
+		Si vous utilisez la dictée ou la transcription, Noura enregistre votre
+		microphone, et la transcription peut enregistrer le son du système, puis
+		transcrit la parole sur votre appareil. Le résumé d’une réunion envoie la
+		transcription et vos notes au fournisseur d’IA de votre choix. Vous êtes
+		responsable d’avoir le droit d’enregistrer les personnes et les
+		conversations que vous enregistrez.
+	</p>
+
+	<h2 id="accounts">8. Votre compte de synchronisation</h2>
 	<p>
 		L’application ne demande aucun compte. La synchronisation, oui. Vous vous
 		connectez avec une adresse courriel, en plus d’une clé d’accès ou de liens
 		de connexion envoyés par courriel. Un compte est destiné à une seule
-		personne. Protégez votre courriel et vos appareils&nbsp;: quiconque les
-		contrôle peut accéder à votre compte.
+		personne. Protégez votre courriel, vos appareils et votre trousse de
+		récupération&nbsp;: quiconque les contrôle peut accéder à votre compte ou à
+		vos données.
 	</p>
 	<p>
-		Seuls vos appareils détiennent les clés de vos données synchronisées. Si
-		vous perdez tous vos appareils et votre trousse de récupération, nous ne
-		pouvons pas déchiffrer vos données synchronisées pour vous. Vos fichiers
-		restent sur tout ordinateur qui les contient encore.
+		Vos appareils et toute trousse de récupération que vous exportez détiennent
+		les clés de vos données synchronisées. Les clés d’accès que vous utilisez
+		sur les pages de compte restent sur votre appareil ou votre
+		authentificateur; nous conservons leurs clés publiques. Si vous exportez une
+		trousse de récupération, gardez son fichier et son secret séparés&nbsp;:
+		quiconque détient les deux peut déchiffrer vos données synchronisées et
+		récupérer un appareil dans votre compte. Si vous perdez tous vos appareils
+		et votre trousse de récupération, nous ne pouvons pas déchiffrer vos données
+		synchronisées pour vous. Vos fichiers restent sur tout ordinateur qui les
+		contient encore.
+	</p>
+	<p>
+		Vous pouvez supprimer une copie synchronisée d’un espace de travail dans
+		Paramètres > Synchronisation (Settings > Sync) avec
+		<strong>Delete synced copy</strong>. Cela retire l’espace de travail de nos
+		serveurs et arrête sa synchronisation sur tous les appareils, tandis que les
+		fichiers sur vos appareils restent. La copie active sur nos serveurs devient
+		immédiatement inaccessible, et notre entretien courant récupère les objets
+		chiffrés stockés peu après, généralement en quelques minutes; l’entretien
+		passe toutes les 60&nbsp;secondes. Nous conservons un identifiant aléatoire
+		opaque pour l’espace de travail fermé afin d’empêcher sa réutilisation; il
+		n’est plus lié à votre compte après la fermeture. Des copies peuvent
+		subsister dans les sauvegardes chiffrées pendant au plus 30&nbsp;jours. Nous
+		ne prévoyons pas restaurer une copie supprimée à partir des sauvegardes,
+		sauf dans le cadre d’une reprise après sinistre.
+	</p>
+	<p>
+		Nous n’avons pas encore de bouton en libre-service pour fermer votre compte
+		de synchronisation au complet. Écrivez à
+		<a href={`mailto:${email}`}>{email}</a> pour nous demander de le fermer. Les pages
+		de compte à sync.noura.app utilisent un témoin de session essentiel; déconnectez-vous
+		quand vous avez terminé sur un ordinateur partagé.
 	</p>
 
-	<h2 id="subscriptions">8. Forfaits de synchronisation et abonnements</h2>
+	<h2 id="subscriptions">9. Forfaits de synchronisation et abonnements</h2>
 	<p>
 		La synchronisation garde vos espaces de travail sur vos appareils en passant
 		par nos serveurs, avec un chiffrement de bout en bout, et vous permet de
@@ -147,7 +275,7 @@
 		</li>
 	</ul>
 
-	<h2 id="seller">9. Qui vous vend l’abonnement</h2>
+	<h2 id="seller">10. Qui vous vend l’abonnement</h2>
 	<p>
 		{processor} traite nos commandes à titre de marchand officiel (<em
 			>merchant of record</em
@@ -169,7 +297,7 @@
 		ou d’y participer.
 	</p>
 
-	<h2 id="changes">10. Modifications des prix et des conditions</h2>
+	<h2 id="changes">11. Modifications des prix et des conditions</h2>
 	<p>Nous pouvons modifier quatre éléments d’un forfait payant&nbsp;:</p>
 	<ul>
 		<li>son prix;</li>
@@ -183,8 +311,8 @@
 	<p>
 		Si une modification augmente ce que vous payez ou réduit ce que nous
 		fournissons, nous vous envoyons un avis écrit par courriel au moins
-		30&nbsp;jours avant son entrée en vigueur, puis un rappel au cours des
-		30&nbsp;derniers jours. L’avis présente la nouvelle clause, ou la clause
+		30&nbsp;jours avant son entrée en vigueur, puis un rappel entre 30 et
+		7&nbsp;jours avant. L’avis présente la nouvelle clause, ou la clause
 		modifiée à côté de l’ancienne, la date d’entrée en vigueur et votre droit de
 		refuser la modification. Un nouveau prix commence à votre premier
 		renouvellement après cette date.
@@ -206,7 +334,7 @@
 		nouvelle date d’entrée en vigueur.
 	</p>
 
-	<h2 id="cancellation">11. Résiliation</h2>
+	<h2 id="cancellation">12. Résiliation</h2>
 	<p>
 		Vous pouvez résilier un forfait payant en tout temps avec le bouton
 		<strong>Résilier le forfait</strong> de votre compte sur sync.noura.app, ou
@@ -229,7 +357,7 @@
 		vous facturons plus.
 	</p>
 
-	<h2 id="refunds">12. Remboursements</h2>
+	<h2 id="refunds">13. Remboursements</h2>
 	<p>
 		Vous pouvez obtenir le remboursement complet de tout paiement, le premier ou
 		un renouvellement, dans les 14&nbsp;jours suivant ce paiement. Utilisez le
@@ -244,7 +372,7 @@
 		que vous avez acheté votre forfait il y a moins de 14&nbsp;jours, votre
 		compte affiche plutôt le bouton <strong>Se rétracter du contrat ici</strong
 		>. Il donne le même remboursement complet, comme l’explique
-		l’article&nbsp;13.
+		l’article&nbsp;14.
 	</p>
 	<ul>
 		<li>
@@ -256,22 +384,22 @@
 		<li>
 			Tout remboursement que nous effectuons met fin à votre abonnement, qu’il
 			fasse suite à une demande selon le présent article, à une résiliation au
-			Québec (article&nbsp;11) ou à une rétractation dans l’Union européenne ou
-			au Royaume-Uni (article&nbsp;13). La période payée s’arrête, nous ne vous
+			Québec (article&nbsp;12) ou à une rétractation dans l’Union européenne ou
+			au Royaume-Uni (article&nbsp;14). La période payée s’arrête, nous ne vous
 			facturons plus, et votre compte passe au forfait Gratuit. Si vous possédez
 			alors plus d’espaces de travail synchronisés que le forfait Gratuit n’en
-			permet, l’article&nbsp;14 explique ce qu’il advient des autres.
+			permet, l’article&nbsp;15 explique ce qu’il advient des autres.
 		</li>
 		<li>
 			Après 14&nbsp;jours, vous pouvez toujours résilier pour que le forfait ne
 			se renouvelle pas. Si vous habitez au Québec, vous pouvez plutôt y mettre
 			fin le jour même et obtenir le remboursement de la partie non utilisée,
-			comme l’explique l’article&nbsp;11.
+			comme l’explique l’article&nbsp;12.
 		</li>
 		<li>
 			Si nous mettons fin à votre forfait payant pour un motif autre qu’un
 			manquement de votre part à ces conditions, ou si vous refusez une
-			modification selon l’article&nbsp;10, nous vous remboursons la partie non
+			modification selon l’article&nbsp;11, nous vous remboursons la partie non
 			utilisée de la période payée.
 		</li>
 		<li>
@@ -285,7 +413,7 @@
 	</p>
 
 	<h2 id="withdrawal">
-		13. Droit de rétractation dans l’Union européenne et au Royaume-Uni
+		14. Droit de rétractation dans l’Union européenne et au Royaume-Uni
 	</h2>
 	<p>
 		Si vous êtes un consommateur dans l’Union européenne ou au Royaume-Uni, vous
@@ -347,7 +475,7 @@
 		<p>Date ______</p>
 	</div>
 
-	<h2 id="limits">14. Stockage et limites</h2>
+	<h2 id="limits">15. Stockage et limites</h2>
 	<p>
 		Chaque forfait limite le nombre d’espaces de travail synchronisés, le
 		stockage, la taille des fichiers et le nombre de membres, comme l’indique la
@@ -379,22 +507,33 @@
 		un forfait supérieur avant le 90<sup>e</sup>&nbsp;jour.
 	</p>
 	<p>
-		Si un compte Gratuit n’utilise pas la synchronisation pendant 12&nbsp;mois,
-		nous supprimons ses données synchronisées de nos serveurs. Nous vous
-		écrivons au moins 60&nbsp;jours avant, et vous reconnecter avant cette date
-		annule la suppression. Les fichiers sur vos appareils ne sont pas touchés.
+		Si un compte Gratuit et toutes les personnes des espaces de travail qu’il
+		possède passent 10&nbsp;mois sans utiliser la synchronisation, nous envoyons
+		un premier avis par courriel, puis un deuxième à 11&nbsp;mois. À
+		13&nbsp;mois, nous fermons les espaces de travail que le compte possède et
+		supprimons leurs données synchronisées, au moins 60&nbsp;jours après le
+		premier avis. Ouvrir Noura ou vous connecter à sync.noura.app avant cette
+		date rend le compte actif et annule la suppression, et passer à un forfait
+		payant les garde aussi. Les fichiers sur vos appareils ne sont pas touchés.
 	</p>
 
-	<h2 id="acceptable-use">15. Utilisation équitable et acceptable</h2>
+	<h2 id="acceptable-use">16. Utilisation équitable et acceptable</h2>
 	<p>
 		La synchronisation sert à garder vos espaces de travail sur vos appareils et
-		à les partager avec les personnes que vous invitez. Quand vous utilisez le
-		site ou la synchronisation, vous ne devez pas&nbsp;:
+		à les partager avec les personnes que vous invitez. Ces règles s’appliquent
+		aussi aux Orbs, aux commandes et aux actions du navigateur. Quand vous
+		utilisez le site, l’application, les Orbs ou la synchronisation, vous ne
+		devez pas&nbsp;:
 	</p>
 	<ul>
 		<li>
 			enfreindre la loi, ni conserver ou partager du contenu qui porte atteinte
 			aux droits d’autrui;
+		</li>
+		<li>
+			utiliser un Orb pour enfreindre les conditions d’un site, accéder à un
+			compte ou à un système que vous n’êtes pas autorisé à utiliser, ou
+			attaquer, surcharger ou sonder les systèmes de quiconque sans permission;
 		</li>
 		<li>
 			propager des logiciels malveillants, ni utiliser la synchronisation comme
@@ -425,14 +564,19 @@
 		requêtes et la taille des données.
 	</p>
 
-	<h2 id="termination">16. Suspension et fermeture d’un compte</h2>
+	<h2 id="termination">17. Suspension et fermeture d’un compte</h2>
 	<p>
-		Vous pouvez cesser d’utiliser Noura en tout temps et nous demander de
-		supprimer votre compte de synchronisation. Vos fichiers restent sur vos
-		appareils et vous appartiennent.
+		Vous pouvez cesser d’utiliser Noura en tout temps. Vous pouvez supprimer une
+		copie synchronisée d’un espace de travail dans Paramètres > Synchronisation
+		(Settings > Sync), désactiver la synchronisation d’un dossier, quitter un
+		espace de travail et retirer des appareils dans l’application. Pour nous
+		demander de supprimer votre compte de synchronisation, écrivez à
+		<a href={`mailto:${email}`}>{email}</a>&nbsp;; nous n’avons pas encore de
+		bouton en libre-service pour fermer votre compte au complet. Vos fichiers
+		restent sur vos appareils et vous appartiennent.
 	</p>
 	<p>
-		Si vous commettez un manquement grave à l’article&nbsp;15, ou y manquez plus
+		Si vous commettez un manquement grave à l’article&nbsp;16, ou y manquez plus
 		d’une fois, nous pouvons suspendre ou fermer votre compte de
 		synchronisation. Nous vous indiquons d’abord le manquement et vous laissons
 		un délai raisonnable pour y remédier, sauf si la loi l’interdit ou si
@@ -448,7 +592,7 @@
 		toute période payée.
 	</p>
 
-	<h2 id="availability">17. Disponibilité du service</h2>
+	<h2 id="availability">18. Disponibilité du service</h2>
 	<p>
 		Nous travaillons à garder la synchronisation en service, et nous pouvons
 		l’interrompre pendant de courtes périodes d’entretien. L’application
@@ -458,26 +602,36 @@
 		période payée. Comme le serveur de synchronisation est libre, vous pouvez
 		aussi <a href={siteConfig.selfHostingUrl}>héberger le vôtre</a> (guide en anglais).
 	</p>
-
-	<h2 id="third-parties">18. Services de tiers</h2>
 	<p>
-		Noura peut se connecter à des services que nous ne contrôlons pas, comme les
-		fournisseurs d’IA que vous choisissez, les assistants d’IA que vous
-		connectez par MCP et GitHub, qui héberge nos téléchargements. {processor} traite
-		les paiements des forfaits de synchronisation. Leurs propres conditions et politiques
-		de confidentialité s’appliquent à ce qu’ils font.
+		Les fonctions d’IA et les Orbs dépendent aussi de votre appareil, du
+		fournisseur d’IA que vous choisissez, de services de recherche tiers et de
+		sites Web que nous ne contrôlons pas. Nous ne promettons pas qu’ils seront
+		disponibles, exacts ou ininterrompus.
 	</p>
 
-	<h2 id="your-rights">19. Les droits que la loi vous accorde</h2>
+	<h2 id="third-parties">19. Services de tiers</h2>
+	<p>
+		Noura peut se connecter à des services que nous ne contrôlons pas. Ceux-ci
+		comprennent les fournisseurs d’IA que vous choisissez, les services de
+		recherche sur le Web comme Exa, Parallel et Tavily, les sites et pages que
+		vous ou un Orb ouvrez ou lisez, les assistants d’IA que vous connectez par
+		MCP, les extensions et leurs tiers, les hôtes de téléchargement comme
+		GitHub, Google, Hugging Face et Node.js, et {processor}, qui traite les
+		paiements des forfaits de synchronisation. Leurs propres conditions et
+		politiques de confidentialité s’appliquent à ce qu’ils font et à votre
+		utilisation de ces services. Vous êtes responsable de les respecter.
+	</p>
+
+	<h2 id="your-rights">20. Les droits que la loi vous accorde</h2>
 	<p>
 		Les lois de l’endroit où vous habitez peuvent vous accorder des droits
 		auxquels aucun contrat ne peut déroger, comme la garantie légale que le
 		service est conforme à sa description. Rien dans ces conditions ne restreint
-		ces droits. Les articles&nbsp;20 et 21 s’appliquent dans la mesure où ces
+		ces droits. Les articles&nbsp;21 et 22 s’appliquent dans la mesure où ces
 		lois le permettent.
 	</p>
 
-	<h2 id="warranty">20. Absence de garantie</h2>
+	<h2 id="warranty">21. Absence de garantie</h2>
 	<p class="qc-notice">
 		Si vous êtes un consommateur au Québec, cet article ne s’applique pas à
 		vous.
@@ -490,7 +644,7 @@
 		toujours disponible.
 	</p>
 
-	<h2 id="liability">21. Limitation de responsabilité</h2>
+	<h2 id="liability">22. Limitation de responsabilité</h2>
 	<p class="qc-notice">
 		Si vous êtes un consommateur au Québec, cet article ne s’applique pas à
 		vous.
@@ -504,14 +658,14 @@
 		précédant la réclamation, ou 50&nbsp;$&nbsp;CA.
 	</p>
 
-	<h2 id="law">22. Droit applicable et litiges</h2>
+	<h2 id="law">23. Droit applicable et litiges</h2>
 	<p>
 		Les lois de {legal.governingLawFr} régissent ces conditions. Si vous êtes un consommateur,
 		vous gardez aussi la protection des lois impératives de l’endroit où vous habitez,
 		et vous pouvez vous adresser aux tribunaux de chez vous.
 	</p>
 
-	<h2 id="contact">23. Nous joindre</h2>
+	<h2 id="contact">24. Nous joindre</h2>
 	<p>
 		{legal.entity}, {addressFr}.
 		{#if legal.phone}Téléphone&nbsp;: {legal.phone}.{/if}

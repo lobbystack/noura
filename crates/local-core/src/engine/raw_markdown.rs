@@ -515,10 +515,14 @@ fn decode_target(target: &str) -> Result<String> {
     Ok(value)
 }
 
-pub(super) fn resolve_markdown_target(
+/// Resolves a Markdown target from the note at `source_relative_path`,
+/// mapping each target component through `localize` first, so a canonical
+/// link target reaches the Windows local alias file.
+pub(super) fn resolve_markdown_target_with(
     source_relative_path: &str,
     target: &str,
     allow_fragment: bool,
+    localize: impl Fn(&str) -> String,
 ) -> Result<String> {
     let target = markdown_target_path(target, allow_fragment);
     if target.is_empty() || target.contains('\0') {
@@ -534,9 +538,17 @@ pub(super) fn resolve_markdown_target(
         Err(error) if target.to_ascii_lowercase().ends_with(".pdf") => return Err(error.clone()),
         _ => target,
     };
+    let target: String = target
+        .split('/')
+        .map(|part| match part {
+            "" | "." | ".." => part.to_owned(),
+            part => localize(part),
+        })
+        .collect::<Vec<_>>()
+        .join("/");
     let source = crate::path::validate_relative(source_relative_path, "markdown_target_resolve")?;
     let parent = source.parent().unwrap_or_else(|| Path::new(""));
-    let joined = parent.join(target);
+    let joined = parent.join(&target);
     let mut normalized = PathBuf::new();
     for component in joined.components() {
         match component {

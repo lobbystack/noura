@@ -7,6 +7,8 @@ Noura acts only for a call that answers something you did: an event in one of th
 ## Functions
 
 - `openObject(id, placement)`: open the object with this stable ID in the note editor, with its properties panel beside its body. `preview` opens it in the preview tab, as a click in the file tree does; `new-tab` opens a tab that stays.
+- `openPath(path, placement)`: open the file at this workspace-relative path in the editor, with the same placements, as a chat's `Plan.md` or a run's changed file.
+- `openUrl(url)`: open an `https` address in the computer's default browser, never the Orb's.
 - `openPage(page)`: show the plugin's own page with this ID.
 - `openSettings(section)`: open Settings on `plugins`, `ai`, `sync` or `speech`, as an "Open AI settings" button does. A plugin that declares `settings` may call it without `views`.
 - `trashObject(id)`: move an object of the plugin's own types to the trash, as Move to Trash in the file tree does. Noura first saves what you typed in it and closes its tabs.

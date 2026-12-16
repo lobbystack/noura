@@ -19,7 +19,10 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use support::{FakePicker, FakeSystem, create_workspace, harness_for, harness_on, settle};
+use support::{
+    FakePicker, FakeSystem, create_workspace, harness_for, harness_on, harness_with, settle,
+    wait_until,
+};
 
 type Ui = Harness<'static, app_ui::NouraUi>;
 
@@ -735,5 +738,226 @@ fn ai_has_no_ask_switch() {
         harness
             .query_by_role_and_label(egui::accesskit::Role::Group, "Skills")
             .is_some()
+    );
+}
+
+/// An account on the paid plan, so Keep Orbs running shows its switch.
+struct PaidAccount;
+
+impl app_core::account::AccountBackend for PaidAccount {
+    fn screen(&self) -> app_core::account::AccountScreen {
+        app_core::account::AccountScreen {
+            phase: app_core::account::AccountPhase::SignedIn(Box::new(
+                app_core::account::SignedInView {
+                    plan: Some(app_core::account::PlanView {
+                        name: "Plus".into(),
+                        usage: String::new(),
+                        past_due: false,
+                        paid: true,
+                        over_plan: Vec::new(),
+                    }),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn act(&self, _action: app_core::account::AccountAction) {}
+
+    fn set_wake(&self, _wake: Arc<dyn Fn() + Send + Sync>) {}
+}
+
+fn open_ai_plugin_page(harness: &mut Ui) {
+    harness
+        .get_by_role_and_label(Role::Button, "Settings")
+        .click();
+    harness.run();
+    let sections: Vec<String> = dialog(harness)
+        .get_by_role_and_label(Role::Navigation, "Settings sections")
+        .query_all(egui_kittest::kittest::By::new().role(Role::Button))
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert!(!sections.contains(&"Orbs".to_owned()), "{sections:?}");
+    harness
+        .state_mut()
+        .app_mut()
+        .open_settings_at(app_core::settings_section::AI);
+    harness.run();
+    settle(harness);
+}
+
+fn group_labels(harness: &Ui, group: &str) -> Vec<String> {
+    harness
+        .get_by_role_and_label(Role::Group, group)
+        .query_all(egui_kittest::kittest::By::new().role(Role::Label))
+        .filter_map(|label| label.accesskit_node().value())
+        .collect()
+}
+
+/// Keep Orbs running and Runners sit at the top of the AI plugin's page,
+/// with the Suggestions switch above Stop all Orbs; without the plan,
+/// See plans opens Settings > Account.
+#[test]
+fn orbs_keep_running() {
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("Garden");
+    create_workspace(app_data.path(), &root);
+    if support::plugins::install_shipped(
+        app_data.path(),
+        parent.path(),
+        &[support::plugins::AI],
+        true,
+    )
+    .is_none()
+    {
+        return;
+    }
+    let system = FakeSystem::new(Platform::MacOs);
+    let mut harness = harness_on(app_data.path(), FakePicker::default(), system, |app| {
+        app.set_account_backend(Arc::new(PaidAccount));
+    });
+    settle(&mut harness);
+    harness
+        .state_mut()
+        .app_mut()
+        .set_orbs_runners(vec!["Home server".into()]);
+    settle(&mut harness);
+    open_ai_plugin_page(&mut harness);
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Group, "Keep running")
+            .is_some()
+    });
+    let labels = group_labels(&harness, "Keep running");
+    for label in [
+        "Keep running",
+        "Keep Orbs running",
+        "Runs on Noura's servers when your computers are off.",
+        "Runners",
+        "Home server",
+    ] {
+        assert!(
+            labels.iter().any(|shown| shown == label),
+            "missing {label}: {labels:?}"
+        );
+    }
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "See plans")
+            .is_none()
+    );
+    let keep = harness.get_by_role_and_label(Role::Switch, "Keep Orbs running");
+    assert_eq!(keep.accesskit_node().toggled(), Some(Toggled::False));
+    keep.click_accesskit();
+    settle(&mut harness);
+    assert!(harness.state().app().orbs_keep_running_on());
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Switch, "Keep Orbs running")
+            .accesskit_node()
+            .toggled(),
+        Some(Toggled::True)
+    );
+
+    // Add runner starts the pairing flow: paste the link, check the code
+    // matches, then Approve or Cancel.
+    harness
+        .get_by_role_and_label(Role::Button, "Add runner")
+        .click_accesskit();
+    settle(&mut harness);
+    {
+        let add_runner = harness.get_by_role_and_label(Role::Dialog, "Add runner");
+        let input = add_runner.get_by_role_and_label(Role::TextInput, "Paste the runner's link");
+        let approve = add_runner.get_by_role_and_label(Role::Button, "Approve");
+        assert!(approve.accesskit_node().is_disabled());
+        input.focus();
+    }
+    settle(&mut harness);
+    {
+        let add_runner = harness.get_by_role_and_label(Role::Dialog, "Add runner");
+        add_runner
+            .get_by_role_and_label(Role::TextInput, "Paste the runner's link")
+            .type_text("https://runner.example/pair/abc");
+    }
+    settle(&mut harness);
+    let add_runner = harness.get_by_role_and_label(Role::Dialog, "Add runner");
+    assert!(
+        add_runner
+            .query_all(egui_kittest::kittest::By::new().role(Role::Label))
+            .filter_map(|label| label.accesskit_node().value())
+            .any(|value| value == "Check the code matches"),
+        "the pairing flow checks the code"
+    );
+    assert!(
+        !add_runner
+            .get_by_role_and_label(Role::Button, "Approve")
+            .accesskit_node()
+            .is_disabled()
+    );
+    add_runner
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click_accesskit();
+    settle(&mut harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Dialog, "Add runner")
+            .is_none()
+    );
+
+    // Suggestions sits above Stop all Orbs in the card below Skills.
+    let suggestions = harness.get_by_role_and_label(Role::Switch, "Suggestions");
+    let stop = harness.get_by_role_and_label(Role::Button, "Stop all Orbs");
+    assert!(suggestions.rect().min.y < stop.rect().min.y);
+    assert_eq!(suggestions.accesskit_node().toggled(), Some(Toggled::True));
+    suggestions.click_accesskit();
+    settle(&mut harness);
+    assert!(!harness.state().app().ai_suggestions_on());
+    drop(harness);
+
+    // Without the paid plan, Keep Orbs running is See plans, which opens
+    // Settings > Account.
+    let app_data = tempfile::tempdir().unwrap();
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("Garden");
+    create_workspace(app_data.path(), &root);
+    if support::plugins::install_shipped(
+        app_data.path(),
+        parent.path(),
+        &[support::plugins::AI],
+        true,
+    )
+    .is_none()
+    {
+        return;
+    }
+    let mut harness = harness_with(
+        app_data.path(),
+        FakePicker::default(),
+        FakeSystem::new(Platform::MacOs),
+    );
+    settle(&mut harness);
+    open_ai_plugin_page(&mut harness);
+    wait_until(&mut harness, |harness| {
+        harness
+            .query_by_role_and_label(Role::Button, "See plans")
+            .is_some()
+    });
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Switch, "Keep Orbs running")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "See plans")
+        .click_accesskit();
+    settle(&mut harness);
+    let account = dialog(&harness)
+        .get_by_role_and_label(Role::Navigation, "Settings sections")
+        .get_by_role_and_label(Role::Button, "Account");
+    assert_eq!(
+        account.accesskit_node().aria_current(),
+        Some(AriaCurrent::Page)
     );
 }

@@ -22,7 +22,7 @@
 //! of a command that reached the network, or that ran where Noura can't
 //! tell, is untrusted and taints the run.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -356,6 +356,9 @@ impl Commands {
     ) -> Result<Arc<RunCommands>, String> {
         let mut runs = lock(&self.runs);
         if let Some(open) = runs.get(run) {
+            if let Some(proxy) = &open.proxy {
+                proxy.set_network(network);
+            }
             return Ok(open.clone());
         }
         let folders = RunFolders::create(&self.app_data, run).map_err(|error| error.to_string())?;
@@ -385,6 +388,7 @@ impl Commands {
             sessions: Mutex::new(BTreeMap::new()),
             next_session: AtomicU64::new(1),
             asked_hosts: Mutex::new(Vec::new()),
+            tainted_allowed: Mutex::new(HashSet::new()),
         });
         runs.insert(run.to_owned(), opened.clone());
         Ok(opened)
@@ -435,6 +439,8 @@ pub(super) struct RunCommands {
     next_session: AtomicU64,
     /// The hosts this run asked you about already.
     asked_hosts: Mutex<Vec<String>>,
+    /// Hosts allowed after this run took in untrusted content.
+    tainted_allowed: Mutex<HashSet<String>>,
 }
 
 /// A command still running, which a poll follows.
@@ -452,6 +458,9 @@ struct Session {
     /// The log as the model reads its name.
     log_name: String,
     service: Option<Service>,
+    /// Its stage held a file labelled member or download, so its output is
+    /// untrusted however little else Noura can see.
+    untrusted_stage: bool,
 }
 
 /// A call's output: the first and last bytes, for the model, and how many
@@ -946,6 +955,7 @@ impl Ai {
         // The stage, refreshed from the workspace, unless the command runs
         // in the workspace itself.
         let mut policy = Policy::new(commands.folders.clone());
+        let mut untrusted_stage = false;
         if !full_access {
             let scope = stage_scope(engine, orb.as_ref(), &skills);
             let mut held = lock(&commands.stage);
@@ -965,6 +975,42 @@ impl Ai {
             let sources = engine
                 .stage_sources(&scope)
                 .map_err(|error| failed(super::tools::TOOL_FAILED, error.message))?;
+            let stage_step = engine
+                .read_object(run)
+                .ok()
+                .and_then(|object| workspace_format::orb::read_orb_run(&object).ok())
+                .map(|record| record.step)
+                .unwrap_or(0);
+            if let Some(workspace) = self.workspace() {
+                for source in &sources {
+                    if let orb_runtime::StageSource::File { relative, .. } = source {
+                        let label = match workspace.last_author(relative) {
+                            crate::authorship::Author::Member(_) => Some("member".to_owned()),
+                            crate::authorship::Author::Unknown => Some("member".to_owned()),
+                            crate::authorship::Author::You => workspace
+                                .is_download(relative)
+                                .then(|| "download".to_owned()),
+                        };
+                        if let Some(label) = label {
+                            untrusted_stage = true;
+                            if let Err(error) = self.note_untrusted(
+                                run,
+                                engine,
+                                workspace_format::orb::UntrustedEntry {
+                                    step: stage_step,
+                                    label,
+                                    source: relative.clone(),
+                                },
+                            ) {
+                                tracing::warn!(
+                                    code = %error.code,
+                                    "a run record missed an untrusted stage file"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
             let synced = stage
                 .sync(&sources)
                 .map_err(|error| failed(super::tools::TOOL_FAILED, error.to_string()))?;
@@ -1058,6 +1104,19 @@ impl Ai {
             env.push(("PIP_USE_DEPRECATED".into(), "legacy-certs".into()));
         }
 
+        // A host name carrying workspace text is refused before DNS even
+        // when the Orb's `network` holds it, so it asks every time.
+        if let Some(proxy) = &commands.proxy {
+            let policy = self.policy(run, engine);
+            let private = policy.private.clone();
+            let trusted = policy.trusted.clone();
+            let untrusted = policy.untrusted_text.clone();
+            proxy.set_host_guard(Arc::new(move |host: &str| {
+                !crate::approvals::workspace_text_sources(host, &private, &trusted, &untrusted)
+                    .0
+                    .is_empty()
+            }));
+        }
         let log_file = format!("{}.log", file_name(&call.id));
         let log = commands.folders.scratch().join(".output").join(&log_file);
         let log_name = format!("$NOURA_SCRATCH/.output/{log_file}");
@@ -1090,6 +1149,7 @@ impl Ai {
             log,
             log_name,
             service: service.clone(),
+            untrusted_stage,
         });
         lock(&commands.sessions).insert(session.id.clone(), session.clone());
         if let Some(service) = &service {
@@ -1266,9 +1326,11 @@ impl Ai {
             .unwrap_or_default();
         // Output that may hold what a server sent, or that ran where Noura
         // can't see its network, is untrusted.
-        let untrusted = session.mode == Mode::FullAccess || network.reached_network();
+        let untrusted = session.mode == Mode::FullAccess
+            || network.reached_network()
+            || session.untrusted_stage;
         if untrusted {
-            result["untrusted"] = json!(true);
+            result["untrusted"] = json!("command");
         }
         if let Some(hosts) = self.ask_for_hosts(run, engine, call, commands, &network) {
             result["network"] = hosts;
@@ -1338,46 +1400,176 @@ impl Ai {
         let mut refused = Vec::new();
         let mut allowed = Vec::new();
         let mut declined = Vec::new();
+        let policy = self.policy(run, engine);
+        let orb = policy.orb.clone();
+        let tainted = policy.context.tainted;
+        let package_index = |host: &str| {
+            let manifest = self
+                .commands
+                .toolchain_client()
+                .and_then(|client| client.manifest())
+                .map(|manifest| manifest.package_indexes.clone())
+                .unwrap_or_default();
+            local_core::egress_proxy::PACKAGE_INDEXES
+                .iter()
+                .map(|&host| host.to_owned())
+                .chain(manifest)
+                .any(|entry| host_entry_covers(&entry, host))
+        };
+        let in_network = |host: &str| {
+            orb.as_ref().is_some_and(|orb| {
+                orb.network
+                    .iter()
+                    .any(|entry| host_entry_covers(entry, host))
+            })
+        };
+        // Ask about `host` for `reason` unless this call already asked or a
+        // fresh approval of yours covers it; returns whether it may reach.
+        let allow = |host: &str, reason: Reason, asked: &mut Vec<String>| -> Option<bool> {
+            if asked.iter().any(|known| known == host) {
+                return None;
+            }
+            asked.push(host.to_owned());
+            let allowed_now = match approvals::decide(
+                &approvals::Facts {
+                    effect: Some(approvals::Effect::Change),
+                    touches: vec![approvals::Touch::Host(host.to_owned())],
+                },
+                policy.context,
+                policy.mode,
+            ) {
+                Decision::Runs => true,
+                Decision::Asks(_) => self.ask_inside(engine, run, call, reason),
+            };
+            Some(allowed_now)
+        };
         for attempt in &network.attempts {
-            match attempt.refused {
-                None => reached.push(attempt.host.clone()),
-                Some(Refusal::NotGranted) => {
-                    let asked = {
-                        let mut asked = lock(&commands.asked_hosts);
-                        let first = !asked.contains(&attempt.host);
-                        if first {
-                            asked.push(attempt.host.clone());
-                        }
-                        !first
-                    };
-                    if asked {
-                        refused.push(json!({ "host": attempt.host, "reason": Refusal::NotGranted.reason(&attempt.host) }));
-                        continue;
-                    }
-                    let reason = Reason::NewHost(attempt.host.clone());
-                    let mode = self.policy(run, engine);
-                    let allow = match approvals::decide(
-                        &approvals::Facts {
-                            effect: Some(approvals::Effect::Change),
-                            touches: vec![approvals::Touch::Host(attempt.host.clone())],
-                        },
-                        mode.context,
-                        mode.mode,
-                    ) {
-                        Decision::Runs => true,
-                        Decision::Asks(_) => self.ask_inside(engine, run, call, reason),
-                    };
-                    if allow {
+            // A stretch that only appears in an untrusted result doesn't
+            // make a host name carry workspace text.
+            let carries = policy.match_text(&attempt.host, true).is_some();
+            let in_net = in_network(&attempt.host);
+            let pkg = package_index(&attempt.host);
+            if carries {
+                // A host name that carries workspace text always asks.
+                let already = lock(&commands.tainted_allowed).contains(&attempt.host);
+                if already && attempt.refused.is_none() {
+                    reached.push(attempt.host.clone());
+                    continue;
+                }
+                let mut asked = lock(&commands.asked_hosts);
+                let reason = Reason::TaintedHost {
+                    host: attempt.host.clone(),
+                    carries: true,
+                };
+                if let Some(allowed_now) = allow(&attempt.host, reason, &mut asked) {
+                    if allowed_now {
                         if let Some(proxy) = &commands.proxy {
                             proxy.allow(&attempt.host);
                         }
+                        lock(&commands.tainted_allowed).insert(attempt.host.clone());
                         allowed.push(attempt.host.clone());
                     } else {
                         declined.push(attempt.host.clone());
                     }
+                    drop(asked);
+                    if attempt.refused.is_none() {
+                        // The proxy let it through before the ask; it
+                        // reached only what it already sent.
+                        reached.push(attempt.host.clone());
+                    }
+                } else {
+                    drop(asked);
+                    if let Some(other) = attempt.refused
+                        && other != Refusal::NotGranted
+                    {
+                        refused.push(json!({
+                            "host": attempt.host,
+                            "reason": other.reason(&attempt.host),
+                        }));
+                    } else if attempt.refused.is_some() {
+                        refused.push(json!({
+                            "host": attempt.host,
+                            "reason": Refusal::NotGranted.reason(&attempt.host),
+                        }));
+                    }
                 }
-                Some(other) => refused
-                    .push(json!({ "host": attempt.host, "reason": other.reason(&attempt.host) })),
+                continue;
+            }
+            match attempt.refused {
+                None => {
+                    let needs_ask = tainted && !in_net && !pkg;
+                    if needs_ask && !lock(&commands.tainted_allowed).contains(&attempt.host) {
+                        let mut asked = lock(&commands.asked_hosts);
+                        let reason = Reason::TaintedHost {
+                            host: attempt.host.clone(),
+                            carries: false,
+                        };
+                        if let Some(allowed_now) = allow(&attempt.host, reason, &mut asked) {
+                            if allowed_now {
+                                if let Some(proxy) = &commands.proxy {
+                                    proxy.allow(&attempt.host);
+                                }
+                                lock(&commands.tainted_allowed).insert(attempt.host.clone());
+                                allowed.push(attempt.host.clone());
+                            } else {
+                                declined.push(attempt.host.clone());
+                            }
+                            drop(asked);
+                            reached.push(attempt.host.clone());
+                        }
+                    } else {
+                        reached.push(attempt.host.clone());
+                    }
+                }
+                Some(other) if other != Refusal::NotGranted => {
+                    refused.push(json!({
+                        "host": attempt.host,
+                        "reason": other.reason(&attempt.host),
+                    }));
+                }
+                Some(_) => {
+                    // The proxy refused it: a new host before untrusted
+                    // content, a host that asks again after it, or a host
+                    // in the Orb's `network` or a package index that a
+                    // tainted run asks about again.
+                    if tainted && (in_net || pkg) {
+                        // Hosts in `network` and the package indexes don't
+                        // ask after untrusted content. The proxy granted
+                        // them unless the host name guard refused, and that
+                        // carries workspace text, handled above.
+                        refused.push(json!({
+                            "host": attempt.host,
+                            "reason": Refusal::NotGranted.reason(&attempt.host),
+                        }));
+                        continue;
+                    }
+                    let reason = if tainted {
+                        Reason::TaintedHost {
+                            host: attempt.host.clone(),
+                            carries: false,
+                        }
+                    } else {
+                        Reason::NewHost(attempt.host.clone())
+                    };
+                    let mut asked = lock(&commands.asked_hosts);
+                    if let Some(allowed_now) = allow(&attempt.host, reason, &mut asked) {
+                        if allowed_now {
+                            if let Some(proxy) = &commands.proxy {
+                                proxy.allow(&attempt.host);
+                            }
+                            lock(&commands.tainted_allowed).insert(attempt.host.clone());
+                            allowed.push(attempt.host.clone());
+                        } else {
+                            declined.push(attempt.host.clone());
+                        }
+                    } else {
+                        drop(asked);
+                        refused.push(json!({
+                            "host": attempt.host,
+                            "reason": Refusal::NotGranted.reason(&attempt.host),
+                        }));
+                    }
+                }
             }
         }
         let mut value = json!({});
@@ -1477,6 +1669,18 @@ impl Ai {
         }
     }
 
+    /// After the run `run` took in untrusted content, clear its command
+    /// proxy's earlier approvals and asks so each host asks again.
+    pub(crate) fn taint_run_commands(&self, run: &str) {
+        if let Some(commands) = self.commands.run(run) {
+            lock(&commands.asked_hosts).clear();
+            lock(&commands.tainted_allowed).clear();
+            if let Some(proxy) = &commands.proxy {
+                proxy.taint();
+            }
+        }
+    }
+
     /// The run `run` ended, or waits for you when `waiting`: its commands
     /// stop, and its stage goes once it ended.
     pub(crate) fn end_commands(&self, run: &str, waiting: bool) {
@@ -1558,6 +1762,11 @@ impl Ai {
         }
         self.commands.collect_garbage();
     }
+}
+
+/// Whether a `network` entry covers `host`, by the Orb format's host rule.
+fn host_entry_covers(entry: &str, host: &str) -> bool {
+    workspace_format::orb::host_covers(entry, host)
 }
 
 #[cfg(test)]

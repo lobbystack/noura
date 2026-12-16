@@ -656,9 +656,7 @@ pub fn is_consent_file(path: &str) -> bool {
                 valid_object_id(owner, object_type)
                     && !name.is_empty()
                     && !name.starts_with('.')
-                    && !name
-                        .chars()
-                        .any(|c| c.is_control() || "/\\:<>\"|?*".contains(c))
+                    && !name.contains(['/', '\0'])
             })
     };
     inside(GRANTS_FOLDER, crate::orb::ORB_TYPE)

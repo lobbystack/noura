@@ -136,14 +136,29 @@ impl WorkspaceEngine {
             let Some(kind) = entry.file_type() else {
                 continue;
             };
-            let Ok(relative) = normalized_relative_path(&self.root, entry.path(), "sync_list")
+            let Ok(local_relative) =
+                normalized_relative_path(&self.root, entry.path(), "sync_list")
             else {
                 let folder = entry
                     .path()
                     .parent()
                     .and_then(|parent| {
-                        normalized_relative_path(&self.root, parent, "sync_list").ok()
+                        normalized_relative_path(&self.root, parent, "sync_list")
+                            .ok()
+                            .and_then(|folder| self.sync_canonical_path(&folder))
                     })
+                    .filter(|folder| !folder.is_empty());
+                listing.skipped.push(SkippedEntry {
+                    relative_path: folder,
+                    reason: SkipReason::UnsupportedName,
+                });
+                continue;
+            };
+            let Some(relative) = self.sync_canonical_path(&local_relative) else {
+                let folder = local_relative
+                    .rsplit_once('/')
+                    .map(|(folder, _)| folder)
+                    .and_then(|folder| self.sync_canonical_path(folder))
                     .filter(|folder| !folder.is_empty());
                 listing.skipped.push(SkippedEntry {
                     relative_path: folder,
@@ -163,9 +178,12 @@ impl WorkspaceEngine {
             }
             let name = entry.file_name().to_string_lossy();
             if let Some(real) = placeholder_target(&name) {
+                let real = self
+                    .sync_canonical_path(real)
+                    .unwrap_or_else(|| real.to_owned());
                 let real = match relative.rsplit_once('/') {
                     Some((parent, _)) => format!("{parent}/{real}"),
-                    None => real.to_owned(),
+                    None => real,
                 };
                 listing.skipped.push(SkippedEntry {
                     relative_path: Some(real),
@@ -220,6 +238,7 @@ impl WorkspaceEngine {
                 .flatten()
                 .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
                 .filter(|name| !name.starts_with('.'))
+                .filter_map(|name| self.sync_canonical_path(&name))
                 .map(|name| format!("{parent}/{name}"))
                 .filter(|folder| is_consent_folder(folder))
                 .collect();
@@ -238,22 +257,24 @@ impl WorkspaceEngine {
     fn list_skills(&self, listing: &mut SyncedListing) {
         let mut cursor = self.root.clone();
         for part in SKILLS_FOLDER.split('/') {
+            let local_part = self.sync_local_path(part);
             let spelled = std::fs::read_dir(&cursor).ok().is_some_and(|entries| {
                 entries
                     .flatten()
-                    .any(|entry| entry.file_name().to_str() == Some(part))
+                    .any(|entry| entry.file_name().to_str() == Some(local_part.as_str()))
             });
             if !spelled {
                 return;
             }
-            cursor.push(part);
+            cursor.push(local_part);
         }
         if !self.real_folder(listing, SKILLS_FOLDER) {
             return;
         }
         let mut folders = vec![SKILLS_FOLDER.to_owned()];
         while let Some(folder) = folders.pop() {
-            let entries = match std::fs::read_dir(self.root.join(&folder)) {
+            let local_folder = self.sync_local_path(&folder);
+            let entries = match std::fs::read_dir(self.root.join(&local_folder)) {
                 Ok(entries) => entries,
                 Err(_) => {
                     listing.complete = false;
@@ -269,7 +290,14 @@ impl WorkspaceEngine {
                     listing.complete = false;
                     continue;
                 };
-                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                let Some(local_name) = entry.file_name().to_str().map(str::to_owned) else {
+                    listing.skipped.push(SkippedEntry {
+                        relative_path: Some(folder.clone()),
+                        reason: SkipReason::UnsupportedName,
+                    });
+                    continue;
+                };
+                let Some(name) = self.sync_canonical_path(&local_name) else {
                     listing.skipped.push(SkippedEntry {
                         relative_path: Some(folder.clone()),
                         reason: SkipReason::UnsupportedName,
@@ -291,7 +319,10 @@ impl WorkspaceEngine {
                     }
                     continue;
                 }
-                if let Some(real) = placeholder_target(&name) {
+                if let Some(real) = placeholder_target(&local_name) {
+                    let Some(real) = self.sync_canonical_path(real) else {
+                        continue;
+                    };
                     let real = format!("{folder}/{real}");
                     if is_synced_skill_file(&real) {
                         listing.skipped.push(SkippedEntry {
@@ -337,7 +368,7 @@ impl WorkspaceEngine {
     fn real_folder(&self, listing: &mut SyncedListing, folder: &str) -> bool {
         let mut cursor = self.root.clone();
         for part in folder.split('/') {
-            cursor.push(part);
+            cursor.push(self.sync_local_path(part));
             match std::fs::symlink_metadata(&cursor) {
                 Ok(metadata) if metadata.is_dir() => {}
                 Ok(metadata) if metadata.file_type().is_symlink() => {
@@ -360,7 +391,8 @@ impl WorkspaceEngine {
         if !self.real_folder(listing, folder) {
             return;
         }
-        let entries = match std::fs::read_dir(self.root.join(folder)) {
+        let local_folder = self.sync_local_path(folder);
+        let entries = match std::fs::read_dir(self.root.join(&local_folder)) {
             Ok(entries) => entries,
             Err(_) => {
                 listing.complete = false;
@@ -376,14 +408,24 @@ impl WorkspaceEngine {
                 listing.complete = false;
                 continue;
             };
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            let Some(local_name) = entry.file_name().to_str().map(str::to_owned) else {
                 listing.skipped.push(SkippedEntry {
                     relative_path: Some(folder.to_owned()),
                     reason: SkipReason::UnsupportedName,
                 });
                 continue;
             };
-            if let Some(real) = placeholder_target(&name) {
+            let Some(name) = self.sync_canonical_path(&local_name) else {
+                listing.skipped.push(SkippedEntry {
+                    relative_path: Some(folder.to_owned()),
+                    reason: SkipReason::UnsupportedName,
+                });
+                continue;
+            };
+            if let Some(real) = placeholder_target(&local_name) {
+                let Some(real) = self.sync_canonical_path(real) else {
+                    continue;
+                };
                 let real = format!("{folder}/{real}");
                 if carried(&real) {
                     listing.skipped.push(SkippedEntry {
@@ -426,7 +468,10 @@ impl WorkspaceEngine {
     /// What the path `relative` holds, as [`Self::synced_listing`] would
     /// report it, for a caller that knows which path changed.
     pub fn synced_entry(&self, relative: &str) -> SyncedEntry {
-        let Ok(path) = resolve_for_write(&self.root, relative, OPERATION) else {
+        let Ok(local) = self.sync_local_path_checked(relative, OPERATION) else {
+            return SyncedEntry::Other;
+        };
+        let Ok(path) = resolve_for_write(&self.root, &local, OPERATION) else {
             return SyncedEntry::Other;
         };
         match std::fs::symlink_metadata(&path) {
@@ -448,17 +493,18 @@ impl WorkspaceEngine {
     /// there. A path that leaves the workspace or crosses a link fails, and
     /// a file that lives only in the cloud fails with `file_not_downloaded`.
     pub fn read_synced(&self, relative: &str) -> Result<Option<Vec<u8>>> {
-        let path = resolve_for_write(&self.root, relative, OPERATION)?;
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
+        let path = resolve_for_write(&self.root, &local, OPERATION)?;
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() => {
-                read_downloaded(&path, relative, OPERATION).map(Some)
+                read_downloaded(&path, &local, OPERATION).map(Some)
             }
             Ok(_) => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure_downloaded(&path, relative, OPERATION)?;
+                ensure_downloaded(&path, &local, OPERATION)?;
                 Ok(None)
             }
-            Err(error) => Err(CoreError::io(error, OPERATION, Some(relative))),
+            Err(error) => Err(CoreError::io(error, OPERATION, Some(&local))),
         }
     }
 
@@ -472,27 +518,28 @@ impl WorkspaceEngine {
         bytes: &[u8],
         expected: &SyncedExpect,
     ) -> Result<()> {
-        let path = resolve_for_write(&self.root, relative, OPERATION)?;
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
+        let path = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
         let revision = markdown::revision(bytes);
-        self.expect_own_write(relative, Some(&revision));
+        self.expect_own_write(&local, Some(&revision));
         let written = match expected {
             SyncedExpect::Revision(expected) => atomic_write_checked(
                 &self.root,
-                Path::new(relative),
+                Path::new(&local),
                 bytes,
                 Some(expected),
                 OPERATION,
             ),
-            SyncedExpect::Absent => write_new(&path, relative, bytes),
+            SyncedExpect::Absent => write_new(&path, &local, bytes),
         };
         if let Err(error) = written {
-            self.forget_own_write(relative);
+            self.forget_own_write(&local);
             return Err(error);
         }
         drop(guard);
-        self.follow_sync_change(&[relative]);
+        self.follow_sync_change(&[&local]);
         Ok(())
     }
 
@@ -500,17 +547,18 @@ impl WorkspaceEngine {
     /// disk, or `None` when nothing is there. The checks match
     /// [`Self::read_synced`]'s.
     pub fn hash_synced(&self, relative: &str) -> Result<Option<String>> {
-        let path = resolve_for_write(&self.root, relative, OPERATION)?;
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
+        let path = resolve_for_write(&self.root, &local, OPERATION)?;
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() => {
-                revision_of_file(&path, relative, OPERATION).map(Some)
+                revision_of_file(&path, &local, OPERATION).map(Some)
             }
             Ok(_) => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure_downloaded(&path, relative, OPERATION)?;
+                ensure_downloaded(&path, &local, OPERATION)?;
                 Ok(None)
             }
-            Err(error) => Err(CoreError::io(error, OPERATION, Some(relative))),
+            Err(error) => Err(CoreError::io(error, OPERATION, Some(&local))),
         }
     }
 
@@ -518,20 +566,21 @@ impl WorkspaceEngine {
     /// there, so a caller can stream a large file. The checks match
     /// [`Self::read_synced`]'s.
     pub fn open_synced(&self, relative: &str) -> Result<Option<std::fs::File>> {
-        let path = resolve_for_write(&self.root, relative, OPERATION)?;
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
+        let path = resolve_for_write(&self.root, &local, OPERATION)?;
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() => {
-                ensure_downloaded(&path, relative, OPERATION)?;
+                ensure_downloaded(&path, &local, OPERATION)?;
                 File::open(&path)
                     .map(Some)
-                    .map_err(|error| CoreError::io(error, OPERATION, Some(relative)))
+                    .map_err(|error| CoreError::io(error, OPERATION, Some(&local)))
             }
             Ok(_) => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                ensure_downloaded(&path, relative, OPERATION)?;
+                ensure_downloaded(&path, &local, OPERATION)?;
                 Ok(None)
             }
-            Err(error) => Err(CoreError::io(error, OPERATION, Some(relative))),
+            Err(error) => Err(CoreError::io(error, OPERATION, Some(&local))),
         }
     }
 
@@ -547,10 +596,11 @@ impl WorkspaceEngine {
         revision: &str,
         expected: &SyncedExpect,
     ) -> Result<()> {
-        let path = resolve_for_write(&self.root, relative, OPERATION)?;
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
+        let path = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
-        self.expect_own_write(relative, Some(revision));
+        self.expect_own_write(&local, Some(revision));
         let copy = |file: &mut atomic_write_file::AtomicWriteFile| -> Result<()> {
             let source =
                 File::open(source).map_err(|error| CoreError::io(error, OPERATION, None))?;
@@ -559,7 +609,7 @@ impl WorkspaceEngine {
                 hasher: blake3::Hasher::new(),
             };
             std::io::copy(&mut hashing, file)
-                .map_err(|error| CoreError::io(error, OPERATION, Some(relative)))?;
+                .map_err(|error| CoreError::io(error, OPERATION, Some(&local)))?;
             if hashing.hasher.finalize().to_hex().as_str() != revision {
                 return Err(CoreError::new(
                     "sync_source_changed",
@@ -573,19 +623,19 @@ impl WorkspaceEngine {
         let written = match expected {
             SyncedExpect::Revision(expected) => atomic_write_checked_with(
                 &self.root,
-                Path::new(relative),
+                Path::new(&local),
                 copy,
                 Some(expected),
                 OPERATION,
             ),
-            SyncedExpect::Absent => write_new_with(&path, relative, copy),
+            SyncedExpect::Absent => write_new_with(&path, &local, copy),
         };
         if let Err(error) = written {
-            self.forget_own_write(relative);
+            self.forget_own_write(&local);
             return Err(error);
         }
         drop(guard);
-        self.follow_sync_change(&[relative]);
+        self.follow_sync_change(&[&local]);
         Ok(())
     }
 
@@ -594,11 +644,13 @@ impl WorkspaceEngine {
     /// itself after a case-only rename. Folders the move empties go too.
     /// The move is durable before this returns.
     pub fn move_synced(&self, from: &str, to: &str, expected_revision: &str) -> Result<()> {
-        let source = resolve_for_write(&self.root, from, OPERATION)?;
-        let destination = resolve_for_write(&self.root, to, OPERATION)?;
+        let local_from = self.sync_local_path_checked(from, OPERATION)?;
+        let local_to = self.sync_local_path_checked(to, OPERATION)?;
+        let source = resolve_for_write(&self.root, &local_from, OPERATION)?;
+        let destination = resolve_for_write(&self.root, &local_to, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
-        let current = revision_of_file(&source, from, OPERATION)?;
+        let current = revision_of_file(&source, &local_from, OPERATION)?;
         revision_matches(current, expected_revision, OPERATION)?;
         if std::fs::symlink_metadata(&destination).is_ok() && !same_file(&source, &destination) {
             return Err(CoreError::new(
@@ -611,7 +663,7 @@ impl WorkspaceEngine {
         self.move_item(&source, &destination, OPERATION)?;
         self.remove_emptied_folders(&source);
         drop(guard);
-        self.follow_sync_change(&[from, to]);
+        self.follow_sync_change(&[&local_from, &local_to]);
         Ok(())
     }
 
@@ -619,13 +671,14 @@ impl WorkspaceEngine {
     /// `expected_revision`, and removes the folders that leaves empty. The
     /// removal is durable before this returns; the trash keeps the bytes.
     pub fn delete_synced(&self, relative: &str, expected_revision: &str) -> Result<()> {
-        let source = resolve_for_write(&self.root, relative, OPERATION)?;
+        let local = self.sync_local_path_checked(relative, OPERATION)?;
+        let source = resolve_for_write(&self.root, &local, OPERATION)?;
         let _changes = self.hold_changes();
         let guard = self.write_lock(OPERATION)?;
-        let current = revision_of_file(&source, relative, OPERATION)?;
+        let current = revision_of_file(&source, &local, OPERATION)?;
         revision_matches(current, expected_revision, OPERATION)?;
-        let noted = self.expect_own_move(relative, None);
-        if let Err(error) = self.discard(&source, relative, OPERATION) {
+        let noted = self.expect_own_move(&local, None);
+        if let Err(error) = self.discard(&source, &local, OPERATION) {
             if std::fs::symlink_metadata(&source).is_ok() {
                 self.forget_own_writes(&noted);
             }
@@ -633,7 +686,7 @@ impl WorkspaceEngine {
         }
         self.remove_emptied_folders(&source);
         drop(guard);
-        self.follow_sync_change(&[relative]);
+        self.follow_sync_change(&[&local]);
         Ok(())
     }
 

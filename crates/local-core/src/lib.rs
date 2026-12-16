@@ -18,6 +18,7 @@ mod markdown;
 mod model;
 mod path;
 mod remote_images;
+mod sync_names;
 mod text_files;
 pub use remote_images::{
     MAX_REMOTE_IMAGE_BYTES, MAX_REMOTE_IMAGE_REDIRECTS, REMOTE_IMAGE_TIMEOUT, RemoteImage,
@@ -41,13 +42,14 @@ pub use engine::ChatRecoveryPoint;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use engine::RewriteWaitHook;
 pub use engine::{
-    Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, ImportResult, LinkMention,
-    LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput, ObjectPatch,
-    OutgoingLink, PATH_NOT_WRITABLE, RawConflictResolveInput, RawConflictResolveResult,
-    RawMarkdownRead, RawRestoreInput, RawSaveInput, RawSaveResult, RunScopeGuard, SkipReason,
-    SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing, SystemTrash, TextWritten,
-    UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport, UnlinkedMention, UnlinkedMentions,
-    WatchPoll, WorkspaceEngine, agent_path_refusal, is_online_only, os_trash,
+    AuthorRecord, Backlink, ChangeCounts, ConflictResolution, CreateObjectInput, ImportResult,
+    LinkMention, LinkPlace, MAX_LINK_READ_BYTES, MAX_UNLINKED_MENTION_SOURCES, ManifestUpdateInput,
+    ObjectPatch, OutgoingLink, PATH_NOT_WRITABLE, Person, RawConflictResolveInput,
+    RawConflictResolveResult, RawMarkdownRead, RawRestoreInput, RawSaveInput, RawSaveResult,
+    RunScopeGuard, SkipReason, SkippedEntry, SyncedEntry, SyncedExpect, SyncedFile, SyncedListing,
+    SystemTrash, TextWritten, UNDO_FOLDER, UNDO_KEPT_FOR, UNDO_MAX_BYTES, UndoReport,
+    UnlinkedMention, UnlinkedMentions, WatchPoll, WorkspaceEngine, agent_path_refusal,
+    is_online_only, os_trash,
 };
 pub use engine::{ConsentFile, PluginSettingsFile};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]

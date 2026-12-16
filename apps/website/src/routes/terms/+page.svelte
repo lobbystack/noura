@@ -23,9 +23,10 @@
 	<h2 id="agreement">1. Agreement</h2>
 	<p>
 		These terms form an agreement between you and {legal.entity} ("Noura", "we", "us").
-		They cover the noura.app website, the Noura desktop app you download from us,
-		and Noura sync, the hosted sync service at sync.noura.app. By using any of them,
-		you accept these terms. If you don't accept them, don't use them.
+		They cover the noura.app website, the Noura desktop app for macOS, Windows, and
+		Linux that you download from us, and Noura sync, the hosted sync service at sync.noura.app.
+		By using any of them, you accept these terms. If you don't accept them, don't
+		use them.
 	</p>
 	<p>
 		These terms exist in English and in <a href={resolve('/fr/terms/')}
@@ -55,8 +56,10 @@
 	<h2 id="alpha">4. Alpha software</h2>
 	<p>
 		We're still building Noura. Features may change, break, or disappear, and
-		bugs may affect your files. Keep your own backups. The app stores your
-		workspace as ordinary files, so any backup tool you already use will work.
+		bugs may affect your files. This includes AI features, Orbs, plugins, and
+		tools that run commands or use a browser. Keep your own backups. The app
+		stores your workspace as ordinary files, so any backup tool you already use
+		will work.
 	</p>
 
 	<h2 id="updates">5. Updates</h2>
@@ -65,32 +68,133 @@
 		background. It installs an update only after you choose to restart. We sign
 		every update, and the app refuses updates without a valid signature. The
 		Linux <code>.deb</code> package doesn't update itself. Install new versions from
-		the website.
+		the website. Updates can change features and behavior, and these terms cover the
+		updated app.
 	</p>
 
 	<h2 id="content">6. Your content</h2>
 	<p>
-		You own everything you create in Noura. We claim no rights to it. When you
-		turn on sync, your devices encrypt your workspace before they upload it, and
-		the only copy we store is that encrypted one, which we can't read. You're
-		responsible for the content you keep in your workspace, for who you invite
-		to it, and for what you choose to send to AI providers or other tools.
+		You own everything you create in Noura, including your notes, tasks,
+		projects, chats, plans, Orb files, and run records. We claim no rights to
+		it. When you turn on sync, your devices encrypt your workspace before they
+		upload it, and the only copy we store is that encrypted one, which we can't
+		read. You're responsible for the content you keep in your workspace, for the
+		Orbs you create or enable, for the actions you approve or let them take, for
+		who you invite to a workspace, and for what you choose to send to AI
+		providers, websites, or other tools. If you create a share link, anyone with
+		the link can read the snapshot of that note until the link expires or is
+		revoked; you're responsible for who you give it to.
 	</p>
 
-	<h2 id="accounts">7. Your sync account</h2>
+	<h2 id="ai-orbs">7. AI features and Orbs</h2>
+	<p>
+		Noura's AI features connect to the AI provider you choose. The AI can read
+		files, change your workspace, search the web, open web pages, run commands,
+		and call tools through Orbs and plugins. AI output and actions can be wrong,
+		incomplete, or harmful, and no AI is error-free. Review answers, approvals,
+		and changes before you rely on them. You're responsible for the prompts you
+		send, the approvals you give, and how you use the output and actions of AI
+		features and Orbs.
+	</p>
+	<p>
+		You choose your provider and its account, key, or plan, and you pay its
+		charges. The provider's terms and privacy policy apply to your use of it.
+		Noura sends the provider the content described in the privacy policy, such
+		as your messages, <code>AGENTS.md</code> files, enabled Agent Skills, Orb instructions
+		and memory, plans, and the files and web content a run reads.
+	</p>
+	<p>
+		An Orb runs on your device while Noura is open, and triggers can start it on
+		a schedule or after an event. You set what each Orb may do by its file, its
+		folders, hosts, tools, and triggers, and by the grants you sign. In Auto
+		mode, reads and changes you can undo run inside that scope, and Noura asks
+		before consequential actions such as deleting files, reaching outside the
+		scope, contacting a new host or site, or spending money. Ask mode also asks
+		before reversible changes. Full access runs tools and commands without
+		asking except payments or purchases; its commands run with your account and
+		permissions, outside Noura's sandbox and workspace, can reach the network
+		directly, and are not covered by Undo run. On a computer where Noura can't
+		sandbox commands, each command asks first in every mode except Full access.
+		Check every approval, and deny anything you don't understand or want.
+	</p>
+	<p>
+		Commands run in an operating-system sandbox by default, and sandboxed
+		commands reach the network only through Noura's proxy. Downloaded tools such
+		as Chrome for Testing, Python, uv, and Node are third-party software under
+		their own licenses. A browser used by an Orb is a separate Chrome for
+		Testing profile on your device with its own cookies and site data. Noura
+		hides password, payment-card, and one-time-code fields from the AI and
+		pauses so you can sign in or pay yourself, but you remain responsible for
+		what the browser does and for following the terms of the websites you use.
+		Automated access, scraping, messaging, purchases, and account actions may be
+		restricted by a site's terms or by law.
+	</p>
+	<p>
+		Web search and page reads use your provider's own search or keyless services
+		such as Exa, Parallel, and Tavily, and read pages from third-party websites.
+		We don't control those services or sites, and we don't guarantee that search
+		results, page content, or links are accurate, complete, or safe. Their terms
+		and privacy policies apply.
+	</p>
+	<p>
+		If you connect an external AI assistant through the Model Context Protocol
+		(MCP), or call external tools through a plugin, that tool can read and
+		change your workspace on your device. Noura doesn't ask you before each MCP
+		action, so connect only assistants and tools you trust, and review their
+		terms and privacy policies.
+	</p>
+	<p>
+		Every run has limits on answers, working time, tokens, and denied calls, and
+		pauses for you when it reaches one or asks you a question. When a chat grows
+		past the model's context window, Noura summarizes older messages and sends
+		the summary to the provider in place of them; the original messages stay in
+		your chat files. Undo run reverses file changes a run logged unless you
+		changed the file since, and doesn't cover Full access commands.
+	</p>
+	<p>
+		If you use Dictation or Transcription, Noura records your microphone, and
+		Transcription can record system audio, and transcribes speech on your
+		device. A meeting summary sends the transcript and your notes to your chosen
+		AI provider. You're responsible for having the right to record the people
+		and conversations you record.
+	</p>
+
+	<h2 id="accounts">8. Your sync account</h2>
 	<p>
 		The app needs no account. Sync needs one. You sign in with an email address,
 		plus a passkey or email sign-in links. An account is for one person. Keep
-		your email and your devices secure, because anyone who controls them can
-		reach your account.
+		your email, your devices, and your recovery kit secure, because anyone who
+		controls them can reach your account or your data.
 	</p>
 	<p>
-		Only your devices hold the keys to your synced data. If you lose every
-		device and your recovery kit, we can't decrypt your synced data for you.
-		Your files stay on any computer that still has them.
+		Your devices and any recovery kit you export hold the keys to your synced
+		data. Passkeys you use on the sync account pages stay on your device or
+		authenticator; we store their public keys. If you export a recovery kit,
+		keep its file and secret apart: anyone with both can decrypt your synced
+		data and recover a device into your account. If you lose every device and
+		your recovery kit, we can't decrypt your synced data for you. Your files
+		stay on any computer that still has them.
+	</p>
+	<p>
+		You can delete a synced copy of a workspace from Settings > Sync with
+		<strong>Delete synced copy</strong>. That removes the workspace from our
+		servers and stops sync for it on every device, while the files on your
+		devices stay. The active copy on our servers becomes inaccessible at once,
+		and our routine maintenance reclaims the stored encrypted objects shortly
+		after, usually within minutes; the maintenance pass runs every 60 seconds.
+		We keep an opaque random ID for the closed workspace to prevent its reuse;
+		it isn't linked to your account after closure. Copies can remain in
+		encrypted backups for up to 30 days. We don't intend to restore a deleted
+		copy from backups except as part of disaster recovery.
+	</p>
+	<p>
+		We don't have a self-service button to close your whole sync account yet.
+		Email <a href={`mailto:${email}`}>{email}</a> to ask us to close it. The sync
+		account pages at sync.noura.app use an essential session cookie; sign out when
+		you finish on a shared computer.
 	</p>
 
-	<h2 id="subscriptions">8. Sync plans and subscriptions</h2>
+	<h2 id="subscriptions">9. Sync plans and subscriptions</h2>
 	<p>
 		Sync keeps your workspaces on your devices through our servers, encrypted
 		end to end, and lets you share a workspace with the people you invite. It
@@ -128,7 +232,7 @@
 		</li>
 	</ul>
 
-	<h2 id="seller">9. Who sells your subscription</h2>
+	<h2 id="seller">10. Who sells your subscription</h2>
 	<p>
 		{processor} processes our orders as merchant of record. That means {processor}
 		sells you the subscription, takes your payment, charges any sales tax or VAT,
@@ -146,7 +250,7 @@
 		action.
 	</p>
 
-	<h2 id="changes">10. Changes to prices and these terms</h2>
+	<h2 id="changes">11. Changes to prices and these terms</h2>
 	<p>We can change four parts of a paid plan:</p>
 	<ul>
 		<li>its price</li>
@@ -156,10 +260,10 @@
 	</ul>
 	<p>
 		If a change raises what you pay or reduces what we provide, we email you at
-		least 30 days before it takes effect, and we remind you again in the last 30
-		days. The notice sets out the new clause, or the old and new versions side
-		by side, the date it takes effect, and your right to refuse it. A new price
-		starts with your first renewal after that date.
+		least 30 days before it takes effect, and we remind you again between 30 and
+		7 days before. The notice sets out the new clause, or the old and new
+		versions side by side, the date it takes effect, and your right to refuse
+		it. A new price starts with your first renewal after that date.
 	</p>
 	<p>
 		When we announce a price change, anyone subscribed to that plan can end it
@@ -175,7 +279,7 @@
 		penalty. We post other changes on this page, with a new effective date.
 	</p>
 
-	<h2 id="cancellation">11. Cancellation</h2>
+	<h2 id="cancellation">12. Cancellation</h2>
 	<p>
 		You can cancel a paid plan at any time with the <strong>Cancel plan</strong>
 		button in your account at sync.noura.app, or by emailing
@@ -195,7 +299,7 @@
 		moves to the Free plan. If you cancel by email, tell us which you want.
 	</p>
 
-	<h2 id="refunds">12. Refunds</h2>
+	<h2 id="refunds">13. Refunds</h2>
 	<p>
 		You can get a full refund of any charge, the first one or a renewal, within
 		14 days of that charge. Use the <strong>Refund last payment</strong> button
@@ -206,7 +310,7 @@
 	<p>
 		If you're a consumer in the EU or UK and you bought your plan less than 14
 		days ago, your account shows <strong>Withdraw from contract here</strong> instead.
-		It gives the same full refund, as section 13 explains.
+		It gives the same full refund, as section 14 explains.
 	</p>
 	<ul>
 		<li>
@@ -216,20 +320,20 @@
 		</li>
 		<li>
 			Every refund we issue ends your subscription, whether it follows a request
-			under this section, a Québec cancellation (section 11), or an EU or UK
-			withdrawal (section 13). The paid period stops, we don't charge you again,
+			under this section, a Québec cancellation (section 12), or an EU or UK
+			withdrawal (section 14). The paid period stops, we don't charge you again,
 			and your account moves to the Free plan. If you then own more synced
-			workspaces than Free allows, section 14 explains what happens to the
+			workspaces than Free allows, section 15 explains what happens to the
 			others.
 		</li>
 		<li>
 			After 14 days, you can still cancel so the plan doesn't renew. If you live
 			in Québec, you can instead end it today and get the unused part refunded,
-			as section 11 explains.
+			as section 12 explains.
 		</li>
 		<li>
 			If we end your paid plan for a reason that isn't your breach of these
-			terms, or you refuse a change under section 10, we refund the unused part
+			terms, or you refuse a change under section 11, we refund the unused part
 			of the period you paid for.
 		</li>
 		<li>
@@ -242,7 +346,7 @@
 		service we fail to provide.
 	</p>
 
-	<h2 id="withdrawal">13. Right of withdrawal in the EU and UK</h2>
+	<h2 id="withdrawal">14. Right of withdrawal in the EU and UK</h2>
 	<p>
 		If you're a consumer in the European Union or the United Kingdom, you can
 		withdraw from a paid plan within 14 days of the day you buy it, without
@@ -295,7 +399,7 @@
 		<p>Date ______</p>
 	</div>
 
-	<h2 id="limits">14. Storage and limits</h2>
+	<h2 id="limits">15. Storage and limits</h2>
 	<p>
 		Each plan has limits on synced workspaces, storage, file size, and members,
 		as the pricing page shows. Storage counts against the workspace's owner, and
@@ -319,19 +423,29 @@
 		again for their folder. To keep the workspaces, upgrade before day 90.
 	</p>
 	<p>
-		If a Free account doesn't use sync for 12 months, we delete its synced data
-		from our servers. We email you at least 60 days before, and signing in
-		before then cancels the deletion. The files on your devices aren't affected.
+		If a Free account and everyone in the workspaces it owns go 10 months
+		without using sync, we send a first warning email, and a second at 11
+		months. At 13 months we close the workspaces the account owns and delete
+		their synced data, at least 60 days after the first warning. Opening Noura
+		or signing in at sync.noura.app before then makes the account active and
+		cancels it, and upgrading to a paid plan keeps them too. The files on your
+		devices aren't affected.
 	</p>
 
-	<h2 id="acceptable-use">15. Fair use and acceptable use</h2>
+	<h2 id="acceptable-use">16. Fair use and acceptable use</h2>
 	<p>
 		Sync is for keeping your workspaces on your devices and sharing them with
-		the people you invite. When you use the website or sync, don't:
+		the people you invite. These rules also apply to Orbs, commands, and browser
+		actions. When you use the website, app, Orbs, or sync, don't:
 	</p>
 	<ul>
 		<li>
 			break the law, or store or share content that infringes anyone's rights
+		</li>
+		<li>
+			use an Orb to break a website's terms, access an account or system you
+			aren't allowed to use, or attack, overload, or probe anyone's systems
+			without permission
 		</li>
 		<li>
 			spread malware, or use sync as public file hosting or a content delivery
@@ -356,13 +470,18 @@
 		servers can see, such as request volume and sizes.
 	</p>
 
-	<h2 id="termination">16. Suspension and closing an account</h2>
+	<h2 id="termination">17. Suspension and closing an account</h2>
 	<p>
-		You can stop using Noura at any time, and you can ask us to delete your sync
-		account. Your files stay on your devices and remain yours.
+		You can stop using Noura at any time. You can delete a synced copy of a
+		workspace from Settings > Sync, turn off sync for a folder, leave a
+		workspace, and remove devices in the app. To ask us to delete your sync
+		account, email
+		<a href={`mailto:${email}`}>{email}</a>; we don't have a self-service button
+		to close your whole account yet. Your files stay on your devices and remain
+		yours.
 	</p>
 	<p>
-		If you commit a serious breach of section 15, or break it more than once, we
+		If you commit a serious breach of section 16, or break it more than once, we
 		may suspend or close your sync account. We'll first tell you what the breach
 		is and give you a reasonable time to fix it, unless the law prevents that or
 		waiting would put other people or our systems at risk. If you disagree,
@@ -376,7 +495,7 @@
 		part of any period you paid for.
 	</p>
 
-	<h2 id="availability">17. Service availability</h2>
+	<h2 id="availability">18. Service availability</h2>
 	<p>
 		We work to keep sync running, and we may take it offline for short
 		maintenance windows. The app keeps working offline while sync is down. If we
@@ -386,24 +505,32 @@
 			>run your own</a
 		>.
 	</p>
-
-	<h2 id="third-parties">18. Third-party services</h2>
 	<p>
-		Noura can connect to services we don't control, such as the AI providers you
-		choose, AI assistants you connect through MCP, and GitHub, which hosts our
-		downloads. {processor} handles payments for sync plans. Their own terms and privacy
-		policies apply to what they do.
+		AI features and Orbs also depend on your device, your chosen AI provider,
+		third-party search services, and websites we don't control. We don't promise
+		that they will be available, accurate, or uninterrupted.
 	</p>
 
-	<h2 id="your-rights">19. Rights the law gives you</h2>
+	<h2 id="third-parties">19. Third-party services</h2>
+	<p>
+		Noura can connect to services we don't control. These include the AI
+		providers you choose, web search services such as Exa, Parallel, and Tavily,
+		websites and pages you or an Orb open or read, AI assistants you connect
+		through MCP, plugins and their third parties, download hosts such as GitHub,
+		Google, Hugging Face, and Node.js, and {processor}, which handles payments
+		for sync plans. Their own terms and privacy policies apply to what they do
+		and to your use of them. You're responsible for complying with them.
+	</p>
+
+	<h2 id="your-rights">20. Rights the law gives you</h2>
 	<p>
 		The laws of the place where you live may give you rights that a contract
 		can't take away, such as a legal warranty that the service matches its
-		description. Nothing in these terms limits those rights. Sections 20 and 21
+		description. Nothing in these terms limits those rights. Sections 21 and 22
 		apply as far as those laws allow.
 	</p>
 
-	<h2 id="warranty">20. No warranty</h2>
+	<h2 id="warranty">21. No warranty</h2>
 	<p class="qc-notice">
 		If you are a consumer in Québec, this section doesn't apply to you.
 	</p>
@@ -414,7 +541,7 @@
 		always available.
 	</p>
 
-	<h2 id="liability">21. Limit of liability</h2>
+	<h2 id="liability">22. Limit of liability</h2>
 	<p class="qc-notice">
 		If you are a consumer in Québec, this section doesn't apply to you.
 	</p>
@@ -426,14 +553,14 @@
 		or CAD $50.
 	</p>
 
-	<h2 id="law">22. Governing law and disputes</h2>
+	<h2 id="law">23. Governing law and disputes</h2>
 	<p>
 		The laws of {legal.governingLaw} govern these terms. If you're a consumer, you
 		also keep the protection of the mandatory laws of the place where you live, and
 		you may bring a claim in your local courts.
 	</p>
 
-	<h2 id="contact">23. Contact</h2>
+	<h2 id="contact">24. Contact</h2>
 	<p>
 		{legal.entity}, {address}.
 		{#if legal.phone}Phone {legal.phone}.{/if}

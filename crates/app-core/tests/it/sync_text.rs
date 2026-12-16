@@ -1042,32 +1042,45 @@ async fn a_remote_edit_reaches_disk_before_the_round_that_applies_it_ends() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_text_mode_note_that_yields_its_path_moves_by_a_text_update() {
-    // The digests decide which object yields, so the test retries until
-    // the note is the one.
-    for _ in 0..12 {
-        let mut pair = pair().await;
-        let (_a, _b) = open_both(&mut pair).await;
-        let rid = pair.sync_a.rid_at(PLAN).unwrap();
-        // The note takes a name another object takes at once.
-        let root = pair.a.dir.path();
-        std::fs::rename(root.join(PLAN), root.join("Shared.md")).unwrap();
-        pair.b.write("Shared.md", b"# Other\n");
-        both_rounds(&mut pair).await;
-        both_rounds(&mut pair).await;
-        assert_eq!(pair.a.files(), pair.b.files());
-        if pair.sync_a.local_path(&rid).as_deref() == Some("Shared.md") {
-            continue;
-        }
-        let file = pair.sync_a.text_file(&rid).unwrap().unwrap();
-        let carried = file
-            .records
-            .iter()
-            .any(|r| !r.snapshot && r.meta.iter().any(|entry| entry.key == "path"));
-        assert!(carried, "{:?}", file.records);
-        assert!(pair.sync_a.in_text_mode(&rid));
-        return;
+    let mut pair = pair().await;
+    let (_a, _b) = open_both(&mut pair).await;
+    let rid = pair.sync_a.rid_at(PLAN).unwrap();
+    // Settle the text entries so the note's state is the rename below and
+    // nothing else is waiting to change it.
+    both_rounds(&mut pair).await;
+    assert!(
+        pair.sync_b.outbox().is_empty(),
+        "{:?}",
+        pair.sync_b.outbox()
+    );
+    // The note takes a name another object takes at once.
+    let root = pair.a.dir.path();
+    std::fs::rename(root.join(PLAN), root.join("Shared.md")).unwrap();
+    assert_eq!(pair.sync_a.capture().expect("a capture"), 1);
+    // The higher digest yields, so the note's state must stay above the
+    // other object's: its author signs the other object's state lower.
+    let note = pair.sync_a.state_digest(&rid).expect("the note's state");
+    pair.b.write("Shared.md", b"# Other\n");
+    pair.sync_b.capture().expect("a capture");
+    let mut tries = 0;
+    while pair.sync_b.outbox().last().expect("signed") >= &note {
+        tries += 1;
+        assert!(tries < 64, "no state below the note's digest");
+        pair.b
+            .write("Shared.md", format!("# Other {tries}\n").as_bytes());
+        pair.sync_b.capture().expect("a capture");
     }
-    panic!("the note never yielded");
+    both_rounds(&mut pair).await;
+    both_rounds(&mut pair).await;
+    assert_eq!(pair.a.files(), pair.b.files());
+    assert_ne!(pair.sync_a.local_path(&rid).as_deref(), Some("Shared.md"));
+    let file = pair.sync_a.text_file(&rid).unwrap().unwrap();
+    let carried = file
+        .records
+        .iter()
+        .any(|r| !r.snapshot && r.meta.iter().any(|entry| entry.key == "path"));
+    assert!(carried, "{:?}", file.records);
+    assert!(pair.sync_a.in_text_mode(&rid));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
