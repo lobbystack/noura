@@ -307,6 +307,8 @@ pub struct WorkspaceSync {
     missing_checked: Option<std::time::Instant>,
     /// The objects a rewind writes again, which matching leaves alone.
     lagging: BTreeSet<Id>,
+    /// Whether the engine's authorship map needs the journal's latest.
+    authors_dirty: bool,
 }
 
 /// What handling one realtime frame did (§23).
@@ -588,6 +590,7 @@ impl WorkspaceSync {
             key_stops: BTreeSet::new(),
             text: text::TextRuntime::default(),
             presence: presence::PresenceRuntime::default(),
+            authors_dirty: true,
         };
         sync.want_entries();
         sync.save()?;
@@ -740,6 +743,7 @@ impl WorkspaceSync {
             text: text::TextRuntime::default(),
             presence: presence::PresenceRuntime::default(),
             state,
+            authors_dirty: true,
         };
         if let Some(next) = next.get(&sync.state.domain) {
             sync.state.own.next = sync.state.own.next.max(*next);
@@ -1296,6 +1300,87 @@ impl WorkspaceSync {
         self.killed_after_page = true;
     }
 
+    /// The account of the device `device`, from the workspace policy or
+    /// this device's own credentials.
+    fn author_account(&self, device: &Id) -> Option<Id> {
+        if *device == self.credentials.keys.device() {
+            return Some(self.credentials.account);
+        }
+        self.remote
+            .as_ref()
+            .and_then(|remote| remote.policy.head_snapshot().account_of(device))
+    }
+
+    /// Hands the engine what the journal knows of file authors, workspace
+    /// members and domain readers, for the Rule of Two.
+    fn publish_authors(&mut self) {
+        use sync_protocol::records::PolicyKind;
+        let own = self.credentials.account.to_hex();
+        let short = |id: &Id| -> String { id.to_hex().chars().take(8).collect() };
+        let mut members: BTreeMap<Id, String> = BTreeMap::new();
+        let mut domains: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
+        for change in &self.state.policy {
+            let change = &change.body;
+            match &change.kind {
+                PolicyKind::Genesis { .. } => {
+                    for head in change.heads.iter() {
+                        members.insert(head.account, String::new());
+                    }
+                }
+                PolicyKind::AddMember { account, .. } => {
+                    members.insert(*account, String::new());
+                }
+                PolicyKind::RemoveMember { account } => {
+                    members.remove(account);
+                }
+                PolicyKind::CreateDomain { domain, access, .. } => {
+                    domains.insert(*domain, access.iter().map(|grant| grant.account).collect());
+                }
+                PolicyKind::SetAccess { domain, access } => {
+                    domains.insert(*domain, access.iter().map(|grant| grant.account).collect());
+                }
+                PolicyKind::DeleteDomain { domain } => {
+                    domains.remove(domain);
+                }
+                _ => {}
+            }
+        }
+        let mut ids: BTreeSet<Id> = members.keys().copied().collect();
+        for readers in domains.values() {
+            ids.extend(readers.iter().copied());
+        }
+        let person = |account: Id| local_core::Person {
+            account: account.to_hex(),
+            label: if account.to_hex() == own {
+                "You".to_owned()
+            } else {
+                format!("Account {}", short(&account))
+            },
+        };
+        let people: Vec<local_core::Person> = ids.into_iter().map(person).collect();
+        let domain_readers: Vec<(String, Vec<local_core::Person>)> = domains
+            .into_iter()
+            .map(|(domain, readers)| (domain.to_hex(), readers.into_iter().map(person).collect()))
+            .collect();
+        let files: Vec<(String, String, Option<String>)> = self
+            .state
+            .objects
+            .values()
+            .filter_map(|object| {
+                let local = object.local.as_ref()?;
+                Some((
+                    local.path.clone(),
+                    local.revision.to_hex(),
+                    object.author.map(|account| account.to_hex()),
+                ))
+            })
+            .collect();
+        self.engine
+            .set_sync_people(true, Some(own), people, domain_readers);
+        self.engine.set_file_authors(files);
+        self.authors_dirty = false;
+    }
+
     /// Writes the journal, with the workspace domain's part in its place
     /// wherever the device works.
     fn save(&mut self) -> Result<(), SyncError> {
@@ -1315,6 +1400,9 @@ impl WorkspaceSync {
         }
         self.saved.save(&self.journal, &mut self.state)?;
         self.forget_ended_text();
+        if self.authors_dirty {
+            self.publish_authors();
+        }
         // An approval offer anchors the latest accepted checkpoint (§10).
         let accepted = self
             .state
@@ -1803,6 +1891,7 @@ impl WorkspaceSync {
             }
         }
         self.state.policy = policy_changes(&remote.policy);
+        self.authors_dirty = true;
         let epochs: Vec<_> = remote.epochs_oldest_first().into_iter().cloned().collect();
         // Epochs this device accepted that a replacement ended: its own
         // records under them are written again (§9).
@@ -1973,6 +2062,7 @@ impl WorkspaceSync {
         };
         let refreshed = service.refresh_policy(&mut remote).await;
         self.state.policy = policy_changes(&remote.policy);
+        self.authors_dirty = true;
         self.remote = Some(remote);
         refreshed.map(|_| ())
     }
@@ -2075,6 +2165,7 @@ impl WorkspaceSync {
     /// reaches the disk before this returns. Works without a network.
     /// Returns how many changes it signed.
     pub fn capture(&mut self) -> Result<usize, SyncError> {
+        self.authors_dirty = true;
         // A held domain takes no new encryption; the files keep their
         // changes until the hold ends (§9).
         if self.stopped.is_some()
@@ -2582,6 +2673,8 @@ impl WorkspaceSync {
         object.object_id = found.object_id.clone();
         object.base = Some(key);
         object.cover_all = false;
+        object.author = Some(self.credentials.account);
+        self.authors_dirty = true;
         Ok(())
     }
 
@@ -2977,6 +3070,8 @@ impl WorkspaceSync {
         object.local = None;
         object.base = Some(key);
         object.delete_again = false;
+        object.author = Some(self.credentials.account);
+        self.authors_dirty = true;
         Ok(())
     }
 
@@ -5142,6 +5237,9 @@ impl WorkspaceSync {
         fetched: Bodies,
     ) -> Result<usize, SyncError> {
         let own = self.credentials.keys.device();
+        if !records.is_empty() {
+            self.authors_dirty = true;
+        }
         let mut touched: Vec<Id> = Vec::new();
         let mut contents: Bodies = fetched;
         let mut applied = 0;

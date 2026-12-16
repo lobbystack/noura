@@ -50,6 +50,7 @@ mod escape;
 mod file_tree;
 mod files;
 mod following_links;
+mod gates;
 mod grants;
 mod ignored_files;
 mod image_viewer;

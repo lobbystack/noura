@@ -218,7 +218,8 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
                     "url": "https://www.notes.example.com/prune",
                     "snippet": "Pinch the suckers."
                 }
-            ]
+            ],
+            "untrusted": "web"
         })
     );
     assert_eq!(chat.provider.requests()[1].tools, ai::chat_tools(&[]));
@@ -241,7 +242,8 @@ fn a_scripted_search_gets_titles_addresses_and_snippets_and_the_chat_records_eac
             "url": "https://garden.example.com/tomatoes",
             "content_type": "text/html",
             "truncated": false,
-            "text": "Growing tomatoes\n\nPlant them in full sun."
+            "text": "Growing tomatoes\n\nPlant them in full sun.",
+            "untrusted": "web"
         })
     );
     chat.answer(2, "Water them weekly.");
@@ -798,7 +800,7 @@ fn search_failures_reach_the_chat_as_public_errors_without_what_the_service_answ
         json!({ "error": {
             "code": "web_search_failed",
             "message": "The search didn't work. Try again."
-        }})
+        }, "untrusted": "web" })
     );
     chat.call(1, "call_2", "noura__web_search", search("rate limited"));
     assert_eq!(
@@ -806,7 +808,7 @@ fn search_failures_reach_the_chat_as_public_errors_without_what_the_service_answ
         json!({ "error": {
             "code": "web_search_rate_limited",
             "message": "The search services are busy. Try again in a few minutes."
-        }})
+        }, "untrusted": "web" })
     );
     chat.answer(2, "The search isn't answering.");
 
@@ -938,7 +940,8 @@ fn the_live_web_client_answers_a_chat_through_the_request_boundary() {
                 "title": "Tomato care guide",
                 "url": "https://garden.example.com/tomatoes",
                 "snippet": "Water & feed tomatoes weekly."
-            }]
+            }],
+            "untrusted": "web"
         })
     );
     {

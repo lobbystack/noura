@@ -449,12 +449,17 @@ impl WorkspaceSync {
         let same = live
             .iter()
             .find(|(_, c)| !c.delete && c.path == local.path && c.revision == local.revision);
-        let object = self.state.objects.get_mut(&rid).expect("listed");
-        object.local = Some(local.clone());
         if let Some((key, _)) = same {
+            let author = self.author_account(&key.device);
+            let object = self.state.objects.get_mut(&rid).expect("listed");
+            object.local = Some(local.clone());
             object.base = Some(*key);
+            object.author = author;
+            self.authors_dirty = true;
             return Ok(());
         }
+        let object = self.state.objects.get_mut(&rid).expect("listed");
+        object.local = Some(local.clone());
         object.base = None;
         self.hold_file(rid, local);
         for (key, _) in live {
@@ -607,14 +612,20 @@ impl WorkspaceSync {
                     .delete_synced(&local.path, &local.revision.to_hex())
                     .map_err(core)?;
             }
+            let author = self.author_account(&key.device);
             let object = self.state.objects.get_mut(&rid).expect("listed");
             object.local = None;
             object.base = Some(key);
+            object.author = author;
+            self.authors_dirty = true;
             return Ok(());
         }
         let (body, revision) = self.state_body(&rid, &key, &BTreeMap::new())?;
         self.place(&rid, &content.path, &body, revision)?;
-        self.state.objects.get_mut(&rid).expect("listed").base = Some(key);
+        let author = self.author_account(&key.device);
+        let object = self.state.objects.get_mut(&rid).expect("listed");
+        object.base = Some(key);
+        object.author = author;
         // A text-mode note's document takes the file as its own again.
         self.text_settle(rid)
     }

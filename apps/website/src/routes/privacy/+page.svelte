@@ -50,15 +50,24 @@
 
 	<h3>When you visit noura.app</h3>
 	<p>
-		The site sets no tracking or advertising cookies and runs no analytics. Our
-		hosting provider, {legal.websiteHost}, records standard server logs: your IP
-		address, browser type, the page you requested, and the time. We use these
-		logs to keep the site running and secure.
+		The site sets no cookies and stores no analytics identifier in your browser.
+		SvelteKit, the framework behind the site, keeps scroll position and page
+		state in session storage for the current tab; the browser clears it when you
+		close the tab. We count page views with {legal.analyticsProvider} in cookieless
+		mode. Your browser sends {legal.analyticsProvider} the page address, the referring
+		site, and your browser and device details. {legal.analyticsProvider} hashes your
+		IP address with a daily salt to count visits without a persistent identifier,
+		does not store the address, and adds no location data in this mode. We use these
+		counts to see which pages people visit. The site does not record sessions, capture
+		clicks or form entries, run surveys, or evaluate feature flags. No workspace or
+		account data is involved.
 	</p>
 	<p>
-		Your browser stores your cookie choice locally. See the <a
-			href={resolve('/cookies/')}>cookie policy</a
-		>.
+		Our hosting provider, {legal.websiteHost}, records standard server logs:
+		your IP address, browser type, the page you requested, and the time. We use
+		these logs to keep the site running and secure. See the
+		<a href={resolve('/cookies/')}>cookie policy</a>. To turn off visit counting
+		in your browser, add <code>?noph</code> to any noura.app URL.
 	</p>
 
 	<h3>When you download or update the app</h3>
@@ -94,17 +103,18 @@
 			of it.
 		</li>
 		<li>
-			<strong>Web search.</strong> Web search stays on until you turn it off in the
-			AI settings. When a chat or an Orb searches the web, Noura sends the query from
-			your device to that chat's AI provider if the provider searches the web itself:
-			OpenAI, including your ChatGPT plan, Anthropic, DeepSeek, xAI, or OpenRouter.
-			With any other provider, or when that search fails, Noura sends the query to
+			<strong>Web search.</strong> Web search stays on until you turn it off in
+			the AI settings. When a chat or an Orb searches the web, Noura sends the
+			query from your device to that chat's AI provider if the provider searches
+			the web itself: OpenAI, including your ChatGPT plan, Anthropic, DeepSeek,
+			xAI, or OpenRouter. With any other provider, or when that search fails,
+			Noura sends the query to
 			<a href="https://exa.ai/privacy-policy">Exa</a>,
 			<a href="https://parallel.ai/privacy-policy">Parallel</a>, or
-			<a href="https://www.tavily.com/privacy">Tavily</a>, which need no account.
-			Each gets the query and your IP address and handles them under its own
-			privacy policy. When the AI reads a web page, that site gets your IP address,
-			as it would from your browser. We don't receive any of it.
+			<a href="https://www.tavily.com/privacy">Tavily</a>, which need no
+			account. Each gets the query and your IP address and handles them under
+			its own privacy policy. When the AI reads a web page, that site gets your
+			IP address, as it would from your browser. We don't receive any of it.
 		</li>
 		<li>
 			<strong>API keys.</strong> Noura stores provider keys and your ChatGPT sign-in
@@ -246,7 +256,7 @@
 		</li>
 		<li>
 			<strong>our legitimate interest</strong> in keeping the website and sync secure,
-			preventing abuse, and answering your messages
+			counting website visits, preventing abuse, and answering your messages
 		</li>
 		<li>
 			<strong>legal obligations</strong>, such as keeping tax and accounting
@@ -264,6 +274,12 @@
 					{legal.websiteHost} hosts the website and sits in front of the sync server
 					to protect it. It sees your IP address and the encrypted requests your devices
 					send.
+				</li>
+				<li>
+					{legal.analyticsProvider} counts visits to noura.app for us. It receives
+					the pageview data described above and stores it in {legal.analyticsRegion},
+					under its
+					<a href={legal.analyticsProviderPrivacyUrl}>privacy policy</a>.
 				</li>
 				<li>
 					{legal.syncHost} ({legal.syncHostEntity}) runs the sync servers in {legal.syncRegion},
@@ -306,6 +322,11 @@
 				<td>{legal.websiteHost}</td>
 				<td>Website and traffic to the sync server</td>
 				<td>United States company, with servers worldwide</td>
+			</tr>
+			<tr>
+				<td>{legal.analyticsProvider}</td>
+				<td>Cookieless website visit counts</td>
+				<td>{legal.analyticsRegion}</td>
 			</tr>
 			<tr>
 				<td>{legal.syncHost}</td>
@@ -357,6 +378,10 @@
 	<h2 id="retention">How long we keep it</h2>
 	<ul>
 		<li>Website server logs: 30 days</li>
+		<li>
+			Website pageview events in {legal.analyticsProvider}: up to 7 years, the
+			retention period set for our project
+		</li>
 		<li>Sync server logs: up to 14 days</li>
 		<li>Sign-in links and codes: up to 10 minutes</li>
 		<li>

@@ -28,6 +28,7 @@ use crate::{
 
 mod activity;
 mod agent_writes;
+mod authorship;
 mod chat_journal;
 mod chats;
 mod consent;
@@ -53,6 +54,7 @@ mod stage;
 mod synced;
 mod trash;
 
+pub use authorship::{AuthorRecord, Person};
 use chat_journal::*;
 use chats::FailedChatRecovery;
 use durable::*;
@@ -172,6 +174,8 @@ pub struct WorkspaceEngine {
     /// Test hook: how many changes runs logged.
     #[cfg(any(test, feature = "test-hooks"))]
     run_changes_logged: AtomicU64,
+    /// Who last wrote each file, from the sync journal.
+    authorship: Mutex<authorship::AuthorshipState>,
 }
 
 impl WorkspaceEngine {
@@ -361,6 +365,7 @@ impl WorkspaceEngine {
             write_back_fault: Mutex::new(None),
             #[cfg(any(test, feature = "test-hooks"))]
             run_changes_logged: AtomicU64::new(0),
+            authorship: Mutex::new(authorship::AuthorshipState::default()),
         };
         engine.recover_pending_chat_mutations()?;
         if rebuild {
@@ -377,6 +382,85 @@ impl WorkspaceEngine {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Sets who this device's sync account and the workspace's members
+    /// are, and who reads each restricted domain: device state the sync
+    /// journal supplies.
+    pub fn set_sync_people(
+        &self,
+        synced: bool,
+        own: Option<String>,
+        members: Vec<Person>,
+        domains: Vec<(String, Vec<Person>)>,
+    ) {
+        let mut state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.synced = synced;
+        state.own = own;
+        state.members = members;
+        state.domains = domains.into_iter().collect();
+    }
+
+    /// Replaces the file authorship map from the sync journal.
+    pub fn set_file_authors(&self, files: Vec<(String, String, Option<String>)>) {
+        let mut state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.files = files
+            .into_iter()
+            .map(|(path, revision, account)| (path, (revision, account)))
+            .collect();
+    }
+
+    /// Records that `path` holds `revision`, written by `account`, or by an
+    /// unknown signer when none.
+    pub fn note_file_author(&self, path: &str, revision: &str, account: Option<&str>) {
+        let mut state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.files.insert(
+            path.to_owned(),
+            (revision.to_owned(), account.map(str::to_owned)),
+        );
+    }
+
+    /// What the journal knows of `path`'s author at `revision`.
+    pub fn author_of(&self, path: &str, revision: &str) -> AuthorRecord {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        match state.files.get(path) {
+            Some((known, account)) if known == revision => AuthorRecord::Known {
+                account: account.clone(),
+            },
+            Some(_) => AuthorRecord::Changed,
+            None => AuthorRecord::NoEntry,
+        }
+    }
+
+    /// Whether this folder syncs.
+    pub fn workspace_syncs(&self) -> bool {
+        self.authorship
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .synced
+    }
+
+    /// Whether this folder syncs and has another member than this device's
+    /// account.
+    pub fn shared_workspace(&self) -> bool {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.synced && state.shared()
+    }
+
+    /// The label of `account` in this workspace's membership.
+    pub fn member_label(&self, account: &str) -> String {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        state.label(account)
+    }
+
+    /// The readers of `domain`, a restricted domain's hex ID or `None` for
+    /// the workspace domain.
+    pub fn domain_readers(&self, domain: Option<&str>) -> Vec<Person> {
+        let state = self.authorship.lock().unwrap_or_else(|e| e.into_inner());
+        match domain {
+            Some(domain) => state.domains.get(domain).cloned().unwrap_or_default(),
+            None => state.members.clone(),
+        }
     }
     /// Resolve a workspace-managed relative path for a native desktop action.
     ///

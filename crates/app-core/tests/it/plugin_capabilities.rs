@@ -332,6 +332,7 @@ fn plugin_tools_list_while_the_plugin_is_on_and_arguments_that_fail_the_schema_n
         read_only,
         effect,
         words,
+        ..
     } = &tools[0];
     // The probe's manifest names no tool under read-only, and the probe
     // says nothing of what its tool does.

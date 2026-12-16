@@ -357,6 +357,31 @@ pub fn sandbox_status() -> &'static orb_runtime::SandboxStatus {
     STATUS.get_or_init(orb_runtime::probe)
 }
 
+/// Every file under `root`, with its bytes, by relative path.
+pub fn files_recursive(root: &Path) -> Vec<(String, Vec<u8>)> {
+    fn walk(root: &Path, folder: &Path, found: &mut Vec<(String, Vec<u8>)>) {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let relative = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if metadata.is_dir() {
+                walk(root, &path, found);
+            } else {
+                found.push((relative, std::fs::read(&path).unwrap_or_default()));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, root, &mut found);
+    found
+}
+
 /// A workspace folder with files, and the app data beside it.
 pub struct Fixture {
     pub app_data: tempfile::TempDir,

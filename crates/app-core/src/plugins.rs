@@ -379,6 +379,9 @@ pub struct PluginTool {
     /// What a run step reads while the tool runs and once it finished,
     /// and what an approval asks with, from the plugin's manifest.
     pub words: Option<plugin_host::ToolWord>,
+    /// The hosts its plugin's network capability declares, so a call with
+    /// workspace text in its arguments asks after untrusted content.
+    pub network_hosts: Vec<String>,
 }
 
 /// What a plugin view shows: the view, or why it can't be drawn.

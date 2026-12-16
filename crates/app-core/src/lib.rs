@@ -23,6 +23,8 @@ pub mod account;
 mod agent;
 mod ai;
 mod app;
+mod authorship;
+pub use authorship::Author;
 pub mod approvals;
 mod calendar_grid;
 mod commands;

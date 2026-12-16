@@ -374,6 +374,7 @@ dependencies = [
  "parking_lot",
  "plugin-host",
  "proptest",
+ "psl",
  "reqwest 0.13.4",
  "rusqlite",
  "rustls-native-certs",

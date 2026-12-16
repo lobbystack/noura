@@ -696,6 +696,10 @@ pub struct Object {
     /// The text lineage the note's document follows, in text mode (§22).
     #[serde(default)]
     pub text: Option<Id>,
+    /// The account of the device that signed the change the local file
+    /// holds at its last revision, for the Rule of Two.
+    #[serde(default)]
+    pub author: Option<Id>,
 }
 
 /// A file on this device, as sync last left or saw it.

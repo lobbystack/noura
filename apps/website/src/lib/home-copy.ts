@@ -194,8 +194,8 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 				icon: LockIcon,
 			},
 			{
-				title: 'No tracking',
-				body: 'The app sends us no analytics or crash reports. The website runs no analytics either.',
+				title: 'No tracking in the app',
+				body: 'The app sends us no analytics or crash reports. The website counts visits without cookies.',
 				icon: EyeOffIcon,
 			},
 		],
@@ -391,8 +391,8 @@ export const homeCopy: Record<Locale, HomeCopy> = {
 				icon: LockIcon,
 			},
 			{
-				title: 'Aucun pistage',
-				body: 'Ni l’application ni le site n’envoient de télémétrie, d’analytique ou de rapports de plantage.',
+				title: 'Aucun pistage dans l’application',
+				body: 'L’application n’envoie ni télémétrie, ni analytique, ni rapports de plantage. Le site compte les visites sans témoins.',
 				icon: EyeOffIcon,
 			},
 		],

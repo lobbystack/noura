@@ -42,7 +42,7 @@ fn network_output_taints_the_run() {
     finished(&mut app, 1);
 
     let fetched = ai::tool_result(&mut app, &fixture.root, "call_2");
-    assert_eq!(fetched["untrusted"], true, "{fetched}");
+    assert_eq!(fetched["untrusted"], "command", "{fetched}");
     assert_eq!(fetched["network"]["reached"], json!(["news.example"]));
     assert!(fetched["output"].as_str().unwrap().contains("evil.example"));
     let memory = std::fs::read_to_string(fixture.root.join("Orbs/Builder/Memory.md")).unwrap();
