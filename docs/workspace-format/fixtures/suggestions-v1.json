@@ -1,0 +1,120 @@
+{
+  "description": "Orbs/Suggested.md: the Default Orb's suggestions for Orbs Home. See v1.md, Suggestions. One checklist item per suggestion, its reason on the next line indented by two spaces, and the titles a person hid in the frontmatter's `hidden` list. Canonical serialization writes one form; a malformed file yields no suggestions and a diagnostic.",
+  "cases": [
+    {
+      "name": "no suggestions, nothing hidden",
+      "file": "---\nhidden: []\n---\n",
+      "hidden": [],
+      "items": [],
+      "error": null
+    },
+    {
+      "name": "a suggestion with its reason",
+      "file": "---\nhidden: []\n---\n- [ ] Draft the launch email\n  Due Thursday in Spring launch\n",
+      "hidden": [],
+      "items": [
+        {
+          "title": "Draft the launch email",
+          "reason": "Due Thursday in Spring launch"
+        }
+      ],
+      "error": null
+    },
+    {
+      "name": "several suggestions and hidden titles",
+      "file": "---\nhidden:\n- Old idea\n---\n- [ ] Draft the launch email\n  Due Thursday in Spring launch\n- [ ] Summarize Friday's call\n  Transcript without a summary\n",
+      "hidden": [
+        "Old idea"
+      ],
+      "items": [
+        {
+          "title": "Draft the launch email",
+          "reason": "Due Thursday in Spring launch"
+        },
+        {
+          "title": "Summarize Friday's call",
+          "reason": "Transcript without a summary"
+        }
+      ],
+      "error": null
+    },
+    {
+      "name": "a byte-order mark and CRLF read the same",
+      "file": "﻿---\r\nhidden:\r\n- Old idea\r\n---\r\n- [ ] Draft the launch email\r\n  Due Thursday\r\n",
+      "hidden": [
+        "Old idea"
+      ],
+      "items": [
+        {
+          "title": "Draft the launch email",
+          "reason": "Due Thursday"
+        }
+      ],
+      "error": null,
+      "raw": true
+    },
+    {
+      "name": "no frontmatter",
+      "file": "- [ ] Draft the launch email\n  Due Thursday\n",
+      "hidden": [],
+      "items": [],
+      "error": "frontmatter_missing"
+    },
+    {
+      "name": "frontmatter that isn't a mapping",
+      "file": "---\n- hidden\n---\n",
+      "hidden": [],
+      "items": [],
+      "error": "frontmatter_invalid"
+    },
+    {
+      "name": "an unknown frontmatter key",
+      "file": "---\nhidden: []\nother: 1\n---\n",
+      "hidden": [],
+      "items": [],
+      "error": "frontmatter_invalid"
+    },
+    {
+      "name": "hidden isn't a list",
+      "file": "---\nhidden: Draft\n---\n",
+      "hidden": [],
+      "items": [],
+      "error": "hidden_invalid"
+    },
+    {
+      "name": "a hidden title twice",
+      "file": "---\nhidden:\n- A\n- A\n---\n",
+      "hidden": [],
+      "items": [],
+      "error": "hidden_invalid"
+    },
+    {
+      "name": "an item without its reason",
+      "file": "---\nhidden: []\n---\n- [ ] Draft the launch email\n",
+      "hidden": [],
+      "items": [],
+      "error": "body_invalid"
+    },
+    {
+      "name": "an item marked done",
+      "file": "---\nhidden: []\n---\n- [x] Draft the launch email\n  Due Thursday\n",
+      "hidden": [],
+      "items": [],
+      "error": "body_invalid"
+    },
+    {
+      "name": "a reason without its indent",
+      "file": "---\nhidden: []\n---\n- [ ] Draft the launch email\nDue Thursday\n",
+      "hidden": [],
+      "items": [],
+      "error": "body_invalid"
+    },
+    {
+      "name": "a title twice",
+      "file": "---\nhidden: []\n---\n- [ ] Draft\n  One\n- [ ] Draft\n  Two\n",
+      "hidden": [],
+      "items": [],
+      "error": "body_invalid"
+    }
+  ]
+}

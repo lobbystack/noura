@@ -12,8 +12,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CoreError, CredentialStore, ErrorCategory, KeylessPool, LiveWeb, NativeSearch, Result,
-    SystemCredentials, WebAccessLimits, WebAccessProvider, WebAccessProviderConfig,
+    CoreError, CredentialStore, ErrorCategory, KeylessPool, LiveWeb, NativeSearch, ProfileKeys,
+    Result, SystemVault, WebAccessLimits, WebAccessProvider, WebAccessProviderConfig,
     WebAccessService, WebFetchInput, WebFetchResponse, WebSearchInput, WebSearchResponse,
 };
 
@@ -27,6 +27,12 @@ const SETTINGS_VERSION: u32 = 2;
 pub trait WebClient: Send + Sync {
     /// The provider that searches with `native` first, when there is one.
     fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider>;
+
+    /// The service a search with `native` goes to, as its display name and
+    /// host, before the search starts.
+    fn search_destination(&self, _native: Option<NativeSearch>) -> (String, String) {
+        ("Exa".to_owned(), "mcp.exa.ai".to_owned())
+    }
 }
 
 /// The live web over HTTPS on this device's network. Its keyless services
@@ -45,6 +51,22 @@ impl LiveWebClient {
 impl WebClient for LiveWebClient {
     fn provider(&self, native: Option<NativeSearch>) -> Arc<dyn WebAccessProvider> {
         Arc::new(LiveWeb::https(self.pool.clone(), native))
+    }
+
+    fn search_destination(&self, native: Option<NativeSearch>) -> (String, String) {
+        if let Some(native) = native {
+            let host = native
+                .base
+                .as_deref()
+                .and_then(|base| url::Url::parse(base).ok())
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_else(|| native.api.host().to_owned());
+            return (native.api.name().to_owned(), host);
+        }
+        match self.pool.pin() {
+            Some(service) => (service.name().to_owned(), service.host().to_owned()),
+            None => ("Exa".to_owned(), "mcp.exa.ai".to_owned()),
+        }
     }
 }
 
@@ -132,7 +154,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl WebFoundation {
     /// Open the web settings at `settings_path`.
     pub fn open(settings_path: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with(settings_path, Arc::new(SystemCredentials))
+        let settings_path = settings_path.as_ref();
+        let app_data = crate::profile::app_data_of_config(settings_path, "ai/web.json");
+        let keys = ProfileKeys::open(app_data, Arc::new(SystemVault))?;
+        let _ = keys.ensure_migrated();
+        Self::open_with(settings_path, keys.credentials())
     }
 
     /// [`WebFoundation::open`], with the Brave Search key an older version

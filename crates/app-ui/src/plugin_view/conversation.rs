@@ -645,6 +645,9 @@ pub(super) fn composer(ui: &mut Ui, node: &ViewNode, parts: &ComposerParts, kit:
                                     );
                                 }
                                 ViewKind::Button { label } => tool_button(ui, child, label, kit),
+                                ViewKind::Host(app_core::HostKind::ComposerLocation) => {
+                                    crate::location::composer_chip(ui, kit.app, &child.id);
+                                }
                                 _ => {}
                             });
                         }
@@ -746,6 +749,24 @@ fn folded(ui: &mut Ui, node: &ViewNode, kit: &mut Kit) {
                                         value: InputValue::Choice(Some(choice.id.clone())),
                                     }));
                                 }
+                                ui.close();
+                            }
+                        }
+                    }
+                    ViewKind::Host(app_core::HostKind::ComposerLocation) => {
+                        let menu = kit.app.composer_move_menu();
+                        let platform = kit.app.platform();
+                        crate::common::menu_label(ui, "Where it runs");
+                        for place in &menu.places {
+                            let checked = place.current;
+                            let enabled = place.unavailable.is_none() && !place.current;
+                            let detail = place.unavailable.map(|reason| reason.label());
+                            let label = place.location.name(platform);
+                            let item = crate::common::menu_item(
+                                ui, None, &label, detail, checked, enabled,
+                            );
+                            if item.clicked() {
+                                let _ = kit.app.pick_composer_place(&place.location.id());
                                 ui.close();
                             }
                         }

@@ -376,6 +376,14 @@ pub struct PluginTool {
     /// What the tool says it does beyond answering, which decides when a
     /// run asks before it calls the tool, or none when it doesn't say.
     pub effect: Option<plugin_host::ToolEffect>,
+    /// Whether the tool performs its effect once per idempotency key.
+    pub idempotency: Option<plugin_host::ToolIdempotency>,
+    /// What a run step reads while the tool runs and once it finished,
+    /// and what an approval asks with, from the plugin's manifest.
+    pub words: Option<plugin_host::ToolWord>,
+    /// The hosts its plugin's network capability declares, so a call with
+    /// workspace text in its arguments asks after untrusted content.
+    pub network_hosts: Vec<String>,
 }
 
 /// What a plugin view shows: the view, or why it can't be drawn.
@@ -569,12 +577,16 @@ pub(crate) struct ToolCall {
     plugin: Arc<RunningPlugin>,
     name: String,
     arguments: String,
+    key: Option<String>,
 }
 
 impl ToolCall {
     /// Run the tool in its plugin and wait for its answer.
     pub(crate) fn run(&self) -> Result<String, AppError> {
-        match self.plugin.call_tool(&self.name, &self.arguments) {
+        match self
+            .plugin
+            .call_tool(&self.name, &self.arguments, self.key.as_deref())
+        {
             Ok(Ok(answer)) => Ok(answer),
             Ok(Err(message)) => Err(AppError::new("plugin_tool_failed", message)),
             Err(error) => {
@@ -2255,7 +2267,13 @@ impl Plugins {
     /// A call to the tool `name` of the plugin `plugin`, once `arguments`
     /// match its schema. A call that doesn't match never reaches the
     /// plugin.
-    fn tool_call(&self, plugin: &str, name: &str, arguments: &str) -> Result<ToolCall, AppError> {
+    fn tool_call(
+        &self,
+        plugin: &str,
+        name: &str,
+        arguments: &str,
+        key: Option<&str>,
+    ) -> Result<ToolCall, AppError> {
         let found = self.drawing().find_map(|(id, running)| {
             (id == plugin).then_some(running).and_then(|running| {
                 let tool: &ToolEntry = running
@@ -2299,6 +2317,7 @@ impl Plugins {
             plugin: running,
             name: name.to_owned(),
             arguments: arguments.to_owned(),
+            key: key.map(str::to_owned),
         })
     }
 
@@ -2361,7 +2380,7 @@ impl Plugins {
                 ));
             }
         }
-        self.tool_call(plugin, name, arguments)
+        self.tool_call(plugin, name, arguments, None)
     }
 
     /// Draw the plugin `id`'s views again, as after another caller ran it.

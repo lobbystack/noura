@@ -1048,7 +1048,7 @@ fn the_binary_refuses_a_partial_or_unknown_polar_setting() {
             ][..],
             "HTTPS",
         ),
-        (&full[..6], "NOURA_MERCHANT_PHONE"),
+        (&full[..5], "NOURA_MERCHANT_EMAIL"),
     ] {
         let output = std::process::Command::new(crate::support::BIN)
             .arg("serve")
@@ -1594,7 +1594,6 @@ async fn serve_sells_no_plans_before_the_accounts_are_grandfathered() {
         ("NOURA_MERCHANT_NAME", "Example Inc."),
         ("NOURA_MERCHANT_ADDRESS", "1 Example Street"),
         ("NOURA_MERCHANT_EMAIL", "billing@example.com"),
-        ("NOURA_MERCHANT_PHONE", "+1 418 555 0100"),
     ];
     let serve = || {
         let mut command = std::process::Command::new(crate::support::BIN);

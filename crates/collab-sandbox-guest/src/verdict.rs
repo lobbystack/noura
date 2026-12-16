@@ -160,3 +160,42 @@ fn check_meta(kind: Kind, object_id: &str, meta: &[Meta]) -> Result<(), Unreadab
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sync_protocol::codec::{Bytes, Text};
+
+    fn path_meta(path: &str) -> Meta {
+        Meta {
+            key: Text::new("path").unwrap(),
+            seq: 0,
+            value: Some(Bytes(path.as_bytes().to_vec())),
+        }
+    }
+
+    #[test]
+    fn canonical_names_windows_cannot_store_are_readable_text_paths() {
+        for path in [
+            "PDFs/HEC: Lecture?.pdf",
+            "Notes/Question? | Draft*.md",
+            "Notes/CON.md",
+            "Notes/Plan.",
+            "Notes/Plan ",
+            "Notes/a\u{0007}b.md",
+        ] {
+            assert_eq!(
+                check_meta(Kind::Update, "", &[path_meta(path)]),
+                Ok(()),
+                "{path}"
+            );
+        }
+        for path in ["Notes/a\0b.md", "/Notes/Plan.md", ".git/config", "Notes/../Plan.md"] {
+            assert_eq!(
+                check_meta(Kind::Update, "", &[path_meta(path)]),
+                Err(Unreadable::MetaPath),
+                "{path}"
+            );
+        }
+    }
+}

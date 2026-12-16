@@ -23,6 +23,8 @@ pub mod account;
 mod agent;
 mod ai;
 mod app;
+mod authorship;
+pub use authorship::Author;
 pub mod approvals;
 mod calendar_grid;
 mod commands;
@@ -98,19 +100,24 @@ pub use ai::orbs::panel::{
     ANYWHERE as RUNS_ANYWHERE, CapabilityChoice, OrbCapabilities, RunsOnPlace,
 };
 pub use ai::prompt::{RULES as AI_PROMPT_RULES, Rule as AiPromptRule};
+#[cfg(feature = "test-hooks")]
+pub use ai::run::machine::RunState;
 pub use ai::skills::SkillRow;
 pub use ai::waiting::{OrbBadge, RunRef, WaitingItem, WaitingKind};
 pub use ai::{
     AiCatalogModel, AiCatalogProvider, AiProviderChoice, AiProviderInput, AiProviderModel,
-    AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, DEFAULT_CONTEXT_WINDOW, NEW_CHAT_TITLE,
-    OrbsHome, RunLocation, RunRow, WebSearchRow, ai_provider_catalog,
+    AiProviderRow, AiQuestion, AiToolDetail, AiToolPrompt, ChangeKindView, DEFAULT_CONTEXT_WINDOW,
+    FileChange, MoveFacts, MoveMenu, NEW_CHAT_TITLE, OrbsHome, PlaceUnavailable, PlanItemView,
+    PlanState, RunAuthor, RunLocation, RunMessage, RunPlace, RunRow, RunSource, RunStep,
+    RunStepState, RunView, ScheduleRow, StuckReason, Suggestion, ThreadItem, WebSearchRow,
+    ai_provider_catalog,
     chatgpt::{CHATGPT_PLANS_NEEDED, CHATGPT_USAGE_URL, ChatGptStatus},
-    copy::{short_title, shorten},
+    copy::{PluginWords, StepIcon, short_title, shorten},
     run::budgets::AiWaitingRun,
 };
 #[cfg(feature = "test-hooks")]
-pub use ai::{AiRunStop, AiToolGate, estimate_tokens, trigger_run_id};
-pub use ai::{LeaseError, LeaseSite, LeaseTransport};
+pub use ai::{AiRunStop, AiToolGate, TestPlace, estimate_tokens, trigger_run_id};
+pub use ai::{LeaseError, LeaseSite, LeaseTransport, copy, step_detail};
 pub use app::{
     App, Change, DragOut, EMPTY_COMMANDS, GROUP_LIMIT, IgnoredFiles, LinkedNote, Notice,
     NoticeKind, Origin, Palette, PaletteGroup, PaletteItem, PaletteStatus, PluginPlace, Question,
@@ -158,7 +165,8 @@ pub use local_core::chatgpt::ChatGptEndpoints;
 #[cfg(feature = "test-hooks")]
 pub use local_core::chatgpt_fake;
 pub use local_core::{
-    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, MemoryCredentials, MemorySecrets, RemoteImage,
+    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, CredentialVault, MemoryCredentials,
+    MemorySecrets, MemoryVault, Profile, ProfileKeys, RemoteImage, ServiceKind, SyncCredentials,
 };
 pub use speech_kernel::{
     GlobalShortcut, MenuBarItems, NoNotifier, NoPaste, NotificationChosen, Notifier, SpeechDevices,

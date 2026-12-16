@@ -24,6 +24,8 @@ pub(crate) const PILL: &str = "orb-pill";
 /// The empty state's button that opens Settings on AI.
 const OPEN_AI_SETTINGS: &str = "open-ai-settings";
 const CONVERSATION: &str = "conversation";
+/// A finished run card in an Orb thread, before the run's ID.
+const RUN_CARD: &str = "run-card:";
 /// The message box. A press of its stop button names it too.
 const COMPOSER: &str = "composer";
 const RESUME: &str = "resume";
@@ -62,6 +64,7 @@ pub(crate) fn open_orb(state: &mut State, orbs: &[Orb]) -> Option<Orb> {
 /// Show the chat `chat`: the default Orb's plain chat, or an Orb's thread.
 pub(crate) fn open_chat(state: &mut State, chat: &str) {
     state.home = false;
+    state.run = None;
     let orb = ai::read_chat(chat).ok().and_then(|(chat, _)| chat.orb);
     state.orb = orb.filter(|orb| orb != look::DEFAULT_ORB);
     state.chat = Some(chat.to_owned());
@@ -157,6 +160,9 @@ fn current_run(state: &State, orb: &Orb) -> Option<Run> {
 /// with the message box at the bottom, or a way to connect a provider,
 /// and its side panel while that's open.
 pub(crate) fn render(state: &mut State) -> Vec<Node> {
+    if let Some(run) = state.run.clone() {
+        return crate::run::render(state, &run);
+    }
     let mut view = View::panel("ai", Some("Orbs"));
     let providers = match ai::providers() {
         Ok(providers) => providers,
@@ -215,7 +221,7 @@ pub(crate) fn render(state: &mut State) -> Vec<Node> {
         talk,
         (&messages, &runs),
         run.as_ref(),
-        &orb.title,
+        &orb,
         &providers,
     );
     if !busy && let Some((id, choices)) = open_question(&messages) {
@@ -340,9 +346,16 @@ fn draw_messages(
     talk: u32,
     (messages, runs): (&[Message], &[ChatRun]),
     run: Option<&Run>,
-    who: &str,
+    orb: &Orb,
     providers: &[ai::Provider],
 ) {
+    let who = orb.title.as_str();
+    let orb_thread = orb.id != look::DEFAULT_ORB;
+    let orb_runs = if orb_thread {
+        ai::orb_runs(&orb.id, 20).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let mut answers: BTreeMap<usize, usize> = BTreeMap::new();
     for (index, message) in messages.iter().enumerate() {
         if message.kind != MessageKind::ToolResult {
@@ -395,9 +408,57 @@ fn draw_messages(
             .iter()
             .filter(|changed| changed.last_message.as_deref() == Some(message.id.as_str()))
         {
-            draw_changes(view, talk, changed);
+            if orb_thread {
+                if let Some(run) = orb_runs.iter().find(|run| run.id == changed.id)
+                    && run.status != ai::OrbRunStatus::Running
+                {
+                    draw_run_card(view, talk, run);
+                }
+            } else {
+                draw_changes(view, talk, changed);
+            }
         }
     }
+}
+
+/// A finished run in its Orb's Thread as one card that opens the run
+/// view: its title, how it ended, its files and sources, where it ran and
+/// how long it took.
+fn draw_run_card(view: &mut View, talk: u32, run: &ai::OrbRun) {
+    let files = match run.changed_files {
+        0 => None,
+        1 => Some("1 file".to_owned()),
+        files => Some(format!("{files} files")),
+    };
+    let sources = match run.sources {
+        0 => None,
+        1 => Some("1 source".to_owned()),
+        sources => Some(format!("{sources} sources")),
+    };
+    let mut parts = vec![run.status_label.clone()];
+    parts.extend(files);
+    parts.extend(sources);
+    let state = match run.status {
+        ai::OrbRunStatus::Running => ActivityState::Running,
+        ai::OrbRunStatus::Succeeded => ActivityState::Done,
+        ai::OrbRunStatus::Failed => ActivityState::Failed,
+        ai::OrbRunStatus::Interrupted | ai::OrbRunStatus::Cancelled => ActivityState::Stopped,
+    };
+    view.link_row(
+        talk,
+        &format!("{RUN_CARD}{}", run.id),
+        plugin_sdk::LinkRow {
+            title: run
+                .title
+                .clone()
+                .filter(|title| !title.trim().is_empty())
+                .unwrap_or_else(|| "Run".to_owned()),
+            subtitle: Some(parts.join(" \u{b7} ")),
+            state: Some(state),
+            chip: run.place.as_ref().map(|place| place.name.clone()),
+            detail: Some(run.duration.clone()),
+        },
+    );
 }
 
 /// Undo run under a run that changed files, or what its undo left.
@@ -525,79 +586,6 @@ fn is_web_call(message: &Message) -> bool {
         .is_some_and(|name| sources::TOOLS.contains(&name))
 }
 
-/// The words of the tools of the plugins that ship with Noura, by tool
-/// name: what a finished call did, and what a call asks to do while it
-/// waits, runs, or ends without doing it. The asks match Noura's approval
-/// titles.
-const FIRST_PARTY_WORDS: &[(&str, &str, &str)] = &[
-    ("tasks__list", "Listed tasks", "List tasks"),
-    ("tasks__create", "Created a task", "Create a task"),
-    ("tasks__update", "Updated a task", "Update a task"),
-    ("tasks__complete", "Completed a task", "Complete a task"),
-    ("projects__list", "Listed projects", "List projects"),
-    ("projects__create", "Created a project", "Create a project"),
-    ("projects__update", "Updated a project", "Update a project"),
-    ("noura__remember", "Added to memory", "Add to memory"),
-];
-
-/// What a tool call's row reads, `done` once the call did what it asked:
-/// `Created a task` for the Tasks plugin's `create`, what one of Noura's
-/// note tools did, or `Used Recipes: add ingredient` for another plugin's
-/// tool.
-fn tool_title(name: &str, done: bool) -> String {
-    match name {
-        "noura__search_notes" => return "Searched notes".to_owned(),
-        "noura__list_notes" => return "Listed notes".to_owned(),
-        "noura__read" => return "Read a note".to_owned(),
-        _ => {}
-    }
-    if let Some((_, did, ask)) = FIRST_PARTY_WORDS.iter().find(|(tool, ..)| *tool == name) {
-        return (if done { did } else { ask }).to_string();
-    }
-    match name.split_once("__") {
-        Some((plugin, command)) if !plugin.is_empty() && !command.is_empty() => {
-            let mut letters = plugin.chars();
-            let plugin: String = letters
-                .next()
-                .map(|first| first.to_uppercase().chain(letters).collect())
-                .unwrap_or_default();
-            let command = command.replace(['_', '-'], " ");
-            let verb = if done { "Used" } else { "Use" };
-            format!("{verb} {plugin}: {command}")
-        }
-        _ => name.to_owned(),
-    }
-}
-
-/// What a write or an edit does or did, by the path it names: `Writing`
-/// while it runs, then `Created`, `Replaced` or `Edited`, or `Write` and
-/// `Edit` when it didn't happen.
-fn file_title(tool: &str, call: Option<&Message>, result: Option<&Message>) -> Option<String> {
-    let write = match tool {
-        "noura__write" => true,
-        "noura__edit" => false,
-        _ => return None,
-    };
-    let call: serde_json::Value = serde_json::from_str(&call?.content).ok()?;
-    let path = call["path"].as_str()?;
-    let verb = match result {
-        None if write => "Writing",
-        None => "Editing",
-        Some(result) => {
-            let answer: serde_json::Value =
-                serde_json::from_str(&result.content).unwrap_or_default();
-            match (&answer["revision"], &answer["created"]) {
-                (serde_json::Value::String(_), serde_json::Value::Bool(true)) => "Created",
-                (serde_json::Value::String(_), _) if write => "Replaced",
-                (serde_json::Value::String(_), _) => "Edited",
-                _ if write => "Write",
-                _ => "Edit",
-            }
-        }
-    };
-    Some(format!("{verb} {path}"))
-}
-
 /// A tool call as a quiet row in `talk`, with the result that answers it
 /// once there is one: what it asked for and what came back show when you
 /// open it. `message` may be a result whose call isn't in the chat.
@@ -653,17 +641,14 @@ fn draw_tool_call(
         MessageStatus::Cancelled | MessageStatus::Interrupted => ActivityState::Stopped,
         MessageStatus::Failed => ActivityState::Failed,
     };
-    let title = match call
-        .filter(|_| web)
-        .and_then(|call| sources::shown_call(&call.content))
-    {
-        Some(sources::Shown::Searched(query)) => {
-            format!("Searched the web for \u{201c}{query}\u{201d}")
-        }
-        Some(sources::Shown::Read(url)) => format!("Read {url}"),
-        _ => file_title(tool, call, result)
-            .unwrap_or_else(|| tool_title(tool, matches!(state, ActivityState::Done))),
-    };
+    let arguments = call.map_or("{}", |call| call.content.as_str());
+    let output = result.map(|result| result.content.as_str());
+    let title = if matches!(state, ActivityState::Waiting | ActivityState::Denied) {
+        ai::tool_ask(tool, arguments)
+    } else {
+        ai::tool_step(tool, arguments, output, result.is_some())
+    }
+    .unwrap_or_else(|_| tool.to_owned());
     let row = view.activity(talk, &message.id, &title, state);
     let note = match status {
         MessageStatus::Interrupted
@@ -850,10 +835,19 @@ fn waiting(run: &Run) -> Option<&ai::Failure> {
 /// Something you did on the page, in its side panel or in its sidebar
 /// section.
 pub(crate) fn handle(state: &mut State, event: Event) {
+    if state.run.is_some() {
+        crate::run::handle(state, event);
+        return;
+    }
     match event {
         Event::Pressed(node) if node == PILL => {
             state.panel = !state.panel;
             state.panel_notice = None;
+        }
+        Event::Pressed(node) if node.starts_with(RUN_CARD) => {
+            state.run = Some(node[RUN_CARD.len()..].to_owned());
+            state.home = false;
+            state.notice = None;
         }
         Event::Pressed(node) if node == OPEN_AI_SETTINGS => {
             if let Err(error) = navigation::open_settings(SettingsSection::Ai) {
@@ -933,7 +927,7 @@ fn resume(state: &mut State) {
 
 /// Let the open chat's run that reached a limit go on, with another
 /// budget. Noura continues it when you ask it to answer the chat again.
-fn go_on(state: &mut State) {
+pub(crate) fn go_on(state: &mut State) {
     state.notice = None;
     let orbs = ai::orbs().unwrap_or_default();
     let Some(orb) = open_orb(state, &orbs) else {
@@ -967,7 +961,7 @@ fn go_on(state: &mut State) {
 /// to its open chat or a new one, from its provider. Noura picks the
 /// tools the model may call. A message that doesn't go out comes back to
 /// the message box.
-fn send(state: &mut State, message: String) {
+pub(crate) fn send(state: &mut State, message: String) {
     if message.trim().is_empty() {
         return;
     }
@@ -1029,30 +1023,5 @@ fn send(state: &mut State, message: String) {
             state.notice = Some(reason(&error));
             state.draft = message;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::tool_title;
-
-    #[test]
-    fn a_tool_row_says_what_the_call_did_once_done_and_what_it_asks_before() {
-        assert_eq!(tool_title("tasks__create", true), "Created a task");
-        assert_eq!(tool_title("tasks__create", false), "Create a task");
-        assert_eq!(tool_title("projects__update", true), "Updated a project");
-        assert_eq!(tool_title("tasks__complete", false), "Complete a task");
-        assert_eq!(tool_title("noura__remember", true), "Added to memory");
-        assert_eq!(tool_title("noura__read", false), "Read a note");
-        // Another plugin's tool reads as Noura's approvals name it.
-        assert_eq!(
-            tool_title("recipes__add_ingredient", true),
-            "Used Recipes: add ingredient"
-        );
-        assert_eq!(
-            tool_title("recipes__add-ingredient", false),
-            "Use Recipes: add ingredient"
-        );
-        assert_eq!(tool_title("loose", true), "loose");
     }
 }

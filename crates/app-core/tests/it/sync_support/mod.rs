@@ -1812,7 +1812,7 @@ impl Folder {
     }
 
     pub fn path(&self, relative: &str) -> PathBuf {
-        self.dir.path().join(relative)
+        self.dir.path().join(self.engine.sync_local_path(relative))
     }
 
     /// Writes a file as another app would.
@@ -1822,25 +1822,32 @@ impl Folder {
         std::fs::write(path, bytes).unwrap();
     }
 
-    /// Every file outside `.noura`, with its bytes. A file that goes
-    /// between the listing and the read, as a download's temporary file
-    /// does, is left out.
+    /// Simulates the Windows local alias mapping on any platform, so a
+    /// test can sync with a Windows-shaped folder.
+    pub fn set_windows_sync_names(&self, windows: bool) {
+        self.engine.set_windows_sync_names(windows);
+    }
+
+    /// Every file outside `.noura`, with its canonical path and bytes. A
+    /// file that goes between the listing and the read, as a download's
+    /// temporary file does, is left out.
     pub fn files(&self) -> std::collections::BTreeMap<String, Vec<u8>> {
         files(self.dir.path())
             .into_iter()
             .filter_map(|path| {
-                let relative = path
+                let local_relative = path
                     .strip_prefix(self.dir.path())
                     .ok()?
                     .to_str()?
                     .replace('\\', "/");
-                if relative.starts_with(".noura/") {
+                if local_relative.starts_with(".noura/") {
                     return None;
                 }
+                let relative = self.engine.sync_canonical_path(&local_relative)?;
                 match std::fs::read(&path) {
                     Ok(bytes) => Some((relative, bytes)),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(error) => panic!("{relative} can't be read: {error}"),
+                    Err(error) => panic!("{local_relative} can't be read: {error}"),
                 }
             })
             .collect()

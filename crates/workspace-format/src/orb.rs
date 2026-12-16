@@ -107,6 +107,15 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"resumed","kind":"number","default":0},
   {"name":"step","kind":"number","default":0},
   {"name":"executor","kind":"string","nullable":true},
+  {"name":"epoch","kind":"number","default":0},
+  {"name":"step_epochs","kind":{"list":"number"},"default":[]},
+  {"name":"manifest_version","kind":"number","nullable":true},
+  {"name":"toolchains","kind":{"list":"string"},"default":[]},
+  {"name":"programs","kind":{"list":"string"},"default":[]},
+  {"name":"rebuildable","kind":{"list":"string"},"default":[]},
+  {"name":"base_archive","kind":"string","nullable":true},
+  {"name":"delta_archive","kind":"string","nullable":true},
+  {"name":"browser_state","kind":"string","nullable":true},
   {"name":"budgets","kind":"number","default":1},
   {"name":"limit","kind":{"enum":["rounds","time","tokens","money","denials","question"]},"nullable":true},
   {"name":"input_tokens","kind":"number","default":0},
@@ -115,7 +124,15 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"denials","kind":"number","default":0},
   {"name":"finished","kind":"date","nullable":true},
   {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true},
-  {"name":"services","kind":{"list":"string"},"default":[]}
+  {"name":"services","kind":{"list":"string"},"default":[]},
+  {"name":"place","kind":"string","nullable":true},
+  {"name":"moved_line","kind":"string","nullable":true},
+  {"name":"continued_line","kind":"string","nullable":true},
+  {"name":"untrusted","kind":{"list":{"object":[
+    {"name":"step","kind":"number"},
+    {"name":"label","kind":{"enum":["web","member","plugin","mcp","command","download","browser"]}},
+    {"name":"source","kind":"string"}
+  ]}},"default":[]}
 ]}"#;
 
 /// The schema of an Orb.
@@ -747,6 +764,13 @@ impl Effort {
     }
 }
 
+fn is_hex64(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 fn optional_string(value: Option<&Value>) -> Option<String> {
     value.and_then(Value::as_str).map(str::to_owned)
 }
@@ -1004,6 +1028,71 @@ impl FromStr for Schedule {
     }
 }
 
+/// A schedule from words a person types, such as `every weekday at 8`,
+/// `every day at 9:00` or `every Monday at 9`, or a `schedule` trigger as
+/// an Orb's file writes it. Fails with the same codes as
+/// [`Schedule::parse`].
+pub fn parse_schedule_words(text: &str) -> Result<Schedule, &'static str> {
+    let trimmed = text.trim();
+    if let Some(pattern) = trimmed.strip_prefix("schedule ") {
+        return Schedule::parse(pattern);
+    }
+    let lowered = trimmed.to_lowercase();
+    let rest = lowered
+        .strip_prefix("every ")
+        .or_else(|| lowered.strip_prefix("each "))
+        .unwrap_or(&lowered);
+    let (days, time) = rest.split_once(" at ").ok_or("invalid_trigger")?;
+    let time = time.trim();
+    let (hour, minute) = match time.split_once(':') {
+        Some((hour, minute)) => (hour.trim(), minute.trim()),
+        None => (time, "0"),
+    };
+    let hour: u8 = hour.parse().map_err(|_| "invalid_trigger")?;
+    let minute: u8 = minute.parse().map_err(|_| "invalid_trigger")?;
+    if hour > 23 || minute > 59 {
+        return Err("invalid_trigger");
+    }
+    let weekday = |name: &str| -> Option<u8> {
+        let name = name.trim();
+        let singular = match name {
+            "tues" | "thurs" => name,
+            other => other.strip_suffix('s').unwrap_or(other),
+        };
+        Some(match singular {
+            "sunday" | "sun" => 0,
+            "monday" | "mon" => 1,
+            "tuesday" | "tue" | "tues" => 2,
+            "wednesday" | "wed" => 3,
+            "thursday" | "thu" | "thur" | "thurs" => 4,
+            "friday" | "fri" => 5,
+            "saturday" | "sat" => 6,
+            _ => return None,
+        })
+    };
+    let days = days.trim();
+    let weekday_field = match days {
+        "day" | "days" | "daily" => "*".to_owned(),
+        "weekday" | "weekdays" => "1-5".to_owned(),
+        "weekend" | "weekends" => "0,6".to_owned(),
+        other => {
+            let mut list = Vec::new();
+            for part in other.split([',', '&']).flat_map(|part| part.split(" and ")) {
+                let part = part.trim();
+                let Some(day) = weekday(part) else {
+                    return Err("invalid_trigger");
+                };
+                list.push(day.to_string());
+            }
+            if list.is_empty() {
+                return Err("invalid_trigger");
+            }
+            list.join(",")
+        }
+    };
+    Schedule::parse(&format!("{minute} {hour} * * {weekday_field}"))
+}
+
 /// The key that names one firing of `trigger` of the Orb `orb`, so Noura
 /// starts each firing once: a scheduled time, in UTC as RFC 3339, or an
 /// event's object and its revision. Run records hold it.
@@ -1187,6 +1276,24 @@ pub struct OrbRun {
     /// The ID of the device that runs it, or none for a workspace that
     /// doesn't sync.
     pub executor: Option<String>,
+    /// The lease epoch this record was written under, or 0 without a lease.
+    pub epoch: u64,
+    /// The epoch that wrote each step, oldest first.
+    pub step_epochs: Vec<u64>,
+    /// The toolchain manifest version the run used, when it used one.
+    pub manifest_version: Option<u64>,
+    /// The toolchains the run used, as `<tool> · <version> · <id>`.
+    pub toolchains: Vec<Toolchain>,
+    /// The programs the run started, each once in start order.
+    pub programs: Vec<String>,
+    /// The folders in its scratch folder it can rebuild from a lockfile.
+    pub rebuildable: Vec<String>,
+    /// The hash of its current base archive, when it has one.
+    pub base_archive: Option<String>,
+    /// The hash of its current delta archive, when it has one.
+    pub delta_archive: Option<String>,
+    /// The hash of its current browser state, when it has one.
+    pub browser_state: Option<String>,
     /// How many budgets the run has: one, and one more each time you let
     /// it continue.
     pub budgets: u32,
@@ -1208,9 +1315,90 @@ pub struct OrbRun {
     /// The commands it keeps running in the background, each with the
     /// command that starts it again on another device.
     pub services: Vec<Service>,
+    /// Where the run took in untrusted content: its step, the label of the
+    /// source and the file or tool it came from.
+    pub untrusted: Vec<UntrustedEntry>,
     /// Its activity log: one line per tool call it made and per file a
     /// call changed, as [`crate::run_log`] reads it.
     pub log: String,
+    /// The stable ID of the place it runs or last ran, such as
+    /// `this-device`, `noura-cloud`, or a device or runner ID.
+    pub place: Option<String>,
+    /// The line a move added to its Thread, such as `Moved to Noura Cloud.`
+    /// or `Moved to Noura Cloud while this Mac slept.`
+    pub moved_line: Option<String>,
+    /// The line a takeover added to its Thread: `Continued on Noura Cloud.`
+    pub continued_line: Option<String>,
+}
+
+/// A toolchain a run used, as its record's `toolchains` list holds it:
+/// `<tool> · <version> · <id>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toolchain {
+    /// The tool's name, such as `python`, `node` or `chrome`.
+    pub tool: String,
+    /// The exact version the toolchain reported.
+    pub version: String,
+    /// The toolchain's BLAKE3 identity, as 64 lowercase hex digits.
+    pub id: String,
+}
+
+/// Between a toolchain entry's three parts.
+const TOOLCHAIN_SEPARATOR: &str = " · ";
+
+impl Toolchain {
+    pub fn entry(&self) -> String {
+        format!(
+            "{}{TOOLCHAIN_SEPARATOR}{}{TOOLCHAIN_SEPARATOR}{}",
+            self.tool, self.version, self.id
+        )
+    }
+
+    pub fn parse(entry: &str) -> Option<Self> {
+        let mut parts = entry.split(TOOLCHAIN_SEPARATOR);
+        let tool = parts.next()?;
+        let version = parts.next()?;
+        let id = parts.next()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        let valid_tool = !tool.is_empty()
+            && tool.len() <= 32
+            && tool
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+        let valid_version = !version.trim().is_empty()
+            && version.trim() == version
+            && !version.chars().any(char::is_control);
+        (valid_tool && valid_version && is_hex64(id)).then(|| Self {
+            tool: tool.to_owned(),
+            version: version.to_owned(),
+            id: id.to_owned(),
+        })
+    }
+}
+
+/// One untrusted source a run took in.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UntrustedEntry {
+    /// The step that took the content in: 0 for the prompt's sources.
+    pub step: u32,
+    /// The label: `web`, `member`, `plugin`, `mcp`, `command`, `download`
+    /// or `browser`.
+    pub label: String,
+    /// A workspace path or a tool's name.
+    pub source: String,
+}
+
+impl UntrustedEntry {
+    /// The entry as the run record holds it in its `untrusted` list.
+    pub fn value(&self) -> Value {
+        serde_json::json!({
+            "step": self.step,
+            "label": self.label,
+            "source": self.source,
+        })
+    }
 }
 
 /// A command a run keeps running in the background, such as a web server,
@@ -1346,6 +1534,92 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .ok_or_else(|| OrbProblem::new("services", "invalid_service"))?,
         Some(_) => return Err(OrbProblem::new("services", "wrong_type")),
     };
+    let untrusted = match properties.get("untrusted") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| {
+                let step = entry
+                    .get("step")?
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())?;
+                let label = entry.get("label")?.as_str()?.to_owned();
+                let source = entry.get("source")?.as_str()?.to_owned();
+                Some(UntrustedEntry {
+                    step,
+                    label,
+                    source,
+                })
+            })
+            .collect::<Option<Vec<UntrustedEntry>>>()
+            .ok_or_else(|| OrbProblem::new("untrusted", "wrong_type"))?,
+        Some(_) => return Err(OrbProblem::new("untrusted", "wrong_type")),
+    };
+    let epoch = total("epoch")?;
+    let step_epochs = match properties.get("step_epochs") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| entry.as_u64())
+            .collect::<Option<Vec<u64>>>()
+            .ok_or_else(|| OrbProblem::new("step_epochs", "wrong_type"))?,
+        Some(_) => return Err(OrbProblem::new("step_epochs", "wrong_type")),
+    };
+    let manifest_version = match properties.get("manifest_version") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            value
+                .as_u64()
+                .ok_or_else(|| OrbProblem::new("manifest_version", "wrong_type"))?,
+        ),
+    };
+    let toolchains = match properties.get("toolchains") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| entry.as_str().and_then(Toolchain::parse))
+            .collect::<Option<Vec<Toolchain>>>()
+            .ok_or_else(|| OrbProblem::new("toolchains", "invalid_toolchain"))?,
+        Some(_) => return Err(OrbProblem::new("toolchains", "wrong_type")),
+    };
+    let programs = match properties.get("programs") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| {
+                entry
+                    .as_str()
+                    .filter(|text| single_line(text))
+                    .map(str::to_owned)
+            })
+            .collect::<Option<Vec<String>>>()
+            .ok_or_else(|| OrbProblem::new("programs", "invalid_program"))?,
+        Some(_) => return Err(OrbProblem::new("programs", "wrong_type")),
+    };
+    let rebuildable = match properties.get("rebuildable") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| {
+                entry
+                    .as_str()
+                    .filter(|path| crate::run_log::valid_change_path(path))
+                    .map(str::to_owned)
+            })
+            .collect::<Option<Vec<String>>>()
+            .ok_or_else(|| OrbProblem::new("rebuildable", "invalid_rebuildable"))?,
+        Some(_) => return Err(OrbProblem::new("rebuildable", "wrong_type")),
+    };
+    let hash = |name: &str| -> Result<Option<String>, OrbProblem> {
+        match properties.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(value)) if is_hex64(value) => Ok(Some(value.clone())),
+            Some(_) => Err(OrbProblem::new(name, "invalid_hash")),
+        }
+    };
+    let base_archive = hash("base_archive")?;
+    let delta_archive = hash("delta_archive")?;
+    let browser_state = hash("browser_state")?;
     Ok(OrbRun {
         id: object.id.clone(),
         relative_path: object.relative_path.clone(),
@@ -1368,6 +1642,15 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
         resumed: count("resumed")?,
         step: count("step")?,
         executor: optional_string(properties.get("executor")),
+        epoch,
+        step_epochs,
+        manifest_version,
+        toolchains,
+        programs,
+        rebuildable,
+        base_archive,
+        delta_archive,
+        browser_state,
         budgets,
         limit,
         input_tokens: total("input_tokens")?,
@@ -1380,7 +1663,11 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .as_deref()
             .and_then(UndoState::parse),
         services,
+        untrusted,
         log: object.body.clone(),
+        place: optional_string(properties.get("place")),
+        moved_line: optional_string(properties.get("moved_line")),
+        continued_line: optional_string(properties.get("continued_line")),
     })
 }
 
@@ -1745,6 +2032,15 @@ mod conformance {
                     "resumed": run.resumed,
                     "step": run.step,
                     "executor": run.executor,
+                    "epoch": run.epoch,
+                    "step_epochs": run.step_epochs,
+                    "manifest_version": run.manifest_version,
+                    "toolchains": run.toolchains.iter().map(Toolchain::entry).collect::<Vec<_>>(),
+                    "programs": run.programs,
+                    "rebuildable": run.rebuildable,
+                    "base_archive": run.base_archive,
+                    "delta_archive": run.delta_archive,
+                    "browser_state": run.browser_state,
                     "undo": run.undo.map(UndoState::as_str),
                     "budgets": run.budgets,
                     "limit": run.limit.map(Limit::as_str),
@@ -1753,6 +2049,7 @@ mod conformance {
                     "seconds": run.seconds,
                     "denials": run.denials,
                     "services": run.services.iter().map(Service::entry).collect::<Vec<_>>(),
+                    "untrusted": run.untrusted.iter().map(UntrustedEntry::value).collect::<Vec<_>>(),
                 });
                 assert_eq!(&actual, &case["run"], "{name}");
             } else {

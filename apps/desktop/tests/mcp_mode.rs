@@ -151,6 +151,73 @@ fn mcp_mode_answers_on_stdout_alone_while_the_app_has_the_workspace_open() {
     app.close_window();
 }
 
+#[test]
+fn mcp_mode_opens_the_profile_of_its_app_data_folder() {
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("Garden");
+    std::fs::create_dir_all(&folder).unwrap();
+    let app_data = tempfile::tempdir().unwrap();
+    let workspace = WorkspaceService::new(app_data.path())
+        .create(&folder)
+        .unwrap();
+    let root = std::path::PathBuf::from(workspace.root());
+    drop(workspace);
+    std::fs::write(root.join("Plan.md"), "Plant tomatoes.\n").unwrap();
+
+    // The MCP server opens the app data folder's profile first.
+    let mut server = Command::new(env!("CARGO_BIN_EXE_noura"))
+        .arg("mcp")
+        .arg("--workspace")
+        .arg(&root)
+        .arg("--app-data")
+        .arg(app_data.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = server.stdin.take().unwrap();
+    writeln!(
+        stdin,
+        "{}",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": { "name": "test", "version": "1" },
+            },
+        })
+    )
+    .unwrap();
+    stdin.flush().unwrap();
+    let mut line = String::new();
+    {
+        let stdout = server.stdout.take().unwrap();
+        let mut reader = BufReader::new(stdout);
+        reader.read_line(&mut line).unwrap();
+    }
+    let initialized: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(initialized["result"]["serverInfo"]["name"], "noura");
+    drop(stdin);
+    let status = server.wait().unwrap();
+    assert!(status.success(), "{status}");
+
+    let profile_path = app_data.path().join("profile.json");
+    let first: Value = serde_json::from_slice(&std::fs::read(&profile_path).unwrap()).unwrap();
+    let id = first["id"].as_str().unwrap().to_owned();
+    assert_eq!(id.len(), 26);
+    let mut app = App::launch(app_data.path());
+    assert_eq!(app.profile().id(), id);
+    assert_eq!(app.profile().folder(), first["folder"].as_str().unwrap());
+    assert!(!app_data.path().join("profile.previous.json").exists());
+    let after: Value = serde_json::from_slice(&std::fs::read(&profile_path).unwrap()).unwrap();
+    assert_eq!(after["id"], id);
+    let _ = &mut app;
+}
+
 /// Starts the command the way the desktop binary's Test connection does,
 /// and keeps its app data in the test's folder.
 struct RealProbe {

@@ -280,6 +280,28 @@
 			}
 		},
 		{
+			"name": "chat message epoch must be a non-negative integer",
+			"valid": false,
+			"value": {
+				"id": "chat-message_01j00000000000000000000000",
+				"type": "chat-message",
+				"chat_id": "chat_01j00000000000000000000000",
+				"run_id": "run_123",
+				"kind": "user",
+				"status": "completed",
+				"content_type": "text/markdown",
+				"provider_id": null,
+				"model_id": null,
+				"tool_call_id": null,
+				"tool_name": null,
+				"error_code": null,
+				"summarizes_through_message_id": null,
+				"epoch": "three",
+				"created": "2026-09-02T12:01:00Z",
+				"updated": "2026-09-02T12:01:00Z"
+			}
+		},
+		{
 			"name": "in-progress tool call",
 			"valid": true,
 			"value": {

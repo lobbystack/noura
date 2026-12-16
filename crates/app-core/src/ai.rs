@@ -58,6 +58,7 @@ pub mod copy;
 mod files;
 mod history;
 pub(crate) mod home;
+pub(crate) mod location;
 pub(crate) mod models;
 mod notes;
 pub(crate) mod notices;
@@ -65,6 +66,8 @@ pub(crate) mod orbs;
 pub mod prompt;
 mod questions;
 pub(crate) mod run;
+pub(crate) mod run_view;
+pub(crate) mod suggestions;
 pub use run::lease::{LeaseError, LeaseSite, LeaseTransport};
 pub(crate) mod skills;
 mod tools;
@@ -72,7 +75,21 @@ pub(crate) mod waiting;
 mod web;
 
 pub use catalog::{AiCatalogModel, AiCatalogProvider, ai_provider_catalog};
-pub use home::{Location as RunLocation, OrbsHome, RunRow};
+pub use home::{OrbsHome, RunRow};
+#[cfg(feature = "test-hooks")]
+pub use location::TestPlace;
+pub use location::{
+    Location as RunLocation, MoveFacts, MoveMenu, Place as RunPlace, StuckReason,
+    Unavailable as PlaceUnavailable,
+};
+pub use plugin_host::{
+    AiChangeKind as ChangeKindView, AiFileChange as FileChange, AiPlanItem as PlanItemView,
+    AiPlanState as PlanState, AiRunAuthor as RunAuthor, AiRunMessage as RunMessage,
+    AiRunStep as RunStep, AiRunView as RunView, AiScheduleRow as ScheduleRow,
+    AiSource as RunSource, AiStepState as RunStepState, AiSuggestion as Suggestion,
+    AiThreadItem as ThreadItem,
+};
+pub use run_view::step_detail;
 pub use web::WebSearchRow;
 
 /// The size of `text` in tokens, as Noura estimates a request's size
@@ -251,6 +268,12 @@ struct Target {
     read_only: bool,
     /// What a plugin's tool says it does beyond answering.
     effect: Option<plugin_host::ToolEffect>,
+    /// Whether a plugin's tool performs its effect once per idempotency key.
+    idempotency: Option<plugin_host::ToolIdempotency>,
+    /// The words the plugin's manifest gives its tool, when any.
+    words: Option<plugin_host::ToolWord>,
+    /// The hosts its plugin's network capability declares.
+    network_hosts: Vec<String>,
 }
 
 /// What a run's record holds beyond its start, as the run goes.
@@ -267,6 +290,10 @@ struct Record {
     settled: bool,
     /// What the run spent, as its machine last counted it.
     spent: run::machine::Spent,
+    /// The lease epoch the run is writing under.
+    epoch: u64,
+    /// The epoch that wrote each step, oldest first.
+    step_epochs: Vec<u64>,
 }
 
 /// A run: one message of yours and the answers and tool calls it led to,
@@ -355,6 +382,9 @@ struct Run {
     /// The sign-in or payment it waits for you to finish in its browser.
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     browser_wait: Option<browser::WaitState>,
+    /// The machine state after its latest event, for fencing tests.
+    #[cfg(feature = "test-hooks")]
+    live_machine: Option<run::machine::RunState>,
 }
 
 impl Run {
@@ -406,6 +436,8 @@ impl Run {
             stopping: false,
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             browser_wait: None,
+            #[cfg(feature = "test-hooks")]
+            live_machine: None,
         }
     }
 
@@ -569,6 +601,28 @@ pub(crate) struct Ai {
     /// What tests hook into the runs.
     #[cfg(feature = "test-hooks")]
     hooks: Mutex<run::driver::RunHooks>,
+    /// Where Home's composer starts its next run, by stable place ID.
+    composer_place: Mutex<String>,
+    /// Places other than this device and Noura Cloud: devices and runners
+    /// from sync, or a test's.
+    extra_places: Mutex<Vec<location::PlaceEntry>>,
+    /// What each run would leave behind if it moved.
+    move_facts: Mutex<HashMap<String, location::MoveFacts>>,
+    /// Moves a menu holds for Move to confirm, by run.
+    pending_moves: Mutex<location::PendingMoves>,
+    /// Moves under way, by run, to their destination.
+    moving: Mutex<HashMap<String, location::Location>>,
+    /// Whether drawing Orbs Home may start the daily suggestions run, off
+    /// in tests that drive a scripted model one call at a time.
+    #[cfg(feature = "test-hooks")]
+    suggestions_auto: std::sync::atomic::AtomicBool,
+    /// Workspaces whose daily suggestion run is under way.
+    suggestions_running: Mutex<HashSet<String>>,
+    /// The day each workspace last wrote suggestions, by workspace ID.
+    suggestions_last: Mutex<HashMap<String, String>>,
+    /// The self-hosted runners paired with this account, by name, for the
+    /// AI plugin's page. A runner backend fills this.
+    runners: Mutex<Vec<String>>,
 }
 
 impl Drop for Ai {
@@ -604,10 +658,29 @@ impl Ai {
     /// The service, with provider settings in `app_data`,
     /// keys in `system`'s credential store and chats expiring by its
     /// clock.
+    #[cfg(test)]
     pub(crate) fn new(app_data: &Path, system: Arc<dyn System>) -> Arc<Self> {
-        let web = web::Web::new(app_data, system.credentials());
-        let store = AiFoundation::open_with(app_data.join(PROVIDERS_FILE), system.credentials())
-            .map_err(|error| {
+        let vault = system.credential_vault();
+        let keys = match local_core::ProfileKeys::open(app_data, vault.clone()) {
+            Ok(keys) => keys,
+            Err(error) => local_core::ProfileKeys::unavailable(app_data, vault, error),
+        };
+        if let Err(error) = keys.ensure_migrated() {
+            tracing::warn!(code = %error.code, "the credential migration didn't finish");
+        }
+        Self::new_with_keys(app_data, system, keys)
+    }
+
+    /// [`Self::new`] with the session's profile keys already opened.
+    pub(crate) fn new_with_keys(
+        app_data: &Path,
+        system: Arc<dyn System>,
+        profile_keys: Arc<local_core::ProfileKeys>,
+    ) -> Arc<Self> {
+        let credentials = profile_keys.credentials();
+        let web = web::Web::new(app_data, credentials.clone());
+        let store =
+            AiFoundation::open_with(app_data.join(PROVIDERS_FILE), credentials).map_err(|error| {
                 tracing::warn!(code = %error.code, "the AI settings can't be read");
                 AppError::new(
                     "ai_settings_unreadable",
@@ -615,7 +688,7 @@ impl Ai {
                  as they were.",
                 )
             });
-        let device_secrets = system.device_secrets();
+        let device_secrets = profile_keys.secrets();
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let commands = commands::Commands::new(app_data, system.commands());
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -674,6 +747,16 @@ impl Ai {
             test_browser_waits: Mutex::new(Vec::new()),
             #[cfg(feature = "test-hooks")]
             hooks: Mutex::new(run::driver::RunHooks::default()),
+            composer_place: Mutex::new(copy::THIS_DEVICE.to_owned()),
+            extra_places: Mutex::new(Vec::new()),
+            move_facts: Mutex::new(HashMap::new()),
+            pending_moves: Mutex::new(HashMap::new()),
+            moving: Mutex::new(HashMap::new()),
+            #[cfg(feature = "test-hooks")]
+            suggestions_auto: std::sync::atomic::AtomicBool::new(true),
+            suggestions_running: Mutex::new(HashSet::new()),
+            suggestions_last: Mutex::new(HashMap::new()),
+            runners: Mutex::new(Vec::new()),
         })
     }
 
@@ -801,6 +884,26 @@ impl Ai {
         std::mem::take(&mut *lock(&self.redraws))
     }
 
+    /// The lease epoch the run `id` writes under.
+    pub(crate) fn run_epoch(&self, id: &str) -> u64 {
+        lock(&self.state)
+            .runs
+            .get(id)
+            .and_then(|run| run.record.as_ref())
+            .map_or(0, |record| record.epoch)
+    }
+
+    /// Set the run `id`'s epoch in memory before a fenced checkpoint writes it.
+    pub(crate) fn set_run_epoch(&self, id: &str, epoch: u64) {
+        if let Some(record) = lock(&self.state)
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.record.as_mut())
+        {
+            record.epoch = epoch;
+        }
+    }
+
     fn store(&self) -> Result<&AiFoundation, AppError> {
         self.store.as_ref().map_err(Clone::clone)
     }
@@ -924,7 +1027,10 @@ impl Ai {
                 model: provider.model,
                 endpoint: provider.endpoint,
                 enabled: provider.enabled,
-                has_key: provider.credential_ref.is_some(),
+                has_key: provider
+                    .credential_ref
+                    .as_deref()
+                    .is_some_and(|reference| store.has_credential(reference).unwrap_or(false)),
                 context_window: provider.context_window,
                 shown_models: provider.shown_models,
                 hidden_models: provider.hidden_models,
@@ -1602,7 +1708,15 @@ impl Ai {
             Some(run) => (run.chat.clone(), run.orb.is_none()),
             None => return,
         };
+        if !self.may_drive(id) {
+            lock(&self.state).runs.remove(id);
+            self.changed();
+            return;
+        }
+        let held = self.lease_epoch(id).unwrap_or(0);
+        self.set_run_epoch(id, held);
         let written = (|| {
+            self.checkpoint(id, engine, 0, None)?;
             let mut title = None;
             if let Ask::Message(message) = ask {
                 self.write_message(id, engine, &chat, &message)?;
@@ -1661,6 +1775,7 @@ impl Ai {
             chat_id: chat.to_owned(),
             run_id: id.to_owned(),
             content: message.to_owned(),
+            epoch: Some(self.run_epoch(id)),
             expected_chat_revision: revision,
         })?;
         if let Some(run) = lock(&self.state).runs.get_mut(id) {
@@ -1794,6 +1909,7 @@ impl Ai {
                 run_id: id.to_owned(),
                 summarizes_through_message_id: plan.through.clone(),
                 content: compact::summary_text(&summary),
+                epoch: Some(self.run_epoch(id)),
                 expected_chat_revision: read.chat.revision,
             });
             match appended {
@@ -2174,6 +2290,7 @@ fn write_result(
     content: &str,
     status: ChatMessageStatus,
     error_code: Option<String>,
+    epoch: u64,
 ) -> Result<(), CoreError> {
     let read = engine.read_chat(chat)?;
     engine.append_chat_tool_result(AppendChatToolResultInput {
@@ -2182,6 +2299,7 @@ fn write_result(
         tool_call_id: call.id.clone(),
         tool_name: call.name.clone(),
         content: content.to_owned(),
+        epoch: Some(epoch),
         expected_chat_revision: read.chat.revision,
     })?;
     let Some(message) = message else {
@@ -2243,6 +2361,8 @@ struct Answer {
     effort: Option<workspace_format::orb::Effort>,
     text: String,
     calls: Vec<AiToolCall>,
+    /// The lease epoch this answer and its calls are written under.
+    epoch: u64,
 }
 
 /// How a provider's answer ended.
@@ -2450,7 +2570,9 @@ impl AiChats for Access {
     }
 
     fn home(&self) -> Result<plugin_host::AiOrbsHome, ServiceError> {
-        self.ai.orbs_home().map(home::public_home)
+        self.ai
+            .orbs_home()
+            .map(|home| home::public_home(home, self.ai.system.platform()))
     }
 
     fn start_run(&self, orb: &str, message: &str, place: &str) -> Result<AiRun, ServiceError> {
@@ -2461,6 +2583,57 @@ impl AiChats for Access {
     fn sign_in_with_chatgpt(&self) -> Result<(), ServiceError> {
         self.ai.sign_in_with_chatgpt();
         Ok(())
+    }
+
+    fn read_run_view(&self, run: &str) -> Result<plugin_host::AiRunView, ServiceError> {
+        self.ai.read_run_view(run)
+    }
+
+    fn suggestions(&self) -> Result<Vec<plugin_host::AiSuggestion>, ServiceError> {
+        Ok(self.ai.suggestion_list().0)
+    }
+
+    fn suggestions_due(&self) -> Result<(), ServiceError> {
+        #[cfg(feature = "test-hooks")]
+        if !self
+            .ai
+            .suggestions_auto
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Ok(());
+        }
+        self.ai.suggestions_due();
+        Ok(())
+    }
+
+    fn start_suggestion(&self, id: &str) -> Result<AiRun, ServiceError> {
+        self.ai.start_suggestion(id)
+    }
+
+    fn hide_suggestion(&self, id: &str) -> Result<(), ServiceError> {
+        self.ai.hide_suggestion(id)
+    }
+
+    fn create_orb_from_request(
+        &self,
+        request: &str,
+        schedule: &str,
+    ) -> Result<plugin_host::AiOrb, ServiceError> {
+        self.ai.create_orb_from_request(request, schedule)
+    }
+
+    fn tool_ask(&self, name: &str, arguments: &str) -> Result<String, ServiceError> {
+        self.ai.tool_ask(name, arguments)
+    }
+
+    fn tool_step(
+        &self,
+        name: &str,
+        arguments: &str,
+        output: Option<&str>,
+        done: bool,
+    ) -> Result<String, ServiceError> {
+        self.ai.tool_step(name, arguments, output, done)
     }
 }
 
@@ -2556,6 +2729,7 @@ fn answer_again(
         run_id: run.to_owned(),
         provider_id: answer.provider.clone(),
         model_id: answer.model.clone(),
+        epoch: Some(answer.epoch),
         expected_chat_revision: chat_revision.to_owned(),
     })?;
     engine.finish_chat_assistant(FinishChatAssistantInput {
@@ -2795,13 +2969,26 @@ fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
                 None,
             ),
         },
-        details: tools::details(
-            &ask.reason,
-            (&target.plugin, &target.tool),
-            &asked.arguments,
-            schema,
-            &heading,
-        ),
+        details: {
+            let mut details = tools::details(
+                &ask.reason,
+                (&target.plugin, &target.tool),
+                &asked.arguments,
+                schema,
+                &heading,
+            );
+            if target.tool == "browser_upload"
+                && let Some(outgoing) = &ask.outgoing
+            {
+                details.push(crate::AiToolDetail::Text(outgoing.clone()));
+            }
+            if let Some(text) = &ask.text {
+                details =
+                    tools::marked_details(details, &text.private, &text.trusted, &text.untrusted);
+            }
+            details.extend(ask.notes.iter().cloned().map(crate::AiToolDetail::Sentence));
+            details
+        },
         always: approvals::widens(&ask.reason)
             .filter(|_| ask.scopes.contains(&approvals::ApprovalScope::Always))
             .map(|(_, entry)| entry),

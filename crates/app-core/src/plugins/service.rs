@@ -300,8 +300,9 @@ impl PluginService {
         plugin: &str,
         name: &str,
         arguments: &str,
+        key: Option<&str>,
     ) -> Result<String, AppError> {
-        let call = self.with(|plugins| plugins.tool_call(plugin, name, arguments))?;
+        let call = self.with(|plugins| plugins.tool_call(plugin, name, arguments, key))?;
         let answer = call.run();
         let wake = self.with(|plugins| {
             plugins.redraw(call.plugin_id());

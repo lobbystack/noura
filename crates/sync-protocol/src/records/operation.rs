@@ -430,42 +430,22 @@ impl Decode for SyncPath {
     }
 }
 
-const WINDOWS_DEVICES: &[&str] = &[
-    "CON", "CONIN$", "CONOUT$", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5",
-    "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
-    "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
-];
-
 /// Checks a payload path against §13: UTF-8, at most 4,096 bytes, `/`
 /// between components, and no absolute path, `.` or `..` component, empty
-/// component, control character, Windows reserved name or character,
-/// trailing dot or space, or reserved root `.noura` or `.git` in any ASCII
-/// case.
+/// component, NUL byte, or reserved root `.noura` or `.git` in any ASCII
+/// case. Any other character a POSIX file system accepts is part of the
+/// canonical path; a Windows device stores an affected component under a
+/// reversible local alias (§13, "Paths and local aliases").
 pub fn validate_path(bytes: &[u8]) -> Result<&str, DecodeErrorKind> {
     if bytes.len() > MAX_PATH_LEN {
         return Err(DecodeErrorKind::TooLong);
     }
     let path = std::str::from_utf8(bytes).map_err(|_| DecodeErrorKind::InvalidUtf8)?;
-    if path.is_empty()
-        || path
-            .chars()
-            .any(|c| c.is_control() || "\\:<>\"|?*".contains(c))
-    {
+    if path.is_empty() || path.contains('\0') {
         return Err(DecodeErrorKind::InvalidPath);
     }
     for component in path.split('/') {
-        let stem = component
-            .split('.')
-            .next()
-            .unwrap_or_default()
-            .trim_end_matches(' ')
-            .to_uppercase();
-        if component.is_empty()
-            || component == "."
-            || component == ".."
-            || component.ends_with(['.', ' '])
-            || WINDOWS_DEVICES.contains(&stem.as_str())
-        {
+        if component.is_empty() || component == "." || component == ".." {
             return Err(DecodeErrorKind::InvalidPath);
         }
     }
@@ -796,10 +776,10 @@ pub fn is_settings_file(bytes: &[u8]) -> bool {
 }
 
 // The collaboration sandbox's guest module builds this crate without the
-// `plugin-settings` feature, so it compiles none of the items above and its
-// `SyncPath` keeps the rule it was pinned with. The guest judges only text
-// records, and refuses a `file` payload whatever its path (§22), so its
-// verdicts don't change either.
+// `plugin-settings` feature, so it compiles none of the items above. Its
+// `SyncPath` and text `meta` paths follow the same canonical rule as the
+// clients, and the guest judges only text records, refusing a `file`
+// payload whatever its path (§22).
 #[cfg(feature = "plugin-settings")]
 use validate_file_path as file_path_rule;
 #[cfg(not(feature = "plugin-settings"))]

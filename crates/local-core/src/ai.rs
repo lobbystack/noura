@@ -22,7 +22,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 
 use crate::{CoreError, ErrorCategory, Result};
-use crate::{CredentialStore, SystemCredentials};
+use crate::{CredentialStore, ProfileKeys, SystemVault};
 
 pub mod chatgpt;
 #[cfg(any(test, feature = "test-hooks"))]
@@ -307,9 +307,14 @@ pub struct AiFoundation {
 
 impl AiFoundation {
     /// Open the provider settings at `config_path`, on this device, with
-    /// keys in the operating system's credential store.
+    /// keys in the operating system's credential store for the profile of
+    /// the app data folder that holds it.
     pub fn open(config_path: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with(config_path, Arc::new(SystemCredentials))
+        let config_path = config_path.as_ref();
+        let app_data = crate::profile::app_data_of_config(config_path, "ai/providers.json");
+        let keys = ProfileKeys::open(app_data, Arc::new(SystemVault))?;
+        let _ = keys.ensure_migrated();
+        Self::open_with(config_path, keys.credentials())
     }
 
     /// [`AiFoundation::open`] with keys in `credentials`.
@@ -503,6 +508,12 @@ impl AiFoundation {
             .lock()
             .map_err(|_| provider_lock_error("ai_provider_list"))?
             .clone())
+    }
+
+    /// Whether `reference` has a secret in the credential store. A missing
+    /// item is `Ok(false)`; a locked or failing store is an error.
+    pub fn has_credential(&self, reference: &str) -> Result<bool> {
+        Ok(self.credentials.get_optional(reference)?.is_some())
     }
 
     pub fn save_provider(&self, provider: AiProviderConfig) -> Result<()> {
@@ -920,6 +931,10 @@ mod tests {
 
         fn get(&self, reference: &str) -> Result<String> {
             self.inner.get(reference)
+        }
+
+        fn get_optional(&self, reference: &str) -> Result<Option<String>> {
+            self.inner.get_optional(reference)
         }
 
         fn delete(&self, reference: &str) -> Result<()> {

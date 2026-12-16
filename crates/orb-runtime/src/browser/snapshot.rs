@@ -379,6 +379,7 @@ struct TreeNode {
     /// What a page made clickable without a role.
     clickable: Option<String>,
     sensitive: Option<Sensitive>,
+    href: Option<String>,
 }
 
 impl TreeNode {
@@ -623,6 +624,8 @@ pub struct SnapshotRef {
     pub role: String,
     pub name: String,
     pub sensitive: Option<Sensitive>,
+    /// Where a link goes, when the element has an `href`.
+    pub href: Option<String>,
 }
 
 /// The text the model reads and the references it shows.
@@ -687,6 +690,11 @@ pub(crate) fn render(
             .backend
             .and_then(|backend| elements.get(&backend))
             .and_then(Element::sensitive);
+        node.href = node
+            .backend
+            .and_then(|backend| elements.get(&backend))
+            .and_then(|element| element.attribute("href"))
+            .map(str::to_owned);
         if node.sensitive.is_some() {
             // A field's value is the secret; its label isn't.
             node.value = None;
@@ -791,6 +799,7 @@ fn render_tree(
                 role: node.role.clone(),
                 name: name.to_owned(),
                 sensitive: node.sensitive,
+                href: node.href.clone(),
             }),
         });
         // A sensitive field's own children hold its value.

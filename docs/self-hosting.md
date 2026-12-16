@@ -89,13 +89,17 @@ Each command reads `NOURA_DATA_DIR`, `NOURA_DATABASE_URL` and `NOURA_LISTEN`, an
 | `NOURA_POLICY_CACHE_BYTES` | 256 MiB | About how much memory the verified policy chains the server keeps may take |
 | `NOURA_S3_BUCKET` | none | Keep blob segments in this bucket |
 | `NOURA_S3_ENDPOINT` | AWS | The endpoint of an S3-compatible service |
+| `NOURA_S3_VIRTUAL_HOSTED` | false | Address the bucket as a subdomain of the endpoint's host instead of a path under it |
+| `AWS_ACCESS_KEY_ID` | none | The credential ID for the bucket, from the environment or the machine's role |
+| `AWS_SECRET_ACCESS_KEY` | none | The secret key for the bucket, with `AWS_ACCESS_KEY_ID` |
+| `AWS_REGION` | `us-east-1` | The bucket's region, such as `auto` for R2 or `us-east-va` for OVH Object Storage |
 | `NOURA_TRUSTED_PROXY_HEADER` | none | The header your reverse proxy sets to the client's IP |
 | `NOURA_MAX_CONNECTIONS` | 1024 | How many connections stay open at once, realtime channels included; further ones wait |
 | `NOURA_POLAR_ACCESS_TOKEN` | none | Sell plans through Polar with this organization access token |
 | `NOURA_POLAR_WEBHOOK_SECRET` | none | The secret of Polar's webhook endpoint, `whsec_` and the rest |
 | `NOURA_POLAR_API` | `https://api.polar.sh` | Polar's API, or `https://sandbox-api.polar.sh` for its sandbox |
 | `NOURA_POLAR_PRODUCTS` | none | Which Polar product sells each plan, as `plan=product_id` pairs separated by commas |
-| `NOURA_MERCHANT_NAME`, `NOURA_MERCHANT_ADDRESS`, `NOURA_MERCHANT_EMAIL`, `NOURA_MERCHANT_PHONE` | none | Who sells the plans: legal name, street address, email and phone, which the account pages and the mail about plans show; required to sell plans |
+| `NOURA_MERCHANT_NAME`, `NOURA_MERCHANT_ADDRESS`, `NOURA_MERCHANT_EMAIL`, `NOURA_MERCHANT_PHONE` | none | Who sells the plans: legal name, street address and email (required to sell plans), plus an optional phone number, which the account pages and the mail about plans show |
 | `NOURA_TERMS_URL`, `NOURA_TERMS_URL_FR` | `https://noura.app/terms/`, `https://noura.app/fr/terms/` | The terms in English and in French, which that mail links to |
 | `NOURA_SIGN_UPS_PER_DAY` | 5 with plans, else unlimited | New accounts a day from one client IP |
 | `NOURA_BLOCKED_EMAIL_DOMAINS` | none | A file of email domains that may not sign up, one a line, on top of the built-in list |
@@ -118,7 +122,7 @@ Your server sells no plans by default. Every account then gets the limits you se
 2. Create an organization access token with the scopes `products:read`, `checkouts:write`, `customer_sessions:write`, `subscriptions:write` and `refunds:write`.
 3. Add a webhook endpoint at `https://sync.example.com/billing/polar/webhook` in the Raw format, on API version 2026-10, for the events `order.paid`, `subscription.created`, `subscription.active`, `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`, `subscription.past_due`, `subscription.revoked`, `subscription.paused` and `subscription.resumed`.
 4. If your server already holds accounts, choose the plan they keep, as [Keep existing accounts off the free plan](#keep-existing-accounts-off-the-free-plan) describes.
-5. Set the four `NOURA_POLAR_*` variables and the four `NOURA_MERCHANT_*` variables, and restart the server.
+5. Set the three `NOURA_POLAR_*` variables (plus optional `NOURA_POLAR_API`) and the three required `NOURA_MERCHANT_*` variables (`NOURA_MERCHANT_NAME`, `NOURA_MERCHANT_ADDRESS`, `NOURA_MERCHANT_EMAIL`, plus optional `NOURA_MERCHANT_PHONE`), and restart the server.
 
 `NOURA_POLAR_PRODUCTS` maps your plan IDs to Polar's product IDs:
 
@@ -201,9 +205,11 @@ Three PostgreSQL settings protect what your server knows and what it can recover
 
 ## Store blobs in S3
 
-By default blob segments live under `blobs` in the data directory. Set `NOURA_S3_BUCKET` to use a bucket, with `NOURA_S3_ENDPOINT` for an S3-compatible service. The standard `AWS_*` variables give the credentials and region.
+By default blob segments live under `blobs` in the data directory. Set `NOURA_S3_BUCKET` to use a bucket, with `NOURA_S3_ENDPOINT` for an S3-compatible service. The standard AWS variables give the credentials and region: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` (default `us-east-1`); `AWS_SESSION_TOKEN` works too.
 
-To move an existing store, stop `serve`, then run the migration with the same variables set:
+With an endpoint, the server addresses the bucket path-style by default, as `https://<endpoint>/<bucket>`, which Cloudflare R2 accepts. Set `NOURA_S3_VIRTUAL_HOSTED=true` for services that require virtual-hosted bucket URLs, as `https://<bucket>.<endpoint host>`. OVH Object Storage is one: for its US East (Vint Hill) region, set `NOURA_S3_ENDPOINT=https://s3.us-east-va.io.cloud.ovh.us`, `NOURA_S3_VIRTUAL_HOSTED=true` and `AWS_REGION=us-east-va`, and the server reaches the bucket at `https://<bucket>.s3.us-east-va.io.cloud.ovh.us`.
+
+To move an existing store, stop `serve`, then run the migration with the same S3 variables set, including `NOURA_S3_VIRTUAL_HOSTED` and the `AWS_*` credentials:
 
 ```sh
 NOURA_S3_BUCKET=your_bucket_name_here sync-server blobs migrate-to-s3 --data /var/lib/noura

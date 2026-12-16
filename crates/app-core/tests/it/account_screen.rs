@@ -911,7 +911,7 @@ fn a_waiting_pull_doesnt_hold_up_what_you_do() {
                     return started.elapsed();
                 }
                 assert!(
-                    started.elapsed() < Duration::from_secs(30),
+                    started.elapsed() < app_core::patience(Duration::from_secs(30)),
                     "{what} never showed: {screen:?}"
                 );
                 std::thread::sleep(Duration::from_millis(50));
@@ -926,7 +926,7 @@ fn a_waiting_pull_doesnt_hold_up_what_you_do() {
     FolderSyncBackend::act(&account, FolderSyncAction::Pause);
     let took = wait_folder("the pause", &|s| s.phase == FolderSyncPhase::Paused);
     assert!(
-        took < Duration::from_secs(5),
+        took < app_core::patience(Duration::from_secs(5)),
         "the pause waited for the pull: {took:?}"
     );
     drop(account);

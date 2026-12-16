@@ -85,22 +85,64 @@
 		>. We send GitHub no personal information about our users. If you open an
 		issue on GitHub, it's public, and GitHub's own terms govern it.
 	</p>
+	<p>
+		Some features download files on first use. Speech models come from
+		<a href="https://huggingface.co/privacy">Hugging Face</a>, Chrome for
+		Testing comes from Google's Chrome for Testing storage, and Python, uv and
+		Node come from their publishers on GitHub and nodejs.org. Those hosts
+		receive your IP address and basic request details. The app fetches its
+		signed toolchain list from GitHub when it starts and about once a day, and
+		checks each download against that list or the hash pinned in the app.
+	</p>
 
 	<h3>When you use the desktop app</h3>
 	<p>
 		Your workspace is a folder on your device. Unless you turn on sync, we don't
-		receive its contents. The app sends us no usage analytics or crash reports.
+		receive its contents. Noura keeps its local settings and other app data on
+		your device too. The app sends us no usage analytics or crash reports.
 	</p>
 	<ul>
 		<li>
-			<strong>AI chat.</strong> AI stays off until you connect an AI provider
-			you choose, with your own key or your ChatGPT plan. When you chat, Noura
-			sends your messages, your workspace's <code>AGENTS.md</code>, and what the
-			AI reads with its tools, such as your tasks, from your device to that
-			provider. Orbs you set up send the same kinds of content when they run. In
-			a chat, Noura asks before the AI changes your workspace, unless you turn
-			that off. The provider's own privacy policy applies. We don't receive any
+			<strong>AI chat and Orbs.</strong> AI stays off until you connect an AI
+			provider you choose, with your own key or a ChatGPT Plus or Pro plan. When
+			you chat or an Orb runs, Noura sends your messages to that provider from
+			your device, along with the context the run uses: the
+			<code>AGENTS.md</code>
+			files it loads, the Agent Skills you turned on, an Orb's instructions and memory,
+			the chat's plan, and what the AI's tools read or return, such as notes, tasks,
+			files, command output, browser pages, and web search results. Chats, plans,
+			run records, Orb files, and grants are stored in your workspace or app data
+			and sync with the workspace if you turn on sync; only what a run sends reaches
+			the provider. The provider's own privacy policy applies. We don't receive any
 			of it.
+		</li>
+		<li>
+			<strong>Approvals, modes, and runs.</strong> New Orbs and plain chats start
+			in Auto mode: reads and reversible edits run, and Noura asks before consequential
+			actions such as deleting files, reading or writing outside an Orb's folders,
+			contacting a host or site it wasn't granted, changing an instruction file, or
+			spending money. Ask mode asks before reversible changes too. Full access runs
+			without asking except payments or purchases; its commands run with your user
+			account's permissions, outside the sandbox and workspace, and stay outside Undo
+			run. On a computer where Noura can't sandbox commands, each command asks first
+			in every mode except Full access. Runs that wait for an approval or a question,
+			or for you to sign in or pay, appear in Waiting for you. Orbs can also start
+			on a schedule or event while Noura is open; after 7 days without you, Noura
+			holds their triggers until you answer. Each run has limits on answers, time,
+			tokens, and denials, and stops for you when it reaches one. When a chat outgrows
+			the model's context window, Noura summarizes older messages and sends that summary
+			in place of them; the original messages stay in your chat files. Noura keeps
+			an activity log for each run and Undo run copies only on that device; it removes
+			undo copies after 30 days, or sooner when they pass 500 MB.
+		</li>
+		<li>
+			<strong>Browser and web pages.</strong> An Orb with its browser on, and a plain
+			chat that uses browser tools, gets its own Chrome for Testing profile on your
+			device with its own cookies and site data. Sites you visit receive your IP address
+			and page requests from your device, as they would from a browser. Noura hides
+			password, payment-card, and one-time-code fields from the AI, blacks them out
+			in screenshots, and pauses the run so you can sign in or pay yourself. The sites'
+			own privacy policies and terms apply. We don't receive any of it.
 		</li>
 		<li>
 			<strong>Web search.</strong> Web search stays on until you turn it off in
@@ -114,11 +156,23 @@
 			<a href="https://www.tavily.com/privacy">Tavily</a>, which need no
 			account. Each gets the query and your IP address and handles them under
 			its own privacy policy. When the AI reads a web page, that site gets your
-			IP address, as it would from your browser. We don't receive any of it.
+			IP address, as it would from your browser, and the page text goes to the
+			AI provider when the AI reads it. We don't receive any of it.
+		</li>
+		<li>
+			<strong>Dictation and transcription.</strong> Dictation and Transcription record
+			your microphone, and Transcription can also record the sound other apps play.
+			Noura turns speech into text on your device with a model you download. Audio,
+			recordings in progress, the last dictation, and your speech settings stay in
+			app data on your device and don't sync; a transcript and its notes are saved
+			in your workspace, which syncs if you turn sync on. When you summarize a meeting,
+			Noura sends the transcript, your notes, and meeting details to your chosen AI
+			provider.
 		</li>
 		<li>
 			<strong>API keys.</strong> Noura stores provider keys and your ChatGPT sign-in
-			in your operating system's credential store. They never reach us. If you continue
+			in your operating system's credential store. It keeps your ChatGPT account email
+			and client registration in its app data. They never reach us. If you continue
 			with ChatGPT, OpenAI handles that sign-in.
 		</li>
 		<li>
@@ -131,9 +185,11 @@
 
 	<h3 id="sync">When you use sync</h3>
 	<p>
-		Your devices encrypt your workspace before they upload it. Only your devices
-		and the devices of people you invite hold the keys, so we can't read your
-		notes, file names, or attachments. To run sync, our server stores:
+		Your devices encrypt your workspace before they upload it. Only your
+		devices, the devices of people you invite, and any recovery kit you export
+		hold the keys, so we can't read your notes, file names, or attachments. Your
+		passkeys stay on your device or authenticator; we store only their public
+		keys. To run sync, our server stores:
 	</p>
 	<table>
 		<thead>
@@ -144,14 +200,17 @@
 				<td>Account</td>
 				<td>
 					Your email address, an account ID derived from it, whether you
-					confirmed the address, and the public keys of your passkeys
+					confirmed the address, the public keys of your passkeys, and the
+					signed history of the devices and recovery identity added to or
+					removed from your account
 				</td>
 			</tr>
 			<tr>
 				<td>Devices</td>
 				<td>
 					Each device's ID and public keys, the signed list of devices on your
-					account, and a hash of each device's sign-in token
+					account, which devices have a session, and a hash of each device's
+					sign-in token
 				</td>
 			</tr>
 			<tr>
@@ -165,26 +224,48 @@
 				<td>Sync records</td>
 				<td>
 					Workspace IDs, who owns each workspace, its members and their roles,
-					which device made each change and in what order, when you uploaded
-					each attachment, and open invitations and share links
+					membership changes and invitations, which device changed each random
+					object ID and how often, whether an object was deleted, padded sizes,
+					when you uploaded each attachment, share links (hashed token, expiry,
+					and encrypted snapshot), and the encrypted workspace profile
+				</td>
+			</tr>
+			<tr>
+				<td>Run leases</td>
+				<td>
+					In a synced workspace, an opaque random ID for an Orb run's lease,
+					which device holds it, and when it started, moved, renewed, or ended
 				</td>
 			</tr>
 			<tr>
 				<td>Usage</td>
 				<td>
-					How much storage each workspace uses, and how many workspaces and
-					members you have, so we can apply your plan's limits
+					How much storage each workspace uses, how many workspaces and members
+					you have, and your daily transfer amounts, so we can apply your plan's
+					limits
 				</td>
 			</tr>
 			<tr>
 				<td>Plan</td>
 				<td>
-					Your plan, and the customer and subscription IDs from {processor}
+					Your plan, subscription status and billing period, price and currency,
+					billing country and region, and the customer and subscription IDs from
+					{processor}
+				</td>
+			</tr>
+			<tr>
+				<td>Consents</td>
+				<td>
+					Your answers at checkout accepting the plan, renewal, and immediate
+					start, with the time, plan, and text version
 				</td>
 			</tr>
 			<tr>
 				<td>Activity</td>
-				<td>The last month your account used sync</td>
+				<td>
+					The last month your account used sync, how many inactivity warnings it
+					got, and the language of your account pages
+				</td>
 			</tr>
 		</tbody>
 	</table>
@@ -192,20 +273,56 @@
 		{legal.syncHost} ({legal.syncHostEntity}) runs the sync server in its data
 		centre in
 		{legal.syncRegion}, so everything in this table is stored in the United
-		States.
+		States. Cloudflare sits in front of the server and stores our encrypted
+		backups in Cloudflare R2, which encrypts stored data at rest. Cloudflare
+		sees your IP address and the encrypted requests your devices send. We keep
+		encrypted backups for up to 30 days, and they then expire.
 	</p>
 	<p>
-		The server also keeps some data for a short time: sign-in links and codes
-		for up to 10 minutes, request counters for abuse prevention, which hold a
-		device ID, an account ID, or a keyed hash of your IP address, for about a
-		minute after each counting window, and server logs for up to 14 days. The
-		logs record which kind of request arrived and its result. They don't hold
-		account IDs or workspace data.
+		From Settings > Sync, you can delete a synced copy of a workspace with
+		<strong>Delete synced copy</strong>. That removes the workspace from our
+		servers and stops sync for it on every device; the files on your devices
+		stay. The active copy on our servers becomes inaccessible at once, and our
+		routine maintenance reclaims the stored encrypted objects shortly after,
+		usually within minutes; the maintenance pass runs every 60 seconds. We keep
+		an opaque random ID for the closed workspace to prevent its reuse; it isn't
+		linked to your account after closure. Copies can remain in encrypted backups
+		for up to 30 days. We don't intend to restore a deleted copy from backups
+		except as part of disaster recovery.
+	</p>
+	<p>
+		If you export a recovery kit, we never receive the kit file or its secret.
+		The server stores your recovery identity's public key in your account
+		history and encrypted copies of workspace keys for it. Anyone with both the
+		kit file and its secret can decrypt your synced data and recover a device
+		into your account; keep them apart.
+	</p>
+	<p>
+		The server also keeps some data for a short time: sign-in links, codes,
+		device grants and challenges for up to 10 minutes, deleted when used;
+		request and transfer counters for abuse prevention, which hold a device ID,
+		an account ID, or a keyed hash of your IP address, with per-minute counts
+		deleted within about a minute after each counting window and daily transfer
+		counts reset each UTC day; and server logs for up to 14 days. The logs
+		record route templates, request IDs and status codes; they don't hold
+		account IDs, record contents, tokens, or workspace data. Run leases are
+		deleted 24 hours after the run ends. A share link's encrypted snapshot is
+		deleted when the link expires or is revoked. An invitation expires after 7
+		days; after it is approved or revoked we keep only its ID until that expiry.
+	</p>
+	<p>
+		The account pages at sync.noura.app use an essential session cookie to keep
+		you signed in, a language cookie to remember your choice, and a short-lived
+		cookie to carry a checkout choice. They set no analytics cookies. The share
+		viewer stores the highest version number of a shared note it showed in your
+		browser's local storage. The <a href={resolve('/cookies/')}>cookie policy</a
+		>
+		describes these.
 	</p>
 	<p>
 		We email you sign-in links and notices about your account, such as a
-		workspace reaching its storage limit or an inactive account we're about to
-		clear.
+		workspace reaching its storage limit, a workspace over your plan, or an
+		inactive account we're about to clear.
 	</p>
 
 	<h3 id="payments">When you buy a sync plan</h3>
@@ -271,9 +388,10 @@
 			service providers that run parts of Noura for us:
 			<ul>
 				<li>
-					{legal.websiteHost} hosts the website and sits in front of the sync server
-					to protect it. It sees your IP address and the encrypted requests your devices
-					send.
+					{legal.websiteHost} hosts the website, sits in front of the sync server
+					to protect it, and stores our encrypted backups in Cloudflare R2. It sees
+					your IP address, the encrypted requests your devices send, and our encrypted
+					backups.
 				</li>
 				<li>
 					{legal.analyticsProvider} counts visits to noura.app for us. It receives
@@ -320,7 +438,10 @@
 		<tbody>
 			<tr>
 				<td>{legal.websiteHost}</td>
-				<td>Website and traffic to the sync server</td>
+				<td>
+					Website, traffic to the sync server, and encrypted backups in
+					Cloudflare R2
+				</td>
 				<td>United States company, with servers worldwide</td>
 			</tr>
 			<tr>
@@ -348,21 +469,30 @@
 			<tr>
 				<td>GitHub</td>
 				<td>
-					Code, releases, and update downloads. It gets your IP address from
-					your device.
+					Code, releases, toolchain manifest, Python and uv release files, and
+					update downloads. It gets your IP address from your device.
 				</td>
 				<td>United States</td>
+			</tr>
+			<tr>
+				<td>Google, Hugging Face, and Node.js</td>
+				<td>
+					Chrome for Testing, speech model, and Node downloads. They get your IP
+					address from your device.
+				</td>
+				<td>United States and elsewhere</td>
 			</tr>
 		</tbody>
 	</table>
 	<p>
-		{legal.websiteHost}, {legal.syncHost}, {legal.emailProvider}, and {processor}
-		each handle your information under a written agreement, their data processing
-		terms, that limits them to providing their service to us, requires security measures,
-		and requires them to tell us about breaches. We have no such agreement with GitHub,
-		which isn't our processor. It gets your IP address from your device when you download
-		Noura or an update, and handles it under its own privacy statement. {processor}
-		also follows its own
+		{legal.websiteHost}, {legal.analyticsProvider}, {legal.syncHost}, {legal.emailProvider},
+		and {processor} each handle your information under a written agreement, their
+		data processing terms, that limits them to providing their service to us, requires
+		security measures, and requires them to tell us about breaches. We have no such
+		agreement with GitHub, Google, Hugging Face, or Node.js, which aren't our processors.
+		They get your IP address from your device when you download Noura, an update,
+		a toolchain, or a speech model, and handle it under their own privacy statements.
+		{processor} also follows its own
 		<a href={legal.paymentProcessorPrivacyUrl}>privacy policy</a> as the seller
 		of your plan. You can read {legal.syncHost}'s
 		<a href={legal.syncHostDpaUrl}>data processing agreement</a> and
@@ -380,25 +510,52 @@
 		<li>Website server logs: 30 days</li>
 		<li>
 			Website pageview events in {legal.analyticsProvider}: up to 7 years, the
-			retention period set for our project
+			current events retention period that applies to our project. {legal.analyticsProvider}
+			deletes expired events in a monthly cleanup, so they can remain up to about
+			two months longer, and its event backups expire in about two weeks.
 		</li>
 		<li>Sync server logs: up to 14 days</li>
-		<li>Sign-in links and codes: up to 10 minutes</li>
 		<li>
-			Your sync account, devices, and encrypted workspace data: until you delete
-			them or close your account. Copies can remain in our backups until those
-			backups expire.
+			Sign-in links and codes: up to 10 minutes; request counters: per-minute
+			counts deleted within about a minute after each window, and daily transfer
+			counts reset each UTC day
+		</li>
+		<li>Run leases: 24 hours after the run ends</li>
+		<li>
+			Invitations and share links: invitations expire within 7 days; share links
+			expire in 1 to 30 days or when revoked, and we delete the snapshot then
 		</li>
 		<li>
-			Inactive Free accounts: if a Free account doesn't use sync for 12 months,
-			we delete its synced data from our servers. We email you at least 60 days
-			before, and signing in before then cancels the deletion. The files on your
-			devices aren't affected.
+			Your sync account and devices: while your account is open, and after you
+			ask us to close it; you can remove devices in the app. We don't have a
+			self-service button to close your whole sync account yet; email us to ask.
+		</li>
+		<li>
+			Encrypted workspace data: until you delete a synced copy from Settings >
+			Sync, ask us to close your account, or a workspace closes under the plan
+			terms. You can also turn off sync for a folder and leave a workspace in
+			the app.
+		</li>
+		<li>
+			Encrypted backups: kept for up to 30 days and then they expire; we don't
+			intend to restore a deleted copy from them except as part of disaster
+			recovery
+		</li>
+		<li>
+			Inactive Free accounts: if a Free account and everyone in the workspaces
+			it owns go 10 months without using sync, we send a first warning email,
+			and a second at 11 months. At 13 months we close the workspaces the
+			account owns and delete their synced data, at least 60 days after the
+			first warning. Opening Noura or signing in at sync.noura.app before then
+			makes the account active and cancels it, and upgrading to a paid plan
+			keeps them too. The files on your devices aren't affected.
 		</li>
 		<li>
 			Plan and billing records: while you have an account, and afterward as long
 			as tax and accounting law requires
 		</li>
+		<li>Consent records for paid plans: 3 years</li>
+		<li>Billing event IDs from our payment provider: 100 days</li>
 		<li>Emails you send us: as long as we need them to answer you</li>
 	</ul>
 
@@ -451,7 +608,10 @@
 			tell you what personal information we hold about you and give you a copy
 		</li>
 		<li>correct information that's wrong</li>
-		<li>delete your information or close your sync account</li>
+		<li>
+			delete your information, delete a synced copy from Settings > Sync, or
+			close your sync account
+		</li>
 		<li>give you your information in a structured, portable format</li>
 		<li>
 			stop spreading information about you, or de-index a link to it, where the

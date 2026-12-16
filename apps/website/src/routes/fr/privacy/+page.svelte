@@ -95,26 +95,79 @@
 		nos utilisateurs. Si vous ouvrez un signalement (<em>issue</em>) sur GitHub,
 		il est public et régi par les conditions de GitHub.
 	</p>
+	<p>
+		Certaines fonctions téléchargent des fichiers à la première utilisation. Les
+		modèles vocaux proviennent de
+		<a href="https://huggingface.co/privacy">Hugging Face</a>, Chrome for
+		Testing provient de l’espace de stockage Chrome for Testing de Google, et
+		Python, uv et Node proviennent de leurs éditeurs sur GitHub et nodejs.org.
+		Ces hôtes reçoivent votre adresse IP et des détails de base sur la requête.
+		L’application récupère sa liste d’outils signée sur GitHub à son démarrage
+		et environ une fois par jour, et vérifie chaque téléchargement par rapport à
+		cette liste ou à l’empreinte fixée dans l’application.
+	</p>
 
 	<h3>Quand vous utilisez l’application de bureau</h3>
 	<p>
 		Votre espace de travail est un dossier sur votre appareil. À moins que vous
-		n’activiez la synchronisation, nous n’en recevons pas le contenu.
-		L’application ne nous envoie aucune donnée d’utilisation ni aucun rapport de
-		plantage.
+		n’activiez la synchronisation, nous n’en recevons pas le contenu. Noura
+		conserve aussi ses réglages locaux et d’autres données d’application sur
+		votre appareil. L’application ne nous envoie aucune donnée d’utilisation ni
+		aucun rapport de plantage.
 	</p>
 	<ul>
 		<li>
-			<strong>Clavardage avec l’IA.</strong> L’IA reste désactivée jusqu’à ce
-			que vous connectiez le fournisseur d’IA de votre choix, avec votre propre
-			clé ou votre forfait ChatGPT. Quand vous clavardez, Noura envoie à ce
-			fournisseur, de votre appareil, vos messages, le fichier
-			<code>AGENTS.md</code> de votre espace de travail et ce que l’IA lit avec ses
-			outils, comme vos tâches. Les Orbs que vous configurez envoient le même genre
-			de contenu quand ils s’exécutent. Dans une conversation, Noura vous demande
-			votre accord avant que l’IA modifie votre espace de travail, à moins que vous
-			ne désactiviez cette option. La politique de confidentialité du fournisseur
-			s’applique. Nous ne recevons rien de tout cela.
+			<strong>Clavardage avec l’IA et Orbs.</strong> L’IA reste désactivée
+			jusqu’à ce que vous connectiez le fournisseur d’IA de votre choix, avec
+			votre propre clé ou un forfait ChatGPT Plus ou Pro. Quand vous clavardez
+			ou qu’un Orb s’exécute, Noura envoie vos messages à ce fournisseur, de
+			votre appareil, avec le contexte utilisé par l’exécution&nbsp;: les
+			fichiers
+			<code>AGENTS.md</code> qu’elle charge, les Agent Skills que vous avez activées,
+			les instructions et la mémoire d’un Orb, le plan de la conversation, ainsi que
+			ce que les outils de l’IA lisent ou retournent, comme vos notes, tâches, fichiers,
+			sorties de commandes, pages Web et résultats de recherche. Les clavardages,
+			les plans, les fiches d’exécution, les fichiers d’Orb et les autorisations sont
+			conservés dans votre espace de travail ou les données de l’application et sont
+			synchronisés avec l’espace de travail si vous activez la synchronisation; seul
+			ce qu’une exécution envoie parvient au fournisseur. La politique de confidentialité
+			du fournisseur s’applique. Nous ne recevons rien de tout cela.
+		</li>
+		<li>
+			<strong>Approbations, modes et exécutions.</strong> Les nouveaux Orbs et les
+			clavardages ordinaires démarrent en mode Auto&nbsp;: les lectures et les modifications
+			réversibles s’exécutent, et Noura demande avant toute action conséquente comme
+			supprimer des fichiers, lire ou écrire à l’extérieur des dossiers d’un Orb,
+			contacter un hôte ou un site non autorisé, modifier un fichier d’instructions
+			ou dépenser de l’argent. Le mode Ask demande aussi avant les modifications réversibles.
+			L’accès complet (Full access) s’exécute sans demander, sauf pour les paiements
+			ou les achats&nbsp;; ses commandes s’exécutent avec les permissions de votre
+			compte d’utilisateur, hors du bac à sable et de l’espace de travail, et échappent
+			à Undo run. Sur un ordinateur où Noura ne peut pas isoler les commandes dans
+			un bac à sable, chaque commande demande d’abord votre accord dans tous les modes
+			sauf l’accès complet. Les exécutions qui attendent une approbation, une question,
+			ou que vous vous connectiez ou payiez, apparaissent dans Waiting for you. Les
+			Orbs peuvent aussi démarrer selon un horaire ou un événement pendant que Noura
+			est ouvert; après 7 jours sans vous, Noura suspend leurs déclencheurs jusqu’à
+			votre réponse. Chaque exécution a des limites sur le nombre de réponses, le
+			temps, les jetons et les refus, et s’arrête pour vous quand elle en atteint
+			une. Quand une conversation dépasse la fenêtre de contexte du modèle, Noura
+			résume les messages plus anciens et envoie ce résumé à leur place; les messages
+			d’origine restent dans vos fichiers de conversation. Noura tient un journal
+			d’activité pour chaque exécution et conserve les copies d’Undo run uniquement
+			sur cet appareil; elle supprime les copies d’annulation après 30 jours, ou plus
+			tôt quand elles dépassent 500 Mo.
+		</li>
+		<li>
+			<strong>Navigateur et pages Web.</strong> Un Orb dont le navigateur est activé,
+			et un clavardage ordinaire qui utilise les outils de navigateur, obtient son
+			propre profil Chrome for Testing sur votre appareil, avec ses propres témoins
+			et données de sites. Les sites que vous visitez reçoivent votre adresse IP et
+			les requêtes de page de votre appareil, comme depuis un navigateur. Noura masque
+			les champs de mot de passe, de carte de paiement et de code à usage unique à
+			l’IA, les noircit dans les captures d’écran et met l’exécution en pause pour
+			que vous vous connectiez ou payiez vous-même. Les politiques de confidentialité
+			et les conditions des sites s’appliquent. Nous ne recevons rien de tout cela.
 		</li>
 		<li>
 			<strong>Recherche sur le Web.</strong> La recherche sur le Web reste
@@ -131,13 +184,26 @@
 			compte. Chacun reçoit la requête et votre adresse IP, et les traite selon
 			sa propre politique de confidentialité (en anglais). Quand l’IA lit une
 			page Web, ce site reçoit votre adresse IP, comme il la recevrait de votre
-			navigateur. Nous ne recevons rien de tout cela.
+			navigateur, et le texte de la page est envoyé au fournisseur d’IA quand
+			l’IA le lit. Nous ne recevons rien de tout cela.
+		</li>
+		<li>
+			<strong>Dictée et transcription.</strong> La dictée et la transcription enregistrent
+			votre microphone, et la transcription peut aussi enregistrer le son produit
+			par d’autres applications. Noura transcrit la parole sur votre appareil avec
+			un modèle que vous téléchargez. L’audio, les enregistrements en cours, la dernière
+			dictée et vos réglages vocaux restent dans les données de l’application sur
+			votre appareil et ne se synchronisent pas; une transcription et ses notes sont
+			enregistrées dans votre espace de travail, qui se synchronise si vous activez
+			la synchronisation. Quand vous résumez une réunion, Noura envoie la transcription,
+			vos notes et les détails de la réunion au fournisseur d’IA de votre choix.
 		</li>
 		<li>
 			<strong>Clés d’API.</strong> Noura conserve les clés des fournisseurs et votre
 			connexion ChatGPT dans le gestionnaire d’identifiants de votre système d’exploitation.
-			Elles ne nous parviennent jamais. Si vous continuez avec ChatGPT, c’est OpenAI
-			qui gère cette connexion.
+			Elle conserve l’adresse courriel de votre compte ChatGPT et l’enregistrement
+			du client dans les données de l’application. Elles ne nous parviennent jamais.
+			Si vous continuez avec ChatGPT, c’est OpenAI qui gère cette connexion.
 		</li>
 		<li>
 			<strong>Outils d’IA externes.</strong> Si vous connectez un assistant d’IA à
@@ -151,10 +217,12 @@
 	<h3 id="sync">Quand vous utilisez la synchronisation</h3>
 	<p>
 		Vos appareils chiffrent votre espace de travail avant de le téléverser.
-		Seuls vos appareils et ceux des personnes que vous invitez en détiennent les
-		clés&nbsp;: nous ne pouvons donc pas lire vos notes, vos noms de fichiers ni
-		vos pièces jointes. Pour faire fonctionner la synchronisation, notre serveur
-		conserve&nbsp;:
+		Seuls vos appareils, ceux des personnes que vous invitez et toute trousse de
+		récupération que vous exportez en détiennent les clés&nbsp;: nous ne pouvons
+		donc pas lire vos notes, vos noms de fichiers ni vos pièces jointes. Vos
+		clés d’accès restent sur votre appareil ou votre authentificateur; nous ne
+		conservons que leurs clés publiques. Pour faire fonctionner la
+		synchronisation, notre serveur conserve&nbsp;:
 	</p>
 	<table>
 		<thead>
@@ -165,15 +233,17 @@
 				<td>Compte</td>
 				<td>
 					Votre adresse courriel, un identifiant de compte qui en est dérivé, la
-					confirmation de l’adresse et les clés publiques de vos clés d’accès
+					confirmation de l’adresse, les clés publiques de vos clés d’accès et
+					l’historique signé des appareils et de l’identité de récupération
+					ajoutés à votre compte ou retirés de celui-ci
 				</td>
 			</tr>
 			<tr>
 				<td>Appareils</td>
 				<td>
 					L’identifiant et les clés publiques de chaque appareil, la liste
-					signée des appareils de votre compte et une empreinte du jeton de
-					connexion de chaque appareil
+					signée des appareils de votre compte, les appareils qui ont une
+					session et une empreinte du jeton de connexion de chaque appareil
 				</td>
 			</tr>
 			<tr>
@@ -188,50 +258,119 @@
 				<td>Registres de synchronisation</td>
 				<td>
 					Les identifiants des espaces de travail, leur propriétaire, leurs
-					membres et leurs rôles, l’appareil à l’origine de chaque modification
-					et leur ordre, le moment où vous avez téléversé chaque pièce jointe,
-					ainsi que les invitations et les liens de partage en cours
+					membres et leurs rôles, les changements de membres et les invitations,
+					l’appareil qui a modifié chaque identifiant d’objet aléatoire et
+					combien de fois, si un objet a été supprimé, les tailles complétées,
+					le moment où vous avez téléversé chaque pièce jointe, les liens de
+					partage (empreinte du jeton, expiration et instantané chiffré) et le
+					profil chiffré de l’espace de travail
+				</td>
+			</tr>
+			<tr>
+				<td>Baux d’exécution</td>
+				<td>
+					Dans un espace de travail synchronisé, un identifiant aléatoire opaque
+					pour le bail d’une exécution d’Orb, l’appareil qui le détient, et le
+					moment où elle a commencé, été déplacée, renouvelée ou terminée
 				</td>
 			</tr>
 			<tr>
 				<td>Utilisation</td>
 				<td>
-					Le stockage utilisé par chaque espace de travail, et le nombre de vos
-					espaces de travail et de vos membres, pour appliquer les limites de
-					votre forfait
+					Le stockage utilisé par chaque espace de travail, le nombre de vos
+					espaces de travail et de vos membres, et vos transferts quotidiens,
+					pour appliquer les limites de votre forfait
 				</td>
 			</tr>
 			<tr>
 				<td>Forfait</td>
 				<td>
-					Votre forfait, et vos identifiants de client et d’abonnement chez {processor}
+					Votre forfait, l’état et la période de facturation de votre
+					abonnement, le prix et la devise, le pays et la région de facturation,
+					ainsi que vos identifiants de client et d’abonnement chez {processor}
+				</td>
+			</tr>
+			<tr>
+				<td>Consentements</td>
+				<td>
+					Vos réponses au paiement acceptant le forfait, le renouvellement et le
+					début immédiat, avec l’heure, le forfait et la version du texte
 				</td>
 			</tr>
 			<tr>
 				<td>Activité</td>
-				<td>Le dernier mois où votre compte a utilisé la synchronisation</td>
+				<td>
+					Le dernier mois où votre compte a utilisé la synchronisation, le
+					nombre d’avis d’inactivité reçus et la langue de vos pages de compte
+				</td>
 			</tr>
 		</tbody>
 	</table>
 	<p>
 		{legal.syncHost} ({legal.syncHostEntity}) exploite le serveur de
 		synchronisation dans son centre de données de {legal.syncRegionFr}. Tout ce
-		que présente ce tableau est donc conservé aux États-Unis.
+		que présente ce tableau est donc conservé aux États-Unis. Cloudflare se
+		place devant le serveur et conserve nos sauvegardes chiffrées dans
+		Cloudflare R2, qui chiffre les données stockées au repos. Cloudflare voit
+		votre adresse IP et les requêtes chiffrées de vos appareils. Nous conservons
+		les sauvegardes chiffrées pendant au plus 30 jours, puis elles expirent.
 	</p>
 	<p>
-		Le serveur conserve aussi certaines données brièvement&nbsp;: les liens et
-		codes de connexion pendant au plus 10&nbsp;minutes, les compteurs de
-		requêtes servant à prévenir les abus, qui contiennent un identifiant
+		Dans Paramètres > Synchronisation (Settings > Sync), vous pouvez supprimer
+		une copie synchronisée d’un espace de travail avec
+		<strong>Delete synced copy</strong>. Cela retire l’espace de travail de nos
+		serveurs et arrête sa synchronisation sur tous les appareils; les fichiers
+		sur vos appareils restent. La copie active sur nos serveurs devient
+		immédiatement inaccessible, et notre entretien courant récupère les objets
+		chiffrés stockés peu après, généralement en quelques minutes; l’entretien
+		passe toutes les 60 secondes. Nous conservons un identifiant aléatoire
+		opaque pour l’espace de travail fermé afin d’empêcher sa réutilisation; il
+		n’est plus lié à votre compte après la fermeture. Des copies peuvent
+		subsister dans les sauvegardes chiffrées pendant au plus 30 jours. Nous ne
+		prévoyons pas restaurer une copie supprimée à partir des sauvegardes, sauf
+		dans le cadre d’une reprise après sinistre.
+	</p>
+	<p>
+		Si vous exportez une trousse de récupération, nous ne recevons jamais le
+		fichier de la trousse ni son secret. Le serveur conserve la clé publique de
+		votre identité de récupération dans l’historique de votre compte et des
+		copies chiffrées des clés d’espaces de travail pour elle. Quiconque détient
+		à la fois le fichier de la trousse et son secret peut déchiffrer vos données
+		synchronisées et récupérer un appareil dans votre compte; gardez-les
+		séparés.
+	</p>
+	<p>
+		Le serveur conserve aussi certaines données brièvement&nbsp;: les liens,
+		codes, autorisations d’appareil et défis de connexion pendant au plus
+		10&nbsp;minutes, supprimés dès leur utilisation; les compteurs de requêtes
+		et de transferts servant à prévenir les abus, qui contiennent un identifiant
 		d’appareil, un identifiant de compte ou une empreinte chiffrée de votre
-		adresse IP, pendant environ une minute après chaque période de comptage, et
-		les journaux du serveur pendant au plus 14&nbsp;jours. Les journaux
-		indiquent le type de requête reçue et son résultat. Ils ne contiennent ni
-		identifiant de compte ni données d’espace de travail.
+		adresse IP, les comptes par minute étant supprimés dans la minute suivant
+		chaque période de comptage et les comptes de transferts quotidiens
+		réinitialisés chaque jour UTC; et les journaux du serveur pendant au plus
+		14&nbsp;jours. Les journaux indiquent des gabarits de route, des
+		identifiants de requête et des codes de statut; ils ne contiennent ni
+		identifiant de compte, ni contenu d’enregistrement, ni jeton, ni donnée
+		d’espace de travail. Les baux d’exécution sont supprimés 24&nbsp;heures
+		après la fin de l’exécution. L’instantané chiffré d’un lien de partage est
+		supprimé quand le lien expire ou est révoqué. Une invitation expire après
+		7&nbsp;jours; après son approbation ou sa révocation, nous n’en conservons
+		que l’identifiant jusqu’à cette expiration.
+	</p>
+	<p>
+		Les pages de compte à sync.noura.app utilisent un témoin de session
+		essentiel pour vous garder connecté, un témoin de langue pour retenir votre
+		choix et un témoin de courte durée pour transporter un choix de forfait.
+		Elles n’enregistrent aucun témoin d’analyse. La visionneuse de partage
+		conserve dans le stockage local de votre navigateur le numéro de version le
+		plus élevé d’une note partagée qu’elle a affiché. La
+		<a href={resolve('/fr/cookies/')}>politique relative aux témoins</a> les décrit.
 	</p>
 	<p>
 		Nous vous envoyons par courriel des liens de connexion et des avis sur votre
 		compte, par exemple quand un espace de travail atteint sa limite de stockage
-		ou quand nous sommes sur le point de vider un compte inactif.
+		ou dépasse votre forfait, ou quand nous sommes sur le point de vider un
+		compte inactif.
 	</p>
 
 	<h3 id="payments">Quand vous achetez un forfait de synchronisation</h3>
@@ -312,8 +451,10 @@
 			nous&nbsp;:
 			<ul>
 				<li>
-					{legal.websiteHost} héberge le site et protège l’accès au serveur de synchronisation.
-					Il voit votre adresse IP et les requêtes chiffrées de vos appareils.
+					{legal.websiteHost} héberge le site, se place devant le serveur de synchronisation
+					pour le protéger et conserve nos sauvegardes chiffrées dans Cloudflare R2.
+					Il voit votre adresse IP, les requêtes chiffrées de vos appareils et nos
+					sauvegardes chiffrées.
 				</li>
 				<li>
 					{legal.analyticsProvider} compte les visites de noura.app pour nous. Il
@@ -371,7 +512,10 @@
 		<tbody>
 			<tr>
 				<td>{legal.websiteHost}</td>
-				<td>Le site et le trafic vers le serveur de synchronisation</td>
+				<td>
+					Le site, le trafic vers le serveur de synchronisation et les
+					sauvegardes chiffrées dans Cloudflare R2
+				</td>
 				<td>Entreprise américaine, serveurs partout dans le monde</td>
 			</tr>
 			<tr>
@@ -400,21 +544,32 @@
 			<tr>
 				<td>GitHub</td>
 				<td>
-					Le code, les versions publiées et les mises à jour. Il reçoit votre
+					Le code, les versions publiées, le manifeste d’outils, les fichiers de
+					version de Python et d’uv, et les mises à jour. Il reçoit votre
 					adresse IP de votre appareil.
 				</td>
 				<td>États-Unis</td>
 			</tr>
+			<tr>
+				<td>Google, Hugging Face et Node.js</td>
+				<td>
+					Les téléchargements de Chrome for Testing, de modèles vocaux et de
+					Node. Ils reçoivent votre adresse IP de votre appareil.
+				</td>
+				<td>États-Unis et ailleurs</td>
+			</tr>
 		</tbody>
 	</table>
 	<p>
-		{legal.websiteHost}, {legal.syncHost}, {legal.emailProvider} et {processor} traitent
-		chacun vos renseignements selon une entente écrite, leurs conditions de traitement
-		des données, qui les limite à nous fournir leur service, exige des mesures de
-		sécurité et les oblige à nous signaler tout incident. Nous n’avons pas d’entente
-		de ce type avec GitHub, qui n’agit pas pour notre compte. Il reçoit votre adresse
-		IP de votre appareil quand vous téléchargez Noura ou une mise à jour, et la traite
-		selon sa propre déclaration de confidentialité. {processor} suit aussi sa propre
+		{legal.websiteHost}, {legal.analyticsProvider}, {legal.syncHost}, {legal.emailProvider}
+		et {processor} traitent chacun vos renseignements selon une entente écrite, leurs
+		conditions de traitement des données, qui les limite à nous fournir leur service,
+		exige des mesures de sécurité et les oblige à nous signaler tout incident. Nous
+		n’avons pas d’entente de ce type avec GitHub, Google, Hugging Face ou Node.js,
+		qui n’agissent pas pour notre compte. Ils reçoivent votre adresse IP de votre
+		appareil quand vous téléchargez Noura, une mise à jour, un outil ou un modèle
+		vocal, et la traitent selon leur propre déclaration de confidentialité. {processor}
+		suit aussi sa propre
 		<a href={legal.paymentProcessorPrivacyUrl}>politique de confidentialité</a>
 		à titre de vendeur de votre forfait. Vous pouvez lire l’<a
 			href={legal.syncHostDpaUrl}>entente de traitement des données</a
@@ -437,26 +592,65 @@
 		<li>Journaux du serveur du site&nbsp;: 30&nbsp;jours</li>
 		<li>
 			Événements de pages vues dans {legal.analyticsProvider}&nbsp;: jusqu’à
-			7&nbsp;ans, la durée de conservation configurée pour notre projet
+			7&nbsp;ans, la période de conservation des événements actuellement
+			applicable à notre projet. {legal.analyticsProvider} supprime les événements
+			expirés lors d’un nettoyage mensuel, de sorte qu’ils peuvent rester jusqu’à
+			environ deux mois de plus, et ses sauvegardes d’événements expirent en environ
+			deux semaines.
 		</li>
 		<li>Journaux du serveur de synchronisation&nbsp;: au plus 14&nbsp;jours</li>
-		<li>Liens et codes de connexion&nbsp;: au plus 10&nbsp;minutes</li>
 		<li>
-			Votre compte de synchronisation, vos appareils et vos données chiffrées
-			d’espaces de travail&nbsp;: jusqu’à ce que vous les supprimiez ou fermiez
-			votre compte. Des copies peuvent subsister dans nos sauvegardes jusqu’à
-			leur expiration.
+			Liens et codes de connexion&nbsp;: au plus 10&nbsp;minutes; compteurs de
+			requêtes&nbsp;: comptes par minute supprimés dans la minute suivant chaque
+			période, et comptes de transferts quotidiens réinitialisés chaque jour UTC
+		</li>
+		<li>Baux d’exécution&nbsp;: 24&nbsp;heures après la fin de l’exécution</li>
+		<li>
+			Invitations et liens de partage&nbsp;: les invitations expirent en
+			7&nbsp;jours; les liens de partage expirent en 1 à 30&nbsp;jours ou sont
+			révoqués, et nous supprimons l’instantané à ce moment
 		</li>
 		<li>
-			Comptes Gratuits inactifs&nbsp;: si un compte Gratuit n’utilise pas la
-			synchronisation pendant 12&nbsp;mois, nous supprimons ses données
-			synchronisées de nos serveurs. Nous vous écrivons au moins 60&nbsp;jours
-			avant, et vous reconnecter avant cette date annule la suppression. Les
-			fichiers sur vos appareils ne sont pas touchés.
+			Votre compte de synchronisation et vos appareils&nbsp;: tant que votre
+			compte est ouvert, puis après que vous nous avez demandé de le fermer;
+			vous pouvez retirer des appareils dans l’application. Nous n’avons pas
+			encore de bouton en libre-service pour fermer votre compte de
+			synchronisation au complet; écrivez-nous pour le demander.
+		</li>
+		<li>
+			Données chiffrées des espaces de travail&nbsp;: jusqu’à ce que vous
+			supprimiez une copie synchronisée dans Paramètres > Synchronisation
+			(Settings > Sync), demandiez la fermeture de votre compte ou qu’un espace
+			de travail se ferme selon les conditions du forfait. Vous pouvez aussi
+			désactiver la synchronisation d’un dossier et quitter un espace de travail
+			dans l’application.
+		</li>
+		<li>
+			Sauvegardes chiffrées&nbsp;: conservées pendant au plus 30&nbsp;jours,
+			puis elles expirent; nous ne prévoyons pas restaurer une copie supprimée à
+			partir des sauvegardes, sauf dans le cadre d’une reprise après sinistre
+		</li>
+		<li>
+			Comptes Gratuits inactifs&nbsp;: si un compte Gratuit et toutes les
+			personnes des espaces de travail qu’il possède passent 10&nbsp;mois sans
+			utiliser la synchronisation, nous envoyons un premier avis par courriel,
+			puis un deuxième à 11&nbsp;mois. À 13&nbsp;mois, nous fermons les espaces
+			de travail que le compte possède et supprimons leurs données
+			synchronisées, au moins 60&nbsp;jours après le premier avis. Ouvrir Noura
+			ou vous connecter à sync.noura.app avant cette date rend le compte actif
+			et annule la suppression, et passer à un forfait payant les garde aussi.
+			Les fichiers sur vos appareils ne sont pas touchés.
 		</li>
 		<li>
 			Registres de forfait et de facturation&nbsp;: tant que vous avez un
 			compte, puis aussi longtemps que l’exigent les lois fiscales et comptables
+		</li>
+		<li>
+			Registres de consentement pour les forfaits payants&nbsp;: 3&nbsp;ans
+		</li>
+		<li>
+			Identifiants d’événements de facturation de notre fournisseur de
+			paiement&nbsp;: 100&nbsp;jours
 		</li>
 		<li>
 			Courriels que vous nous envoyez&nbsp;: le temps nécessaire pour vous
@@ -521,7 +715,8 @@
 		</li>
 		<li>de corriger des renseignements inexacts;</li>
 		<li>
-			de supprimer vos renseignements ou de fermer votre compte de
+			de supprimer vos renseignements, de supprimer une copie synchronisée dans
+			Paramètres > Synchronisation, ou de fermer votre compte de
 			synchronisation;
 		</li>
 		<li>

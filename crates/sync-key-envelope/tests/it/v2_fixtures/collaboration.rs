@@ -871,7 +871,7 @@ fn meta_checks(f: &mut Fixture) {
         ("update_path_in_git", ".git/config"),
         ("update_path_with_dot_dot", "Notes/../Plan.md"),
         ("update_path_absolute", "/Notes/Plan.md"),
-        ("update_path_reserved_name", "Notes/CON.md"),
+        ("update_path_nul", "Notes/a\0b.md"),
     ] {
         f.case(update(
             name,
@@ -1245,76 +1245,76 @@ fn verdict_traps(f: &mut Fixture) {
 /// 1,000. Memory leaves less room: a snapshot just under the 32 MiB stop
 /// takes 414 MiB of the verdict's 512 MiB.
 const MEASURED: [(&str, u64, u64, u64, f64); 11] = [
-    ("typing one character", 85, 68_684, 1_179_648, 0.0001),
+    ("typing one character", 85, 66_212, 1_179_648, 0.0001),
     (
         "pasting 200,000 ASCII characters",
         200_091,
-        8_270_068,
+        8_267_596,
         1_900_544,
-        0.0003,
+        0.0004,
     ),
     (
         "pasting 60,000 CJK characters",
         180_091,
-        14_199_917,
+        14_197_445,
         1_703_936,
-        0.0004,
+        0.0005,
     ),
     (
         "pasting 50,000 emoji",
         200_091,
-        14_869_917,
+        14_867_445,
         1_900_544,
-        0.0004,
+        0.0005,
     ),
     (
         "a snapshot after 20,000 scattered keystrokes",
         145_316,
-        18_442_107,
+        18_435_394,
         2_818_048,
         0.0010,
     ),
     (
         "a snapshot after 20,000 keystrokes and deletions",
         232_643,
-        30_739_696,
+        30_732_983,
         3_735_552,
         0.0017,
     ),
     (
         "a snapshot of 64 writers",
         37_986,
-        5_582_990,
+        5_576_277,
         1_703_936,
-        0.0004,
+        0.0003,
     ),
     (
         "deleting every other character of 40,000",
         71_819,
-        7_339_019,
+        7_336_547,
         1_572_864,
         0.0003,
     ),
     (
         "a managed note with a large frontmatter",
         137_131,
-        9_786_315,
+        9_779_602,
         1_441_792,
         0.0004,
     ),
     (
         "a 16 MiB snapshot of scattered typing",
         18_837_030,
-        2_822_060_251,
+        2_822_053_538,
         248_774_656,
-        0.1631,
+        0.1605,
     ),
     (
         "a 32 MiB snapshot of scattered typing",
         33_494_308,
-        4_961_038_658,
+        4_961_031_945,
         434_176_000,
-        0.2754,
+        0.2850,
     ),
 ];
 
@@ -1365,11 +1365,13 @@ fn repeated_blob(prefix: &[u8], unit: u8, count: u64, suffix: &[u8]) -> (Content
 }
 
 /// Records at the verdict's limits, with the fuel each verdict uses, which
-/// must come out the same under Cranelift and Pulley and on the previous
-/// and current release. No record passes the fuel limit: the most fuel per
-/// byte any record found takes is a list of the smallest subnormal number,
-/// whose canonical form the guest checks in full. The memory limit holds
-/// the record's input and what yrs decodes from it.
+/// must come out the same under Cranelift and Pulley for the module the
+/// fixture pins. The previous release checks that its verdicts match; a
+/// protocol change to the module can change its fuel counts. No record
+/// passes the fuel limit: the most fuel per byte any record found takes is
+/// a list of the smallest subnormal number, whose canonical form the guest
+/// checks in full. The memory limit holds the record's input and what yrs
+/// decodes from it.
 fn limits(f: &mut Fixture) {
     let mut case =
         |name: &str, payload: Value, blob: Option<Value>, expect: Option<&str>, fuel: u64| {
@@ -1398,7 +1400,7 @@ fn limits(f: &mut Fixture) {
         repeated(&payload, b"5e-324,"),
         None,
         None,
-        51_382_844,
+        51_380_372,
     );
 
     // A GC struct right at the start, then zeros: the guest takes the blob
@@ -1410,9 +1412,9 @@ fn limits(f: &mut Fixture) {
             "memory_near_limit_input",
             largest,
             "gc_struct",
-            535_691_632u64,
+            535_689_160u64,
         ),
-        ("memory_over_limit_input", largest + 1, "memory", 61_157),
+        ("memory_over_limit_input", largest + 1, "memory", 58_685),
     ] {
         let (content, blob) = repeated_blob(&gc, 0, length - gc.len() as u64, &[]);
         let payload = update_payload("", 1, vec![], content);
@@ -1427,12 +1429,12 @@ fn limits(f: &mut Fixture) {
 
     // One string item: yrs holds a copy of the string beside the input.
     for (name, mib, expect, fuel) in [
-        ("memory_near_limit_decoded", 250u64, None, 10_485_830_863u64),
+        ("memory_near_limit_decoded", 250u64, None, 10_485_828_391u64),
         (
             "memory_over_limit_decoded",
             260,
             Some("memory"),
-            5_861_608_583,
+            5_861_606_111,
         ),
     ] {
         let length = mib << 20;

@@ -240,6 +240,46 @@ fn tools_may_name_the_ones_that_only_read() {
 }
 
 #[test]
+fn tools_may_give_their_ask_running_and_done_words() {
+    let manifest = read_with(
+        "mail",
+        "[[capabilities]]\nname = \"tools\"\nread-only = [\"list\"]\nwords = { send = { ask = \"Send an email to {to}\", doing = \"Sending an email\", done = \"Sent an email\" } }\n",
+    )
+    .unwrap();
+    assert_eq!(
+        manifest.tool_words.get("send"),
+        Some(&plugin_host::ToolWord {
+            ask: Some("Send an email to {to}".to_owned()),
+            doing: Some("Sending an email".to_owned()),
+            done: Some("Sent an email".to_owned()),
+        })
+    );
+    for (capabilities, message) in [
+        (
+            "name = \"tools\"\nwords = { send = { ask = \"One\\nTwo\" } }\n",
+            "on one line",
+        ),
+        (
+            "name = \"tools\"\nwords = { send = { done = \"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij\" } }\n",
+            "on one line",
+        ),
+        (
+            "name = \"tools\"\nwords = { Send = { ask = \"Send\" } }\n",
+            "must start with a lowercase letter",
+        ),
+        (
+            "name = \"views\"\nwords = { send = { ask = \"Send\" } }\n",
+            "doesn't take words",
+        ),
+    ] {
+        let (code, refused) =
+            read_with("pinger", &format!("[[capabilities]]\n{capabilities}")).unwrap_err();
+        assert_eq!(code, InstallErrorCode::InvalidManifest, "{capabilities}");
+        assert!(refused.contains(message), "{refused}");
+    }
+}
+
+#[test]
 fn no_plugin_takes_the_id_of_a_part_of_noura() {
     for id in ["folders", "notes", "sync"] {
         let (code, refused) = read_with(id, "").unwrap_err();

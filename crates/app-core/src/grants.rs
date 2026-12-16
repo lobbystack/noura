@@ -872,10 +872,15 @@ impl Grants {
         consent: Consent,
         time_zone: &str,
     ) -> Result<(), GrantError> {
-        let executors = self
-            .executors(engine, orb)
-            .map_or(Executors::Any, |(executors, _)| executors);
-        self.sign_for(engine, orb, allows, &executors, consent, time_zone)
+        let previous = self.newest_grant(engine, orb);
+        let executors = previous
+            .as_ref()
+            .map_or(Executors::Any, |(executors, _, _)| executors.clone());
+        let kept_zone = previous
+            .as_ref()
+            .map(|(_, zone, _)| zone.as_str())
+            .unwrap_or(time_zone);
+        self.sign_for(engine, orb, allows, &executors, consent, kept_zone)
     }
 
     /// Sign as [`Self::sign`] does, letting `executors` run the Orb.
@@ -913,14 +918,13 @@ impl Grants {
         newest_allowed(&files, orb, &self.workspaces(engine), &identity)
     }
 
-    /// The executors of the newest grant of `orb` that counts on this
-    /// device, with this device's ID as grants name it: the order in which
-    /// the Orb's executors take a trigger's run (sync-v2.md §34).
-    pub(crate) fn executors(
+    /// The newest grant of `orb` that counts on this device: its
+    /// executors and the time zone its schedules use.
+    fn newest_grant(
         &self,
         engine: &WorkspaceEngine,
         orb: &Orb,
-    ) -> Option<(Executors, DeviceId)> {
+    ) -> Option<(Executors, String, DeviceId)> {
         let files = engine.read_consent_records(&grant_folder(&orb.id)).ok()?;
         let identity = self.identity().ok()?;
         let workspaces = self.workspaces(engine);
@@ -931,6 +935,7 @@ impl Grants {
                 let Subject::Orb {
                     orb: named,
                     executors,
+                    time_zone,
                     ..
                 } = &signed.record.subject
                 else {
@@ -943,10 +948,29 @@ impl Grants {
                     return None;
                 }
                 let (seq, hash) = judge_record(&signed, &file.bytes, &identity).ok()?;
-                Some(((seq, hash), executors.clone()))
+                Some(((seq, hash), executors.clone(), time_zone.clone()))
             })
             .max_by(|left, right| left.0.cmp(&right.0))
-            .map(|(_, executors)| (executors, identity.device()))
+            .map(|(_, executors, time_zone)| (executors, time_zone, identity.device()))
+    }
+
+    /// The executors of the newest grant of `orb` that counts on this
+    /// device, with this device's ID as grants name it: the order in which
+    /// the Orb's executors take a trigger's run (sync-v2.md §34).
+    pub(crate) fn executors(
+        &self,
+        engine: &WorkspaceEngine,
+        orb: &Orb,
+    ) -> Option<(Executors, DeviceId)> {
+        self.newest_grant(engine, orb)
+            .map(|(executors, _, device)| (executors, device))
+    }
+
+    /// The IANA time zone the newest grant of `orb` names, which its
+    /// schedules use.
+    pub(crate) fn newest_time_zone(&self, engine: &WorkspaceEngine, orb: &Orb) -> Option<String> {
+        self.newest_grant(engine, orb)
+            .map(|(_, time_zone, _)| time_zone)
     }
 
     /// The call approvals in the workspace `engine` opens that a device

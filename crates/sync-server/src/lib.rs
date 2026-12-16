@@ -118,6 +118,8 @@ pub enum BlobStoreConfig {
         bucket: String,
         /// The endpoint of an S3-compatible service.
         endpoint: Option<String>,
+        /// Address the bucket as a subdomain of the endpoint's host.
+        virtual_hosted: bool,
     },
 }
 
@@ -132,8 +134,12 @@ impl BlobStoreConfig {
                 blobs::DiskStore::open(&data_dir.join(blobs::BLOB_DIR))
                     .map_err(|e| CommandError(format!("can't open the blob directory: {e}")))?,
             )),
-            Self::S3 { bucket, endpoint } => Ok(Arc::new(
-                blobs::Objects::s3(bucket, endpoint.as_deref())
+            Self::S3 {
+                bucket,
+                endpoint,
+                virtual_hosted,
+            } => Ok(Arc::new(
+                blobs::Objects::s3(bucket, endpoint.as_deref(), *virtual_hosted)
                     .map_err(|e| CommandError(format!("can't open the S3 bucket: {e}")))?,
             )),
         }

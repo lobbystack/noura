@@ -371,6 +371,7 @@ mod tests {
             tool_name: tool.then(|| "tasks__create".to_owned()),
             error_code: None,
             summarizes_through_message_id: None,
+            epoch: None,
             properties: BTreeMap::new(),
         }
     }

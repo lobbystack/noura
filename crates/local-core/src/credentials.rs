@@ -1,15 +1,131 @@
-//! Where AI provider keys live. The app keeps them in the operating
-//! system's credential store, and tests keep them in memory, so no key
-//! ever lands in a file Noura writes.
+//! The operating system credential store, its service names per profile,
+//! and the one-time move of an existing profile's items to its own service.
+//!
+//! Secrets never leave the OS credential store: the store holds them under
+//! a service name built from the profile ID and an item name the caller
+//! chooses. Nothing here writes a secret to the workspace or to SQLite.
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
+};
 
+use fs2::FileExt as _;
+use serde_json::Value;
+use sync_protocol::{
+    crypto::SigningKey,
+    ids::device_id,
+    types::{SecretKey, from_hex},
+};
 use zeroize::Zeroizing;
 
+use crate::profile::{Profile, ProfileKeys};
 use crate::{CoreError, ErrorCategory, Result};
 
-/// The credential store's service name for AI provider keys.
-const AI_SERVICE: &str = "org.noura.ai";
+/// Which credential store family a service name belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ServiceKind {
+    /// Sync v2 device keys, device heads, marks and the local device key.
+    Sync,
+    /// AI provider keys, ChatGPT tokens, search keys and web settings keys.
+    Ai,
+}
+
+/// The legacy service name of a profile from before profiles existed.
+pub fn legacy_service(kind: ServiceKind) -> &'static str {
+    match kind {
+        ServiceKind::Sync => "org.noura.sync.v2",
+        ServiceKind::Ai => "org.noura.ai",
+    }
+}
+
+/// The service name every profile item kind uses for `profile`. Every
+/// service name Noura uses is built here.
+pub fn service(kind: ServiceKind, profile: &Profile) -> String {
+    format!("{}.{}", legacy_service(kind), profile.id())
+}
+
+/// A raw credential store keyed by service and item name, shared by the
+/// platform stores and tests.
+pub trait CredentialVault: Send + Sync {
+    /// The secret under `service` / `reference`.
+    fn read(
+        &self,
+        kind: ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> Result<Option<Zeroizing<String>>>;
+
+    /// Keep `value` under `service` / `reference`.
+    fn write(&self, kind: ServiceKind, service: &str, reference: &str, value: &str) -> Result<()>;
+
+    /// Forget the item under `service` / `reference`. Forgetting a missing
+    /// item succeeds.
+    fn delete(&self, kind: ServiceKind, service: &str, reference: &str) -> Result<()>;
+}
+
+/// The operating system's credential store, keyed by service and item name.
+///
+/// Sync items use the device keychain (macOS data protection keychain with
+/// the login keychain fallback, Windows Credential Manager with local
+/// persistence, Linux Secret Service). AI items use keyring's platform
+/// store under the AI service.
+pub struct SystemVault;
+
+impl CredentialVault for SystemVault {
+    fn read(
+        &self,
+        kind: ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> Result<Option<Zeroizing<String>>> {
+        match kind {
+            ServiceKind::Sync => {
+                let bytes = crate::device_keychain::read(service, reference)?;
+                Ok(match bytes {
+                    Some(bytes) => Some(Zeroizing::new(
+                        String::from_utf8(bytes)
+                            .map_err(|_| credential_error("sync_credential_get"))?,
+                    )),
+                    None => None,
+                })
+            }
+            ServiceKind::Ai => match keyring::Entry::new(service, reference)
+                .and_then(|entry| entry.get_password())
+            {
+                Ok(secret) => Ok(Some(Zeroizing::new(secret))),
+                Err(keyring::Error::NoEntry) => Ok(None),
+                Err(_) => Err(credential_error("ai_credential_get")),
+            },
+        }
+    }
+
+    fn write(&self, kind: ServiceKind, service: &str, reference: &str, value: &str) -> Result<()> {
+        match kind {
+            ServiceKind::Sync => {
+                crate::device_keychain::write(service, reference, value.as_bytes())
+            }
+            ServiceKind::Ai => keyring::Entry::new(service, reference)
+                .and_then(|entry| entry.set_password(value))
+                .map_err(|_| credential_error("ai_credential_set")),
+        }
+    }
+
+    fn delete(&self, kind: ServiceKind, service: &str, reference: &str) -> Result<()> {
+        match kind {
+            ServiceKind::Sync => crate::device_keychain::delete(service, reference),
+            ServiceKind::Ai => {
+                match keyring::Entry::new(service, reference)
+                    .and_then(|entry| entry.delete_credential())
+                {
+                    Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                    Err(_) => Err(credential_error("ai_credential_delete")),
+                }
+            }
+        }
+    }
+}
 
 /// A store of secrets by reference. Noura writes only the reference to
 /// its settings; the secret stays in the store.
@@ -20,97 +136,283 @@ pub trait CredentialStore: Send + Sync {
     /// The secret under `reference`.
     fn get(&self, reference: &str) -> Result<String>;
 
+    /// The secret under `reference`, or `None` when the store holds none.
+    fn get_optional(&self, reference: &str) -> Result<Option<String>> {
+        self.get(reference).map(Some)
+    }
+
     /// Forget the secret under `reference`. Forgetting one that isn't
     /// there succeeds.
     fn delete(&self, reference: &str) -> Result<()>;
 }
 
-/// The operating system's credential store: Keychain on macOS, Credential
-/// Manager on Windows and the Secret Service on Linux.
-pub struct SystemCredentials;
+/// The operating system's AI credential store, scoped to `profile`'s
+/// service name.
+#[derive(Debug, Clone)]
+pub struct SystemCredentials {
+    service: String,
+}
 
-impl CredentialStore for SystemCredentials {
-    fn set(&self, reference: &str, secret: &str) -> Result<()> {
-        keyring::Entry::new(AI_SERVICE, reference)
-            .and_then(|entry| entry.set_password(secret))
-            .map_err(|_| credential_error("ai_credential_set"))
+impl SystemCredentials {
+    /// The AI credential store for `profile`.
+    pub fn new(profile: &Profile) -> Self {
+        Self {
+            service: service(ServiceKind::Ai, profile),
+        }
     }
 
-    fn get(&self, reference: &str) -> Result<String> {
-        keyring::Entry::new(AI_SERVICE, reference)
-            .and_then(|entry| entry.get_password())
-            .map_err(|_| credential_error("ai_credential_get"))
-    }
-
-    fn delete(&self, reference: &str) -> Result<()> {
-        match keyring::Entry::new(AI_SERVICE, reference).and_then(|entry| entry.delete_credential())
-        {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(_) => Err(credential_error("ai_credential_delete")),
+    /// The AI credential store with an explicit service name.
+    pub fn with_service(service: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
         }
     }
 }
 
-/// Secrets kept in memory for as long as the store lives, as tests and
-/// systems without a credential store use.
-#[derive(Default)]
-pub struct MemoryCredentials {
-    secrets: Mutex<HashMap<String, String>>,
+impl CredentialStore for SystemCredentials {
+    fn set(&self, reference: &str, secret: &str) -> Result<()> {
+        SystemVault.write(ServiceKind::Ai, &self.service, reference, secret)
+    }
+
+    fn get(&self, reference: &str) -> Result<String> {
+        self.get_optional(reference)?
+            .ok_or_else(|| credential_error("ai_credential_get"))
+    }
+
+    fn get_optional(&self, reference: &str) -> Result<Option<String>> {
+        Ok(SystemVault
+            .read(ServiceKind::Ai, &self.service, reference)?
+            .map(|secret| secret.to_string()))
+    }
+
+    fn delete(&self, reference: &str) -> Result<()> {
+        SystemVault.delete(ServiceKind::Ai, &self.service, reference)
+    }
 }
 
-impl MemoryCredentials {
+/// Secrets kept in memory for as long as the store lives, as tests and
+/// systems without a credential store use. Items are keyed by service and
+/// name, like the platform stores.
+#[derive(Default)]
+pub struct MemoryVault {
+    items: Mutex<BTreeMap<(String, String), String>>,
+}
+
+impl MemoryVault {
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Put an item directly, as an old version of Noura would have.
+    pub fn put(&self, service: &str, reference: &str, value: &str) {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((service.to_owned(), reference.to_owned()), value.to_owned());
+    }
+
+    /// An item directly, for assertions.
+    pub fn get(&self, service: &str, reference: &str) -> Option<String> {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&(service.to_owned(), reference.to_owned()))
+            .cloned()
+    }
+
+    /// Remove an item directly, for assertions.
+    pub fn remove(&self, service: &str, reference: &str) -> Option<String> {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&(service.to_owned(), reference.to_owned()))
+    }
+
+    /// Every item as `(service, name, value)`, sorted.
+    pub fn entries(&self) -> Vec<(String, String, String)> {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|((service, name), value)| (service.clone(), name.clone(), value.clone()))
+            .collect()
+    }
+
+    /// The values whose service starts with `prefix`.
+    pub fn values_for(&self, prefix: &str) -> Vec<String> {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|((service, _), _)| service.starts_with(prefix))
+            .map(|(_, value)| value.clone())
+            .collect()
+    }
+}
+
+impl CredentialVault for MemoryVault {
+    fn read(
+        &self,
+        _kind: ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> Result<Option<Zeroizing<String>>> {
+        Ok(self
+            .items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&(service.to_owned(), reference.to_owned()))
+            .cloned()
+            .map(Zeroizing::new))
+    }
+
+    fn write(&self, _kind: ServiceKind, service: &str, reference: &str, value: &str) -> Result<()> {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((service.to_owned(), reference.to_owned()), value.to_owned());
+        Ok(())
+    }
+
+    fn delete(&self, _kind: ServiceKind, service: &str, reference: &str) -> Result<()> {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&(service.to_owned(), reference.to_owned()));
+        Ok(())
+    }
+}
+
+/// Secrets kept in memory as a single scoped credential store, as tests
+/// and systems without a credential store use.
+pub struct MemoryCredentials {
+    vault: Arc<MemoryVault>,
+    service: String,
+}
+
+impl MemoryCredentials {
+    pub fn new() -> Self {
+        Self {
+            vault: Arc::new(MemoryVault::new()),
+            service: legacy_service(ServiceKind::Ai).to_owned(),
+        }
+    }
+
+    /// A profile-scoped view over a shared memory vault.
+    pub fn for_profile(vault: Arc<MemoryVault>, profile: &Profile) -> Self {
+        Self {
+            vault,
+            service: service(ServiceKind::Ai, profile),
+        }
+    }
+
+    /// A view over `vault` with an explicit service.
+    pub fn with_service(vault: Arc<MemoryVault>, service: impl Into<String>) -> Self {
+        Self {
+            vault,
+            service: service.into(),
+        }
+    }
+
+    /// The shared vault beneath this view.
+    pub fn vault(&self) -> Arc<MemoryVault> {
+        self.vault.clone()
+    }
+
     /// Every secret the store holds, for tests that look for them.
     pub fn secrets(&self) -> Vec<String> {
-        self.secrets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .values()
-            .cloned()
-            .collect()
+        self.vault.values_for(legacy_service(ServiceKind::Ai))
+    }
+}
+
+impl Default for MemoryCredentials {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
 impl CredentialStore for MemoryCredentials {
     fn set(&self, reference: &str, secret: &str) -> Result<()> {
-        self.secrets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(reference.to_owned(), secret.to_owned());
-        Ok(())
+        self.vault
+            .write(ServiceKind::Ai, &self.service, reference, secret)
     }
 
     fn get(&self, reference: &str) -> Result<String> {
-        self.secrets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(reference)
-            .cloned()
+        self.get_optional(reference)?
             .ok_or_else(|| credential_error("ai_credential_get"))
     }
 
+    fn get_optional(&self, reference: &str) -> Result<Option<String>> {
+        Ok(self
+            .vault
+            .read(ServiceKind::Ai, &self.service, reference)?
+            .map(|secret| secret.to_string()))
+    }
+
     fn delete(&self, reference: &str) -> Result<()> {
-        self.secrets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(reference);
-        Ok(())
+        self.vault.delete(ServiceKind::Ai, &self.service, reference)
+    }
+}
+
+impl CredentialVault for MemoryCredentials {
+    fn read(
+        &self,
+        kind: ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> Result<Option<Zeroizing<String>>> {
+        self.vault.read(kind, service, reference)
+    }
+
+    fn write(&self, kind: ServiceKind, service: &str, reference: &str, value: &str) -> Result<()> {
+        self.vault.write(kind, service, reference, value)
+    }
+
+    fn delete(&self, kind: ServiceKind, service: &str, reference: &str) -> Result<()> {
+        self.vault.delete(kind, service, reference)
     }
 }
 
 /// Device secrets in memory, for tests and clients without a credential
 /// store. Nothing survives the value.
-#[derive(Default)]
 pub struct MemorySecrets {
-    secrets: Mutex<HashMap<String, String>>,
+    vault: Arc<MemoryVault>,
+    service: String,
 }
 
 impl MemorySecrets {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            vault: Arc::new(MemoryVault::new()),
+            service: legacy_service(ServiceKind::Sync).to_owned(),
+        }
+    }
+
+    /// A profile-scoped view over a shared memory vault.
+    pub fn for_profile(vault: Arc<MemoryVault>, profile: &Profile) -> Self {
+        Self {
+            vault,
+            service: service(ServiceKind::Sync, profile),
+        }
+    }
+
+    /// A view over `vault` with an explicit service.
+    pub fn with_service(vault: Arc<MemoryVault>, service: impl Into<String>) -> Self {
+        Self {
+            vault,
+            service: service.into(),
+        }
+    }
+
+    /// The shared vault beneath this view.
+    pub fn vault(&self) -> Arc<MemoryVault> {
+        self.vault.clone()
+    }
+}
+
+impl Default for MemorySecrets {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -121,29 +423,36 @@ impl SyncCredentials for MemorySecrets {
     }
 
     fn write(&self, reference: &str, value: &str) -> Result<()> {
-        self.secrets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(reference.to_owned(), value.to_owned());
-        Ok(())
+        self.vault
+            .write(ServiceKind::Sync, &self.service, reference, value)
     }
 
     fn read_optional(&self, reference: &str) -> Result<Option<Zeroizing<String>>> {
-        Ok(self
-            .secrets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(reference)
-            .cloned()
-            .map(Zeroizing::new))
+        self.vault.read(ServiceKind::Sync, &self.service, reference)
     }
 
     fn delete(&self, reference: &str) -> Result<()> {
-        self.secrets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(reference);
-        Ok(())
+        self.vault
+            .delete(ServiceKind::Sync, &self.service, reference)
+    }
+}
+
+impl CredentialVault for MemorySecrets {
+    fn read(
+        &self,
+        kind: ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> Result<Option<Zeroizing<String>>> {
+        self.vault.read(kind, service, reference)
+    }
+
+    fn write(&self, kind: ServiceKind, service: &str, reference: &str, value: &str) -> Result<()> {
+        self.vault.write(kind, service, reference, value)
+    }
+
+    fn delete(&self, kind: ServiceKind, service: &str, reference: &str) -> Result<()> {
+        self.vault.delete(kind, service, reference)
     }
 }
 
@@ -157,6 +466,10 @@ impl CredentialStore for NoCredentials {
     }
 
     fn get(&self, _reference: &str) -> Result<String> {
+        Err(credential_error("ai_credential_get"))
+    }
+
+    fn get_optional(&self, _reference: &str) -> Result<Option<String>> {
         Err(credential_error("ai_credential_get"))
     }
 
@@ -188,6 +501,470 @@ pub trait SyncCredentials {
     fn delete(&self, reference: &str) -> Result<()> {
         self.write(reference, "")
     }
+
+    /// Whether the profile's migration found that another profile already
+    /// claimed its old sync device item.
+    fn migration_sync_lost(&self) -> bool {
+        false
+    }
+}
+
+/// The item name of the device key used without sync.
+pub const LOCAL_DEVICE_ITEM: &str = "noura.device.local";
+
+/// What the one-time migration found about old credential items it named
+/// but that another profile had already claimed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MigrationOutcome {
+    /// The old sync device item for the remembered server was gone.
+    pub sync_lost: bool,
+    /// The old device without sync item was gone.
+    pub local_lost: bool,
+    /// Old AI credential references that had no item left.
+    pub ai_lost: Vec<String>,
+}
+
+struct ProfileCredentials {
+    keys: Arc<ProfileKeys>,
+    service: String,
+}
+
+impl ProfileCredentials {
+    fn migrated(&self, operation: &str) -> Result<()> {
+        if let Err(error) = self.keys.ensure_migrated() {
+            tracing::warn!(code = %error.code, "{operation}");
+            return Err(credential_error(operation));
+        }
+        Ok(())
+    }
+}
+
+impl CredentialStore for ProfileCredentials {
+    fn set(&self, reference: &str, secret: &str) -> Result<()> {
+        self.migrated("ai_credential_set")?;
+        self.keys
+            .vault
+            .write(ServiceKind::Ai, &self.service, reference, secret)
+    }
+
+    fn get(&self, reference: &str) -> Result<String> {
+        self.get_optional(reference)?
+            .ok_or_else(|| credential_error("ai_credential_get"))
+    }
+
+    fn get_optional(&self, reference: &str) -> Result<Option<String>> {
+        self.migrated("ai_credential_get")?;
+        Ok(self
+            .keys
+            .vault
+            .read(ServiceKind::Ai, &self.service, reference)?
+            .map(|secret| secret.to_string()))
+    }
+
+    fn delete(&self, reference: &str) -> Result<()> {
+        self.migrated("ai_credential_delete")?;
+        self.keys
+            .vault
+            .delete(ServiceKind::Ai, &self.service, reference)
+    }
+}
+
+struct ProfileSecrets {
+    keys: Arc<ProfileKeys>,
+    service: String,
+}
+
+impl ProfileSecrets {
+    fn ensure(&self, operation: &str) -> Result<()> {
+        if let Err(error) = self.keys.ensure_migrated() {
+            tracing::warn!(code = %error.code, "{operation}");
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+impl SyncCredentials for ProfileSecrets {
+    fn read(&self, reference: &str) -> Result<Zeroizing<String>> {
+        self.read_optional(reference)?
+            .ok_or_else(|| credential_error("sync_credential_get"))
+    }
+
+    fn read_optional(&self, reference: &str) -> Result<Option<Zeroizing<String>>> {
+        self.ensure("sync_credential_get")?;
+        self.keys
+            .vault
+            .read(ServiceKind::Sync, &self.service, reference)
+    }
+
+    fn write(&self, reference: &str, value: &str) -> Result<()> {
+        self.ensure("sync_credential_set")?;
+        self.keys
+            .vault
+            .write(ServiceKind::Sync, &self.service, reference, value)?;
+        if reference == LOCAL_DEVICE_ITEM
+            && let Some(device) = device_id_from_item(value)
+        {
+            self.keys.record_local_device(device);
+        }
+        Ok(())
+    }
+
+    fn delete(&self, reference: &str) -> Result<()> {
+        self.ensure("sync_credential_delete")?;
+        self.keys
+            .vault
+            .delete(ServiceKind::Sync, &self.service, reference)
+    }
+
+    fn migration_sync_lost(&self) -> bool {
+        self.keys.migration_outcome().sync_lost
+    }
+}
+
+impl ProfileKeys {
+    /// The AI credential store for this profile.
+    pub fn credentials(self: &Arc<Self>) -> Arc<dyn CredentialStore> {
+        Arc::new(ProfileCredentials {
+            keys: self.clone(),
+            service: service(ServiceKind::Ai, &self.profile()),
+        })
+    }
+
+    /// The sync device credential store for this profile.
+    pub fn secrets(self: &Arc<Self>) -> Arc<dyn SyncCredentials + Send + Sync> {
+        Arc::new(ProfileSecrets {
+            keys: self.clone(),
+            service: service(ServiceKind::Sync, &self.profile()),
+        })
+    }
+}
+
+fn has_claim_sources(app_data: &Path) -> bool {
+    [
+        "sync-account.json",
+        "ai/providers.json",
+        "ai/web.json",
+        "ai.json",
+        "orb-grants.json",
+    ]
+    .iter()
+    .any(|name| app_data.join(name).exists())
+}
+
+fn lock_dir() -> Result<PathBuf> {
+    directories::BaseDirs::new()
+        .map(|dirs| dirs.data_local_dir().to_path_buf())
+        .ok_or_else(|| {
+            CoreError::new(
+                "credential_migration_lock_unavailable",
+                ErrorCategory::Credential,
+                "The user's local data folder is unavailable for the credential migration lock",
+                "credential_migration",
+            )
+        })
+}
+
+struct MigrationLock {
+    _file: std::fs::File,
+}
+
+fn take_lock(dir: Option<&Path>) -> Result<MigrationLock> {
+    let dir = match dir {
+        Some(dir) => dir.to_path_buf(),
+        None => lock_dir()?,
+    };
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| CoreError::io(error, "credential_migration", dir.to_str()))?;
+    let path = dir.join("noura-credential-migration.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|error| CoreError::io(error, "credential_migration", path.to_str()))?;
+    file.lock_exclusive()
+        .map_err(|error| CoreError::io(error, "credential_migration", path.to_str()))?;
+    Ok(MigrationLock { _file: file })
+}
+
+/// Claim the old items this profile's app data names, moving each to the
+/// profile's own service. Called with the cross-process migration lock
+/// held by [`migrate`].
+pub(crate) fn migrate(
+    vault: &dyn CredentialVault,
+    profile: &mut Profile,
+    explicit_lock_dir: Option<&Path>,
+) -> Result<MigrationOutcome> {
+    if !has_claim_sources(&profile.app_data) {
+        profile.set_migrated(profile.local_device().map(str::to_owned));
+        profile.save()?;
+        return Ok(MigrationOutcome::default());
+    }
+    let _lock = take_lock(explicit_lock_dir)?;
+    // Another process on this same folder may have finished while this one
+    // waited for the lock.
+    let disk = Profile::open(&profile.app_data)?;
+    if disk.id() == profile.id() && disk.folder() == profile.folder() && disk.migrated() {
+        *profile = disk;
+        return Ok(MigrationOutcome::default());
+    }
+    let old_sync = legacy_service(ServiceKind::Sync).to_owned();
+    let old_ai = legacy_service(ServiceKind::Ai).to_owned();
+    let new_sync = service(ServiceKind::Sync, profile);
+    let new_ai = service(ServiceKind::Ai, profile);
+    let app_data = profile.app_data.clone();
+    let mut outcome = MigrationOutcome::default();
+    let mut local_device = profile.local_device().map(str::to_owned);
+    let sync_device_name = sync_device_item_name(&app_data);
+    let mut items = collect_items(vault, profile, &sync_device_name)?;
+    items.sort();
+    items.dedup();
+    for (kind, name) in items {
+        let (old_service, new_service) = match kind {
+            ServiceKind::Sync => (&old_sync, &new_sync),
+            ServiceKind::Ai => (&old_ai, &new_ai),
+        };
+        let old = vault.read(kind, old_service, &name)?;
+        let old_present = old.as_deref().is_some_and(|value| !value.is_empty());
+        if old_present {
+            let value = old.as_deref().expect("present");
+            vault.write(kind, new_service, &name, value)?;
+            let back = vault.read(kind, new_service, &name)?;
+            if back.as_deref().map(String::as_str) != Some(value.as_str()) {
+                return Err(credential_error("credential_migration_verify"));
+            }
+            vault.delete(kind, old_service, &name)?;
+            if kind == ServiceKind::Sync && name == LOCAL_DEVICE_ITEM {
+                local_device = device_id_from_item(value);
+            }
+            continue;
+        }
+        if old.is_some() {
+            // An empty item is a deleted one on stores that overwrite.
+            let _ = vault.delete(kind, old_service, &name);
+        }
+        let new = vault.read(kind, new_service, &name)?;
+        let new_present = new.as_deref().is_some_and(|value| !value.is_empty());
+        if new_present {
+            // We moved it earlier and were interrupted before clearing the
+            // old item or saving `migrated`.
+            if kind == ServiceKind::Sync && name == LOCAL_DEVICE_ITEM {
+                local_device = device_id_from_item(new.as_deref().expect("present"));
+            }
+            continue;
+        }
+        match kind {
+            ServiceKind::Sync if sync_device_name.as_deref() == Some(name.as_str()) => {
+                outcome.sync_lost = true;
+            }
+            ServiceKind::Sync if name == LOCAL_DEVICE_ITEM => {
+                outcome.local_lost = true;
+            }
+            ServiceKind::Ai => outcome.ai_lost.push(name),
+            ServiceKind::Sync => {}
+        }
+    }
+    profile.set_migrated(local_device);
+    profile.save()?;
+    Ok(outcome)
+}
+
+fn collect_items(
+    vault: &dyn CredentialVault,
+    profile: &Profile,
+    sync_device_name: &Option<String>,
+) -> Result<Vec<(ServiceKind, String)>> {
+    let app_data = &profile.app_data;
+    let old_sync = legacy_service(ServiceKind::Sync);
+    let new_sync = service(ServiceKind::Sync, profile);
+    let mut items = Vec::new();
+    if let Some(device_name) = sync_device_name {
+        items.push((ServiceKind::Sync, device_name.clone()));
+        let old = vault.read(ServiceKind::Sync, old_sync, device_name)?;
+        let old_present = old.as_deref().is_some_and(|value| !value.is_empty());
+        let text = if old_present {
+            old
+        } else {
+            vault.read(ServiceKind::Sync, &new_sync, device_name)?
+        };
+        if let Some(text) = text.as_deref().filter(|value| !value.is_empty()) {
+            let device = device_id_from_item(text)
+                .ok_or_else(|| credential_error("credential_migration_device"))?;
+            for name in account_head_items(&device) {
+                items.push((ServiceKind::Sync, name));
+            }
+        }
+    }
+    if app_data.join("orb-grants.json").exists() {
+        items.push((ServiceKind::Sync, LOCAL_DEVICE_ITEM.to_owned()));
+    }
+    for reference in ai_references(app_data) {
+        items.push((ServiceKind::Ai, reference));
+    }
+    Ok(items)
+}
+
+fn sync_device_item_name(app_data: &Path) -> Option<String> {
+    let bytes = std::fs::read(app_data.join("sync-account.json")).ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    let server = value.get("server")?.as_str()?;
+    let digest = blake3::hash(server.as_bytes()).to_hex();
+    Some(format!("noura.sync.v2.device.{}", &digest[..32]))
+}
+
+fn account_head_items(device: &str) -> [String; 4] {
+    [
+        format!("noura.sync.v2.journal-key.{device}"),
+        format!("noura.sync.v2.own-account-head.{device}"),
+        format!("noura.sync.v2.account-refusals.{device}"),
+        format!("noura.sync.v2.alerts-seen.{device}"),
+    ]
+}
+
+fn ai_references(app_data: &Path) -> Vec<String> {
+    let mut refs = Vec::new();
+    for file in ["ai/providers.json", "ai.json"] {
+        let path = app_data.join(file);
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+            tracing::warn!(path = %path.display(), "an AI settings file didn't parse during credential migration");
+            continue;
+        };
+        collect_provider_refs(&value, &mut refs);
+    }
+    if let Ok(bytes) = std::fs::read(app_data.join("ai/web.json"))
+        && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
+    {
+        for key in ["braveSearchKey", "brave_search_key"] {
+            if let Some(reference) = value.get(key).and_then(Value::as_str) {
+                refs.push(reference.to_owned());
+            }
+        }
+    }
+    refs
+}
+
+fn collect_provider_refs(value: &Value, refs: &mut Vec<String>) {
+    match value {
+        Value::Array(entries) => {
+            for entry in entries {
+                collect_provider_refs(entry, refs);
+            }
+        }
+        Value::Object(map) => {
+            if let Some(reference) = map
+                .get("credentialRef")
+                .or_else(|| map.get("credential_ref"))
+                .and_then(Value::as_str)
+            {
+                refs.push(reference.to_owned());
+            }
+            if let Some(providers) = map.get("providers") {
+                collect_provider_refs(providers, refs);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The device ID a stored local-device item names, if its signing seed
+/// parses.
+fn device_id_from_item(text: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    let signing_seed = value.get("signing_seed")?.as_str()?;
+    let bytes: [u8; 32] = from_hex(signing_seed)?.try_into().ok()?;
+    let signing = SigningKey::from_seed(&SecretKey(bytes));
+    Some(device_id(&signing.public()).to_hex())
+}
+
+/// Record on this profile's sync-account file that the migration lost its
+/// device, so Settings > Sync shows "Sign in to sync again."
+pub(crate) fn mark_sync_signed_out(app_data: &Path) {
+    let path = app_data.join("sync-account.json");
+    let Ok(bytes) = std::fs::read(&path) else {
+        return;
+    };
+    let Ok(mut value) = serde_json::from_slice::<Value>(&bytes) else {
+        return;
+    };
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    object.insert("signInAgain".to_owned(), Value::Bool(true));
+    let Ok(bytes) = serde_json::to_vec_pretty(&value) else {
+        return;
+    };
+    if let Err(error) = crate::durable_settings::write(&path, &bytes) {
+        tracing::warn!(%error, "the migration sign-in note wasn't saved");
+    }
+}
+
+/// A copy of [`MemoryVault`] that fails its next operation once, for
+/// migration interruption tests.
+#[cfg(any(test, feature = "test-hooks"))]
+pub struct FaultyVault {
+    inner: Arc<MemoryVault>,
+    fail_at: Mutex<Option<usize>>,
+    count: Mutex<usize>,
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl FaultyVault {
+    pub fn new(inner: Arc<MemoryVault>) -> Self {
+        Self {
+            inner,
+            fail_at: Mutex::new(None),
+            count: Mutex::new(0),
+        }
+    }
+
+    /// Fail the `nth` (1-based) operation from now, once.
+    pub fn fail_on(&self, nth: usize) {
+        *self.fail_at.lock().unwrap_or_else(PoisonError::into_inner) = Some(nth);
+        *self.count.lock().unwrap_or_else(PoisonError::into_inner) = 0;
+    }
+
+    pub fn clear_failure(&self) {
+        *self.fail_at.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    fn check(&self, operation: &str) -> Result<()> {
+        let mut count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
+        *count += 1;
+        let mut fail_at = self.fail_at.lock().unwrap_or_else(PoisonError::into_inner);
+        if *fail_at == Some(*count) {
+            *fail_at = None;
+            return Err(credential_error(operation));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl CredentialVault for FaultyVault {
+    fn read(
+        &self,
+        kind: ServiceKind,
+        service: &str,
+        reference: &str,
+    ) -> Result<Option<Zeroizing<String>>> {
+        self.check("credential_migration_read")?;
+        self.inner.read(kind, service, reference)
+    }
+
+    fn write(&self, kind: ServiceKind, service: &str, reference: &str, value: &str) -> Result<()> {
+        self.check("credential_migration_write")?;
+        self.inner.write(kind, service, reference, value)
+    }
+
+    fn delete(&self, kind: ServiceKind, service: &str, reference: &str) -> Result<()> {
+        self.check("credential_migration_delete")?;
+        self.inner.delete(kind, service, reference)
+    }
 }
 
 #[cfg(test)]
@@ -197,13 +974,30 @@ mod tests {
     #[test]
     fn memory_credentials_keep_replace_and_forget_secrets() {
         let store = MemoryCredentials::new();
-        store.set("credential_1", "first").unwrap();
-        store.set("credential_1", "second").unwrap();
-        assert_eq!(store.get("credential_1").unwrap(), "second");
-        store.delete("credential_1").unwrap();
-        store.delete("credential_1").unwrap();
-        let error = store.get("credential_1").unwrap_err();
+        CredentialStore::set(&store, "credential_1", "first").unwrap();
+        CredentialStore::set(&store, "credential_1", "second").unwrap();
+        assert_eq!(
+            CredentialStore::get(&store, "credential_1").unwrap(),
+            "second"
+        );
+        CredentialStore::delete(&store, "credential_1").unwrap();
+        CredentialStore::delete(&store, "credential_1").unwrap();
+        let error = CredentialStore::get(&store, "credential_1").unwrap_err();
         assert_eq!(error.code, "credential_store_error");
         assert!(!error.message.contains("second"));
+    }
+
+    #[test]
+    fn profiles_add_their_id_to_each_service_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = Profile::open(dir.path()).unwrap();
+        assert_eq!(
+            service(ServiceKind::Sync, &profile),
+            format!("org.noura.sync.v2.{}", profile.id())
+        );
+        assert_eq!(
+            service(ServiceKind::Ai, &profile),
+            format!("org.noura.ai.{}", profile.id())
+        );
     }
 }

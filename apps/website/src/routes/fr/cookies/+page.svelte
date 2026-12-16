@@ -37,6 +37,21 @@
 		que {legal.analyticsProvider} reçoit.
 	</p>
 
+	<h2>Sur sync.noura.app</h2>
+	<p>
+		Les pages de compte à sync.noura.app utilisent des témoins essentiels au
+		fonctionnement du service&nbsp;: <code>noura_session</code> vous garde
+		connecté, <code>noura_lang</code> retient la langue que vous choisissez et
+		<code>noura_upgrade</code> transporte un choix de forfait jusqu’au paiement
+		pendant au plus 30&nbsp;minutes. Ils sont SameSite, les témoins de session
+		et de forfait sont HttpOnly, et le témoin de session est Secure sur HTTPS.
+		Nous n’y enregistrons aucun témoin d’analyse ni de publicité. La visionneuse
+		de partage à <code>/s/…</code> conserve dans le stockage local de votre navigateur
+		la version la plus élevée d’une note partagée qu’il a affichée, sous une clé dérivée
+		de l’empreinte du jeton du lien, pour vous avertir si une visite ultérieure montre
+		une version plus ancienne.
+	</p>
+
 	<h2>Autres sites</h2>
 	<p>
 		Les liens vers GitHub et d’autres sites mènent à des services qui ont leur
@@ -51,6 +66,8 @@
 		et fonctionnent si vous les bloquez. Pour désactiver le comptage des visites
 		pendant une session du navigateur, ajoutez <code>?noph</code> à l’adresse
 		d’une page de noura.app, ou bloquez <code>us.i.posthog.com</code> dans votre navigateur.
+		Les pages de compte de synchronisation ont besoin de leurs témoins pour la connexion
+		et le paiement; les bloquer les empêche de fonctionner.
 	</p>
 
 	<h2>Questions</h2>

@@ -63,33 +63,36 @@ impl Body {
 }
 
 /// `path` as the file system names it: each component as its folder lists
-/// it, which differs in case on a file system that ignores case.
-pub(crate) fn actual_path(root: &std::path::Path, path: &str) -> String {
-    let mut folder = root.to_owned();
+/// it, which differs in case on a file system that ignores case. The
+/// result stays a canonical sync path; the mapping to Windows aliases
+/// happens at the filesystem boundary.
+pub(crate) fn actual_path(engine: &local_core::WorkspaceEngine, path: &str) -> String {
+    let mut folder = engine.root().to_owned();
     let mut parts = Vec::new();
     for component in path.split('/') {
-        let exact = folder.join(component);
+        let local_component = engine.sync_local_path(component);
+        let exact = folder.join(&local_component);
         let name = if std::fs::symlink_metadata(&exact).is_ok() {
             std::fs::read_dir(&folder)
                 .into_iter()
                 .flatten()
                 .flatten()
                 .filter_map(|entry| entry.file_name().into_string().ok())
-                .find(|name| name == component)
+                .find(|name| name == &local_component)
                 .or_else(|| {
                     std::fs::read_dir(&folder)
                         .into_iter()
                         .flatten()
                         .flatten()
                         .filter_map(|entry| entry.file_name().into_string().ok())
-                        .find(|name| fold(name) == fold(component))
+                        .find(|name| fold(name) == fold(&local_component))
                 })
-                .unwrap_or_else(|| component.to_owned())
+                .unwrap_or(local_component)
         } else {
-            component.to_owned()
+            local_component
         };
         folder = folder.join(&name);
-        parts.push(name);
+        parts.push(engine.sync_canonical_path(&name).unwrap_or(name));
     }
     parts.join("/")
 }
@@ -149,6 +152,9 @@ impl WorkspaceSync {
         };
         let branches = self.branches(&rid, &object);
         if branches.is_empty() {
+            return Ok(());
+        }
+        if branches.len() > 1 && self.resolve_higher_epoch(&rid, &branches, contents)? {
             return Ok(());
         }
         // A held version stays in its file until you choose (§15), and an
@@ -251,7 +257,7 @@ impl WorkspaceSync {
         let Some(local) = object.and_then(|o| o.local.as_ref()) else {
             return false;
         };
-        match stat(self.engine.root(), &local.path) {
+        match stat(&self.engine, &local.path) {
             None => true,
             Some((size, modified, file_id))
                 if size == local.size
@@ -265,6 +271,83 @@ impl WorkspaceSync {
                 _ => true,
             },
         }
+    }
+
+    /// When every branch is a valid `orb-run` record and one carries the
+    /// highest lease epoch alone, keeps that version without asking and
+    /// moves each other branch to review as a stale step. Returns whether
+    /// it resolved the conflict.
+    fn resolve_higher_epoch(
+        &mut self,
+        rid: &Id,
+        branches: &[super::Branch],
+        contents: &Bodies,
+    ) -> Result<bool, SyncError> {
+        let mut found: Vec<(OpKey, u64, String, Body, Digest)> = Vec::new();
+        for branch in branches {
+            let Some(path) = branch.path.as_deref() else {
+                return Ok(false);
+            };
+            let Ok(body) = self.content_body(rid, &branch.key, contents) else {
+                return Ok(false);
+            };
+            let bytes = match &body {
+                Body::Bytes(bytes) => bytes.clone(),
+                Body::File(file) => match std::fs::read(file) {
+                    Ok(bytes) => bytes,
+                    Err(_) => return Ok(false),
+                },
+            };
+            let workspace_format::ParsedMarkdown::Managed(object) =
+                workspace_format::parse_markdown(path, &bytes)
+            else {
+                return Ok(false);
+            };
+            if object.object_type != workspace_format::orb::ORB_RUN_TYPE {
+                return Ok(false);
+            }
+            let Ok(run) = workspace_format::orb::read_orb_run(&object) else {
+                return Ok(false);
+            };
+            let revision = self.state.objects[rid]
+                .states
+                .get(&branch.key)
+                .and_then(|state| state.content.as_ref())
+                .map(|content| content.revision)
+                .unwrap_or_else(|| sync_protocol::crypto::hash(&bytes));
+            found.push((branch.key, run.epoch, path.to_owned(), body, revision));
+        }
+        let Some(max) = found.iter().map(|(_, epoch, ..)| *epoch).max() else {
+            return Ok(false);
+        };
+        let mut highest = found.iter().filter(|(_, epoch, ..)| *epoch == max);
+        if highest.next().is_none() {
+            return Ok(false);
+        }
+        if highest.next().is_some() {
+            // Two holders wrote the same epoch: the server misbehaved, and
+            // the normal conflict path asks instead of guessing.
+            return Ok(false);
+        }
+        if found.iter().all(|(_, epoch, ..)| *epoch == max) {
+            return Ok(false);
+        }
+        for (key, epoch, ..) in &found {
+            if *epoch < max {
+                self.keep_for_review_copy(rid, key, contents, true)?;
+            }
+        }
+        let (_, _, path, body, revision) = found
+            .into_iter()
+            .find(|(_, epoch, ..)| *epoch == max)
+            .expect("a highest epoch");
+        self.place(rid, &path, &body, revision)?;
+        let found_on_disk = self.found_on_disk(&path)?;
+        let view: BTreeSet<OpKey> = self.live_states(rid).into_iter().collect();
+        let covers = self.covers_of(rid, &view);
+        self.sign_file(*rid, &found_on_disk, covers)?;
+        self.save()?;
+        Ok(true)
     }
 
     /// Writes the state at `target` to disk when the file doesn't hold
@@ -322,9 +405,12 @@ impl WorkspaceSync {
                     Err(error) => return Err(core(error)),
                 }
             }
+            let author = self.author_account(&target.device);
             let object = self.state.objects.get_mut(&rid).expect("present");
             object.local = None;
             object.base = Some(target);
+            object.author = author;
+            self.authors_dirty = true;
             return Ok(());
         }
         self.hold_uncovered(&rid, &content.path);
@@ -344,7 +430,11 @@ impl WorkspaceSync {
         }
         match self.place(&rid, &path, &body, revision) {
             Ok(()) => {
-                self.state.objects.get_mut(&rid).expect("present").base = Some(target);
+                let author = self.author_account(&target.device);
+                let object = self.state.objects.get_mut(&rid).expect("present");
+                object.base = Some(target);
+                object.author = author;
+                self.authors_dirty = true;
                 Ok(())
             }
             Err(SyncError::FileChanged) => self.keep_for_review(&rid, &target, contents),
@@ -435,8 +525,8 @@ impl WorkspaceSync {
         // A folder that differs only in case on a file system that ignores
         // case keeps its own name: the journal records the file where the
         // walk will find it.
-        let path = actual_path(self.engine.root(), path);
-        let (size, modified_ns, file_id) = stat(self.engine.root(), &path)
+        let path = actual_path(&self.engine, path);
+        let (size, modified_ns, file_id) = stat(&self.engine, &path)
             .ok_or_else(|| SyncError::Invalid("the written file went away".into()))?;
         self.state.objects.get_mut(rid).expect("present").local = Some(Local {
             path,
@@ -483,7 +573,7 @@ impl WorkspaceSync {
                 && self.engine.hash_synced(&local.path).ok().flatten()
                     == Some(content.revision.to_hex())
             {
-                return Ok(Body::File(self.engine.root().join(&local.path)));
+                return Ok(Body::File(self.engine.sync_local_join(&local.path)));
             }
         }
         Err(SyncError::Invalid(
@@ -499,6 +589,18 @@ impl WorkspaceSync {
         key: &OpKey,
         contents: &Bodies,
     ) -> Result<(), SyncError> {
+        self.keep_for_review_copy(rid, key, contents, false)
+    }
+
+    /// [`Self::keep_for_review`], keeping a copy even when the file on disk
+    /// holds the version, as before the higher epoch replaces it.
+    fn keep_for_review_copy(
+        &mut self,
+        rid: &Id,
+        key: &OpKey,
+        contents: &Bodies,
+        force: bool,
+    ) -> Result<(), SyncError> {
         let object = &self.state.objects[rid];
         let Some(content) = object.states.get(key).and_then(|s| s.content.clone()) else {
             return Ok(());
@@ -510,7 +612,7 @@ impl WorkspaceSync {
             .local
             .as_ref()
             .is_some_and(|l| l.path == content.path && l.revision == content.revision);
-        if on_disk {
+        if on_disk && !force {
             return Ok(());
         }
         let Ok(body) = self.content_body(rid, key, contents) else {
@@ -640,7 +742,11 @@ impl WorkspaceSync {
             let found = self.found_on_disk(&path)?;
             self.sign_file(rid, &found, covers)?;
         } else {
-            self.state.objects.get_mut(&rid).expect("present").base = Some(content_branch);
+            let author = self.author_account(&content_branch.device);
+            let object = self.state.objects.get_mut(&rid).expect("present");
+            object.base = Some(content_branch);
+            object.author = author;
+            self.authors_dirty = true;
         }
         Ok(())
     }
@@ -688,11 +794,11 @@ impl WorkspaceSync {
 
     /// The first free `name (n).ext` for `rid` at `path`.
     fn free_for(&self, rid: &Id, path: &str) -> String {
-        let root = self.engine.root().to_owned();
+        let engine = &self.engine;
         let others = self.current_paths(rid);
         let taken = |candidate: &str| {
             others.iter().any(|(_, other, _)| collide(candidate, other))
-                || root.join(candidate).exists()
+                || engine.sync_local_join(candidate).exists()
         };
         free_name(path, &taken)
     }
@@ -724,7 +830,7 @@ impl WorkspaceSync {
             .current_paths(rid)
             .iter()
             .any(|(_, other, _)| collide(path, other))
-            || self.engine.root().join(path).exists();
+            || self.engine.sync_local_join(path).exists();
         let free = if taken {
             self.free_for(rid, path)
         } else {
@@ -733,8 +839,8 @@ impl WorkspaceSync {
         self.engine
             .move_synced(&local.path, &free, &local.revision.to_hex())
             .map_err(core)?;
-        let free = actual_path(self.engine.root(), &free);
-        let (size, modified_ns, file_id) = stat(self.engine.root(), &free)
+        let free = actual_path(&self.engine, &free);
+        let (size, modified_ns, file_id) = stat(&self.engine, &free)
             .ok_or_else(|| SyncError::Invalid("the moved file went away".into()))?;
         self.state.objects.get_mut(rid).expect("present").local = Some(Local {
             path: free,

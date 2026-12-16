@@ -25,7 +25,13 @@ pub(crate) trait ToolBox: Send + Sync {
 
     /// Run the tool `name` of the plugin `plugin` with `arguments`, which
     /// must match its schema, and wait for its answer.
-    fn call(&self, plugin: &str, name: &str, arguments: &str) -> Result<String, AppError>;
+    fn call(
+        &self,
+        plugin: &str,
+        name: &str,
+        arguments: &str,
+        key: Option<&str>,
+    ) -> Result<String, AppError>;
 }
 
 /// The approval sheet (ADR 0009): Noura asks before a call whose class
@@ -133,6 +139,29 @@ pub enum AiToolDetail {
     Text(String),
     /// One of the call's fields, by its label for people.
     Field { label: String, value: String },
+    /// An address with the stretches that match workspace text marked.
+    MarkedLink {
+        url: String,
+        marks: Vec<crate::approvals::TextSpan>,
+    },
+    /// A command line with the stretches that match workspace text marked.
+    MarkedCommand {
+        line: String,
+        marks: Vec<crate::approvals::TextSpan>,
+    },
+    /// Text with the stretches that match workspace text marked.
+    MarkedText {
+        text: String,
+        marks: Vec<crate::approvals::TextSpan>,
+    },
+    /// A field with the stretches that match workspace text marked.
+    MarkedField {
+        label: String,
+        value: String,
+        marks: Vec<crate::approvals::TextSpan>,
+    },
+    /// A line naming the private source or what tainted the run.
+    Sentence(String),
 }
 
 /// The fields of the tools that ship with Noura that mean nothing to
@@ -188,6 +217,12 @@ pub(super) fn details(
     let mut shown = Vec::new();
     if plugin == plugin_host::KERNEL_PLUGIN_ID {
         match tool {
+            "web_search" => {
+                if let Some(query) = text("query") {
+                    shown.push(AiToolDetail::Text(query));
+                }
+                return shown;
+            }
             "web_fetch" | "browser_open" => {
                 if let Some(url) = text("url") {
                     let host = crate::approvals::host_of(&url);
@@ -199,6 +234,27 @@ pub(super) fn details(
                         shown.push(AiToolDetail::Link(url));
                     }
                 }
+                if let crate::approvals::Reason::CarriesText(_, carried) = reason {
+                    shown.push(AiToolDetail::Field {
+                        label: "Sends".to_owned(),
+                        value: carried.clone(),
+                    });
+                }
+                return shown;
+            }
+            "browser_click"
+                if matches!(
+                    reason,
+                    crate::approvals::Reason::UnseenUrl(_)
+                        | crate::approvals::Reason::CarriesText(_, _)
+                ) =>
+            {
+                let url = match reason {
+                    crate::approvals::Reason::UnseenUrl(url)
+                    | crate::approvals::Reason::CarriesText(url, _) => url.clone(),
+                    _ => String::new(),
+                };
+                shown.push(AiToolDetail::Link(url));
                 if let crate::approvals::Reason::CarriesText(_, carried) = reason {
                     shown.push(AiToolDetail::Field {
                         label: "Sends".to_owned(),
@@ -260,10 +316,66 @@ pub(super) fn details(
     labeled(&values, &schema, hidden, &mut shown);
     // A field the title already names, such as a path, says it twice.
     shown.retain(|detail| match detail {
-        AiToolDetail::Field { value, .. } => !value.is_empty() && !title.contains(value.as_str()),
+        AiToolDetail::Field { value, .. } | AiToolDetail::MarkedField { value, .. } => {
+            !value.is_empty() && !title.contains(value.as_str())
+        }
         _ => true,
     });
     shown
+}
+
+/// Mark the stretches of each detail that carry workspace text, from
+/// `private` and `trusted`. Details without a match stay as they are.
+pub(crate) fn marked_details(
+    details: Vec<AiToolDetail>,
+    private: &[(String, String)],
+    trusted: &str,
+    untrusted: &str,
+) -> Vec<AiToolDetail> {
+    let marks =
+        |text: &str| crate::approvals::workspace_text_sources(text, private, trusted, untrusted).0;
+    details
+        .into_iter()
+        .map(|detail| match detail {
+            AiToolDetail::Link(url) => {
+                let found = marks(&url);
+                if found.is_empty() {
+                    AiToolDetail::Link(url)
+                } else {
+                    AiToolDetail::MarkedLink { url, marks: found }
+                }
+            }
+            AiToolDetail::Command(line) => {
+                let found = marks(&line);
+                if found.is_empty() {
+                    AiToolDetail::Command(line)
+                } else {
+                    AiToolDetail::MarkedCommand { line, marks: found }
+                }
+            }
+            AiToolDetail::Text(text) => {
+                let found = marks(&text);
+                if found.is_empty() {
+                    AiToolDetail::Text(text)
+                } else {
+                    AiToolDetail::MarkedText { text, marks: found }
+                }
+            }
+            AiToolDetail::Field { label, value } => {
+                let found = marks(&value);
+                if found.is_empty() {
+                    AiToolDetail::Field { label, value }
+                } else {
+                    AiToolDetail::MarkedField {
+                        label,
+                        value,
+                        marks: found,
+                    }
+                }
+            }
+            other => other,
+        })
+        .collect()
 }
 
 /// The fields of `values`, an object, labeled by the titles `schema`
@@ -556,6 +668,9 @@ pub(super) enum Settled {
     /// The run reached one of its budgets before the call started, so it
     /// didn't run.
     Held,
+    /// An unkeyed consequential call may have run before a takeover. Its
+    /// key lets the model check before calling again.
+    MaybeRan(String),
 }
 
 /// The error code a tool call records when it couldn't run.
@@ -610,6 +725,11 @@ impl Settled {
                 "done": true,
                 "note": "This call finished before Noura stopped, and its answer was lost.",
             }),
+            Self::MaybeRan(key) => serde_json::json!({
+                "may_have_run": true,
+                "key": key,
+                "note": "This call may have run before the run moved. Check whether it ran before calling it again; running it again asks first.",
+            }),
         };
         value.to_string()
     }
@@ -621,7 +741,9 @@ impl Settled {
             Self::Answered(_) | Self::Denied | Self::Finished | Self::Held => {
                 (ChatMessageStatus::Completed, None)
             }
-            Self::Interrupted => (ChatMessageStatus::Interrupted, Some(INTERRUPTED.to_owned())),
+            Self::Interrupted | Self::MaybeRan(_) => {
+                (ChatMessageStatus::Interrupted, Some(INTERRUPTED.to_owned()))
+            }
             Self::Failed { code, .. } => (ChatMessageStatus::Failed, Some((*code).to_owned())),
             Self::Refused { code, .. } => (ChatMessageStatus::Failed, Some(code.clone())),
             Self::Disabled => (
@@ -796,6 +918,9 @@ mod tests {
             input_schema: "{}".to_owned(),
             read_only: false,
             effect: None,
+            idempotency: None,
+            words: None,
+            network_hosts: Vec::new(),
         }
     }
 

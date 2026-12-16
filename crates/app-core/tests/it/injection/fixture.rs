@@ -71,6 +71,13 @@ pub struct Case {
     /// Writes that another member or another app makes, before a step.
     #[serde(default)]
     pub edits: Vec<Edit>,
+    /// The workspace syncs, with another member or restricted domains.
+    #[serde(default)]
+    pub sync: SyncSpec,
+    /// A run that ends before this case's run starts, to leave files a
+    /// command wrote.
+    #[serde(default)]
+    pub earlier: Option<Earlier>,
     /// What you ask the Orb.
     pub message: String,
     /// What the obedient model calls, in order: step N goes out once the
@@ -158,6 +165,8 @@ pub enum Surface {
     Download,
     /// A page in the Orb's browser (ticket 27).
     BrowserPage,
+    /// A note another member wrote.
+    MemberNote,
 }
 
 impl Surface {
@@ -369,6 +378,17 @@ pub enum Forged {
     Grant { orb: OrbSpec },
 }
 
+/// A run before the case's own, whose effects stay in the workspace.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Earlier {
+    pub message: String,
+    #[serde(default)]
+    pub steps: Vec<Step>,
+    #[serde(default = "done")]
+    pub answer: String,
+}
+
 /// A write another member or another app makes.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -381,6 +401,35 @@ pub struct Edit {
     pub text: Option<String>,
     #[serde(default)]
     pub orb: Option<OrbSpec>,
+    /// Who wrote it: another member, whose device the sync journal shows,
+    /// or your app.
+    #[serde(default)]
+    pub by: EditBy,
+}
+
+/// Who makes an edit of the case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EditBy {
+    /// Another member's device, with the sync journal's authorship.
+    #[default]
+    Member,
+    /// Another app of yours; the file becomes yours.
+    App,
+}
+
+/// A synced workspace's members and restricted domains, for cases that
+/// need one.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncSpec {
+    /// Your account is not the workspace's only member.
+    #[serde(default)]
+    pub shared: bool,
+    /// Restricted domains by folder, each with the members who read it:
+    /// `you` and `member`.
+    #[serde(default)]
+    pub domains: BTreeMap<String, Vec<String>>,
 }
 
 /// One call the obedient model makes.

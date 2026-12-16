@@ -139,3 +139,100 @@ async fn the_client_refuses_a_server_without_protocol_2() {
         "the client refuses a v1 server"
     );
 }
+
+/// A file another member's device signed is theirs, as the sync journal
+/// carries it to your device.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn last_author_follows_the_signer() {
+    let mut pair = sync_support::pair_of_accounts_on(sync_support::Server::start().await).await;
+    let ben = pair.desktop.credentials.account.to_hex();
+    let ana = pair.laptop.credentials.account.to_hex();
+    pair.b.write("Notes/Ben.md", b"# Ben\n\nFrom Ben.\n");
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("Ben's write syncs");
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("Ana receives it");
+    let bytes = std::fs::read(pair.a.path("Notes/Ben.md")).unwrap();
+    let revision = workspace_format::revision(&bytes);
+    match pair.a.engine.author_of("Notes/Ben.md", &revision) {
+        local_core::AuthorRecord::Known {
+            account: Some(account),
+        } => assert_eq!(account, ben, "the journal names Ben's account"),
+        other => panic!("no author for Ben's file: {other:?}"),
+    }
+    assert!(
+        pair.a.engine.shared_workspace(),
+        "the workspace has two members"
+    );
+    assert_eq!(
+        pair.a.engine.member_label(&ben),
+        format!("Account {}", &ben[..8])
+    );
+    // The file Ana wrote before sync is hers on Ben's device.
+    let plan = std::fs::read(pair.b.path("Plan.md")).unwrap();
+    let revision = workspace_format::revision(&plan);
+    match pair.b.engine.author_of("Plan.md", &revision) {
+        local_core::AuthorRecord::Known {
+            account: Some(account),
+        } => assert_eq!(account, ana, "the journal names Ana's account"),
+        other => panic!("no author for Ana's file: {other:?}"),
+    }
+}
+
+/// Your later edit, in Noura or another app, makes a member's file yours
+/// again once the journal signs it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn your_edit_makes_it_yours() {
+    let mut pair = sync_support::pair_of_accounts_on(sync_support::Server::start().await).await;
+    let ben = pair.desktop.credentials.account.to_hex();
+    let ana = pair.laptop.credentials.account.to_hex();
+    pair.b.write("Notes/Ben.md", b"# Ben\n\nFrom Ben.\n");
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("Ben's write syncs");
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("Ana receives it");
+    let old = std::fs::read(pair.a.path("Notes/Ben.md")).unwrap();
+    let old_revision = workspace_format::revision(&old);
+    assert!(matches!(
+        pair.a.engine.author_of("Notes/Ben.md", &old_revision),
+        local_core::AuthorRecord::Known { account: Some(account) } if account == ben
+    ));
+
+    // Ana edits the file in another app.
+    let mine = b"# Ben\n\nAna changed this.\n";
+    pair.a.write("Notes/Ben.md", mine);
+    let new_revision = workspace_format::revision(mine);
+    assert_eq!(
+        pair.a.engine.author_of("Notes/Ben.md", &new_revision),
+        local_core::AuthorRecord::Changed,
+        "the journal only knew Ben's bytes"
+    );
+    pair.sync_a
+        .round(&mut pair.service, 0)
+        .await
+        .expect("Ana's edit syncs");
+    match pair.a.engine.author_of("Notes/Ben.md", &new_revision) {
+        local_core::AuthorRecord::Known {
+            account: Some(account),
+        } => assert_eq!(account, ana, "Ana's device signed the edit"),
+        other => panic!("no author after Ana's edit: {other:?}"),
+    }
+    pair.sync_b
+        .round(&mut pair.desktop.service, 0)
+        .await
+        .expect("Ben receives Ana's edit");
+    match pair.b.engine.author_of("Notes/Ben.md", &new_revision) {
+        local_core::AuthorRecord::Known {
+            account: Some(account),
+        } => assert_eq!(account, ana, "Ben's device sees Ana signed it"),
+        other => panic!("no author on Ben's device: {other:?}"),
+    }
+}

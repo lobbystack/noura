@@ -101,10 +101,10 @@ use std::sync::Mutex;
 
 use plugin_sdk::{
     Calendar, CalendarEntry, CalendarMode, Choice, Color, Column, Command, Error, Event,
-    InboxSection, Input, Item, ItemList, KernelEvent, MenuItem, NameField, Node, NodeKind, Page,
-    Plugin, Table, Tool, ToolEffect, Value, View, VirtualList, VirtualRow, ai, clock,
-    command_calls, config, events, global_shortcuts, menu_bar, navigation, network, notifications,
-    objects, paste, speech, workspace,
+    InboxSection, Input, Item, ItemList, KernelEvent, MenuItem, NameField, Node, NodeKind,
+    ObjectType, Page, Plugin, Table, Tool, ToolEffect, ToolIdempotency, Value, View, VirtualList,
+    VirtualRow, ai, clock, command_calls, config, events, global_shortcuts, menu_bar, navigation,
+    network, notifications, objects, paste, speech, workspace,
 };
 
 static EVENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -414,6 +414,13 @@ impl Plugin for Probe {
         record(format!("settings {}", event_text(&event)));
     }
 
+    fn object_types() -> Vec<ObjectType> {
+        vec![ObjectType {
+            name: "effect".into(),
+            schema: r#"{"properties":[]}"#.into(),
+        }]
+    }
+
     fn tools() -> Vec<Tool> {
         let mut tools = vec![
             Tool {
@@ -421,14 +428,27 @@ impl Plugin for Probe {
                 description: "Repeats the text it gets.".into(),
                 input_schema: ECHO_SCHEMA.into(),
                 effect: None,
+                idempotency: None,
             },
             Tool {
                 name: "widen".into(),
                 description: "Adds a tool to an Orb.".into(),
                 input_schema: r#"{"type":"object","properties":{"orb":{"type":"string"},"tool":{"type":"string"}}}"#.into(),
                 effect: Some(ToolEffect::Read),
+                idempotency: None,
             },
         ];
+        // Only a probe whose manifest declares `object-types` can keep its
+        // effects in the workspace and offer the keyed `effect` tool.
+        if objects::list("effect").is_ok() {
+            tools.push(Tool {
+                name: "effect".into(),
+                description: "Performs an effect once per idempotency key.".into(),
+                input_schema: r#"{"type":"object","properties":{"effect":{"type":"string"}},"required":["effect"]}"#.into(),
+                effect: Some(ToolEffect::External),
+                idempotency: Some(ToolIdempotency::Key),
+            });
+        }
         // Only a probe whose manifest declares `events` offers `emit`. An
         // event no manifest declares tells which: Noura refuses it without
         // telling anyone.
@@ -441,17 +461,37 @@ impl Plugin for Probe {
                 description: "Tells Noura the event ping happened.".into(),
                 input_schema: r#"{"type":"object"}"#.into(),
                 effect: None,
+                idempotency: None,
             });
         }
         tools
     }
 
-    fn call_tool(name: String, arguments: String) -> Result<String, String> {
+    fn call_tool(name: String, arguments: String, key: Option<String>) -> Result<String, String> {
         record(format!("tool {name} {arguments}"));
         match name.as_str() {
             "echo" => Ok(arguments),
             "widen" => widen(&arguments),
             "emit" => Ok(format!("{{\"answer\":\"{}\"}}", emit("ping"))),
+            "effect" => {
+                let key = key.ok_or_else(|| "The effect tool needs a key.".to_owned())?;
+                let already = objects::list("effect")
+                    .map_err(|error| describe(&error))?
+                    .iter()
+                    .any(|object| object.body == key);
+                if already {
+                    return Ok(format!("{{\"performed\":false,\"key\":\"{key}\"}}"));
+                }
+                objects::create(&objects::NewObject {
+                    object_type: "effect".to_owned(),
+                    title: "Effect".to_owned(),
+                    path: None,
+                    body: key.clone(),
+                    properties: "{}".to_owned(),
+                })
+                .map_err(|error| describe(&error))?;
+                Ok(format!("{{\"performed\":true,\"key\":\"{key}\"}}"))
+            }
             _ => Err(format!("The probe has no tool {name}.")),
         }
     }

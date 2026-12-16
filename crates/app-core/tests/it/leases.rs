@@ -394,7 +394,7 @@ fn due_schedule(seed: u8, alone: bool) -> (App, Fixture) {
         std::fs::write(path, bytes).unwrap();
     }
     let system = FakeSystem::new();
-    system.on_another_computer(seed);
+    system.on_another_computer(fixture.app_data.path(), seed);
     system.set_clock("2026-11-18T18:00:00Z", "America/Toronto");
     let mut app = fixture.app_with(system);
     app.set_ai_client(Scripted::new(|_| Reply::Text("HEARTBEAT_OK".into())));

@@ -28,6 +28,10 @@ use zeroize::Zeroizing;
 pub(crate) const SESSION_ENDED: &str =
     "Your sync session ended. Sign in again; this device keeps its keys.";
 
+/// What Settings > Sync shows over the sign-in button when another profile
+/// claimed this folder's old sync device during migration.
+pub const SIGN_IN_AGAIN: &str = "Sign in to sync again.";
+
 /// The sentence the screens show for `error`, for the errors a screen has
 /// no sentence of its own for. Protocol codes and system details stay out
 /// of it: the caller logs the error's code.
