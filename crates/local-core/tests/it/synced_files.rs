@@ -295,6 +295,27 @@ fn windows_aliases_refuse_special_components_before_mapping() {
 }
 
 #[test]
+fn windows_aliases_map_journal_authors_to_local_paths() {
+    let (_workspace, _app_data, engine) = engine();
+    engine.set_windows_sync_names(true);
+    engine.set_file_authors(vec![(
+        "Notes/HEC: Lecture.md".into(),
+        "rev".into(),
+        Some("account".into()),
+    )]);
+    assert_eq!(
+        engine.author_of("Notes/HEC\u{f03a} Lecture.md", "rev"),
+        local_core::AuthorRecord::Known {
+            account: Some("account".into())
+        }
+    );
+    assert_eq!(
+        engine.author_of("Notes/HEC: Lecture.md", "rev"),
+        local_core::AuthorRecord::NoEntry
+    );
+}
+
+#[test]
 fn a_write_creates_the_file_and_its_folders_on_disk_and_in_the_index() {
     let (workspace, _app_data, engine) = engine();
     let mut events = engine.subscribe();

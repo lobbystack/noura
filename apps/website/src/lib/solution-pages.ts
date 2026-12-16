@@ -410,7 +410,10 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 			file: 'calendar',
 			alt: 'Noura native Calendar and Tasks interface running from plain Markdown workspace files',
 		},
-		workflowsHeading: ['Built the Linux way:', 'native binary and plain files.'],
+		workflowsHeading: [
+			'Built the Linux way:',
+			'native binary and plain files.',
+		],
 		workflowsIntro:
 			'No Electron memory tax, no closed-source vendor sync lock-in, and full freedom for Neovim, Helix, VS Code, or Git.',
 		workflows: [
@@ -821,10 +824,11 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 	privacy: {
 		slug: 'privacy',
 		name: 'Privacy & file ownership',
-		shortSummary: 'Local Markdown files, zero tracking, and encrypted sync.',
+		shortSummary:
+			'Local Markdown files, cookie-free site counts, and encrypted sync.',
 		title: 'Plain-File Privacy & Zero-Knowledge Sync · Noura',
 		description:
-			'Plain Markdown files you own on disk, zero app or website telemetry, MIT open-source code, and optional end-to-end encrypted or self-hosted sync.',
+			'Plain Markdown files you own on disk, no app telemetry, cookie-free site visit counts, MIT open-source code, and optional end-to-end encrypted or self-hosted sync.',
 		category: 'Ownership',
 		heading: ['Plain files first.', 'Encrypted sync optional.'],
 		intro:
@@ -842,8 +846,8 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Your notes, tasks, and projects stay ordinary Markdown files you can back up or edit anywhere.',
 			},
 			{
-				title: 'No analytics or crash tracking',
-				body: 'Neither the desktop app nor noura.app sends analytics or telemetry.',
+				title: 'No analytics or crash tracking in the app',
+				body: 'The desktop app sends no analytics or telemetry. noura.app counts visits without cookies.',
 			},
 			{
 				title: 'End-to-end encrypted sync',
@@ -872,8 +876,8 @@ const en: Record<SolutionSlug, SolutionDetailData> = {
 		guarantees: [
 			{
 				value: '0',
-				title: 'Telemetry and analytics trackers',
-				body: 'Zero analytics or crash reporting in the desktop app or marketing website.',
+				title: 'Telemetry and analytics in the app',
+				body: 'Zero analytics or crash reporting in the desktop app. The website counts visits without cookies.',
 			},
 			{
 				value: 'MIT',
@@ -1333,7 +1337,8 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 					'Noura est né d’un besoin concret sur Linux : disposer d’une application libre sous licence MIT combinant dossiers Markdown, tâches, calendrier natif et synchronisation simple.',
 			},
 			{
-				question: 'Puis-je auto-héberger la synchronisation sur mon serveur Linux ?',
+				question:
+					'Puis-je auto-héberger la synchronisation sur mon serveur Linux ?',
 				answer:
 					'Oui. Le serveur officiel sync-server sous licence MIT fonctionne avec SQLite ou PostgreSQL et ne conserve que des données chiffrées de bout en bout.',
 			},
@@ -1694,10 +1699,11 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 	privacy: {
 		slug: 'privacy',
 		name: 'Propriété et confidentialité',
-		shortSummary: 'Fichiers Markdown locaux, zéro pistage et synchro chiffrée.',
+		shortSummary:
+			'Fichiers Markdown locaux, comptage sans témoins et synchro chiffrée.',
 		title: 'Propriété et confidentialité · Noura',
 		description:
-			'Des fichiers Markdown ordinaires à vous, aucune télémétrie et une synchronisation chiffrée de bout en bout sous licence MIT.',
+			'Des fichiers Markdown ordinaires à vous, aucune télémétrie dans l’application, un comptage des visites du site sans témoins et une synchronisation chiffrée de bout en bout sous licence MIT.',
 		category: 'Confiance',
 		heading: ['Des fichiers simples en premier.', 'Synchro chiffrée au choix.'],
 		intro:
@@ -1716,8 +1722,8 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 				body: 'Vos notes, tâches et projets restent des fichiers Markdown ordinaires lisibles et sauvegardables partout.',
 			},
 			{
-				title: 'Aucune analytique ni suivi de plantage',
-				body: 'Ni l’application de bureau ni le site noura.app n’envoient de télémétrie.',
+				title: 'Aucune analytique ni suivi de plantage dans l’application',
+				body: 'L’application de bureau n’envoie aucune télémétrie. Le site noura.app compte les visites sans témoins.',
 			},
 			{
 				title: 'Synchronisation chiffrée de bout en bout',
@@ -1746,8 +1752,8 @@ const fr: Record<SolutionSlug, SolutionDetailData> = {
 		guarantees: [
 			{
 				value: '0',
-				title: 'Pisteur ou analytique',
-				body: 'Zéro analytique et zéro rapport de plantage dans l’application comme sur le site web.',
+				title: 'Pistage ou analytique dans l’application',
+				body: 'Zéro analytique et zéro rapport de plantage dans l’application de bureau. Le site compte les visites sans témoins.',
 			},
 			{
 				value: 'MIT',

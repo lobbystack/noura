@@ -523,7 +523,10 @@ fn the_inviting_computer_approves_a_new_member_after_the_code() {
     members.taken();
 
     let row = harness.get_by_role_and_label(accesskit::Role::Group, "Editor invitation, accepted");
-    row.get_by_label(FINGERPRINT);
+    assert!(
+        row.query_by_label(FINGERPRINT).is_none(),
+        "the device fingerprint stays out of the normal row"
+    );
     row.get_by_role_and_label(accesskit::Role::Alert, RETURNING);
     row.get_by_role_and_label(accesskit::Role::Button, "Approve")
         .click();
@@ -558,6 +561,10 @@ fn the_inviting_computer_approves_a_new_member_after_the_code() {
     harness.run();
     let approval = harness.get_by_role_and_label(accesskit::Role::Group, "Approving a new member");
     approval.get_by_label("1234 5678");
+    assert!(
+        approval.query_by_label(FINGERPRINT).is_none(),
+        "the code is enough to compare"
+    );
     approval.get_by_role_and_label(accesskit::Role::Alert, RETURNING);
     approval
         .get_by_role_and_label(accesskit::Role::Button, "Codes match")

@@ -115,7 +115,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		makerMeta: [
 			{ label: 'License', value: 'MIT (app & sync server)' },
 			{ label: 'Based in', value: 'Québec, Canada' },
-			{ label: 'Telemetry', value: 'None in the app or website' },
+			{ label: 'Telemetry', value: 'None in the app' },
 			{
 				label: 'Contact',
 				value: 'hello@noura.app',
@@ -201,7 +201,7 @@ export const aboutCopy: Record<Locale, AboutCopy> = {
 		makerMeta: [
 			{ label: 'Licence', value: 'MIT (application et serveur)' },
 			{ label: 'Basé au', value: 'Québec, Canada' },
-			{ label: 'Télémétrie', value: 'Aucune dans l’app ni sur le site' },
+			{ label: 'Télémétrie', value: 'Aucune dans l’application' },
 			{
 				label: 'Contact',
 				value: 'hello@noura.app',

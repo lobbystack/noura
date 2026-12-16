@@ -24,6 +24,11 @@ export interface SiteConfig {
 		governingLaw: string;
 		governingLawFr: string;
 		websiteHost: string;
+		/** Cookieless pageview analytics provider and where it stores events. */
+		analyticsProvider: string;
+		analyticsProviderPrivacyUrl: string;
+		analyticsRegion: string;
+		analyticsRegionFr: string;
 		/**
 		 * Merchant of record for sync plans: it sells the subscription, takes the
 		 * payment, charges tax and issues invoices. Named only in the policies.
@@ -45,15 +50,6 @@ export interface SiteConfig {
 		/** ISO date (YYYY-MM-DD) the current policies took effect. Update it when they change. */
 		effectiveDate: string;
 	};
-	/**
-	 * Optional cookie categories that need consent. Keep this empty while the
-	 * site sets no analytics or marketing cookies; the banner then only informs.
-	 */
-	optionalCookies: ReadonlyArray<{
-		id: string;
-		label: string;
-		purpose: string;
-	}>;
 	/**
 	 * Installers per platform. The release workflow uploads each file under a
 	 * stable name, so these links always serve the latest published release.
@@ -86,6 +82,10 @@ export const siteConfig: SiteConfig = {
 		governingLaw: 'the Province of Québec, Canada',
 		governingLawFr: 'la province de Québec (Canada)',
 		websiteHost: 'Cloudflare',
+		analyticsProvider: 'PostHog',
+		analyticsProviderPrivacyUrl: 'https://posthog.com/privacy',
+		analyticsRegion: 'United States',
+		analyticsRegionFr: 'États-Unis',
 		paymentProcessor: 'Polar',
 		paymentProcessorTermsUrl: 'https://polar.sh/legal/checkout-buyer-terms',
 		paymentProcessorPrivacyUrl: 'https://polar.sh/legal/privacy-policy',
@@ -96,9 +96,8 @@ export const siteConfig: SiteConfig = {
 		syncRegionFr: 'Vint Hill, en Virginie',
 		syncHostDpaUrl: 'https://us.ovhcloud.com/legal/data-processing-agreement/',
 		syncHostPrivacyUrl: 'https://us.ovhcloud.com/legal/privacy-policy/',
-		effectiveDate: '2026-12-12',
+		effectiveDate: '2026-12-15',
 	},
-	optionalCookies: [],
 	downloads: [
 		{
 			platform: 'macOS',

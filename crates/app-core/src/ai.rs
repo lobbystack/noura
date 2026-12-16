@@ -251,6 +251,8 @@ struct Target {
     read_only: bool,
     /// What a plugin's tool says it does beyond answering.
     effect: Option<plugin_host::ToolEffect>,
+    /// The hosts its plugin's network capability declares.
+    network_hosts: Vec<String>,
 }
 
 /// What a run's record holds beyond its start, as the run goes.
@@ -2795,13 +2797,26 @@ fn prompt_of(run: &Run) -> Option<AiToolPrompt> {
                 None,
             ),
         },
-        details: tools::details(
-            &ask.reason,
-            (&target.plugin, &target.tool),
-            &asked.arguments,
-            schema,
-            &heading,
-        ),
+        details: {
+            let mut details = tools::details(
+                &ask.reason,
+                (&target.plugin, &target.tool),
+                &asked.arguments,
+                schema,
+                &heading,
+            );
+            if target.tool == "browser_upload"
+                && let Some(outgoing) = &ask.outgoing
+            {
+                details.push(crate::AiToolDetail::Text(outgoing.clone()));
+            }
+            if let Some(text) = &ask.text {
+                details =
+                    tools::marked_details(details, &text.private, &text.trusted, &text.untrusted);
+            }
+            details.extend(ask.notes.iter().cloned().map(crate::AiToolDetail::Sentence));
+            details
+        },
         always: approvals::widens(&ask.reason)
             .filter(|_| ask.scopes.contains(&approvals::ApprovalScope::Always))
             .map(|(_, entry)| entry),

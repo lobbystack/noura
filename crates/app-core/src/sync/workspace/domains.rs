@@ -728,6 +728,7 @@ impl WorkspaceSync {
             domain: Some(domain),
             own_highest: counter,
             base: Some(key),
+            author: None,
             states: BTreeMap::from([(
                 key,
                 StateInfo {

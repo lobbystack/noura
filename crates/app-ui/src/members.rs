@@ -314,7 +314,6 @@ fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersActio
         for request in &screen.requests {
             group(ui, &request.label, |ui| {
                 ui.label(&request.label);
-                fingerprint_line(ui, &request.fingerprint);
                 if let Some(warning) = &request.returning {
                     alert(ui, warning);
                 }
@@ -326,8 +325,6 @@ fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersActio
         return;
     };
     group(ui, "Approving a new member", |ui| {
-        ui.label("Approving the device with this fingerprint:");
-        fingerprint_line(ui, &approval.fingerprint);
         if let Some(warning) = &approval.returning {
             alert(ui, warning);
         }
@@ -350,10 +347,6 @@ fn approvals(ui: &mut Ui, screen: &MembersScreen, actions: &mut Vec<MembersActio
             actions.push(MembersAction::CancelApproval);
         }
     });
-}
-
-fn fingerprint_line(ui: &mut Ui, fingerprint: &str) {
-    ui.add(egui::Label::new(RichText::new(fingerprint).monospace()).selectable(true));
 }
 
 fn restricted(

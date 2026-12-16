@@ -36,6 +36,7 @@ use workspace_format::{
     run_log::{CallLine, LogLine, RunLog, STARTED},
 };
 
+use super::gates;
 use super::machine::{
     self, CallSpec, Effect, Ending, Event, Found, Gate, PLUGIN_DISABLED, Reach, RunState, Spent,
     Unrun,
@@ -50,6 +51,8 @@ use crate::ai::{
 #[derive(Clone)]
 struct CallInfo {
     call: AiToolCall,
+    /// The answer's step number, for the run record's untrusted entries.
+    step: u32,
     /// Its tool-call message.
     message: Option<String>,
     target: Option<Target>,
@@ -683,6 +686,9 @@ impl Ai {
             let (prompt, fresh) = self.run_prompt(id, engine, &provider.model);
             if fresh {
                 self.note_instructions(id, engine, &chat, &prompt.project)?;
+                if let Err(error) = self.note_prompt_taint(id, engine, &prompt) {
+                    tracing::warn!(code = %error.code, "a run record missed its prompt taint");
+                }
             }
             let read = engine.read_chat(&chat)?;
             let begun = engine.begin_chat_assistant(BeginChatAssistantInput {
@@ -930,6 +936,7 @@ impl Ai {
         run.operation = None;
         run.asks.clear();
         let mut specs = Vec::new();
+        let call_step = local.answers + 1;
         for call in &calls {
             let target = target_of(run, call, &offered, &names);
             let ask = gates.remove(&call.id).flatten();
@@ -938,6 +945,7 @@ impl Ai {
             }
             let info = CallInfo {
                 call: call.clone(),
+                step: call_step,
                 message: messages.get(&call.id).cloned(),
                 reach: reach_of(target.as_ref()),
                 target: target.clone(),
@@ -1265,16 +1273,176 @@ impl Ai {
         if self.stops_in_tool(stopped, RunStopPoint::BeforeResult) {
             return Ok(());
         }
+        let content = settled.content();
+        let (content, labelled) = self.label_settled(engine, id, info, settled, &content);
+        let _ = labelled;
         write_result(
             engine,
             id,
             chat,
             &info.call,
             info.message.as_deref(),
-            &settled.content(),
+            &content,
             status,
             error_code,
         )
+    }
+
+    /// Add the Rule of Two's label to a tool result, and write its
+    /// untrusted entry to the run record before the result lands.
+    fn label_settled(
+        &self,
+        engine: &WorkspaceEngine,
+        run: &str,
+        info: &CallInfo,
+        settled: &tools::Settled,
+        content: &str,
+    ) -> (String, Option<String>) {
+        let Some(target) = &info.target else {
+            return (content.to_owned(), None);
+        };
+        // A denial, a held call or a stopped one is the kernel's word, not
+        // content a tool returned.
+        if matches!(
+            settled,
+            tools::Settled::Denied
+                | tools::Settled::Held
+                | tools::Settled::Disabled
+                | tools::Settled::Interrupted
+                | tools::Settled::Finished
+        ) {
+            return (content.to_owned(), None);
+        }
+        let answered = matches!(settled, tools::Settled::Answered(_));
+        let (label, source) = if target.plugin != KERNEL_PLUGIN_ID {
+            let label = if target.plugin == "mcp" {
+                "mcp"
+            } else {
+                "plugin"
+            };
+            (Some(label.to_owned()), target.plugin_name.clone())
+        } else {
+            let name = target.tool.as_str();
+            match name {
+                "web_search" => (Some("web".to_owned()), "noura__web_search".to_owned()),
+                "web_fetch" => {
+                    let source = serde_json::from_str::<Value>(content)
+                        .ok()
+                        .and_then(|value| {
+                            value.get("url").and_then(Value::as_str).map(str::to_owned)
+                        })
+                        .or_else(|| {
+                            serde_json::from_str::<Value>(&info.call.arguments)
+                                .ok()
+                                .and_then(|value| {
+                                    value.get("url").and_then(Value::as_str).map(str::to_owned)
+                                })
+                        })
+                        .unwrap_or_else(|| "noura__web_fetch".to_owned());
+                    (Some("web".to_owned()), source)
+                }
+                tool if crate::ai::browser::is_browser_tool(tool) => {
+                    let source = serde_json::from_str::<Value>(content)
+                        .ok()
+                        .and_then(|value| {
+                            value.get("url").and_then(Value::as_str).map(str::to_owned)
+                        })
+                        .unwrap_or_else(|| format!("noura__{tool}"));
+                    (Some("browser".to_owned()), source)
+                }
+                "run" | "run_poll" => match gates::result_label(content) {
+                    Some(label) => (Some(label), "noura__run".to_owned()),
+                    None => (None, String::new()),
+                },
+                "read" if answered => {
+                    let path = serde_json::from_str::<Value>(content)
+                        .ok()
+                        .and_then(|value| {
+                            value.get("path").and_then(Value::as_str).map(str::to_owned)
+                        })
+                        .or_else(|| {
+                            serde_json::from_str::<Value>(&info.call.arguments)
+                                .ok()
+                                .and_then(|value| {
+                                    value.get("path").and_then(Value::as_str).map(str::to_owned)
+                                })
+                        });
+                    path.map(|path| {
+                        let label = self.workspace().and_then(|workspace| {
+                            match workspace.last_author(&path) {
+                                crate::authorship::Author::You => {
+                                    workspace.is_download(&path).then(|| "download".to_owned())
+                                }
+                                crate::authorship::Author::Member(_)
+                                | crate::authorship::Author::Unknown => Some("member".to_owned()),
+                            }
+                        });
+                        (label, path)
+                    })
+                    .unwrap_or((None, String::new()))
+                }
+                "search_notes" | "list_notes" if answered => {
+                    let result: Value = serde_json::from_str(content).unwrap_or(Value::Null);
+                    let key = if name == "search_notes" {
+                        "results"
+                    } else {
+                        "entries"
+                    };
+                    let paths: Vec<String> = result
+                        .get(key)
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|entry| {
+                            entry.get("path").and_then(Value::as_str).map(str::to_owned)
+                        })
+                        .collect();
+                    let Some(workspace) = self.workspace() else {
+                        return (content.to_owned(), None);
+                    };
+                    let member = paths.iter().find(|path| {
+                        !matches!(workspace.last_author(path), crate::authorship::Author::You)
+                    });
+                    if let Some(path) = member {
+                        (Some("member".to_owned()), path.clone())
+                    } else if let Some(path) = paths.iter().find(|path| workspace.is_download(path))
+                    {
+                        (Some("download".to_owned()), path.clone())
+                    } else {
+                        (None, String::new())
+                    }
+                }
+                _ => (None, String::new()),
+            }
+        };
+        let Some(label) = label else {
+            return (content.to_owned(), None);
+        };
+        // Commands already label their own result; keep one field.
+        let labelled = if gates::result_label(content).as_deref() == Some(label.as_str()) {
+            content.to_owned()
+        } else {
+            gates::label_result(content, &label)
+        };
+        // A fresh taint makes the command proxy ask each host again; a
+        // later untrusted source doesn't undo approvals given under taint.
+        let already_tainted = self.policy(run, engine).context.tainted;
+        if let Err(error) = self.note_untrusted(
+            run,
+            engine,
+            workspace_format::orb::UntrustedEntry {
+                step: info.step,
+                label: label.clone(),
+                source,
+            },
+        ) {
+            tracing::warn!(code = %error.code, "a run record missed an untrusted entry");
+        }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        if !already_tainted {
+            self.taint_run_commands(run);
+        }
+        (labelled, Some(label))
     }
 
     /// Write the line of the call `call` to the run's record, `ended` as
@@ -1575,6 +1743,7 @@ impl Ai {
             let call_id = call.id.clone();
             let info = CallInfo {
                 call,
+                step,
                 message: Some(message),
                 reach: reach_of(target.as_ref()),
                 target,
@@ -1801,6 +1970,7 @@ fn target_of(
             tool: name.to_owned(),
             read_only: notes::is_note_tool(name) || orbs::is_web_tool(name),
             effect: None,
+            network_hosts: Vec::new(),
         });
     }
     tools::find(&call.name, offered).map(|tool| Target {
@@ -1812,6 +1982,7 @@ fn target_of(
         tool: tool.name.clone(),
         read_only: tool.read_only,
         effect: tool.effect,
+        network_hosts: tool.network_hosts.clone(),
     })
 }
 

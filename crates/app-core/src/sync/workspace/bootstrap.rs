@@ -509,8 +509,11 @@ impl WorkspaceSync {
             self.state.roots.iter().find(|r| r.rid == rid).cloned(),
         ) {
             self.restore_marker(&root)?;
+            let author = self.author_account(&key.device);
             if let Some(object) = self.state.objects.get_mut(&rid) {
                 object.base = Some(*key);
+                object.author = author;
+                self.authors_dirty = true;
             }
         }
         Ok(())

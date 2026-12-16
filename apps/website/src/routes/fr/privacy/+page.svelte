@@ -53,15 +53,29 @@
 
 	<h3>Quand vous visitez noura.app</h3>
 	<p>
-		Le site n’utilise aucun témoin de suivi ni publicitaire et aucun outil
-		d’analyse. Notre hébergeur, {legal.websiteHost}, tient des journaux de
-		serveur courants&nbsp;: votre adresse IP, votre type de navigateur, la page
-		demandée et l’heure. Ces journaux nous servent à garder le site en marche et
-		sécuritaire.
+		Le site n’enregistre aucun témoin et ne conserve aucun identifiant d’analyse
+		dans votre navigateur. SvelteKit, l’infrastructure qui génère le site,
+		conserve la position de défilement et l’état de la page dans le stockage de
+		session de l’onglet courant; le navigateur l’efface à sa fermeture. Nous
+		comptons les pages vues avec {legal.analyticsProvider} en mode sans témoin. Votre
+		navigateur transmet à {legal.analyticsProvider} l’adresse de la page, le site
+		d’origine, ainsi que des renseignements sur votre navigateur et votre appareil.
+		{legal.analyticsProvider} calcule une empreinte de votre adresse IP avec un sel
+		renouvelé chaque jour pour compter les visites sans identifiant persistant, ne
+		conserve pas l’adresse et n’ajoute aucune donnée de localisation dans ce mode.
+		Ces comptes nous indiquent quelles pages sont consultées. Le site n’enregistre
+		aucune session, ne capture aucun clic ni champ de formulaire, n’affiche aucun
+		sondage et n’évalue aucun indicateur de fonctionnalités. Aucune donnée d’espace
+		de travail ou de compte n’est en cause.
 	</p>
 	<p>
-		Votre navigateur conserve localement votre choix relatif aux témoins. Voir
-		la <a href={resolve('/fr/cookies/')}>politique relative aux témoins</a>.
+		Notre hébergeur, {legal.websiteHost}, tient des journaux de serveur
+		courants&nbsp;: votre adresse IP, votre type de navigateur, la page demandée
+		et l’heure. Ces journaux nous servent à garder le site en marche et
+		sécuritaire. Voir la
+		<a href={resolve('/fr/cookies/')}>politique relative aux témoins</a>. Pour
+		désactiver le comptage dans votre navigateur, ajoutez
+		<code>?noph</code> à l’adresse d’une page de noura.app.
 	</p>
 
 	<h3>Quand vous téléchargez ou mettez à jour l’application</h3>
@@ -103,20 +117,21 @@
 			s’applique. Nous ne recevons rien de tout cela.
 		</li>
 		<li>
-			<strong>Recherche sur le Web.</strong> La recherche sur le Web reste activée
-			jusqu’à ce que vous la désactiviez dans les réglages de l’IA. Quand une
-			conversation ou un Orb fait une recherche sur le Web, Noura envoie la requête,
-			de votre appareil, au fournisseur d’IA de cette conversation si ce fournisseur
-			fait lui-même ses recherches&nbsp;: OpenAI, y compris votre forfait ChatGPT,
-			Anthropic, DeepSeek, xAI ou OpenRouter. Avec tout autre fournisseur, ou si
-			cette recherche échoue, Noura envoie la requête à
+			<strong>Recherche sur le Web.</strong> La recherche sur le Web reste
+			activée jusqu’à ce que vous la désactiviez dans les réglages de l’IA.
+			Quand une conversation ou un Orb fait une recherche sur le Web, Noura
+			envoie la requête, de votre appareil, au fournisseur d’IA de cette
+			conversation si ce fournisseur fait lui-même ses recherches&nbsp;: OpenAI,
+			y compris votre forfait ChatGPT, Anthropic, DeepSeek, xAI ou OpenRouter.
+			Avec tout autre fournisseur, ou si cette recherche échoue, Noura envoie la
+			requête à
 			<a href="https://exa.ai/privacy-policy">Exa</a>,
 			<a href="https://parallel.ai/privacy-policy">Parallel</a> ou
-			<a href="https://www.tavily.com/privacy">Tavily</a>, qui n’exigent aucun compte.
-			Chacun reçoit la requête et votre adresse IP, et les traite selon sa propre
-			politique de confidentialité (en anglais). Quand l’IA lit une page Web, ce site
-			reçoit votre adresse IP, comme il la recevrait de votre navigateur. Nous ne
-			recevons rien de tout cela.
+			<a href="https://www.tavily.com/privacy">Tavily</a>, qui n’exigent aucun
+			compte. Chacun reçoit la requête et votre adresse IP, et les traite selon
+			sa propre politique de confidentialité (en anglais). Quand l’IA lit une
+			page Web, ce site reçoit votre adresse IP, comme il la recevrait de votre
+			navigateur. Nous ne recevons rien de tout cela.
 		</li>
 		<li>
 			<strong>Clés d’API.</strong> Noura conserve les clés des fournisseurs et votre
@@ -277,7 +292,8 @@
 		</li>
 		<li>
 			<strong>notre intérêt légitime</strong> à garder le site et la synchronisation
-			sécuritaires, à prévenir les abus et à répondre à vos messages;
+			sécuritaires, à compter les visites du site, à prévenir les abus et à répondre
+			à vos messages;
 		</li>
 		<li>
 			<strong>nos obligations légales</strong>, comme la tenue des registres
@@ -298,6 +314,15 @@
 				<li>
 					{legal.websiteHost} héberge le site et protège l’accès au serveur de synchronisation.
 					Il voit votre adresse IP et les requêtes chiffrées de vos appareils.
+				</li>
+				<li>
+					{legal.analyticsProvider} compte les visites de noura.app pour nous. Il
+					reçoit les données de pages vues décrites ci-dessus et les stocke aux
+					{legal.analyticsRegionFr}, selon sa
+					<a href={legal.analyticsProviderPrivacyUrl}
+						>politique de confidentialité</a
+					>
+					(en anglais).
 				</li>
 				<li>
 					{legal.syncHost} ({legal.syncHostEntity}) exploite les serveurs de
@@ -348,6 +373,11 @@
 				<td>{legal.websiteHost}</td>
 				<td>Le site et le trafic vers le serveur de synchronisation</td>
 				<td>Entreprise américaine, serveurs partout dans le monde</td>
+			</tr>
+			<tr>
+				<td>{legal.analyticsProvider}</td>
+				<td>Comptes de pages vues sans témoins</td>
+				<td>{legal.analyticsRegionFr}</td>
 			</tr>
 			<tr>
 				<td>{legal.syncHost}</td>
@@ -405,6 +435,10 @@
 	<h2 id="retention">Combien de temps nous les conservons</h2>
 	<ul>
 		<li>Journaux du serveur du site&nbsp;: 30&nbsp;jours</li>
+		<li>
+			Événements de pages vues dans {legal.analyticsProvider}&nbsp;: jusqu’à
+			7&nbsp;ans, la durée de conservation configurée pour notre projet
+		</li>
 		<li>Journaux du serveur de synchronisation&nbsp;: au plus 14&nbsp;jours</li>
 		<li>Liens et codes de connexion&nbsp;: au plus 10&nbsp;minutes</li>
 		<li>

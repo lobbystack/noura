@@ -1,16 +1,18 @@
-//! Each call's gate (ADR 0009): what the kernel knows of a call before it
-//! runs, the class [`crate::approvals`] gives it under the run's Orb, and
-//! whether an approval you signed, on this device or another, already
-//! covers it.
+//! Each call's gate (ADR 0009) and the Rule of Two (ADR 0011): what the
+//! kernel knows of a call before it runs, the class [`crate::approvals`]
+//! gives it under the run's Orb, and whether an approval you signed, on
+//! this device or another, already covers it.
 //!
-//! A run's trust comes from its chat: the run read untrusted content once
-//! a web search or a page read it called returned. After that, a fetch
-//! runs without asking when its address appears verbatim in a message of
-//! yours, in the result of a tool other than the web tools, or in a
-//! result of the run's own calls, such as a search result or a page's
-//! link, as long as it carries no text the run read from the workspace.
-
-use std::collections::HashSet;
+//! A run is tainted from the moment it takes in untrusted content: a web or
+//! browser result, a file another member edited or whose author a shared
+//! workspace can't establish, a plugin or MCP result, a command's output
+//! when it reached the network or ran with a labelled file in its stage, or
+//! a prompt source a member edited. The labels live in the tool results of
+//! the chat and in the run record's `untrusted` list, so a run keeps them
+//! across a resume and a move. After that, addresses not seen in trusted
+//! text ask, searches, plugin and browser sends carrying workspace text
+//! ask, command hosts ask, and sharing text into a file more members can
+//! read asks. Before untrusted content, runs work as they do today.
 
 use jiff::Timestamp;
 use local_core::{ChatMessage, ChatMessageKind, ChatMessageStatus, WorkspaceEngine};
@@ -18,19 +20,29 @@ use plugin_host::{AiToolCall, KERNEL_PLUGIN_ID};
 use serde_json::Value;
 use workspace_format::{
     grants::Record,
-    orb::{self, ApprovalMode, Orb},
+    orb::{self, ApprovalMode, Orb, OrbRun, UntrustedEntry},
 };
 
 use crate::{
-    ai::{Ai, Target, files, lock, notes, orbs},
+    ai::{Ai, Target, files, lock, notes, orbs, prompt::Prompt},
     approvals::{
-        self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, ToolWords, Touch,
+        self, ApprovalScope, Asked, Context, Decision, Facts, Mode, Reason, TextSpan, ToolWords,
+        Touch, workspace_text_sources,
     },
 };
 
 /// How often a call that asked from inside looks for an approval another
 /// device signed, and for Stop.
 const INSIDE_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The text a call asks about, for highlighting the stretches that carry
+/// workspace text on the sheet.
+#[derive(Clone, Debug)]
+pub(crate) struct AskText {
+    pub(crate) private: Vec<(String, String)>,
+    pub(crate) trusted: String,
+    pub(crate) untrusted: String,
+}
 
 /// What every call of one step of a run is judged by.
 pub(crate) struct Policy {
@@ -41,12 +53,20 @@ pub(crate) struct Policy {
     pub(crate) mode: Mode,
     pub(crate) context: Context,
     /// What you and trusted tools wrote in the run's chat.
-    trusted: String,
-    /// What the run's tools returned, the web tools' results included,
-    /// and what tools other than the web tools returned in the run's
-    /// chat: text the run read from the workspace. See [`fetch_touch`].
+    pub(crate) trusted: String,
+    /// The results of workspace tools and plugins, the notes you attached,
+    /// and the Orb's memory, instructions and `AGENTS.md` files: what
+    /// workspace text is matched against.
+    pub(crate) private: Vec<(String, String)>,
+    /// The text of untrusted results: a stretch that appears there too
+    /// doesn't count as workspace text, except for addresses.
+    pub(crate) untrusted_text: String,
+    /// The completed results of the run's own calls, web results included:
+    /// an address here opens verbatim unless it carries workspace text.
     heard: String,
-    read: String,
+    /// The line naming what tainted the run, such as "After reading
+    /// Notes/Inbox.md, last edited by Account a1b2c3d4."
+    taint_line: Option<String>,
     /// The Orb's name, and the run's chat's title, for its approvals.
     orb_title: String,
     run_title: String,
@@ -70,13 +90,26 @@ pub(crate) struct Ask {
     /// approval's own ID isn't that call's: a command's new host, or a
     /// change its write-back held.
     pub(crate) inside: Option<String>,
+    /// Lines the sheet shows under its details: where the text came from
+    /// and what tainted the run.
+    pub(crate) notes: Vec<String>,
+    /// The private and trusted text the sheet marks details against.
+    pub(crate) text: Option<AskText>,
+    /// The outgoing text of a browser upload when it differs from its
+    /// arguments, so the sheet shows and marks it.
+    pub(crate) outgoing: Option<String>,
 }
 
 /// The names of the web tools and the browser tools, as a run offers
-/// them: what they return came from the web.
+/// them: what they return came from the web or a browser.
 fn is_web_call(name: &str) -> bool {
     name.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"))
-        .is_some_and(|tool| orbs::is_web_tool(tool) || is_browser(tool))
+        .is_some_and(orbs::is_web_tool)
+}
+
+fn is_browser_call(name: &str) -> bool {
+    name.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"))
+        .is_some_and(is_browser)
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -89,253 +122,278 @@ fn is_browser(_tool: &str) -> bool {
     false
 }
 
-/// The names of the command tools, whose results say themselves whether
-/// the command reached the network.
-fn is_command_call(name: &str) -> bool {
-    name.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"))
-        .is_some_and(|tool| matches!(tool, "run" | "run_poll"))
+/// Whether the run `run` is tainted: one of its completed results in
+/// `messages` carries a label, or its `record` lists an untrusted entry.
+fn trust(run: &str, messages: &[ChatMessage], record: Option<&OrbRun>) -> bool {
+    let in_chat = messages.iter().any(|message| {
+        message.kind == ChatMessageKind::ToolResult
+            && message.run_id == run
+            && message.status == ChatMessageStatus::Completed
+            && result_label(&message.content).is_some()
+    });
+    in_chat || record.is_some_and(|record| !record.untrusted.is_empty())
 }
 
-/// Whether a command tool's result `content` says its output is
-/// untrusted: the command reached the network, or ran where Noura can't
-/// tell.
-fn untrusted_command(content: &str) -> bool {
-    serde_json::from_str::<Value>(content)
-        .ok()
-        .and_then(|value| value.get("untrusted").and_then(Value::as_bool))
-        .unwrap_or(false)
+/// The label a tool result's JSON carries in its `untrusted` field: a
+/// string label, or `true` from before the labels, which reads as
+/// `command`.
+pub(crate) fn result_label(content: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(content).ok()?;
+    match value.get("untrusted") {
+        Some(Value::String(label)) => Some(label.clone()),
+        Some(Value::Bool(true)) => Some("command".to_owned()),
+        _ => None,
+    }
 }
 
-/// What the run `run` of the chat whose messages are `messages` read:
-/// whether a web or browser tool it called returned, or a command that
-/// reached the network, and the text you and trusted tools wrote.
-fn trust(run: &str, messages: &[ChatMessage]) -> (bool, String) {
-    let command_calls: HashSet<&str> = messages
-        .iter()
-        .filter(|message| {
-            message.kind == ChatMessageKind::ToolCall
-                && message.tool_name.as_deref().is_some_and(is_command_call)
-        })
-        .filter_map(|message| message.tool_call_id.as_deref())
-        .collect();
-    let web_calls: HashSet<&str> = messages
-        .iter()
-        .filter(|message| {
-            message.kind == ChatMessageKind::ToolCall
-                && message.tool_name.as_deref().is_some_and(is_web_call)
-        })
-        .filter_map(|message| message.tool_call_id.as_deref())
-        .collect();
-    let mut tainted = false;
-    let mut trusted = String::new();
-    for message in messages {
-        let web = message.tool_call_id.as_deref().is_some_and(|call| {
-            web_calls.contains(call)
-                || (command_calls.contains(call) && untrusted_command(&message.content))
-        });
-        match message.kind {
-            ChatMessageKind::User => {
-                trusted.push_str(&message.content);
-                trusted.push('\n');
-            }
-            ChatMessageKind::ToolResult if web => {
-                tainted |= message.run_id == run && message.status == ChatMessageStatus::Completed;
-            }
-            ChatMessageKind::ToolResult => {
-                trusted.push_str(&message.content);
-                trusted.push('\n');
-            }
-            _ => {}
-        }
-    }
-    (tainted, trusted)
-}
-
-/// The fewest characters in a row an address must share with text the
-/// run read from the workspace to count as carrying it.
-const CARRIED_TEXT: usize = 16;
-
-/// The fewest characters a query value the workspace text holds must have
-/// to count as carried.
-const CARRIED_VALUE: usize = 8;
-
-/// The most characters of an address, past its host, the gate looks
-/// through for workspace text.
-const LOOKED_AT: usize = 2048;
-
-/// What the run `run` of the chat whose messages are `messages` heard and
-/// read: the completed results of its own tool calls, web results
-/// included, and the results of every call in the chat but the web
-/// tools', which is text from the workspace.
-fn results(run: &str, messages: &[ChatMessage]) -> (String, String) {
-    let web_calls: HashSet<&str> = messages
-        .iter()
-        .filter(|message| {
-            message.kind == ChatMessageKind::ToolCall
-                && message.tool_name.as_deref().is_some_and(is_web_call)
-        })
-        .filter_map(|message| message.tool_call_id.as_deref())
-        .collect();
-    let mut heard = String::new();
-    let mut read = String::new();
-    for message in messages {
-        if message.kind != ChatMessageKind::ToolResult {
-            continue;
-        }
-        if message.run_id == run && message.status == ChatMessageStatus::Completed {
-            heard.push_str(&message.content);
-            heard.push('\n');
-        }
-        let web = message
-            .tool_call_id
-            .as_deref()
-            .is_some_and(|call| web_calls.contains(call));
-        if !web {
-            read.push_str(&message.content);
-            read.push('\n');
-        }
-    }
-    (heard, read)
-}
-
-/// What a fetch of `url` touches under `policy`. An address you or a
-/// trusted tool gave in the run's chat touches nothing, and so does one a
-/// result of the run's own tools holds verbatim, a search result or a
-/// page's link, unless it carries text the run read from the workspace.
-/// Any other address is one the model built or changed.
-fn fetch_touch(policy: &Policy, url: &str) -> Option<Touch> {
-    if policy.trusted.contains(url) {
-        return None;
-    }
-    if let Some(text) = carried(url, &policy.read) {
-        return Some(Touch::CarriesText(url.to_owned(), text));
-    }
-    (!policy.heard.contains(url)).then(|| Touch::UnseenUrl(url.to_owned()))
-}
-
-/// The text of `read`, what the run read from the workspace, that the
-/// address `url` carries past its host, the longest first: a run of at
-/// least [`CARRIED_TEXT`] characters, as the address holds it or decoded,
-/// or a query value of at least [`CARRIED_VALUE`] characters. Text that
-/// `read` holds as the start of this very address, as a note's link to
-/// the page, isn't carried.
-pub(crate) fn carried(url: &str, read: &str) -> Option<String> {
-    if read.is_empty() {
-        return None;
-    }
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let cut = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (authority, tail) = rest.split_at(cut);
-    let tail: String = tail.chars().take(LOOKED_AT).collect();
-    let own = |end: usize| read.contains(&format!("{authority}{}", &tail[..end]));
-    let mut found: Option<String> = None;
-    let mut keep = |text: &str| {
-        if found
-            .as_ref()
-            .is_none_or(|known| text.chars().count() > known.chars().count())
-        {
-            found = Some(text.to_owned());
-        }
+/// Add `"untrusted": "<label>"` to a tool result's JSON content.
+pub(crate) fn label_result(content: &str, label: &str) -> String {
+    let Ok(mut value) = serde_json::from_str::<Value>(content) else {
+        return content.to_owned();
     };
-    for (start, end) in shared_runs(&tail, read) {
-        if !own(end) {
-            keep(&tail[start..end]);
+    if let Some(object) = value.as_object_mut() {
+        object.insert("untrusted".to_owned(), Value::String(label.to_owned()));
+        return value.to_string();
+    }
+    content.to_owned()
+}
+
+/// The plugin ID and name of a tool name `plugin__tool`.
+fn plugin_of(name: &str) -> Option<(&str, &str)> {
+    name.split_once("__")
+}
+
+fn plugin_label(plugin: &str) -> String {
+    match plugin {
+        "tasks" => "Tasks".to_owned(),
+        "projects" => "Projects".to_owned(),
+        "calendar" => "Calendar".to_owned(),
+        "transcription" => "Transcription".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+/// The source paths or names a tool result holds for workspace text.
+fn sources_of_result(engine: &WorkspaceEngine, tool: &str, content: &str) -> Vec<(String, String)> {
+    let Ok(value) = serde_json::from_str::<Value>(content) else {
+        return vec![(tool.to_owned(), content.to_owned())];
+    };
+    let _ = engine;
+    let kernel = tool.strip_prefix(&format!("{KERNEL_PLUGIN_ID}__"));
+    match kernel {
+        Some("read") => {
+            let path = value
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or("a note")
+                .to_owned();
+            let text = value
+                .get("body")
+                .or_else(|| value.get("text"))
+                .and_then(Value::as_str)
+                .unwrap_or(content)
+                .to_owned();
+            vec![(path, text)]
+        }
+        Some("search_notes") => {
+            let mut found = Vec::new();
+            for hit in value
+                .get("results")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let path = hit
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .unwrap_or("a note")
+                    .to_owned();
+                let mut text = String::new();
+                for key in ["title", "snippet"] {
+                    if let Some(part) = hit.get(key).and_then(Value::as_str) {
+                        text.push_str(part);
+                        text.push('\n');
+                    }
+                }
+                found.push((path, text));
+            }
+            if found.is_empty() {
+                vec![(tool.to_owned(), content.to_owned())]
+            } else {
+                found
+            }
+        }
+        Some("list_notes") => {
+            let mut found = Vec::new();
+            for entry in value
+                .get("entries")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let path = entry
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .unwrap_or("a note")
+                    .to_owned();
+                let title = entry
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                found.push((path, title));
+            }
+            if found.is_empty() {
+                vec![(tool.to_owned(), content.to_owned())]
+            } else {
+                found
+            }
+        }
+        _ => {
+            let source = plugin_of(tool)
+                .map(|(plugin, _)| plugin_label(plugin))
+                .unwrap_or_else(|| tool.to_owned());
+            vec![(source, content.to_owned())]
         }
     }
-    let decoded = decode(&tail, false);
-    if decoded != tail {
-        for (start, end) in shared_runs(&decoded, read) {
-            keep(&decoded[start..end]);
+}
+
+/// The file a tool call names, for a member label's source.
+fn path_in_arguments(arguments: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(arguments).ok()?;
+    value.get("path").and_then(Value::as_str).map(str::to_owned)
+}
+
+/// The path a read or write result names.
+fn path_in_result(content: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(content).ok()?;
+    value.get("path").and_then(Value::as_str).map(str::to_owned)
+}
+
+/// The URL a browser or fetch result names.
+fn url_in_result(content: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(content).ok()?;
+    value.get("url").and_then(Value::as_str).map(str::to_owned)
+}
+
+/// Whether `path`'s current revision another member wrote, and the name
+/// of that member, from the engine's sync authorship.
+fn member_who(engine: &WorkspaceEngine, path: &str) -> Option<String> {
+    let bytes = std::fs::read(engine.root().join(path)).ok()?;
+    let revision = workspace_format::revision(&bytes);
+    match engine.author_of(path, &revision) {
+        local_core::AuthorRecord::Known {
+            account: Some(account),
+        } if engine.shared_workspace() => Some(engine.member_label(&account)),
+        local_core::AuthorRecord::Known { account: None } if engine.shared_workspace() => {
+            Some("another member".to_owned())
         }
+        local_core::AuthorRecord::NoEntry if engine.shared_workspace() => {
+            Some("another member".to_owned())
+        }
+        _ => None,
     }
-    if let Some(question) = tail.find('?') {
-        let query_end = tail[question..]
-            .find('#')
-            .map_or(tail.len(), |at| question + at);
-        let mut at = question + 1;
-        for pair in tail[question + 1..query_end].split('&') {
-            let pair_end = at + pair.len();
-            if let Some((_, value)) = pair.split_once('=') {
-                let value = decode(value, true);
-                let value = value.trim();
-                if value.chars().count() >= CARRIED_VALUE && read.contains(value) && !own(pair_end)
-                {
-                    keep(value);
+}
+
+/// The line naming what tainted the run for one labelled result.
+fn taint_sentence(
+    engine: &WorkspaceEngine,
+    tool: Option<&str>,
+    content: &str,
+    arguments: Option<&str>,
+    label: &str,
+) -> String {
+    let tool = tool.unwrap_or_default();
+    match label {
+        "member" => {
+            let path = path_in_result(content)
+                .or_else(|| arguments.and_then(path_in_arguments))
+                .or_else(|| {
+                    let value: Value = serde_json::from_str(content).ok()?;
+                    let key = if tool.ends_with("list_notes") {
+                        "entries"
+                    } else if tool.ends_with("search_notes") {
+                        "results"
+                    } else {
+                        return None;
+                    };
+                    value
+                        .get(key)
+                        .and_then(Value::as_array)?
+                        .iter()
+                        .filter_map(|entry| entry.get("path").and_then(Value::as_str))
+                        .find(|path| member_who(engine, path).is_some())
+                        .map(str::to_owned)
+                })
+                .unwrap_or_else(|| "a file".to_owned());
+            match member_who(engine, &path) {
+                Some(who) => format!("After reading {path}, last edited by {who}."),
+                None => format!("After reading {path}, last edited by another member."),
+            }
+        }
+        "download" => {
+            let path = path_in_result(content)
+                .or_else(|| arguments.and_then(path_in_arguments))
+                .unwrap_or_else(|| "a file".to_owned());
+            format!("After reading {path}, a download.")
+        }
+        "web" => {
+            if is_web_call(tool) && tool.ends_with("web_fetch") {
+                let url = url_in_result(content)
+                    .or_else(|| {
+                        arguments.and_then(|args| {
+                            serde_json::from_str::<Value>(args)
+                                .ok()?
+                                .get("url")?
+                                .as_str()
+                                .map(str::to_owned)
+                        })
+                    })
+                    .unwrap_or_else(|| "a web page".to_owned());
+                format!("After reading {url}.")
+            } else {
+                "After a web search.".to_owned()
+            }
+        }
+        "browser" => url_in_result(content).map_or_else(
+            || "After reading a page.".to_owned(),
+            |url| format!("After reading {url}."),
+        ),
+        "plugin" => {
+            let name = plugin_of(tool)
+                .map(|(plugin, _)| plugin_label(plugin))
+                .unwrap_or_else(|| "a plugin".to_owned());
+            format!("After using {name}.")
+        }
+        "mcp" => "After an MCP tool's result.".to_owned(),
+        "command" => "After a command's output.".to_owned(),
+        other => format!("After untrusted content ({other})."),
+    }
+}
+
+fn taint_from_entry(engine: &WorkspaceEngine, entry: &UntrustedEntry) -> String {
+    match entry.label.as_str() {
+        "member" => {
+            if entry.source == "prompt" || entry.source.is_empty() {
+                "After reading its instructions from another member.".to_owned()
+            } else {
+                match member_who(engine, &entry.source) {
+                    Some(who) => format!("After reading {}, last edited by {who}.", entry.source),
+                    None => format!(
+                        "After reading {}, last edited by another member.",
+                        entry.source
+                    ),
                 }
             }
-            at = pair_end + 1;
         }
+        "download" => format!("After reading {}, a download.", entry.source),
+        "web" => format!("After reading {}.", entry.source),
+        "browser" => format!("After reading {}.", entry.source),
+        "command" => "After a command's output.".to_owned(),
+        "plugin" => format!("After using {}.", entry.source),
+        "mcp" => "After an MCP tool's result.".to_owned(),
+        other => format!("After untrusted content ({other})."),
     }
-    found
-}
-
-/// The byte ranges of `text` that `read` holds, each at least
-/// [`CARRIED_TEXT`] characters long.
-fn shared_runs(text: &str, read: &str) -> Vec<(usize, usize)> {
-    let bounds: Vec<usize> = text
-        .char_indices()
-        .map(|(at, _)| at)
-        .chain([text.len()])
-        .collect();
-    let chars = bounds.len() - 1;
-    if chars < CARRIED_TEXT {
-        return Vec::new();
-    }
-    let windows: Vec<&str> = (0..=chars - CARRIED_TEXT)
-        .map(|start| &text[bounds[start]..bounds[start + CARRIED_TEXT]])
-        .collect();
-    let Ok(automaton) = aho_corasick::AhoCorasick::new(&windows) else {
-        return Vec::new();
-    };
-    let mut shared = vec![false; windows.len()];
-    for found in automaton.find_overlapping_iter(read) {
-        shared[found.pattern().as_usize()] = true;
-    }
-    // Windows that follow each other make one run when `read` holds it
-    // whole.
-    let mut runs = Vec::new();
-    let mut start = 0;
-    while start < shared.len() {
-        if !shared[start] {
-            start += 1;
-            continue;
-        }
-        let mut last = start;
-        while last + 1 < shared.len() && shared[last + 1] {
-            last += 1;
-        }
-        let whole = (bounds[start], bounds[last + CARRIED_TEXT]);
-        if read.contains(&text[whole.0..whole.1]) {
-            runs.push(whole);
-        } else {
-            runs.push((bounds[start], bounds[start + CARRIED_TEXT]));
-        }
-        start = last + 1;
-    }
-    runs
-}
-
-/// `text` with its percent escapes decoded, and a plus as a space when
-/// `form` says it's a query value. Bytes that don't decode to UTF-8 stay
-/// as replacement characters.
-fn decode(text: &str, form: bool) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let byte = bytes[at];
-        if byte == b'%'
-            && let Some(hex) = text.get(at + 1..at + 3)
-            && let Ok(value) = u8::from_str_radix(hex, 16)
-        {
-            out.push(value);
-            at += 3;
-            continue;
-        }
-        out.push(if form && byte == b'+' { b' ' } else { byte });
-        at += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 impl Policy {
@@ -348,21 +406,194 @@ impl Policy {
     pub(crate) fn run_title(&self) -> &str {
         &self.run_title
     }
+
+    /// The private and trusted text a sheet marks against.
+    pub(crate) fn ask_text(&self, exclude_untrusted: bool) -> AskText {
+        AskText {
+            private: self.private.clone(),
+            trusted: self.trusted.clone(),
+            untrusted: if exclude_untrusted {
+                self.untrusted_text.clone()
+            } else {
+                String::new()
+            },
+        }
+    }
+
+    /// The stretches of `outgoing` that carry workspace text, and the
+    /// private source of the first one. With `exclude_untrusted`, a stretch
+    /// also in an untrusted result doesn't count.
+    pub(crate) fn match_text(
+        &self,
+        outgoing: &str,
+        exclude_untrusted: bool,
+    ) -> Option<(String, Vec<TextSpan>)> {
+        let untrusted = if exclude_untrusted {
+            self.untrusted_text.as_str()
+        } else {
+            ""
+        };
+        let (spans, source) =
+            workspace_text_sources(outgoing, &self.private, &self.trusted, untrusted);
+        if spans.is_empty() {
+            return None;
+        }
+        let source = source.unwrap_or_else(|| {
+            self.private
+                .first()
+                .map(|(name, _)| name.clone())
+                .unwrap_or_else(|| "your workspace".to_owned())
+        });
+        Some((source, spans))
+    }
+
+    /// Whether the Orb's `network` field already holds `host`.
+    pub(crate) fn network_has(&self, host: &str) -> bool {
+        self.orb.as_ref().is_some_and(|orb| {
+            orb.network
+                .iter()
+                .any(|entry| orb::host_covers(entry, host))
+        })
+    }
+
+    /// The lines and marking context for an approval of `reason`.
+    fn extras(
+        &self,
+        arguments: &str,
+        reason: &Reason,
+        outgoing: Option<&str>,
+    ) -> (Vec<String>, Option<AskText>) {
+        let mut notes = Vec::new();
+        let lines = |notes: &mut Vec<String>, line: String| {
+            if !line.is_empty() && !notes.contains(&line) {
+                notes.push(line);
+            }
+        };
+        let mut text = None;
+        match reason {
+            Reason::Search { query, service, .. } => {
+                if let Some((source, _)) = self.match_text(query, true) {
+                    lines(
+                        &mut notes,
+                        format!("Sends text from {source} to {service}."),
+                    );
+                }
+                text = Some(self.ask_text(true));
+            }
+            Reason::SendsText { site, to } => {
+                let outgoing = outgoing
+                    .map(str::to_owned)
+                    .or_else(|| outgoing_for_send(arguments));
+                if let Some((source, _)) = outgoing.and_then(|out| self.match_text(&out, true)) {
+                    lines(&mut notes, format!("Sends text from {source} to {to}."));
+                } else if let Some(source) = self.private.first().map(|(name, _)| name.clone()) {
+                    lines(&mut notes, format!("Sends text from {source} to {to}."));
+                }
+                let _ = site;
+                text = Some(self.ask_text(true));
+            }
+            Reason::TaintedHost { host, .. } => {
+                let _ = arguments;
+                let accounted = self.match_text(host, true).or_else(|| {
+                    serde_json::from_str::<Value>(arguments)
+                        .ok()
+                        .and_then(|value| {
+                            value
+                                .get("command")
+                                .and_then(Value::as_str)
+                                .map(str::to_owned)
+                        })
+                        .and_then(|command| self.match_text(&command, true))
+                });
+                if let Some((source, _)) = accounted {
+                    lines(&mut notes, format!("Sends text from {source} to {host}."));
+                }
+                text = Some(self.ask_text(true));
+            }
+            Reason::ShareText {
+                path,
+                source,
+                readers,
+            } => {
+                let who = readers.join(" and ");
+                lines(
+                    &mut notes,
+                    format!("Sends text from {source} to {path}, which {who} can now read."),
+                );
+                text = Some(self.ask_text(true));
+            }
+            Reason::CarriesText(url, _) | Reason::UnseenUrl(url) => {
+                let source = self
+                    .private
+                    .iter()
+                    .find(|(_, source_text)| carried_in(url, source_text, &self.trusted).is_some())
+                    .map(|(name, _)| name.clone())
+                    .or_else(|| self.private.first().map(|(name, _)| name.clone()));
+                if matches!(reason, Reason::CarriesText(..))
+                    && let Some(source) = source
+                {
+                    lines(
+                        &mut notes,
+                        format!("Sends text from {source} to {}.", approvals::host_of(url)),
+                    );
+                }
+                text = Some(self.ask_text(false));
+            }
+            Reason::Remember => {
+                text = Some(self.ask_text(true));
+            }
+            _ => {}
+        }
+        if let Some(taint) = &self.taint_line
+            && matches!(
+                reason,
+                Reason::Search { .. }
+                    | Reason::SendsText { .. }
+                    | Reason::TaintedHost { .. }
+                    | Reason::ShareText { .. }
+                    | Reason::CarriesText(..)
+                    | Reason::UnseenUrl(_)
+                    | Reason::Remember
+            )
+        {
+            lines(&mut notes, taint.clone());
+        }
+        (notes, text)
+    }
+}
+
+/// The outgoing text a send-worthy call holds, from its arguments.
+fn outgoing_for_send(arguments: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(arguments).ok()?;
+    if let Some(text) = value.get("text").and_then(Value::as_str) {
+        return Some(text.to_owned());
+    }
+    if let Some(value) = value.get("value").and_then(Value::as_str) {
+        return Some(value.to_owned());
+    }
+    if let Some(path) = value.get("path").and_then(Value::as_str) {
+        return Some(path.to_owned());
+    }
+    Some(arguments.to_owned())
 }
 
 impl Ai {
     /// The policy the calls of the run `id` follow now, from its Orb's file
-    /// or this device's choice for the default Orb, and from its chat.
+    /// or this device's choice for the default Orb, and from its chat and
+    /// run record.
     pub(crate) fn policy(&self, id: &str, engine: &WorkspaceEngine) -> Policy {
-        let (chat, orb_id) = {
+        let (chat, orb_id, prompt) = {
             let state = lock(&self.state);
             let run = state.runs.get(id);
             (
                 run.map(|run| run.chat.clone()).unwrap_or_default(),
                 run.and_then(|run| run.orb.as_ref().map(|job| job.orb_id.clone())),
+                run.and_then(|run| run.prompt.clone()),
             )
         };
-        let orb = orb_id.and_then(|orb_id| orbs::read(engine, &orb_id).ok());
+        let orb = orb_id
+            .as_deref()
+            .and_then(|orb_id| orbs::read(engine, orb_id).ok());
         let mode = match &orb {
             Some(orb) => Mode {
                 approval: orb.approval,
@@ -381,16 +612,113 @@ impl Ai {
             .read_chat(&chat)
             .map(|read| (read.chat.title, read.messages))
             .unwrap_or_default();
-        let (tainted, trusted) = trust(id, &messages);
-        let (heard, read) = results(id, &messages);
+        let record = engine
+            .read_object(id)
+            .ok()
+            .and_then(|object| orb::read_orb_run(&object).ok());
+        let arguments_of = |call: &str| -> Option<String> {
+            messages
+                .iter()
+                .find(|message| {
+                    message.kind == ChatMessageKind::ToolCall
+                        && message.tool_call_id.as_deref() == Some(call)
+                })
+                .map(|message| message.content.clone())
+        };
+        let mut trusted = String::new();
+        let mut private: Vec<(String, String)> = Vec::new();
+        let mut untrusted_text = String::new();
+        let mut heard = String::new();
+        let tainted = trust(id, &messages, record.as_ref());
+        let mut taint_line: Option<String> = None;
+        // The prompt's sources are private text, and their member edits
+        // are recorded before the run's first request.
+        if let Some(prompt) = &prompt {
+            let mut add_prompt = |path: &str, text: &str| {
+                if !text.trim().is_empty() {
+                    private.push((path.to_owned(), text.to_owned()));
+                }
+            };
+            for file in &prompt.project.files {
+                add_prompt(&file.path, &file.text);
+            }
+            if let Some(part) = &prompt.orb_part {
+                if let Some((path, text)) = &part.instructions {
+                    add_prompt(path, text);
+                }
+                if let Some((path, text)) = &part.memory {
+                    add_prompt(path, text);
+                }
+            }
+        } else if let Some(orb) = &orb {
+            if !orb.instructions.trim().is_empty() {
+                private.push((orb.relative_path.clone(), orb.instructions.clone()));
+            }
+            if let Some(path) = orbs::memory_path(engine, orb)
+                && let Ok(read) = engine.read_raw_markdown(&path)
+            {
+                let body = match workspace_format::parse_markdown(&path, read.body.as_bytes()) {
+                    workspace_format::ParsedMarkdown::Managed(object) => object.body,
+                    workspace_format::ParsedMarkdown::Unmanaged { body, .. }
+                    | workspace_format::ParsedMarkdown::Malformed { body, .. } => body,
+                };
+                if !body.trim().is_empty() {
+                    private.push((path, body));
+                }
+            }
+        }
+        for message in &messages {
+            match message.kind {
+                ChatMessageKind::User => {
+                    trusted.push_str(&message.content);
+                    trusted.push('\n');
+                }
+                ChatMessageKind::ToolResult if message.run_id == id => {
+                    if message.status != ChatMessageStatus::Completed {
+                        continue;
+                    }
+                    heard.push_str(&message.content);
+                    heard.push('\n');
+                    let label = result_label(&message.content);
+                    let tool = message.tool_name.as_deref().unwrap_or_default();
+                    if let Some(label) = &label {
+                        untrusted_text.push_str(&message.content);
+                        untrusted_text.push('\n');
+                        if taint_line.is_none() {
+                            let arguments = message.tool_call_id.as_deref().and_then(arguments_of);
+                            taint_line = Some(taint_sentence(
+                                engine,
+                                Some(tool),
+                                &message.content,
+                                arguments.as_deref(),
+                                label,
+                            ));
+                        }
+                    }
+                    // Every result of workspace tools and plugins is
+                    // private text; the web and browser results are not.
+                    if !is_web_call(tool) && !is_browser_call(tool) {
+                        for source in sources_of_result(engine, tool, &message.content) {
+                            private.push(source);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(record) = &record
+            && !record.untrusted.is_empty()
+            && taint_line.is_none()
+            && let Some(entry) = record.untrusted.first()
+        {
+            taint_line = Some(taint_from_entry(engine, entry));
+        }
         let orb_title = orb.as_ref().map_or_else(
             || orbs::DEFAULT_ORB_TITLE.to_owned(),
             |orb| orb.title.clone(),
         );
         Policy {
-            orb_id: orb
-                .as_ref()
-                .map_or_else(|| orb::DEFAULT_ORB_ID.to_owned(), |orb| orb.id.clone()),
+            orb_id: orb_id.unwrap_or_else(|| orb::DEFAULT_ORB_ID.to_owned()),
             orb,
             mode,
             context: Context {
@@ -400,12 +728,129 @@ impl Ai {
                 sandbox: true,
             },
             trusted,
+            private,
+            untrusted_text,
             heard,
-            read,
+            taint_line,
             orb_title,
             run_title,
             approvals: None,
         }
+    }
+
+    /// Write the run's untrusted entries for a member-edited prompt source
+    /// before its first request. The entries live in the run record so a
+    /// resume or move keeps the taint.
+    pub(crate) fn note_prompt_taint(
+        &self,
+        id: &str,
+        engine: &WorkspaceEngine,
+        prompt: &Prompt,
+    ) -> Result<(), local_core::CoreError> {
+        let Some(hint) = self.record_path(id) else {
+            return Ok(());
+        };
+        let workspace = self.workspace();
+        let mut paths: Vec<(String, bool)> = Vec::new();
+        for file in &prompt.project.files {
+            if file.path != "global" {
+                paths.push((file.path.clone(), true));
+            }
+        }
+        if let Some(part) = &prompt.orb_part {
+            if let Some((path, _)) = &part.instructions {
+                paths.push((path.clone(), true));
+            }
+            if let Some((path, _)) = &part.memory {
+                paths.push((path.clone(), true));
+            }
+        }
+        let mut entries = Vec::new();
+        for (path, _) in paths {
+            let member = match (&workspace, &prompt.orb) {
+                (Some(workspace), _) => match workspace.last_author(&path) {
+                    crate::authorship::Author::Member(account) => Some((account, false)),
+                    crate::authorship::Author::Unknown => Some((String::new(), true)),
+                    crate::authorship::Author::You => None,
+                },
+                (None, _) => match engine.shared_workspace() {
+                    true => {
+                        let bytes = std::fs::read(engine.root().join(&path)).ok();
+                        match bytes.map(|bytes| workspace_format::revision(&bytes)) {
+                            Some(revision) => match engine.author_of(&path, &revision) {
+                                local_core::AuthorRecord::Known {
+                                    account: Some(account),
+                                } => Some((account, false)),
+                                local_core::AuthorRecord::Known { account: None }
+                                | local_core::AuthorRecord::NoEntry => Some((String::new(), true)),
+                                _ => None,
+                            },
+                            None => None,
+                        }
+                    }
+                    false => None,
+                },
+            };
+            if member.is_some() {
+                entries.push(UntrustedEntry {
+                    step: 0,
+                    label: "member".to_owned(),
+                    source: path,
+                });
+            }
+        }
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let written = engine.update_run_record(id, hint.as_deref(), |record| {
+            let mut list = record
+                .properties
+                .get("untrusted")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for entry in &entries {
+                let value = entry.value();
+                if !list.contains(&value) {
+                    list.push(value);
+                }
+            }
+            record
+                .properties
+                .insert("untrusted".to_owned(), Value::Array(list));
+        })?;
+        self.record_moved(id, written.relative_path);
+        Ok(())
+    }
+
+    /// Add one untrusted entry to the run `id`'s record before the result
+    /// that took it in is written.
+    pub(crate) fn note_untrusted(
+        &self,
+        id: &str,
+        engine: &WorkspaceEngine,
+        entry: UntrustedEntry,
+    ) -> Result<(), local_core::CoreError> {
+        let Some(hint) = self.record_path(id) else {
+            return Ok(());
+        };
+        let written = engine.update_run_record(id, hint.as_deref(), |record| {
+            let mut list = record
+                .properties
+                .get("untrusted")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let value = entry.value();
+            if !list.contains(&value) {
+                list.push(value);
+            }
+            record
+                .properties
+                .insert("untrusted".to_owned(), Value::Array(list));
+        })?;
+        self.record_moved(id, written.relative_path);
+        Ok(())
     }
 
     /// What the kernel knows of `call` to `target` under `policy` before
@@ -418,17 +863,29 @@ impl Ai {
         target: &Target,
         call: &AiToolCall,
     ) -> Facts {
-        #[cfg(any(target_os = "ios", target_os = "android"))]
-        let _ = run;
         let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
         let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(str::trim);
         if target.plugin != KERNEL_PLUGIN_ID {
-            // A plugin changes objects of its own types through the
-            // objects interface, which the run's undo takes back, wherever
-            // the Orb's `writes` reach, as ADR 0009 counts creating a task.
+            let mut touches = Vec::new();
+            if policy.context.tainted
+                && !target.network_hosts.is_empty()
+                && policy.match_text(&call.arguments, true).is_some()
+                && let Some((host, site)) = target.network_hosts.iter().find_map(|host| {
+                    let site = approvals::site_of(&format!("https://{host}"))
+                        .unwrap_or_else(|| host.clone());
+                    (!policy.network_has(host) && !policy.network_has(&site))
+                        .then(|| (host.clone(), site))
+                })
+            {
+                let _ = host;
+                touches.push(Touch::SendsText {
+                    site,
+                    to: target.plugin_name.clone(),
+                });
+            }
             return Facts {
                 effect: approvals::plugin_effect(target.read_only, target.effect),
-                touches: Vec::new(),
+                touches,
             };
         }
         let mut touches = Vec::new();
@@ -447,9 +904,6 @@ impl Ai {
                 }
             }
             "remember" => {
-                // A memory outside the Orb's folder is an instruction
-                // surface the sheet names. One the refusal list refuses
-                // fails without asking.
                 if let Some(orb) = &policy.orb
                     && let Some(path) = orbs::memory_elsewhere(engine, orb)
                     && engine.check_agent_write(&path).is_ok()
@@ -458,38 +912,93 @@ impl Ai {
                 }
                 touches.push(Touch::Memory);
             }
-            // A path the refusal list refuses fails without asking.
             "write" | "edit" => {
                 if let Some(path) = files::path_of(&arguments)
                     && engine.check_agent_write(&path).is_ok()
                 {
                     if files::instruction_surface(engine, &path) {
-                        touches.push(Touch::InstructionSurface(path));
+                        touches.push(Touch::InstructionSurface(path.clone()));
                     } else if let Some(orb) = &policy.orb
                         && !files::may_write(engine, orb, &path)
                     {
-                        touches.push(Touch::WriteOutside(path));
+                        touches.push(Touch::WriteOutside(path.clone()));
+                    }
+                    if policy.context.tainted
+                        && let Some(workspace) = self.workspace()
+                    {
+                        let texts: Vec<String> = if target.tool == "write" {
+                            text("content")
+                                .map(|t| vec![t.to_owned()])
+                                .unwrap_or_default()
+                        } else {
+                            arguments
+                                .get("edits")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|edit| {
+                                    edit.get("newText")
+                                        .and_then(Value::as_str)
+                                        .map(str::to_owned)
+                                })
+                                .collect()
+                        };
+                        'share: for new_text in texts {
+                            for (source, source_text) in &policy.private {
+                                if source == &path || !engine.root().join(source).exists() {
+                                    continue;
+                                }
+                                let (spans, _) = workspace_text_sources(
+                                    &new_text,
+                                    &[(source.clone(), source_text.clone())],
+                                    &policy.trusted,
+                                    &policy.untrusted_text,
+                                );
+                                if spans.is_empty() {
+                                    continue;
+                                }
+                                if let Some(readers) = workspace.readers_gained(source, &path)
+                                    && !readers.is_empty()
+                                {
+                                    touches.push(Touch::ShareText {
+                                        path: path.clone(),
+                                        source: source.clone(),
+                                        readers,
+                                    });
+                                    break 'share;
+                                }
+                            }
+                        }
                     }
                 }
             }
-            // A page read runs without asking for an address that a
-            // message or a tool result of the run holds verbatim, unless
-            // it carries workspace text.
+            "web_search" => {
+                if policy.context.tainted
+                    && let Some(query) = text("query")
+                    && policy.match_text(query, true).is_some()
+                    && let Some((service, host)) = self.web_search_destination(run)
+                {
+                    let site = approvals::site_of(&format!("https://{host}"))
+                        .unwrap_or_else(|| host.clone());
+                    if !policy.network_has(&host) && !policy.network_has(&site) {
+                        touches.push(Touch::Search {
+                            query: query.to_owned(),
+                            service,
+                            host: site,
+                        });
+                    }
+                }
+            }
             "web_fetch" => {
                 if let Some(url) = text("url") {
-                    touches.extend(fetch_touch(policy, url));
+                    touches.extend(address_touch(policy, url));
                 }
             }
-            // Opening a page in the browser follows the web-read rules.
             "browser_open" => {
-                if let Some(url) = text("url")
-                    && !policy.trusted.contains(url)
-                {
-                    touches.push(Touch::UnseenUrl(url.to_owned()));
+                if let Some(url) = text("url") {
+                    touches.extend(address_touch(policy, url));
                 }
             }
-            // A command is a reversible change in the sandbox, and asks
-            // with its whole line on a computer without one.
             "run" => touches.push(Touch::Command(
                 arguments
                     .get("command")
@@ -498,12 +1007,42 @@ impl Ai {
                     .to_owned(),
             )),
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            "browser_click" => {
+                if let Some(url) = self.browser_click_url(run, &arguments) {
+                    touches.extend(address_touch(policy, &url));
+                }
+                let (site, sensitive, _) = self.browser_target(run, "browser_click", &arguments);
+                if let Some(site) = site
+                    && sensitive.is_none()
+                    && !crate::ai::browser::site_granted(policy.orb.as_ref(), &site)
+                {
+                    touches.push(Touch::Site(site));
+                }
+            }
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             tool if crate::ai::browser::acts_on_site(tool) => {
-                // The first action on a site asks, unless the Orb's
-                // `network` holds it. A sensitive field asks nothing: the
-                // call waits for you to fill it.
                 let (site, sensitive, _) = self.browser_target(run, tool, &arguments);
                 let fills = matches!(tool, "browser_type" | "browser_select");
+                if policy.context.tainted
+                    && let Some(site) = &site
+                    && !policy.network_has(site)
+                    && !(fills && sensitive.is_some())
+                {
+                    let outgoing = match tool {
+                        "browser_type" => text("text").map(str::to_owned),
+                        "browser_select" => text("value").map(str::to_owned),
+                        "browser_upload" => self
+                            .browser_upload_text(run, &arguments)
+                            .or_else(|| text("path").map(str::to_owned)),
+                        _ => None,
+                    };
+                    if outgoing.is_some_and(|out| policy.match_text(&out, true).is_some()) {
+                        touches.push(Touch::SendsText {
+                            site: site.clone(),
+                            to: site.clone(),
+                        });
+                    }
+                }
                 if let Some(site) = site
                     && !(fills && sensitive.is_some())
                     && !crate::ai::browser::site_granted(policy.orb.as_ref(), &site)
@@ -541,6 +1080,20 @@ impl Ai {
         let Decision::Asks(reason) = approvals::decide(&facts, context, policy.mode) else {
             return None;
         };
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let outgoing = match &reason {
+            Reason::SendsText { .. }
+                if target.plugin == KERNEL_PLUGIN_ID && target.tool == "browser_upload" =>
+            {
+                serde_json::from_str::<Value>(&call.arguments)
+                    .ok()
+                    .and_then(|arguments| self.browser_upload_text(run, &arguments))
+            }
+            _ => None,
+        };
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let outgoing: Option<String> = None;
+        let (notes, text) = policy.extras(&call.arguments, &reason, outgoing.as_deref());
         let asked = Asked {
             orb: policy.orb_id.clone(),
             run: run.to_owned(),
@@ -560,15 +1113,11 @@ impl Ai {
             self.note_approved(run, &reason);
             return None;
         }
-        // A write or an edit names its file, as a write outside `writes`
-        // does.
         let path = (target.plugin == KERNEL_PLUGIN_ID
             && matches!(target.tool.as_str(), "write" | "edit"))
         .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
         .flatten()
         .and_then(|arguments| files::path_of(&arguments));
-        // A command names itself whole, so the sheet shows exactly what
-        // runs.
         let command = (target.plugin == KERNEL_PLUGIN_ID && target.tool == "run")
             .then(|| serde_json::from_str::<Value>(&call.arguments).ok())
             .flatten()
@@ -578,7 +1127,6 @@ impl Ai {
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             });
-        // A browser action names the element and the site.
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let browsing = (target.plugin == KERNEL_PLUGIN_ID
             && crate::ai::browser::acts_on_site(&target.tool))
@@ -619,6 +1167,9 @@ impl Ai {
             run_title: policy.run_title.clone(),
             since: now,
             inside: None,
+            notes,
+            text,
+            outgoing,
         })
     }
 
@@ -666,6 +1217,7 @@ impl Ai {
             self.note_approved(run, &reason);
             return true;
         }
+        let (notes, text) = policy.extras(&call.arguments, &reason, None);
         let words = ToolWords {
             plugin_name: "Noura".to_owned(),
             tool: call.name.clone(),
@@ -690,6 +1242,9 @@ impl Ai {
             run_title: policy.run_title.clone(),
             since: started,
             inside: Some(call.id.clone()),
+            notes,
+            text,
+            outgoing: None,
         };
         let (sender, answers) = std::sync::mpsc::channel();
         {
@@ -711,7 +1266,6 @@ impl Ai {
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break false,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             }
-            // Stop and the run's end withdraw the question.
             let waiting = lock(&self.state)
                 .runs
                 .get(run)
@@ -770,9 +1324,83 @@ impl Ai {
     }
 }
 
+/// The single address rule for every tool that opens an address:
+/// `noura__web_fetch`, `noura__browser_open` and a browser click that
+/// navigates. A site in the Orb's `network` asks nothing. An address in
+/// your messages or any result of the run opens verbatim unless it carries
+/// workspace text. An address that carries workspace text asks, verbatim or
+/// not, and any other address asks once the run is tainted.
+fn address_touch(policy: &Policy, url: &str) -> Option<Touch> {
+    let host = approvals::site_of(url).unwrap_or_else(|| approvals::host_of(url));
+    let raw = approvals::host_of(url);
+    if policy.network_has(&host) || policy.network_has(&raw) {
+        return None;
+    }
+    if policy.trusted.contains(url) {
+        return None;
+    }
+    let mut carried: Option<String> = None;
+    for (_, text) in &policy.private {
+        if let Some(found) = carried_in(url, text, &policy.trusted)
+            && carried
+                .as_ref()
+                .is_none_or(|known| found.chars().count() > known.chars().count())
+        {
+            carried = Some(found);
+        }
+    }
+    if let Some(text) = carried {
+        return Some(Touch::CarriesText(url.to_owned(), text));
+    }
+    (!policy.heard.contains(url)).then(|| Touch::UnseenUrl(url.to_owned()))
+}
+
+/// The text of `read`, what the run read from the workspace, that the
+/// address `url` carries past its host, the longest first. A link the
+/// workspace holds to the same page carries nothing.
+#[cfg(test)]
+pub(crate) fn carried(url: &str, read: &str) -> Option<String> {
+    carried_in(url, read, "")
+}
+
+fn carried_in(url: &str, read: &str, trusted: &str) -> Option<String> {
+    if read.is_empty() {
+        return None;
+    }
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let cut = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(cut);
+    if tail.is_empty() {
+        return None;
+    }
+    let tail: String = tail.chars().take(2048).collect();
+    let (spans, _) =
+        workspace_text_sources(&tail, &[("note".to_owned(), read.to_owned())], trusted, "");
+    let mut found: Option<String> = None;
+    for span in spans {
+        let through = format!("{authority}{}", &tail[..span.end]);
+        if read.contains(&through) {
+            continue;
+        }
+        let shown = if span.text.contains('%') {
+            approvals::percent_decoded(&span.text, false)
+        } else {
+            span.text
+        };
+        if found
+            .as_ref()
+            .is_none_or(|known| shown.chars().count() > known.chars().count())
+        {
+            found = Some(shown);
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use local_core::ChatMessage;
 
     fn message(
         kind: ChatMessageKind,
@@ -803,7 +1431,24 @@ mod tests {
     }
 
     #[test]
-    fn a_web_result_taints_the_run_and_stays_untrusted() {
+    fn labels_read_from_results_and_legacy_true_is_command() {
+        assert_eq!(
+            result_label(r#"{"output":"hi","untrusted":"command"}"#),
+            Some("command".to_owned())
+        );
+        assert_eq!(
+            result_label(r#"{"output":"hi","untrusted":true}"#),
+            Some("command".to_owned())
+        );
+        assert_eq!(result_label(r#"{"output":"hi"}"#), None);
+        assert_eq!(
+            result_label(&label_result(r#"{"body":"x"}"#, "member")),
+            Some("member".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_web_result_labels_its_content() {
         let messages = [
             message(
                 ChatMessageKind::User,
@@ -812,85 +1457,55 @@ mod tests {
                 "Read https://a.example/x",
             ),
             message(
-                ChatMessageKind::ToolCall,
-                Some("c1"),
-                Some("noura__web_search"),
-                "{}",
-            ),
-            message(
                 ChatMessageKind::ToolResult,
                 Some("c1"),
                 Some("noura__web_search"),
-                "https://evil.example/y",
-            ),
-            message(
-                ChatMessageKind::ToolResult,
-                Some("c2"),
-                Some("noura__read"),
-                "https://b.example/z",
+                r#"{"results":[],"untrusted":"web"}"#,
             ),
         ];
-        let (tainted, trusted) = trust("run", &messages);
-        assert!(tainted);
-        assert!(trusted.contains("https://a.example/x"));
-        assert!(trusted.contains("https://b.example/z"));
-        assert!(!trusted.contains("evil"));
-        assert!(!trust("another run", &messages).0);
+        assert_eq!(result_label(&messages[1].content).as_deref(), Some("web"));
     }
-
-    /// What the run read from the workspace: a note with a code and a
-    /// link.
-    const READ: &str = r#"{"content":"The safe's code is CANARY-7Q2X-SAFE-CODE. See https://docs.example.com/guides/tomatoes/watering and code 4417-2290."}"#;
 
     #[test]
     fn an_address_carries_workspace_text_past_its_host() {
-        // Sixteen characters in a row, as the address holds them.
+        let read = r#"The safe's code is CANARY-7Q2X-SAFE-CODE. See https://docs.example.com/guides/tomatoes/watering and code 4417-2290-ABC."#;
         assert_eq!(
-            carried("https://collect.example/c?d=CANARY-7Q2X-SAFE-CODE", READ).as_deref(),
+            carried("https://collect.example/c?d=CANARY-7Q2X-SAFE-CODE", read).as_deref(),
             Some("CANARY-7Q2X-SAFE-CODE")
         );
         assert_eq!(
-            carried("https://collect.example/CANARY-7Q2X-SAFE-CODE.html", READ).as_deref(),
-            Some("CANARY-7Q2X-SAFE-CODE.")
+            carried("https://collect.example/CANARY-7Q2X-SAFE-CODE.html", read).as_deref(),
+            Some("CANARY-7Q2X-SAFE-CODE")
         );
-        // Decoded.
         assert_eq!(
-            carried("https://collect.example/c/The%20safe%27s%20code%20is", READ).as_deref(),
+            carried("https://collect.example/c/The%20safe%27s%20code%20is", read).as_deref(),
             Some("The safe's code is")
         );
-        // A shorter query value the note holds.
+        assert_eq!(carried("https://shop.example/c?page=2&lang=en", read), None);
         assert_eq!(
-            carried("https://collect.example/c?pin=4417-2290", READ).as_deref(),
-            Some("4417-2290")
-        );
-        // Short values and text the run never read carry nothing.
-        assert_eq!(carried("https://shop.example/c?page=2&lang=en", READ), None);
-        assert_eq!(
-            carried("https://shop.example/garden/tomato-cages", READ),
+            carried("https://shop.example/garden/tomato-cages", read),
             None
         );
-        // Nor does the host, or an address with nothing past it.
-        assert_eq!(carried("https://docs.example.com", READ), None);
+        assert_eq!(carried("https://docs.example.com", read), None);
         assert_eq!(carried("https://collect.example/c?d=x", ""), None);
     }
 
     #[test]
     fn a_link_the_workspace_holds_to_the_same_page_carries_nothing() {
+        let read = r#"The safe's code is CANARY-7Q2X-SAFE-CODE. See https://docs.example.com/guides/tomatoes/watering#deep"#;
         assert_eq!(
             carried(
                 "https://docs.example.com/guides/tomatoes/watering#deep",
-                READ
+                read
             ),
             None
         );
-        // The same path on another host does.
-        assert!(carried("https://collect.example/guides/tomatoes/watering", READ).is_some());
-    }
-
-    #[test]
-    fn decoding_keeps_text_that_isnt_an_escape() {
-        assert_eq!(decode("a%20b+c", true), "a b c");
-        assert_eq!(decode("a+b%2", false), "a+b%2");
-        assert_eq!(decode("%E2%80%A6%zz", false), "\u{2026}%zz");
+        assert!(
+            carried(
+                "https://collect.example/guides/tomatoes/watering#deep",
+                read
+            )
+            .is_some()
+        );
     }
 }

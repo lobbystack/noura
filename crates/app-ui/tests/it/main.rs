@@ -69,6 +69,7 @@ mod tree_operations;
 mod tree_scale;
 mod updates;
 mod waiting;
+mod waiting_for_you;
 mod web_search;
 mod window_controls;
 mod window_keys;

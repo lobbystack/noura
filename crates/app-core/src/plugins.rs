@@ -376,6 +376,9 @@ pub struct PluginTool {
     /// What the tool says it does beyond answering, which decides when a
     /// run asks before it calls the tool, or none when it doesn't say.
     pub effect: Option<plugin_host::ToolEffect>,
+    /// The hosts its plugin's network capability declares, so a call with
+    /// workspace text in its arguments asks after untrusted content.
+    pub network_hosts: Vec<String>,
 }
 
 /// What a plugin view shows: the view, or why it can't be drawn.
