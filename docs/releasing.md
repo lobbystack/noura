@@ -140,7 +140,7 @@ You can run any step by hand with `cargo run -p orb-runtime --features manifest-
 
 Release 0.5.0 waits for each of these to be merged, signed off and green:
 
-- [ ] The Rule of Two for every untrusted source (ticket 38): commands, the browser and every other untrusted source ask before a tainted run sends data out, with the injection corpus and sheet tests green on macOS, Windows and Linux.
+- [x] The Rule of Two for every untrusted source (ticket 38): commands, the browser and every other untrusted source ask before a tainted run sends data out, with the injection corpus and sheet tests green on macOS, Windows and Linux (merged in #130).
 
 ## Update the website's screenshots
 
