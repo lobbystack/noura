@@ -12,7 +12,7 @@
 # Cloudflare changes them.
 services:
   sync-server:
-    image: ghcr.io/lobbystack/noura-sync-server@sha256:92bd6010b784b8b9bedd5299552c9afc5136a4396140fadf6fb886006f5f161a
+    image: ghcr.io/lobbystack/noura-sync-server@sha256:66112c1bbc133da41120ce5f21e162a80c850d8ba63e969ad8938e1d97b08e6f
     pull_policy: always
     restart: unless-stopped
     # The server waits up to 30 seconds for requests in flight.
