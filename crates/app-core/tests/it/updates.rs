@@ -249,8 +249,8 @@ impl System for HeldSystem {
         Err(std::io::ErrorKind::Unsupported.into())
     }
 
-    fn device_secrets(&self) -> app_core::sync::Secrets {
-        Arc::new(local_core::MemorySecrets::new())
+    fn credential_vault(&self) -> Arc<dyn local_core::CredentialVault> {
+        Arc::new(local_core::MemoryVault::new())
     }
 }
 

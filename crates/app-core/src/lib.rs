@@ -168,7 +168,8 @@ pub use local_core::chatgpt::ChatGptEndpoints;
 #[cfg(feature = "test-hooks")]
 pub use local_core::chatgpt_fake;
 pub use local_core::{
-    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, MemoryCredentials, MemorySecrets, RemoteImage,
+    AI_PROVIDER_KINDS, AiStreamer, CredentialStore, CredentialVault, MemoryCredentials,
+    MemorySecrets, MemoryVault, Profile, ProfileKeys, RemoteImage, ServiceKind, SyncCredentials,
 };
 pub use speech_kernel::{
     GlobalShortcut, MenuBarItems, NoNotifier, NoPaste, NotificationChosen, Notifier, SpeechDevices,

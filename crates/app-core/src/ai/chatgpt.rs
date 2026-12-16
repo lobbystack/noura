@@ -66,7 +66,10 @@ impl Ai {
                 .unwrap_or_default()
                 .iter()
                 .any(|provider| {
-                    provider.id == CHATGPT_PROVIDER && provider.credential_ref.is_some()
+                    provider.id == CHATGPT_PROVIDER
+                        && provider.credential_ref.as_deref().is_some_and(|reference| {
+                            store.has_credential(reference).unwrap_or(false)
+                        })
                 })
         });
         let email = if signed_in {

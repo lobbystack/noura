@@ -357,6 +357,31 @@ fn signed_out_shows_the_server_address_sign_in_and_recovery() {
 }
 
 #[test]
+fn a_profile_that_lost_its_old_device_is_asked_to_sign_in_again_over_the_button() {
+    let app_data = tempfile::tempdir().unwrap();
+    let account = Arc::new(FakeAccount::default());
+    account.show(AccountScreen {
+        server: "https://sync.example.com".into(),
+        problem: Some(app_core::account::SIGN_IN_AGAIN.into()),
+        ..AccountScreen::default()
+    });
+    let harness = harness(app_data.path(), account.clone());
+    let message = harness.get_by_label(app_core::account::SIGN_IN_AGAIN);
+    let button = harness.get_by_role_and_label(Role::Button, "Sign in with your browser");
+    let message_bounds = message.accesskit_node().bounding_box().unwrap();
+    let button_bounds = button.accesskit_node().bounding_box().unwrap();
+    assert!(
+        message_bounds.y1 <= button_bounds.y0,
+        "Sign in to sync again. sits over the sign-in button"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Alert, app_core::account::SIGN_IN_AGAIN)
+            .is_none()
+    );
+}
+
+#[test]
 fn the_account_screen_shows_readable_devices_and_no_fingerprints() {
     let app_data = tempfile::tempdir().unwrap();
     let account = Arc::new(FakeAccount::default());

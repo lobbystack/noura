@@ -78,6 +78,7 @@ struct Services {
     plugins: PluginService,
     speech: Arc<SpeechKernel>,
     ai: Arc<Ai>,
+    profile_keys: Arc<local_core::ProfileKeys>,
 }
 
 /// A window's identity for this session.
@@ -129,6 +130,8 @@ pub(crate) struct Session {
     members: Mutex<Arc<dyn crate::members::MembersBackend>>,
     /// The AI providers, consents and runs every window shares.
     pub(crate) ai: Arc<Ai>,
+    /// This app data folder's profile and its credential service names.
+    profile_keys: Arc<local_core::ProfileKeys>,
 }
 
 struct State {
@@ -258,10 +261,27 @@ impl Session {
             // Plugins read the time and time zone from the system, which
             // tests fix.
             plugins.set_clock(Arc::new(SystemClock(system.clone())));
+            let vault = system.credential_vault();
+            let opened = match system.credential_migration_lock_dir() {
+                Some(dir) => {
+                    local_core::ProfileKeys::open_with_lock_dir(app_data, vault.clone(), dir)
+                }
+                None => local_core::ProfileKeys::open(app_data, vault.clone()),
+            };
+            let profile_keys = match opened {
+                Ok(keys) => keys,
+                Err(error) => {
+                    tracing::warn!(code = %error.code, "the app data folder's profile couldn't be opened");
+                    local_core::ProfileKeys::unavailable(app_data, vault, error)
+                }
+            };
+            if let Err(error) = profile_keys.ensure_migrated() {
+                tracing::warn!(code = %error.code, "the credential migration didn't finish at startup");
+            }
             // AI runs wake every window as their answers arrive, keep
             // provider keys in the system's credential store, expire chats
             // by its clock, and run the tools of the session's plugins.
-            let ai = Ai::new(app_data, system.clone());
+            let ai = Ai::new_with_keys(app_data, system.clone(), profile_keys.clone());
             let devices = system.speech_devices();
             // The first run you start asks for permission to notify you.
             ai.set_notifier(devices.notifier.clone());
@@ -308,6 +328,7 @@ impl Session {
                 plugins: PluginService::new(plugins),
                 speech,
                 ai,
+                profile_keys,
             };
             Self::with(app_data, system, rescans, services)
         })
@@ -325,6 +346,7 @@ impl Session {
             plugins,
             speech,
             ai,
+            profile_keys,
         } = services;
         Self {
             app_data: app_data.to_owned(),
@@ -364,6 +386,7 @@ impl Session {
             shares: Mutex::new(Arc::new(crate::shares::NoShares::default())),
             members: Mutex::new(Arc::new(crate::members::NoMembers::default())),
             ai,
+            profile_keys,
         }
     }
 
@@ -389,6 +412,10 @@ impl Session {
     }
 
     /// The sync account backend every window shares.
+    pub(crate) fn profile_keys(&self) -> Arc<local_core::ProfileKeys> {
+        self.profile_keys.clone()
+    }
+
     pub(crate) fn account(&self) -> Arc<dyn crate::account::AccountBackend> {
         self.account
             .lock()

@@ -1066,8 +1066,12 @@ async fn a_text_mode_note_that_yields_its_path_moves_by_a_text_update() {
     while pair.sync_b.outbox().last().expect("signed") >= &note {
         tries += 1;
         assert!(tries < 64, "no state below the note's digest");
-        pair.b
-            .write("Shared.md", format!("# Other {tries}\n").as_bytes());
+        // Grow the file each time so a capture sees every rewrite, even
+        // when rapid writes share a modification time on a coarse clock.
+        pair.b.write(
+            "Shared.md",
+            format!("# Other {tries} {}\n", "x".repeat(tries)).as_bytes(),
+        );
         pair.sync_b.capture().expect("a capture");
     }
     both_rounds(&mut pair).await;
