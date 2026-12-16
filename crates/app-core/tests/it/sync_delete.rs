@@ -64,6 +64,12 @@ fn all_files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
                     .unwrap()
                     .to_string_lossy()
                     .replace('\\', "/");
+                // The live sync thread keeps the journal's lock file open,
+                // which Windows won't let a reader share. The journal's
+                // state stays in the snapshot.
+                if relative.starts_with(".noura/sync/") && relative.ends_with("/lock") {
+                    continue;
+                }
                 found.insert(relative, read_when_free(&path));
             }
         }
