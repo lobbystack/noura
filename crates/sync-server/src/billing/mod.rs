@@ -22,8 +22,8 @@ use sync_protocol::types::Id;
 use sync_store::{AccountPlanRow, SubscriptionState};
 
 /// Who sells the plans, as the account pages and the mail about plans
-/// name them: the legal name, the street address, an email and a phone
-/// number, and the terms in each language (§26, Billing).
+/// name them: the legal name, the street address, an email, an optional
+/// phone number, and the terms in each language (§26, Billing).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Merchant {
     /// The legal name.
@@ -32,8 +32,8 @@ pub struct Merchant {
     pub address: String,
     /// The email for support, billing and withdrawals.
     pub email: String,
-    /// The phone number.
-    pub phone: String,
+    /// The optional phone number.
+    pub phone: Option<String>,
     /// The terms in English.
     pub terms_en: String,
     /// The terms in French.
@@ -48,10 +48,18 @@ impl Merchant {
 
     /// One line with every way to reach the merchant.
     pub fn contact(&self) -> String {
-        format!(
-            "{}, {} · {} · {}",
-            self.name, self.address, self.email, self.phone
-        )
+        match self
+            .phone
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            Some(phone) => format!(
+                "{}, {} · {} · {}",
+                self.name, self.address, self.email, phone
+            ),
+            None => format!("{}, {} · {}", self.name, self.address, self.email),
+        }
     }
 
     /// A merchant for tests and examples.
@@ -60,7 +68,7 @@ impl Merchant {
             name: "Example Inc.".into(),
             address: "1 Example Street, Québec QC G1A 1A1, Canada".into(),
             email: "billing@example.com".into(),
-            phone: "+1 418 555 0100".into(),
+            phone: Some("+1 418 555 0100".into()),
             terms_en: "https://example.com/terms/".into(),
             terms_fr: "https://example.com/fr/terms/".into(),
         }
@@ -689,5 +697,24 @@ mod tests {
             assert_eq!(region_code(state), "QC", "{state}");
         }
         assert_eq!(region_code("US-CA"), "CA");
+    }
+
+    #[test]
+    fn merchant_contact_formats_optional_phone() {
+        let mut merchant = Merchant::example();
+        assert_eq!(
+            merchant.contact(),
+            "Example Inc., 1 Example Street, Québec QC G1A 1A1, Canada · billing@example.com · +1 418 555 0100"
+        );
+        merchant.phone = None;
+        assert_eq!(
+            merchant.contact(),
+            "Example Inc., 1 Example Street, Québec QC G1A 1A1, Canada · billing@example.com"
+        );
+        merchant.phone = Some("   ".into());
+        assert_eq!(
+            merchant.contact(),
+            "Example Inc., 1 Example Street, Québec QC G1A 1A1, Canada · billing@example.com"
+        );
     }
 }

@@ -1058,6 +1058,27 @@ impl Ai {
         }
     }
 
+    /// Whether `call` to `target` is in the consequential class under
+    /// `policy`, regardless of whether its approval mode would ask.
+    pub(in crate::ai) fn call_is_consequential(
+        &self,
+        engine: &WorkspaceEngine,
+        policy: &Policy,
+        target: &Target,
+        call: &AiToolCall,
+    ) -> bool {
+        let facts = self.facts(engine, policy, "", target, call);
+        let mut context = policy.context;
+        if facts
+            .touches
+            .iter()
+            .any(|touch| matches!(touch, Touch::Command(_)))
+        {
+            context.sandbox = self.commands_sandboxed();
+        }
+        approvals::class(&facts, context) == approvals::Class::Consequential
+    }
+
     /// Whether `call` of the run `run` asks, under `policy`: none when it
     /// runs as it is or an approval of yours covers it.
     pub(in crate::ai) fn gate_call(
@@ -1430,6 +1451,7 @@ mod tests {
             tool_name: tool.map(str::to_owned),
             error_code: None,
             summarizes_through_message_id: None,
+            epoch: None,
             properties: std::collections::BTreeMap::new(),
         }
     }

@@ -99,7 +99,7 @@ Each command reads `NOURA_DATA_DIR`, `NOURA_DATABASE_URL` and `NOURA_LISTEN`, an
 | `NOURA_POLAR_WEBHOOK_SECRET` | none | The secret of Polar's webhook endpoint, `whsec_` and the rest |
 | `NOURA_POLAR_API` | `https://api.polar.sh` | Polar's API, or `https://sandbox-api.polar.sh` for its sandbox |
 | `NOURA_POLAR_PRODUCTS` | none | Which Polar product sells each plan, as `plan=product_id` pairs separated by commas |
-| `NOURA_MERCHANT_NAME`, `NOURA_MERCHANT_ADDRESS`, `NOURA_MERCHANT_EMAIL`, `NOURA_MERCHANT_PHONE` | none | Who sells the plans: legal name, street address, email and phone, which the account pages and the mail about plans show; required to sell plans |
+| `NOURA_MERCHANT_NAME`, `NOURA_MERCHANT_ADDRESS`, `NOURA_MERCHANT_EMAIL`, `NOURA_MERCHANT_PHONE` | none | Who sells the plans: legal name, street address and email (required to sell plans), plus an optional phone number, which the account pages and the mail about plans show |
 | `NOURA_TERMS_URL`, `NOURA_TERMS_URL_FR` | `https://noura.app/terms/`, `https://noura.app/fr/terms/` | The terms in English and in French, which that mail links to |
 | `NOURA_SIGN_UPS_PER_DAY` | 5 with plans, else unlimited | New accounts a day from one client IP |
 | `NOURA_BLOCKED_EMAIL_DOMAINS` | none | A file of email domains that may not sign up, one a line, on top of the built-in list |
@@ -122,7 +122,7 @@ Your server sells no plans by default. Every account then gets the limits you se
 2. Create an organization access token with the scopes `products:read`, `checkouts:write`, `customer_sessions:write`, `subscriptions:write` and `refunds:write`.
 3. Add a webhook endpoint at `https://sync.example.com/billing/polar/webhook` in the Raw format, on API version 2026-10, for the events `order.paid`, `subscription.created`, `subscription.active`, `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`, `subscription.past_due`, `subscription.revoked`, `subscription.paused` and `subscription.resumed`.
 4. If your server already holds accounts, choose the plan they keep, as [Keep existing accounts off the free plan](#keep-existing-accounts-off-the-free-plan) describes.
-5. Set the four `NOURA_POLAR_*` variables and the four `NOURA_MERCHANT_*` variables, and restart the server.
+5. Set the three `NOURA_POLAR_*` variables (plus optional `NOURA_POLAR_API`) and the three required `NOURA_MERCHANT_*` variables (`NOURA_MERCHANT_NAME`, `NOURA_MERCHANT_ADDRESS`, `NOURA_MERCHANT_EMAIL`, plus optional `NOURA_MERCHANT_PHONE`), and restart the server.
 
 `NOURA_POLAR_PRODUCTS` maps your plan IDs to Polar's product IDs:
 

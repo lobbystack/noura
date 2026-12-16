@@ -62,7 +62,7 @@ impl Ai {
             sources: u32::try_from(sources.len()).unwrap_or(u32::MAX),
             duration: super::home::run_duration(record),
         };
-        let mut thread = self.run_thread(&engine, record, &title);
+        let (mut thread, stale_messages) = self.run_thread(&engine, record, &title);
         if let Some(line) = &record.moved_line {
             thread.push(AiThreadItem::Line(line.clone()));
         }
@@ -139,6 +139,7 @@ impl Ai {
             can_undo,
             undone,
             kept,
+            stale_messages,
         })
     }
 
@@ -166,9 +167,9 @@ impl Ai {
         engine: &local_core::WorkspaceEngine,
         record: &OrbRun,
         who: &str,
-    ) -> Vec<AiThreadItem> {
+    ) -> (Vec<AiThreadItem>, Vec<AiRunMessage>) {
         let read = engine.read_chat(&record.chat_id).ok();
-        let messages: Vec<local_core::ChatMessage> = read
+        let all: Vec<local_core::ChatMessage> = read
             .map(|read| {
                 read.messages
                     .into_iter()
@@ -176,6 +177,36 @@ impl Ai {
                     .collect()
             })
             .unwrap_or_default();
+        let (messages, stale): (Vec<_>, Vec<_>) = all
+            .into_iter()
+            .partition(|message| !message_is_stale(record, message));
+        let stale_messages: Vec<AiRunMessage> = stale
+            .iter()
+            .map(|message| {
+                let (author, text) = match message.kind {
+                    local_core::ChatMessageKind::User => {
+                        (plugin_host::AiRunAuthor::You, message.content.clone())
+                    }
+                    local_core::ChatMessageKind::ToolCall
+                    | local_core::ChatMessageKind::ToolResult => (
+                        plugin_host::AiRunAuthor::Orb,
+                        format!(
+                            "{} {}",
+                            message.tool_name.as_deref().unwrap_or("tool"),
+                            message.content
+                        ),
+                    ),
+                    _ => (plugin_host::AiRunAuthor::Orb, message.content.clone()),
+                };
+                AiRunMessage {
+                    id: message.id.clone(),
+                    author,
+                    text,
+                    detail: None,
+                    warning: None,
+                }
+            })
+            .collect();
         let mut answers: BTreeMap<usize, usize> = BTreeMap::new();
         for (index, message) in messages.iter().enumerate() {
             if message.kind != local_core::ChatMessageKind::ToolResult {
@@ -267,7 +298,7 @@ impl Ai {
             }
         }
         let _ = who;
-        thread
+        (thread, stale_messages)
     }
 
     fn run_step(
@@ -377,7 +408,7 @@ impl Ai {
         let messages: Vec<&local_core::ChatMessage> = read
             .messages
             .iter()
-            .filter(|message| message.run_id == record.id)
+            .filter(|message| message.run_id == record.id && !message_is_stale(record, message))
             .collect();
         let mut sources: Vec<AiSource> = Vec::new();
         let mut add = |title: Option<&str>, url: &str| {
@@ -442,6 +473,14 @@ impl Ai {
         }
         sources
     }
+}
+
+/// Whether `message` came from an epoch the run record doesn't list, as a
+/// message another device wrote before a takeover.
+fn message_is_stale(record: &OrbRun, message: &local_core::ChatMessage) -> bool {
+    message.epoch.is_some_and(|epoch| {
+        epoch != 0 && !record.step_epochs.contains(&epoch) && record.epoch != epoch
+    })
 }
 
 /// The arguments and result a step shows when opened: indented JSON, with

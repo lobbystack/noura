@@ -104,11 +104,12 @@ impl Plugin for Misbehave {
             description: description.into(),
             input_schema: NO_ARGUMENTS.into(),
             effect: None,
+            idempotency: None,
         })
         .collect()
     }
 
-    fn call_tool(name: String, _arguments: String) -> Result<String, String> {
+    fn call_tool(name: String, _arguments: String, _key: Option<String>) -> Result<String, String> {
         match name.as_str() {
             "loop" => spin(),
             "allocate" => allocate(),

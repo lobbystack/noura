@@ -213,6 +213,7 @@ fn chats_round_trip_and_reading_one_changes_no_byte() {
                 "tool_name",
                 "error_code",
                 "summarizes_through_message_id",
+                "epoch",
                 "created",
                 "updated"
             ],

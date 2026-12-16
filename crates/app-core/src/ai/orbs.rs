@@ -1149,6 +1149,8 @@ impl Ai {
                             Value::String(RunStatus::Running.as_str().to_owned()),
                         ),
                         ("executor", self.executor_value()),
+                        ("epoch", Value::from(0)),
+                        ("step_epochs", Value::from(Vec::<u64>::new())),
                     ]),
                 },
                 &orb::orb_registry(),

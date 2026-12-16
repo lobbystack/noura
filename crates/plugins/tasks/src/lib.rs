@@ -206,7 +206,7 @@ impl Plugin for Tasks {
         tools::tools()
     }
 
-    fn call_tool(name: String, arguments: String) -> Result<String, String> {
+    fn call_tool(name: String, arguments: String, _key: Option<String>) -> Result<String, String> {
         tools::call(&name, &arguments)
     }
 }

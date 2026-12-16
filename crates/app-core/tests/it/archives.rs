@@ -271,7 +271,7 @@ fn hashes_are_checked() {
                 workspace_format::orb::read_orb_run(&object)
                     .unwrap_err()
                     .code,
-                "wrong_type"
+                "invalid_hash"
             );
         }
         other => panic!("{other:?}"),

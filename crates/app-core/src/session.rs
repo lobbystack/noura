@@ -56,12 +56,18 @@ impl ToolBox for SessionTools {
         frame.plugin_name(id).map(str::to_owned)
     }
 
-    fn call(&self, plugin: &str, name: &str, arguments: &str) -> Result<String, AppError> {
+    fn call(
+        &self,
+        plugin: &str,
+        name: &str,
+        arguments: &str,
+        key: Option<&str>,
+    ) -> Result<String, AppError> {
         self.0
             .upgrade()
             .ok_or_else(|| AppError::new("app_closed", "Noura closed before the tool ran."))?
             .plugins
-            .call_tool(plugin, name, arguments)
+            .call_tool(plugin, name, arguments, key)
     }
 }
 

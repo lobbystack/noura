@@ -157,6 +157,7 @@ fn chat_files_only_an_icloud_placeholder_stands_for_are_never_read() {
         .unwrap();
     let message = engine
         .append_chat_user_message(AppendChatUserMessageInput {
+            epoch: None,
             chat_id: chat.value.id.clone(),
             run_id: "run_release".into(),
             content: "What changed?".into(),
@@ -183,6 +184,7 @@ fn chat_files_only_an_icloud_placeholder_stands_for_are_never_read() {
             "append",
             engine
                 .append_chat_user_message(AppendChatUserMessageInput {
+                    epoch: None,
                     chat_id: chat.value.id.clone(),
                     run_id: "run_release".into(),
                     content: "And now?".into(),

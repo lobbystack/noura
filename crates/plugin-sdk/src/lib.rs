@@ -62,7 +62,9 @@ pub use exports::noura::plugin::kernel_events::{
     KernelEvent, MicrophoneUse, NotificationChoice, RunOpening, ShortcutEvent,
 };
 pub use exports::noura::plugin::object_types::ObjectType;
-pub use exports::noura::plugin::tools::{Effect as ToolEffect, Tool};
+pub use exports::noura::plugin::tools::{
+    Effect as ToolEffect, Idempotency as ToolIdempotency, Tool,
+};
 pub use exports::noura::plugin::view::Page;
 pub use noura::plugin::types::{Error, PropertyError};
 pub use noura::plugin::ui::{
@@ -445,9 +447,11 @@ pub trait Plugin {
         Vec::new()
     }
 
-    /// Run the tool `name` with JSON `arguments` that matched its schema.
+    /// Run the tool `name` with JSON `arguments` that matched its schema,
+    /// and the call's idempotency `key` when the tool declares
+    /// `idempotency: key`. A keyed tool performs the effect once per key.
     /// Needs `tools`.
-    fn call_tool(name: String, _arguments: String) -> Result<String, String> {
+    fn call_tool(name: String, _arguments: String, _key: Option<String>) -> Result<String, String> {
         Err(format!("This plugin has no tool {name}."))
     }
 
@@ -538,8 +542,9 @@ macro_rules! export {
                 fn call_tool(
                     name: ::std::string::String,
                     arguments: ::std::string::String,
+                    key: ::std::option::Option<::std::string::String>,
                 ) -> ::std::result::Result<::std::string::String, ::std::string::String> {
-                    <$ty as $crate::Plugin>::call_tool(name, arguments)
+                    <$ty as $crate::Plugin>::call_tool(name, arguments, key)
                 }
             }
 

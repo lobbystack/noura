@@ -107,6 +107,19 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"resumed","kind":"number","default":0},
   {"name":"step","kind":"number","default":0},
   {"name":"executor","kind":"string","nullable":true},
+  {"name":"epoch","kind":"number","default":0},
+  {"name":"step_epochs","kind":{"list":"number"},"default":[]},
+  {"name":"manifest_version","kind":"number","nullable":true},
+  {"name":"toolchains","kind":{"list":"string"},"default":[]},
+  {"name":"programs","kind":{"list":"string"},"default":[]},
+  {"name":"rebuildable","kind":{"list":{"object":[
+    {"name":"path","kind":"string"},
+    {"name":"lockfile","kind":"string"},
+    {"name":"command","kind":"string"}
+  ]}},"default":[]},
+  {"name":"base_archive","kind":"string","nullable":true},
+  {"name":"delta_archive","kind":"string","nullable":true},
+  {"name":"browser_state","kind":"string","nullable":true},
   {"name":"budgets","kind":"number","default":1},
   {"name":"limit","kind":{"enum":["rounds","time","tokens","money","denials","question"]},"nullable":true},
   {"name":"input_tokens","kind":"number","default":0},
@@ -116,14 +129,6 @@ pub const ORB_RUN_SCHEMA: &str = r#"{"properties":[
   {"name":"finished","kind":"date","nullable":true},
   {"name":"undo","kind":{"enum":["undoing","undone","expired"]},"nullable":true},
   {"name":"services","kind":{"list":"string"},"default":[]},
-  {"name":"base_archive","kind":"string","nullable":true},
-  {"name":"delta_archive","kind":"string","nullable":true},
-  {"name":"browser_state","kind":"string","nullable":true},
-  {"name":"rebuildable","kind":{"list":{"object":[
-    {"name":"path","kind":"string"},
-    {"name":"lockfile","kind":"string"},
-    {"name":"command","kind":"string"}
-  ]}},"default":[]},
   {"name":"place","kind":"string","nullable":true},
   {"name":"moved_line","kind":"string","nullable":true},
   {"name":"continued_line","kind":"string","nullable":true},
@@ -763,6 +768,13 @@ impl Effort {
     }
 }
 
+fn is_hex64(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 fn optional_string(value: Option<&Value>) -> Option<String> {
     value.and_then(Value::as_str).map(str::to_owned)
 }
@@ -1268,6 +1280,25 @@ pub struct OrbRun {
     /// The ID of the device that runs it, or none for a workspace that
     /// doesn't sync.
     pub executor: Option<String>,
+    /// The lease epoch this record was written under, or 0 without a lease.
+    pub epoch: u64,
+    /// The epoch that wrote each step, oldest first.
+    pub step_epochs: Vec<u64>,
+    /// The toolchain manifest version the run used, when it used one.
+    pub manifest_version: Option<u64>,
+    /// The toolchains the run used, as `<tool> · <version> · <id>`.
+    pub toolchains: Vec<Toolchain>,
+    /// The programs the run started, each once in start order.
+    pub programs: Vec<String>,
+    /// The folders in its scratch folder it can rebuild from a lockfile
+    /// and how another device rebuilds them.
+    pub rebuildable: Vec<RunRebuildable>,
+    /// The hash of its current base archive, when it has one.
+    pub base_archive: Option<String>,
+    /// The hash of its current delta archive, when it has one.
+    pub delta_archive: Option<String>,
+    /// The hash of its current browser state, when it has one.
+    pub browser_state: Option<String>,
     /// How many budgets the run has: one, and one more each time you let
     /// it continue.
     pub budgets: u32,
@@ -1289,17 +1320,6 @@ pub struct OrbRun {
     /// The commands it keeps running in the background, each with the
     /// command that starts it again on another device.
     pub services: Vec<Service>,
-    /// The BLAKE3 hash of the run's current base scratch archive, a 64-digit
-    /// hex string when one was uploaded.
-    pub base_archive: Option<String>,
-    /// The BLAKE3 hash of the run's current delta archive, when one exists.
-    pub delta_archive: Option<String>,
-    /// The BLAKE3 hash of the Orb's current browser-state blob, when one
-    /// was saved.
-    pub browser_state: Option<String>,
-    /// Folders left out of the scratch archives and how another device
-    /// rebuilds them: their path, lockfile and command.
-    pub rebuildable: Vec<RunRebuildable>,
     /// Where the run took in untrusted content: its step, the label of the
     /// source and the file or tool it came from.
     pub untrusted: Vec<UntrustedEntry>,
@@ -1314,6 +1334,53 @@ pub struct OrbRun {
     pub moved_line: Option<String>,
     /// The line a takeover added to its Thread: `Continued on Noura Cloud.`
     pub continued_line: Option<String>,
+}
+
+/// A toolchain a run used, as its record's `toolchains` list holds it:
+/// `<tool> · <version> · <id>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toolchain {
+    /// The tool's name, such as `python`, `node` or `chrome`.
+    pub tool: String,
+    /// The exact version the toolchain reported.
+    pub version: String,
+    /// The toolchain's BLAKE3 identity, as 64 lowercase hex digits.
+    pub id: String,
+}
+
+/// Between a toolchain entry's three parts.
+const TOOLCHAIN_SEPARATOR: &str = " · ";
+
+impl Toolchain {
+    pub fn entry(&self) -> String {
+        format!(
+            "{}{TOOLCHAIN_SEPARATOR}{}{TOOLCHAIN_SEPARATOR}{}",
+            self.tool, self.version, self.id
+        )
+    }
+
+    pub fn parse(entry: &str) -> Option<Self> {
+        let mut parts = entry.split(TOOLCHAIN_SEPARATOR);
+        let tool = parts.next()?;
+        let version = parts.next()?;
+        let id = parts.next()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        let valid_tool = !tool.is_empty()
+            && tool.len() <= 32
+            && tool
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+        let valid_version = !version.trim().is_empty()
+            && version.trim() == version
+            && !version.chars().any(char::is_control);
+        (valid_tool && valid_version && is_hex64(id)).then(|| Self {
+            tool: tool.to_owned(),
+            version: version.to_owned(),
+            id: id.to_owned(),
+        })
+    }
 }
 
 /// One untrusted source a run took in.
@@ -1513,41 +1580,88 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .ok_or_else(|| OrbProblem::new("untrusted", "wrong_type"))?,
         Some(_) => return Err(OrbProblem::new("untrusted", "wrong_type")),
     };
-    let hash_field = |name: &str| -> Result<Option<String>, OrbProblem> {
-        match properties.get(name) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::String(text))
-                if text.len() == 64
-                    && text
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
-            {
-                Ok(Some(text.clone()))
-            }
-            Some(_) => Err(OrbProblem::new(name, "wrong_type")),
-        }
+    let epoch = total("epoch")?;
+    let step_epochs = match properties.get("step_epochs") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| entry.as_u64())
+            .collect::<Option<Vec<u64>>>()
+            .ok_or_else(|| OrbProblem::new("step_epochs", "wrong_type"))?,
+        Some(_) => return Err(OrbProblem::new("step_epochs", "wrong_type")),
     };
-    let base_archive = hash_field("base_archive")?;
-    let delta_archive = hash_field("delta_archive")?;
-    let browser_state = hash_field("browser_state")?;
-    let rebuildable = match properties.get("rebuildable") {
+    let manifest_version = match properties.get("manifest_version") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            value
+                .as_u64()
+                .ok_or_else(|| OrbProblem::new("manifest_version", "wrong_type"))?,
+        ),
+    };
+    let toolchains = match properties.get("toolchains") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| entry.as_str().and_then(Toolchain::parse))
+            .collect::<Option<Vec<Toolchain>>>()
+            .ok_or_else(|| OrbProblem::new("toolchains", "invalid_toolchain"))?,
+        Some(_) => return Err(OrbProblem::new("toolchains", "wrong_type")),
+    };
+    let programs = match properties.get("programs") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(entries)) => entries
             .iter()
             .map(|entry| {
-                let path = entry.get("path")?.as_str()?.to_owned();
-                let lockfile = entry.get("lockfile")?.as_str()?.to_owned();
-                let command = entry.get("command")?.as_str()?.to_owned();
-                (!path.is_empty()).then_some(RunRebuildable {
-                    path,
+                entry
+                    .as_str()
+                    .filter(|text| single_line(text))
+                    .map(str::to_owned)
+            })
+            .collect::<Option<Vec<String>>>()
+            .ok_or_else(|| OrbProblem::new("programs", "invalid_program"))?,
+        Some(_) => return Err(OrbProblem::new("programs", "wrong_type")),
+    };
+    let rebuildable = match properties.get("rebuildable") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(entries)) => {
+            let mut folders = Vec::new();
+            for entry in entries {
+                let Some(path) = entry.get("path").and_then(Value::as_str) else {
+                    return Err(OrbProblem::new("rebuildable", "wrong_type"));
+                };
+                if !crate::run_log::valid_change_path(path) {
+                    return Err(OrbProblem::new("rebuildable", "invalid_rebuildable"));
+                }
+                let lockfile = entry
+                    .get("lockfile")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| OrbProblem::new("rebuildable", "wrong_type"))?
+                    .to_owned();
+                let command = entry
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| OrbProblem::new("rebuildable", "wrong_type"))?
+                    .to_owned();
+                folders.push(RunRebuildable {
+                    path: path.to_owned(),
                     lockfile,
                     command,
-                })
-            })
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| OrbProblem::new("rebuildable", "wrong_type"))?,
+                });
+            }
+            folders
+        }
         Some(_) => return Err(OrbProblem::new("rebuildable", "wrong_type")),
     };
+    let hash = |name: &str| -> Result<Option<String>, OrbProblem> {
+        match properties.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(value)) if is_hex64(value) => Ok(Some(value.clone())),
+            Some(_) => Err(OrbProblem::new(name, "invalid_hash")),
+        }
+    };
+    let base_archive = hash("base_archive")?;
+    let delta_archive = hash("delta_archive")?;
+    let browser_state = hash("browser_state")?;
     Ok(OrbRun {
         id: object.id.clone(),
         relative_path: object.relative_path.clone(),
@@ -1570,6 +1684,15 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
         resumed: count("resumed")?,
         step: count("step")?,
         executor: optional_string(properties.get("executor")),
+        epoch,
+        step_epochs,
+        manifest_version,
+        toolchains,
+        programs,
+        rebuildable,
+        base_archive,
+        delta_archive,
+        browser_state,
         budgets,
         limit,
         input_tokens: total("input_tokens")?,
@@ -1582,10 +1705,6 @@ pub fn read_orb_run(object: &WorkspaceObject) -> Result<OrbRun, OrbProblem> {
             .as_deref()
             .and_then(UndoState::parse),
         services,
-        base_archive,
-        delta_archive,
-        browser_state,
-        rebuildable,
         untrusted,
         log: object.body.clone(),
         place: optional_string(properties.get("place")),
@@ -1955,6 +2074,19 @@ mod conformance {
                     "resumed": run.resumed,
                     "step": run.step,
                     "executor": run.executor,
+                    "epoch": run.epoch,
+                    "step_epochs": run.step_epochs,
+                    "manifest_version": run.manifest_version,
+                    "toolchains": run.toolchains.iter().map(Toolchain::entry).collect::<Vec<_>>(),
+                    "programs": run.programs,
+                    "rebuildable": run
+                        .rebuildable
+                        .iter()
+                        .map(RunRebuildable::value)
+                        .collect::<Vec<_>>(),
+                    "base_archive": run.base_archive,
+                    "delta_archive": run.delta_archive,
+                    "browser_state": run.browser_state,
                     "undo": run.undo.map(UndoState::as_str),
                     "budgets": run.budgets,
                     "limit": run.limit.map(Limit::as_str),
@@ -1965,23 +2097,6 @@ mod conformance {
                     "services": run.services.iter().map(Service::entry).collect::<Vec<_>>(),
                     "untrusted": run.untrusted.iter().map(UntrustedEntry::value).collect::<Vec<_>>(),
                 });
-                let mut actual = actual;
-                if run.base_archive.is_some()
-                    || run.delta_archive.is_some()
-                    || run.browser_state.is_some()
-                {
-                    actual["base_archive"] = serde_json::json!(run.base_archive);
-                    actual["delta_archive"] = serde_json::json!(run.delta_archive);
-                    actual["browser_state"] = serde_json::json!(run.browser_state);
-                }
-                if !run.rebuildable.is_empty() {
-                    actual["rebuildable"] = serde_json::json!(
-                        run.rebuildable
-                            .iter()
-                            .map(RunRebuildable::value)
-                            .collect::<Vec<_>>()
-                    );
-                }
                 assert_eq!(&actual, &case["run"], "{name}");
             } else {
                 let problem = read.expect_err(&name.to_string());

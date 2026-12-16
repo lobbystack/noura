@@ -55,10 +55,11 @@
 //!   `NOURA_POLAR_PRODUCTS`, with an optional `NOURA_POLAR_API`: sell plans
 //!   through Polar, with its products mapped to plan IDs as `plan=product`
 //!   pairs. Without them the server sells no plans.
-//! - `NOURA_MERCHANT_NAME`, `NOURA_MERCHANT_ADDRESS`, `NOURA_MERCHANT_EMAIL`
-//!   and `NOURA_MERCHANT_PHONE`, which a server that sells plans needs, and
-//!   `NOURA_TERMS_URL` and `NOURA_TERMS_URL_FR`: who sells the plans, and
-//!   the terms in each language, for the pages and the mail about plans.
+//! - `NOURA_MERCHANT_NAME`, `NOURA_MERCHANT_ADDRESS` and
+//!   `NOURA_MERCHANT_EMAIL`, which a server that sells plans needs, with an
+//!   optional `NOURA_MERCHANT_PHONE`, `NOURA_TERMS_URL` and
+//!   `NOURA_TERMS_URL_FR`: who sells the plans, and the terms in each
+//!   language, for the pages and the mail about plans.
 //! - `NOURA_SIGN_UPS_PER_DAY` and `NOURA_BLOCKED_EMAIL_DOMAINS`: while the
 //!   server sells plans, the new accounts one client IP starts per UTC day,
 //!   5 by default, and a file of email domains that may not sign up, on top
@@ -322,13 +323,13 @@ fn polar() -> Result<Option<sync_server::billing::polar::PolarConfig>, String> {
 }
 
 /// Who sells the plans, from `NOURA_MERCHANT_*` and `NOURA_TERMS_URL*`,
-/// which a server that sells plans must name in full.
+/// which a server that sells plans must name (`NOURA_MERCHANT_PHONE` is
+/// optional).
 fn merchant(billing: bool) -> Result<Option<sync_server::billing::Merchant>, String> {
     let names = [
         "NOURA_MERCHANT_NAME",
         "NOURA_MERCHANT_ADDRESS",
         "NOURA_MERCHANT_EMAIL",
-        "NOURA_MERCHANT_PHONE",
     ];
     let values: Vec<Option<String>> = names.iter().map(|name| env(name)).collect();
     if !billing {
@@ -336,18 +337,18 @@ fn merchant(billing: bool) -> Result<Option<sync_server::billing::Merchant>, Str
     }
     if let Some(missing) = names.iter().zip(&values).find(|(_, v)| v.is_none()) {
         return Err(format!(
-            "a server that sells plans needs {}: the merchant's name, street address, email and phone",
+            "a server that sells plans needs {}: the merchant's name, street address and email",
             missing.0
         ));
     }
-    let [name, address, email, phone] = <[Option<String>; 4]>::try_from(values)
-        .map_err(|_| "four merchant settings")?
+    let [name, address, email] = <[Option<String>; 3]>::try_from(values)
+        .map_err(|_| "three merchant settings")?
         .map(Option::unwrap_or_default);
     Ok(Some(sync_server::billing::Merchant {
         name,
         address,
         email,
-        phone,
+        phone: env("NOURA_MERCHANT_PHONE"),
         terms_en: env("NOURA_TERMS_URL").unwrap_or_else(|| "https://noura.app/terms/".into()),
         terms_fr: env("NOURA_TERMS_URL_FR").unwrap_or_else(|| "https://noura.app/fr/terms/".into()),
     }))

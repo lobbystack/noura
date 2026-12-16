@@ -27,6 +27,18 @@ services:
       NOURA_RESEND_API_KEY: ${NOURA_RESEND_API_KEY:-}
       NOURA_DATABASE_URL: ${NOURA_DATABASE_URL:-}
       NOURA_SERVER_SECRET: ${NOURA_SERVER_SECRET:-}
+      # Polar billing & merchant details (empty leaves billing off).
+      NOURA_POLAR_ACCESS_TOKEN: ${NOURA_POLAR_ACCESS_TOKEN:-}
+      NOURA_POLAR_WEBHOOK_SECRET: ${NOURA_POLAR_WEBHOOK_SECRET:-}
+      NOURA_POLAR_PRODUCTS: ${NOURA_POLAR_PRODUCTS:-}
+      NOURA_POLAR_API: ${NOURA_POLAR_API:-}
+      NOURA_MERCHANT_NAME: ${NOURA_MERCHANT_NAME:-}
+      NOURA_MERCHANT_ADDRESS: ${NOURA_MERCHANT_ADDRESS:-}
+      NOURA_MERCHANT_EMAIL: ${NOURA_MERCHANT_EMAIL:-}
+      NOURA_MERCHANT_PHONE: ${NOURA_MERCHANT_PHONE:-}
+      NOURA_TERMS_URL: ${NOURA_TERMS_URL:-}
+      NOURA_TERMS_URL_FR: ${NOURA_TERMS_URL_FR:-}
+      NOURA_SIGN_UPS_PER_DAY: ${NOURA_SIGN_UPS_PER_DAY:-}
       # Blob segments go to S3-compatible storage when NOURA_S3_BUCKET is set;
       # otherwise they stay in /data. NOURA_S3_VIRTUAL_HOSTED=true addresses
       # the bucket as a subdomain of the endpoint's host. The AWS_* variables

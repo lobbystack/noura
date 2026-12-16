@@ -232,6 +232,16 @@ impl Ai {
         if !known {
             self.restore_run(plugin, &engine, &record, None)?;
         }
+        if !self.may_drive(id) {
+            return Err(ServiceError::Failed(
+                "Another device is running this run.".to_owned(),
+            ));
+        }
+        let held = self.lease_epoch(id).unwrap_or(record.epoch);
+        record.epoch = held;
+        self.set_run_epoch(id, held);
+        self.checkpoint(id, &engine, record.step, None)
+            .map_err(service_error)?;
         self.write_message(id, &engine, &record.chat_id, answer)
             .map_err(service_error)?;
         record.limit = None;

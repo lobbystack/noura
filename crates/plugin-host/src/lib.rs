@@ -46,7 +46,7 @@ pub use instance::{
     ItemList, ItemStatus, LinkRow, MenuItem, Message, MessageAuthor, Move, NameField, Naming, Node,
     NodeKind, ObjectType, Page, Picker, PickerOption, PickerSection, Pill, Placement, PluginError,
     Popover, Registration, Section, Services, SettingsSection, SidePanel, SortOrder, Submission,
-    Table, Target, Tool, ToolEffect, Value, VirtualList, VirtualRow,
+    Table, Target, Tool, ToolEffect, ToolIdempotency, Value, VirtualList, VirtualRow,
 };
 pub use instance::{
     AiCompletion, AiCompletionRequest, ConfigError, ConfigScope, KernelEvent, MenuBarEntry,

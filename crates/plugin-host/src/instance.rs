@@ -37,7 +37,9 @@ pub use bindings::exports::noura::plugin::kernel_events::{
     KernelEvent, MicrophoneUse, NotificationChoice, RunOpening, ShortcutEvent,
 };
 pub use bindings::exports::noura::plugin::object_types::ObjectType;
-pub use bindings::exports::noura::plugin::tools::{Effect as ToolEffect, Tool};
+pub use bindings::exports::noura::plugin::tools::{
+    Effect as ToolEffect, Idempotency as ToolIdempotency, Tool,
+};
 pub use bindings::exports::noura::plugin::view::Page;
 use bindings::exports::noura::plugin::{
     commands as commands_export, config_events as config_events_export, inbox as inbox_export,
@@ -1745,10 +1747,11 @@ impl PluginInstance {
         &mut self,
         name: &str,
         arguments: &str,
+        key: Option<&str>,
     ) -> Result<Result<String, String>, PluginError> {
         let tools = self.tools_export()?;
         tools
-            .call_call_tool(&mut self.store, name, arguments)
+            .call_call_tool(&mut self.store, name, arguments, key)
             .map_err(|error| self.failed(&error))
     }
 

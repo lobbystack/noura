@@ -419,7 +419,9 @@ impl App {
         name: &str,
         arguments: &str,
     ) -> Result<String, AppError> {
-        self.session.plugins().call_tool(plugin_id, name, arguments)
+        self.session
+            .plugins()
+            .call_tool(plugin_id, name, arguments, None)
     }
 
     /// The properties panel the plugin that holds the type of the object
