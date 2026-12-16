@@ -300,15 +300,17 @@ fn confirm_names_what_stays() {
     );
     settle(harness);
     open(harness, run);
+    let here = format!(
+        "Where it runs: {}",
+        app_core::copy::this_device(Platform::current())
+    );
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Where it runs: This Mac")
+            .query_by_role_and_label(Role::Button, &here)
             .is_some()
     });
 
-    harness
-        .get_by_role_and_label(Role::Button, "Where it runs: This Mac")
-        .click();
+    harness.get_by_role_and_label(Role::Button, &here).click();
     settle(harness);
     harness
         .get_by_role_and_label(Role::MenuItem, "Home server")
@@ -333,14 +335,12 @@ fn confirm_names_what_stays() {
     );
     wait_until(harness, |harness| {
         harness
-            .query_by_role_and_label(Role::Button, "Where it runs: This Mac")
+            .query_by_role_and_label(Role::Button, &here)
             .is_some()
     });
 
     // Move sends it, and the Thread gains the line.
-    harness
-        .get_by_role_and_label(Role::Button, "Where it runs: This Mac")
-        .click();
+    harness.get_by_role_and_label(Role::Button, &here).click();
     settle(harness);
     harness
         .get_by_role_and_label(Role::MenuItem, "Home server")
