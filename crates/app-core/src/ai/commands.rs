@@ -1173,6 +1173,11 @@ impl Ai {
             timeout: Some(time),
             proxy: pass.as_ref().map(ProxyPass::address),
         };
+        // Read the clock before the process starts: a test that sees its
+        // command started then advances the fake clock expects the yield
+        // window to count from when the command started, not from whenever
+        // this thread next runs.
+        let started_at = self.system.now();
         let process = match sandbox.start(request) {
             Ok(process) => process,
             Err(error) => {
@@ -1217,10 +1222,9 @@ impl Ai {
         let follow = match &service {
             Some(_) => Follow::Starting(SERVICE_START),
             None => Follow::Until(
-                self.system
-                    .now()
+                started_at
                     .checked_add(host.yield_after)
-                    .unwrap_or_else(|_| self.system.now()),
+                    .unwrap_or(started_at),
             ),
         };
         let followed = self.follow(run, &session, follow);
