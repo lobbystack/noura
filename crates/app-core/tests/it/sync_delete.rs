@@ -64,11 +64,31 @@ fn all_files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
                     .unwrap()
                     .to_string_lossy()
                     .replace('\\', "/");
-                found.insert(relative, std::fs::read(&path).unwrap());
+                found.insert(relative, read_when_free(&path));
             }
         }
     }
     found
+}
+
+/// Reads a file the sync thread may still be replacing, which Windows can
+/// refuse while the writer's handle is open. The retry covers that race;
+/// any other error, or a lock that outlasts it, still fails the test with
+/// the path named.
+fn read_when_free(path: &Path) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match std::fs::read(path) {
+            Ok(bytes) => return bytes,
+            Err(error)
+                if matches!(error.raw_os_error(), Some(32) | Some(33))
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => panic!("reading {}: {error}", path.display()),
+        }
+    }
 }
 
 fn internal_body() -> Vec<u8> {
