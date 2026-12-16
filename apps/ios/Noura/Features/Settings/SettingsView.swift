@@ -223,9 +223,11 @@ struct SyncSettingsView: View {
                 serverDraft = newValue
             }
         }
-        .onChange(of: serverDraft) { _, newValue in
-            guard serverLoaded, !app.store.isDemo, newValue != app.account.server else { return }
-            Task { await app.performAccount(.setServer(newValue)) }
+        .task(id: serverDraft) {
+            guard serverLoaded, !app.store.isDemo, serverDraft != app.account.server else { return }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, serverDraft != app.account.server else { return }
+            await app.performAccount(.setServer(serverDraft))
         }
     }
 
@@ -312,10 +314,18 @@ struct SyncSettingsView: View {
                     .font(.system(.title2, design: .monospaced).weight(.semibold))
                     .textSelection(.enabled)
                     .accessibilityIdentifier("account-sign-in-code")
-                Button {
-                    UIPasteboard.general.string = userCode
-                } label: {
-                    Label("Copy code", systemImage: "doc.on.doc")
+                HStack {
+                    Button {
+                        Task { await app.openAuthPage() }
+                    } label: {
+                        Label("Open browser", systemImage: "safari")
+                    }
+                    .accessibilityIdentifier("account-open-browser-button")
+                    Button {
+                        UIPasteboard.general.string = userCode
+                    } label: {
+                        Label("Copy code", systemImage: "doc.on.doc")
+                    }
                 }
             }
             .padding(.vertical, 4)
@@ -798,12 +808,14 @@ struct SyncSettingsView: View {
                 } label: {
                     Label("Pause", systemImage: "pause.circle")
                 }
+                .buttonStyle(.borderless)
                 .accessibilityIdentifier("sync-pause-button")
                 Button(role: .destructive) {
                     Task { await app.performSync(.turnOff) }
                 } label: {
                     Label("Turn off", systemImage: "xmark.circle")
                 }
+                .buttonStyle(.borderless)
                 .accessibilityIdentifier("sync-turn-off-button")
             }
         case .paused:
@@ -813,12 +825,14 @@ struct SyncSettingsView: View {
                 } label: {
                     Label("Resume", systemImage: "play.circle")
                 }
+                .buttonStyle(.borderless)
                 .accessibilityIdentifier("sync-resume-button")
                 Button(role: .destructive) {
                     Task { await app.performSync(.turnOff) }
                 } label: {
                     Label("Turn off", systemImage: "xmark.circle")
                 }
+                .buttonStyle(.borderless)
             }
         case .unreachable:
             Button {

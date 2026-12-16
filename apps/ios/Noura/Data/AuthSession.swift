@@ -4,29 +4,23 @@ import UIKit
 
 /// Presents the kernel's browser sign-in page through
 /// `ASWebAuthenticationSession` with the `noura` callback scheme registered in
-/// `Info.plist`. The kernel's device grant polls the sync server, so the
-/// session can stay open until the account leaves the signing-in phase, and a
-/// dismissal reports the cancellation back to the kernel.
+/// `Info.plist`. The kernel's device grant polls the sync server, so dismissing
+/// the sheet leaves the code visible in Noura while the sign-in keeps waiting;
+/// the kernel cancels the sheet once the account leaves the signing-in phase.
 @MainActor
 final class AuthSessionPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = AuthSessionPresenter()
 
     private var session: ASWebAuthenticationSession?
-    var onCancel: (() -> Void)?
 
     func open(url: URL, callbackScheme: String) {
         cancel()
         let session = ASWebAuthenticationSession(
             url: url,
             callbackURLScheme: callbackScheme
-        ) { [weak self] callbackURL, error in
+        ) { [weak self] _, _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.session = nil
-                if callbackURL == nil, let error = error as? ASWebAuthenticationSessionError,
-                   error.code == .canceledLogin {
-                    self.onCancel?()
-                }
+                self?.session = nil
             }
         }
         session.presentationContextProvider = self

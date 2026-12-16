@@ -444,6 +444,10 @@ final class AppModel {
         await refreshAccountAndSync()
     }
 
+    func openAuthPage() async {
+        await store.openAuthPage(server: account.server)
+    }
+
     func performSync(_ command: SyncCommand) async {
         await store.performSync(command)
         await refreshAccountAndSync()

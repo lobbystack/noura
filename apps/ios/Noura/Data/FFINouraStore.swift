@@ -177,11 +177,6 @@ final class FFINouraStore: NouraStore {
             try MobileApp.launch(config: config, platform: platform)
         }
         let store = FFINouraStore(app: app, documentsPath: documents.path, appDataPath: appData.path)
-        AuthSessionPresenter.shared.onCancel = { [weak store] in
-            Task { @MainActor in
-                await store?.performAccount(.cancelSignIn)
-            }
-        }
         try await store.prepare()
         return store
     }
@@ -880,6 +875,18 @@ final class FFINouraStore: NouraStore {
         _ = try? await FFIKernelQueue.run { [box] in
             try box.app.accountAction(action: action)
             return ()
+        }
+    }
+
+    func openAuthPage(server: String) async {
+        let trimmed = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return
+        }
+        let devicePage = url.appendingPathComponent("device")
+        _ = try? await FFIKernelQueue.run { [box] in
+            try box.app.openUrl(url: devicePage.absoluteString)
         }
     }
 
